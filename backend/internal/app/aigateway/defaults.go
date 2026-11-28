@@ -3,89 +3,175 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-// Defaults keeps the owning project map and resolves every choice against the new catalog.
+// Defaults keeps the owning project map and resolves every choice against the available model directory.
 type Defaults struct{ Runtime *Runtime }
 
-// ReadModelDefaults resolves current project choices from the rebuilt catalog.
+type modelDefaultsReceipt struct {
+	Defaults workspace.ModelDefaults `json:"model_defaults"`
+}
+
+type modelDefaultsFingerprint struct {
+	ScopeID          uuid.UUID
+	ProjectID        uuid.UUID
+	ExpectedRevision int64
+	DefaultModels    map[string]string
+}
+
+type legacyModelDefaultsFingerprint struct {
+	Contract string
+	OrgID    uuid.UUID
+	Project  uuid.UUID
+	Revision int64
+	Models   map[string]string
+}
+
+// ReadModelDefaults reads the default model map under the workspace read lock.
 func (d Defaults) ReadModelDefaults(ctx context.Context, a identity.Principal, id uuid.UUID) (workspace.ModelDefaults, error) {
 	var out workspace.ModelDefaults
 	err := d.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := Authority(ctx, tx, a, a.ScopeID, id, false); err != nil {
+		project, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, a, id, false)
+		if err != nil {
 			return err
 		}
-		var row struct {
-			Revision      int64
-			DefaultModels []byte
+		var raw []byte
+		if err := tx.Raw("SELECT default_models FROM workspace.project WHERE id=?", id).Row().Scan(&raw); err != nil {
+			return fmt.Errorf("read project default models: %w", err)
 		}
-		q := tx.Raw("SELECT revision,default_models FROM workspace.project WHERE id=?", id).Scan(&row)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected != 1 {
-			return domain.ErrForbidden
-		}
-		out.ProjectID = id
-		out.Revision = row.Revision
-		return json.Unmarshal(row.DefaultModels, &out.DefaultModels)
+		out.ProjectID, out.Revision = id, project.Revision
+		return json.Unmarshal(raw, &out.DefaultModels)
 	})
 	return out, err
 }
 
-// SaveModelDefaults saves verified model versions with permanent command identity.
-func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, in workspace.ModelDefaultsChange, _ identity.OutboxEvent) (workspace.ModelDefaults, error) {
+// SaveModelDefaults commits the defaults, reusable receipt and audit action together.
+func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, in workspace.ModelDefaultsChange, audit identity.OutboxEvent) (workspace.ModelDefaults, error) {
 	var out workspace.ModelDefaults
-	hash := domain.Digest(canonical(in))
+	if audit.ID == uuid.Nil || audit.Topic != "glowloom.audit.recorded.v1" || audit.PartitionKey != in.ProjectID.String() || len(audit.Payload) == 0 {
+		return out, workspace.ErrInvalidModelDefaults
+	}
+	hash := domain.Digest(canonical(modelDefaultsFingerprint{
+		ScopeID: a.ScopeID, ProjectID: in.ProjectID, ExpectedRevision: in.ExpectedRevision, DefaultModels: in.DefaultModels,
+	}))
 	err := d.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := Authority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
+		project, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, a, in.ProjectID, true)
+		if err != nil {
 			return err
 		}
-		if err := tx.Exec("SELECT id FROM workspace.project WHERE id=? FOR UPDATE", in.ProjectID).Error; err != nil {
+		replayed, err := replayModelDefaults(tx, a, in, hash, &out)
+		if err != nil || replayed {
 			return err
 		}
-		var old struct {
-			InputHash string
-			Response  []byte
-		}
-		q := tx.Raw("SELECT input_hash,response FROM ai.project_command WHERE actor_id=? AND command_key=?", a.ID, in.IdempotencyKey).Scan(&old)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected == 1 {
-			if old.InputHash != hash {
-				return domain.ErrConflict
-			}
-			return json.Unmarshal(old.Response, &out)
+		if project.Revision != in.ExpectedRevision {
+			return workspacedomain.ErrProjectRevisionConflict
 		}
 		for capability, name := range in.DefaultModels {
-			var n int64
-			if err := tx.Raw("SELECT count(*) FROM ai.available_model WHERE name=? AND capability=?", name, capability).Scan(&n).Error; err != nil {
-				return err
+			var matches int64
+			if err := tx.Raw("SELECT count(*) FROM ai.available_model WHERE name=? AND capability=?", name, capability).Row().Scan(&matches); err != nil {
+				return fmt.Errorf("check default model availability: %w", err)
 			}
-			if n != 1 {
+			if matches != 1 {
 				return workspace.ErrDefaultModelUnavailable
 			}
 		}
-		q = tx.Exec("UPDATE workspace.project SET default_models=?::jsonb,revision=revision+1,update_time=clock_timestamp() WHERE id=? AND revision=? AND status='active'", string(canonical(in.DefaultModels)), in.ProjectID, in.ExpectedRevision)
+		q := tx.Exec("UPDATE workspace.project SET default_models=?::jsonb,revision=revision+1,update_time=clock_timestamp() WHERE id=? AND revision=? AND status='active'", string(canonical(in.DefaultModels)), in.ProjectID, in.ExpectedRevision)
 		if q.Error != nil {
-			return q.Error
+			return fmt.Errorf("update project default models: %w", q.Error)
 		}
 		if q.RowsAffected != 1 {
-			return domain.ErrConflict
+			return workspacedomain.ErrProjectRevisionConflict
 		}
 		out = workspace.ModelDefaults{ProjectID: in.ProjectID, Revision: in.ExpectedRevision + 1, DefaultModels: in.DefaultModels}
-		return tx.Exec("INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb)", a.ID, in.IdempotencyKey, hash, string(canonical(out))).Error
+		q = tx.Exec("INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb) ON CONFLICT (actor_id,command_key) DO NOTHING",
+			a.ID, in.IdempotencyKey, hash, string(canonical(modelDefaultsReceipt{Defaults: out})))
+		if q.Error != nil {
+			return fmt.Errorf("record default models receipt: %w", q.Error)
+		}
+		if q.RowsAffected != 1 {
+			return workspacesource.ErrIdempotencyConflict
+		}
+		if err := tx.Exec("INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)", audit.ID, audit.Topic, audit.PartitionKey, string(audit.Payload)).Error; err != nil {
+			return fmt.Errorf("record default models audit: %w", err)
+		}
+		return nil
 	})
 	return out, err
+}
+
+// replayModelDefaults accepts receipts from both earlier storage contracts.
+func replayModelDefaults(tx *gorm.DB, actor identity.Principal, in workspace.ModelDefaultsChange, hash string, out *workspace.ModelDefaults) (bool, error) {
+	var stored struct {
+		InputHash string
+		Response  []byte
+	}
+	q := tx.Raw("SELECT input_hash,response FROM ai.project_command WHERE actor_id=? AND command_key=?", actor.ID, in.IdempotencyKey).Scan(&stored)
+	if q.Error != nil {
+		return false, fmt.Errorf("read default models receipt: %w", q.Error)
+	}
+	if q.RowsAffected == 1 {
+		var receipt modelDefaultsReceipt
+		if err := json.Unmarshal(stored.Response, &receipt); err != nil {
+			return false, fmt.Errorf("decode default models receipt: %w", err)
+		}
+		if receipt.Defaults.ProjectID != uuid.Nil {
+			if stored.InputHash != hash {
+				return false, workspacesource.ErrIdempotencyConflict
+			}
+			*out = receipt.Defaults
+			return true, nil
+		}
+		// The flat gateway response retained all business inputs but omitted its transport request ID.
+		var previous workspace.ModelDefaults
+		if err := json.Unmarshal(stored.Response, &previous); err != nil {
+			return false, fmt.Errorf("decode earlier gateway default models receipt: %w", err)
+		}
+		if previous.ProjectID != in.ProjectID || previous.Revision != in.ExpectedRevision+1 ||
+			previous.DefaultModels == nil || !maps.Equal(previous.DefaultModels, in.DefaultModels) {
+			return false, workspacesource.ErrIdempotencyConflict
+		}
+		*out = previous
+		return true, nil
+	}
+	var legacy struct {
+		RequestHash string
+		StatusCode  int
+		Response    []byte
+	}
+	q = tx.Raw(`SELECT request_hash,status_code,response_body AS response FROM infra.idempotency_record
+		WHERE service_owner=infra.runtime_owner() AND actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>statement_timestamp()
+		  AND jsonb_typeof(response_body->'default_models')='object' AND jsonb_exists(response_body,'project_id')`,
+		actor.ID, in.IdempotencyKey.String()).Scan(&legacy)
+	if q.Error != nil {
+		return false, fmt.Errorf("read legacy default models receipt: %w", q.Error)
+	}
+	if q.RowsAffected == 0 {
+		return false, nil
+	}
+	legacyBody, err := json.Marshal(legacyModelDefaultsFingerprint{
+		Contract: "project.model-defaults.v1", OrgID: actor.OrgID, Project: in.ProjectID,
+		Revision: in.ExpectedRevision, Models: in.DefaultModels,
+	})
+	if err != nil {
+		return false, fmt.Errorf("encode legacy default models receipt: %w", err)
+	}
+	if legacy.RequestHash != domain.Digest(legacyBody) || legacy.StatusCode != 200 {
+		return false, workspacesource.ErrIdempotencyConflict
+	}
+	return true, json.Unmarshal(legacy.Response, out)
 }
 
 // FindBudget projects the new optional project cap; an uncapped project is bounded by its actual wallet.

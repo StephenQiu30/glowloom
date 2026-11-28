@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -19,18 +18,10 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-
-	workspacehttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/http"
-
-	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 
 	cataloghttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/http"
 
@@ -40,13 +31,9 @@ import (
 )
 
 type preferenceFixture struct {
-	db         *gorm.DB
-	actor      identityapp.Principal
-	project    uuid.UUID
-	model      uuid.UUID
-	provider   uuid.UUID
-	capability string
-	modelKey   string
+	db      *gorm.DB
+	actor   identityapp.Principal
+	project uuid.UUID
 }
 
 func newPreferenceFixture(t *testing.T) preferenceFixture {
@@ -72,9 +59,7 @@ func newPreferenceFixture(t *testing.T) preferenceFixture {
 			t.Error(err)
 		}
 	})
-	fixture := preferenceFixture{db: database, actor: identityapp.Principal{ID: uuid.New(), OrgID: uuid.New(), Role: "producer"}, project: uuid.New(), model: uuid.New(), provider: uuid.New()}
-	fixture.capability, fixture.modelKey = "image.prefs."+uuid.NewString(), "prefs."+fixture.model.String()
-	version := uuid.New()
+	fixture := preferenceFixture{db: database, actor: identityapp.Principal{ID: uuid.New(), OrgID: uuid.New(), Role: "producer"}, project: uuid.New()}
 	commands := []struct {
 		sql  string
 		args []any
@@ -82,12 +67,6 @@ func newPreferenceFixture(t *testing.T) preferenceFixture {
 		{`INSERT INTO workspace.organization(id,name) VALUES(?,'Preference fixture')`, []any{fixture.actor.OrgID}},
 		{`INSERT INTO identity."user"(id,org_id,login_name,display_name,role,password_hash,must_change_password) VALUES(?,?,?,'Preference fixture','producer','synthetic-test-hash',false)`, []any{fixture.actor.ID, fixture.actor.OrgID, "prefs-" + fixture.actor.ID.String()}},
 		{`INSERT INTO workspace.project(id,org_id,name,aspect_ratio,style_type) VALUES(?,?,'Preference fixture','16:9','realistic')`, []any{fixture.project, fixture.actor.OrgID}},
-		{`INSERT INTO catalog.provider(id,key,name,adapter_key,region,status,concurrency_limit,rate_limit_per_min) VALUES(?,?,'Preference fixture','mock','domestic','active',1,60)`, []any{fixture.provider, "prefs-" + fixture.provider.String()}},
-		{`INSERT INTO catalog.capability(id,key,output_type,modes,input_roles) VALUES(?,?,'image',ARRAY['text_to_image'],ARRAY[]::text[])`, []any{uuid.New(), fixture.capability}},
-		{`INSERT INTO catalog.model_profile(id,model_key,provider_id,capability,display_name,status) VALUES(?,?,?,?,'Preference fixture','disabled')`, []any{fixture.model, fixture.modelKey, fixture.provider, fixture.capability}},
-		{`INSERT INTO catalog.model_profile_version(id,model_profile_id,version_no,provider_model_id,modes,limits,param_schema,supports_query,supports_cancel,supports_callback,expected_max_ms,moderation,queue) VALUES(?,?,1,'fixture-model',ARRAY['text_to_image'],'{"max_outputs":1}','[]',false,false,false,1000,'platform','agent.mock')`, []any{version, fixture.model}},
-		{`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,currency,effective_from) VALUES(?,?,1,'per_image','{"base_micros":1000000}','CNY',now()-interval '1 day')`, []any{uuid.New(), fixture.model}},
-		{`UPDATE catalog.model_profile SET current_version_id=?,status='active' WHERE id=?`, []any{version, fixture.model}},
 	}
 	for _, command := range commands {
 		if err := database.WithContext(t.Context()).Exec(command.sql, command.args...).Error; err != nil {
@@ -99,56 +78,6 @@ func newPreferenceFixture(t *testing.T) preferenceFixture {
 		t.Fatal(err)
 	}
 	return fixture
-}
-
-func TestWorkspaceModelDefaultsPersistAndGuard(t *testing.T) {
-	f := newPreferenceFixture(t)
-	service := workspaceapp.NewModelDefaultsService(preferenceWorkspaceStore(f.db), time.Now)
-	input := workspaceapp.ModelDefaultsChange{ProjectID: f.project, ExpectedRevision: 1, DefaultModels: map[string]string{f.capability: f.modelKey}, IdempotencyKey: uuid.New(), RequestID: uuid.NewString()}
-	saved, err := service.Save(t.Context(), f.actor, input)
-	if err != nil || saved.Revision != 2 {
-		t.Fatalf("save defaults: revision=%d error=%v", saved.Revision, err)
-	}
-	reloaded, err := service.Read(t.Context(), f.actor, f.project)
-	if err != nil || !maps.Equal(reloaded.DefaultModels, input.DefaultModels) {
-		t.Fatal("defaults did not survive a real database reread", err)
-	}
-	replay, err := service.Save(t.Context(), f.actor, input)
-	if err != nil || replay.Revision != 2 {
-		t.Fatal("same request did not replay", err)
-	}
-	changed := input
-	changed.DefaultModels = map[string]string{}
-	if _, err := service.Save(t.Context(), f.actor, changed); !errors.Is(err, workspacesource.ErrIdempotencyConflict) {
-		t.Fatal("different body reused a request key", err)
-	}
-	changed.IdempotencyKey = uuid.New()
-	if _, err := service.Save(t.Context(), f.actor, changed); !errors.Is(err, workspacedomain.ErrProjectRevisionConflict) {
-		t.Fatal("stale revision was accepted", err)
-	}
-	if err := f.db.Exec(`UPDATE catalog.model_profile SET status='disabled' WHERE id=?`, f.model).Error; err != nil {
-		t.Fatal(err)
-	}
-	unavailable := input
-	unavailable.ExpectedRevision, unavailable.IdempotencyKey = 2, uuid.New()
-	if _, err := service.Save(t.Context(), f.actor, unavailable); !errors.Is(err, workspaceapp.ErrDefaultModelUnavailable) {
-		t.Fatal("disabled model accepted", err)
-	}
-	other := newPreferenceFixture(t)
-	if _, err := service.Read(t.Context(), other.actor, f.project); !errors.Is(err, workspacesource.ErrProjectNotFound) {
-		t.Fatal("cross-organization project disclosed", err)
-	}
-	if err := f.db.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, f.project).Error; err != nil {
-		t.Fatal(err)
-	}
-	changed.ExpectedRevision = 2
-	if _, err := service.Save(t.Context(), f.actor, changed); !errors.Is(err, workspacedomain.ErrProjectStateConflict) {
-		t.Fatal("archived defaults were writable", err)
-	}
-	var audits int64
-	if err := f.db.Raw(`SELECT count(*) FROM infra.outbox WHERE payload->'actor'->>'id'=? AND payload->'data'->>'action'='project.defaults_changed'`, f.actor.ID.String()).Scan(&audits).Error; err != nil || audits != 1 {
-		t.Fatal("defaults audit was duplicated or absent", err, audits)
-	}
 }
 
 func TestPromptPreferencesPersistenceConcurrencyAndIsolation(t *testing.T) {
@@ -259,7 +188,6 @@ func preferenceRouter(f preferenceFixture) *gin.Engine {
 	router.Use(func(c *gin.Context) { c.Set("principal", f.actor) })
 	group := router.Group("/api")
 	prompthttp.NewHandler(promptapp.NewPreferences(preferenceStore(f.db), time.Now), promptHTTPActor).Register(group)
-	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(preferenceWorkspaceStore(f.db), time.Now)).Register(group)
 	cataloghttp.NewAdminHandler(cataloghttp.AdminDependencies{}).Register(group)
 	return router
 }
@@ -346,9 +274,5 @@ func TestPreferenceApplicationRoleAndOutdatedBaseline(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("old rewrite was silently rebased or lost")
-	}
-	defaults := workspaceapp.NewModelDefaultsService(preferenceWorkspaceStore(database), time.Now)
-	if _, err := defaults.Save(t.Context(), f.actor, workspaceapp.ModelDefaultsChange{ProjectID: f.project, ExpectedRevision: 1, DefaultModels: map[string]string{f.capability: f.modelKey}, IdempotencyKey: uuid.New(), RequestID: uuid.NewString()}); err != nil {
-		t.Fatal("application role cannot save project defaults through granted tables", err)
 	}
 }

@@ -22,10 +22,6 @@ func preferenceRequestScope(tx *gorm.DB) workspaceapp.RequestScopeResolver {
 	}), time.Now)
 }
 
-func preferenceWorkspaceStore(db *gorm.DB) *workspacepg.Store {
-	return workspacepg.NewScopedStore(db, preferenceRequestScope, nil, nil)
-}
-
 func preferenceProjectAccess(tx *gorm.DB) *workspacepg.ProjectContentAccessStore {
 	return workspacepg.NewScopedProjectContentAccessStore(tx, preferenceRequestScope(tx))
 }

@@ -150,16 +150,17 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
-      - name: Verify multimedia references, style library, storyboards and Agent eval fixtures
+      - name: Verify multimedia references, project model defaults, style library, storyboards and Agent eval fixtures
         env:
           GLOWLOOM_TEST_WORKSPACE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
+          GLOWLOOM_TEST_EXISTING_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_governance?sslmode=disable
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
           GLOWLOOM_TEST_AGENT_BUSINESS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
           GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
         run: >-
           go test -race -count=1
-          ./tests/workspace ./tests/media ./tests/agentbusiness ./tests/agent/modelgateway ./tests/prompt
-          -run 'TestStyleLibrary|TestMediaReference|TestConversationAdmission|TestVideoLink|TestPublicVideo|TestReferenceVisual|TestChatAllows|TestConversationDocument|TestPersonalUploadNilRequest|TestUploadPublishes|TestPersonalUploadPublishes|TestProjectAgentEvalFixtureDistinguishesResults|TestProjectRAGIndexesSearchesAndFencesOriginalReceipts|TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources|TestAgentStoryboardRealPostgresYjs|TestStoryboardAdoptionRealPostgresYjs'
+          ./tests/workspace ./tests/media ./tests/agentbusiness ./tests/agent/modelgateway ./tests/prompt ./tests/identity
+          -run 'TestStyleLibrary|TestMediaReference|TestConversationAdmission|TestVideoLink|TestPublicVideo|TestReferenceVisual|TestChatAllows|TestConversationDocument|TestPersonalUploadNilRequest|TestUploadPublishes|TestPersonalUploadPublishes|TestProjectAgentEvalFixtureDistinguishesResults|TestProjectRAGIndexesSearchesAndFencesOriginalReceipts|TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources|TestAgentStoryboardRealPostgresYjs|TestStoryboardAdoptionRealPostgresYjs|TestGatewayModelDefaults|TestProjectAuthorizationTakesWriteLockOnFirstRead'
       - name: Verify rebuilt AI core without skipped regressions
         run: |
           set -o pipefail
