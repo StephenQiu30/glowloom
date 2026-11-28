@@ -29,7 +29,13 @@ func editorDraftStore(db *gorm.DB) *pgprompt.DraftStore {
 	return promptwire.ProvideDraftStore(db, nil)
 }
 func editorOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorInputs { return promptwire.ProvideEditorInputs(tx, nil) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
+	store := pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorInputs {
+		return promptwire.ProvideEditorInputs(tx, nil)
+	}, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).
+		WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).
+		WithQuoteCatalog(operationwire.ProvideQuoteCatalog).
+		WithExecutionAvailability(fixtureExecutionAvailability)
+	return operationwire.WithOperationReaders(store)
 }
 
 type editorContentVersionTrace struct {
