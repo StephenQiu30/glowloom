@@ -23,7 +23,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ['config.ts', []],
   ['business', []],
   ['database', []],
-  ['mastra', ['business', 'config.ts', 'observability', 'skills']],
+  ['mastra', ['business', 'config.ts', 'database', 'observability', 'skills']],
   ['observability', ['config.ts']],
   ['sessions', ['business', 'database', 'mastra', 'observability', 'skills']],
   ['skills', ['business', 'config.ts']],
