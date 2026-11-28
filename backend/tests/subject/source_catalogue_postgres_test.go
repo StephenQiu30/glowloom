@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -176,7 +177,7 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 	personal.ScopeID = uuid.New()
 	access := func(tx *gorm.DB) catalogueAccess { return catalogueAccess{tx: tx, target: target, personal: personal} }
 	library := pgmedia.NewScopedLibraryStore(database, func(tx *gorm.DB) media.LibraryProjectAccess { return access(tx) }, time.Now, func(tx *gorm.DB) media.ScopeAccess { return access(tx) })
-	store := pgmedia.NewSubjectCatalogueStore(database, library, func(*gorm.DB) media.SubjectSourceActor { return &sourceActorFake{personal: personal} })
+	store := pgmedia.NewSubjectCatalogueStore(database, library, func(*gorm.DB) media.SubjectSourceActor { return &sourceActorFake{personal: personal} }, pgworkspace.ReadableProjectsForScope)
 	personalID, _ := (mediadomain.LibraryScope{Kind: mediadomain.LibraryPersonal}).Identity(personal.OrgID, personal.ID)
 	project, foreignProject := uuid.New(), uuid.New()
 	if err := database.Exec(`INSERT INTO workspace.project(id,org_id,owner_scope_id) VALUES(?,?,?),(?,?,?)`, project, target.OrgID, target.ScopeID, foreignProject, target.OrgID, uuid.New()).Error; err != nil {
@@ -321,6 +322,51 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 	}
 	if _, err := store.FindLibraryMedia(t.Context(), mediaBoundaryActor(target), mediadomain.LibraryScope{Kind: mediadomain.LibraryProject, ProjectID: &project}, normal.asset); err != nil {
 		t.Fatal("archived original read failed", err)
+	}
+	request, gatewayAsset, model := uuid.New(), uuid.New(), uuid.New()
+	gatewayKey := fmt.Sprintf("projects/%s/image/2026/10/%s.png", project, gatewayAsset)
+	gatewayLocation := seedSubjectLocation(t, database, gatewayKey, "test-main", "subject-fixture")
+	digest := strings.Repeat("c", 64)
+	for _, step := range []struct {
+		query string
+		args  []any
+	}{
+		{`INSERT INTO workspace.creation_scope(id) VALUES(?)`, []any{target.ScopeID}},
+		{`INSERT INTO ai.account(scope_id) VALUES(?)`, []any{target.ScopeID}},
+		{`INSERT INTO ai.model(id,name,document) VALUES(?,'fixture','{}')`, []any{model}},
+		{`INSERT INTO ai.quote(id,scope_id,actor_id,idempotency_key,input_hash,contract,expires_at) VALUES(?,?,?,'gateway-source',?,'{}',now())`, []any{request, target.ScopeID, target.ID, digest}},
+		{`INSERT INTO ai.request(id,scope_id,actor_id,project_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state) VALUES(?,?,?,?,'workbench','gateway-source',?,?,'{}',false,now(),'settled')`, []any{request, target.ScopeID, target.ID, project, digest, model}},
+		{`INSERT INTO ai.creation(id,scope_id,actor_id,project_id,presentation,input_hash,actor,confirm_key,state) VALUES(?,?,?,?,'{"final_prompt":"gateway source fixture"}',?,'{}',?,'accepted')`, []any{request, target.ScopeID, target.ID, project, digest, uuid.New()}},
+		{`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,width,height,moderation_status,aigc_marked,source_ai_request_id,provider_key,model_key,region) VALUES(?,?,'image','generated','ready',?,?,'gateway.png','image/png',20,?,2,2,'passed',true,?,'fixture','fixture','domestic')`, []any{gatewayAsset, project, gatewayKey, gatewayLocation, digest, request}},
+		{`INSERT INTO ai.output(request_id,asset_id,receipt_sha256,sha256,manifest_sha256,manifest,kind,state,summary) VALUES(?,?,?,?,?,'{}','image','ready','{}')`, []any{request, gatewayAsset, digest, digest, digest}},
+	} {
+		if err := database.Exec(step.query, step.args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	item, err = store.Detail(t.Context(), mediaBoundaryActor(target), gatewayAsset)
+	if err != nil || item.ID != gatewayAsset || item.ProjectID == nil || *item.ProjectID != project {
+		t.Fatal("archived gateway output missing from source catalogue", item, err)
+	}
+	for _, state := range []struct {
+		status  string
+		deleted bool
+	}{{"copying", false}, {"archived", true}} {
+		if err := database.Exec(`UPDATE workspace.project SET status=?,is_delete=? WHERE id=?`, state.status, state.deleted, project).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []uuid.UUID{normal.id, gatewayAsset} {
+			if _, err := store.Detail(t.Context(), mediaBoundaryActor(target), id); !errors.Is(err, media.ErrNotFound) {
+				t.Fatal("unreadable project output exposed", state, id, err)
+			}
+		}
+		page, err = store.List(t.Context(), mediaBoundaryActor(target), media.SubjectCatalogueQuery{Kind: "image", Page: 1, PageSize: 2})
+		if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != upload {
+			t.Fatal("unreadable project affected personal source count or page", state, page, err)
+		}
+	}
+	if err := database.Exec(`UPDATE workspace.project SET status='archived',is_delete=false WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
 	}
 	if err := database.Exec(`UPDATE operation.operation_output SET id=? WHERE id=?`, upload, normal.id).Error; err != nil {
 		t.Fatal(err)

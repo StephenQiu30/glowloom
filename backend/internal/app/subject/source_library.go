@@ -41,7 +41,7 @@ func (s personalSourceActor) PersonalSourceActor(ctx context.Context, actor medi
 // NewSourceLibrary composes personal and proven generation sources under target authority.
 func NewSourceLibrary(db *gorm.DB, objects Objects, previewTTL time.Duration) *media.SubjectLibrary {
 	library := pgmedia.NewScopedLibraryStore(db, sourceProjectFactory, time.Now, sourceScopeFactory)
-	catalogue := pgmedia.NewSubjectCatalogueStore(db, library, func(tx *gorm.DB) media.SubjectSourceActor { return personalSourceActor{db: tx} })
+	catalogue := pgmedia.NewSubjectCatalogueStore(db, library, func(tx *gorm.DB) media.SubjectSourceActor { return personalSourceActor{db: tx} }, pgworkspace.ReadableProjectsForScope)
 	files := media.NewRoutedLibraryMediaQuery(catalogue, objects.Routed, objects.Routed, previewTTL)
 	return media.NewSubjectLibrary(personalSourceActor{db: db}, catalogue, files)
 }

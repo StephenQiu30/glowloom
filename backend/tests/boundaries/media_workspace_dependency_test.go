@@ -1,30 +1,34 @@
 package boundaries_test
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestMediaAdaptersDoNotImportWorkspaceApplication(t *testing.T) {
-	for _, adapter := range []string{"postgres", "objectstorage"} {
-		pattern := filepath.Join(serviceLayoutRoot(t), "internal/media/adapter", adapter, "*.go")
-		files, err := filepath.Glob(pattern)
-		if err != nil || len(files) == 0 {
-			t.Fatalf("locate Media %s adapter: %v", adapter, err)
-		}
-		for _, path := range files {
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, imported := range file.Imports {
-				if strings.Contains(imported.Path.Value, "/creation/workspace/application") {
-					t.Errorf("%s: Media adapters must expose their own contracts: %s", filepath.Base(path), imported.Path.Value)
-				}
-			}
-		}
+func TestSubjectCatalogueUsesWorkspaceProjectScope(t *testing.T) {
+	path := filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres/subject_catalogue.go")
+	positions := token.NewFileSet()
+	file, err := parser.ParseFile(positions, path, nil, 0)
+	if err != nil {
+		t.Fatal(err)
 	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		literal, ok := node.(*ast.BasicLit)
+		if !ok || literal.Kind != token.STRING {
+			return true
+		}
+		value, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(value, `"`, "")), "workspace.project") {
+			t.Errorf("%s: subject catalogue must receive candidate project scope from Workspace", positions.Position(literal.Pos()))
+		}
+		return true
+	})
 }
