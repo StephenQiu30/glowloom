@@ -435,12 +435,17 @@ it("recovers a lost Stop response from Go and never submits a second Stop decisi
   });
   calls.run.mockResolvedValue(running);
   let status: Record<string, unknown> = { authorization_revision: 1 };
-  calls.control.mockImplementation(async () => status);
+  calls.control.mockImplementation(async ({ request_id }) =>
+    request_id
+      ? { ...status, request_decision: status.current_decision }
+      : status,
+  );
   calls.command.mockImplementation(async () => {
     status = {
       authorization_revision: 2,
       current_decision: {
         root_run_id: rid,
+        session_id: sid,
         decision_id: "stop-decision",
         authorization_revision: 2,
         action: "stop",
@@ -460,9 +465,421 @@ it("recovers a lost Stop response from Go and never submits a second Stop decisi
   await waitFor(() => expect(result.current.runs).toHaveLength(1));
   await act(() => result.current.stop());
   expect(result.current.stopping).toBe(true);
+  expect(result.current.error).toBe("");
   await act(() => result.current.stop());
   expect(calls.command).toHaveBeenCalledTimes(1);
 });
+
+it.each([
+  { earlier: { authorization_revision: 1 }, delivery: "pending" },
+  {
+    earlier: {
+      authorization_revision: 2,
+      current_decision: {
+        root_run_id: rid,
+        decision_id: "stop",
+        action: "stop",
+        authorization_revision: 2,
+      },
+      delivery_status: "pending",
+    },
+    delivery: "applied",
+  },
+])(
+  "keeps a Stop decision at $delivery when its history read resolves late",
+  async ({ earlier, delivery }) => {
+    const initial = Promise.withResolvers<API.ControlStatus>();
+    const running = {
+      ...snapshot,
+      state: { ...snapshot.state, status: "running" },
+    };
+    const decision = {
+      root_run_id: rid,
+      session_id: sid,
+      decision_id: "stop",
+      action: "stop",
+      authorization_revision: 2,
+    };
+    const currentControl = {
+      authorization_revision: 2,
+      current_decision: decision,
+      delivery_status: delivery,
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      title: "历史",
+      execution_revision: 2,
+      run: running,
+    });
+    calls.run.mockResolvedValue(running);
+    calls.control
+      .mockReturnValueOnce(initial.promise)
+      .mockResolvedValueOnce({ authorization_revision: 1 })
+      .mockResolvedValueOnce(currentControl);
+    calls.command.mockResolvedValue({ decision, delivery_status: "pending" });
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        sessionID: sid,
+      }),
+    );
+    await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+    await act(() => result.current.stop());
+    expect(result.current.control?.delivery_status).toBe(delivery);
+    await act(async () => initial.resolve(earlier));
+    expect(result.current.control?.delivery_status).toBe(delivery);
+    expect(result.current.stopping).toBe(delivery === "pending");
+  },
+);
+
+it("does not publish an old run's control after a new run is accepted", async () => {
+  const initial = Promise.withResolvers<API.ControlStatus>();
+  const nextRun = "00000000-0000-4000-8000-000000000004";
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "历史",
+    execution_revision: 2,
+    run: snapshot,
+  });
+  calls.control.mockReturnValueOnce(initial.promise);
+  calls.start.mockResolvedValue({ ...receipt, root_run_id: nextRun });
+  calls.run.mockResolvedValue({ ...snapshot, root_run_id: nextRun });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      sessionID: sid,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(result.current.activeRunID).toBe(nextRun);
+  await act(async () =>
+    initial.resolve({
+      authorization_revision: 2,
+      current_decision: {
+        root_run_id: rid,
+        decision_id: "previous",
+        authorization_revision: 2,
+        action: "stop",
+      },
+      delivery_status: "pending",
+    }),
+  );
+  expect(result.current.control).toBeNull();
+});
+
+it("keeps a durable Stop visible across a failed read and failed poll until delivery settles", async () => {
+  const running = {
+    ...snapshot,
+    state: { ...snapshot.state, status: "running" },
+  };
+  const decision = {
+    root_run_id: rid,
+    session_id: sid,
+    decision_id: "stop",
+    action: "stop",
+    authorization_revision: 2,
+  };
+  const unavailable = new RequestError("dependency_unavailable", 503);
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "历史",
+    execution_revision: 2,
+    run: running,
+  });
+  calls.run.mockResolvedValue(running);
+  calls.control
+    .mockResolvedValueOnce({ authorization_revision: 1 })
+    .mockResolvedValueOnce({ authorization_revision: 1 })
+    .mockRejectedValueOnce(unavailable)
+    .mockRejectedValueOnce(unavailable)
+    .mockResolvedValue({
+      authorization_revision: 2,
+      current_decision: decision,
+      delivery_status: "applied",
+      application_receipt: {
+        receipt_id: "receipt",
+        decision_id: "stop",
+        authorization_revision: 2,
+        status: "applied",
+      },
+    });
+  calls.command.mockResolvedValue({ decision, delivery_status: "pending" });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      sessionID: sid,
+    }),
+  );
+  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  vi.useFakeTimers();
+  try {
+    await act(() => result.current.stop());
+    expect(result.current.stopping).toBe(true);
+    expect(result.current.error).toContain("结果待确认");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.stopping).toBe(true);
+    expect(result.current.error).toContain("结果待确认");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.stopping).toBe(false);
+    expect(result.current.error).toBe("");
+    expect(calls.command).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("looks up an uncertain Pause by its original key before considering a new command", async () => {
+  const running = {
+    ...snapshot,
+    state: { ...snapshot.state, status: "running" },
+  };
+  const decision = {
+    root_run_id: rid,
+    session_id: sid,
+    decision_id: "pause",
+    action: "pause",
+    authorization_revision: 2,
+  };
+  const currentControl = {
+    authorization_revision: 2,
+    current_decision: decision,
+    delivery_status: "pending",
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "历史",
+    execution_revision: 2,
+    run: running,
+  });
+  calls.run.mockResolvedValue(running);
+  calls.control
+    .mockResolvedValueOnce({ authorization_revision: 1 })
+    .mockResolvedValueOnce({ authorization_revision: 1 })
+    .mockRejectedValueOnce(new RequestError("dependency_unavailable", 503))
+    .mockResolvedValue({
+      ...currentControl,
+      request_decision: decision,
+      request_delivery_status: "pending",
+    });
+  calls.command.mockRejectedValue(new RequestError("network_error"));
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      sessionID: sid,
+    }),
+  );
+  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await act(() => result.current.command("pause"));
+  const originalKey = calls.command.mock.calls[0]![1].request_id;
+  await act(() => result.current.command("pause"));
+  expect(calls.command).toHaveBeenCalledOnce();
+  expect(
+    calls.control.mock.calls.slice(2).map(([route]) => route.request_id),
+  ).toEqual([originalKey, originalKey]);
+  expect(result.current.control?.current_decision?.decision_id).toBe("pause");
+});
+
+it("checks an absent control receipt read-only, then replays the frozen body on explicit retry", async () => {
+  const running = {
+    ...snapshot,
+    state: { ...snapshot.state, status: "running" },
+  };
+  const pause = {
+    root_run_id: rid,
+    session_id: sid,
+    decision_id: "pause",
+    action: "pause",
+    authorization_revision: 2,
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "历史",
+    execution_revision: 2,
+    run: running,
+  });
+  calls.run.mockResolvedValue(running);
+  let keyedReads = 0;
+  calls.control.mockImplementation(async ({ request_id }) => {
+    if (!request_id) return { authorization_revision: 1 };
+    keyedReads++;
+    if (keyedReads === 1) throw new RequestError("dependency_unavailable", 503);
+    if (keyedReads <= 3) throw new RequestError("not_found", 404);
+    return {
+      authorization_revision: 2,
+      current_decision: pause,
+      delivery_status: "pending",
+      request_decision: pause,
+    };
+  });
+  calls.command
+    .mockRejectedValueOnce(new RequestError("network_error"))
+    .mockResolvedValueOnce({ decision: pause, delivery_status: "pending" });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      sessionID: sid,
+    }),
+  );
+  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await act(() => result.current.command("pause"));
+  await act(async () => result.current.refresh());
+  expect(keyedReads).toBe(2);
+  expect(calls.command).toHaveBeenCalledOnce();
+  await act(() => result.current.command("pause"));
+  expect(calls.command).toHaveBeenCalledTimes(2);
+  expect(calls.command.mock.calls[0]![1]).toEqual(
+    calls.command.mock.calls[1]![1],
+  );
+  expect(result.current.error).toBe("");
+});
+
+it("retains the original control request across hidden access and permits read-only confirmation", async () => {
+  const running = {
+    ...snapshot,
+    state: { ...snapshot.state, status: "running" },
+  };
+  const decision = {
+    root_run_id: rid,
+    session_id: sid,
+    decision_id: "pause",
+    action: "pause",
+    authorization_revision: 2,
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 2,
+    run: running,
+  });
+  calls.run.mockResolvedValue(running);
+  let readable = true;
+  calls.control.mockImplementation(async ({ request_id }) => {
+    if (!readable) throw new RequestError("agent_not_found", 404);
+    return request_id
+      ? {
+          authorization_revision: 2,
+          current_decision: decision,
+          request_decision: decision,
+          delivery_status: "pending",
+        }
+      : { authorization_revision: 1 };
+  });
+  calls.command.mockImplementation(async () => {
+    readable = false;
+    throw new RequestError("network_error");
+  });
+  const { result, rerender } = renderHook(
+    ({ writable }) =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        sessionID: sid,
+        writable,
+      }),
+    { initialProps: { writable: true } },
+  );
+  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await act(() => result.current.command("pause"));
+  const key = calls.command.mock.calls[0]![1].request_id;
+  await act(() => result.current.command("pause"));
+  expect(calls.command).toHaveBeenCalledOnce();
+  expect(result.current.error).toContain("暂未确认");
+  readable = true;
+  rerender({ writable: false });
+  await act(async () => result.current.refresh());
+  expect(calls.control.mock.lastCall?.[0].request_id).toBe(key);
+  expect(result.current.control?.current_decision?.decision_id).toBe("pause");
+  expect(result.current.error).toBe("");
+  expect(calls.command).toHaveBeenCalledOnce();
+});
+
+it.each(["approve", "reject"] as const)(
+  "does not submit the same proposal twice after a durable %s",
+  async (action) => {
+    const proposal = {
+      proposal_id: "proposal",
+      candidate_hash: "candidate",
+      candidate: { kind: "fixture" },
+    };
+    const acceptedDecision = {
+      root_run_id: rid,
+      session_id: sid,
+      decision_id: action,
+      action,
+      authorization_revision: 2,
+      ...(action === "approve"
+        ? {
+            proposal_id: proposal.proposal_id,
+            candidate_hash: proposal.candidate_hash,
+          }
+        : {}),
+    };
+    const newerPause = {
+      root_run_id: rid,
+      session_id: sid,
+      decision_id: "pause",
+      action: "pause",
+      authorization_revision: 3,
+    };
+    const waiting = {
+      ...snapshot,
+      state: { ...snapshot.state, status: "waiting_approval", proposal },
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      execution_revision: 2,
+      run: waiting,
+    });
+    calls.run.mockResolvedValue(waiting);
+    calls.control
+      .mockResolvedValueOnce({ authorization_revision: 1 })
+      .mockResolvedValueOnce({ authorization_revision: 1 })
+      .mockRejectedValueOnce(new RequestError("dependency_unavailable", 503))
+      .mockResolvedValue({
+        authorization_revision: 3,
+        current_decision: newerPause,
+        delivery_status: "pending",
+      });
+    calls.command.mockResolvedValue({
+      decision: acceptedDecision,
+      delivery_status: "pending",
+    });
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        enabled: true,
+        sessionID: sid,
+      }),
+    );
+    await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+    await act(() => result.current.command(action));
+    expect(result.current.control?.current_decision?.decision_id).toBe(action);
+    await act(() => result.current.command(action));
+    expect(calls.command).toHaveBeenCalledOnce();
+    expect(result.current.control?.current_decision?.decision_id).toBe("pause");
+    expect(result.current.error).toBe("");
+  },
+);
 it("reads the final committed snapshot before closing on a terminal event", async () => {
   const running = {
     ...snapshot,
