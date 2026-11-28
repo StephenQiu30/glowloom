@@ -131,10 +131,44 @@ it("offers the eligible models after the first catalog page", async () => {
   );
 });
 
-it("drops a completed catalog if scope changes while waiting for the rest of the view", async () => {
+it("publishes authorized history while the model catalog is waiting for its next page", async () => {
+  const secondPage = Promise.withResolvers<API.ModelPage>();
+  calls.models
+    .mockResolvedValueOnce({ items: [], next_cursor: "next" })
+    .mockReturnValueOnce(secondPage.promise);
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "已授权历史",
+    execution_revision: 2,
+    run: { ...snapshot, input: { draft: draft() } },
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(calls.models).toHaveBeenCalledTimes(2));
+  expect(result.current.session?.title).toBe("已授权历史");
+  expect(result.current.runs[0]?.snapshot.goal).toBe(snapshot.goal);
+  expect(result.current.canSend).toBe(false);
+  await act(async () => result.current.retry(rid));
+  expect(calls.start).not.toHaveBeenCalled();
+  await act(async () =>
+    secondPage.resolve({ items: [model], next_cursor: null }),
+  );
+  expect(result.current.model?.key).toBe("planner");
+  expect(result.current.canSend).toBe(true);
+});
+
+it("drops a late catalog when scope changes after the rest of the view is ready", async () => {
   setCreationScope("old-scope");
-  const skills = Promise.withResolvers<unknown[]>();
-  calls.skills.mockReturnValue(skills.promise);
+  const catalog = Promise.withResolvers<API.ModelPage>();
+  calls.models.mockReturnValue(catalog.promise);
   const { result } = renderHook(() =>
     useConversation({ ownerKey: "actor/space", projectID: pid, enabled: true }),
   );
@@ -143,9 +177,106 @@ it("drops a completed catalog if scope changes while waiting for the rest of the
   expect(result.current.model).toBeUndefined();
   await act(async () => {
     setCreationScope(null);
-    skills.resolve([]);
+    catalog.resolve({ items: [model] });
   });
   expect(result.current.model).toBeUndefined();
+});
+
+it("retries the model catalog independently of history and skills", async () => {
+  calls.models.mockRejectedValueOnce(
+    new RequestError("dependency_unavailable", 503),
+  );
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "已读历史",
+    execution_revision: 1,
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.modelCatalogError).toBeTruthy());
+  expect(result.current.session?.title).toBe("已读历史");
+  expect(result.current.canSend).toBe(false);
+  act(() => result.current.retryModelCatalog());
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  expect(result.current.modelCatalogError).toBe("");
+  expect(result.current.canSend).toBe(true);
+  expect(calls.models).toHaveBeenCalledTimes(2);
+  for (const load of [calls.read, calls.history, calls.current, calls.skills])
+    expect(load).toHaveBeenCalledOnce();
+});
+
+it("retains visible history but blocks new submissions until a failed history refresh is verified", async () => {
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "既有历史",
+    execution_revision: 2,
+    run: snapshot,
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  calls.current.mockRejectedValueOnce(
+    new RequestError("agent_unavailable", 503),
+  );
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  expect(result.current.session?.title).toBe("既有历史");
+  expect(result.current.canSend).toBe(false);
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.connection).toBe("connected");
+});
+
+it("revokes retained history if an access denial arrives after a transient history failure", async () => {
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "旧授权历史",
+    execution_revision: 2,
+    run: snapshot,
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(result.current.runs).toHaveLength(1));
+  const rejectedSession = Promise.withResolvers<API.SessionView>();
+  const pendingControl = Promise.withResolvers<API.ControlStatus>();
+  calls.history.mockRejectedValueOnce(
+    new RequestError("agent_unavailable", 503),
+  );
+  calls.read.mockReturnValueOnce(rejectedSession.promise);
+  calls.control.mockReturnValueOnce(pendingControl.promise);
+  act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  await act(async () =>
+    rejectedSession.reject(new RequestError("session_not_found", 404)),
+  );
+  expect(result.current.denied).toBe(true);
+  expect(result.current.session).toBeNull();
+  expect(result.current.runs).toEqual([]);
+  await act(async () => pendingControl.resolve({ authorization_revision: 9 }));
+  expect(result.current.control).toBeNull();
 });
 
 it("submits a frozen full draft once on double click and clears only after admission", async () => {
@@ -157,7 +288,7 @@ it("submits a frozen full draft once on double click and clears only after admis
       initialDraft: draft(),
     }),
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(async () => {
     await Promise.all([result.current.send(), result.current.send()]);
   });
@@ -179,7 +310,7 @@ it("finds the original accepted run after a lost response without starting anoth
       initialDraft: draft(),
     }),
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(() => result.current.send());
   expect(calls.start).toHaveBeenCalledTimes(1);
   expect(calls.submission).toHaveBeenCalledTimes(1);
@@ -231,12 +362,12 @@ it("keeps the original request and session when refreshing an unresolved send", 
       initialDraft: draft(),
     }),
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(() => result.current.send());
   const original = calls.start.mock.calls[0]![1].request_id;
   expect(result.current.phase).toBe("unknown");
   act(() => result.current.refresh());
-  await waitFor(() => expect(result.current.loading).toBe(false));
+  await waitFor(() => expect(result.current.checkingSubmission).toBe(false));
   expect(result.current.phase).toBe("unknown");
   expect(result.current.canRetrySubmission).toBe(true);
   expect(calls.start).toHaveBeenCalledTimes(1);
@@ -350,7 +481,7 @@ it("reads the final committed snapshot before closing on a terminal event", asyn
       initialDraft: draft(),
     }),
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(() => result.current.send());
   await waitFor(() => expect(calls.events).toHaveBeenCalled());
   const tail = {
@@ -471,7 +602,7 @@ it("hands the unsent draft to the accepted session before navigation", async () 
       onAccepted: navigate,
     }),
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   let sending!: Promise<void>;
   act(() => {
     sending = result.current.send();
@@ -577,7 +708,7 @@ it("blocks new input when an existing session cannot be read", async () => {
       initialDraft: draft(),
     }),
   );
-  await waitFor(() => expect(result.current.loading).toBe(false));
+  await waitFor(() => expect(result.current.historyLoading).toBe(false));
   expect(result.current.canSend).toBe(false);
   await act(() => result.current.send());
   expect(calls.start).not.toHaveBeenCalled();
@@ -607,7 +738,7 @@ it("pins the production obligation on the original request across an uncertain r
       }),
     { initialProps: { goalContract: original as API.GoalContract } },
   );
-  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  await waitFor(() => expect(result.current.canSend).toBe(true));
   await act(() => result.current.send());
   expect(calls.start.mock.calls[0]![1].goal_contract).toEqual(original);
   expect(calls.create.mock.calls[0]![1].canvas_id).toBe(

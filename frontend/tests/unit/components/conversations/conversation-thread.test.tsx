@@ -55,6 +55,7 @@ function controller() {
     activeRunID: "old",
     active: false,
     phase: "idle",
+    canStartSubmission: true,
     stopping: false,
     unresolved: [],
     retry: vi.fn(),
@@ -73,6 +74,17 @@ it("keeps the original attempt and uses only the submitted plain text", () => {
   expect(screen.queryByText("不得显示的派生指令")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重新生成" }));
   expect(c.retry).toHaveBeenCalledWith("old");
+});
+
+it("shows the original attempt while disabling a new run until submission is ready", () => {
+  const c = controller();
+  c.canStartSubmission = false;
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("原来的回复")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "重新生成" })).toHaveProperty(
+    "disabled",
+    true,
+  );
 });
 it("shows pending Stop separately from execution completion", () => {
   const c = controller();

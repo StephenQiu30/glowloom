@@ -72,11 +72,14 @@ interface View {
   summaries: Summary[];
   runs: Record<string, ConversationRun>;
   models: API.ModelResponse[];
+  modelCatalogLoading: boolean;
   modelCatalogError: string;
   skills: API.SkillVersion[];
+  skillsLoading: boolean;
   activeRunID: string | null;
   control: API.ControlStatus | null;
-  loading: boolean;
+  historyStatus: "loading" | "ready" | "unavailable";
+  checkingSubmission: boolean;
   error: string;
   phase: Phase;
   canRetrySubmission: boolean;
@@ -108,11 +111,14 @@ function initialView(identity: string, sessionID?: string): View {
     summaries: [],
     runs: {},
     models: [],
+    modelCatalogLoading: true,
     modelCatalogError: "",
     skills: [],
+    skillsLoading: true,
     activeRunID: null,
     control: null,
-    loading: true,
+    historyStatus: sessionID ? "loading" : "ready",
+    checkingSubmission: false,
     error: "",
     phase: "idle",
     canRetrySubmission: false,
@@ -211,6 +217,7 @@ export function useConversation({
     text: string;
   } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [modelRefreshKey, setModelRefreshKey] = useState(0);
   const signal = useRef<AbortSignal | null>(null),
     activeIdentity = useRef(identity),
     sid = useRef<string | null>(sessionID ?? null);
@@ -243,16 +250,23 @@ export function useConversation({
     (!!state.activeRunID &&
       (!activeRun || !terminalStatuses.has(activeRun.snapshot.state.status))) ||
     stopping;
+  const authorized = enabled && writable && !!projectID && !state.denied;
+  const submissionBusy =
+    state.historyStatus !== "ready" ||
+    state.modelCatalogLoading ||
+    !!state.modelCatalogError ||
+    state.skillsLoading ||
+    state.checkingSubmission ||
+    state.phase !== "idle" ||
+    state.unresolved.length > 0 ||
+    (!!state.sessionID && !state.session);
+  const canStartSubmission = authorized && !submissionBusy && !active;
   const allowed = canSubmitConversation({
     draft,
     planningModel: model,
-    authorized: enabled && writable && !!projectID && !state.denied,
+    authorized,
     budget: settings.budget,
-    busy:
-      state.loading ||
-      state.phase !== "idle" ||
-      state.unresolved.length > 0 ||
-      (!!state.sessionID && !state.session),
+    busy: submissionBusy,
     active,
   });
   const current = () =>
@@ -276,6 +290,7 @@ export function useConversation({
     (value: API.RunSnapshot, resetHistory = false) => {
       const run = requireRun(value, sid.current ?? "");
       patch((old) => {
+        if (old.denied) return old;
         const found = old.summaries.find(
           (item) => item.root_run_id === run.root_run_id,
         );
@@ -346,85 +361,107 @@ export function useConversation({
       old.identity === identity
         ? {
             ...old,
-            loading: true,
+            historyStatus: lookupSession ? "loading" : "ready",
             error: "",
             phase: pending.current ? "unknown" : old.phase,
           }
         : initialView(identity, sessionID),
     );
     if (!enabled || !projectID) {
-      setView({ ...initialView(identity, sessionID), loading: false });
+      setView({
+        ...initialView(identity, sessionID),
+        historyStatus: "unavailable",
+        modelCatalogLoading: false,
+        skillsLoading: false,
+      });
       return () => controller.abort();
     }
+    if (!lookupSession) return () => controller.abort();
     const options = { signal: controller.signal };
-    const inModelContext = captureProjectModelContext();
-    const isCurrent = () => !controller.signal.aborted && inModelContext();
-    void Promise.allSettled([
-      readProjectModelCatalog(
-        {
-          project_id: projectID,
-          capability: "text.generate",
-          mode: "text_to_text",
-          limit: 200,
-        },
-        options,
-      ),
-      listAgentSkills({ pid: projectID }, options),
-      lookupSession
-        ? Promise.all([
-            getAgentSession({ pid: projectID, sid: lookupSession }, options),
-            listAgentRuns({ pid: projectID, sid: lookupSession }, options),
-            getCurrentAgentSubmission(
-              { pid: projectID, sid: lookupSession },
-              options,
-            ),
-          ])
-        : Promise.resolve(null),
+    const inContext = captureProjectModelContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    function watchAccess<T>(read: Promise<T>): Promise<T> {
+      return read.catch((error: unknown) => {
+        if (isCurrent() && denied(error)) {
+          setQuote(null);
+          patch((old) => ({
+            ...old,
+            historyStatus: "unavailable",
+            error: message(error),
+            denied: true,
+            summaries: [],
+            runs: {},
+            session: null,
+            control: null,
+            activeRunID: null,
+            olderRuns: undefined,
+            unresolved: [],
+          }));
+          controller.abort();
+        }
+        throw error;
+      });
+    }
+    const route = { pid: projectID, sid: lookupSession };
+    void Promise.all([
+      watchAccess(getAgentSession(route, options)),
+      watchAccess(listAgentRuns(route, options)),
+      watchAccess(getCurrentAgentSubmission(route, options)),
     ])
-      .then(async ([catalog, skills, history]) => {
-        if (!isCurrent()) return;
-        patch((old) => ({
-          ...old,
-          models:
-            catalog.status === "fulfilled"
-              ? catalog.value.filter(
-                  (item) =>
-                    item.capability === "text.generate" &&
-                    modelAvailableForMode(item, "text_to_text"),
-                )
-              : [],
-          skills: skills.status === "fulfilled" ? skills.value : [],
-          modelCatalogError:
-            catalog.status === "rejected" ? message(catalog.reason) : "",
-          loading: false,
-        }));
-        if (history.status === "rejected") {
-          const inaccessible = denied(history.reason);
-          if (inaccessible) setQuote(null);
-          patch((old) =>
-            inaccessible
-              ? {
-                  ...old,
-                  error: message(history.reason),
-                  denied: true,
-                  summaries: [],
-                  runs: {},
-                  session: null,
-                  control: null,
-                  activeRunID: null,
-                }
-              : {
-                  ...old,
-                  error: message(history.reason),
-                  connection: "offline",
-                },
-          );
-          // Go decisions remain independently readable when execution is offline.
-          const knownRun = currentRunForRecovery();
-          if (!inaccessible && sameScope && lookupSession && knownRun) {
+      .then(
+        async ([session, page, submission]) => {
+          if (!isCurrent()) return;
+          if (
+            session.id !== lookupSession ||
+            session.project_id !== projectID ||
+            (canvasID && session.canvas_id !== canvasID)
+          )
+            throw new Error("session_scope_mismatch");
+          sid.current = session.id;
+          patch((old) => ({
+            ...old,
+            historyStatus: "ready",
+            denied: false,
+            session,
+            sessionID: session.id,
+            summaries: page.items,
+            olderRuns: page.next_cursor,
+            activeRunID:
+              session.run?.root_run_id ??
+              submission.active_run?.root_run_id ??
+              null,
+            unresolved: submission.unresolved_run_ids ?? [],
+          }));
+          if (session.run) {
+            applyRun(session.run);
             try {
               const control = await getAgentControlStatus(
-                { pid: projectID, sid: lookupSession, rid: knownRun },
+                {
+                  pid: projectID,
+                  sid: session.id,
+                  rid: session.run.root_run_id,
+                },
+                options,
+              );
+              if (isCurrent()) patch((old) => ({ ...old, control }));
+            } catch {
+              /* Agent read remains usable when the business receipt is still synchronizing. */
+            }
+          }
+        },
+        async (error: unknown) => {
+          if (!isCurrent()) return;
+          patch((old) => ({
+            ...old,
+            historyStatus: "unavailable",
+            error: message(error),
+          }));
+          // Go decisions remain independently readable when execution is offline.
+          const knownRun = currentRunForRecovery();
+          if (sameScope && knownRun) {
+            try {
+              const control = await getAgentControlStatus(
+                { ...route, rid: knownRun },
                 options,
               );
               if (isCurrent()) patch((old) => ({ ...old, control }));
@@ -432,45 +469,15 @@ export function useConversation({
               /* Keep the last acknowledged business facts. */
             }
           }
-          return;
-        }
-        if (!history.value) return;
-        const [session, page, submission] = history.value;
-        if (
-          session.id !== lookupSession ||
-          session.project_id !== projectID ||
-          (canvasID && session.canvas_id !== canvasID)
-        )
-          throw new Error("session_scope_mismatch");
-        sid.current = session.id;
-        patch((old) => ({
-          ...old,
-          session,
-          sessionID: session.id,
-          summaries: page.items,
-          olderRuns: page.next_cursor,
-          activeRunID:
-            session.run?.root_run_id ??
-            submission.active_run?.root_run_id ??
-            null,
-          unresolved: submission.unresolved_run_ids ?? [],
-        }));
-        if (session.run) {
-          applyRun(session.run);
-          try {
-            const control = await getAgentControlStatus(
-              { pid: projectID, sid: session.id, rid: session.run.root_run_id },
-              options,
-            );
-            if (isCurrent()) patch((old) => ({ ...old, control }));
-          } catch {
-            /* Agent read remains usable when the business receipt is still synchronizing. */
-          }
-        }
-      })
+        },
+      )
       .catch((error) => {
         if (isCurrent())
-          patch((old) => ({ ...old, error: message(error), loading: false }));
+          patch((old) => ({
+            ...old,
+            error: message(error),
+            historyStatus: "unavailable",
+          }));
       });
     return () => controller.abort();
   }, [
@@ -483,6 +490,68 @@ export function useConversation({
     patch,
     applyRun,
   ]);
+
+  useEffect(() => {
+    if (!enabled || !projectID) return;
+    const controller = new AbortController();
+    const inContext = captureProjectModelContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    patch((old) => ({ ...old, modelCatalogLoading: true }));
+    void readProjectModelCatalog(
+      {
+        project_id: projectID,
+        capability: "text.generate",
+        mode: "text_to_text",
+        limit: 200,
+      },
+      { signal: controller.signal },
+    )
+      .then((models) => {
+        if (!isCurrent()) return;
+        patch((old) => ({
+          ...old,
+          models: models.filter(
+            (item) =>
+              item.capability === "text.generate" &&
+              modelAvailableForMode(item, "text_to_text"),
+          ),
+          modelCatalogLoading: false,
+          modelCatalogError: "",
+        }));
+      })
+      .catch((error) => {
+        if (isCurrent())
+          patch((old) => ({
+            ...old,
+            models: [],
+            modelCatalogLoading: false,
+            modelCatalogError: message(error),
+          }));
+      });
+    return () => controller.abort();
+  }, [enabled, projectID, refreshKey, modelRefreshKey, patch]);
+
+  useEffect(() => {
+    if (!enabled || !projectID) return;
+    const controller = new AbortController();
+    const inContext = captureProjectModelContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    patch((old) => ({ ...old, skillsLoading: true }));
+    void listAgentSkills(
+      { pid: projectID },
+      { signal: controller.signal },
+    ).then(
+      (skills) => {
+        if (isCurrent())
+          patch((old) => ({ ...old, skills, skillsLoading: false }));
+      },
+      () => {
+        if (isCurrent())
+          patch((old) => ({ ...old, skills: [], skillsLoading: false }));
+      },
+    );
+    return () => controller.abort();
+  }, [enabled, projectID, refreshKey, patch]);
 
   const receiveEvent = useCallback(
     (event: ServerEvent) => {
@@ -953,7 +1022,7 @@ export function useConversation({
           { signal: controller.signal },
         );
         if (controller.signal.aborted) return;
-        patch((old) => ({ ...old, control: status }));
+        patch((old) => (old.denied ? old : { ...old, control: status }));
         await loadRun(runID);
         if (
           status.delivery_status === "applied" ||
@@ -991,19 +1060,21 @@ export function useConversation({
     if (
       !previous?.input ||
       !terminalStatuses.has(previous.state.status) ||
-      active ||
+      !previous.execution_available ||
+      !canStartSubmission ||
       flight.current ||
-      !writable ||
+      !current() ||
       !sid.current
     )
       return;
+    const historySignal = signal.current;
     flight.current = true;
     try {
       const currentState = await getCurrentAgentSubmission(
         { pid: projectID, sid: sid.current },
-        { signal: signal.current ?? undefined },
+        { signal: historySignal ?? undefined },
       );
-      if (!current()) return;
+      if (historySignal !== signal.current || !current()) return;
       if (currentState.unresolved_run_ids?.length) {
         patch((old) => ({
           ...old,
@@ -1076,9 +1147,12 @@ export function useConversation({
     settings,
     changeSettings,
     models: state.models,
+    modelCatalogLoading: state.modelCatalogLoading,
     modelCatalogError: state.modelCatalogError,
+    retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
     skills: state.skills,
+    skillsLoading: state.skillsLoading,
     session: state.session,
     sessionID: state.sessionID,
     summaries: state.summaries,
@@ -1092,11 +1166,13 @@ export function useConversation({
     control: state.control,
     phase: state.phase,
     canRetrySubmission: state.canRetrySubmission,
-    loading: state.loading,
+    historyLoading: state.historyStatus === "loading",
+    checkingSubmission: state.checkingSubmission,
     error: state.error,
     connection: state.connection,
     unresolved: state.unresolved,
     denied: state.denied,
+    canStartSubmission,
     canSend: allowed.allowed,
     sendReason: allowed.reason,
     hasOlderRuns: !!state.olderRuns,
@@ -1122,7 +1198,11 @@ export function useConversation({
       }
       if (flight.current) return;
       flight.current = true;
-      patch((old) => ({ ...old, loading: true, canRetrySubmission: false }));
+      patch((old) => ({
+        ...old,
+        checkingSubmission: true,
+        canRetrySubmission: false,
+      }));
       void submitPending(command, false)
         .catch(() => {
           if (current())
@@ -1135,7 +1215,7 @@ export function useConversation({
         .finally(() => {
           if (!current()) return;
           flight.current = false;
-          patch((old) => ({ ...old, loading: false }));
+          patch((old) => ({ ...old, checkingSubmission: false }));
         });
     },
   };

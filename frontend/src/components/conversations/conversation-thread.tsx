@@ -138,10 +138,8 @@ export function ConversationThread({
                     className="pointer-coarse:min-h-11"
                     disabled={
                       !writable ||
-                      c.active ||
-                      c.unresolved.length > 0 ||
-                      !s.execution_available ||
-                      c.phase !== "idle"
+                      !c.canStartSubmission ||
+                      !s.execution_available
                     }
                     onClick={() => void c.retry(s.root_run_id)}
                   >
