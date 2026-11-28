@@ -97,26 +97,17 @@ func TestModelCatalogForPresetDynamicallyIncludesAdminTemplates(t *testing.T) {
 	require.True(t, found, "catalog must dynamically expose administrator-configured model templates")
 }
 
-func TestOpenRouterAndVercelCandidatesContainFourCoreFamilies(t *testing.T) {
-	for _, adapter := range []string{"openrouter", "vercel"} {
-		catalog := catalogfixture.BuiltinModelCatalog(adapter)
-		require.NotEmpty(t, catalog.Models)
-		var hasChatGPT, hasAnthropic, hasGemini, hasGrok bool
-		for _, m := range catalog.Models {
-			switch m.Key {
-			case adapter + "-gpt-6-1-sol", "or-gpt-6-1-sol", "vercel-gpt-6-1-sol":
-				hasChatGPT = true
-			case adapter + "-claude-sonnet-5-5", "or-claude-sonnet-5-5", "vercel-claude-sonnet-5-5":
-				hasAnthropic = true
-			case adapter + "-gemini-4-argon", "or-gemini-4-argon", "vercel-gemini-4-argon":
-				hasGemini = true
-			case adapter + "-grok-4-7", "or-grok-4-7", "vercel-grok-4-7":
-				hasGrok = true
-			}
-		}
-		require.True(t, hasChatGPT, "must contain ChatGPT family models")
-		require.True(t, hasAnthropic, "must contain Anthropic family models")
-		require.True(t, hasGemini, "must contain Gemini family models")
-		require.True(t, hasGrok, "must contain Grok family models")
+func TestOpenRouterCandidatesContainFourCoreFamilies(t *testing.T) {
+	assertCoreModelFamilies(t, catalogfixture.BuiltinModelCatalog("openrouter"), "or")
+}
+
+func assertCoreModelFamilies(t *testing.T, catalog domain.ModelCandidateCatalog, prefix string) {
+	t.Helper()
+	keys := make([]string, 0, len(catalog.Models))
+	for _, model := range catalog.Models {
+		keys = append(keys, model.Key)
+	}
+	for _, family := range []string{"gpt-6-1-sol", "claude-sonnet-5-5", "gemini-4-argon", "grok-4-7"} {
+		require.Contains(t, keys, prefix+"-"+family)
 	}
 }

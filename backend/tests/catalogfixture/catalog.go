@@ -78,7 +78,8 @@ func source(adapter string) (domain.PresetDocument, domain.ModelCandidateCatalog
 	return document, catalog
 }
 
-// BuiltinModelCatalog reads the latest cloud catalog or runtime-only Codex fixture.
+// BuiltinModelCatalog reads explicit candidate rows from the SQL JSON seed or the runtime-only Codex fixture.
+// SQL-expanded version snapshots are read from PostgreSQL in integration tests.
 func BuiltinModelCatalog(adapter string) domain.ModelCandidateCatalog {
 	if adapter == "codex" {
 		one := 1
