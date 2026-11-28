@@ -11,7 +11,7 @@ import (
 )
 
 func TestSubjectCatalogueUsesWorkspaceProjectScope(t *testing.T) {
-	assertUsesWorkspaceProjectAuthority(t, filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres/subject_catalogue.go"))
+	assertNoTableReference(t, filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres/subject_catalogue.go"), "workspace.project")
 }
 
 func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
@@ -20,11 +20,22 @@ func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
 		t.Fatalf("locate Media Tool PostgreSQL adapter: %v", err)
 	}
 	for _, path := range paths {
-		assertUsesWorkspaceProjectAuthority(t, path)
+		assertNoTableReference(t, path, "workspace.project")
 	}
 }
 
-func assertUsesWorkspaceProjectAuthority(t *testing.T, path string) {
+func TestCanvasOwnsSavedQuoteSourceSQL(t *testing.T) {
+	root := serviceLayoutRoot(t)
+	for _, path := range []string{
+		"internal/execution/operation/adapter/postgres/quote_canvas_source.go",
+		"internal/execution/operation/adapter/postgres/storyboard_quote.go",
+		"internal/app/aigateway/storyboard_quote.go",
+	} {
+		assertNoTableReference(t, filepath.Join(root, path), "canvas.")
+	}
+}
+
+func assertNoTableReference(t *testing.T, path, tablePrefix string) {
 	t.Helper()
 	positions := token.NewFileSet()
 	file, err := parser.ParseFile(positions, path, nil, 0)
@@ -40,8 +51,8 @@ func assertUsesWorkspaceProjectAuthority(t *testing.T, path string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(strings.ToLower(strings.ReplaceAll(value, `"`, "")), "workspace.project") {
-			t.Errorf("%s: project access must use the injected Workspace authority", positions.Position(literal.Pos()))
+		if strings.Contains(strings.ToLower(strings.ReplaceAll(value, `"`, "")), tablePrefix) {
+			t.Errorf("%s: table %q must be accessed through its owning module", positions.Position(literal.Pos()), tablePrefix)
 		}
 		return true
 	})

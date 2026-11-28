@@ -60,7 +60,7 @@ func (s *Store) CreateBatchFreeQuote(ctx context.Context, actor identityapp.Prin
 			return nil
 		}
 		now := time.Now().UTC()
-		batchScope, err := readBatchQuoteSourceScope(tx, input, project)
+		batchScope, err := s.readBatchQuoteSourceScope(tx, input, project)
 		if err != nil {
 			return err
 		}

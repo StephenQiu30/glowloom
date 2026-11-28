@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
@@ -34,7 +35,7 @@ func editorDraftStore(db *gorm.DB) *operationEditorPromptStore {
 	})}
 }
 func editorOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorSnapshots { return editorDraftStore(tx) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithExecutionAvailability(fixtureExecutionAvailability)
+	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorSnapshots { return editorDraftStore(tx) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithExecutionAvailability(fixtureExecutionAvailability)
 }
 func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	db := operationStoreDB(t)

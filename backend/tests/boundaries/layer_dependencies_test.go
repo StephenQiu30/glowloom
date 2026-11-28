@@ -66,6 +66,9 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if strings.HasPrefix(source, "internal/execution/catalog/") && strings.HasPrefix(target, "internal/execution/operation/") {
 				t.Errorf("catalog must receive provider probe transport from composition: %s -> %s", source, target)
 			}
+			if internalModule(source) == "execution/operation" && strings.HasPrefix(target, "internal/creation/canvas/") {
+				t.Errorf("operation must receive saved canvas source facts from composition: %s -> %s", source, target)
+			}
 			if internalModule(source) == "media" && strings.HasPrefix(target, "internal/creation/script/") {
 				t.Errorf("media must receive script object removal authorization from composition: %s -> %s", source, target)
 			}

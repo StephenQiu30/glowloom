@@ -188,7 +188,7 @@ func (s *Store) prepareFreeQuoteItem(ctx context.Context, tx *gorm.DB, actor ide
 		return QuoteItem{}, "", err
 	}
 	input.ModelKey = modelKey
-	if _, err := readQuoteCanvasSource(tx, input.ProjectID, input.FreeQuoteItemInput); err != nil {
+	if _, err := s.readQuoteCanvasSource(tx, input.ProjectID, input.FreeQuoteItemInput); err != nil {
 		return QuoteItem{}, "", err
 	}
 	if input.Source != nil {

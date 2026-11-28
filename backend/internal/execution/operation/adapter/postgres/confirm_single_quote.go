@@ -107,7 +107,7 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 		}
 		var sourceChanged bool
 		if quoted.Source != nil && quoted.Source.ShotID != nil {
-			sourceChanged, err = storyboardSourceChanged(tx, quoted)
+			sourceChanged, err = s.storyboardSourceChanged(tx, quoted)
 			if err != nil {
 				return err
 			}

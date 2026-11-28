@@ -1,0 +1,119 @@
+package postgres
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+)
+
+// ReadQuoteSource resolves one saved node under the document share lock in the
+// already-authorized quote transaction. A storyboard confirmation can accept
+// a newer document revision when the individual shot revision still matches.
+func ReadQuoteSource(tx *gorm.DB, project uuid.UUID, key application.QuoteSourceKey, exactRevision bool) (application.QuoteSource, error) {
+	var document struct {
+		Revision int64
+		Kind     string
+	}
+	read := tx.Raw(`SELECT revision,kind FROM canvas.document WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete FOR SHARE`, key.CanvasID, project).Scan(&document)
+	if read.Error != nil {
+		return application.QuoteSource{}, fmt.Errorf("lock quote canvas source: %w", read.Error)
+	}
+	if read.RowsAffected != 1 {
+		return application.QuoteSource{}, application.ErrNotFound
+	}
+	if key.Revision > document.Revision || (exactRevision && key.Revision != document.Revision) {
+		return application.QuoteSource{}, &application.RevisionConflict{CurrentRevision: document.Revision}
+	}
+	var node struct{ NodeType, Config string }
+	read = tx.Raw(`SELECT node_type,config::text AS config FROM canvas.node WHERE id=?::uuid AND document_id=?::uuid AND NOT is_delete`, key.NodeID, key.CanvasID).Scan(&node)
+	if read.Error != nil {
+		return application.QuoteSource{}, fmt.Errorf("read quote canvas node: %w", read.Error)
+	}
+	if read.RowsAffected != 1 {
+		return application.QuoteSource{}, application.ErrNotFound
+	}
+	if node.NodeType == domain.NodeTypeStoryboard || key.ShotID != nil {
+		if document.Kind != "canvas" || node.NodeType != domain.NodeTypeStoryboard || key.ShotID == nil || key.ShotRevision == nil {
+			return application.QuoteSource{}, domain.ErrInvalidCommand
+		}
+		var config domain.NodeConfig
+		if json.Unmarshal([]byte(node.Config), &config) != nil || config.IsOpaque() || config.Storyboard == nil {
+			return application.QuoteSource{}, domain.ErrInvalidCommand
+		}
+		for _, shot := range config.Storyboard.Shots {
+			if shot.ID != *key.ShotID {
+				continue
+			}
+			if shot.Revision != *key.ShotRevision {
+				return application.QuoteSource{}, domain.ErrStoryboardConflict
+			}
+			return application.QuoteSource{Shot: &shot.StoryboardDraft}, nil
+		}
+		return application.QuoteSource{}, domain.ErrStoryboardConflict
+	}
+	switch node.NodeType {
+	case domain.NodeTypeGeneration:
+		var config domain.NodeConfig
+		if key.RowID != nil || json.Unmarshal([]byte(node.Config), &config) != nil || config.Generation == nil {
+			return application.QuoteSource{}, domain.ErrInvalidCommand
+		}
+		return application.QuoteSource{Generation: config.Generation}, nil
+	case domain.NodeTypeBatchTable:
+		var config domain.NodeConfig
+		if key.RowID == nil || json.Unmarshal([]byte(node.Config), &config) != nil || config.BatchTable == nil || config.BatchTable.Concurrency < 1 || config.BatchTable.Concurrency > 32 {
+			return application.QuoteSource{}, domain.ErrInvalidCommand
+		}
+		return selectQuoteBatch(tx, key, *config.BatchTable)
+	default:
+		if key.RowID != nil {
+			return application.QuoteSource{}, domain.ErrInvalidCommand
+		}
+		return application.QuoteSource{}, nil
+	}
+}
+
+func selectQuoteBatch(tx *gorm.DB, key application.QuoteSourceKey, batch domain.BatchTableConfig) (application.QuoteSource, error) {
+	for _, row := range batch.Rows {
+		if row.ID != *key.RowID {
+			continue
+		}
+		if !row.Enabled {
+			break
+		}
+		prompt := strings.TrimSpace(batch.GlobalPrompt)
+		if prompt == "" {
+			prompt = row.Prompt
+		}
+		return application.QuoteSource{Batch: &application.QuoteBatch{
+			Mode: batch.Mode, Prompt: prompt, OutputCount: batch.OutputCount, Concurrency: batch.Concurrency,
+			Params: batch.Params, ModelProfileID: batch.ModelProfileID,
+			ReadAssets: func() ([]uuid.UUID, error) { return readQuoteBatchAssets(tx, key.CanvasID, row.InputNodeIDs) },
+		}}, nil
+	}
+	return application.QuoteSource{}, domain.ErrInvalidCommand
+}
+
+func readQuoteBatchAssets(tx *gorm.DB, canvas uuid.UUID, nodes []*uuid.UUID) ([]uuid.UUID, error) {
+	assets := make([]uuid.UUID, 0, len(nodes))
+	for _, nodeID := range nodes {
+		if nodeID == nil {
+			continue
+		}
+		var ref struct{ RefID *uuid.UUID }
+		read := tx.Raw(`SELECT ref_id FROM canvas.node WHERE id=?::uuid AND document_id=?::uuid AND node_type=? AND ref_type=? AND NOT is_delete`, *nodeID, canvas, domain.NodeTypeImage, domain.RefTypeMediaAsset).Scan(&ref)
+		if read.Error != nil {
+			return nil, fmt.Errorf("read source reference node: %w", read.Error)
+		}
+		if read.RowsAffected != 1 || ref.RefID == nil {
+			return nil, domain.ErrInvalidCommand
+		}
+		assets = append(assets, *ref.RefID)
+	}
+	return assets, nil
+}

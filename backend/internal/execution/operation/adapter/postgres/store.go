@@ -35,8 +35,22 @@ type Store struct {
 	platformAccess             PlatformAccessFactory
 	editorSnapshots            func(*gorm.DB) application.EditorSnapshots
 	promptCompiler             func(*gorm.DB) application.QuotePromptCompiler
+	quoteSources               func(*gorm.DB) application.QuoteSourceReader
 	subjectMedia               func(*gorm.DB) application.SubjectMediaAccess
 	creditOperationSagaEnabled bool
+}
+
+// WithQuoteSourceReader injects the transaction-bound Canvas reader for saved input.
+func (s *Store) WithQuoteSourceReader(factory func(*gorm.DB) application.QuoteSourceReader) *Store {
+	s.quoteSources = factory
+	return s
+}
+
+func (s *Store) quoteSource(tx *gorm.DB) application.QuoteSourceReader {
+	if s.quoteSources == nil {
+		return nil
+	}
+	return s.quoteSources(tx)
 }
 
 // WithExecutionAvailability injects the catalog's transaction-bound execution gate.

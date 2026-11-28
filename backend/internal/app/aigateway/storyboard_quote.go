@@ -10,12 +10,11 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
-	operationpg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
@@ -25,7 +24,7 @@ func checkStoryboardQuoteInput(tx *gorm.DB, projectID uuid.UUID, in operationhtt
 		in.Capability != "video.generate" || in.Mode != "text2video" || in.OutputCount != 1 || len(in.MediaInputs) != 0 {
 		return domain.ErrInvalid
 	}
-	shot, err := operationpg.ReadStoryboardQuoteShot(tx, projectID, *in.Source, true)
+	shot, err := operation.ReadStoryboardQuoteShot(operationwire.ProvideQuoteSourceReader(tx), projectID, *in.Source, true)
 	switch {
 	case errors.Is(err, operation.ErrPublicNotFound):
 		return operation.ErrQuoteSourceStale
@@ -34,7 +33,7 @@ func checkStoryboardQuoteInput(tx *gorm.DB, projectID uuid.UUID, in operationhtt
 	case err != nil:
 		return err
 	}
-	if !storyboardInputMatches(shot, in.Prompt, in.Params) {
+	if in.Prompt != shot.Prompt || !operation.StoryboardShotDurationMatches(shot.DurationMS, in.Params) {
 		return domain.ErrInvalid
 	}
 	return checkStoryboardConsumption(tx, projectID, uuid.Nil, *in.Source)
@@ -47,14 +46,14 @@ type storyboardQuoteSource struct {
 
 func checkStoryboardConfirmation(tx *gorm.DB, call domain.Call, frozenSource storyboardQuoteSource) error {
 	source := frozenSource.CanvasSource
-	shot, err := operationpg.ReadStoryboardQuoteShot(tx, call.Project, source, false)
+	shot, err := operation.ReadStoryboardQuoteShot(operationwire.ProvideQuoteSourceReader(tx), call.Project, source, false)
 	switch {
 	case errors.Is(err, operation.ErrPublicNotFound), errors.Is(err, operation.ErrInvalidFreeQuote):
 		return operation.ErrQuoteSourceStale
 	case err != nil:
 		return err
 	}
-	prompt, memoryVersion, err := storyboardMemoryPrompt(tx, call.Project, source.ShotID, storyboardPrompt(shot))
+	prompt, memoryVersion, err := storyboardMemoryPrompt(tx, call.Project, source.ShotID, shot.Prompt)
 	if err != nil {
 		return err
 	}
@@ -117,14 +116,6 @@ func storyboardMemoryPrompt(tx *gorm.DB, project uuid.UUID, shot *uuid.UUID, pro
 		out.WriteString(memory.Statement)
 	}
 	return out.String(), workspacepg.ProjectMemoryVersion(effective), nil
-}
-
-func storyboardInputMatches(shot canvasdomain.StoryboardShot, prompt string, params json.RawMessage) bool {
-	return prompt == storyboardPrompt(shot) && operation.StoryboardShotDurationMatches(shot.DurationMS, params)
-}
-
-func storyboardPrompt(shot canvasdomain.StoryboardShot) string {
-	return operation.StoryboardShotPrompt(shot.Title, shot.Action, shot.Dialogue, shot.Camera, shot.Sound)
 }
 
 func storyboardModelParams(model domain.Model, params json.RawMessage) (json.RawMessage, error) {
