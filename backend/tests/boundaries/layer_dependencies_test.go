@@ -60,6 +60,9 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if strings.HasPrefix(source, "internal/creation/script/") && strings.HasPrefix(target, "internal/creation/document/") {
 				t.Errorf("script must receive document extraction from composition: %s -> %s", source, target)
 			}
+			if strings.HasPrefix(source, "internal/creation/prompt/") && strings.HasPrefix(target, "internal/creation/canvas/") {
+				t.Errorf("prompt must receive canvas input reads from composition: %s -> %s", source, target)
+			}
 			if !inner {
 				continue
 			}

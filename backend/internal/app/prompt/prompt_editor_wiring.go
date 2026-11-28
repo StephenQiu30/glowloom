@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
+	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
@@ -18,6 +20,14 @@ import (
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 )
+
+// ProvideDraftStore binds the source facts to the same transaction as project authorization.
+func ProvideDraftStore(db *gorm.DB, subjectSources func(*gorm.DB) promptapp.SubjectSources) *pgprompt.DraftStore {
+	return pgprompt.NewDraftStore(db, pgprompt.DraftFactories{
+		Access: DraftAccess, SubjectSources: subjectSources,
+		CanvasInputs: func(tx *gorm.DB) promptapp.CanvasInputs { return pgcanvas.NewGenerationInputs(tx) },
+	})
+}
 
 // DraftAccess authorizes a prompt draft through the current project content scope.
 func DraftAccess(tx *gorm.DB) promptapp.DraftAccess {

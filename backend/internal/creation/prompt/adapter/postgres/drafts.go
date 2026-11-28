@@ -16,38 +16,46 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
+// DraftFactories bind authority and source owners to the draft transaction.
+type DraftFactories struct {
+	Access         func(*gorm.DB) application.DraftAccess
+	CanvasInputs   func(*gorm.DB) application.CanvasInputs
+	SubjectSources func(*gorm.DB) application.SubjectSources
+}
+
 // DraftStore persists complete private intent and permanent request receipts.
 type DraftStore struct {
-	db             *gorm.DB
-	access         func(*gorm.DB) application.DraftAccess
-	subjectSources func(*gorm.DB) application.SubjectSources
+	db        *gorm.DB
+	factories DraftFactories
 }
 
-// NewDraftStore injects transaction-scoped project authorization.
-func NewDraftStore(db *gorm.DB, access func(*gorm.DB) application.DraftAccess) *DraftStore {
-	return &DraftStore{db: db, access: access}
-}
-
-// WithSubjectSources binds unified subject facts to each owning transaction.
-func (s *DraftStore) WithSubjectSources(factory func(*gorm.DB) application.SubjectSources) *DraftStore {
-	s.subjectSources = factory
-	return s
+// NewDraftStore injects transaction-scoped project and input dependencies.
+func NewDraftStore(db *gorm.DB, factories DraftFactories) *DraftStore {
+	return &DraftStore{db: db, factories: factories}
 }
 
 func (s *DraftStore) sources(tx *gorm.DB) application.SubjectSources {
-	if s.subjectSources == nil {
+	if s.factories.SubjectSources == nil {
 		return nil
 	}
-	return s.subjectSources(tx)
+	return s.factories.SubjectSources(tx)
 }
+
+func (s *DraftStore) canvas(tx *gorm.DB) application.CanvasInputs {
+	if s.factories.CanvasInputs == nil {
+		return nil
+	}
+	return s.factories.CanvasInputs(tx)
+}
+
 func (s *DraftStore) authorize(ctx context.Context, tx *gorm.DB, a application.Actor, p uuid.UUID, write bool) error {
 	if a.ID == uuid.Nil || p == uuid.Nil {
 		return application.ErrDraftNotFound
 	}
-	if s.access == nil {
+	if s.factories.Access == nil {
 		return errUnavailable
 	}
-	return s.access(tx).AuthorizeDraft(ctx, a, p, write)
+	return s.factories.Access(tx).AuthorizeDraft(ctx, a, p, write)
 }
 
 // ReadDraft authorizes before returning the caller-owned draft.

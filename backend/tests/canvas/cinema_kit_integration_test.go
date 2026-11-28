@@ -10,7 +10,6 @@ import (
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
@@ -55,7 +54,7 @@ func TestCinemaKitPostgresYjsSaveEditReadAndDetach(t *testing.T) {
 	submit(domain.Operation{Type: "create_node", Node: &source}, domain.Operation{Type: "create_node", Node: &target}, domain.Operation{Type: "connect", Edge: &fixture.Edges[0]})
 	first := read()
 	firstTarget := find(first, target.ID)
-	inputReader := promptpg.NewDraftStore(runtime, promptwire.DraftAccess)
+	inputReader := promptwire.ProvideDraftStore(runtime, nil)
 	readInput := func(d domain.Document) (prompt.Draft, error) {
 		n := find(d, target.ID)
 		return inputReader.ReadInput(t.Context(), promptActor(actor), project, prompt.InputSource{Kind: "canvas_input", CanvasID: doc.ID, CanvasRevision: d.Revision, NodeID: target.ID, InputRevision: n.InputRevision}, false)

@@ -7,11 +7,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
@@ -28,7 +31,7 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 	store := canvasStore(runtime)
 	reader := application.NewService(store)
 	writer := canvasfixture.NewEditService(store)
-	inputReader := promptpg.NewDraftStore(runtime, promptwire.DraftAccess)
+	inputReader := promptwire.ProvideDraftStore(runtime, nil)
 	for _, kind := range []string{"text", "image", "video", "audio"} {
 		t.Run(kind, func(t *testing.T) {
 			doc, err := reader.Create(t.Context(), actor, project, uuid.NewString(), application.CreateInput{Name: "Resource input " + kind})
@@ -82,6 +85,33 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), foreignProject, source, false); err == nil {
 				t.Fatal("cross-project input read")
 			}
+			if err := inputReader.AuthorizeOwner(t.Context(), promptActor(actor), foreignProject, source); err == nil {
+				t.Fatal("cross-project submission recovery")
+			}
+			if kind == "text" {
+				if err := runtime.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
+					if _, err := promptwire.ProvideDraftStore(tx, nil).ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil {
+						return err
+					}
+					for _, probe := range []struct {
+						query string
+						id    uuid.UUID
+					}{
+						{`SELECT 1 FROM canvas.document WHERE id=? FOR UPDATE NOWAIT`, source.CanvasID},
+						{`SELECT 1 FROM canvas.node WHERE id=? FOR UPDATE NOWAIT`, source.NodeID},
+					} {
+						var one int
+						err := owner.WithContext(t.Context()).Raw(probe.query, probe.id).Scan(&one).Error
+						var locked *pgconn.PgError
+						if !errors.As(err, &locked) || locked.Code != "55P03" {
+							t.Fatalf("input lock released before outer transaction ended: %v", err)
+						}
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			layout := canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, Operations: []domain.Operation{{Type: "set", NodeID: node.ID, Path: []string{"position"}, Value: raw(`{"x":55,"y":66}`)}}}
 			if r, err := writer.Submit(t.Context(), actor, doc.ID, uuid.NewString(), layout); err != nil || r.Status != "accepted" {
 				t.Fatal("layout", r, err)
@@ -117,6 +147,9 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, true); err == nil {
 				t.Fatal("deleted input remained executable")
 			}
+			if err := inputReader.AuthorizeOwner(t.Context(), promptActor(actor), project, source); !errors.Is(err, promptapp.ErrDraftNotFound) {
+				t.Fatalf("deleted node recovery authorization: %v", err)
+			}
 			if r, err := writer.Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, UndoOf: deleteKey}); err != nil || r.Status != "accepted" {
 				t.Fatal("restore input owner", r, err)
 			}
@@ -130,7 +163,7 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 }
 
 func TestResourceInputPostgresReadOnlyGraphAdmission(t *testing.T) {
-	for _, mutation := range []string{"unknown_config", "unknown_node", "unsupported_schema", "archived_project"} {
+	for _, mutation := range []string{"unknown_config", "invalid_config_shape", "unknown_node", "non_finite_geometry", "unsupported_schema", "archived_project"} {
 		t.Run(mutation, func(t *testing.T) {
 			owner := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
 			actor, project := seedCanvasActor(t, owner)
@@ -147,15 +180,22 @@ func TestResourceInputPostgresReadOnlyGraphAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: doc.ID, NodeID: node.ID, CanvasRevision: created.Revision, InputRevision: 1}
-			inputReader := promptpg.NewDraftStore(runtime, promptwire.DraftAccess)
+			inputReader := promptwire.ProvideDraftStore(runtime, nil)
 			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil {
 				t.Fatal("valid control input rejected", err)
+			}
+			if err := owner.WithContext(t.Context()).Exec(`INSERT INTO ai.creation_slot(actor_id,project_id,owner_key,epoch) VALUES(?,?,?,3)`, actor.ID, project, source.OwnerKey()).Error; err != nil {
+				t.Fatal(err)
 			}
 			switch mutation {
 			case "unknown_config":
 				err = owner.Exec(`UPDATE canvas.node SET config=config || '{"future_input_contract":true}'::jsonb WHERE id=?`, node.ID).Error
+			case "invalid_config_shape":
+				err = owner.Exec(`UPDATE canvas.node SET config=config || '{"draft":12}'::jsonb WHERE id=?`, node.ID).Error
 			case "unknown_node":
 				err = owner.Exec(`UPDATE canvas.node SET node_type='future' WHERE id=?`, other.ID).Error
+			case "non_finite_geometry":
+				err = owner.Exec(`UPDATE canvas.node SET x='NaN',width='Infinity',height='-Infinity' WHERE id=?`, other.ID).Error
 			case "unsupported_schema":
 				err = owner.Exec(`UPDATE canvas.document SET schema_version=99 WHERE id=?`, doc.ID).Error
 			case "archived_project":
@@ -167,9 +207,18 @@ func TestResourceInputPostgresReadOnlyGraphAdmission(t *testing.T) {
 			for _, confirm := range []bool{false, true} {
 				if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, confirm); err == nil {
 					t.Fatalf("read-only graph admitted generation input: confirm=%t", confirm)
-				} else if mutation != "archived_project" && !errors.Is(err, promptdomain.ErrInputStale) {
+				} else if mutation != "archived_project" && (!errors.Is(err, promptdomain.ErrInputStale) || !errors.Is(err, domain.ErrGraphReadOnly)) {
 					t.Fatal("read-only graph must use the recognized source-conflict response", err)
 				}
+			}
+			creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: runtime}}
+			current, err := creation.CurrentSubmission(t.Context(), actor, project, source)
+			if mutation == "archived_project" {
+				if err == nil {
+					t.Fatal("archived project retained submission recovery authority")
+				}
+			} else if err != nil || current.Epoch != 3 {
+				t.Fatalf("read-only graph prevented submission slot recovery: %+v, %v", current, err)
 			}
 		})
 	}

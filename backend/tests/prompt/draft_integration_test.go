@@ -23,7 +23,7 @@ func (a draftAccess) AuthorizeDraft(ctx context.Context, actor promptapp.Actor, 
 	return err
 }
 func draftStore(db *gorm.DB) *promptpg.DraftStore {
-	return promptpg.NewDraftStore(db, func(tx *gorm.DB) promptapp.DraftAccess { return draftAccess{tx} })
+	return promptpg.NewDraftStore(db, promptpg.DraftFactories{Access: func(tx *gorm.DB) promptapp.DraftAccess { return draftAccess{tx} }})
 }
 func TestEditorDraftPersistenceCASAndReplay(t *testing.T) {
 	f := newPreferenceFixture(t)

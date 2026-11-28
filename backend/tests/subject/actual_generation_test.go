@@ -58,7 +58,7 @@ type actualSubjectGeneration struct {
 }
 
 func actualSubjectDraftStore(db *gorm.DB) *pgprompt.DraftStore {
-	return pgprompt.NewDraftStore(db, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	return promptwire.ProvideDraftStore(db, subjectwire.NewPromptSources)
 }
 
 func actualSubjectOperationStore(db *gorm.DB, objects subjectwire.Objects) *pgoperation.Store {

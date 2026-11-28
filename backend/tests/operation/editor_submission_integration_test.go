@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
 
+	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -27,7 +28,10 @@ func (a editorAccess) AuthorizeDraft(ctx context.Context, actor promptapp.Actor,
 	return err
 }
 func editorDraftStore(db *gorm.DB) *operationEditorPromptStore {
-	return &operationEditorPromptStore{DraftStore: pgprompt.NewDraftStore(db, func(tx *gorm.DB) promptapp.DraftAccess { return editorAccess{tx} })}
+	return &operationEditorPromptStore{DraftStore: pgprompt.NewDraftStore(db, pgprompt.DraftFactories{
+		Access:       func(tx *gorm.DB) promptapp.DraftAccess { return editorAccess{tx} },
+		CanvasInputs: func(tx *gorm.DB) promptapp.CanvasInputs { return pgcanvas.NewGenerationInputs(tx) },
+	})}
 }
 func editorOperationStore(db *gorm.DB) *pgoperation.Store {
 	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorSnapshots { return editorDraftStore(tx) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithExecutionAvailability(fixtureExecutionAvailability)

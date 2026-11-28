@@ -34,7 +34,7 @@ func (c legacyPromptCompiler) Prepare(ctx context.Context, actor identity.Princi
 // ProvidePromptEditor retains the monolith's caller Tx while explicitly mapping
 // its old account reference to Prompt's minimum actor at this assembly boundary.
 func ProvidePromptEditor(tx *gorm.DB) operation.EditorSnapshots {
-	return legacyPromptEditor{store: pgprompt.NewDraftStore(tx, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources)}
+	return legacyPromptEditor{store: promptwire.ProvideDraftStore(tx, subjectwire.NewPromptSources)}
 }
 
 type legacyPromptEditor struct{ store *pgprompt.DraftStore }

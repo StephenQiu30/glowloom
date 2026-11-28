@@ -52,7 +52,7 @@ func checkModuleCycles(t *testing.T, imports moduleGraph) {
 	// package graph is acyclic. Remove entries as ownership boundaries improve.
 	existing := moduleGraph{
 		"creation/canvas":     {"creation/prompt": true, "creation/workspace": true, "media": true},
-		"creation/prompt":     {"creation/canvas": true, "creation/workspace": true},
+		"creation/prompt":     {"creation/workspace": true},
 		"creation/script":     {"creation/workspace": true, "media": true},
 		"creation/workspace":  {"creation/canvas": true, "execution/catalog": true, "media": true},
 		"execution/catalog":   {"execution/operation": true},

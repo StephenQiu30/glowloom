@@ -14,7 +14,6 @@ import (
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	subjectapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
@@ -77,7 +76,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 		t.Fatal("target gone")
 		return prompt.InputSource{}
 	}
-	inputReader := promptpg.NewDraftStore(runtime, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	inputReader := promptwire.ProvideDraftStore(runtime, subjectwire.NewPromptSources)
 	input := func(d canvas.Document) prompt.Draft {
 		t.Helper()
 		v, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, pointer(d), false)
