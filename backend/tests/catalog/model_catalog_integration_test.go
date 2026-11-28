@@ -131,14 +131,14 @@ func insertModelCatalogModel(ctx context.Context, t *testing.T, database *gorm.D
 	return modelID, versionID
 }
 
-func insertModelCatalogPrice(ctx context.Context, t *testing.T, database *gorm.DB, modelID uuid.UUID, versionNo int, effective time.Time) uuid.UUID {
+func insertModelCatalogPrice(ctx context.Context, t *testing.T, database *gorm.DB, modelID uuid.UUID, versionNo, baseMicros int, effective time.Time) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	if err := database.WithContext(ctx).Exec(`
 		INSERT INTO catalog.price_rule_version
 		  (id, model_profile_id, version_no, unit, rule, currency, effective_from)
-		VALUES (?::uuid, ?::uuid, ?, 'per_second', '{"base_micros":1000}'::jsonb, 'CNY', ?)
-	`, id.String(), modelID.String(), versionNo, effective).Error; err != nil {
+		VALUES (?::uuid, ?::uuid, ?, 'per_second', jsonb_build_object('base_micros',?::integer), 'CNY', ?)
+	`, id.String(), modelID.String(), versionNo, baseMicros, effective).Error; err != nil {
 		t.Fatalf("insert price: %v", err)
 	}
 	return id
@@ -159,10 +159,10 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	_, _ = insertModelCatalogModel(ctx, t, database, prefix+"-c", domestic, "video.generate", "disabled", "image2video", false)
 	_, _ = insertModelCatalogModel(ctx, t, database, prefix+"-d", domestic, "video.generate", "active", "image2video", false)
 	past := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
-	price := insertModelCatalogPrice(ctx, t, database, active, 1, past)
-	newer := insertModelCatalogPrice(ctx, t, database, active, 2, past)
-	insertModelCatalogPrice(ctx, t, database, active, 3, time.Now().Add(time.Hour))
-	foreignPrice := insertModelCatalogPrice(ctx, t, database, foreign, 1, past)
+	price := insertModelCatalogPrice(ctx, t, database, active, 1, 1500, past)
+	newer := insertModelCatalogPrice(ctx, t, database, active, 2, 2000, past)
+	insertModelCatalogPrice(ctx, t, database, active, 3, 2500, time.Now().Add(time.Hour))
+	foreignPrice := insertModelCatalogPrice(ctx, t, database, foreign, 1, 1000, past)
 	// A newer installed version supplies public limits and parameters only after
 	// the published release and validation point to that exact version.
 	current := uuid.New()
@@ -185,6 +185,11 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	require.Equal(t, 2, item.CurrentVersion.VersionNo)
 	require.True(t, slices.Equal([]string{"image2video"}, item.CurrentVersion.Modes))
 	require.Equal(t, newer, item.CurrentPrice.ID)
+	var rule struct {
+		BaseMicros int64 `json:"base_micros"`
+	}
+	require.NoError(t, json.Unmarshal(item.CurrentPrice.Rule, &rule))
+	require.EqualValues(t, 2000, rule.BaseMicros)
 	require.True(t, past.Equal(item.CurrentPrice.EffectiveFrom))
 	var limits struct {
 		MaxOutputs int `json:"max_outputs"`
@@ -211,6 +216,9 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	require.NoError(t, err)
 	require.Len(t, page.Models, 1)
 	require.Equal(t, foreign, page.Models[0].ID)
+	require.Equal(t, foreignPrice, page.Models[0].CurrentPrice.ID)
+	require.NoError(t, json.Unmarshal(page.Models[0].CurrentPrice.Rule, &rule))
+	require.EqualValues(t, 1000, rule.BaseMicros)
 	query.ModelKey = prefix + "-a"
 	query.Mode = "text2video"
 	page, err = store.ListModelsForProject(ctx, actor, query)

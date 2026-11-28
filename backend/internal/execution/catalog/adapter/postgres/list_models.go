@@ -77,7 +77,7 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 			LEFT JOIN catalog.provider_credential AS c
 			  ON c.provider_id = p.id AND c.status = 'active' AND NOT c.is_delete
 			LEFT JOIN LATERAL (
-			  SELECT id, version_no, unit, rule, currency, fx_rate_to_cny, source_url, reviewed_at, effective_from
+			  SELECT id, version_no, unit, currency, fx_rate_to_cny, source_url, reviewed_at, effective_from
 			  FROM catalog.price_rule_version
 			  WHERE (p.adapter_key NOT IN (%[1]s) OR id=published.price_version_id) AND model_profile_id = m.id AND effective_from <= transaction_timestamp()
 			    AND NOT is_delete
@@ -122,7 +122,7 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 					availableRows = append(availableRows, row)
 				}
 			}
-			if err := s.loadModelCatalogPriceRules(ctx, tx, availableRows); err != nil {
+			if err := loadModelCatalogPriceRules(ctx, tx, availableRows); err != nil {
 				return err
 			}
 			for _, row := range availableRows {
