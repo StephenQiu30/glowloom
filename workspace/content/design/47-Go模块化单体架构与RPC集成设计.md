@@ -180,6 +180,8 @@ Google Go 关键工程落地点：
 4. **并发与生命周期收敛**：进程内 HTTP Server、内部 gRPC Server、后台 Worker 全部由 `golang.org/x/sync/errgroup` + `signal.NotifyContext` 统一管理所有权、取消信号与优雅停机超时，禁止失控野 goroutine。
 5. **错误与上下文**：错误显式包装（`fmt.Errorf("...: %w", err)`）保留 `errors.Is`/`errors.As` 判定链；`context.Context` 贯穿 HTTP/gRPC/DB/Worker 全链路，不存入结构体字段。
 
+Operation 写入报价快照时，在同一事务内通过 Workspace 校验项目状态和当前范围。授权成功后，Workspace 取得的项目写锁保持到事务结束，覆盖报价批次、操作和冻结输入的写入。
+
 ### 7.4 Go 单体与 Canvas / Agent 的 RPC 集成设计
 
 #### 7.4.1 RPC 协议与工具链选型（已确认：方案 A）

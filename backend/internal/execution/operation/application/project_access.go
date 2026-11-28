@@ -11,6 +11,8 @@ import (
 )
 
 // ProjectAccess checks the current request or durable worker actor in the caller transaction.
+// Quote snapshot persistence requires write authorization to check project
+// eligibility under a write lock held until the caller transaction finishes.
 type ProjectAccess interface {
 	AuthorizeOperation(context.Context, identity.Principal, uuid.UUID, bool) error
 }

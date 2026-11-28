@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -41,28 +40,11 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 		return err
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.requireProject(tx, actor, items[0].Operation.ProjectID, true); err != nil {
+		if err := s.requireProject(tx, actor, projectID, true); err != nil {
 			return err
 		}
-		var project struct {
-			Status   string
-			IsDelete bool
-		}
-		result := tx.Raw(`
-			SELECT status, is_delete FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid FOR SHARE
-		`, projectID.String(), actor.OrgID.String()).Scan(&project)
-		if result.Error != nil {
-			return fmt.Errorf("lock quote project: %w", result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return ErrNotFound
-		}
-		if project.IsDelete || project.Status != "active" {
-			return workspacedomain.ErrProjectStateConflict
-		}
 		if batch != nil {
-			result = tx.Exec(`
+			result := tx.Exec(`
 				INSERT INTO operation.batch
 				  (id, project_id, kind, scope, status, total_count, quote_total_micros)
 				VALUES (?::uuid, ?::uuid, ?, ?::jsonb, ?, ?, ?)
@@ -96,7 +78,7 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 				return err
 			}
 			for _, input := range item.Inputs {
-				result = tx.Exec(`
+				result := tx.Exec(`
 					INSERT INTO operation.operation_input
 					  (id, operation_id, seq_no, role, ref_type, ref_id,
 					   ref_version, text_value, media_asset_id, mask_asset_id)

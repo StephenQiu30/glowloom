@@ -54,7 +54,7 @@ func checkModuleCycles(t *testing.T, imports moduleGraph) {
 		"creation/canvas":     {"creation/prompt": true, "creation/workspace": true, "media": true},
 		"creation/prompt":     {"creation/workspace": true},
 		"creation/workspace":  {"creation/canvas": true, "media": true},
-		"execution/operation": {"creation/canvas": true, "creation/prompt": true, "creation/workspace": true, "media": true},
+		"execution/operation": {"creation/canvas": true, "creation/prompt": true, "media": true},
 		"media":               {"execution/operation": true, "media/mediatool": true},
 		"media/mediatool":     {"creation/canvas": true, "media": true},
 	}

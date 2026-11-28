@@ -1,13 +1,20 @@
 package operation_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
+	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
@@ -35,6 +42,20 @@ func quotedSnapshotItem(projectID uuid.UUID, amount int64) pgoperation.QuoteItem
 	}
 }
 
+type quoteProjectLockTrace struct {
+	logger.Interface
+	project string
+	reads   []string
+}
+
+func (l *quoteProjectLockTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	statement := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(sql, `"`, "")), " "))
+	if strings.HasPrefix(statement, "select ") && strings.Contains(statement, " from workspace.project ") && strings.Contains(statement, l.project) {
+		l.reads = append(l.reads, statement)
+	}
+}
+
 func TestCreateQuoteSnapshotAtomicallyPersistsBatchAndInputs(t *testing.T) {
 	database := operationStoreDB(t)
 	actor, projectID := operationStoreProject(t, database)
@@ -46,9 +67,13 @@ func TestCreateQuoteSnapshotAtomicallyPersistsBatchAndInputs(t *testing.T) {
 		Scope: json.RawMessage(`{}`), Status: domain.BatchStatusQuoted,
 		TotalCount: 2, QuoteTotalMicros: 50,
 	}
-	store := operationStore(database)
+	trace := &quoteProjectLockTrace{Interface: logger.Default.LogMode(logger.Silent), project: projectID.String()}
+	store := operationStore(database.Session(&gorm.Session{Logger: trace}))
 	if err := store.CreateQuoteSnapshot(t.Context(), actor, &batch, []pgoperation.QuoteItem{first, second}); err != nil {
 		t.Fatalf("create quoted batch: %v", err)
+	}
+	if len(trace.reads) != 1 || !strings.HasSuffix(trace.reads[0], " for update") {
+		t.Fatalf("quote snapshot must reuse the project write lock from authorization: %v", trace.reads)
 	}
 	gotBatch, err := store.FindBatch(t.Context(), actor, projectID, batchID)
 	if err != nil || gotBatch.TotalCount != 2 || gotBatch.QuoteTotalMicros != 50 {
@@ -106,20 +131,33 @@ func TestCreateQuoteSnapshotRollsBackOnFrozenInputConflict(t *testing.T) {
 	}
 }
 
-func TestCreateQuoteSnapshotRejectsForeignActorAndArchivedProject(t *testing.T) {
+func TestCreateQuoteSnapshotRejectsForeignActorAndUnavailableProjects(t *testing.T) {
 	database := operationStoreDB(t)
 	actor, projectID := operationStoreProject(t, database)
 	foreign, _ := operationStoreProject(t, database)
 	store := operationStore(database)
 	item := quotedSnapshotItem(projectID, 5)
-	if err := store.CreateQuoteSnapshot(t.Context(), foreign, nil, []pgoperation.QuoteItem{item}); err == nil {
-		t.Fatal("foreign organization created a project quote")
+	if err := store.CreateQuoteSnapshot(t.Context(), foreign, nil, []pgoperation.QuoteItem{item}); !errors.Is(err, operationapp.ErrPublicNotFound) {
+		t.Fatalf("foreign organization quote returned %v", err)
 	}
-	if err := database.Exec(`UPDATE workspace.project SET status = 'archived' WHERE id = ?::uuid`, projectID.String()).Error; err != nil {
+	lifecycle := workspacedomain.Project{Status: workspacedomain.ProjectStatusActive, Revision: 1}
+	if err := lifecycle.Archive(time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`UPDATE workspace.project SET status=?,archived_at=?,revision=? WHERE id=?`, lifecycle.Status, lifecycle.ArchivedAt, lifecycle.Revision, projectID).Error; err != nil {
 		t.Fatalf("archive project: %v", err)
 	}
-	if err := store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{item}); err == nil {
-		t.Fatal("archived project accepted a new quote")
+	if err := store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{item}); !errors.Is(err, workspacedomain.ErrProjectStateConflict) {
+		t.Fatalf("archived project quote returned %v", err)
+	}
+	if err := lifecycle.Delete(time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`UPDATE workspace.project SET is_delete=?,delete_time=?,purge_after=?,revision=? WHERE id=?`, lifecycle.IsDelete, lifecycle.DeleteTime, lifecycle.PurgeAfter, lifecycle.Revision, projectID).Error; err != nil {
+		t.Fatalf("soft-delete project: %v", err)
+	}
+	if err := store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{item}); !errors.Is(err, operationapp.ErrPublicNotFound) {
+		t.Fatalf("deleted project quote returned %v", err)
 	}
 	var count int64
 	if err := database.Raw(`SELECT count(*) FROM operation.operation WHERE id = ?::uuid`, item.Operation.ID.String()).Scan(&count).Error; err != nil || count != 0 {
