@@ -10,8 +10,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
-// ReadInput retains owner locks through the caller's transaction; confirm permits layout-only changes.
-func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource, confirm bool) (application.InputSnapshot, error) {
+// ReadQuoteInput locks the exact saved input and any canvas result target.
+func (s *DraftStore) ReadQuoteInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource) (application.InputSnapshot, error) {
+	return s.readInput(ctx, a, p, source, application.MatchCanvasRevision)
+}
+
+// ReadConfirmationInput locks the current draft and permits layout-only changes.
+func (s *DraftStore) ReadConfirmationInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource) (domain.Draft, error) {
+	input, err := s.readInput(ctx, a, p, source, application.MatchInputRevision)
+	return input.Draft, err
+}
+
+func (s *DraftStore) readInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource, revision application.CanvasRevisionPolicy) (application.InputSnapshot, error) {
 	var out application.InputSnapshot
 	if !source.Valid() {
 		return out, domain.ErrInvalidDraft
@@ -34,7 +44,7 @@ func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.
 			if canvas == nil {
 				return errUnavailable
 			}
-			input, err := canvas.ReadCanvasInput(ctx, p, source, confirm)
+			input, err := canvas.ReadCanvasInput(ctx, p, source, revision)
 			out.Draft = input.Draft
 			if err != nil {
 				return err
@@ -49,24 +59,24 @@ func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.
 	return out, err
 }
 
-// AuthorizeOwner ignores content readiness so unresolved submissions remain discoverable after edits.
-func (s *DraftStore) AuthorizeOwner(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource) error {
-	if !source.Valid() {
+// AuthorizeInputOwner ignores content readiness so unresolved submissions remain discoverable after edits.
+func (s *DraftStore) AuthorizeInputOwner(ctx context.Context, a application.Actor, p uuid.UUID, owner domain.InputOwner) error {
+	if !owner.Valid() {
 		return domain.ErrInvalidDraft
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.authorize(ctx, tx, a, p, true); err != nil {
 			return err
 		}
-		if source.Kind != "prompt_draft" {
+		if owner.Kind != "prompt_draft" {
 			canvas := s.canvas(tx)
 			if canvas == nil {
 				return errUnavailable
 			}
-			return canvas.CheckCanvasInputOwner(ctx, p, source)
+			return canvas.CheckCanvasInputOwner(ctx, p, owner)
 		}
 		var found int
-		result := tx.Raw(`SELECT 1 FROM workspace.prompt_draft WHERE id=? AND project_id=? AND actor_id=? FOR SHARE`, source.DraftID, p, a.ID).Scan(&found)
+		result := tx.Raw(`SELECT 1 FROM workspace.prompt_draft WHERE id=? AND project_id=? AND actor_id=? FOR SHARE`, owner.DraftID, p, a.ID).Scan(&found)
 		if result.Error != nil {
 			return result.Error
 		}

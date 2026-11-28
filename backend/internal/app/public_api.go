@@ -243,7 +243,7 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	subjecthttp.NewSourceHandler(subjectwire.NewSourceLibrary(database, subjectObjects, cfg.ObjectStorage.Access.PreviewTTL), uploadHandler).Register(protected)
 	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database})).Register(protected)
 	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(aigateway.Defaults{Runtime: gatewayRuntime}, time.Now)).Register(protected)
-	prompthttp.NewHandler(promptapp.NewPreferences(operationwire.ProvidePromptPreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
+	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
 	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, subjectwire.NewPromptSources), resolveLegacyPromptActor).Register(protected)
 	agentModel, agentRecover, err := ConfigureAgentBoundaryModel(database, cfg)
 	if err != nil {
@@ -296,10 +296,7 @@ func resolveLegacyPromptActor(c *gin.Context) (promptapp.Actor, error) {
 	if actor.ID == uuid.Nil || actor.SessionID == uuid.Nil || actor.CredentialEpoch < 1 {
 		return promptapp.Actor{}, promptapp.ErrSessionInvalid
 	}
-	return promptapp.Actor{
-		ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID,
-		SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch,
-	}, nil
+	return promptwire.ActorFromPrincipal(actor), nil
 }
 
 func resolveLegacyBibleActor(c *gin.Context) (bibleapp.Actor, error) {

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -52,7 +53,7 @@ func TestGenerationEstimateUsesPublishedPriceWithoutCreatingSubmission(t *testin
 	require.Zero(t, submissions)
 
 	draft.Document.Content[0].Content = []promptdomain.Inline{{Type: "text", Text: "生成一张图片"}}
-	saved, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	saved, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
 	epoch := int64(0)
 	quote, err := store.CreateFreeQuote(t.Context(), actor, operationapp.CreateFreeQuoteInput{

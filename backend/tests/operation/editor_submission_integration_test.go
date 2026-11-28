@@ -18,17 +18,18 @@ import (
 
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
+	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-func editorDraftStore(db *gorm.DB) *operationEditorPromptStore {
-	return &operationEditorPromptStore{DraftStore: promptwire.ProvideDraftStore(db, nil)}
+func editorDraftStore(db *gorm.DB) *pgprompt.DraftStore {
+	return promptwire.ProvideDraftStore(db, nil)
 }
 func editorOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorSnapshots { return editorDraftStore(tx) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
+	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorInputs { return promptwire.ProvideEditorInputs(tx, nil) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
 }
 
 type editorContentVersionTrace struct {
@@ -73,13 +74,13 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	version, mode := catalog.ModelProfileVersionID.String(), "text_to_image"
 	draft.ModelVersion = &version
 	draft.Mode = &mode
-	saved, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: p, Key: uuid.New(), Draft: draft})
+	saved, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: p, Key: uuid.New(), Draft: draft})
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: 1}
 	store := editorOperationStore(db)
-	empty, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	empty, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || empty.Epoch != 0 || empty.Submission != nil {
 		t.Fatal(empty, err)
 	}
@@ -89,7 +90,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	if err != nil || quote.SubmissionID == nil || quote.ConfirmKey == nil || quote.FinalPrompt != "测试" || quote.CompilerVersion == "" {
 		t.Fatal(quote, err)
 	}
-	recovered, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	recovered, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || recovered.Submission == nil || recovered.Submission.OperationID != quote.OperationID {
 		t.Fatal("cache-independent discovery", err, recovered)
 	}
@@ -119,7 +120,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	if _, err := store.ResolveSubmission(t.Context(), actor, resolve); err != nil {
 		t.Fatal("resolve replay", err)
 	}
-	current, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	current, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || current.Submission == nil || current.Submission.OperationID != next.OperationID {
 		t.Fatal("old resolve cleared new slot", err)
 	}
@@ -145,7 +146,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft.Document.Content[0].Content[0].Text = "new intent"
-	if _, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: p, DraftID: saved.DraftID, ExpectedRevision: 1, Key: uuid.New(), Draft: draft}); err != nil {
+	if _, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: p, DraftID: saved.DraftID, ExpectedRevision: 1, Key: uuid.New(), Draft: draft}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ConfirmSingleQuote(t.Context(), actor, operationapp.ConfirmSingleQuoteInput{ProjectID: p, OperationID: staleQuote.OperationID, RequestID: staleQuote.ConfirmKey.String()}); !errors.Is(err, promptdomain.ErrInputStale) {

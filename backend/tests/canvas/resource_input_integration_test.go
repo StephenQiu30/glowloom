@@ -76,21 +76,21 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 			}
 			assertSnapshots(1)
 			source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: doc.ID, NodeID: node.ID, CanvasRevision: read.Revision, InputRevision: 1}
-			if got, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil || !reflect.DeepEqual(got.Draft, *draft.Composer) || got.TargetContentVersion == nil || *got.TargetContentVersion != read.Nodes[0].ContentVersion {
+			if got, err := inputReader.ReadQuoteInput(t.Context(), promptActor(actor), project, source); err != nil || !reflect.DeepEqual(got.Draft, *draft.Composer) || got.TargetContentVersion == nil || *got.TargetContentVersion != read.Nodes[0].ContentVersion {
 				t.Fatal("formal input reader cannot read resource", got, err)
 			}
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(foreign), project, source, false); err == nil {
+			if _, err := inputReader.ReadQuoteInput(t.Context(), promptActor(foreign), project, source); err == nil {
 				t.Fatal("foreign actor read input")
 			}
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), foreignProject, source, false); err == nil {
+			if _, err := inputReader.ReadQuoteInput(t.Context(), promptActor(actor), foreignProject, source); err == nil {
 				t.Fatal("cross-project input read")
 			}
-			if err := inputReader.AuthorizeOwner(t.Context(), promptActor(actor), foreignProject, source); err == nil {
+			if err := inputReader.AuthorizeInputOwner(t.Context(), promptActor(actor), foreignProject, source.Owner()); err == nil {
 				t.Fatal("cross-project submission recovery")
 			}
 			if kind == "text" {
 				if err := runtime.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
-					if _, err := promptwire.ProvideDraftStore(tx, nil).ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil {
+					if _, err := promptwire.ProvideDraftStore(tx, nil).ReadQuoteInput(t.Context(), promptActor(actor), project, source); err != nil {
 						return err
 					}
 					for _, probe := range []struct {
@@ -117,10 +117,10 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 				t.Fatal("layout", r, err)
 			}
 			assertSnapshots(1)
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); !errors.Is(err, promptdomain.ErrInputStale) {
+			if _, err := inputReader.ReadQuoteInput(t.Context(), promptActor(actor), project, source); !errors.Is(err, promptdomain.ErrInputStale) {
 				t.Fatal("quote ignored stale canvas revision", err)
 			}
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, true); err != nil {
+			if _, err := inputReader.ReadConfirmationInput(t.Context(), promptActor(actor), project, source); err != nil {
 				t.Fatal("confirm rejected unchanged generation input after layout", err)
 			}
 			next := composerNode(t).Config.Draft
@@ -132,7 +132,7 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 				t.Fatal("change input", r, err)
 			}
 			assertSnapshots(2)
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, true); !errors.Is(err, promptdomain.ErrInputStale) {
+			if _, err := inputReader.ReadConfirmationInput(t.Context(), promptActor(actor), project, source); !errors.Is(err, promptdomain.ErrInputStale) {
 				t.Fatal("confirm accepted changed input", err)
 			}
 			if r, err := writer.Submit(t.Context(), actor, doc.ID, uuid.NewString(), change); err != nil || r.Status != "rejected" {
@@ -144,10 +144,10 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 				t.Fatal("delete input owner", r, err)
 			}
 			assertSnapshots(2)
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, true); err == nil {
+			if _, err := inputReader.ReadConfirmationInput(t.Context(), promptActor(actor), project, source); err == nil {
 				t.Fatal("deleted input remained executable")
 			}
-			if err := inputReader.AuthorizeOwner(t.Context(), promptActor(actor), project, source); !errors.Is(err, promptapp.ErrDraftNotFound) {
+			if err := inputReader.AuthorizeInputOwner(t.Context(), promptActor(actor), project, source.Owner()); !errors.Is(err, promptapp.ErrDraftNotFound) {
 				t.Fatalf("deleted node recovery authorization: %v", err)
 			}
 			if r, err := writer.Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, UndoOf: deleteKey}); err != nil || r.Status != "accepted" {
@@ -181,10 +181,10 @@ func TestResourceInputPostgresReadOnlyGraphAdmission(t *testing.T) {
 			}
 			source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: doc.ID, NodeID: node.ID, CanvasRevision: created.Revision, InputRevision: 1}
 			inputReader := promptwire.ProvideDraftStore(runtime, nil)
-			if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil {
+			if _, err := inputReader.ReadQuoteInput(t.Context(), promptActor(actor), project, source); err != nil {
 				t.Fatal("valid control input rejected", err)
 			}
-			if err := owner.WithContext(t.Context()).Exec(`INSERT INTO ai.creation_slot(actor_id,project_id,owner_key,epoch) VALUES(?,?,?,3)`, actor.ID, project, source.OwnerKey()).Error; err != nil {
+			if err := owner.WithContext(t.Context()).Exec(`INSERT INTO ai.creation_slot(actor_id,project_id,owner_key,epoch) VALUES(?,?,?,3)`, actor.ID, project, source.Owner().Key()).Error; err != nil {
 				t.Fatal(err)
 			}
 			switch mutation {
@@ -204,15 +204,25 @@ func TestResourceInputPostgresReadOnlyGraphAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, confirm := range []bool{false, true} {
-				if _, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, confirm); err == nil {
-					t.Fatalf("read-only graph admitted generation input: confirm=%t", confirm)
+			reads := map[string]func() error{
+				"quote": func() error {
+					_, err := inputReader.ReadQuoteInput(t.Context(), promptActor(actor), project, source)
+					return err
+				},
+				"confirmation": func() error {
+					_, err := inputReader.ReadConfirmationInput(t.Context(), promptActor(actor), project, source)
+					return err
+				},
+			}
+			for name, read := range reads {
+				if err := read(); err == nil {
+					t.Fatalf("read-only graph admitted generation input during %s", name)
 				} else if mutation != "archived_project" && (!errors.Is(err, promptdomain.ErrInputStale) || !errors.Is(err, domain.ErrGraphReadOnly)) {
 					t.Fatal("read-only graph must use the recognized source-conflict response", err)
 				}
 			}
 			creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: runtime}}
-			current, err := creation.CurrentSubmission(t.Context(), actor, project, source)
+			current, err := creation.CurrentSubmission(t.Context(), actor, project, source.Owner())
 			if mutation == "archived_project" {
 				if err == nil {
 					t.Fatal("archived project retained submission recovery authority")

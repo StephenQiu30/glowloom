@@ -34,7 +34,7 @@ type Store struct {
 	workerAccess               ProjectAccessFactory
 	localWorkerAuthority       func(context.Context, *gorm.DB, uuid.UUID, bool) error
 	platformAccess             PlatformAccessFactory
-	editorSnapshots            func(*gorm.DB) application.EditorSnapshots
+	editorInputs               func(*gorm.DB) application.EditorInputs
 	promptCompiler             func(*gorm.DB) application.QuotePromptCompiler
 	quoteSources               func(*gorm.DB) application.QuoteSourceReader
 	subjectMedia               func(*gorm.DB) application.SubjectMediaAccess
@@ -360,10 +360,10 @@ func (r operationInputRow) domain() domain.OperationInput {
 }
 
 // NewScopedStoreWithEditor preserves quote composition and explicit authority.
-func NewScopedStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, snapshots func(*gorm.DB) application.EditorSnapshots, request, worker ProjectAccessFactory, platform ...PlatformAccessFactory) *Store {
+func NewScopedStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, inputs func(*gorm.DB) application.EditorInputs, request, worker ProjectAccessFactory, platform ...PlatformAccessFactory) *Store {
 	s := NewScopedStore(db, request, worker, platform...)
 	s.promptCompiler = compiler
-	s.editorSnapshots = snapshots
+	s.editorInputs = inputs
 	return s
 }
 

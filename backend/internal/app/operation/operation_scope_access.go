@@ -7,16 +7,12 @@ import (
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
-
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
-
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 
@@ -98,11 +94,6 @@ func ProvideOperationStore(db *gorm.DB) *pgoperation.Store {
 // ProvideQuoteCatalog binds Catalog reads to the caller's quote transaction.
 func ProvideQuoteCatalog(tx *gorm.DB) operation.QuoteCatalog {
 	return pgcatalog.NewStore(tx)
-}
-
-// ProvidePromptPreferenceStore assembles prompt preferences with operation authority.
-func ProvidePromptPreferenceStore(db *gorm.DB) *pgprompt.Store {
-	return pgprompt.NewScopedStore(db, promptwire.SessionAccess)
 }
 
 func (a operationProjectAccess) AuthorizeCatalog(ctx context.Context, actor identity.Principal, project uuid.UUID) error {

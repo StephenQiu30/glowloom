@@ -50,7 +50,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 		var editorSlot application.SubmissionCurrent
 		if input.InputSource != nil {
 			var slotErr error
-			editorSlot, slotErr = s.lockEditorOwner(ctx, tx, actor, input.ProjectID, *input.InputSource)
+			editorSlot, slotErr = s.lockEditorOwner(ctx, tx, actor, input.ProjectID, input.InputSource.Owner())
 			if slotErr != nil {
 				return slotErr
 			}
@@ -82,7 +82,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			if input.ExpectedSubmissionEpoch == nil || editorSlot.Epoch != *input.ExpectedSubmissionEpoch {
 				return application.ErrSubmissionEpoch
 			}
-			snapshot, readErr := s.editorSnapshots(tx).ReadInput(ctx, actor, input.ProjectID, *originalSource, false)
+			snapshot, readErr := s.editorInputs(tx).ReadQuoteInput(ctx, actor, input.ProjectID, *originalSource)
 			if readErr != nil {
 				return readErr
 			}

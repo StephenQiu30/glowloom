@@ -57,14 +57,23 @@ type InputSnapshot struct {
 	TargetContentVersion *int64
 }
 
+// CanvasRevisionPolicy controls the document-level check for saved input.
+type CanvasRevisionPolicy uint8
+
+const (
+	// MatchCanvasRevision requires the saved document and node input revisions.
+	MatchCanvasRevision CanvasRevisionPolicy = iota
+	// MatchInputRevision permits a newer document if the node input still matches.
+	MatchInputRevision
+)
+
 // CanvasInputs reads current input facts in the already authorized project transaction.
 type CanvasInputs interface {
-	// ReadCanvasInput uses a validated source and retains owner locks. On confirm,
-	// a changed document revision is allowed if the node input revision still matches.
-	ReadCanvasInput(context.Context, uuid.UUID, domain.InputSource, bool) (CanvasInput, error)
+	// ReadCanvasInput uses a validated source and retains owner locks.
+	ReadCanvasInput(context.Context, uuid.UUID, domain.InputSource, CanvasRevisionPolicy) (CanvasInput, error)
 	// CheckCanvasInputOwner uses a validated source to verify existence for recovery,
 	// which remains available when the graph or its revisions change.
-	CheckCanvasInputOwner(context.Context, uuid.UUID, domain.InputSource) error
+	CheckCanvasInputOwner(context.Context, uuid.UUID, domain.InputOwner) error
 }
 
 // UploadResolution contains no private upload metadata and is always reauthorized.

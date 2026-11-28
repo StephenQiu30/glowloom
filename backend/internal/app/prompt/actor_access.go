@@ -34,6 +34,22 @@ func legacyActor(actor promptapp.Actor) identity.Principal {
 	return identity.Principal{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
 }
 
+// ActorFromPrincipal supplies the identity and session facts used by Prompt.
+func ActorFromPrincipal(actor identity.Principal) promptapp.Actor {
+	return promptapp.Actor{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
+}
+
+func identityError(err error) error {
+	switch {
+	case errors.Is(err, promptapp.ErrSessionInvalid):
+		return fmt.Errorf("%w: %w", identity.ErrSessionInvalid, err)
+	case errors.Is(err, promptapp.ErrForbidden):
+		return fmt.Errorf("%w: %w", identity.ErrForbidden, err)
+	default:
+		return err
+	}
+}
+
 // AccessError translates policy classifications at the legacy assembly boundary.
 // Prompt consumers classify the error without importing the source owner.
 func AccessError(err error) error {

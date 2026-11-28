@@ -25,7 +25,7 @@ func NewGenerationInputs(tx *gorm.DB) *GenerationInputs {
 }
 
 // ReadCanvasInput retains canvas locks and effective input facts through the caller's transaction.
-func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUID, source promptdomain.InputSource, confirm bool) (promptapp.CanvasInput, error) {
+func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUID, source promptdomain.InputSource, revision promptapp.CanvasRevisionPolicy) (promptapp.CanvasInput, error) {
 	var out promptapp.CanvasInput
 	tx := s.tx.WithContext(ctx)
 	var document struct {
@@ -36,7 +36,7 @@ func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUI
 	if r.Error != nil {
 		return out, r.Error
 	}
-	if r.RowsAffected != 1 || (!confirm && document.Revision != source.CanvasRevision) {
+	if r.RowsAffected != 1 || (revision != promptapp.MatchInputRevision && document.Revision != source.CanvasRevision) {
 		return out, promptdomain.ErrInputStale
 	}
 	if document.SchemaVersion != application.SchemaVersion {
@@ -103,9 +103,9 @@ func finiteGeometryValue(value float64) bool {
 }
 
 // CheckCanvasInputOwner checks only live ownership so recovery survives edits.
-func (s *GenerationInputs) CheckCanvasInputOwner(ctx context.Context, project uuid.UUID, source promptdomain.InputSource) error {
+func (s *GenerationInputs) CheckCanvasInputOwner(ctx context.Context, project uuid.UUID, owner promptdomain.InputOwner) error {
 	var found int
-	result := s.tx.WithContext(ctx).Raw(`SELECT 1 FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND d.project_id=? AND n.id=? AND NOT d.is_delete AND NOT n.is_delete FOR SHARE OF d,n`, source.CanvasID, project, source.NodeID).Scan(&found)
+	result := s.tx.WithContext(ctx).Raw(`SELECT 1 FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND d.project_id=? AND n.id=? AND NOT d.is_delete AND NOT n.is_delete FOR SHARE OF d,n`, owner.CanvasID, project, owner.NodeID).Scan(&found)
 	if result.Error != nil {
 		return result.Error
 	}

@@ -10,7 +10,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
+	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
@@ -107,7 +108,7 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			if !in.InputSource.Valid() || in.ExpectedSubmissionEpoch == nil {
 				return domain.ErrInvalid
 			}
-			owner = in.InputSource.OwnerKey()
+			owner = in.InputSource.Owner().Key()
 			if err := tx.Exec("INSERT INTO ai.creation_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING", a.ID, p, owner).Error; err != nil {
 				return err
 			}
@@ -264,11 +265,11 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			if json.Unmarshal(row.Source, &source) != nil || json.Unmarshal(row.Draft, &frozen) != nil {
 				return domain.ErrInvalid
 			}
-			current, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, source, true)
+			current, err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).ReadConfirmationInput(ctx, a, p, source)
 			if err != nil {
 				return err
 			}
-			if domain.Digest(canonical(current.Draft)) != domain.Digest(canonical(frozen)) {
+			if domain.Digest(canonical(current)) != domain.Digest(canonical(frozen)) {
 				return domain.ErrConflict
 			}
 		}

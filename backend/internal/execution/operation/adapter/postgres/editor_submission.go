@@ -19,22 +19,22 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-func (s *Store) lockEditorOwner(ctx context.Context, tx *gorm.DB, a identityapp.Principal, p uuid.UUID, source promptdomain.InputSource) (application.SubmissionCurrent, error) {
+func (s *Store) lockEditorOwner(ctx context.Context, tx *gorm.DB, a identityapp.Principal, p uuid.UUID, owner promptdomain.InputOwner) (application.SubmissionCurrent, error) {
 	var out application.SubmissionCurrent
-	if s.editorSnapshots == nil || !source.Valid() {
+	if s.editorInputs == nil || !owner.Valid() {
 		return out, application.ErrInvalidFreeQuote
 	}
-	if err := tx.Exec(`INSERT INTO operation.prompt_submission_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING`, a.ID, p, source.OwnerKey()).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO operation.prompt_submission_slot(actor_id,project_id,owner_key) VALUES(?,?,?) ON CONFLICT DO NOTHING`, a.ID, p, owner.Key()).Error; err != nil {
 		return out, err
 	}
 	var slot struct {
 		Epoch        int64
 		SubmissionID *uuid.UUID
 	}
-	if err := tx.Raw(`SELECT epoch,submission_id FROM operation.prompt_submission_slot WHERE actor_id=? AND project_id=? AND owner_key=? FOR UPDATE`, a.ID, p, source.OwnerKey()).Scan(&slot).Error; err != nil {
+	if err := tx.Raw(`SELECT epoch,submission_id FROM operation.prompt_submission_slot WHERE actor_id=? AND project_id=? AND owner_key=? FOR UPDATE`, a.ID, p, owner.Key()).Scan(&slot).Error; err != nil {
 		return out, err
 	}
-	if err := s.editorSnapshots(tx).AuthorizeOwner(ctx, a, p, source); err != nil {
+	if err := s.editorInputs(tx).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
 		return out, err
 	}
 	out.Epoch = slot.Epoch
@@ -77,14 +77,14 @@ func readEditorSubmission(tx *gorm.DB, a identityapp.Principal, p, id uuid.UUID)
 }
 
 // CurrentSubmission discovers the current private slot without relying on browser state.
-func (s *Store) CurrentSubmission(ctx context.Context, a identityapp.Principal, p uuid.UUID, source promptdomain.InputSource) (application.SubmissionCurrent, error) {
+func (s *Store) CurrentSubmission(ctx context.Context, a identityapp.Principal, p uuid.UUID, owner promptdomain.InputOwner) (application.SubmissionCurrent, error) {
 	var out application.SubmissionCurrent
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.requireProject(tx, a, p, true); err != nil {
 			return err
 		}
 		var err error
-		out, err = s.lockEditorOwner(ctx, tx, a, p, source)
+		out, err = s.lockEditorOwner(ctx, tx, a, p, owner)
 		return err
 	})
 	return out, err
@@ -115,10 +115,10 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	if err != nil {
 		return err
 	}
-	if err := tx.Exec(`INSERT INTO operation.prompt_submission(id,actor_id,project_id,owner_key,epoch,operation_id,confirm_key,input_source,snapshot,quote,state,target_content_version) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'quoted',?)`, id, a.ID, p, source.OwnerKey(), epoch+1, result.OperationID, key, string(rawSource), string(rawDraft), string(rawQuote), targetContentVersion).Error; err != nil {
+	if err := tx.Exec(`INSERT INTO operation.prompt_submission(id,actor_id,project_id,owner_key,epoch,operation_id,confirm_key,input_source,snapshot,quote,state,target_content_version) VALUES(?,?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,'quoted',?)`, id, a.ID, p, source.Owner().Key(), epoch+1, result.OperationID, key, string(rawSource), string(rawDraft), string(rawQuote), targetContentVersion).Error; err != nil {
 		return err
 	}
-	return tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=? WHERE actor_id=? AND project_id=? AND owner_key=?`, epoch+1, id, a.ID, p, source.OwnerKey()).Error
+	return tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=? WHERE actor_id=? AND project_id=? AND owner_key=?`, epoch+1, id, a.ID, p, source.Owner().Key()).Error
 }
 func (s *Store) compileEditorInput(ctx context.Context, tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, []promptdomain.ReferenceMapping, error) {
 	if d.ModelVersion == nil || d.Mode == nil {
@@ -199,14 +199,17 @@ func (s *Store) lockEditorConfirmation(ctx context.Context, tx *gorm.DB, a ident
 	if err != nil {
 		return nil, err
 	}
-	current, err := s.lockEditorOwner(ctx, tx, a, input.ProjectID, sub.InputSource)
+	if !sub.InputSource.Valid() {
+		return nil, application.ErrInvalidFreeQuote
+	}
+	current, err := s.lockEditorOwner(ctx, tx, a, input.ProjectID, sub.InputSource.Owner())
 	if err != nil {
 		return nil, err
 	}
 	if input.RequestID != sub.ConfirmKey.String() || current.Submission == nil || current.Submission.ID != id || current.Submission.State != "quoted" {
 		return nil, application.ErrSubmissionEpoch
 	}
-	if _, err := s.editorSnapshots(tx).ReadInput(ctx, a, input.ProjectID, sub.InputSource, true); err != nil {
+	if _, err := s.editorInputs(tx).ReadConfirmationInput(ctx, a, input.ProjectID, sub.InputSource); err != nil {
 		return nil, err
 	}
 	return &id, nil
@@ -232,7 +235,10 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 		if err != nil {
 			return err
 		}
-		current, err := s.lockEditorOwner(ctx, tx, a, in.ProjectID, sub.InputSource)
+		if !sub.InputSource.Valid() {
+			return application.ErrInvalidFreeQuote
+		}
+		current, err := s.lockEditorOwner(ctx, tx, a, in.ProjectID, sub.InputSource.Owner())
 		if err != nil {
 			return err
 		}
@@ -284,7 +290,7 @@ func (s *Store) ResolveSubmission(ctx context.Context, a identityapp.Principal, 
 			return err
 		}
 		out.Epoch = current.Epoch + 1
-		if err := tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=NULL WHERE actor_id=? AND project_id=? AND owner_key=?`, out.Epoch, a.ID, in.ProjectID, sub.InputSource.OwnerKey()).Error; err != nil {
+		if err := tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=NULL WHERE actor_id=? AND project_id=? AND owner_key=?`, out.Epoch, a.ID, in.ProjectID, sub.InputSource.Owner().Key()).Error; err != nil {
 			return err
 		}
 		body, err := json.Marshal(out)

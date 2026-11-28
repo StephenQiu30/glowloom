@@ -11,8 +11,6 @@ import (
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
-
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
@@ -35,7 +33,6 @@ import (
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -91,10 +88,6 @@ func operationBillingStore(database *gorm.DB) *pgbilling.Store {
 	return pgbilling.NewScopedStore(database, func(tx *gorm.DB) billingapp.ProjectAccess {
 		return operationProjectAccess{store: operationProjectContentAccess(tx)}
 	})
-}
-
-func operationPromptStore(database *gorm.DB) *pgprompt.Store {
-	return pgprompt.NewScopedStore(database, promptwire.SessionAccess)
 }
 
 // operationReviewerSession gives a synthetic reviewer explicit team membership;

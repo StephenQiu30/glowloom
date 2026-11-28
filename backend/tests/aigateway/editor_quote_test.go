@@ -1,11 +1,15 @@
 package aigateway_test
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -14,9 +18,73 @@ import (
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
+	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
+
+func TestEditorDraftRecoveryAfterEditDoesNotAuthorizeConfirmation(t *testing.T) {
+	db, _, model, actor := fixture(t)
+	project := entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	version, mode := model.ID.String(), "text_to_text"
+	draft := prompt.Draft{
+		SchemaVersion: 1, ModelVersion: &version, Mode: &mode, Params: map[string]any{"max_tokens": float64(100)},
+		Document:   prompt.Document{Type: "doc", Content: []prompt.Paragraph{{Type: "paragraph", Content: []prompt.Inline{{Type: "text", Text: "frozen input"}}}}},
+		References: []prompt.Reference{},
+		LabelState: prompt.LabelState{
+			HighWater:   map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0},
+			Allocations: map[string]prompt.LabelAllocation{},
+		},
+	}
+	drafts := promptwire.ProvideDraftStore(db, subjectwire.NewPromptSources)
+	promptActor := promptwire.ActorFromPrincipal(actor)
+	saved, err := drafts.SaveDraft(t.Context(), promptActor, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	require.NoError(t, err)
+	provider := providerFunc(func(context.Context, gatewayapp.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
+		t.Error("confirmation should not call the provider")
+		return domain.Receipt{}, domain.ErrUnavailable
+	})
+	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Provider: provider}, Authorize: fixtureAuthority}
+	source := prompt.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}
+	epoch := int64(0)
+	quote, err := creation.Quote(t.Context(), actor, project, "editor-before-edit", operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
+	require.NoError(t, err)
+	require.NotNil(t, quote.ConfirmKey)
+	draft.Document.Content[0].Content[0].Text = "new saved input"
+	_, err = drafts.SaveDraft(t.Context(), promptActor, promptapp.DraftWrite{ProjectID: project, DraftID: saved.DraftID, ExpectedRevision: saved.Revision, Key: uuid.New(), Draft: draft})
+	require.NoError(t, err)
+
+	engine := gin.New()
+	creation.RegisterCreation(engine.Group("/api", func(c *gin.Context) { c.Set("principal", actor) }))
+	path := "/api/projects/" + project.String() + "/prompt-submissions/current?owner_kind=prompt_draft&draft_id=" + saved.DraftID.String()
+	res := httptest.NewRecorder()
+	engine.ServeHTTP(res, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	require.Equal(t, "private, no-store", res.Header().Get("Cache-Control"))
+	var current operationapp.SubmissionCurrent
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &current))
+	require.NotNil(t, current.Submission)
+	require.Equal(t, quote.OperationID, current.Submission.OperationID)
+	require.NotNil(t, current.Submission.Quote)
+	require.Equal(t, "frozen input", current.Submission.Quote.FinalPrompt)
+	confirm := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/operations/"+quote.OperationID.String()+"/confirm",
+		strings.NewReader(`{"project_id":"`+project.String()+`"}`))
+	confirm.Header.Set("Content-Type", "application/json")
+	confirm.Header.Set("Idempotency-Key", quote.ConfirmKey.String())
+	res = httptest.NewRecorder()
+	engine.ServeHTTP(res, confirm)
+	require.Equal(t, http.StatusConflict, res.Code, res.Body.String())
+	var problem httpapi.Problem
+	require.NoError(t, json.Unmarshal(res.Body.Bytes(), &problem))
+	require.Equal(t, "canvas_revision_conflict", problem.Code)
+	var queuedOrHeld int64
+	require.NoError(t, db.Raw(`SELECT (SELECT count(*) FROM ai.hold WHERE request_id=?) +
+		(SELECT count(*) FROM ai.job WHERE request_id=?)`, quote.OperationID, quote.OperationID).Row().Scan(&queuedOrHeld))
+	require.Zero(t, queuedOrHeld)
+}
 
 func TestSavedEditorQuoteFreezesMediaInCompilerOrder(t *testing.T) {
 	db, store, _, actor := fixture(t)
@@ -54,9 +122,7 @@ func TestSavedEditorQuoteFreezesMediaInCompilerOrder(t *testing.T) {
 		refs = append(refs, domain.Reference{ID: asset, Role: "reference", Version: sha})
 	}
 	drafts := promptwire.ProvideDraftStore(db, subjectwire.NewPromptSources)
-	saved, err := drafts.SaveDraft(t.Context(), promptapp.Actor{
-		ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch,
-	}, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	saved, err := drafts.SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
 	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Objects: objects}, Authorize: fixtureAuthority}
 	source := prompt.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}

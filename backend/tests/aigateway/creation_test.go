@@ -242,6 +242,17 @@ func TestCanvasEditorConfirmationComparesFrozenDraft(t *testing.T) {
 	require.Equal(t, quote.OperationID, replay.OperationID)
 	require.Equal(t, quote.FinalPrompt, replay.FinalPrompt)
 	require.Equal(t, quote.CompilerVersion, replay.CompilerVersion)
+	// Inject content drift while leaving the saved input revision intact.
+	const composerText = "{draft,composer,document,content,0,content,0,text}"
+	require.NoError(t, db.Exec(`UPDATE canvas.node SET config=jsonb_set(config,?::text[],to_jsonb(?::text)) WHERE id=?`,
+		composerText, "changed composer", node).Error)
+	_, err = creation.Confirm(t.Context(), actor, project, quote.OperationID, quote.ConfirmKey.String())
+	require.ErrorIs(t, err, domain.ErrConflict)
+	var holds int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.hold WHERE request_id=?", quote.OperationID).Row().Scan(&holds))
+	require.Zero(t, holds)
+	require.NoError(t, db.Exec(`UPDATE canvas.node SET config=jsonb_set(config,?::text[],to_jsonb(?::text)) WHERE id=?`,
+		composerText, quote.FinalPrompt, node).Error)
 	_, err = creation.Confirm(t.Context(), actor, project, quote.OperationID, quote.ConfirmKey.String())
 	require.NoError(t, err)
 }

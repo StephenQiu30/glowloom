@@ -62,7 +62,11 @@ func actualSubjectDraftStore(db *gorm.DB) *pgprompt.DraftStore {
 }
 
 func actualSubjectOperationStore(db *gorm.DB, objects subjectwire.Objects) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, operationwire.ProvidePromptCompiler, operationwire.ProvidePromptEditor, operationwire.ProvideOperationProjectAccess, operationwire.ProvideOperationWorkerAccess, operationwire.ProvideOperationPlatformAccess).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
+	return pgoperation.NewScopedStoreWithEditor(db, func(tx *gorm.DB) operation.QuotePromptCompiler {
+		return promptwire.ProvideQuoteCompiler(tx)
+	}, func(tx *gorm.DB) operation.EditorInputs {
+		return promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources)
+	}, operationwire.ProvideOperationProjectAccess, operationwire.ProvideOperationWorkerAccess, operationwire.ProvideOperationPlatformAccess).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
 		return subjectwire.NewGenerationAccess(tx, objects)
 	})
 }

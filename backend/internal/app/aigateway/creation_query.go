@@ -8,7 +8,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
+	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -28,20 +29,20 @@ func submission(row creationRow) (operation.Submission, error) {
 }
 
 // CurrentSubmission recovers editor intent from the rebuilt source slot.
-func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p uuid.UUID, source promptdomain.InputSource) (operation.SubmissionCurrent, error) {
+func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p uuid.UUID, owner promptdomain.InputOwner) (operation.SubmissionCurrent, error) {
 	var out operation.SubmissionCurrent
 	err := c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := operationwire.ProvidePromptEditor(tx).AuthorizeOwner(ctx, a, p, source); err != nil {
+		if err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
 			return err
 		}
 		var slot struct {
 			Epoch      int64
 			CreationID *uuid.UUID
 		}
-		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=?", a.ID, p, source.OwnerKey()).Scan(&slot).Error; err != nil {
+		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=?", a.ID, p, owner.Key()).Scan(&slot).Error; err != nil {
 			return err
 		}
 		out.Epoch = slot.Epoch

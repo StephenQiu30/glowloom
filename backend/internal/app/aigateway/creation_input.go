@@ -8,7 +8,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
+	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -78,7 +79,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 	}
 	switch {
 	case in.InputSource != nil:
-		snapshot, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, *in.InputSource, false)
+		snapshot, err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).ReadQuoteInput(ctx, a, p, *in.InputSource)
 		if err != nil {
 			return model, nil, nil, err
 		}
@@ -157,7 +158,7 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		return model, nil, nil, domain.ErrInvalid
 	}
 	if in.PromptTemplate != nil {
-		prepared, err := operationwire.ProvidePromptCompiler(tx).Prepare(ctx, a, *in.PromptTemplate, prompt.RuntimeContext{
+		prepared, err := promptwire.ProvideQuoteCompiler(tx).Prepare(ctx, a, *in.PromptTemplate, prompt.RuntimeContext{
 			ProjectID: p, Capability: in.Capability, Mode: mode, UserPrompt: text,
 		})
 		if err != nil {
