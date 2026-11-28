@@ -61,6 +61,11 @@ func TestGatewayModelDefaultsAuditsAndReplaysOnce(t *testing.T) {
 	changed.ExpectedRevision = 2
 	_, err = service.Save(ctx, actor, changed)
 	require.ErrorIs(t, err, workspacedomain.ErrProjectStateConflict)
+	require.NoError(t, db.Exec(`UPDATE workspace.project SET default_models='{"text.generate":42}' WHERE id=?`, project).Error)
+	_, err = service.Read(ctx, actor, project)
+	var invalidType *json.UnmarshalTypeError
+	require.ErrorAs(t, err, &invalidType)
+	require.NotErrorIs(t, err, workspace.ErrInvalidModelDefaults)
 }
 
 func TestGatewayModelDefaultsRuntimeRoleUsesAvailableModels(t *testing.T) {

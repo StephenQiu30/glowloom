@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
@@ -49,12 +50,8 @@ func (d Defaults) ReadModelDefaults(ctx context.Context, a identity.Principal, i
 		if err != nil {
 			return err
 		}
-		var raw []byte
-		if err := tx.Raw("SELECT default_models FROM workspace.project WHERE id=?", id).Row().Scan(&raw); err != nil {
-			return fmt.Errorf("read project default models: %w", err)
-		}
-		out.ProjectID, out.Revision = id, project.Revision
-		return json.Unmarshal(raw, &out.DefaultModels)
+		out, err = pgworkspace.NewStore(tx).ReadProjectModelDefaults(ctx, id, project.OwnerScopeID)
+		return err
 	})
 	return out, err
 }
@@ -89,15 +86,13 @@ func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, i
 				return fmt.Errorf("check default model availability: %w", err)
 			}
 		}
-		q := tx.Exec("UPDATE workspace.project SET default_models=?::jsonb,revision=revision+1,update_time=clock_timestamp() WHERE id=? AND revision=? AND status='active'", string(canonical(in.DefaultModels)), in.ProjectID, in.ExpectedRevision)
-		if q.Error != nil {
-			return fmt.Errorf("update project default models: %w", q.Error)
+		out, err = pgworkspace.NewStore(tx).ReplaceProjectModelDefaults(ctx, project.OwnerScopeID, workspace.ModelDefaults{
+			ProjectID: in.ProjectID, Revision: in.ExpectedRevision, DefaultModels: in.DefaultModels,
+		})
+		if err != nil {
+			return err
 		}
-		if q.RowsAffected != 1 {
-			return workspacedomain.ErrProjectRevisionConflict
-		}
-		out = workspace.ModelDefaults{ProjectID: in.ProjectID, Revision: in.ExpectedRevision + 1, DefaultModels: in.DefaultModels}
-		q = tx.Exec("INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb) ON CONFLICT (actor_id,command_key) DO NOTHING",
+		q := tx.Exec("INSERT INTO ai.project_command(actor_id,command_key,input_hash,response) VALUES(?,?,?,?::jsonb) ON CONFLICT (actor_id,command_key) DO NOTHING",
 			a.ID, in.IdempotencyKey, hash, string(canonical(modelDefaultsReceipt{Defaults: out})))
 		if q.Error != nil {
 			return fmt.Errorf("record default models receipt: %w", q.Error)

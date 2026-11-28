@@ -304,6 +304,10 @@ func TestProjectDefaultQuoteUsesAvailableVersionForItsCapability(t *testing.T) {
 		WHERE k.id=r.credential_id AND r.model_id IN ?`, []uuid.UUID{model.ID, duplicate.ID}).Error)
 	_, err = creation.Quote(ctx, actor, project, "default-unavailable", input)
 	require.ErrorIs(t, err, domain.ErrUnavailable)
+
+	require.NoError(t, db.Exec(`UPDATE workspace.project SET default_models='{"text.generate":42}' WHERE id=?`, project).Error)
+	_, err = creation.Quote(ctx, actor, project, "default-malformed", input)
+	require.ErrorIs(t, err, domain.ErrInvalid)
 }
 
 func TestCancelledSentRequestAndRevokedConsumedClaimRetainFundsWithoutResend(t *testing.T) {

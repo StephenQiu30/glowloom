@@ -115,6 +115,25 @@ func TestGatewayDeliveryUsesMediaAssetFacts(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/app/aigateway", "media.")
 }
 
+func TestGatewayUsesWorkspaceModelDefaults(t *testing.T) {
+	const historicalReceipt = `SELECT request_hash,status_code,response_body AS response FROM infra.idempotency_record
+		WHERE service_owner=infra.runtime_owner() AND actor_id=? AND idem_key=? AND NOT is_delete AND expires_at>statement_timestamp()
+		  AND jsonb_typeof(response_body->'default_models')='object' AND jsonb_exists(response_body,'project_id')`
+	dir := filepath.Join(serviceLayoutRoot(t), "internal/app/aigateway")
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("locate AI gateway Go files: %v", err)
+	}
+	for _, path := range paths {
+		inspectTableReferences(t, path, "default_models", func(position token.Position, value string) {
+			if filepath.Base(path) == "defaults.go" && value == historicalReceipt {
+				return
+			}
+			t.Errorf("%s: project default models must use Workspace persistence", position)
+		})
+	}
+}
+
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))

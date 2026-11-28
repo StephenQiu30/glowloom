@@ -3,6 +3,7 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -110,15 +112,16 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		}
 		params = canonical(values)
 	case name == "":
-		var raw []byte
-		if err := tx.Raw("SELECT default_models FROM workspace.project WHERE id=?", p).Row().Scan(&raw); err != nil {
+		defaults, err := pgworkspace.NewStore(tx).ReadProjectModelDefaults(ctx, p, a.ScopeID)
+		if err != nil {
+			var invalidType *json.UnmarshalTypeError
+			var invalidJSON *json.SyntaxError
+			if errors.As(err, &invalidType) || errors.As(err, &invalidJSON) {
+				return model, nil, nil, domain.ErrInvalid
+			}
 			return model, nil, nil, err
 		}
-		var defaults map[string]string
-		if json.Unmarshal(raw, &defaults) != nil {
-			return model, nil, nil, domain.ErrInvalid
-		}
-		name = defaults[in.Capability]
+		name = defaults.DefaultModels[in.Capability]
 		capability := in.Capability
 		if capability == "text.structured" {
 			capability = "text.generate"
@@ -126,7 +129,6 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		if capability == domain.EmbeddingCapability {
 			return model, nil, nil, domain.ErrUnavailable
 		}
-		var err error
 		model, err = readAvailableModel(tx, name, capability)
 		if err != nil {
 			return model, nil, nil, err
