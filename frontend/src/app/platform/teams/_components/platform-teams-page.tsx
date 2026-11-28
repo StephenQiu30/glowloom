@@ -1,4 +1,6 @@
 "use client";
+import { requiresPlatformAdmin } from "@/components/layout/routes";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
@@ -69,7 +71,10 @@ import {
 } from "@/components/ui/select";
 export function PlatformTeamsPage() {
   const session = useSession();
-  if (session.actor.platform_role !== "platform_admin")
+  if (
+    requiresPlatformAdmin("platform/teams") &&
+    !isPlatformAdmin(session.actor.platform_role)
+  )
     return (
       <ContentState
         state="error"

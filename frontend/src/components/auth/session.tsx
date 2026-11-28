@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "./platform-role";
 import { branchJournal } from "@/components/generation/draft-save";
 import {
   createContext,
@@ -459,7 +460,7 @@ export function SessionGate({
     );
   } else if (!session && (!allowGuest || (!guest && !publicUnavailable))) {
     content = loading ?? <ApplicationLoading message="正在验证登录状态…" />;
-  } else if (admin && session?.actor.platform_role !== "platform_admin") {
+  } else if (admin && !isPlatformAdmin(session?.actor.platform_role)) {
     content = (
       <ApplicationState title="需要管理员权限">
         <Button onClick={() => router.replace("/")}>返回创作</Button>

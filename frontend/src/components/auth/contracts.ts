@@ -1,3 +1,4 @@
+import { PLATFORM_ADMIN_ROLE } from "./platform-role";
 import { canonicalNavigation } from "@/lib/canonical-origin";
 import { RequestError } from "@/lib/request";
 
@@ -70,7 +71,7 @@ export function requireSession(value: unknown): API.EmailSessionView {
     typeof actor.email !== "string" ||
     !actor.email.includes("@") ||
     typeof actor.display_name !== "string" ||
-    !["creator", "platform_admin"].includes(actor.platform_role) ||
+    !["creator", PLATFORM_ADMIN_ROLE].includes(actor.platform_role) ||
     actor.status !== "active" ||
     typeof actor.revision !== "string" ||
     !/^[1-9][0-9]*$/.test(actor.revision) ||

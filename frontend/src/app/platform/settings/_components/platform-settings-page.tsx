@@ -1,4 +1,6 @@
 "use client";
+import { requiresPlatformAdmin } from "@/components/layout/routes";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { Save } from "lucide-react";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
@@ -14,7 +16,10 @@ import { Button } from "@/components/ui/button";
 import { useSession } from "@/components/auth/session";
 export function PlatformSettingsPage() {
   const { actor } = useSession();
-  if (actor.platform_role !== "platform_admin")
+  if (
+    requiresPlatformAdmin("platform/settings") &&
+    !isPlatformAdmin(actor.platform_role)
+  )
     return (
       <ContentState
         state="error"

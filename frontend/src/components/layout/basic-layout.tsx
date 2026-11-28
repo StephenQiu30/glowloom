@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { AccountLogoutDialog } from "@/components/account/account-logout-dialog";
 import {
   createContext,
@@ -90,7 +91,7 @@ function Shell({
   const session = useOptionalSession();
   const adminSection = resolveAdminSection(
     screen,
-    session?.actor.platform_role === "platform_admin",
+    isPlatformAdmin(session?.actor.platform_role),
   );
   const page = (
     <SpaceGate

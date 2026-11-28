@@ -1,4 +1,9 @@
 "use client";
+import { requiresPlatformAdmin } from "@/components/layout/routes";
+import {
+  isPlatformAdmin,
+  PLATFORM_ADMIN_ROLE,
+} from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
@@ -84,7 +89,10 @@ const defaultFilters = {
 
 export function UserDirectory() {
   const session = useSession();
-  if (session.actor.platform_role !== "platform_admin")
+  if (
+    requiresPlatformAdmin("users") &&
+    !isPlatformAdmin(session.actor.platform_role)
+  )
     return (
       <ContentState
         state="error"
@@ -242,7 +250,7 @@ function UserAdministration() {
           </span>
           {mobile && (
             <span className="text-xs text-muted-foreground">
-              {row.original.platform_role === "platform_admin"
+              {isPlatformAdmin(row.original.platform_role)
                 ? "平台管理员"
                 : "创作者"}
             </span>
@@ -254,9 +262,7 @@ function UserAdministration() {
       id: "role",
       header: "平台角色",
       cell: ({ row }) =>
-        row.original.platform_role === "platform_admin"
-          ? "平台管理员"
-          : "创作者",
+        isPlatformAdmin(row.original.platform_role) ? "平台管理员" : "创作者",
     },
     {
       id: "status",
@@ -453,7 +459,9 @@ function UserAdministration() {
                   <SelectGroup>
                     <SelectItem value="all">全部角色</SelectItem>
                     <SelectItem value="creator">创作者</SelectItem>
-                    <SelectItem value="platform_admin">平台管理员</SelectItem>
+                    <SelectItem value={PLATFORM_ADMIN_ROLE}>
+                      平台管理员
+                    </SelectItem>
                   </SelectGroup>
                 </SelectContent>
               </Select>
@@ -788,7 +796,7 @@ function UserAdministration() {
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-4 py-4 text-sm">
                 <dt className="text-muted-foreground">平台角色</dt>
                 <dd className="text-right">
-                  {detail.user.platform_role === "platform_admin"
+                  {isPlatformAdmin(detail.user.platform_role)
                     ? "平台管理员"
                     : "创作者"}
                 </dd>
