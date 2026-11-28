@@ -76,7 +76,7 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 				t.Errorf("media must receive operation persistence and verified staged artifacts from composition: %s -> %s", source, target)
 			}
 			switch internalModule(source) {
-			case "creation/canvas", "execution/operation", "media", "media/mediatool":
+			case "creation/canvas", "creation/prompt", "execution/operation", "media", "media/mediatool":
 				if strings.HasPrefix(target, "internal/creation/workspace/") {
 					t.Errorf("project scope and authorization must be provided by composition: %s -> %s", source, target)
 				}

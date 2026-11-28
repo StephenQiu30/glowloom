@@ -16,9 +16,6 @@ import (
 func operationPromptActor(actor identity.Principal) prompt.Actor {
 	return prompt.Actor{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
 }
-func operationPromptIdentity(actor prompt.Actor) identity.Principal {
-	return identity.Principal{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
-}
 func operationPromptHTTPActor(c *gin.Context) (prompt.Actor, error) {
 	return operationPromptActor(identityhttp.Principal(c)), nil
 }

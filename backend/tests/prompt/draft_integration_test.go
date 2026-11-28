@@ -1,7 +1,6 @@
 package prompt_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -9,25 +8,16 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 )
 
-type draftAccess struct{ tx *gorm.DB }
-
-func (a draftAccess) AuthorizeDraft(ctx context.Context, actor promptapp.Actor, p uuid.UUID, write bool) error {
-	_, err := preferenceProjectAccess(a.tx).Authorize(ctx, testLegacyPromptActor(actor), p, write)
-	return err
-}
-func draftStore(db *gorm.DB) *promptpg.DraftStore {
-	return promptpg.NewDraftStore(db, promptpg.DraftFactories{Access: func(tx *gorm.DB) promptapp.DraftAccess { return draftAccess{tx} }})
-}
 func TestEditorDraftPersistenceCASAndReplay(t *testing.T) {
 	f := newPreferenceFixture(t)
-	store := draftStore(f.db)
+	store := promptwire.ProvideDraftStore(f.db, nil)
 	input := promptapp.DraftWrite{ProjectID: f.project, Key: uuid.New(), Draft: editorDraft(t)}
 	created, err := store.SaveDraft(t.Context(), testPromptActor(f.actor), input)
 	if err != nil {
@@ -70,10 +60,18 @@ func TestEditorDraftPersistenceCASAndReplay(t *testing.T) {
 	if err != nil || len(list.Items) != 1 {
 		t.Fatal("cross-device discovery", err)
 	}
+	if _, err := store.ReadDraft(t.Context(), testPromptActor(f.actor), uuid.New(), created.DraftID); !errors.Is(err, promptapp.ErrDraftNotFound) || !errors.Is(err, workspacesource.ErrProjectNotFound) {
+		t.Fatalf("inaccessible project did not preserve the draft and project errors: %v", err)
+	}
+	wrongScope := testPromptActor(f.actor)
+	wrongScope.ScopeID = uuid.New()
+	if _, err := store.ReadDraft(t.Context(), wrongScope, f.project, created.DraftID); !errors.Is(err, promptapp.ErrDraftNotFound) || !errors.Is(err, workspacesource.ErrScopeNotFound) {
+		t.Fatalf("inaccessible scope did not preserve the draft and scope errors: %v", err)
+	}
 }
 func TestEditorDraftConcurrentWriters(t *testing.T) {
 	f := newPreferenceFixture(t)
-	store := draftStore(f.db)
+	store := promptwire.ProvideDraftStore(f.db, nil)
 	created, err := store.SaveDraft(t.Context(), testPromptActor(f.actor), promptapp.DraftWrite{ProjectID: f.project, Key: uuid.New(), Draft: editorDraft(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +116,7 @@ func TestEditorUploadRecoveryIsPrivateAndReauthorized(t *testing.T) {
 		}
 	})
 	f.db = tx
-	store := draftStore(f.db)
+	store := promptwire.ProvideDraftStore(f.db, nil)
 	attempt, asset, location := uuid.New(), uuid.New(), uuid.New()
 	profile := "prompt-upload-" + uuid.NewString()
 	key := "test/" + asset.String() + "/recovery.png"

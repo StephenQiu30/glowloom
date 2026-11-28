@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -34,13 +35,15 @@ func legacyActor(actor promptapp.Actor) identity.Principal {
 }
 
 // AccessError translates policy classifications at the legacy assembly boundary.
-// Prompt implementation packages never import Identity's error or Principal types.
+// Prompt consumers classify the error without importing the source owner.
 func AccessError(err error) error {
 	switch {
 	case errors.Is(err, identity.ErrSessionInvalid):
 		return fmt.Errorf("%w: %w", promptapp.ErrSessionInvalid, err)
 	case errors.Is(err, identity.ErrForbidden):
 		return fmt.Errorf("%w: %w", promptapp.ErrForbidden, err)
+	case errors.Is(err, workspacesource.ErrScopeNotFound), errors.Is(err, workspacesource.ErrProjectNotFound):
+		return fmt.Errorf("%w: %w", promptapp.ErrDraftNotFound, err)
 	default:
 		return err
 	}

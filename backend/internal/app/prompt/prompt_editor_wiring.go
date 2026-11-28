@@ -3,14 +3,12 @@ package prompt
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 
@@ -42,8 +40,5 @@ type promptDraftAccess struct {
 
 func (a promptDraftAccess) AuthorizeDraft(ctx context.Context, actor promptapp.Actor, project uuid.UUID, write bool) error {
 	_, err := a.store.Authorize(ctx, legacyActor(actor), project, write)
-	if errors.Is(err, workspacesource.ErrProjectNotFound) || errors.Is(err, workspacesource.ErrScopeNotFound) {
-		return promptapp.ErrDraftNotFound
-	}
 	return AccessError(err)
 }
