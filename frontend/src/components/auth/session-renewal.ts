@@ -1,9 +1,9 @@
 import { getSession, refreshSession, upgradeSession } from "@/api/identity";
 import {
+  captureRequestContext,
   getCSRFToken,
   trackSessionRenewal,
   notifySessionInvalidation,
-  getScopeGeneration,
   sessionCancellation,
   getSessionGeneration,
   RequestError,
@@ -15,7 +15,10 @@ import { isOlderSession, requireSession } from "./contracts";
 export const sessionIdentitySource = crypto.randomUUID();
 let current: API.EmailSessionView | null = null;
 let activate: ((session: API.EmailSessionView) => void) | null = null;
-let flight: Promise<API.EmailSessionView> | null = null;
+let flight: {
+  pending: Promise<API.EmailSessionView>;
+  signal: AbortSignal;
+} | null = null;
 let controller = new AbortController();
 let lifecycle = 0;
 
@@ -60,7 +63,7 @@ export function ensureSessionFresh(
   foreground = false,
 ): Promise<API.EmailSessionView> {
   if (signal?.aborted) return Promise.reject(sessionCancellation());
-  if (!flight) {
+  if (!flight || flight.signal.aborted) {
     if (!getCSRFToken()) {
       const proof = readableProof();
       if (!proof)
@@ -70,15 +73,10 @@ export function ensureSessionFresh(
     const expected = current;
     const epoch = lifecycle;
     const generation = getSessionGeneration();
-    const scope = getScopeGeneration();
-    const activeController = controller;
+    const context = captureRequestContext();
+    const renewalSignal = AbortSignal.any([controller.signal, context.signal]);
     const check = () => {
-      if (
-        epoch !== lifecycle ||
-        activeController.signal.aborted ||
-        generation !== getSessionGeneration() ||
-        scope !== getScopeGeneration()
-      )
+      if (epoch !== lifecycle || renewalSignal.aborted)
         throw sessionCancellation();
     };
     const run = async () => {
@@ -98,7 +96,7 @@ export function ensureSessionFresh(
         expected?.session_protocol === "v1" &&
         expected.upgrade_available === true;
       const options = {
-        signal: activeController.signal,
+        signal: renewalSignal,
         sessionRecovery: "never" as const,
       };
       const readAppliedUpgrade = async () => {
@@ -144,15 +142,15 @@ export function ensureSessionFresh(
                 };
                 const timer = setTimeout(
                   () => {
-                    activeController.signal.removeEventListener("abort", abort);
+                    renewalSignal.removeEventListener("abort", abort);
                     resolve();
                   },
                   attempt === 0 ? 100 : 5000,
                 );
-                activeController.signal.addEventListener("abort", abort, {
+                renewalSignal.addEventListener("abort", abort, {
                   once: true,
                 });
-                if (activeController.signal.aborted) abort();
+                if (renewalSignal.aborted) abort();
               });
             }
           }
@@ -183,7 +181,7 @@ export function ensureSessionFresh(
       typeof navigator !== "undefined" && navigator.locks
         ? navigator.locks.request(
             "glowloom-session-renewal",
-            { signal: activeController.signal },
+            { signal: renewalSignal },
             run,
           )
         : run(),
@@ -197,15 +195,15 @@ export function ensureSessionFresh(
         notifySessionInvalidation(generation);
       throw error;
     });
-    flight = pending;
+    flight = { pending, signal: renewalSignal };
     trackSessionRenewal(pending);
     void pending
       .finally(() => {
-        if (flight === pending) flight = null;
+        if (flight?.pending === pending) flight = null;
       })
       .catch(() => {});
   }
-  return waitForSession(flight!, signal);
+  return waitForSession(flight.pending, signal);
 }
 
 /** Reject stale logout callbacks before they touch current private state. */

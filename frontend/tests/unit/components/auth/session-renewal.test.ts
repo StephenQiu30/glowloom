@@ -94,6 +94,27 @@ it("lateRefreshCannotReplaceNewAccount", async () => {
   expect((await pending).code).toBe("ERR_CANCELED");
   expect(activate).not.toHaveBeenCalled();
 });
+it("新空间的续期单飞不加入旧空间的在途续期", async () => {
+  document.cookie = "glowloom_csrf=stable; path=/";
+  setCSRFToken("stable");
+  setCreationScope("old");
+  const activate = vi.fn();
+  configureSessionRenewal(receipt(), activate);
+  const old = Promise.withResolvers<API.EmailSessionView>();
+  const next = Promise.withResolvers<API.EmailSessionView>();
+  vi.mocked(refreshSession)
+    .mockReturnValueOnce(old.promise)
+    .mockReturnValueOnce(next.promise);
+  const retired = ensureSessionFresh().catch((error) => error);
+  setCreationScope("new");
+  const current = ensureSessionFresh().catch((error) => error);
+  old.resolve(receipt());
+  next.resolve(receipt());
+  expect(await retired).toMatchObject({ code: "ERR_CANCELED" });
+  await expect(current).resolves.toEqual(receipt());
+  expect(activate).toHaveBeenCalledOnce();
+  expect(refreshSession).toHaveBeenCalledTimes(2);
+});
 it("startup reads only readable csrf proof and uses generated refresh with recovery never", async () => {
   document.cookie = "glowloom_csrf=stable; path=/";
   configureSessionRenewal(null, () => {});

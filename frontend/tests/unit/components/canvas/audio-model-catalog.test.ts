@@ -1,25 +1,17 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setCreationScope, setCSRFToken } from "@/lib/request";
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
-  scope: "scope",
-  sessionGeneration: 1,
-  scopeGeneration: 1,
 }));
 vi.mock("@/api/models", () => ({ listProjectModels: mocks.list }));
-vi.mock("@/lib/request", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/request")>()),
-  getCreationScope: () => mocks.scope,
-  getSessionGeneration: () => mocks.sessionGeneration,
-  getScopeGeneration: () => mocks.scopeGeneration,
-}));
 import { readCanvasAudioModelCatalog } from "@/components/canvas/lib/canvas-audio-model-catalog";
 const identity = { projectID: "project", scopeID: "scope" };
 beforeEach(() => {
   mocks.list.mockReset();
-  mocks.scope = "scope";
-  mocks.scopeGeneration = 1;
-  mocks.sessionGeneration = 1;
+  setCSRFToken("catalog-fixture-session");
+  setCreationScope(identity.scopeID);
 });
+afterEach(() => setCSRFToken(null));
 it("reads every formal audio catalog page in stable order with project identity and cancellation", async () => {
   mocks.list
     .mockResolvedValueOnce({ items: [{ id: "one" }], next_cursor: "next" })
@@ -58,22 +50,37 @@ it("does not publish a partially read registry or repeated cursor", async () => 
     "offline",
   );
 });
-it.each(["scope", "scopeGeneration", "sessionGeneration"] as const)(
-  "rejects stale %s responses",
-  async (field) => {
+it.each([
+  ["scope switch", () => setCreationScope("other")],
+  [
+    "scope round trip",
+    () => {
+      setCreationScope("other");
+      setCreationScope(identity.scopeID);
+    },
+  ],
+  [
+    "session replacement",
+    () => {
+      setCSRFToken("replacement-proof");
+      setCreationScope(identity.scopeID);
+    },
+  ],
+] as const)(
+  "rejects stale responses after %s",
+  async (_label, changeContext) => {
     mocks.list.mockImplementation(async () => {
-      if (field === "scope") mocks.scope = "other";
-      else mocks[field] += 1;
+      changeContext();
       return { items: [] };
     });
     await expect(readCanvasAudioModelCatalog(identity)).rejects.toThrow();
   },
 );
 it("rejects a wrong scope before reading, malformed receipt, and caller cancellation", async () => {
-  mocks.scope = "other";
+  setCreationScope("other");
   await expect(readCanvasAudioModelCatalog(identity)).rejects.toThrow();
   expect(mocks.list).not.toHaveBeenCalled();
-  mocks.scope = "scope";
+  setCreationScope(identity.scopeID);
   mocks.list.mockResolvedValue({});
   await expect(readCanvasAudioModelCatalog(identity)).rejects.toThrow();
   mocks.list.mockResolvedValue({ items: [], next_cursor: 1 });

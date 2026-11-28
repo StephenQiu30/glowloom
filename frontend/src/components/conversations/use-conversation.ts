@@ -22,11 +22,12 @@ import {
   listAgentMessages,
   getAgentMessage,
 } from "@/api/agent";
+import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import {
-  captureProjectModelContext,
-  readProjectModelCatalog,
-} from "@/lib/project-model-catalog";
-import { RequestError, type ServerEvent } from "@/lib/request";
+  captureRequestContext,
+  RequestError,
+  type ServerEvent,
+} from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import { canonical } from "@/components/generation/draft-save";
 import {
@@ -318,7 +319,7 @@ export function useConversation({
   );
   const readControl = useCallback(
     async (route: ControlRoute, requestSignal?: AbortSignal) => {
-      const inContext = captureProjectModelContext();
+      const { isCurrent: inContext } = captureRequestContext();
       const status = await getAgentControlStatus(route, {
         signal: requestSignal,
       });
@@ -443,7 +444,7 @@ export function useConversation({
     }
     if (!lookupSession) return () => controller.abort();
     const options = { signal: controller.signal };
-    const inContext = captureProjectModelContext();
+    const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     function watchAccess<T>(read: Promise<T>): Promise<T> {
       return read.catch((error: unknown) => {
@@ -560,7 +561,7 @@ export function useConversation({
   useEffect(() => {
     if (!enabled || !projectID) return;
     const controller = new AbortController();
-    const inContext = captureProjectModelContext();
+    const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, modelCatalogLoading: true }));
     void readProjectModelCatalog(
@@ -600,7 +601,7 @@ export function useConversation({
   useEffect(() => {
     if (!enabled || !projectID) return;
     const controller = new AbortController();
-    const inContext = captureProjectModelContext();
+    const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
     patch((old) => ({ ...old, skillsLoading: true }));
     void listAgentSkills(
@@ -998,7 +999,7 @@ export function useConversation({
       return;
     const route = { pid: projectID, sid: session, rid: runID };
     const requestSignal = signal.current ?? undefined;
-    const inContext = captureProjectModelContext();
+    const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () =>
       requestSignal === (signal.current ?? undefined) &&
       inContext() &&

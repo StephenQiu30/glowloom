@@ -53,7 +53,6 @@ import {
 } from "@/components/ui/dialog";
 import { getSession, getMyPreferences } from "@/api/identity";
 import {
-  captureProjectModelContext,
   findProjectModelVersion,
   readProjectModelCatalog,
 } from "@/lib/project-model-catalog";
@@ -68,11 +67,7 @@ import {
   validatePromptFragment,
 } from "@/api/promptEditor";
 import { createFreeQuote, confirmOperationQuote } from "@/api/operations";
-import {
-  RequestError,
-  getSessionGeneration,
-  getScopeGeneration,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { reconcileLabels } from "./draft-resolution";
 import { canonical } from "./draft-save";
 import { PromptEditor } from "./prompt-editor";
@@ -204,7 +199,7 @@ export function RichGeneration(props: Props) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    const inModelContext = captureProjectModelContext();
+    const { isCurrent: inModelContext } = captureRequestContext();
     async function boot() {
       try {
         const [identity, catalog, preferences] = await Promise.all([
@@ -497,7 +492,7 @@ function EditorWorkspace({
   async function retryModels() {
     if (modelRequest.current) return;
     const controller = new AbortController();
-    const inModelContext = captureProjectModelContext();
+    const { isCurrent: inModelContext } = captureRequestContext();
     modelRequest.current = controller;
     setReloadingModels(true);
     try {
@@ -1155,7 +1150,7 @@ function EditorWorkspace({
       return;
     }
     const request = session.beginModeSelection({ modelVersion: version, mode });
-    const inModelContext = captureProjectModelContext();
+    const { isCurrent: inModelContext } = captureRequestContext();
     try {
       const found = await findProjectModelVersion(
         {
@@ -1205,8 +1200,7 @@ function EditorWorkspace({
     await run(async () => {
       if (branch.inputRecovery) {
         const editor = sessionRef.current;
-        const generation = getSessionGeneration();
-        const scope = getScopeGeneration();
+        const { isCurrent } = captureRequestContext();
         const sequence = latest.current.localSeq;
         const fresh = (await branchJournal.list(contextKey)).find(
           (value) =>
@@ -1217,8 +1211,7 @@ function EditorWorkspace({
           !editor ||
           !alive.current ||
           editor !== sessionRef.current ||
-          generation !== getSessionGeneration() ||
-          scope !== getScopeGeneration() ||
+          !isCurrent() ||
           sequence !== latest.current.localSeq
         )
           throw new Error("恢复文字已变化或无权访问，请重新核验。");

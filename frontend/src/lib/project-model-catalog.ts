@@ -1,8 +1,6 @@
 import { listProjectModels } from "@/api/models";
 import {
-  getCreationScope,
-  getScopeGeneration,
-  getSessionGeneration,
+  captureRequestContext,
   RequestError,
   type RequestOptions,
 } from "@/lib/request";
@@ -16,16 +14,6 @@ export class ProjectModelCatalogPageError extends RequestError {
   }
 }
 
-export function captureProjectModelContext() {
-  const scope = getCreationScope();
-  const scopeGeneration = getScopeGeneration();
-  const sessionGeneration = getSessionGeneration();
-  return () =>
-    scope === getCreationScope() &&
-    scopeGeneration === getScopeGeneration() &&
-    sessionGeneration === getSessionGeneration();
-}
-
 async function* modelPages(query: CatalogQuery, options?: CatalogRequest) {
   // The generated client spreads transport options after its own query params.
   const filters: API.listProjectModelsParams = { ...query };
@@ -33,7 +21,7 @@ async function* modelPages(query: CatalogQuery, options?: CatalogRequest) {
   delete filters.cursor;
   if (transport) delete transport.params;
 
-  const isCurrent = captureProjectModelContext();
+  const { isCurrent } = captureRequestContext();
   function requireCurrentContext() {
     if (transport?.signal?.aborted || !isCurrent())
       throw new RequestError("identity_or_scope_changed");
