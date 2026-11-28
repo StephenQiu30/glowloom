@@ -47,6 +47,14 @@ type DraftAccess interface {
 type CanvasInput struct {
 	Draft             domain.Draft
 	SubjectReferences []domain.Reference
+	ContentVersion    int64
+}
+
+// InputSnapshot carries the authorized draft and, for Canvas input, the locked
+// node content version used to attach a generation result.
+type InputSnapshot struct {
+	Draft                domain.Draft
+	TargetContentVersion *int64
 }
 
 // CanvasInputs reads current input facts in the already authorized project transaction.

@@ -12,7 +12,6 @@ import (
 	"gorm.io/gorm"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
-	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -72,7 +71,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			}
 			return nil
 		}
-		var editorDraft *promptdomain.Draft
+		var editorInput *promptapp.InputSnapshot
 		originalSource := input.InputSource
 		if originalSource != nil {
 			if editorSlot.Submission != nil {
@@ -81,12 +80,12 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			if input.ExpectedSubmissionEpoch == nil || editorSlot.Epoch != *input.ExpectedSubmissionEpoch {
 				return application.ErrSubmissionEpoch
 			}
-			draft, readErr := s.editorSnapshots(tx).ReadInput(ctx, actor, input.ProjectID, *originalSource, false)
+			snapshot, readErr := s.editorSnapshots(tx).ReadInput(ctx, actor, input.ProjectID, *originalSource, false)
 			if readErr != nil {
 				return readErr
 			}
-			editorDraft = &draft
-			prepared, prepareErr := compileEditorInput(tx, input, draft)
+			editorInput = &snapshot
+			prepared, prepareErr := compileEditorInput(tx, input, snapshot.Draft)
 			if prepareErr != nil {
 				return prepareErr
 			}
@@ -100,7 +99,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 		if err != nil {
 			return err
 		}
-		if editorDraft != nil && (item.Operation.ModelProfileVersionID == nil || item.Operation.ModelProfileVersionID.String() != *editorDraft.ModelVersion) {
+		if editorInput != nil && (item.Operation.ModelProfileVersionID == nil || item.Operation.ModelProfileVersionID.String() != *editorInput.Draft.ModelVersion) {
 			return application.ErrFreeQuoteModelMissing
 		}
 		budget, err := s.billingStore(tx).FindBudget(ctx, actor, input.ProjectID)
@@ -135,11 +134,11 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			Confirmable:       available >= *item.Operation.QuoteMicros && walletBlock == "",
 			PromptPreparation: item.PromptPreparation,
 		}
-		if item.PromptPreparation != nil || editorDraft != nil {
+		if item.PromptPreparation != nil || editorInput != nil {
 			result.FinalPrompt = *item.Inputs[0].TextValue
 		}
 		if originalSource != nil {
-			if err := recordEditorSubmission(tx, actor, input.ProjectID, *originalSource, editorSlot.Epoch, *editorDraft, &result); err != nil {
+			if err := recordEditorSubmission(tx, actor, input.ProjectID, *originalSource, editorSlot.Epoch, *editorInput, &result); err != nil {
 				return err
 			}
 		}

@@ -30,7 +30,7 @@ type operationEditorPromptStore struct{ *pgprompt.DraftStore }
 func (s *operationEditorPromptStore) SaveDraft(ctx context.Context, actor identity.Principal, input prompt.DraftWrite) (prompt.DraftSnapshot, error) {
 	return s.DraftStore.SaveDraft(ctx, operationPromptActor(actor), input)
 }
-func (s *operationEditorPromptStore) ReadInput(ctx context.Context, actor identity.Principal, project uuid.UUID, source domain.InputSource, confirm bool) (domain.Draft, error) {
+func (s *operationEditorPromptStore) ReadInput(ctx context.Context, actor identity.Principal, project uuid.UUID, source domain.InputSource, confirm bool) (prompt.InputSnapshot, error) {
 	return s.DraftStore.ReadInput(ctx, operationPromptActor(actor), project, source, confirm)
 }
 func (s *operationEditorPromptStore) AuthorizeOwner(ctx context.Context, actor identity.Principal, project uuid.UUID, source domain.InputSource) error {

@@ -12,6 +12,16 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 )
 
+// HasOrdinaryQuoteSource checks the request's node provenance in the statement snapshot.
+func HasOrdinaryQuoteSource(tx *gorm.DB, project, canvas, node uuid.UUID, revision int64) (bool, error) {
+	var found bool
+	err := tx.Raw(`SELECT EXISTS (
+		SELECT 1 FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id
+		WHERE d.id=? AND d.project_id=? AND d.revision=? AND n.id=? AND n.node_type<>? AND NOT d.is_delete AND NOT n.is_delete
+	)`, canvas, project, revision, node, domain.NodeTypeStoryboard).Row().Scan(&found)
+	return found, err
+}
+
 // ReadQuoteSource resolves one saved node under the document share lock in the
 // already-authorized quote transaction. A storyboard confirmation can accept
 // a newer document revision when the individual shot revision still matches.

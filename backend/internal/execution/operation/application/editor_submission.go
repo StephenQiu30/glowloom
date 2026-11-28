@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -24,7 +25,7 @@ var (
 // EditorSnapshots reads authorized, persisted editor intent under transaction locks.
 type EditorSnapshots interface {
 	AuthorizeOwner(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource) error
-	ReadInput(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource, bool) (promptdomain.Draft, error)
+	ReadInput(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource, bool) (promptapp.InputSnapshot, error)
 }
 
 // Submission is the durable, private generation intent and canonical confirmation identity.

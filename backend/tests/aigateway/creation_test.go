@@ -13,12 +13,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 type providerFunc func(context.Context, application.Dispatch, func(json.RawMessage) error) (domain.Receipt, error)
@@ -101,6 +105,88 @@ func TestRebuiltWorkbenchQuoteConfirmWorkerAndBills(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrConflict)
 	require.NoError(t, db.Raw("SELECT held FROM ai.account WHERE scope_id=?", a.ScopeID).Scan(&held).Error)
 	require.Zero(t, held)
+}
+
+func TestOrdinaryCanvasQuoteUsesExactProvenance(t *testing.T) {
+	db, _, model, actor := fixture(t)
+	project, foreignProject := uuid.New(), uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type)
+		VALUES(?,?,?,?,'quote provenance','16:9','realistic'),(?,?,?,?,'another project','16:9','realistic')`, project, actor.OrgID, actor.ID, actor.ScopeID, foreignProject, actor.OrgID, actor.ID, actor.ScopeID).Error)
+	canvas, foreignCanvas := uuid.New(), uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO canvas.document(id,project_id,name,revision) VALUES(?,?,'quote source',7),(?,?,'foreign source',7)`, canvas, project, foreignCanvas, foreignProject).Error)
+	node, storyboard, foreignNode := uuid.New(), uuid.New(), uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO canvas.node(id,document_id,node_type,node_action,x,y)
+		VALUES(?,?,'text','resource',0,0),(?,?,'storyboard','tool',0,0),(?,?,'text','resource',0,0)`, node, canvas, storyboard, canvas, foreignNode, foreignCanvas).Error)
+	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db}, Authorize: fixtureAuthority}
+	input := operationhttp.QuoteItemRequest{ModelKey: model.Name, Capability: "text.generate", Mode: "text_to_text", Prompt: "quote source", Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1}
+	valid := operationdomain.CanvasSource{CanvasID: canvas, NodeID: node, Revision: 7}
+	input.Source = &valid
+	quoted, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+	require.NoError(t, err)
+	result, err := creation.Task(t.Context(), actor, project, quoted.OperationID)
+	require.NoError(t, err)
+	require.Equal(t, &valid, result.Source)
+	for _, tc := range []struct {
+		name   string
+		source operationdomain.CanvasSource
+	}{
+		{"stale revision", operationdomain.CanvasSource{CanvasID: canvas, NodeID: node, Revision: 6}},
+		{"missing node", operationdomain.CanvasSource{CanvasID: canvas, NodeID: uuid.New(), Revision: 7}},
+		{"node in other document", operationdomain.CanvasSource{CanvasID: canvas, NodeID: foreignNode, Revision: 7}},
+		{"document in other project", operationdomain.CanvasSource{CanvasID: foreignCanvas, NodeID: foreignNode, Revision: 7}},
+		{"storyboard without shot", operationdomain.CanvasSource{CanvasID: canvas, NodeID: storyboard, Revision: 7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input.Source = &tc.source
+			_, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+			require.ErrorIs(t, err, domain.ErrConflict)
+		})
+	}
+	input.Source = &valid
+	require.NoError(t, db.Exec(`UPDATE canvas.node SET is_delete=true WHERE id=?`, node).Error)
+	_, err = creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	require.NoError(t, db.Exec(`UPDATE canvas.node SET is_delete=false WHERE id=?`, node).Error)
+	require.NoError(t, db.Exec(`UPDATE canvas.document SET is_delete=true WHERE id=?`, canvas).Error)
+	_, err = creation.Quote(t.Context(), actor, project, uuid.NewString(), input)
+	require.ErrorIs(t, err, domain.ErrConflict)
+	var count int64
+	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.creation WHERE project_id=?`, project).Scan(&count).Error)
+	require.EqualValues(t, 1, count)
+}
+
+func TestCanvasEditorConfirmationComparesFrozenDraft(t *testing.T) {
+	db, _, model, actor := fixture(t)
+	actor = identityfixture.Session(t, db, actor)
+	project, canvas, node := uuid.New(), uuid.New(), uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type)
+		VALUES(?,?,?,?,'frozen generation draft','16:9','realistic')`, project, actor.OrgID, actor.ID, actor.ScopeID).Error)
+	require.NoError(t, db.Exec(`INSERT INTO canvas.document(id,project_id,name,revision) VALUES(?,?,'draft source',7)`, canvas, project).Error)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`INSERT INTO canvas.node(id,document_id,title,node_type,node_action,input_revision,content_version,config,x,y,width,height)
+		VALUES(?,?,'draft','text','resource',3,5,jsonb_build_object('text','previous result','editor','{"schemaVersion":1}'::jsonb,'draft',jsonb_build_object('composer',jsonb_build_object(
+		'schemaVersion',1,'document','{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"frozen text"}]}]}'::jsonb,
+		'references','[]'::jsonb,'modelVersion',?::text,'mode','text_to_text','params','{"max_tokens":100}'::jsonb,'labelState','{"highWater":{"image":0,"video":0,"audio":0,"subject":0},"allocations":{}}'::jsonb))),0,0,300,300)`, node, canvas, model.ID.String()).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`INSERT INTO canvas.node_input(node_id,input_revision,draft,created_by) SELECT id,input_revision,config->'draft',? FROM canvas.node WHERE id=?`, actor.ID, node).Error
+	}))
+	provider := providerFunc(func(context.Context, application.Dispatch, func(json.RawMessage) error) (domain.Receipt, error) {
+		t.Error("confirmation must enqueue without calling the provider")
+		return domain.Receipt{}, domain.ErrUnavailable
+	})
+	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Provider: provider}, Authorize: fixtureAuthority}
+	epoch := int64(0)
+	source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: canvas, NodeID: node, CanvasRevision: 7, InputRevision: 3}
+	quote, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
+	require.NoError(t, err)
+	require.Equal(t, "frozen text", quote.FinalPrompt)
+	require.NotNil(t, quote.ConfirmKey)
+	// Model a saved result edit with unchanged generation input.
+	require.NoError(t, db.Exec(`UPDATE canvas.node SET content_version=6,config=jsonb_set(config,'{text}',to_jsonb(?::text)) WHERE id=?`, "edited result", node).Error)
+	require.NoError(t, db.Exec(`UPDATE canvas.document SET revision=8 WHERE id=?`, canvas).Error)
+	_, err = creation.Confirm(t.Context(), actor, project, quote.OperationID, quote.ConfirmKey.String())
+	require.NoError(t, err)
 }
 
 func TestProjectDefaultQuoteUsesAvailableVersionForItsCapability(t *testing.T) {

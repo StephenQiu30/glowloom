@@ -42,7 +42,7 @@ type legacyPromptEditor struct{ store *pgprompt.DraftStore }
 func (e legacyPromptEditor) AuthorizeOwner(ctx context.Context, actor identity.Principal, project uuid.UUID, source promptdomain.InputSource) error {
 	return legacyPromptError(e.store.AuthorizeOwner(ctx, legacyPromptActor(actor), project, source))
 }
-func (e legacyPromptEditor) ReadInput(ctx context.Context, actor identity.Principal, project uuid.UUID, source promptdomain.InputSource, confirm bool) (promptdomain.Draft, error) {
+func (e legacyPromptEditor) ReadInput(ctx context.Context, actor identity.Principal, project uuid.UUID, source promptdomain.InputSource, confirm bool) (prompt.InputSnapshot, error) {
 	out, err := e.store.ReadInput(ctx, legacyPromptActor(actor), project, source, confirm)
 	return out, legacyPromptError(err)
 }

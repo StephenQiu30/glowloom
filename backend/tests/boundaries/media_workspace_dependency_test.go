@@ -15,23 +15,22 @@ func TestSubjectCatalogueUsesWorkspaceProjectScope(t *testing.T) {
 }
 
 func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
-	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), "internal/media/mediatool/adapter/postgres/*.go"))
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("locate Media Tool PostgreSQL adapter: %v", err)
-	}
-	for _, path := range paths {
-		assertNoTableReference(t, path, "workspace.project")
-	}
+	assertNoPackageTableReferences(t, "internal/media/mediatool/adapter/postgres", "workspace.project")
 }
 
 func TestCanvasOwnsSavedQuoteSourceSQL(t *testing.T) {
-	root := serviceLayoutRoot(t)
-	for _, path := range []string{
-		"internal/execution/operation/adapter/postgres/quote_canvas_source.go",
-		"internal/execution/operation/adapter/postgres/storyboard_quote.go",
-		"internal/app/aigateway/storyboard_quote.go",
-	} {
-		assertNoTableReference(t, filepath.Join(root, path), "canvas.")
+	assertNoPackageTableReferences(t, "internal/execution/operation/adapter/postgres", "canvas.")
+	assertNoPackageTableReferences(t, "internal/app/aigateway", "canvas.")
+}
+
+func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("locate Go files in %s: %v", directory, err)
+	}
+	for _, path := range paths {
+		assertNoTableReference(t, path, tablePrefix)
 	}
 }
 

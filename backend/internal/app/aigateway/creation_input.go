@@ -9,7 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
-	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -61,21 +61,22 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 			return model, nil, nil, domain.ErrInvalid
 		}
 		if in.Source.ShotID == nil {
-			var n int64
-			if err := tx.Raw("SELECT count(*) FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND d.project_id=? AND d.revision=? AND n.id=? AND n.node_type<>? AND NOT d.is_delete AND NOT n.is_delete", in.Source.CanvasID, p, in.Source.Revision, in.Source.NodeID, canvasdomain.NodeTypeStoryboard).Scan(&n).Error; err != nil {
+			found, err := canvaspg.HasOrdinaryQuoteSource(tx, p, in.Source.CanvasID, in.Source.NodeID, in.Source.Revision)
+			if err != nil {
 				return model, nil, nil, err
 			}
-			if n != 1 {
+			if !found {
 				return model, nil, nil, domain.ErrConflict
 			}
 		}
 	}
 	switch {
 	case in.InputSource != nil:
-		d, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, *in.InputSource, false)
+		snapshot, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, *in.InputSource, false)
 		if err != nil {
 			return model, nil, nil, err
 		}
+		d := snapshot.Draft
 		draft = &d
 		if d.ModelVersion == nil || d.Mode == nil {
 			return model, nil, nil, domain.ErrInvalid

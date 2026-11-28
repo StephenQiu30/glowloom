@@ -66,10 +66,11 @@ func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUI
 	// distinction between a missing composer and an explicit JSON null.
 
 	var row struct {
-		InputRevision int64
-		Config        []byte
+		InputRevision  int64
+		ContentVersion int64
+		Config         []byte
 	}
-	r = tx.Raw(`SELECT input_revision,config FROM canvas.node WHERE id=? AND document_id=? AND NOT is_delete AND (node_type IN ('image_generation','video_generation') OR (node_type IN ('text','image','video','audio') AND node_action='resource' AND config->'draft'->'composer' IS NOT NULL)) FOR SHARE`, source.NodeID, source.CanvasID).Scan(&row)
+	r = tx.Raw(`SELECT input_revision,content_version,config FROM canvas.node WHERE id=? AND document_id=? AND NOT is_delete AND (node_type IN ('image_generation','video_generation') OR (node_type IN ('text','image','video','audio') AND node_action='resource' AND config->'draft'->'composer' IS NOT NULL)) FOR SHARE`, source.NodeID, source.CanvasID).Scan(&row)
 	if r.Error != nil {
 		return out, r.Error
 	}
@@ -89,6 +90,7 @@ func (s *GenerationInputs) ReadCanvasInput(ctx context.Context, project uuid.UUI
 			return out, promptdomain.ErrInvalidDraft
 		}
 		out.Draft = *effective.Composer
+		out.ContentVersion = row.ContentVersion
 		references, err := domain.SubjectConnectionReferences(graph, node)
 		out.SubjectReferences = references
 		return out, err

@@ -11,8 +11,8 @@ import (
 )
 
 // ReadInput retains owner locks through the caller's transaction; confirm permits layout-only changes.
-func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource, confirm bool) (domain.Draft, error) {
-	var out domain.Draft
+func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.UUID, source domain.InputSource, confirm bool) (application.InputSnapshot, error) {
+	var out application.InputSnapshot
 	if !source.Valid() {
 		return out, domain.ErrInvalidDraft
 	}
@@ -28,22 +28,23 @@ func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.
 			if saved.Revision != source.Revision {
 				return domain.ErrInputStale
 			}
-			out = saved.Draft
+			out.Draft = saved.Draft
 		} else {
 			canvas := s.canvas(tx)
 			if canvas == nil {
 				return errUnavailable
 			}
 			input, err := canvas.ReadCanvasInput(ctx, p, source, confirm)
-			out = input.Draft
+			out.Draft = input.Draft
 			if err != nil {
 				return err
 			}
-			if err := s.resolveGraphSubjectPins(ctx, tx, a, p, input.SubjectReferences, &out); err != nil {
+			out.TargetContentVersion = &input.ContentVersion
+			if err := s.resolveGraphSubjectPins(ctx, tx, a, p, input.SubjectReferences, &out.Draft); err != nil {
 				return err
 			}
 		}
-		return ValidateDraftSources(tx, a, p, out, true, s.sources(tx))
+		return ValidateDraftSources(tx, a, p, out.Draft, true, s.sources(tx))
 	})
 	return out, err
 }

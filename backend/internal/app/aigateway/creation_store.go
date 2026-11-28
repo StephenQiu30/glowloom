@@ -266,7 +266,7 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 			if err != nil {
 				return err
 			}
-			if domain.Digest(canonical(current)) != domain.Digest(canonical(frozen)) {
+			if domain.Digest(canonical(current.Draft)) != domain.Digest(canonical(frozen)) {
 				return domain.ErrConflict
 			}
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -87,11 +88,12 @@ func (s *Store) CurrentSubmission(ctx context.Context, a identityapp.Principal, 
 	})
 	return out, err
 }
-func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, source promptdomain.InputSource, epoch int64, draft promptdomain.Draft, result *application.CreateFreeQuoteResult) error {
+func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, source promptdomain.InputSource, epoch int64, input promptapp.InputSnapshot, result *application.CreateFreeQuoteResult) error {
 	if epoch >= math.MaxInt64-1 {
 		return application.ErrSubmissionEpoch
 	}
 	id, key := uuid.New(), uuid.New()
+	draft, targetContentVersion := input.Draft, input.TargetContentVersion
 	result.SubmissionID = &id
 	result.ConfirmKey = &key
 	result.SubmissionEpoch = epoch + 1
@@ -102,14 +104,8 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	}
 	result.CompilerVersion = promptdomain.CompilerVersion
 	result.ReferenceMapping = compiled.Mapping
-	var targetContentVersion *int64
-	if source.Kind == "canvas_input" {
-		// ReadInput holds the node lock until this quote transaction commits.
-		var version int64
-		if err := tx.Raw(`SELECT content_version FROM canvas.node WHERE document_id=? AND id=? AND NOT is_delete`, source.CanvasID, source.NodeID).Row().Scan(&version); err != nil {
-			return fmt.Errorf("freeze canvas result target: %w", err)
-		}
-		targetContentVersion = &version
+	if (source.Kind == "canvas_input") != (targetContentVersion != nil) || (targetContentVersion != nil && *targetContentVersion <= 0) {
+		return fmt.Errorf("freeze canvas result target: %w", ErrUnavailable)
 	}
 	rawSource, err := json.Marshal(source)
 	if err != nil {

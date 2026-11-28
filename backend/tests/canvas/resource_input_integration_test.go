@@ -76,7 +76,7 @@ func TestResourceInputPostgresVersionsReplayAndSourceAuthorization(t *testing.T)
 			}
 			assertSnapshots(1)
 			source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: doc.ID, NodeID: node.ID, CanvasRevision: read.Revision, InputRevision: 1}
-			if got, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil || !reflect.DeepEqual(got, *draft.Composer) {
+			if got, err := inputReader.ReadInput(t.Context(), promptActor(actor), project, source, false); err != nil || !reflect.DeepEqual(got.Draft, *draft.Composer) || got.TargetContentVersion == nil || *got.TargetContentVersion != read.Nodes[0].ContentVersion {
 				t.Fatal("formal input reader cannot read resource", got, err)
 			}
 			if _, err := inputReader.ReadInput(t.Context(), promptActor(foreign), project, source, false); err == nil {

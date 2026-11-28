@@ -83,7 +83,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 		if err != nil {
 			t.Fatal("read formal input", err)
 		}
-		return v
+		return v.Draft
 	}
 	// A compound creation has exactly one edge but no usable reference.
 	submit(uuid.NewString(), canvas.Operation{Type: "create_node", Node: &target}, canvas.Operation{Type: "create_node", Node: &source}, canvas.Operation{Type: "connect", Edge: &edge})
@@ -164,7 +164,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	}
 	copyPointer := prompt.InputSource{Kind: "canvas_input", CanvasID: destination.ID, CanvasRevision: copiedDoc.Revision, NodeID: ids[target.ID], InputRevision: 1}
 	copyInput, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, copyPointer, false)
-	if err != nil || len(copyInput.References) != 1 || copyInput.References[0].Source.SourceID != ids[source.ID].String() || copyInput.References[0].Source.SourceVersion != "1" || copyInput.References[0].Source.Media[0].SourceID != localAsset.AssetID.String() {
+	if err != nil || len(copyInput.Draft.References) != 1 || copyInput.Draft.References[0].Source.SourceID != ids[source.ID].String() || copyInput.Draft.References[0].Source.SourceVersion != "1" || copyInput.Draft.References[0].Source.Media[0].SourceID != localAsset.AssetID.String() {
 		t.Fatal("copied subject input", copyInput, err)
 	}
 	if original := read(); original.Revision != changed.Revision || len(original.Nodes) != 2 || original.Nodes[0].ID == ids[target.ID] {
@@ -184,7 +184,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	copyPointer.CanvasRevision = copiedDoc.Revision
 	copyPointer.InputRevision = 2
 	copyInput, err = inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, copyPointer, false)
-	if err != nil || copyInput.References[0].Source.SourceVersion != "2" {
+	if err != nil || copyInput.Draft.References[0].Source.SourceVersion != "2" {
 		t.Fatal("copy undo stale local reference", copyInput, err)
 	}
 	var snapshot struct{ Draft []byte }
