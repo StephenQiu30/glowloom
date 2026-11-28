@@ -268,9 +268,6 @@ func (s *Store) Create(ctx context.Context, actor identityapp.Principal, project
 			job = replay
 			return nil
 		}
-		if err := lockMediatoolProject(tx, project); err != nil {
-			return err
-		}
 		var active int64
 		if err := tx.Model(&jobRow{}).Where("project_id = ? AND status IN ?", project, []domain.Status{domain.Queued, domain.Running, domain.CancelRequested}).Count(&active).Error; err != nil {
 			return err
