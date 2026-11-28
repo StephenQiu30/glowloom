@@ -131,7 +131,7 @@ func newActualSubjectGeneration(t *testing.T) actualSubjectGeneration {
 	teamUploader, actor := subjectTeam(t, owner, uploader, consumer)
 	project := subjectProject(t, owner, actor)
 	version, release := seedActualSubjectCatalog(t, owner, project)
-	saved, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects), time.Now).Save(t.Context(), teamUploader, uuid.Nil, uuid.New(), subject.SaveInput{Name: "真实绑定主体", Description: "跨个人来源的团队正式主体", Primary: subject.MediaSelection{AssetID: asset}})
+	saved, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects, nil), time.Now).Save(t.Context(), teamUploader, uuid.Nil, uuid.New(), subject.SaveInput{Name: "真实绑定主体", Description: "跨个人来源的团队正式主体", Primary: subject.MediaSelection{AssetID: asset}})
 	if err != nil {
 		t.Fatal("save actual global subject", err)
 	}
@@ -255,7 +255,7 @@ func TestActualSubjectConfirmationRejectsMissingTamperedAndRevokedBindings(t *te
 		want   error
 	}{
 		{"deleted subject", func(t *testing.T, f actualSubjectGeneration) {
-			_, err := subject.NewService(subjectwire.NewStore(f.runtime, f.storage.objects), time.Now).Delete(t.Context(), f.uploader, f.subject.ID, uuid.New(), subject.RevisionInput{ExpectedRevision: f.subject.Revision})
+			_, err := subject.NewService(subjectwire.NewStore(f.runtime, f.storage.objects, nil), time.Now).Delete(t.Context(), f.uploader, f.subject.ID, uuid.New(), subject.RevisionInput{ExpectedRevision: f.subject.Revision})
 			if err != nil {
 				t.Fatal(err)
 			}

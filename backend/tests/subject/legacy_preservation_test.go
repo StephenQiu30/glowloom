@@ -53,7 +53,7 @@ func TestLegacyBibleLocationPreservesLongNameHashAndDraftReference(t *testing.T)
 		return rows
 	}
 	before := readRows()
-	newStore := subjectwire.NewStore(runtime, subjectwire.Objects{})
+	newStore := subjectwire.NewStore(runtime, subjectwire.Objects{}, nil)
 	assertLegacy := func(stage string) {
 		t.Helper()
 		if _, known, err := newStore.ReadVersionIfKnown(t.Context(), actor, entry, version); err != nil || known {
@@ -85,7 +85,7 @@ func TestLegacyBibleLocationPreservesLongNameHashAndDraftReference(t *testing.T)
 	}
 	storage := subjectStorage(t)
 	asset, _, _ := subjectStoredPNG(t, owner, actor, storage)
-	createdSubject, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects), time.Now).Save(t.Context(), actor, uuid.Nil, uuid.New(), subject.SaveInput{Name: "合法新主体", Primary: subject.MediaSelection{AssetID: asset}})
+	createdSubject, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects, nil), time.Now).Save(t.Context(), actor, uuid.Nil, uuid.New(), subject.SaveInput{Name: "合法新主体", Primary: subject.MediaSelection{AssetID: asset}})
 	if err != nil || createdSubject.ID == entry || createdSubject.VersionID == version {
 		t.Fatal("create distinct legal new Subject", err)
 	}

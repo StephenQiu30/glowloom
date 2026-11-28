@@ -116,26 +116,6 @@ func (r subjectSpeechRow) release() (subject.VoiceRelease, error) {
 	return subject.VoiceRelease{VoiceModelOption: subject.VoiceModelOption{ReleaseID: r.ReleaseID, ModelVersionID: r.ModelVersionID, ModelKey: r.ModelKey, DisplayName: r.DisplayName, Voices: options, DefaultVoiceKey: defaultKey}, ProviderID: r.ProviderID, ConfigVersionID: r.ConfigVersionID, CredentialID: r.CredentialID, PriceVersionID: r.PriceVersionID, ResourceID: r.ResourceID, Moderation: r.Moderation, UpstreamCost: r.UpstreamCost}, nil
 }
 
-// List returns only actual active speech releases, never onboarding drafts.
-func (s *voiceCatalog) List(ctx context.Context) ([]subject.VoiceRelease, error) {
-	if s == nil || s.db == nil {
-		return nil, subject.ErrVoiceUnavailable
-	}
-	var rows []subjectSpeechRow
-	if err := s.db.WithContext(ctx).Raw(subjectSpeechQuery + ` ORDER BY m.model_key,m.id LIMIT 120 FOR SHARE OF m,p,key,preset`).Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	out := []subject.VoiceRelease{}
-	for _, row := range rows {
-		release, err := row.release()
-		if err != nil {
-			continue
-		}
-		out = append(out, release)
-	}
-	return out, nil
-}
-
 // Select freezes one explicit speaker from an exact currently active release.
 func (s *voiceCatalog) Select(ctx context.Context, id uuid.UUID, voice string) (subject.VoiceRelease, error) {
 	var row subjectSpeechRow

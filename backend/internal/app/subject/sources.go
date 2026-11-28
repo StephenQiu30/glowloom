@@ -91,11 +91,11 @@ func (s scopeAccess) Resolve(ctx context.Context, actor identity.Principal, writ
 }
 
 // NewStore binds request authority and independently proven source media.
-func NewStore(db *gorm.DB, objects Objects) *pgsubject.Store {
+func NewStore(db *gorm.DB, objects Objects, voice pgsubject.VoiceCapabilityReader) *pgsubject.Store {
 	return pgsubject.NewStore(db, pgsubject.Factories{
-		Voice: func(tx *gorm.DB) subject.VoiceJobs { return NewVoiceJobs(tx) },
-		Scope: func(tx *gorm.DB) subject.ScopeAccess { return scopeAccess{tx: tx} },
-		Media: func(tx *gorm.DB) subject.MediaAccess { return sourceAccess{tx: tx, objects: objects} },
+		VoiceCapability: voice,
+		Scope:           func(tx *gorm.DB) subject.ScopeAccess { return scopeAccess{tx: tx} },
+		Media:           func(tx *gorm.DB) subject.MediaAccess { return sourceAccess{tx: tx, objects: objects} },
 	})
 }
 
@@ -110,7 +110,7 @@ type sourceAccess struct {
 
 func (s sourceAccess) Reference(ctx context.Context, actor identity.Principal, selection subject.MediaSelection) (subjectdomain.MediaFact, error) {
 	if selection.BindingID != nil {
-		binding, err := NewStore(s.tx, s.objects).BoundMedia(ctx, actor, *selection.BindingID)
+		binding, err := NewStore(s.tx, s.objects, nil).BoundMedia(ctx, actor, *selection.BindingID)
 		if err != nil {
 			return subjectdomain.MediaFact{}, err
 		}

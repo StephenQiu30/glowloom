@@ -16,10 +16,13 @@ import (
 
 // Factories bind consuming ports to the exact subject transaction.
 type Factories struct {
-	Voice func(*gorm.DB) application.VoiceJobs
-	Scope func(*gorm.DB) application.ScopeAccess
-	Media func(*gorm.DB) application.MediaAccess
+	VoiceCapability VoiceCapabilityReader
+	Scope           func(*gorm.DB) application.ScopeAccess
+	Media           func(*gorm.DB) application.MediaAccess
 }
+
+// VoiceCapabilityReader reads speech availability using the subject list transaction.
+type VoiceCapabilityReader func(context.Context, *gorm.DB, identity.Principal) (application.Capability, error)
 
 // Store contains no request identity or ambient scope.
 type Store struct {

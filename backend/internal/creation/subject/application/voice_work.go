@@ -46,7 +46,6 @@ func (VoiceCredential) Format(state fmt.State, _ rune) {
 
 // VoiceCatalog is a consumer-owned port for actual active releases and keys.
 type VoiceCatalog interface {
-	List(context.Context) ([]VoiceRelease, error)
 	Select(context.Context, uuid.UUID, string) (VoiceRelease, error)
 	Credential(context.Context, VoiceWork) (VoiceCredential, error)
 }

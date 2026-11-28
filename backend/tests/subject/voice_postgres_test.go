@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -37,9 +36,6 @@ import (
 // port is fixture-proven. It is not evidence of a paid provider validation.
 type voiceCatalogFixture struct{ release subject.VoiceRelease }
 
-func (f voiceCatalogFixture) List(context.Context) ([]subject.VoiceRelease, error) {
-	return []subject.VoiceRelease{f.release}, nil
-}
 func (f voiceCatalogFixture) Select(_ context.Context, id uuid.UUID, key string) (subject.VoiceRelease, error) {
 	if id != f.release.ReleaseID || key != "fixture-speaker" {
 		return subject.VoiceRelease{}, subject.ErrVoiceUnavailable
@@ -334,14 +330,9 @@ func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 		t.Fatalf("activate unverified speech release: got %v, want %v", err, catalog.ErrReleaseUnverified)
 	}
 	speech := pgsubject.NewVoiceCatalog(runtime)
-	options, err := speech.List(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, o := range options {
-		if o.ReleaseID == release.ID {
-			t.Fatal("unverified speech release executable")
-		}
+	const speaker = "zh_female_vv_uranus_bigtts"
+	if _, err := speech.Select(t.Context(), release.ID, speaker); !errors.Is(err, subject.ErrVoiceUnavailable) {
+		t.Fatalf("select unverified speech release: %v", err)
 	}
 	t.Run("fixture-proven speech release and pinned credential", func(t *testing.T) {
 		catalogfixture.SeedReleaseModeEvidence(t, owner, subjectProject(t, owner, actor), credential, release.ID, "text2audio")
@@ -349,13 +340,6 @@ func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 			ExpectedRevision: release.Revision, ExpectedModelRevision: 1, EnableProvider: true, RequestID: uuid.New(),
 		}); err != nil {
 			t.Fatalf("activate release with seeded validation: %v", err)
-		}
-		const speaker = "zh_female_vv_uranus_bigtts"
-		listed, err := speech.List(t.Context())
-		if err != nil || !slices.ContainsFunc(listed, func(candidate subject.VoiceRelease) bool {
-			return candidate.ReleaseID == release.ID && candidate.CredentialID == credential
-		}) {
-			t.Fatalf("list fixture-proven release: %v", err)
 		}
 		selected, err := speech.Select(t.Context(), release.ID, speaker)
 		if err != nil || selected.CredentialID != credential || selected.DefaultVoiceKey != speaker {
@@ -379,7 +363,6 @@ func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 			t.Fatalf("select release with no active credential: %v", err)
 		}
 	})
-
 }
 
 func TestVoicePostgresTeamTargetAndLiveRevocation(t *testing.T) {

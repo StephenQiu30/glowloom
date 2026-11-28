@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -27,6 +28,7 @@ import (
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 type fixtureVoiceAccess struct{ owner subject.VoiceOwner }
@@ -73,7 +75,9 @@ func TestGatewayVoiceQueuePrivateRecoveryActualPersonalMedia(t *testing.T) {
 	voice.Access = func(*gorm.DB) subject.VoiceAccess {
 		return fixtureVoiceAccess{owner: subject.VoiceOwner{ScopeID: a.ScopeID, PhysicalScopeID: a.OrgID, PersonalScopeID: a.ScopeID, PersonalOrgID: a.OrgID}}
 	}
-	options, err := voice.Options(t.Context(), a)
+	actor := identityfixture.Session(t, db, a)
+	productionVoice := aigateway.NewVoiceJobs(r)
+	options, err := productionVoice.Options(t.Context(), actor)
 	require.NoError(t, err)
 	require.True(t, options.Available)
 	found := false
@@ -81,6 +85,31 @@ func TestGatewayVoiceQueuePrivateRecoveryActualPersonalMedia(t *testing.T) {
 		found = found || option.ReleaseID == m.ID
 	}
 	require.True(t, found)
+	subjects := subjectwire.NewStore(db, subjectwire.Objects{}, productionVoice.CapabilityInTransaction)
+	listInput := subject.ListInput{TimeField: "updated", Order: "updated_desc", Page: 1, PageSize: 20}
+	page, err := subjects.List(t.Context(), actor, listInput)
+	require.NoError(t, err)
+	require.Equal(t, subject.Capability{Available: options.Available, Reason: options.Reason}, page.Capabilities.IntelligentVoice)
+	t.Run("unconfigured voice is unavailable in both reads", func(t *testing.T) {
+		disabledRuntime := *r
+		disabledRuntime.Provider = nil
+		disabledVoice := aigateway.NewVoiceJobs(&disabledRuntime)
+		options, err := disabledVoice.Options(t.Context(), actor)
+		require.NoError(t, err)
+		require.False(t, options.Available)
+		require.NotEmpty(t, options.Reason)
+		page, err := subjectwire.NewStore(db, subjectwire.Objects{}, disabledVoice.CapabilityInTransaction).List(t.Context(), actor, listInput)
+		require.NoError(t, err)
+		require.Equal(t, subject.Capability{Available: options.Available, Reason: options.Reason}, page.Capabilities.IntelligentVoice)
+	})
+	t.Run("voice query failure leaves the subject list readable", func(t *testing.T) {
+		query := subjectwire.NewStore(db, subjectwire.Objects{}, func(ctx context.Context, tx *gorm.DB, _ identity.Principal) (subject.Capability, error) {
+			return subject.Capability{}, tx.WithContext(ctx).Exec("SELECT 1 / 0").Error
+		})
+		page, err := query.List(t.Context(), actor, listInput)
+		require.NoError(t, err)
+		require.Equal(t, subject.Capability{Reason: "intelligent_voice_unavailable"}, page.Capabilities.IntelligentVoice)
+	})
 	key := uuid.New()
 	in := subject.CreateVoiceJobInput{DraftIntentID: uuid.New(), ReleaseID: m.ID, VoiceKey: "fixture-speaker", Name: "示例配音", Text: "hello audio"}
 	job, err := voice.Create(t.Context(), a, key, in)

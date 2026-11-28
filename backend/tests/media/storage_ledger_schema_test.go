@@ -1,6 +1,7 @@
 package media_test
 
 import (
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
 
@@ -15,6 +17,50 @@ import (
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+func TestStorageWorkReadinessRequiresExplicitRouteAndReadPrivilege(t *testing.T) {
+	tx := storageSchemaFixture(t)
+	routes := pgmedia.NewStorageRoutes(tx)
+	if err := tx.Exec(`SET LOCAL ROLE glowloom_app`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := routes.ReadyForWork(t.Context()); err != nil || ready {
+		t.Fatalf("empty storage readiness = %v, %v", ready, err)
+	}
+	if err := tx.Exec(`RESET ROLE`).Error; err != nil {
+		t.Fatal(err)
+	}
+	const profile = "readiness-fixture"
+	if err := routes.RegisterProfiles(t.Context(), []mediaapp.StorageProfile{{
+		ID: profile, Provider: "cos", Endpoint: "http://127.0.0.1:1", SigningEndpoint: "http://127.0.0.1:1",
+		Region: "fixture", Bucket: "fixture",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec(`INSERT INTO media.storage_route(singleton,revision,profile_id) VALUES(1,'1',?)`, profile).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec(`SET LOCAL ROLE glowloom_app`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := routes.ReadyForWork(t.Context()); err != nil || !ready {
+		t.Fatalf("configured storage readiness = %v, %v", ready, err)
+	}
+	if err := tx.Exec(`RESET ROLE`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec(`REVOKE SELECT ON media.storage_route FROM glowloom_app`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec(`SET LOCAL ROLE glowloom_app`).Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := routes.ReadyForWork(t.Context())
+	var denied *pgconn.PgError
+	if !errors.As(err, &denied) || denied.Code != "42501" {
+		t.Fatalf("storage permission failure = %v, want insufficient privilege", err)
+	}
+}
 
 func storageSchemaFixture(t *testing.T) *gorm.DB {
 	t.Helper()

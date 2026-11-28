@@ -93,39 +93,53 @@ func voiceModelOption(m domain.Model) (subject.VoiceModelOption, bool) {
 
 // Options exposes only configured audio products with explicit speaker enums.
 func (v *VoiceJobs) Options(ctx context.Context, a identity.Principal) (subject.VoiceOptions, error) {
-	out := subject.VoiceOptions{CurrentActorID: a.ID, CurrentScopeID: a.ScopeID, Models: []subject.VoiceModelOption{}, Reason: "speech_release_unavailable"}
+	var out subject.VoiceOptions
 	err := v.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := v.request(ctx, tx, a, false); err != nil {
-			return err
-		}
-		ready, err := pgmedia.NewStorageRoutes(tx).ReadyForWork(ctx)
-		if err != nil {
-			return err
-		}
-		if !ready || v.Runtime.Objects == nil || v.Runtime.Provider == nil {
-			out.Reason = "voice_storage_unavailable"
-			return nil
-		}
-		var rows []struct{ Document []byte }
-		if err := tx.Raw(`SELECT document FROM ai.model_current m WHERE enabled AND document->>'protocol'='media' AND document->>'capability'='audio.generate' AND EXISTS(SELECT 1 FROM ai.route r JOIN ai.credential k ON k.id=r.credential_id WHERE r.model_id=m.id AND r.enabled AND k.state='active') ORDER BY name,id`).Scan(&rows).Error; err != nil {
-			return err
-		}
-		for _, row := range rows {
-			var m domain.Model
-			if json.Unmarshal(row.Document, &m) != nil {
-				return domain.ErrInvalid
-			}
-			if option, ok := voiceModelOption(m); ok {
-				out.Models = append(out.Models, option)
-			}
-		}
-		out.Available = len(out.Models) > 0
-		if out.Available {
-			out.Reason = ""
-		}
-		return nil
+		var err error
+		out, err = v.optionsInTransaction(ctx, tx, a)
+		return err
 	})
 	return out, err
+}
+
+// CapabilityInTransaction exposes speech availability in the subject list snapshot.
+func (v *VoiceJobs) CapabilityInTransaction(ctx context.Context, tx *gorm.DB, a identity.Principal) (subject.Capability, error) {
+	options, err := v.optionsInTransaction(ctx, tx, a)
+	return subject.Capability{Available: options.Available, Reason: options.Reason}, err
+}
+
+func (v *VoiceJobs) optionsInTransaction(ctx context.Context, tx *gorm.DB, a identity.Principal) (subject.VoiceOptions, error) {
+	out := subject.VoiceOptions{CurrentActorID: a.ID, CurrentScopeID: a.ScopeID, Models: []subject.VoiceModelOption{}, Reason: "speech_release_unavailable"}
+	tx = tx.WithContext(ctx)
+	if _, err := v.request(ctx, tx, a, false); err != nil {
+		return out, err
+	}
+	ready, err := pgmedia.NewStorageRoutes(tx).ReadyForWork(ctx)
+	if err != nil {
+		return out, err
+	}
+	if !ready || v.Runtime.Objects == nil || v.Runtime.Provider == nil {
+		out.Reason = "voice_storage_unavailable"
+		return out, nil
+	}
+	var rows []struct{ Document []byte }
+	if err := tx.Raw(`SELECT document FROM ai.model_current m WHERE enabled AND document->>'protocol'='media' AND document->>'capability'='audio.generate' AND EXISTS(SELECT 1 FROM ai.route r JOIN ai.credential k ON k.id=r.credential_id WHERE r.model_id=m.id AND r.enabled AND k.state='active') ORDER BY name,id`).Scan(&rows).Error; err != nil {
+		return out, err
+	}
+	for _, row := range rows {
+		var m domain.Model
+		if json.Unmarshal(row.Document, &m) != nil {
+			return out, domain.ErrInvalid
+		}
+		if option, ok := voiceModelOption(m); ok {
+			out.Models = append(out.Models, option)
+		}
+	}
+	out.Available = len(out.Models) > 0
+	if out.Available {
+		out.Reason = ""
+	}
+	return out, nil
 }
 
 // Create binds the exact permanent key and draft to one queue/hold/route transaction.

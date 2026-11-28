@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
@@ -90,11 +91,15 @@ func (s *Store) List(ctx context.Context, a identity.Principal, in application.L
 	var result application.Page
 	err := s.read(ctx, a, func(b *bound) error {
 		result = application.Page{CurrentActorID: a.ID, CurrentScopeID: a.ScopeID, Items: []application.Detail{}, Page: in.Page, PageSize: in.PageSize, Capabilities: application.Capabilities{IntelligentVoice: application.Capability{Available: false, Reason: "intelligent_voice_unavailable"}}}
-		if s.factories.Voice != nil {
-			if voice := s.factories.Voice(b.tx); voice != nil {
-				if options, err := voice.Options(ctx, a); err == nil {
-					result.Capabilities.IntelligentVoice = application.Capability{Available: options.Available, Reason: options.Reason}
-				}
+		if s.factories.VoiceCapability != nil {
+			// A failed optional read must leave the subject snapshot usable.
+			var voice application.Capability
+			if err := b.tx.Transaction(func(tx *gorm.DB) error {
+				var err error
+				voice, err = s.factories.VoiceCapability(ctx, tx, a)
+				return err
+			}); err == nil {
+				result.Capabilities.IntelligentVoice = voice
 			}
 		}
 		where := ` WHERE h.owner_scope_id=? AND h.physical_scope_id=? AND h.deleted_at IS NULL`

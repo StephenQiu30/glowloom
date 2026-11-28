@@ -14,7 +14,7 @@
 | Agent 项目上下文与检索评测 | 在获准语料上验证上下文、项目记忆与 RAG 的联合质量、延迟、费用和撤权行为。 | [设计32](workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md) · [Plan43](workspace/content/plan/43-Agent服务Mastra架构重构执行计划.md) |
 | Go 域边界实施 | 分阶段验证跨域准入、结果归档和账务回执，通过对应 owner 的独立验收后再切换。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md) |
 | Go 域依赖循环消减 | P2。按导入与调用方逐边迁移，保留事务和业务授权，并从 `module_cycles_test.go` 删除已解除的边。优先核对 Catalog 探测适配器及存量任务，再梳理 Media 与脚本、项目复制之间的对象引用规则。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
-| 主体语音可用性与存量执行 | P2。核对主体列表能力标记、公开语音 API 和旧语音任务回执。统一可用性来源前，验证冻结发布、退役发布和排空密钥的恢复契约。核对存量任务读写方后决定旧发布判定的移除范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
+| 主体语音存量执行 | P2。`328324cf9` 将公开请求切到 `ai.voice_intent` 并卸下旧 worker。核对生产 `subject.voice_job` 的状态和消费者，确认旧 ID 与永久键的查询、恢复和重复接单语义，再决定存量适配或退役范围。 | [设计25](workspace/content/design/25-统一主体库与创作引用设计.md#78-豆包智能配音) · [Plan21](workspace/content/plan/21-统一主体库与创作引用实施计划.md#62-智能配音可用性) |
 | 模型销售定价与结算验收 | 按模型规格对照官方估算、审核售价、原线路采购实账和未知结果恢复。完成 Agent 文本授权段的精确合计与一次核销。 | [Plan36](workspace/content/plan/36-模型销售定价与结算执行计划.md) |
 | 工程架构治理 · 前端与运行状态 | 逐项核查共享 UI、请求与缓存、应用交互状态和协作逻辑的重复实现与调用方。用用户可见契约验证每次迁移。 | [架构治理台账](workspace/content/operations/03-架构治理台账.md) |
 | 工程架构治理 · 待确认变更 | Canvas 的 HTTP 兼容接口停用需部署调用方确认。模型调用与计费所有权切换按现有 Plan43 和真实环境验收，涉及存量格式及事务的数据改造先核验生产约束。 | [架构治理台账](workspace/content/operations/03-架构治理台账.md) · [Plan43](workspace/content/plan/43-Agent服务Mastra架构重构执行计划.md) |

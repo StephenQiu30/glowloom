@@ -235,9 +235,10 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	biblehttp.NewHandler(bibleapp.NewService(biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator), time.Now), resolveLegacyBibleActor).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
-	subjectStore := subjectwire.NewStore(database, subjectObjects)
+	voiceJobs := aigateway.NewVoiceJobs(gatewayRuntime)
+	subjectStore := subjectwire.NewStore(database, subjectObjects, voiceJobs.CapabilityInTransaction)
 	subjecthttp.NewHandler(subjectapp.NewService(subjectStore, time.Now), subjectStore).Register(protected)
-	subjecthttp.NewVoiceHandler(aigateway.NewVoiceJobs(gatewayRuntime)).Register(protected)
+	subjecthttp.NewVoiceHandler(voiceJobs).Register(protected)
 	subjecthttp.NewFileHandler(subjectwire.NewFiles(database, subjectObjects)).Register(protected)
 	subjecthttp.NewSourceHandler(subjectwire.NewSourceLibrary(database, subjectObjects, cfg.ObjectStorage.Access.PreviewTTL), uploadHandler).Register(protected)
 	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database})).Register(protected)
