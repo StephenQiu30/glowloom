@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -133,7 +134,7 @@ func Execute(ctx context.Context, args []string, output io.Writer) error {
 			return openErr
 		}
 		defer registry.Close()
-		removed, cleanupErr := mediaapp.NewStorageCleanup(routes, mediaobjects.NewRoutedReadObjects(registry)).ReconcileBatch(ctx, *batch)
+		removed, cleanupErr := mediaapp.NewStorageCleanup(scriptwire.ProvideScriptStorageRoutes(connection.DB), mediaobjects.NewRoutedReadObjects(registry)).ReconcileBatch(ctx, *batch)
 		if encodeErr := encode(struct{ Removed int }{removed}); encodeErr != nil {
 			return encodeErr
 		}

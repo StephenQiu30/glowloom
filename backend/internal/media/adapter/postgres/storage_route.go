@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -22,7 +23,12 @@ import (
 
 // StorageRoutes persists deployment-owned identity and serializes environment
 // route projections in PostgreSQL.
-type StorageRoutes struct{ db *gorm.DB }
+type StorageRoutes struct {
+	db                 *gorm.DB
+	scriptRemovalCheck scriptRemovalCheck
+}
+
+type scriptRemovalCheck func(tx *gorm.DB, locationID, intentID, projectID uuid.UUID, fromObjectState bool) (bool, error)
 
 const storageRouteSingleton = 1
 
@@ -51,6 +57,13 @@ func (storageRouteLockRecord) TableName() string { return "media.storage_route_l
 
 // NewStorageRoutes injects the transaction owner.
 func NewStorageRoutes(db *gorm.DB) *StorageRoutes { return &StorageRoutes{db: db} }
+
+// WithScriptRemovalCheck binds the script-owned publication fence to the removal transaction.
+func (s *StorageRoutes) WithScriptRemovalCheck(check scriptRemovalCheck) *StorageRoutes {
+	bound := *s
+	bound.scriptRemovalCheck = check
+	return &bound
+}
 
 // RegisterProfiles is idempotent for identical identities and rejects renamed resources.
 func (s *StorageRoutes) RegisterProfiles(ctx context.Context, profiles []application.StorageProfile) error {

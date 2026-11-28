@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -40,7 +39,7 @@ func hasLiveStorageReference(tx *gorm.DB, column storageOwnerColumn, locationID 
 
 // privateWorkReference excludes only the current task's unpublished target
 // reservation. Source history, published assets and another task's pins remain live.
-func privateWorkReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
+func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
 	var count int64
 	switch column.table {
 	case "media.package_object":
@@ -52,27 +51,11 @@ func privateWorkReference(tx *gorm.DB, column storageOwnerColumn, location domai
 			Where("o.object_location_id = ? AND (j.id IS NULL OR NOT (j.id = ? AND j.status = ?))", location.ID, work.WorkID, application.PackageStatusNeedsReconciliation).
 			Count(&count).Error
 		return count == 0, err
-	case "script.object_intent":
-		if work.Kind != application.StorageWorkKindScript {
+	case "script.object_intent", "script.object_state":
+		if work.Kind != application.StorageWorkKindScript || s.scriptRemovalCheck == nil {
 			return false, nil
 		}
-		err := tx.Table("script.object_intent AS o").
-			Joins("JOIN script.command AS c ON c.actor_id = o.actor_id AND c.request_id = o.request_id").
-			Joins("JOIN script.command_state AS s ON s.actor_id = c.actor_id AND s.request_id = c.request_id").
-			Where("o.object_location_id = ? AND NOT (COALESCE(c.plan->>'storage_intent_id', '') = ? AND c.project_id = ? AND s.status = ? AND s.cancellation_requested)", location.ID, work.ID.String(), work.OwnerID, scriptdomain.CommandStatusPending).
-			Count(&count).Error
-		return count == 0, err
-	case "script.object_state":
-		if work.Kind != application.StorageWorkKindScript {
-			return false, nil
-		}
-		err := tx.Table("script.object_state AS o").
-			Joins("JOIN script.object_intent AS i ON i.object_key = o.object_key AND i.object_location_id = o.object_location_id").
-			Joins("JOIN script.command AS c ON c.actor_id = i.actor_id AND c.request_id = i.request_id").
-			Joins("JOIN script.command_state AS s ON s.actor_id = c.actor_id AND s.request_id = c.request_id").
-			Where("o.object_location_id = ? AND NOT (COALESCE(c.plan->>'storage_intent_id', '') = ? AND c.project_id = ? AND s.status = ? AND s.cancellation_requested)", location.ID, work.ID.String(), work.OwnerID, scriptdomain.CommandStatusPending).
-			Count(&count).Error
-		return count == 0, err
+		return s.scriptRemovalCheck(tx, location.ID, work.ID, work.OwnerID, column.table == "script.object_state")
 	case "script.copy_object_intent", "script.copy_object_state", "script.script_source", "script.script_version",
 		"media.project_copy_object", "media.media_asset", "media.rendition":
 		if work.Kind != application.StorageWorkKindScript && work.Kind != application.StorageWorkKindProjectCopy {
@@ -257,7 +240,7 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 				return err
 			}
 			if live {
-				private, err := privateWorkReference(tx, column, location, work)
+				private, err := s.privateWorkReference(tx, column, location, work)
 				if err != nil {
 					return err
 				}

@@ -326,7 +326,7 @@ func (s *StorageRoutes) BeginWorkRemoval(ctx context.Context, id uuid.UUID, loca
 				return err
 			}
 			if live {
-				private, err := privateWorkReference(tx, column, location, intent)
+				private, err := s.privateWorkReference(tx, column, location, intent)
 				if err != nil {
 					return err
 				}

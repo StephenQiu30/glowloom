@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgscript "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -15,7 +16,12 @@ import (
 
 // ProvideScriptObjectLocations composes both owners on the caller transaction.
 func ProvideScriptObjectLocations(tx *gorm.DB) app.SourceObjectLocations {
-	return sourceLocations{routes: pgmedia.NewStorageRoutes(tx)}
+	return sourceLocations{routes: ProvideScriptStorageRoutes(tx)}
+}
+
+// ProvideScriptStorageRoutes composes the script publication fence into the storage ledger.
+func ProvideScriptStorageRoutes(db *gorm.DB) *pgmedia.StorageRoutes {
+	return pgmedia.NewStorageRoutes(db).WithScriptRemovalCheck(pgscript.CheckPrivateSourceRemoval)
 }
 
 type sourceLocations struct{ routes *pgmedia.StorageRoutes }
