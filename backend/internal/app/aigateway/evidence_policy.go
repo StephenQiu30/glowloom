@@ -26,10 +26,7 @@ func ConfigureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 			return err
 		}
 		if !enabled {
-			if err := tx.Exec("UPDATE workspace.evidence_semantic_policy SET enabled=false,active_release_id=NULL,active_profile='' WHERE project_id=?", project).Error; err != nil {
-				return err
-			}
-			return tx.Exec("DELETE FROM workspace.evidence_embedding WHERE project_id=?", project).Error
+			return evidencepg.DisablePolicy(tx, project)
 		}
 		var org uuid.UUID
 		if err := tx.Raw("SELECT org_id FROM workspace.project WHERE id=? AND status='active' AND NOT is_delete", project).Row().Scan(&org); err != nil {
@@ -39,10 +36,7 @@ func ConfigureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := tx.Exec(`INSERT INTO workspace.evidence_semantic_policy(project_id,actor_id,limit_credits,generation,budget_id) VALUES(?,?,?,?,?)
-   ON CONFLICT(project_id) DO UPDATE SET generation=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id
-   THEN evidence_semantic_policy.generation ELSE excluded.generation END,enabled=true,actor_id=excluded.actor_id,limit_credits=excluded.limit_credits`,
-			project, actor, credits, uuid.New(), uuid.New()).Error; err != nil {
+		if err := evidencepg.EnablePolicy(tx, project, actor, credits); err != nil {
 			return err
 		}
 		policy, err := evidencepg.ReadPolicy(tx, project)

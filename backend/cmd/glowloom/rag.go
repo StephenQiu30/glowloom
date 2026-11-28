@@ -69,24 +69,7 @@ func runRAG(args []string) error {
 	if args[0] != "status" {
 		return aigateway.ConfigureEvidence(ctx, conn.DB, project, actor, credits, args[0] == "enable")
 	}
-	var out struct {
-		Enabled, Ready                         bool
-		ModelKey                               string
-		Generation, ReleaseID, ActiveReleaseID *uuid.UUID
-		LimitCredits, Held, Spent, Indexed     int64
-		ActiveProfile                          string
-		UnknownRequests                        int64
-		WorkerFailed                           bool
-	}
-	err = conn.DB.WithContext(ctx).Raw(`SELECT coalesce(p.enabled,false) AS enabled,coalesce(pr.default_models->>'text.embed','') AS model_key,
- coalesce(p.enabled AND NOT pr.is_delete AND pr.status='active' AND p.active_release_id=m.id AND p.active_profile=?,false) AS ready,
- p.generation,m.id AS release_id,p.active_release_id,p.active_profile,p.limit_credits,coalesce(b.held,0) AS held,coalesce(b.spent,0) AS spent,
- (SELECT count(*) FROM workspace.evidence_embedding v WHERE v.project_id=p.project_id AND v.release_id=m.id) AS indexed,
- (SELECT count(*) FROM ai.request r WHERE r.project_id=p.project_id AND r.run_id=p.budget_id AND r.state='unknown') AS unknown_requests,
- EXISTS(SELECT 1 FROM infra.task_work w WHERE w.business_id=p.generation::text AND w.failed_at IS NOT NULL) AS worker_failed
- FROM workspace.project pr LEFT JOIN workspace.evidence_semantic_policy p ON p.project_id=pr.id
- LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=pr.default_models->>'text.embed'
- LEFT JOIN ai.budget b ON b.scope_id=pr.owner_scope_id AND b.id=p.budget_id WHERE pr.id=?`, ep.Profile, project).Scan(&out).Error
+	out, err := ep.ReadPolicyStatus(conn.DB.WithContext(ctx), project)
 	if err != nil {
 		return err
 	}

@@ -141,6 +141,13 @@ func TestGatewayProjectAuthorizationUsesWorkspace(t *testing.T) {
 	}
 }
 
+func TestSemanticIndexUsesEvidencePersistence(t *testing.T) {
+	for _, directory := range []string{"internal/app/aigateway", "cmd/glowloom"} {
+		assertNoPackageTableReferences(t, directory, "workspace.evidence_semantic_policy")
+		assertNoPackageTableReferences(t, directory, "workspace.evidence_embedding")
+	}
+}
+
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))

@@ -151,6 +151,40 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, 2, sends, "one project brief and one node encoded once")
+	activeStatus, err := ep.ReadPolicyStatus(db, project)
+	require.NoError(t, err)
+	require.True(t, activeStatus.Ready)
+	require.Equal(t, model.Name, activeStatus.ModelKey)
+	require.Equal(t, &policy.Generation, activeStatus.Generation)
+	require.Equal(t, &model.ID, activeStatus.ActiveReleaseID)
+	require.EqualValues(t, 2, activeStatus.Indexed)
+	require.EqualValues(t, 2, activeStatus.Spent)
+	lifecycleFixtureSQL(t, db, "UPDATE workspace.project SET status='archived' WHERE id=?", project)
+	archivedStatus, err := ep.ReadPolicyStatus(db, project)
+	require.NoError(t, err)
+	require.True(t, archivedStatus.Enabled)
+	require.False(t, archivedStatus.Ready)
+	require.NoError(t, db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec("SET LOCAL ROLE glowloom_app").Error)
+		worker := &aigateway.Runtime{DB: tx, Provider: runtime.Provider}
+		next, err := worker.IndexEvidence(ctx, *job)
+		require.NoError(t, err)
+		require.True(t, next.After(time.Now()), "archived projects keep their scheduled sweep")
+		var retained bool
+		require.NoError(t, tx.Raw(`SELECT enabled AND generation=? AND budget_id=? AND active_release_id IS NULL AND active_profile=''
+ FROM workspace.evidence_semantic_policy WHERE project_id=?`, policy.Generation, policy.BudgetID, project).Row().Scan(&retained))
+		require.True(t, retained)
+		var vectors int
+		require.NoError(t, tx.Raw("SELECT count(*) FROM workspace.evidence_embedding WHERE project_id=?", project).Row().Scan(&vectors))
+		require.Zero(t, vectors)
+		return nil
+	}))
+	lifecycleFixtureSQL(t, db, "UPDATE workspace.project SET status='active' WHERE id=?", project)
+	for range 2 {
+		_, err = runtime.IndexEvidence(ctx, *job)
+		require.NoError(t, err)
+	}
+	require.Equal(t, 2, sends, "restored projects rebuild from the original settled receipts")
 	b := agentwire.NewBoundary(db, nil).WithGateway(runtime)
 	scope := agent.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	run := agent.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: agent.Hash([]byte("rag")), Scope: scope}
