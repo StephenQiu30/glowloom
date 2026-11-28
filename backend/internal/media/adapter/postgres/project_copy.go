@@ -16,7 +16,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
@@ -32,25 +31,18 @@ type ProjectCopyStore struct {
 // NewProjectCopyStore injects an owning coordinator's transaction.
 func NewProjectCopyStore(tx *gorm.DB) *ProjectCopyStore { return &ProjectCopyStore{db: tx} }
 
-func (s scopeAuthority) copyMediaTarget(tx *gorm.DB, actor application.Actor, binding application.ProjectCopyBinding) error {
+func (s scopeAuthority) authorizeCopyActor(tx *gorm.DB, actor application.Actor, binding application.ProjectCopyBinding) error {
 	if binding.Validate() != nil || binding.OrgID != actor.OrgID {
 		return application.ErrProjectCopyMediaUnavailable
 	}
-	if err := s.requireCurrentActor(tx, actor); err != nil {
+	return s.requireCurrentActor(tx, actor)
+}
+
+func (s scopeAuthority) copyMediaTarget(tx *gorm.DB, actor application.Actor, binding application.ProjectCopyBinding) error {
+	if err := s.authorizeCopyActor(tx, actor, binding); err != nil {
 		return err
 	}
-	if err := s.requireCopyTarget(tx, actor, binding.TargetProjectID); err != nil {
-		return err
-	}
-	var project struct{ ID uuid.UUID }
-	read := tx.Table("workspace.project").Select("id").Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND org_id = ? AND status = ? AND is_delete = ?", binding.TargetProjectID, binding.OrgID, workspacedomain.ProjectStatusCopying, false).Take(&project)
-	if errors.Is(read.Error, gorm.ErrRecordNotFound) {
-		return application.ErrNotFound
-	}
-	if read.Error != nil {
-		return fmt.Errorf("read private media copy target: %w", read.Error)
-	}
-	return nil
+	return s.requireCopyTarget(tx, actor, binding.TargetProjectID)
 }
 
 func strictCopyMedia(body []byte, target any) error {
@@ -312,11 +304,21 @@ func (r copyObjectRow) object() application.ProjectCopyObject {
 	return application.ProjectCopyObject{TargetAssetID: r.TargetAssetID, RenditionKind: r.RenditionKind, SourceObjectKey: r.SourceObjectKey, TargetObjectKey: r.TargetObjectKey, ByteSize: r.ByteSize, ContentType: r.ContentType, SHA256: r.SHA256, Status: r.Status, SourceVerified: r.SourceVerified, WriteStarted: r.WriteStarted}
 }
 
-func (s *ProjectCopyStore) load(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) (application.ProjectMediaCopy, error) {
+type frozenMediaCopy struct {
+	application.ProjectMediaCopy
+	assetMapping map[uuid.UUID]uuid.UUID
+}
+
+func (s *ProjectCopyStore) load(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) (frozenMediaCopy, error) {
 	tx := s.db.WithContext(ctx)
 	if err := s.copyMediaTarget(tx, actor, binding); err != nil {
-		return application.ProjectMediaCopy{}, err
+		return frozenMediaCopy{}, err
 	}
+	return readCopySnapshot(tx, binding, snapshot)
+}
+
+// readCopySnapshot requires a transaction that already authorized the target.
+func readCopySnapshot(tx *gorm.DB, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot) (frozenMediaCopy, error) {
 	var row struct {
 		ManifestSHA256             string
 		AssetCount, RenditionCount int
@@ -324,27 +326,27 @@ func (s *ProjectCopyStore) load(ctx context.Context, actor application.Actor, bi
 	}
 	read := tx.Model(&projectCopySnapshotRecord{}).Select("manifest_sha256", "asset_count", "rendition_count", "content", "asset_mapping").Where("id = ? AND job_id = ? AND org_id = ? AND source_project_id = ? AND target_project_id = ?", snapshot.ID, binding.JobID, binding.OrgID, binding.SourceProjectID, binding.TargetProjectID).Take(&row)
 	if errors.Is(read.Error, gorm.ErrRecordNotFound) {
-		return application.ProjectMediaCopy{}, application.ErrProjectCopyMediaUnavailable
+		return frozenMediaCopy{}, application.ErrProjectCopyMediaUnavailable
 	}
 	if read.Error != nil {
-		return application.ProjectMediaCopy{}, read.Error
+		return frozenMediaCopy{}, read.Error
 	}
 	if row.ManifestSHA256 != snapshot.ManifestSHA256 || row.AssetCount != snapshot.Assets || row.RenditionCount != snapshot.Renditions {
-		return application.ProjectMediaCopy{}, application.ErrProjectCopyMediaUnavailable
+		return frozenMediaCopy{}, application.ErrProjectCopyMediaUnavailable
 	}
 	var content application.ProjectMediaCopy
 	var mapping map[uuid.UUID]uuid.UUID
 	if strictCopyMedia(row.Content, &content) != nil || strictCopyMedia(row.AssetMapping, &mapping) != nil {
-		return application.ProjectMediaCopy{}, application.ErrProjectCopyMediaUnavailable
+		return frozenMediaCopy{}, application.ErrProjectCopyMediaUnavailable
 	}
 	if content.Library != nil && content.Library.Validate(binding) != nil {
-		return application.ProjectMediaCopy{}, application.ErrProjectCopyMediaUnavailable
+		return frozenMediaCopy{}, application.ErrProjectCopyMediaUnavailable
 	}
 	digest, _, _, err := copyMediaDigest(content, mapping)
 	if err != nil || digest != snapshot.ManifestSHA256 || len(content.Assets) != snapshot.Assets || len(content.Objects) != snapshot.Assets+snapshot.Renditions {
-		return application.ProjectMediaCopy{}, application.ErrProjectCopyMediaUnavailable
+		return frozenMediaCopy{}, application.ErrProjectCopyMediaUnavailable
 	}
-	return content, nil
+	return frozenMediaCopy{ProjectMediaCopy: content, assetMapping: mapping}, nil
 }
 
 // Objects returns only snapshot-bound object intents; it accepts no caller object keys.
@@ -356,15 +358,20 @@ func (s *ProjectCopyStore) Objects(ctx context.Context, actor application.Actor,
 	if err != nil {
 		return nil, err
 	}
+	return readCopyObjects(s.db.WithContext(ctx), snapshot.ID, content.Objects)
+}
+
+// readCopyObjects validates the mutable checkpoints against the verified snapshot.
+func readCopyObjects(tx *gorm.DB, snapshotID uuid.UUID, objects []application.ProjectCopyObject) ([]application.ProjectCopyObject, error) {
 	var rows []copyObjectRow
-	if err := s.db.WithContext(ctx).Clauses(clause.Locking{Strength: "SHARE"}).Where("snapshot_id = ?", snapshot.ID).Order("target_asset_id").Order("rendition_kind").Find(&rows).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("snapshot_id = ?", snapshotID).Order("target_asset_id").Order("rendition_kind").Find(&rows).Error; err != nil {
 		return nil, err
 	}
-	if len(rows) != len(content.Objects) {
+	if len(rows) != len(objects) {
 		return nil, application.ErrProjectCopyMediaUnavailable
 	}
-	frozen := make(map[string]application.ProjectCopyObject, len(content.Objects))
-	for _, object := range content.Objects {
+	frozen := make(map[string]application.ProjectCopyObject, len(objects))
+	for _, object := range objects {
 		frozen[object.TargetObjectKey] = object
 	}
 	result := make([]application.ProjectCopyObject, 0, len(rows))
@@ -374,11 +381,11 @@ func (s *ProjectCopyStore) Objects(ctx context.Context, actor application.Actor,
 			return nil, application.ErrProjectCopyMediaUnavailable
 		}
 		value := row.object()
-		source, err := readRowLocation(s.db.WithContext(ctx), row.SourceLocationID, row.SourceObjectKey)
+		source, err := readRowLocation(tx, row.SourceLocationID, row.SourceObjectKey)
 		if err != nil {
 			return nil, err
 		}
-		target, err := readRowLocation(s.db.WithContext(ctx), row.TargetLocationID, row.TargetObjectKey)
+		target, err := readRowLocation(tx, row.TargetLocationID, row.TargetObjectKey)
 		if err != nil {
 			return nil, err
 		}
@@ -457,7 +464,7 @@ func (s *ProjectCopyStore) Register(ctx context.Context, actor application.Actor
 	if err != nil {
 		return application.ProjectCopyReceipt{}, err
 	}
-	objects, err := s.Objects(ctx, actor, binding, snapshot)
+	objects, err := readCopyObjects(s.db.WithContext(ctx), snapshot.ID, content.Objects)
 	if err != nil {
 		return application.ProjectCopyReceipt{}, err
 	}
@@ -484,7 +491,7 @@ func (s *ProjectCopyStore) Register(ctx context.Context, actor application.Actor
 			r.ByteSize = object.ByteSize
 		}
 	}
-	body, err := copiedMediaContentBytes(content)
+	body, err := copiedMediaContentBytes(content.ProjectMediaCopy)
 	if err != nil {
 		return application.ProjectCopyReceipt{}, err
 	}
@@ -647,7 +654,7 @@ func (s *ProjectCopyStore) FinishCleanup(ctx context.Context, actor application.
 	if err != nil {
 		return err
 	}
-	objects, err := s.Objects(ctx, actor, binding, snapshot)
+	objects, err := readCopyObjects(s.db.WithContext(ctx), snapshot.ID, content.Objects)
 	if err != nil {
 		return err
 	}

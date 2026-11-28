@@ -14,6 +14,7 @@ type ScopeAccess interface {
 	CheckActor(context.Context, Actor) error
 	AuthorizePersonal(context.Context, Actor, bool) error
 	AuthorizeProject(context.Context, Actor, uuid.UUID, bool) error
+	// AuthorizeCopyTarget locks a current, unpublished project for the caller transaction.
 	AuthorizeCopyTarget(context.Context, Actor, uuid.UUID) error
 }
 

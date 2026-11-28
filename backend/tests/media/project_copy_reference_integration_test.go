@@ -8,11 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -136,6 +138,19 @@ func TestProjectCopyTypedHistoricalReferencesIncludeUncatalogedImageAndAudio(t *
 	}
 }
 
+type copySnapshotReadTrace struct {
+	logger.Interface
+	reads int
+}
+
+func (l *copySnapshotReadTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	sql = strings.ToLower(strings.ReplaceAll(sql, `"`, ""))
+	if strings.HasPrefix(sql, "select ") && strings.Contains(sql, " from media.project_copy_snapshot ") {
+		l.reads++
+	}
+}
+
 func TestProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes(t *testing.T) {
 	db := libraryRuntimeDB(t)
 	owner := libraryOwnerDB(t)
@@ -219,8 +234,14 @@ func TestProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransfer
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := query.VerifyTransferred(t.Context(), mediaActor(actor), binding, snapshot, mapping); err != nil {
+	trace := &copySnapshotReadTrace{Interface: logger.Default.LogMode(logger.Silent)}
+	tracedRepo := mediaCopyStore(db.Session(&gorm.Session{Logger: trace}))
+	tracedQuery := mediaapp.NewRoutedProjectCopyReferenceQuery(tracedRepo, mediaFixtureReadObjects(t))
+	if err := tracedQuery.VerifyTransferred(t.Context(), mediaActor(actor), binding, snapshot, mapping); err != nil {
 		t.Fatal("actual retained bytes and independent target rendition", err)
+	}
+	if trace.reads != 1 {
+		t.Fatalf("transferred reference should verify the snapshot once, read it %d times", trace.reads)
 	}
 	changed := append([]mediaapp.ProjectCopyReferenceMapping(nil), mapping...)
 	digest := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

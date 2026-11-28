@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
@@ -583,10 +584,40 @@ func TestMediaCopyTargetUsesNarrowScope(t *testing.T) {
 	if _, err := access.AuthorizeCopyTarget(t.Context(), actor, target); err != nil {
 		t.Fatalf("narrow target: %v", err)
 	}
-	copies := pgmedia.NewScopedProjectCopyStore(tx, scopes)
+	trace := &projectLockTrace{Interface: logger.Default.LogMode(logger.Silent), project: target.String()}
+	copies := pgmedia.NewScopedProjectCopyStore(tx.Session(&gorm.Session{Logger: trace}), scopes)
 	binding := mediaapp.ProjectCopyBinding{JobID: uuid.New(), OrgID: actor.OrgID, SourceProjectID: source, TargetProjectID: target}
-	if _, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now().UTC().Truncate(time.Microsecond)); err != nil {
+	snapshot, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now().UTC().Truncate(time.Microsecond))
+	if err != nil {
 		t.Fatalf("coordinator target: %v", err)
+	}
+	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
+		t.Fatalf("freeze must use only the Workspace target authorization: %v", trace.queries)
+	}
+	trace.queries = nil
+	if err := tx.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, source).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.ReadCopyReference(t.Context(), identityMediaActor(actor), binding, snapshot, mediaapp.ReferenceFact{AssetID: uuid.New()}); !errors.Is(err, mediaapp.ErrProjectCopyMediaUnavailable) {
+		t.Fatalf("an archived source must pass authorization before checking its reference facts: %v", err)
+	}
+	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
+		t.Fatalf("reference reads must use only the Workspace target authorization: %v", trace.queries)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='copying' WHERE id=?`, source).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.ReadCopyReference(t.Context(), identityMediaActor(actor), binding, snapshot, mediaapp.ReferenceFact{AssetID: uuid.New()}); !errors.Is(err, workspacesource.ErrProjectNotFound) {
+		t.Fatalf("unpublished source must fail the ordinary project scope: %v", err)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='active' WHERE id=?`, target).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.Objects(t.Context(), identityMediaActor(actor), binding, snapshot); !errors.Is(err, workspacesource.ErrProjectNotFound) {
+		t.Fatalf("published target must fail the copy scope: %v", err)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='copying' WHERE id=?`, target).Error; err != nil {
+		t.Fatal(err)
 	}
 	actor.ScopeID = personal
 	if _, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now()); err == nil {
