@@ -21,6 +21,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -167,7 +168,7 @@ func TestVolcengineWholeCatalogAndSpeechOnboardingUseRealStores(t *testing.T) {
 			require.Len(t, state.ReleaseReviews, quickModels)
 			for _, review := range state.ReleaseReviews {
 				for _, mode := range review.RequiredModes {
-					seedOnboardingModeEvidence(t, database, project, credential, review, mode)
+					catalogfixture.SeedReleaseModeEvidence(t, database, project, credential, review.ID, mode)
 				}
 			}
 			enabled, err := onboarding.Activate(ctx, actor, connected.ProviderID, catalogapp.ActivateOnboardingInput{RequestID: uuid.New(), CheckID: accepted.CheckID, ExpectedRevision: state.Revision})

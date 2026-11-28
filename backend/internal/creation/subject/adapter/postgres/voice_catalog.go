@@ -14,12 +14,12 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
-// SubjectVoiceCatalog implements the Subject consumer's frozen speech-release
+// voiceCatalog implements the Subject consumer's frozen speech-release
 // port. Its caller retains current actor/scope locks in the same transaction.
-type SubjectVoiceCatalog struct{ db *gorm.DB }
+type voiceCatalog struct{ db *gorm.DB }
 
-// NewSubjectVoiceCatalog reads actual independent speech credentials and releases.
-func NewSubjectVoiceCatalog(db *gorm.DB) *SubjectVoiceCatalog { return &SubjectVoiceCatalog{db: db} }
+// NewVoiceCatalog reads speech releases and credentials in the caller's transaction.
+func NewVoiceCatalog(db *gorm.DB) subject.VoiceCatalog { return &voiceCatalog{db: db} }
 
 type subjectSpeechRow struct {
 	ReleaseID, ModelVersionID, ProviderID, ConfigVersionID, CredentialID, PriceVersionID uuid.UUID
@@ -117,7 +117,7 @@ func (r subjectSpeechRow) release() (subject.VoiceRelease, error) {
 }
 
 // List returns only actual active speech releases, never onboarding drafts.
-func (s *SubjectVoiceCatalog) List(ctx context.Context) ([]subject.VoiceRelease, error) {
+func (s *voiceCatalog) List(ctx context.Context) ([]subject.VoiceRelease, error) {
 	if s == nil || s.db == nil {
 		return nil, subject.ErrVoiceUnavailable
 	}
@@ -137,7 +137,7 @@ func (s *SubjectVoiceCatalog) List(ctx context.Context) ([]subject.VoiceRelease,
 }
 
 // Select freezes one explicit speaker from an exact currently active release.
-func (s *SubjectVoiceCatalog) Select(ctx context.Context, id uuid.UUID, voice string) (subject.VoiceRelease, error) {
+func (s *voiceCatalog) Select(ctx context.Context, id uuid.UUID, voice string) (subject.VoiceRelease, error) {
 	var row subjectSpeechRow
 	r := s.db.WithContext(ctx).Raw(subjectSpeechQuery+` AND r.id=? FOR SHARE OF m,p,key,preset`, id).Scan(&row)
 	if r.Error != nil {
@@ -155,7 +155,7 @@ func (s *SubjectVoiceCatalog) Select(ctx context.Context, id uuid.UUID, voice st
 
 // Credential loads only the original envelope, including a rotated draining key.
 // Emergency or credential disable is checked again before any supplier call.
-func (s *SubjectVoiceCatalog) Credential(ctx context.Context, work subject.VoiceWork) (subject.VoiceCredential, error) {
+func (s *voiceCatalog) Credential(ctx context.Context, work subject.VoiceWork) (subject.VoiceCredential, error) {
 	var row struct {
 		ProviderID, CredentialID uuid.UUID
 		KeyID                    string

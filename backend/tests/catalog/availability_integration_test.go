@@ -15,6 +15,7 @@ import (
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -54,7 +55,7 @@ func TestAvailabilityFiltersBeforePaginationAndInvalidatesEvidence(t *testing.T)
 		require.NoError(t, conn.DB.Exec(`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,currency,effective_from,source_url,reviewed_at) VALUES(?,?,2,'per_request',?::jsonb,'CNY',now()-interval '1 hour','https://example.invalid/prices',now()-interval '2 hour')`, sale, modelID, rule).Error)
 		require.NoError(t, conn.DB.Exec(`INSERT INTO catalog.model_release(id,model_id,model_version_id,price_version_id,config_version_id,status,upstream_cost) VALUES(?,?,?,?,?,'active','{}')`, release, modelID, versionID, sale, connection.Config.ID).Error)
 		require.NoError(t, conn.DB.Exec(`UPDATE catalog.model_profile SET active_release_id=? WHERE id=?`, release, modelID).Error)
-		seedOnboardingModeEvidence(t, conn.DB, project, credential.ID, catalogapp.OnboardingReleaseReview{ModelRelease: catalogapp.ModelRelease{ID: release}}, "text2video")
+		catalogfixture.SeedReleaseModeEvidence(t, conn.DB, project, credential.ID, release, "text2video")
 		modelIDs = append(modelIDs, modelID)
 		releaseIDs = append(releaseIDs, release)
 	}
