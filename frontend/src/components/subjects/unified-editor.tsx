@@ -38,11 +38,7 @@ import { subjectTypes, type SubjectType } from "./unified-contracts";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  RequestError,
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { RequestError, captureRequestContext } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";
 import { useSubjectVoiceJob } from "./unified-voice-job";
 import { UnifiedSubjectVoiceControls } from "./unified-voice-controls";
@@ -145,8 +141,10 @@ export function UnifiedSubjectEditor({
   });
   const operation = useRef<{
     key: string;
+    context: AbortSignal;
     body: Parameters<typeof createSubject>[0];
     id?: string;
+    saved?: UnifiedSubject;
   } | null>(null);
   const request = useRef<AbortController | null>(null);
   const busy = useRef(false);
@@ -232,6 +230,7 @@ export function UnifiedSubjectEditor({
       return;
     const op = operation.current ?? {
       key: crypto.randomUUID(),
+      context: captureRequestContext().signal,
       id: initial?.id,
       body: {
         expected_revision: baseRevision,
@@ -245,6 +244,7 @@ export function UnifiedSubjectEditor({
           : {}),
       },
     };
+    if (op.context.aborted) return;
     operation.current = op;
     busy.current = true;
     setPending(true);
@@ -252,38 +252,39 @@ export function UnifiedSubjectEditor({
     setError("");
     const controller = new AbortController();
     request.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
-      const options = {
-        headers: { "Idempotency-Key": op.key },
-        signal: controller.signal,
-      };
-      const saved = requireUnifiedSubject(
-        op.id
+      if (!op.saved) {
+        const options = {
+          headers: { "Idempotency-Key": op.key },
+          signal,
+        };
+        const receipt = op.id
           ? await updateSubject({ id: op.id }, op.body, options)
-          : await createSubject(op.body, options),
-        scopeID,
-        op.id,
-      );
-      const expectedReferences = op.body.references ?? [];
-      if (
-        saved.revision !== (op.body.expected_revision ?? 0) + 1 ||
-        saved.name !== op.body.name ||
-        saved.description !== op.body.description ||
-        (saved.type ?? "") !== (op.body.type ?? "") ||
-        saved.primary.asset_id !== op.body.primary?.asset_id ||
-        saved.references.length !== expectedReferences.length ||
-        saved.references.some(
-          (m, index) => m.asset_id !== expectedReferences[index].asset_id,
-        ) ||
-        (saved.voice?.media.asset_id ?? null) !==
-          (op.body.voice?.asset_id ?? null) ||
-        (saved.voice?.name ?? null) !== (op.body.voice?.name ?? null)
-      )
-        throw new RequestError("invalid_receipt");
+          : await createSubject(op.body, options);
+        if (!isCurrent()) return;
+        const saved = requireUnifiedSubject(receipt, scopeID, op.id);
+        const expectedReferences = op.body.references ?? [];
+        if (
+          saved.revision !== (op.body.expected_revision ?? 0) + 1 ||
+          saved.name !== op.body.name ||
+          saved.description !== op.body.description ||
+          (saved.type ?? "") !== (op.body.type ?? "") ||
+          saved.primary.asset_id !== op.body.primary?.asset_id ||
+          saved.references.length !== expectedReferences.length ||
+          saved.references.some(
+            (m, index) => m.asset_id !== expectedReferences[index].asset_id,
+          ) ||
+          (saved.voice?.media.asset_id ?? null) !==
+            (op.body.voice?.asset_id ?? null) ||
+          (saved.voice?.name ?? null) !== (op.body.voice?.name ?? null)
+        )
+          throw new RequestError("invalid_receipt");
+        op.saved = saved;
+      }
+      const saved = op.saved;
       const result = requireUnifiedSubject(
-        await getSubject({ id: saved.id }, { signal: controller.signal }),
+        await getSubject({ id: saved.id }, { signal }),
         scopeID,
         saved.id,
       );
@@ -294,16 +295,12 @@ export function UnifiedSubjectEditor({
             versionFacts(result) !== versionFacts(saved)))
       )
         throw new RequestError("invalid_receipt");
-      if (
-        !controller.signal.aborted &&
-        scope === getScopeGeneration() &&
-        session === getSessionGeneration()
-      )
-        onSaved(result);
+      if (isCurrent()) onSaved(result);
     } catch (reason) {
-      if (!controller.signal.aborted) {
+      if (isCurrent()) {
         setError(subjectError(reason));
         if (
+          !op.saved &&
           reason instanceof RequestError &&
           reason.status >= 400 &&
           reason.status < 500
@@ -324,19 +321,20 @@ export function UnifiedSubjectEditor({
     setPending(true);
     const controller = new AbortController();
     request.current = controller;
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
       const value = requireUnifiedSubject(
-        await getSubject({ id: initial.id }, { signal: controller.signal }),
+        await getSubject({ id: initial.id }, { signal }),
         scopeID,
         initial.id,
       );
-      if (!controller.signal.aborted) {
+      if (isCurrent()) {
         setBaseRevision(value.revision);
         setConflict(false);
         setError("已读取最新版本，当前输入仍保留。请核对后保存。");
       }
     } catch (reason) {
-      if (!controller.signal.aborted) setError(subjectError(reason));
+      if (isCurrent()) setError(subjectError(reason));
     } finally {
       busy.current = false;
       if (!controller.signal.aborted) setPending(false);

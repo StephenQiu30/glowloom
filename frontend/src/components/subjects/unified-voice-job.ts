@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   createSubjectVoiceJob,
   getSubjectVoiceCommand,
@@ -7,9 +7,9 @@ import {
   listSubjectVoiceOptions,
 } from "@/api/subjects";
 import {
-  getScopeGeneration,
-  getSessionGeneration,
+  captureRequestContext,
   RequestError,
+  subscribeContextChange,
 } from "@/lib/request";
 import type { SelectedSubjectMedia } from "./unified-contracts";
 import {
@@ -35,6 +35,7 @@ type Phase =
   | "import_pending";
 type Operation = {
   key: string;
+  context: AbortSignal;
   input: SubjectVoiceInput;
   modelVersion: string;
 };
@@ -69,10 +70,11 @@ export function useSubjectVoiceJob({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
-  const generation = useRef(0);
   const attempt = useRef(0);
   const accepted = useRef("");
   const callback = useRef(onReady);
+  const clearRetiredContext = useEffectEvent(() => reset());
+  useEffect(() => subscribeContextChange(() => clearRetiredContext()), []);
   useEffect(() => {
     callback.current = onReady;
   }, [onReady]);
@@ -89,29 +91,21 @@ export function useSubjectVoiceJob({
     setPhase(value);
   }
   function stop() {
-    ++generation.current;
     request.current?.abort();
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
   }
   function flight() {
     stop();
-    const token = generation.current,
-      scope = getScopeGeneration(),
-      session = getSessionGeneration(),
-      controller = new AbortController();
+    const controller = new AbortController();
     request.current = controller;
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     return {
-      controller,
-      current: () =>
-        mounted.current &&
-        !controller.signal.aborted &&
-        token === generation.current &&
-        scope === getScopeGeneration() &&
-        session === getSessionGeneration(),
+      signal,
+      current: () => mounted.current && isCurrent(),
     };
   }
-  function accept(value: unknown, op: Operation) {
+  function accept(value: unknown, op: Operation, signal: AbortSignal) {
     const next = requireSubjectVoiceJob(
       value,
       actorID,
@@ -143,18 +137,20 @@ export function useSubjectVoiceJob({
       setError("音频已生成，保存尚未完成。重试保存音频不会重新合成。");
     } else {
       change("waiting");
-      timer.current = setTimeout(() => void read(op), 1500);
+      timer.current = setTimeout(() => {
+        if (!signal.aborted) void read(op);
+      }, 1500);
     }
   }
   async function read(op: Operation) {
-    if (!jobRef.current) return;
+    if (!jobRef.current || op.context.aborted) return;
     const task = flight();
     try {
       const value = await getSubjectVoiceJob(
         { job_id: jobRef.current.id },
-        { signal: task.controller.signal },
+        { signal: task.signal },
       );
-      if (task.current()) accept(value, op);
+      if (task.current()) accept(value, op, task.signal);
     } catch (reason) {
       if (task.current()) {
         change("read_error");
@@ -167,15 +163,16 @@ export function useSubjectVoiceJob({
     }
   }
   async function submit(op: Operation) {
+    if (op.context.aborted) return;
     const task = flight();
     change("submitting");
     setError("");
     try {
       const value = await createSubjectVoiceJob(op.input, {
         headers: { "Idempotency-Key": op.key },
-        signal: task.controller.signal,
+        signal: task.signal,
       });
-      if (task.current()) accept(value, op);
+      if (task.current()) accept(value, op, task.signal);
     } catch (reason) {
       if (task.current()) {
         const rejected =
@@ -214,6 +211,7 @@ export function useSubjectVoiceJob({
     }
     const op = {
       key: crypto.randomUUID(),
+      context: captureRequestContext().signal,
       modelVersion: model.model_version_id,
       input: {
         draft_intent_id: crypto.randomUUID(),
@@ -235,7 +233,7 @@ export function useSubjectVoiceJob({
     setError("");
     try {
       const result = requireSubjectVoiceOptions(
-        await listSubjectVoiceOptions({ signal: task.controller.signal }),
+        await listSubjectVoiceOptions({ signal: task.signal }),
         actorID,
         scopeID,
       );
@@ -273,7 +271,7 @@ export function useSubjectVoiceJob({
   }
   async function recover() {
     const op = operation.current;
-    if (!op || !isActive(phaseRef.current)) return;
+    if (!op || op.context.aborted || !isActive(phaseRef.current)) return;
     if (jobRef.current) {
       await read(op);
       return;
@@ -284,10 +282,11 @@ export function useSubjectVoiceJob({
     try {
       const receipt = await getSubjectVoiceCommand(
         { key: op.key },
-        { signal: task.controller.signal },
+        { signal: task.signal },
       );
       if (!task.current()) return;
-      if (receipt.state === "recorded" && receipt.job) accept(receipt.job, op);
+      if (receipt.state === "recorded" && receipt.job)
+        accept(receipt.job, op, task.signal);
       else if (receipt.state === "unrecorded" && !receipt.job) {
         change("unrecorded");
         setError("暂未查到任务记录。可重试原请求，原意图和请求标识保持不变。");

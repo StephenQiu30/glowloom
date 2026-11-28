@@ -73,8 +73,7 @@ export function ensureSessionFresh(
     const expected = current;
     const epoch = lifecycle;
     const generation = getSessionGeneration();
-    const context = captureRequestContext();
-    const renewalSignal = AbortSignal.any([controller.signal, context.signal]);
+    const { signal: renewalSignal } = captureRequestContext(controller.signal);
     const check = () => {
       if (epoch !== lifecycle || renewalSignal.aborted)
         throw sessionCancellation();

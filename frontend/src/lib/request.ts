@@ -136,8 +136,10 @@ export function getScopeGeneration() {
   return scopeGeneration;
 }
 /** Captures the private request context for work that publishes after awaiting. */
-export function captureRequestContext() {
-  const signal = contextController.signal;
+export function captureRequestContext(callerSignal?: AbortSignal) {
+  const signal = callerSignal
+    ? AbortSignal.any([contextController.signal, callerSignal])
+    : contextController.signal;
   return { signal, isCurrent: () => !signal.aborted };
 }
 export function sessionCancellation() {
@@ -287,10 +289,9 @@ export async function request<T>(
     ) ||
     (url === "/api/sessions" && method === "POST");
   const canRecover = sessionRecovery === "auto" && !publicAuth;
-  const { signal: contextSignal } = captureRequestContext();
-  const signal = config.signal
-    ? AbortSignal.any([config.signal as AbortSignal, contextSignal])
-    : contextSignal;
+  const { signal } = captureRequestContext(
+    config.signal as AbortSignal | undefined,
+  );
   const generation = sessionGeneration;
   const proof = csrfToken;
   const scope = creationScope;

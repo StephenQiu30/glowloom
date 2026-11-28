@@ -39,11 +39,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
-import {
-  RequestError,
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";
 import {
   UnifiedSubjectToolbar,
@@ -68,6 +64,7 @@ const Editor = dynamic(() =>
 );
 type Mutation = {
   key: string;
+  context: AbortSignal;
   body: { action: string; items: SubjectSelection[] };
   subjects: UnifiedSubject[];
 };
@@ -142,6 +139,7 @@ export function UnifiedSubjectLibrary({
       (action && subjects?.length
         ? {
             key: crypto.randomUUID(),
+            context: captureRequestContext().signal,
             subjects,
             body: {
               action,
@@ -152,29 +150,23 @@ export function UnifiedSubjectLibrary({
             },
           }
         : null);
-    if (!op) return;
+    if (!op || op.context.aborted) return;
     operation.current = op;
     busy.current = true;
     setPending(true);
     setWriteError("");
     const controller = new AbortController();
     flight.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
       const response = requireSubjectBatchResult(
         await batchSubjects(op.body, {
           headers: { "Idempotency-Key": op.key },
-          signal: controller.signal,
+          signal,
         }),
         op.body.items,
       );
-      if (
-        controller.signal.aborted ||
-        scope !== getScopeGeneration() ||
-        session !== getSessionGeneration()
-      )
-        return;
+      if (!isCurrent()) return;
       const failures = response.items.filter((i) => i.status !== "succeeded");
       const failedIDs = new Set(failures.map((i) => i.id));
       setSelected(op.subjects.filter((s) => failedIDs.has(s.id)));
@@ -191,7 +183,7 @@ export function UnifiedSubjectLibrary({
       if (!failures.length) setBatch(false);
       refresh();
     } catch (e) {
-      if (!controller.signal.aborted) {
+      if (isCurrent()) {
         setWriteError(subjectError(e));
         const unknown = !(
           e instanceof RequestError &&
@@ -214,22 +206,16 @@ export function UnifiedSubjectLibrary({
     setWriteError("");
     const controller = new AbortController();
     flight.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     let url = "";
     try {
       const blob = await exportSubjects(
         {
           items: subjects.map((s) => ({ id: s.id, version_id: s.version_id })),
         },
-        { responseType: "blob", signal: controller.signal },
+        { responseType: "blob", signal },
       );
-      if (
-        controller.signal.aborted ||
-        scope !== getScopeGeneration() ||
-        session !== getSessionGeneration()
-      )
-        return;
+      if (!isCurrent()) return;
       if (!(blob instanceof Blob) || !blob.size)
         throw new Error("empty_export");
       url = URL.createObjectURL(blob);
@@ -243,7 +229,7 @@ export function UnifiedSubjectLibrary({
       setBatch(false);
       setSelected([]);
     } catch (e) {
-      if (!controller.signal.aborted) setWriteError(subjectError(e));
+      if (isCurrent()) setWriteError(subjectError(e));
     } finally {
       exportBusy.current = false;
       if (url) setTimeout(() => URL.revokeObjectURL(url), 0);

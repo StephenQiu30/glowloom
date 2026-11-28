@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UnifiedSubjectEditor } from "@/components/subjects/unified-editor";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 const api = vi.hoisted(() => ({
   create: vi.fn(),
@@ -175,6 +176,28 @@ it("同revision和version的回读事实不一致不能报告保存成功", asyn
   expect(done).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("结果尚未确认");
 });
+it("写入已接受但回读失败，重试只核对已保存的版本", async () => {
+  const saved = { ...initial, revision: 2 };
+  api.update.mockResolvedValue(saved);
+  api.get
+    .mockRejectedValueOnce(new RequestError("subject_not_found", 404))
+    .mockResolvedValueOnce(saved);
+  const onSaved = vi.fn();
+  render(
+    <UnifiedSubjectEditor
+      actorID={actorID}
+      scopeID={scopeID}
+      initial={initial}
+      onClose={vi.fn()}
+      onSaved={onSaved}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试原保存" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(api.update).toHaveBeenCalledOnce();
+});
 it("并发冲突保留输入，核对最新revision后再原子保存", async () => {
   api.update.mockRejectedValueOnce(new RequestError("revision_conflict", 409));
   api.get.mockResolvedValue({ ...initial, revision: 3 });
@@ -210,6 +233,39 @@ it("并发冲突保留输入，核对最新revision后再原子保存", async ()
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
   await waitFor(() => expect(api.update).toHaveBeenCalledTimes(2));
   expect(api.update.mock.calls[1][1].expected_revision).toBe(3);
+});
+
+it("请求空间切换后，旧保存回执不会发起回读或发布成功", async () => {
+  setCreationScope(scopeID);
+  const response = Promise.withResolvers<UnifiedSubject>();
+  const saved = { ...initial, revision: 2 };
+  api.update.mockReturnValueOnce(response.promise);
+  api.get.mockResolvedValue(saved);
+  const onSaved = vi.fn();
+  try {
+    render(
+      <UnifiedSubjectEditor
+        actorID={actorID}
+        scopeID={scopeID}
+        initial={initial}
+        onClose={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(api.update).toHaveBeenCalledOnce();
+    await act(async () => {
+      setCreationScope("77777777-7777-4777-8777-777777777777");
+      response.resolve(saved);
+    });
+    expect(api.get).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(api.update.mock.calls[0][2].signal.aborted).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "重试原保存" }));
+    expect(api.update).toHaveBeenCalledOnce();
+  } finally {
+    setCreationScope(null);
+  }
 });
 it("主参考移除后保存不可用，名称20计数无独立详情步骤", () => {
   render(

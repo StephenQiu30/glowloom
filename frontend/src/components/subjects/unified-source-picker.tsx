@@ -13,11 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ContentState } from "@/components/layout/content-state";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  RequestError,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";
 import { subjectError, type SelectedSubjectMedia } from "./unified-contracts";
 import {
@@ -139,16 +135,12 @@ export function UnifiedSubjectSourcePicker({
     setIssue({ owner, message: "" });
     const controller = new AbortController();
     flight.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
       const values = await Promise.all(
         selected.map(async (item): Promise<SelectedSubjectMedia> => {
           const detail = requireSubjectSourceItem(
-            await getSubjectSource(
-              { item_id: item.id },
-              { signal: controller.signal },
-            ),
+            await getSubjectSource({ item_id: item.id }, { signal }),
           );
           const m = detail.media;
           if (
@@ -174,18 +166,13 @@ export function UnifiedSubjectSourcePicker({
           };
         }),
       );
-      if (
-        !controller.signal.aborted &&
-        scope === getScopeGeneration() &&
-        session === getSessionGeneration()
-      ) {
+      if (isCurrent()) {
         const message =
           multiple && onSelectMany ? onSelectMany(values) : onSelect(values[0]);
         if (message) setIssue({ owner, message });
       }
     } catch (reason) {
-      if (!controller.signal.aborted)
-        setIssue({ owner, message: subjectError(reason) });
+      if (isCurrent()) setIssue({ owner, message: subjectError(reason) });
     } finally {
       // A failed item cancels any still-running sibling checks; no partial selection is adopted.
       controller.abort();

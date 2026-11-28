@@ -15,17 +15,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UnifiedSubjectLibrary } from "@/components/subjects/unified-library";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   batch: vi.fn(),
   export: vi.fn(),
-  scopeGeneration: 0,
-  sessionGeneration: 0,
-}));
-vi.mock("@/lib/request", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/request")>()),
-  getScopeGeneration: () => api.scopeGeneration,
-  getSessionGeneration: () => api.sessionGeneration,
 }));
 vi.mock("@/api/subjects", () => ({
   listSubjects: api.list,
@@ -85,8 +79,7 @@ const page = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  api.scopeGeneration = 0;
-  api.sessionGeneration = 0;
+  setCreationScope(null);
   api.list.mockReset().mockResolvedValue(page);
 });
 
@@ -137,7 +130,7 @@ it("导出等待时切换空间，晚到Blob不得触发下载", async () => {
       screen.getByRole("checkbox", { name: "选择主体 海边香氛" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "下载" }));
-    api.scopeGeneration++;
+    setCreationScope(actorID);
     resolve(new Blob(["fixture"], { type: "application/zip" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "下载" })).toHaveProperty(
@@ -152,7 +145,10 @@ it("导出等待时切换空间，晚到Blob不得触发下载", async () => {
     click.mockRestore();
   }
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 it("搜索结果禁用排序并展示创建时间", async () => {
   render(
     <UnifiedSubjectLibrary actorID={actorID} scopeID={scopeID} query="海边" />,
@@ -290,6 +286,17 @@ it("未知批量结果沿同一幂等键重试", async () => {
   expect(api.batch.mock.calls[1][1].headers["Idempotency-Key"]).toBe(
     api.batch.mock.calls[0][1].headers["Idempotency-Key"],
   );
+});
+
+it("批量结果未知后切换空间，旧冻结命令不能在新空间重试", async () => {
+  setCreationScope(scopeID);
+  api.batch.mockRejectedValueOnce(new Error("network"));
+  render(<UnifiedSubjectLibrary actorID={actorID} scopeID={scopeID} />);
+  fireEvent.click(await screen.findByRole("button", { name: "收藏 海边香氛" }));
+  const retry = await screen.findByRole("button", { name: "重试原操作" });
+  setCreationScope(actorID);
+  fireEvent.click(retry);
+  expect(api.batch).toHaveBeenCalledOnce();
 });
 
 it("删除结果未知时在确认框内可重试同一请求，避免锁死在遮罩后", async () => {
