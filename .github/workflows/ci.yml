@@ -191,7 +191,7 @@ jobs:
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_library?sslmode=disable&options=-c%20role%3Dglowloom_app' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/script -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/script -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
           if jq -s -e 'any(.[]; .Action == "skip")' "$RUNNER_TEMP/private-storage.jsonl"; then
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1

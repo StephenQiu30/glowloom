@@ -14,6 +14,7 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
@@ -170,7 +171,7 @@ func TestMediaStoreRequiresActiveProjectForCreation(t *testing.T) {
 	if err := database.Exec(`UPDATE workspace.project SET status = 'archived' WHERE id = ?::uuid`, projectID.String()).Error; err != nil {
 		t.Fatalf("archive project: %v", err)
 	}
-	if err := store.CreateAsset(t.Context(), mediaActor(actor), makeAsset()); !errors.Is(err, pgmedia.ErrProjectStateConflict) {
+	if err := store.CreateAsset(t.Context(), mediaActor(actor), makeAsset()); !errors.Is(err, mediaapp.ErrProjectStateConflict) {
 		t.Fatalf("archived project creation error = %v", err)
 	}
 	var count int64

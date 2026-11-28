@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -104,7 +103,7 @@ func TestProjectUploadCommitAuthorityContract(t *testing.T) {
 	}{
 		{"session revoked before commit", identity.ErrSessionInvalid, false},
 		{"membership revoked before commit", media.ErrNotFound, false},
-		{"project closed before commit", workspace.ErrProjectStateConflict, false},
+		{"project closed before commit", media.ErrProjectStateConflict, false},
 		{"committed then revoked and response lost", identity.ErrSessionInvalid, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

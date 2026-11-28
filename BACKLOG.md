@@ -13,7 +13,7 @@
 | 普通画布单镜端到端验收 | 完成 T-CONV-23 的双账号浏览器验收，核对 Agent 文本授权段账单和逐次媒体审批。真实 T-CONV-24 依赖首条 Seedance 线路、已验证文本模型和项目消费授权。 | [Plan31](workspace/content/plan/31-对话工作台与参考输入一致性实施计划.md) |
 | Agent 项目上下文与检索评测 | 在获准语料上验证上下文、项目记忆与 RAG 的联合质量、延迟、费用和撤权行为。 | [设计32](workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md) · [Plan43](workspace/content/plan/43-Agent服务Mastra架构重构执行计划.md) |
 | Go 域边界实施 | 分阶段验证跨域准入、结果归档和账务回执，通过对应 owner 的独立验收后再切换。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md) |
-| Go 域依赖循环消减 | P2。按导入与调用方逐边迁移，保留事务和业务授权，并从 `module_cycles_test.go` 删除已解除的边。团队头像已复用 Media 合同，继续处理主体目录读取和上传错误映射。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
+| Go 域依赖循环消减 | P2。按导入与调用方逐边迁移，保留事务和业务授权，并从 `module_cycles_test.go` 删除已解除的边。团队头像与上传错误已归 Media 合同，继续处理主体目录的 Workspace 项目可读范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 旧 Catalog 诊断任务处置 | 待确认。仓库中旧探测构造入口仅由集成测试调用。退役前核对部署队列、在途诊断、历史 `catalog.provider_check` 证据及保留要求。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 主体语音存量执行 | P2。`328324cf9` 将公开请求切到 `ai.voice_intent` 并卸下旧 worker。核对生产 `subject.voice_job` 的状态和消费者，确认旧 ID 与永久键的查询、恢复和重复接单语义，再决定存量适配或退役范围。 | [设计25](workspace/content/design/25-统一主体库与创作引用设计.md#78-豆包智能配音) · [Plan21](workspace/content/plan/21-统一主体库与创作引用实施计划.md#62-智能配音可用性) |
 | 模型销售定价与结算验收 | 按模型规格对照官方估算、审核售价、原线路采购实账和未知结果恢复。完成 Agent 文本授权段的精确合计与一次核销。 | [Plan36](workspace/content/plan/36-模型销售定价与结算执行计划.md) |

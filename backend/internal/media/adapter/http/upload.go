@@ -12,7 +12,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -281,7 +280,7 @@ func uploadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, application.ErrUploadConflict):
 		httpapi.WriteProblem(c, 409, "idempotency_conflict", nil)
-	case errors.Is(err, workspacedomain.ErrProjectStateConflict):
+	case errors.Is(err, application.ErrProjectStateConflict):
 		httpapi.WriteProblem(c, 409, "project_state_conflict", nil)
 	case errors.Is(err, application.ErrUploadTooLarge):
 		httpapi.WriteProblem(c, 413, "request_too_large", nil)

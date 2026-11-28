@@ -14,7 +14,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
@@ -24,8 +23,6 @@ var (
 	ErrNotFound = application.ErrNotFound
 	// ErrUnavailable means the store has no database handle.
 	ErrUnavailable = application.ErrUnavailable
-	// ErrProjectStateConflict means an inactive project cannot accept new media.
-	ErrProjectStateConflict = workspacedomain.ErrProjectStateConflict
 )
 
 // Store keeps the database handle injected by the composition root.

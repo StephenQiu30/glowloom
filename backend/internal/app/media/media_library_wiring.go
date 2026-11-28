@@ -98,7 +98,7 @@ func mediaLibraryProjectError(err error) error {
 	case errors.Is(err, workspacedomain.ErrProjectRevisionConflict):
 		return errors.Join(mediaapp.ErrLibraryConflict, err)
 	case errors.Is(err, workspacedomain.ErrProjectStateConflict):
-		return errors.Join(mediadomain.ErrMediaStateConflict, err)
+		return errors.Join(mediaapp.ErrProjectStateConflict, mediadomain.ErrMediaStateConflict, err)
 	default:
 		return errors.Join(mediaapp.ErrUnavailable, err)
 	}
