@@ -91,13 +91,20 @@ func TestTerminalPaidManifestRestoresOriginalDeliveryWithoutNewGeneration(t *tes
 			actor = identityfixture.Session(t, db, actor)
 			before, err := readDispatchBudget(context.Background(), db, i.OperationID)
 			require.NoError(t, err)
-			router := publicOperationRouter(actor, db)
+			trace := &originalDeliveryBillingTrace{Interface: logger.Default.LogMode(logger.Silent)}
+			traced := db.Session(&gorm.Session{Logger: trace})
+			router := publicOperationRouter(actor, traced)
 			key := uuid.NewString()
 			path := "/api/operations/" + i.OperationID.String() + "/recover"
 			body := fmt.Sprintf(`{"project_id":%q}`, i.ProjectID)
 			res := publicOperationRequest(t, router, "POST", path, body, key)
 			require.Equal(t, 202, res.Code, res.Body.String())
+			trace.assertReadOnce(t, "request recovery")
 			delivery := controlTaskDelivery(t, db, key)
+			allowed, err := operationStore(traced).CanDeliverWorkflowControl(t.Context(), delivery)
+			require.NoError(t, err)
+			require.True(t, allowed)
+			trace.assertReadOnce(t, "deliver recovery")
 			runControlTask(t, db, store, delivery)
 			runControlTask(t, db, store, delivery)
 			var workCount int
@@ -116,15 +123,37 @@ func TestTerminalPaidManifestRestoresOriginalDeliveryWithoutNewGeneration(t *tes
 			require.Contains(t, detail.Body.String(), fmt.Sprintf(`"charged_micros":%d`, tc.price))
 			require.Contains(t, detail.Body.String(), "fixture generated content")
 			require.NotContains(t, detail.Body.String(), "fixture-only-not-real")
+			trace.assertReadOnce(t, "read recovered task")
 			noop := publicOperationRequest(t, router, "POST", path, body, uuid.NewString())
 			require.Equal(t, 202, noop.Code)
 			require.Contains(t, noop.Body.String(), `"accepted":false`)
+			trace.assertReadOnce(t, "recover ready task")
 			after, err := readDispatchBudget(context.Background(), db, i.OperationID)
 			require.NoError(t, err)
 			require.Equal(t, before, after)
 			require.Equal(t, 1, network.calls)
 		})
 	}
+}
+
+type originalDeliveryBillingTrace struct {
+	logger.Interface
+	reads int
+}
+
+func (l *originalDeliveryBillingTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	if strings.Contains(sql, "AS legacy_ambiguous_zero") {
+		l.reads++
+	}
+}
+
+func (l *originalDeliveryBillingTrace) assertReadOnce(t *testing.T, action string) {
+	t.Helper()
+	if l.reads != 1 {
+		t.Errorf("%s read billing evidence %d times, want once", action, l.reads)
+	}
+	l.reads = 0
 }
 
 // A loopback S3 wire keeps actual media ingest/probe/renderer/PG boundaries in
@@ -528,6 +557,9 @@ func TestFinalReviewTerminalLedgerConflictMustRefuseArchive(t *testing.T) {
 	require.NoError(t, err)
 	d := application.WorkflowControlDelivery{EventID: accepted.EventID, RequestID: accepted.RequestID, ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: i.ProjectID, TargetID: i.OperationID, TargetType: "operation", Action: "recover"}
 	require.NoError(t, db.Exec(`UPDATE billing.reservation SET amount_micros=amount_micros+1 WHERE operation_id=?`, i.OperationID).Error)
+	allowed, err := store.CanDeliverWorkflowControl(t.Context(), d)
+	require.NoError(t, err)
+	require.False(t, allowed)
 	detail := publicOperationRequest(t, router, "GET", "/api/operations/"+i.OperationID.String()+"?project_id="+i.ProjectID.String(), "", "")
 	require.Contains(t, detail.Body.String(), `"reason":"settlement_conflict"`)
 	res := publicOperationRequest(t, router, "POST", path, body, key)

@@ -16,26 +16,28 @@ import (
 
 var originalDeliveryStates = [...]domain.Status{domain.StatusFailed, domain.StatusCancelled, domain.StatusCompleted}
 
-// originalDeliveryAllowed requires immutable paid evidence, an exact original
-// dispatch identity and no rejected output. It never authorizes a provider call.
-func (s *Store) originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
-	var row struct {
-		ProjectID uuid.UUID
-		Status    domain.Status
+// originalDeliveryAllowed uses payment already read in the caller's transaction.
+func originalDeliveryAllowed(tx *gorm.DB, projectID, id uuid.UUID, outcome application.BillingOutcome) (bool, error) {
+	if !originalDeliveryPaid(outcome) {
+		return false, nil
 	}
-	read := tx.Raw(`SELECT o.project_id,o.status FROM operation.operation o
+	return readOriginalDeliveryEvidence(tx, projectID, id)
+}
+
+func originalDeliveryPaid(outcome application.BillingOutcome) bool {
+	return outcome.ChargeState == "settled" && !outcome.ReconciliationRequired && outcome.ChargedMicros != nil && *outcome.ChargedMicros > 0
+}
+
+// readOriginalDeliveryEvidence verifies the frozen original dispatch and outputs.
+func readOriginalDeliveryEvidence(tx *gorm.DB, projectID, id uuid.UUID) (bool, error) {
+	var found int
+	read := tx.Raw(`SELECT 1 FROM operation.operation o
  JOIN operation.provider_result pr ON pr.operation_id=o.id AND pr.result->>'state'='succeeded'
  JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id AND v.moderation='provider'
- WHERE o.id=? AND o.status IN ? AND NOT o.is_delete
+ WHERE o.id=? AND o.project_id=? AND o.status IN ? AND NOT o.is_delete
  AND EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND c.action='submit' AND c.attempt=1 AND c.dispatch_started_at IS NOT NULL AND c.request_key=o.provider_request_key AND c.model_profile_version_id=o.model_profile_version_id AND c.price_rule_version_id=o.price_rule_version_id AND c.request_summary->>'dispatch_contract'='v1' AND NOT c.is_delete)
- AND NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))`, id, originalDeliveryStates[:]).Scan(&row)
-	if read.Error != nil || read.RowsAffected != 1 {
-		return false, read.Error
-	}
-	// readBillingFacts validates the exact result identity and the immutable
-	// reserve/settle/release set using the latest supplier observation.
-	result, err := s.readBillingOutcome(tx, row.ProjectID, id, row.Status)
-	return result.ChargeState == "settled" && !result.ReconciliationRequired && result.ChargedMicros != nil && *result.ChargedMicros > 0, err
+ AND NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))`, id, projectID, originalDeliveryStates[:]).Scan(&found)
+	return read.Error == nil && read.RowsAffected == 1, read.Error
 }
 
 // OriginalDeliveryRecoveryRequired distinguishes a terminal archive from a
@@ -76,6 +78,7 @@ func (s *Store) AuthorizeOriginalDelivery(tx *gorm.DB, d application.WorkflowCon
 type originalDeliverySource struct {
 	application.ProviderDispatchIdentity `gorm:"embedded"`
 	Capability                           string
+	Status                               domain.Status
 }
 
 func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlDelivery) (originalDeliverySource, error) {
@@ -87,7 +90,7 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 	}
 	var source originalDeliverySource
 	locked := tx.Raw(`SELECT project_id,id AS operation_id,model_profile_version_id,price_rule_version_id,
-		provider_request_key AS request_key,1 AS attempt,'submit' AS action,capability
+		provider_request_key AS request_key,1 AS attempt,'submit' AS action,capability,status
 		FROM operation.operation WHERE id=? AND project_id=? AND NOT is_delete FOR UPDATE`, d.TargetID, d.ProjectID).Scan(&source)
 	if locked.Error != nil {
 		return originalDeliverySource{}, locked.Error
@@ -95,11 +98,18 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 	if locked.RowsAffected != 1 {
 		return originalDeliverySource{}, application.ErrWorkflowControlConflict
 	}
-	allowed, err := s.originalDeliveryAllowed(tx, d.TargetID)
+	allowed, err := readOriginalDeliveryEvidence(tx, source.ProjectID, source.OperationID)
 	if err != nil {
 		return originalDeliverySource{}, err
 	}
 	if !allowed {
+		return originalDeliverySource{}, application.ErrWorkflowControlConflict
+	}
+	outcome, err := s.readBillingOutcome(tx, source.ProjectID, source.OperationID, source.Status)
+	if err != nil {
+		return originalDeliverySource{}, err
+	}
+	if !originalDeliveryPaid(outcome) {
 		return originalDeliverySource{}, application.ErrWorkflowControlConflict
 	}
 	return source, nil

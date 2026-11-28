@@ -275,9 +275,13 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
  ORDER BY output.seq_no`, operationID, projectID).Scan(&outputs).Error; err != nil {
 			return fmt.Errorf("read public task candidates: %w", err)
 		}
+		result.BillingOutcome, err = s.readBillingOutcome(tx, projectID, operationID, result.Status)
+		if err != nil {
+			return err
+		}
 		var terminalDeliveryAllowed bool
 		if result.Status.IsTerminal() && result.Status != domain.StatusCompleted {
-			terminalDeliveryAllowed, err = s.originalDeliveryAllowed(tx, operationID)
+			terminalDeliveryAllowed, err = originalDeliveryAllowed(tx, projectID, operationID, result.BillingOutcome)
 			if err != nil {
 				return err
 			}
@@ -289,10 +293,6 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 			}
 			output.IncludeReviewedText(result.Capability, displayStatus, output.Payload)
 			result.Outputs = append(result.Outputs, output.TaskOutput)
-		}
-		result.BillingOutcome, err = s.readBillingOutcome(tx, projectID, operationID, result.Status)
-		if err != nil {
-			return err
 		}
 		if (result.Status == "completed" || terminalDeliveryAllowed && result.BillingOutcome.DeliveryState == "ready") && result.Capability == "audio.generate" && result.Mode == "omni_audio" {
 			var subtitle struct{ Value []byte }

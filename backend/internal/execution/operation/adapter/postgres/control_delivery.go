@@ -36,7 +36,7 @@ func (s *Store) canDeliverWorkflowControl(ctx context.Context, delivery applicat
 			if err := s.requireRecoveryRequester(s.db.WithContext(ctx), delivery); err != nil {
 				return false, err
 			}
-			return s.originalDeliveryAllowed(s.db.WithContext(ctx), delivery.TargetID)
+			return originalDeliveryAllowed(s.db.WithContext(ctx), delivery.ProjectID, delivery.TargetID, outcome)
 		}
 		if readErr == nil && (status == "" || domain.Status(status).IsTerminal()) {
 			return false, nil
