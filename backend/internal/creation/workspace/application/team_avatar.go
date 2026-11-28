@@ -7,30 +7,14 @@ import (
 	"github.com/google/uuid"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 // TeamAvatarObject is an internal immutable normalized object, never a transport DTO.
 type TeamAvatarObject struct {
-	ID                uuid.UUID
-	ProfileID, Bucket string
-	ObjectKey         string
-}
-
-// TeamAvatarReader reads normalized media selected by an authorized team binding.
-type TeamAvatarReader interface {
-	ReadBound(context.Context, uuid.UUID) (TeamAvatarObject, error)
-}
-
-// RoutedTeamAvatarSigner selects the immutable physical location attached to
-// the media asset, so switching the active write route leaves old avatars readable.
-type RoutedTeamAvatarSigner interface {
-	PresignLocationGet(context.Context, string, string, string, time.Duration) (TeamAvatarGrant, error)
-}
-
-// TeamAvatarGrant carries the provider's actual signed URL expiry.
-type TeamAvatarGrant struct {
-	URL       string
-	ExpiresAt time.Time
+	ID  uuid.UUID
+	Ref mediadomain.ObjectRef
 }
 
 // TeamAvatarPreview contains no storage key and has a configured expiry.
@@ -43,14 +27,14 @@ type TeamAvatarPreview struct {
 // TeamAvatars serves team and member avatars through current directory authority.
 type TeamAvatars struct {
 	store  TeamStore
-	signer RoutedTeamAvatarSigner
+	signer media.ObjectSigner
 	now    func() time.Time
 	ttl    time.Duration
 }
 
 // NewRoutedTeamAvatars uses immutable asset locations and never infers a bucket
 // from the current default write profile.
-func NewRoutedTeamAvatars(store TeamStore, signer RoutedTeamAvatarSigner, now func() time.Time, ttl time.Duration) *TeamAvatars {
+func NewRoutedTeamAvatars(store TeamStore, signer media.ObjectSigner, now func() time.Time, ttl time.Duration) *TeamAvatars {
 	return &TeamAvatars{store: store, signer: signer, now: now, ttl: ttl}
 }
 
@@ -77,10 +61,10 @@ func (s *TeamAvatars) Read(ctx context.Context, a identity.Principal, team uuid.
 	now := s.now().UTC()
 	signCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if object.ProfileID == "" || object.Bucket == "" || object.ObjectKey == "" {
+	if object.Ref.Validate() != nil {
 		return TeamAvatarPreview{}, identity.ErrAvatarUnavailable
 	}
-	grant, err := s.signer.PresignLocationGet(signCtx, object.ProfileID, object.Bucket, object.ObjectKey, s.ttl)
+	grant, err := s.signer.PresignGet(signCtx, object.Ref, s.ttl)
 	if err != nil {
 		return TeamAvatarPreview{}, err
 	}

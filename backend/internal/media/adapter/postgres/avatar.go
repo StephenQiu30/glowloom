@@ -19,9 +19,14 @@ type AvatarAccess struct{ db *gorm.DB }
 
 // NewAvatarAccess is injected by the app; identity never imports media adapters.
 func NewAvatarAccess(db *gorm.DB) *AvatarAccess { return &AvatarAccess{db: db} }
+
 func avatarEligible(tx *gorm.DB, actor, id uuid.UUID) (assetRow, error) {
+	return readEligibleAvatar(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id = ?", actor))
+}
+
+func readEligibleAvatar(tx, query *gorm.DB) (assetRow, error) {
 	var row assetRow
-	err := eligibleAvatarQuery(tx, id).Where("personal_actor_id = ?", actor).Take(&row).Error
+	err := query.Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, identityapp.ErrAvatarUnavailable
 	}
@@ -91,6 +96,20 @@ func (avatarSecurityEventRecord) TableName() string { return "identity.security_
 func (s *AvatarAccess) Validate(ctx context.Context, actor, id uuid.UUID) error {
 	_, err := avatarEligible(s.db.WithContext(ctx), actor, id)
 	return err
+}
+
+// ReadBoundAvatar returns a normalized avatar location selected by an authorized binding.
+func (s *AvatarAccess) ReadBoundAvatar(ctx context.Context, id uuid.UUID) (domain.ObjectRef, error) {
+	tx := s.db.WithContext(ctx)
+	row, err := readEligibleAvatar(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id IS NOT NULL"))
+	if err != nil {
+		return domain.ObjectRef{}, err
+	}
+	asset := row.domain()
+	if !asset.ObjectLocation.Readable(asset.ObjectKey) {
+		return domain.ObjectRef{}, identityapp.ErrAvatarUnavailable
+	}
+	return asset.ObjectLocation.Ref, nil
 }
 
 // AvatarActorAccessFactory retains identity locks within the avatar transaction.

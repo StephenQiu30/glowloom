@@ -43,5 +43,9 @@ func (t *teamTx) BoundTeamAvatar(team uuid.UUID, member *uuid.UUID, platform boo
 	if id == nil || t.avatars == nil {
 		return application.TeamAvatarObject{}, identity.ErrAvatarUnavailable
 	}
-	return t.avatars.ReadBound(t.db.Statement.Context, *id)
+	ref, err := t.avatars.ReadBoundAvatar(t.db.Statement.Context, *id)
+	if err != nil {
+		return application.TeamAvatarObject{}, err
+	}
+	return application.TeamAvatarObject{ID: *id, Ref: ref}, nil
 }

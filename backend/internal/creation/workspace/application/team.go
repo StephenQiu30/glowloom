@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 var (
@@ -473,6 +474,6 @@ func (s *Teams) lifecycle(ctx context.Context, actor identity.Principal, id uuid
 
 // TeamAvatarAccess validates a normalized image owned by the acting administrator.
 type TeamAvatarAccess interface {
-	TeamAvatarReader
+	ReadBoundAvatar(context.Context, uuid.UUID) (mediadomain.ObjectRef, error)
 	Validate(context.Context, uuid.UUID, uuid.UUID) error
 }
