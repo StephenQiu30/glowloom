@@ -141,7 +141,7 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			in.Prompt = prompt
 			source = canonical(storyboardQuoteSource{CanvasSource: *in.Source, MemoryVersion: memoryVersion})
 		}
-		model, raw, draft, err := c.quoteInput(ctx, tx, a, p, in)
+		model, raw, editor, err := c.quoteInput(ctx, tx, a, p, in)
 		if err != nil {
 			return err
 		}
@@ -184,16 +184,18 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			}
 		}
 		detail := canonical(details)
-		out = operation.CreateFreeQuoteResult{OperationID: quote.ID, QuoteMicros: quote.Credits * 100000, QuoteDetail: detail, AvailableMicros: quote.Available * 100000, ExpiresAt: quote.Expires, Confirmable: quote.Available >= quote.Credits, EditorDraft: draft, ConfirmKey: &confirm, FinalPrompt: nativePrompt(model, raw)}
-		if draft != nil {
-			compiled, _ := draft.Compile()
-			out.FinalPrompt = compiled.Prompt
+		out = operation.CreateFreeQuoteResult{OperationID: quote.ID, QuoteMicros: quote.Credits * 100000, QuoteDetail: detail, AvailableMicros: quote.Available * 100000, ExpiresAt: quote.Expires, Confirmable: quote.Available >= quote.Credits, ConfirmKey: &confirm}
+		if editor != nil {
+			out.EditorDraft = &editor.Draft
+			out.FinalPrompt = editor.Compiled.Prompt
 			out.CompilerVersion = promptdomain.CompilerVersion
-			out.ReferenceMapping = compiled.Mapping
+			out.ReferenceMapping = editor.Compiled.Mapping
 			out.SubmissionID = &quote.ID
 			out.SubmissionEpoch = epoch
+		} else {
+			out.FinalPrompt = nativePrompt(model, raw)
 		}
-		if err := tx.Exec(`INSERT INTO ai.creation(id,scope_id,actor_id,project_id,owner_key,epoch,source,draft,presentation,input_hash,actor,confirm_key) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?::jsonb,?)`, quote.ID, a.ScopeID, a.ID, p, owner, epoch, string(source), string(canonical(draft)), string(canonical(out)), fingerprint, string(canonical(a)), confirm).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO ai.creation(id,scope_id,actor_id,project_id,owner_key,epoch,source,draft,presentation,input_hash,actor,confirm_key) VALUES(?,?,?,?,?,?,?::jsonb,?::jsonb,?::jsonb,?,?::jsonb,?)`, quote.ID, a.ScopeID, a.ID, p, owner, epoch, string(source), string(canonical(out.EditorDraft)), string(canonical(out)), fingerprint, string(canonical(a)), confirm).Error; err != nil {
 			return err
 		}
 		if owner != nil {

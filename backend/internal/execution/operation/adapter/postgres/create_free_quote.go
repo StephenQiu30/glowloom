@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -72,6 +73,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			return nil
 		}
 		var editorInput *promptapp.InputSnapshot
+		var editorMapping []promptdomain.ReferenceMapping
 		originalSource := input.InputSource
 		if originalSource != nil {
 			if editorSlot.Submission != nil {
@@ -85,7 +87,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 				return readErr
 			}
 			editorInput = &snapshot
-			prepared, prepareErr := compileEditorInput(tx, input, snapshot.Draft)
+			prepared, mapping, prepareErr := compileEditorInput(tx, input, snapshot.Draft)
 			if prepareErr != nil {
 				return prepareErr
 			}
@@ -93,6 +95,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 				prepared.Source = &domain.CanvasSource{CanvasID: originalSource.CanvasID, NodeID: originalSource.NodeID, Revision: originalSource.CanvasRevision}
 			}
 			input = prepared
+			editorMapping = mapping
 		}
 		now := time.Now().UTC()
 		item, modelKey, err := s.prepareFreeQuoteItem(ctx, tx, actor, input, project, now)
@@ -133,6 +136,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 			ReusedFromID:      item.Operation.ReusedFromID,
 			Confirmable:       available >= *item.Operation.QuoteMicros && walletBlock == "",
 			PromptPreparation: item.PromptPreparation,
+			ReferenceMapping:  editorMapping,
 		}
 		if item.PromptPreparation != nil || editorInput != nil {
 			result.FinalPrompt = *item.Inputs[0].TextValue

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -212,13 +213,35 @@ func TestCanvasEditorConfirmationComparesFrozenDraft(t *testing.T) {
 	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Provider: provider}, Authorize: fixtureAuthority}
 	epoch := int64(0)
 	source := promptdomain.InputSource{Kind: "canvas_input", CanvasID: canvas, NodeID: node, CanvasRevision: 7, InputRevision: 3}
-	quote, err := creation.Quote(t.Context(), actor, project, uuid.NewString(), operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
+	key := uuid.NewString()
+	input := operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch}
+	quote, err := creation.Quote(t.Context(), actor, project, key, input)
 	require.NoError(t, err)
 	require.Equal(t, "frozen text", quote.FinalPrompt)
+	require.Equal(t, promptdomain.CompilerVersion, quote.CompilerVersion)
+	require.NotNil(t, quote.EditorDraft)
 	require.NotNil(t, quote.ConfirmKey)
+	var frozen struct {
+		Prompt    string
+		Limit     int64
+		MaxTokens int
+	}
+	require.NoError(t, db.Raw(`SELECT contract->'Raw'->'messages'->0->>'content' AS prompt,
+		(contract->>'Limit')::bigint AS limit, (contract->'Raw'->>'max_tokens')::int AS max_tokens
+		FROM ai.quote WHERE id=?`, quote.OperationID).Scan(&frozen).Error)
+	require.Equal(t, quote.FinalPrompt, frozen.Prompt)
+	require.Equal(t, 100, frozen.MaxTokens)
+	estimate, err := creation.Estimate(t.Context(), actor, project, *quote.EditorDraft)
+	require.NoError(t, err)
+	require.Equal(t, strconv.FormatInt(frozen.Limit, 10), estimate.Credits)
 	// Model a saved result edit with unchanged generation input.
 	require.NoError(t, db.Exec(`UPDATE canvas.node SET content_version=6,config=jsonb_set(config,'{text}',to_jsonb(?::text)) WHERE id=?`, "edited result", node).Error)
 	require.NoError(t, db.Exec(`UPDATE canvas.document SET revision=8 WHERE id=?`, canvas).Error)
+	replay, err := creation.Quote(t.Context(), actor, project, key, input)
+	require.NoError(t, err)
+	require.Equal(t, quote.OperationID, replay.OperationID)
+	require.Equal(t, quote.FinalPrompt, replay.FinalPrompt)
+	require.Equal(t, quote.CompilerVersion, replay.CompilerVersion)
 	_, err = creation.Confirm(t.Context(), actor, project, quote.OperationID, quote.ConfirmKey.String())
 	require.NoError(t, err)
 }

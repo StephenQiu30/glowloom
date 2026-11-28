@@ -98,12 +98,7 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	result.ConfirmKey = &key
 	result.SubmissionEpoch = epoch + 1
 	result.EditorDraft = &draft
-	compiled, err := draft.Compile()
-	if err != nil {
-		return err
-	}
 	result.CompilerVersion = promptdomain.CompilerVersion
-	result.ReferenceMapping = compiled.Mapping
 	if (source.Kind == "canvas_input") != (targetContentVersion != nil) || (targetContentVersion != nil && *targetContentVersion <= 0) {
 		return fmt.Errorf("freeze canvas result target: %w", ErrUnavailable)
 	}
@@ -124,13 +119,13 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	}
 	return tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=? WHERE actor_id=? AND project_id=? AND owner_key=?`, epoch+1, id, a.ID, p, source.OwnerKey()).Error
 }
-func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, error) {
+func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, []promptdomain.ReferenceMapping, error) {
 	if d.ModelVersion == nil || d.Mode == nil {
-		return input, application.ErrFreeQuoteInputNotReady
+		return input, nil, application.ErrFreeQuoteInputNotReady
 	}
 	version, err := uuid.Parse(*d.ModelVersion)
 	if err != nil {
-		return input, application.ErrFreeQuoteInputNotReady
+		return input, nil, application.ErrFreeQuoteInputNotReady
 	}
 	var model struct{ ModelKey, Capability string }
 	r := tx.Raw(`SELECT m.model_key,m.capability FROM catalog.model_profile m
@@ -139,17 +134,17 @@ func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d p
  WHERE CASE WHEN p.adapter_key IN ? THEN r.model_version_id ELSE m.current_version_id END=?
  AND m.status='active' AND NOT m.is_delete AND NOT p.is_delete FOR SHARE OF m,p`, catalogdomain.ManagedCloudAdapters(), version).Scan(&model)
 	if r.Error != nil {
-		return input, r.Error
+		return input, nil, r.Error
 	}
 	if r.RowsAffected != 1 {
-		return input, application.ErrFreeQuoteModelMissing
+		return input, nil, application.ErrFreeQuoteModelMissing
 	}
 	if d.CinemaKit != nil && !d.CinemaKit.Supports(model.Capability) {
-		return input, application.ErrFreeQuoteInputNotReady
+		return input, nil, application.ErrFreeQuoteInputNotReady
 	}
 	compiled, err := d.Compile()
 	if err != nil {
-		return input, err
+		return input, nil, err
 	}
 	params := map[string]any{}
 	for k, v := range d.Params {
@@ -162,31 +157,31 @@ func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d p
 		var valid bool
 		count, valid = v.(float64)
 		if !valid || math.Trunc(count) != count || count < 1 || count > 8 {
-			return input, application.ErrFreeQuoteInputNotReady
+			return input, nil, application.ErrFreeQuoteInputNotReady
 		}
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
-		return input, err
+		return input, nil, err
 	}
 	prepared := application.FreeQuoteItemInput{ModelKey: model.ModelKey, Capability: model.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: raw, OutputCount: int32(count), ForceRegenerate: input.ForceRegenerate}
 	for _, m := range compiled.Media {
 		id, err := uuid.Parse(m.SourceID)
 		if err != nil {
-			return input, promptdomain.ErrReferenceUnavailable
+			return input, nil, promptdomain.ErrReferenceUnavailable
 		}
 		media := application.FreeQuoteMediaInput{Role: m.Role, MediaAssetID: id}
 		if m.BindingID != "" {
 			binding, err := uuid.Parse(m.BindingID)
 			if err != nil || binding == uuid.Nil {
-				return input, promptdomain.ErrReferenceUnavailable
+				return input, nil, promptdomain.ErrReferenceUnavailable
 			}
 			media.SubjectBindingID = &binding
 		}
 		prepared.MediaInputs = append(prepared.MediaInputs, media)
 	}
 	input.FreeQuoteItemInput = prepared
-	return input, nil
+	return input, compiled.Mapping, nil
 }
 
 // lockEditorConfirmation serializes confirmation with discard and validates the current saved intent.

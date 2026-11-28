@@ -25,48 +25,26 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 		if d.Validate() != nil || d.ModelVersion == nil || d.Mode == nil {
 			return domain.ErrInvalid
 		}
-		var row struct{ Document []byte }
-		q := tx.Raw("SELECT document FROM ai.model_current WHERE id=? AND enabled AND document->>'protocol'<>?", *d.ModelVersion, domain.EmbeddingProtocol).Scan(&row)
-		if q.Error != nil {
-			return q.Error
-		}
-		var m domain.Model
-		if q.RowsAffected != 1 || json.Unmarshal(row.Document, &m) != nil {
-			return domain.ErrUnavailable
+		m, err := readEditorModel(tx, *d.ModelVersion)
+		if err != nil {
+			return err
 		}
 		compiled, err := d.Compile()
 		if err != nil {
 			return domain.ErrInvalid
 		}
 		if m.Protocol == "media" {
-			refs := []domain.Reference{}
-			for _, ref := range compiled.Media {
-				id, err := uuid.Parse(ref.SourceID)
-				if err != nil {
-					return domain.ErrInvalid
-				}
-				input := domain.Reference{ID: id, Role: ref.Role, Version: ref.SourceVersion}
-				if ref.BindingID != "" {
-					input.BindingID, err = uuid.Parse(ref.BindingID)
-					if err != nil {
-						return domain.ErrInvalid
-					}
-				}
-				refs = append(refs, input)
+			refs, err := editorReferences(compiled.Media)
+			if err != nil {
+				return err
 			}
 			refs, err = c.Runtime.freezeReferences(ctx, tx, a, p, m, refs)
 			if err != nil {
 				return err
 			}
-			params := map[string]any{}
-			for name, value := range d.Params {
-				if name == "output_count" {
-					if value != float64(1) {
-						return domain.ErrInvalid
-					}
-				} else {
-					params[name] = value
-				}
+			params, err := editorParams(d.Params)
+			if err != nil {
+				return err
 			}
 			raw := canonical(domain.MediaInput{Model: m.Name, Capability: m.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: params, References: refs, OutputCount: 1})
 			call, err := application.Prepare(m, a.ID, a.ScopeID, p, uuid.Nil, "estimate", "creation", raw)
@@ -104,23 +82,15 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 		if len(compiled.Media) > 0 || *d.Mode != "text_to_text" {
 			return domain.ErrInvalid
 		}
-		maxTokens := min(int64(8192), m.MaxOutput)
-		params := map[string]json.RawMessage{}
-		for k, v := range d.Params {
-			switch k {
-			case "max_tokens":
-				if json.Unmarshal(canonical(v), &maxTokens) != nil {
-					return domain.ErrInvalid
-				}
-			case "output_count":
-				if v != float64(1) {
-					return domain.ErrInvalid
-				}
-			default:
-				params[k] = canonical(v)
-			}
+		editorValues, err := editorParams(d.Params)
+		if err != nil {
+			return err
 		}
-		raw, err := (agentInput{ModelKey: m.Name, MaxTokens: int(maxTokens), Messages: []json.RawMessage{canonical(map[string]string{"role": "user", "content": compiled.Prompt})}, Params: params}).native(m.Protocol)
+		params := make(map[string]json.RawMessage, len(editorValues))
+		for k, v := range editorValues {
+			params[k] = canonical(v)
+		}
+		raw, err := nativeCreationText(m, m.Name, compiled.Prompt, params)
 		if err != nil {
 			return err
 		}

@@ -87,9 +87,12 @@ func TestEditorSavedReferencesReachManagedWireOnce(t *testing.T) {
 	require.NoError(t, db.Exec(`UPDATE billing.budget SET limit_micros=? WHERE project_id=?`, 100*billingdomain.MicrosPerCredit, project).Error)
 	seedFixtureProcurement(t, db, f.identity.PriceRuleVersionID, f.identity.ModelProfileVersionID)
 	seedEditorReleaseAvailability(t, db, f)
-	quote, err := store.CreateFreeQuote(t.Context(), actor, operationapp.CreateFreeQuoteInput{ProjectID: project, RequestID: uuid.NewString(), FreeQuoteItemInput: operationapp.FreeQuoteItemInput{InputSource: &promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}, ExpectedSubmissionEpoch: &epoch}})
+	source := promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}
+	input := operationapp.CreateFreeQuoteInput{ProjectID: project, RequestID: uuid.NewString(), FreeQuoteItemInput: operationapp.FreeQuoteItemInput{InputSource: &source, ExpectedSubmissionEpoch: &epoch}}
+	quote, err := store.CreateFreeQuote(t.Context(), actor, input)
 	require.NoError(t, err)
 	require.Equal(t, "使用[图片2][图片1][图片2]", quote.FinalPrompt)
+	require.Equal(t, promptdomain.CompilerVersion, quote.CompilerVersion)
 	require.Equal(t, []promptdomain.ReferenceMapping{
 		{ReferenceID: "b", Label: "图片2", Role: "reference_image", MediaSeqNos: []int{1}},
 		{ReferenceID: "a", Label: "图片1", Role: "reference_image", MediaSeqNos: []int{2}},
@@ -104,6 +107,12 @@ func TestEditorSavedReferencesReachManagedWireOnce(t *testing.T) {
 	draft.References[0].Order, draft.References[1].Order = 0, 1
 	_, err = editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, DraftID: saved.DraftID, ExpectedRevision: saved.Revision, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
+	replayedQuote, err := store.CreateFreeQuote(t.Context(), actor, input)
+	require.NoError(t, err)
+	require.Equal(t, quote.OperationID, replayedQuote.OperationID)
+	require.Equal(t, quote.FinalPrompt, replayedQuote.FinalPrompt)
+	require.Equal(t, quote.CompilerVersion, replayedQuote.CompilerVersion)
+	require.Equal(t, quote.ReferenceMapping, replayedQuote.ReferenceMapping)
 	requestKey := "lv-" + quote.OperationID.String()
 	_, err = store.TransitionWorkflowOperation(t.Context(), operationapp.TransitionInput{OperationID: quote.OperationID, From: []operationdomain.Status{operationdomain.StatusConfirmed}, To: operationdomain.StatusSubmitting, ProviderRequestKey: &requestKey})
 	require.NoError(t, err)
