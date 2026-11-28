@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -29,6 +31,38 @@ type providerFunc func(context.Context, application.Dispatch, func(json.RawMessa
 
 func (f providerFunc) Send(ctx context.Context, d application.Dispatch, emit func(json.RawMessage) error) (domain.Receipt, error) {
 	return f(ctx, d, emit)
+}
+
+func TestTemplateQuoteUsesOnlyConsumedProjectFacts(t *testing.T) {
+	db, _, model, actor := fixture(t)
+	actor = identityfixture.Session(t, db, actor)
+	project := uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type)
+		VALUES(?,?,?,?,'template project','16:9','realistic')`, project, actor.OrgID, actor.ID, actor.ScopeID).Error)
+	var unusedProjectReads int
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:template_project_read", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "SELECT aspect_ratio,resolution FROM workspace.project") {
+			unusedProjectReads++
+		}
+	}))
+	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db}, Authorize: fixtureAuthority}
+	definition, ok := promptdomain.DefinitionFor("skill_draft")
+	require.True(t, ok)
+	revision := int64(0)
+	input := operationhttp.QuoteItemRequest{
+		ModelKey: model.Name, Capability: "text.structured", Mode: "text_to_text", Prompt: "技能需求合成文本",
+		Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1,
+		PromptTemplate: &promptapp.TemplateRequest{Operation: definition.Operation, ExpectedTemplateID: definition.TemplateID, ExpectedCustomizationRevision: &revision},
+	}
+	first, err := creation.Quote(t.Context(), actor, project, "template-quote", input)
+	require.NoError(t, err)
+	require.Contains(t, first.FinalPrompt, definition.OutputContract)
+	require.Contains(t, first.FinalPrompt, input.Prompt)
+	replay, err := creation.Quote(t.Context(), actor, project, "template-quote", input)
+	require.NoError(t, err)
+	require.Equal(t, first.OperationID, replay.OperationID)
+	require.Equal(t, first.FinalPrompt, replay.FinalPrompt)
+	require.Zero(t, unusedProjectReads)
 }
 
 func TestRebuiltWorkbenchQuoteConfirmWorkerAndBills(t *testing.T) {

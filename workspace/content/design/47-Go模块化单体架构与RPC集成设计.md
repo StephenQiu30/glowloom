@@ -175,7 +175,7 @@ backend/
 Google Go 关键工程落地点：
 
 1. **目录私有性由工具链强制**：所有业务包迁入 `backend/internal/`（保留集中 `backend/tests/` 处于 `backend/` 子树内，因此 Go 工具链天然允许 `backend/tests` 导入 `backend/internal/...`，同时杜绝仓外误依赖）。
-2. **严格单向依赖**：业务模块内部维持 `adapter → application → domain`，`domain` 零外部框架依赖（不导入 Gin、GORM、Protobuf 生成物）；跨模块协作只通过**消费方定义的小接口**并在 `internal/app` 组合根注入，或在同一事务中通过明确端口协作，禁止循环导入。
+2. **严格单向依赖**：业务模块内部维持 `adapter → application → domain`，`domain` 零外部框架依赖（不导入 Gin、GORM、Protobuf 生成物）。跨模块的服务调用和状态访问通过消费方的小接口在 `internal/app` 装配，事务内调用通过明确端口协作。纯领域类型和不可变的版本化规则可以单向引用，禁止循环导入。
 3. **显式装配替代 Wire**：`github.com/google/wire` 已于 2025-08-25 官方归档，单体组合根改为清晰的纯 Go 构造函数装配，按领域拆分为 `wireIdentity`、`wireCreation`、`wireMedia`、`wireExecution`、`wireAgent` 等模块装配函数，可读性更高且零代码生成负担。
 4. **并发与生命周期收敛**：进程内 HTTP Server、内部 gRPC Server、后台 Worker 全部由 `golang.org/x/sync/errgroup` + `signal.NotifyContext` 统一管理所有权、取消信号与优雅停机超时，禁止失控野 goroutine。
 5. **错误与上下文**：错误显式包装（`fmt.Errorf("...: %w", err)`）保留 `errors.Is`/`errors.As` 判定链；`context.Context` 贯穿 HTTP/gRPC/DB/Worker 全链路，不存入结构体字段。
@@ -187,6 +187,8 @@ Media Tool 通过 Media 授权端口取得同一类项目写锁，覆盖导出�
 Canvas 持有保存的报价来源读取、文档共享锁、节点解码和批量引用解析。旧版 Operation 的生成、批量及分镜报价以及 AI 网关的分镜报价通过装配取得来源事实。报价要求精确文档版本，分镜确认允许其它镜头引起文档版本更新，所选镜头的身份和内容版本须匹配。模型、报价输入比对和计费规则由消费方负责。
 
 编辑器的生成输入快照包含 Canvas 从锁定节点读取的内容版本。Operation 将该版本写入提交回执，用作结果目标。AI 网关确认继续比较冻结草稿。常规报价使用请求输入，Canvas 在语句快照内校验项目、画布、节点与修订的来源关系。
+
+Prompt 维护 v1 模板允许的操作、生成能力、纲要选项和编译策略。选择检查、冻结模板和 Operation 的报价回执共用该规则。编译进程在一次报价内使用同一份模板基线核对身份、定制内容与最终提示词。Operation 绑定报价请求和回执摘要，历史回执继续按 v1 规则校验其原模板 ID。AI 网关在原授权事务中只提交模板编译实际消费的事实。
 
 Workspace 向 Canvas 提供主画布 ID、项目名称、所有者名称和归档事实。Canvas 结合当前写权限和图的可写性选择只读原因。请求与 Agent 分别沿各自的身份和空间授权读取此投影。
 

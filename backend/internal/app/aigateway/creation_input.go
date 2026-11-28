@@ -170,11 +170,9 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 		return model, nil, draft, domain.ErrInvalid
 	}
 	if in.PromptTemplate != nil {
-		var project struct{ AspectRatio, Resolution string }
-		if err := tx.Raw("SELECT aspect_ratio,resolution FROM workspace.project WHERE id=?", p).Scan(&project).Error; err != nil {
-			return model, nil, draft, err
-		}
-		prepared, err := operationwire.ProvidePromptCompiler(tx).Prepare(ctx, a, *in.PromptTemplate, prompt.RuntimeContext{ProjectID: p, Capability: in.Capability, Mode: mode, UserPrompt: text, ServerValues: map[string]string{"aspect_ratio": project.AspectRatio, "resolution": project.Resolution}})
+		prepared, err := operationwire.ProvidePromptCompiler(tx).Prepare(ctx, a, *in.PromptTemplate, prompt.RuntimeContext{
+			ProjectID: p, Capability: in.Capability, Mode: mode, UserPrompt: text,
+		})
 		if err != nil {
 			return model, nil, draft, err
 		}

@@ -166,3 +166,52 @@ func TestFrozenPromptPreparationRejectsIncompleteEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestFrozenPromptPreparationV1Compatibility(t *testing.T) {
+	// A synthetic older template ID must remain readable without a live lookup.
+	const compiledReceipt = `{
+		"version":1,"operation":"skill_draft","policy":"compiled",
+		"template_id":"d1c53583-c03b-4ed8-b140-8056e084b3f2","template_version":1,
+		"request_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"user_prompt_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"content_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	}`
+	const bypassReceipt = `{
+		"version":1,"operation":"storyboard_video","policy":"bypass_video",
+		"request_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"user_prompt_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"content_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	}`
+	capabilities := map[string]string{
+		"chapter_assets_extract": "text.structured", "character_extract": "text.structured",
+		"storyboard_plan": "text.structured", "storyboard_repair": "text.structured",
+		"skill_draft": "text.structured", "short_drama_outline": "text.structured",
+		"character_turnaround": "image.generate", "storyboard_first_frame": "image.generate",
+		"storyboard_video": "video.generate",
+	}
+	for operation, capability := range capabilities {
+		t.Run(operation, func(t *testing.T) {
+			var stored, wrongPolicy operationdomain.PromptPreparation
+			validJSON, invalidJSON := compiledReceipt, bypassReceipt
+			if operation == "storyboard_video" {
+				validJSON, invalidJSON = bypassReceipt, compiledReceipt
+			}
+			if err := json.Unmarshal([]byte(validJSON), &stored); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(invalidJSON), &wrongPolicy); err != nil {
+				t.Fatal(err)
+			}
+			stored.Operation = operation
+			wrongPolicy.Operation = operation
+			if err := wrongPolicy.ValidateFor(capability); !errors.Is(err, operationdomain.ErrInvalidPromptPreparation) {
+				t.Fatalf("accepted mismatched policy: %v", err)
+			}
+			for _, candidate := range []string{"text.structured", "image.generate", "video.generate"} {
+				if err := stored.ValidateFor(candidate); (err == nil) != (candidate == capability) {
+					t.Errorf("validation for %q = %v, want %q", candidate, err, capability)
+				}
+			}
+		})
+	}
+}

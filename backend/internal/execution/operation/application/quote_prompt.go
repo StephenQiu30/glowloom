@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -71,10 +72,10 @@ func bindPromptPreparation(input CreateFreeQuoteInput, compilation promptapp.Pre
 	if evidence.Validate() != nil {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
-	if evidence.Policy == "compiled" && (compilation.TemplateID != request.ExpectedTemplateID || compilation.CustomizationRevision != *request.ExpectedCustomizationRevision) {
+	if evidence.Policy == promptdomain.TemplateCompiled && (compilation.TemplateID != request.ExpectedTemplateID || compilation.CustomizationRevision != *request.ExpectedCustomizationRevision) {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
-	if evidence.Policy == "bypass_video" && compilation.FinalPrompt != input.Prompt {
+	if evidence.Policy == promptdomain.TemplateBypassVideo && compilation.FinalPrompt != input.Prompt {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
 	return evidence, nil
