@@ -14,6 +14,8 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+var originalDeliveryStates = [...]domain.Status{domain.StatusFailed, domain.StatusCancelled, domain.StatusCompleted}
+
 // originalDeliveryAllowed requires immutable paid evidence, an exact original
 // dispatch identity and no rejected output. It never authorizes a provider call.
 func originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
@@ -24,9 +26,9 @@ func originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
 	read := tx.Raw(`SELECT o.project_id,o.status FROM operation.operation o
  JOIN operation.provider_result pr ON pr.operation_id=o.id AND pr.result->>'state'='succeeded'
  JOIN catalog.model_profile_version v ON v.id=o.model_profile_version_id AND v.moderation='provider'
- WHERE o.id=? AND o.status IN ('failed','cancelled','completed') AND NOT o.is_delete
+ WHERE o.id=? AND o.status IN ? AND NOT o.is_delete
  AND EXISTS(SELECT 1 FROM operation.provider_call c WHERE c.operation_id=o.id AND c.project_id=o.project_id AND c.action='submit' AND c.attempt=1 AND c.dispatch_started_at IS NOT NULL AND c.request_key=o.provider_request_key AND c.model_profile_version_id=o.model_profile_version_id AND c.price_rule_version_id=o.price_rule_version_id AND c.request_summary->>'dispatch_contract'='v1' AND NOT c.is_delete)
- AND NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))`, id).Scan(&row)
+ AND NOT EXISTS(SELECT 1 FROM operation.operation_output ot WHERE ot.operation_id=o.id AND ot.project_id=o.project_id AND (ot.is_delete OR ot.moderation_status='rejected'))`, id, originalDeliveryStates[:]).Scan(&row)
 	if read.Error != nil || read.RowsAffected != 1 {
 		return false, read.Error
 	}

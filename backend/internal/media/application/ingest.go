@@ -126,12 +126,6 @@ type Prober interface {
 	Probe(context.Context, *Downloaded) (ProbeResult, error)
 }
 
-// ObjectStore conditionally creates one result object and reads its metadata.
-type ObjectStore interface {
-	PutIfAbsent(context.Context, string, io.Reader, int64, string, string) error
-	Stat(context.Context, string) (ObjectInfo, error)
-}
-
 // ObjectInfo contains metadata needed to verify a conditional write.
 type ObjectInfo struct {
 	Size        int64
@@ -141,30 +135,19 @@ type ObjectInfo struct {
 
 // IngestService owns the order of external transfer and durable registration.
 type IngestService struct {
-	repo          Repository
-	downloader    Downloader
-	staged        StagedSource
-	prober        Prober
-	renderer      Renderer
-	objects       ObjectStore
-	routedObjects RoutedIngestObjects
-	targets       IngestWorkReader
-	now           func() time.Time
-}
-
-// NewIngestService injects the database and external transfer boundaries.
-func NewIngestService(repo Repository, downloader Downloader, prober Prober, renderer Renderer, objects ObjectStore) *IngestService {
-	return &IngestService{repo: repo, downloader: downloader, prober: prober, renderer: renderer, objects: objects, now: time.Now}
-}
-
-// NewStagedIngestService injects the receipt boundary for private provider bytes.
-func NewStagedIngestService(repo Repository, source StagedSource, prober Prober, renderer Renderer, objects ObjectStore) *IngestService {
-	return &IngestService{repo: repo, staged: source, prober: prober, renderer: renderer, objects: objects, now: time.Now}
+	repo       Repository
+	downloader Downloader
+	staged     StagedSource
+	prober     Prober
+	renderer   Renderer
+	objects    RoutedIngestObjects
+	targets    IngestWorkReader
+	now        func() time.Time
 }
 
 // Ingest transfers one result and atomically registers its media and output rows.
 func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOutput, error) {
-	if s == nil || s.repo == nil || s.prober == nil || s.renderer == nil || (s.objects == nil && s.routedObjects == nil) {
+	if s == nil || s.repo == nil || s.prober == nil || s.renderer == nil || s.objects == nil {
 		return IngestOutput{}, ErrUnavailable
 	}
 	opID, err := uuid.Parse(input.OperationID)
@@ -216,19 +199,12 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 			if rendition.ByteSize == nil {
 				return IngestOutput{}, ErrObjectMismatch
 			}
-			if s.routedObjects != nil {
-				loc := rendition.ObjectLocation
-				if loc == nil || loc.MIMEType == nil || loc.SHA256 == nil {
-					return IngestOutput{}, ErrObjectMismatch
-				}
-				if err := s.verifyIngestObject(ctx, target, loc, rendition.ObjectKey, *rendition.ByteSize, *loc.MIMEType, *loc.SHA256); err != nil {
-					return IngestOutput{}, err
-				}
-			} else {
-				stored, err := s.objects.Stat(ctx, rendition.ObjectKey)
-				if err != nil || stored.Size != *rendition.ByteSize || stored.SHA256 == "" {
-					return IngestOutput{}, ErrObjectMismatch
-				}
+			loc := rendition.ObjectLocation
+			if loc == nil || loc.MIMEType == nil || loc.SHA256 == nil {
+				return IngestOutput{}, ErrObjectMismatch
+			}
+			if err := s.verifyIngestObject(ctx, target, loc, rendition.ObjectKey, *rendition.ByteSize, *loc.MIMEType, *loc.SHA256); err != nil {
+				return IngestOutput{}, err
 			}
 		}
 		return existing, nil
@@ -388,17 +364,6 @@ func completeRenditions(kind domain.Kind, renditions []domain.Rendition) bool {
 		}
 	}
 	return true
-}
-
-func (s *IngestService) verifyObject(ctx context.Context, key string, size int64, contentType, sha string) error {
-	stored, err := s.objects.Stat(ctx, key)
-	if err != nil {
-		return fmt.Errorf("verify media object: %w", err)
-	}
-	if stored.Size != size || stored.ContentType != contentType || stored.SHA256 != sha {
-		return ErrObjectMismatch
-	}
-	return nil
 }
 
 // authorizeObjectWrite re-reads durable operation authority after potentially long

@@ -51,12 +51,11 @@ func checkModuleCycles(t *testing.T, imports moduleGraph) {
 	// Existing direct imports that participate in domain-level cycles. The Go
 	// package graph is acyclic. Remove entries as ownership boundaries improve.
 	existing := moduleGraph{
-		"creation/canvas":     {"creation/prompt": true, "media": true},
-		"creation/prompt":     {"creation/workspace": true},
-		"creation/workspace":  {"creation/canvas": true, "media": true},
-		"execution/operation": {"creation/prompt": true, "media": true},
-		"media":               {"execution/operation": true, "media/mediatool": true},
-		"media/mediatool":     {"creation/canvas": true, "media": true},
+		"creation/canvas":    {"creation/prompt": true, "media": true},
+		"creation/prompt":    {"creation/workspace": true},
+		"creation/workspace": {"creation/canvas": true, "media": true},
+		"media":              {"media/mediatool": true},
+		"media/mediatool":    {"creation/canvas": true, "media": true},
 	}
 
 	for from, targets := range imports {

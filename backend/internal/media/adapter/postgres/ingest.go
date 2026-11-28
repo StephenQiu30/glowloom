@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
-
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -17,6 +15,17 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
+
+// GeneratedMediaOperations binds the owning Operation persistence to the media
+// transaction. Its projection can be joined and locked alongside media assets.
+type GeneratedMediaOperations interface {
+	IngestActor(*gorm.DB, uuid.UUID) (application.Actor, uuid.UUID, error)
+	IngestSource(tx *gorm.DB, id uuid.UUID, original bool) (application.SourceOperation, error)
+	LockIngestSource(tx *gorm.DB, id, projectID uuid.UUID, original bool) (uuid.UUID, bool, error)
+	MediaOutputs(*gorm.DB) *gorm.DB
+	InsertMediaOutput(tx *gorm.DB, id, projectID, operationID, assetID uuid.UUID, seq int) error
+	ReviewMediaOutput(tx *gorm.DB, operationID, id uuid.UUID, status domain.ModerationStatus, reason string, now time.Time) (bool, error)
+}
 
 var (
 	// ErrOperationNotIngesting means the source is absent or cannot accept media.
@@ -28,13 +37,24 @@ var (
 // IngestRepository writes one generated media asset and its operation output
 // in the same database transaction. It owns no other operation lifecycle state.
 type IngestRepository struct {
-	db       *gorm.DB
-	original func(*gorm.DB, uuid.UUID) error
+	db         *gorm.DB
+	operations GeneratedMediaOperations
+	original   func(*gorm.DB, uuid.UUID) error
 	scopeAuthority
 }
 
-// NewIngestRepository binds generated-media writes to the caller's database.
-func NewIngestRepository(db *gorm.DB) *IngestRepository { return &IngestRepository{db: db} }
+// NewScopedIngestRepository binds provider-result ingestion to independent live worker authority.
+func NewScopedIngestRepository(db *gorm.DB, scopes ScopeAccessFactory, operations GeneratedMediaOperations) *IngestRepository {
+	return &IngestRepository{db: db, operations: operations, scopeAuthority: scopeAuthority{scopes: scopes}}
+}
+
+// ForOriginalDelivery binds each read and write transaction to the authorized
+// request for the original terminal result.
+func (r *IngestRepository) ForOriginalDelivery(authorize func(*gorm.DB, uuid.UUID) error) *IngestRepository {
+	bound := *r
+	bound.original = authorize
+	return &bound
+}
 
 // FindOutput returns an existing candidate so a replay can skip re-downloading.
 func (r *IngestRepository) FindOutput(ctx context.Context, operationID uuid.UUID, seq int) (application.IngestOutput, bool, error) {
@@ -48,13 +68,13 @@ func (r *IngestRepository) FindOutput(ctx context.Context, operationID uuid.UUID
 			return err
 		}
 		var err error
-		out, found, err = findOutput(tx, operationID, seq)
+		out, found, err = r.findOutput(tx, operationID, seq)
 		return err
 	})
 	return out, found, err
 }
 
-func findOutput(tx *gorm.DB, operationID uuid.UUID, seq int) (application.IngestOutput, bool, error) {
+func (r *IngestRepository) findOutput(tx *gorm.DB, operationID uuid.UUID, seq int) (application.IngestOutput, bool, error) {
 	var row struct {
 		OutputID         uuid.UUID
 		ProjectID        uuid.UUID
@@ -66,10 +86,10 @@ func findOutput(tx *gorm.DB, operationID uuid.UUID, seq int) (application.Ingest
 		ByteSize         int64
 		SHA256           *string
 	}
-	read := tx.Table("operation.operation_output AS o").
+	read := tx.Table("(?) AS o", r.operations.MediaOutputs(tx)).
 		Select("o.id AS output_id, a.id AS media_asset_id, a.project_id, a.object_location_id, a.object_key, a.kind, a.mime_type, a.byte_size, a.sha256").
 		Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id AND a.project_id = o.project_id").
-		Where("o.operation_id = ? AND o.seq_no = ? AND o.kind = ? AND NOT o.is_delete AND NOT a.is_delete", operationID, seq, operationdomain.OutputKindMedia).
+		Where("o.operation_id = ? AND o.seq_no = ? AND NOT a.is_delete", operationID, seq).
 		Take(&row)
 	if errors.Is(read.Error, gorm.ErrRecordNotFound) {
 		return application.IngestOutput{}, false, nil
@@ -92,25 +112,12 @@ func findOutput(tx *gorm.DB, operationID uuid.UUID, seq int) (application.Ingest
 	}, true, nil
 }
 
-// LoadOperation reads the persisted source and rejects non-ingesting operations.
-func (r *IngestRepository) loadOperation(ctx context.Context, operationID uuid.UUID) (application.SourceOperation, error) {
-	if r == nil || r.db == nil {
-		return application.SourceOperation{}, ErrUnavailable
+func (r *IngestRepository) loadOperation(tx *gorm.DB, operationID uuid.UUID) (application.SourceOperation, error) {
+	row, err := r.operations.IngestSource(tx, operationID, r.original != nil)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return application.SourceOperation{}, fmt.Errorf("load media source operation: %w", err)
 	}
-	var row application.SourceOperation
-	read := r.db.WithContext(ctx).Table("operation.operation AS o").
-		Select("o.id, o.project_id, provider.key AS provider_key, profile.model_key, o.region, project.aspect_ratio, capability.output_type AS output_kind, o.create_time").
-		Joins("JOIN workspace.project AS project ON project.id = o.project_id").
-		Joins("JOIN catalog.model_profile_version AS version ON version.id = o.model_profile_version_id").
-		Joins("JOIN catalog.model_profile AS profile ON profile.id = version.model_profile_id").
-		Joins("JOIN catalog.capability AS capability ON capability.key = profile.capability").
-		Joins("JOIN catalog.provider AS provider ON provider.id = profile.provider_id").
-		Where("o.id = ? AND (o.status = ? OR ?) AND NOT o.is_delete AND NOT project.is_delete AND NOT version.is_delete AND NOT profile.is_delete AND NOT provider.is_delete", operationID, operationdomain.StatusIngesting, r.original != nil).
-		Take(&row)
-	if read.Error != nil && !errors.Is(read.Error, gorm.ErrRecordNotFound) {
-		return application.SourceOperation{}, fmt.Errorf("load media source operation: %w", read.Error)
-	}
-	if errors.Is(read.Error, gorm.ErrRecordNotFound) || row.ID == uuid.Nil || row.ProjectID == uuid.Nil ||
+	if errors.Is(err, gorm.ErrRecordNotFound) || row.ID == uuid.Nil || row.ProjectID == uuid.Nil ||
 		row.ProviderKey == "" || row.ModelKey == "" || row.Region == "" ||
 		(row.AspectRatio != "9:16" && row.AspectRatio != "16:9") ||
 		(row.OutputKind != domain.KindImage && row.OutputKind != domain.KindVideo && row.OutputKind != domain.KindAudio) ||
@@ -144,15 +151,14 @@ func (r *IngestRepository) SaveOutput(ctx context.Context, asset domain.MediaAss
 		if err := r.authorizeOperation(tx, *asset.SourceOperationID, true); err != nil {
 			return err
 		}
-		var row ingestOperationRecord
-		read := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where(map[string]any{"id": *asset.SourceOperationID, "project_id": asset.ProjectID, "is_delete": false}).Take(&row)
-		if errors.Is(read.Error, gorm.ErrRecordNotFound) {
+		_, canIngest, err := r.operations.LockIngestSource(tx, *asset.SourceOperationID, asset.ProjectID, r.original != nil)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOperationNotIngesting
 		}
-		if read.Error != nil {
-			return fmt.Errorf("lock media source operation: %w", read.Error)
+		if err != nil {
+			return fmt.Errorf("lock media source operation: %w", err)
 		}
-		if existing, found, err := findOutput(tx, *asset.SourceOperationID, seq); err != nil {
+		if existing, found, err := r.findOutput(tx, *asset.SourceOperationID, seq); err != nil {
 			return err
 		} else if found {
 			if existing.MediaAssetID != asset.ID.String() || existing.OutputID != outputID.String() {
@@ -161,8 +167,8 @@ func (r *IngestRepository) SaveOutput(ctx context.Context, asset domain.MediaAss
 			saved = existing
 			return nil
 		}
-		if err := r.requireIngestState(row.Status); err != nil {
-			return err
+		if !canIngest {
+			return ErrOperationNotIngesting
 		}
 		if err := acceptIngestLocations(tx, asset, renditions); err != nil {
 			return err
@@ -170,9 +176,7 @@ func (r *IngestRepository) SaveOutput(ctx context.Context, asset domain.MediaAss
 		if err := insertIngestMedia(tx, asset, renditions); err != nil {
 			return err
 		}
-		mediaAssetID := asset.ID
-		output := operationOutputRecord{ID: outputID, ProjectID: asset.ProjectID, OperationID: *asset.SourceOperationID, SeqNo: seq, Kind: operationdomain.OutputKindMedia, MediaAssetID: &mediaAssetID, ModerationStatus: string(domain.ModerationPending)}
-		if err := tx.Create(&output).Error; err != nil {
+		if err := r.operations.InsertMediaOutput(tx, outputID, asset.ProjectID, *asset.SourceOperationID, asset.ID, seq); err != nil {
 			return fmt.Errorf("insert operation media output: %w", err)
 		}
 		saved = application.IngestOutput{
@@ -189,18 +193,14 @@ func (r *IngestRepository) SaveOutput(ctx context.Context, asset domain.MediaAss
 	return saved, nil
 }
 
-// FindRenditions returns the durable preview rows attached to one media asset.
-func (r *IngestRepository) findRenditions(ctx context.Context, assetID uuid.UUID) ([]domain.Rendition, error) {
-	if r == nil || r.db == nil {
-		return nil, ErrUnavailable
-	}
+func findGeneratedRenditions(tx *gorm.DB, assetID uuid.UUID) ([]domain.Rendition, error) {
 	var rows []renditionRow
-	if err := r.db.WithContext(ctx).Where("media_asset_id = ? AND NOT is_delete", assetID).Order("kind").Find(&rows).Error; err != nil {
+	if err := tx.Where("media_asset_id = ? AND NOT is_delete", assetID).Order("kind").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read generated media renditions: %w", err)
 	}
 	result := make([]domain.Rendition, 0, len(rows))
 	for i := range rows {
-		if err := rows[i].loadLocation(r.db.WithContext(ctx)); err != nil {
+		if err := rows[i].loadLocation(tx); err != nil {
 			return nil, err
 		}
 		rendition := rows[i].domain()
@@ -226,13 +226,12 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 		if err := r.authorizeOperation(tx, operationID, true); err != nil {
 			return err
 		}
-		var op ingestOperationRecord
-		read := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND NOT is_delete", operationID).Take(&op)
-		if errors.Is(read.Error, gorm.ErrRecordNotFound) {
+		_, canIngest, err := r.operations.LockIngestSource(tx, operationID, uuid.Nil, r.original != nil)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOutputConflict
 		}
-		if read.Error != nil {
-			return fmt.Errorf("lock moderation source operation: %w", read.Error)
+		if err != nil {
+			return fmt.Errorf("lock moderation source operation: %w", err)
 		}
 		var row struct {
 			MediaAssetID     uuid.UUID
@@ -242,11 +241,11 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 			AssetModeration  string
 			Revision         int32
 		}
-		read = tx.Table("operation.operation_output AS o").
+		read := tx.Table("(?) AS o", r.operations.MediaOutputs(tx)).
 			Select("o.media_asset_id, o.moderation_status, o.moderation_reason, a.status AS asset_status, a.moderation_status AS asset_moderation, a.revision").
 			Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id AND a.project_id = o.project_id").
 			Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("o.id = ? AND o.operation_id = ? AND o.kind = ? AND NOT o.is_delete AND NOT a.is_delete", outputID, operationID, operationdomain.OutputKindMedia).
+			Where("o.id = ? AND o.operation_id = ? AND NOT a.is_delete", outputID, operationID).
 			Take(&row)
 		if errors.Is(read.Error, gorm.ErrRecordNotFound) {
 			return ErrOutputConflict
@@ -258,8 +257,8 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 			((row.ModerationReason == nil && reason == "") || (row.ModerationReason != nil && *row.ModerationReason == reason)) {
 			return nil
 		}
-		if err := r.requireIngestState(op.Status); err != nil {
-			return err
+		if !canIngest {
+			return ErrOperationNotIngesting
 		}
 		if row.ModerationStatus != string(domain.ModerationPending) ||
 			row.AssetStatus != string(domain.StatusProcessing) || row.AssetModeration != string(domain.ModerationPending) {
@@ -273,37 +272,32 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 		if err := updateOne(tx, "media.media_asset", map[string]any{"id": row.MediaAssetID, "status": domain.StatusProcessing, "moderation_status": domain.ModerationPending, "revision": row.Revision, "is_delete": false}, map[string]any{"status": next, "moderation_status": status, "revision": row.Revision + 1, "update_time": now}, ErrOutputConflict); err != nil {
 			return fmt.Errorf("update reviewed media asset: %w", err)
 		}
-		var reasonValue any
-		if reason != "" {
-			reasonValue = reason
-		}
-		if err := updateOne(tx, "operation.operation_output", map[string]any{"id": outputID, "operation_id": operationID, "moderation_status": domain.ModerationPending, "is_delete": false}, map[string]any{"moderation_status": status, "moderation_reason": reasonValue, "update_time": now}, ErrOutputConflict); err != nil {
+		updated, err := r.operations.ReviewMediaOutput(tx, operationID, outputID, status, reason, now)
+		if err != nil {
 			return fmt.Errorf("update reviewed operation output: %w", err)
+		}
+		if !updated {
+			return fmt.Errorf("update reviewed operation output: %w", ErrOutputConflict)
 		}
 		return nil
 	})
 }
 
-// NewScopedIngestRepository binds provider-result ingestion to independent live worker authority.
-func NewScopedIngestRepository(db *gorm.DB, scopes ScopeAccessFactory) *IngestRepository {
-	return &IngestRepository{db: db, scopeAuthority: scopeAuthority{scopes: scopes}}
-}
 func (r *IngestRepository) authorizeOperation(tx *gorm.DB, id uuid.UUID, write bool) error {
+	if r.operations == nil {
+		return ErrUnavailable
+	}
 	if r.original != nil {
 		return r.original(tx, id)
 	}
-	var row struct {
-		ProjectID, OrgID uuid.UUID
-		ConfirmedBy      *uuid.UUID
-	}
-	read := tx.Table("operation.operation AS o").Select("o.project_id, o.confirmed_by, p.org_id").Joins("JOIN workspace.project AS p ON p.id = o.project_id").Where("o.id = ? AND NOT o.is_delete", id).Take(&row)
-	if errors.Is(read.Error, gorm.ErrRecordNotFound) || row.ConfirmedBy == nil {
+	actor, projectID, err := r.operations.IngestActor(tx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrNotFound
 	}
-	if read.Error != nil {
-		return read.Error
+	if err != nil {
+		return err
 	}
-	return r.requireProject(tx, application.Actor{ID: *row.ConfirmedBy, OrgID: row.OrgID}, row.ProjectID, write)
+	return r.requireProject(tx, actor, projectID, write)
 }
 
 // LoadOperation authorizes the durable confirming actor before any object I/O.
@@ -317,9 +311,7 @@ func (r *IngestRepository) LoadOperation(ctx context.Context, id uuid.UUID) (app
 			return err
 		}
 		var err error
-		bound := *r
-		bound.db = tx
-		out, err = bound.loadOperation(ctx, id)
+		out, err = r.loadOperation(tx, id)
 		return err
 	})
 	return out, err
@@ -344,7 +336,7 @@ func (r *IngestRepository) FindRenditions(ctx context.Context, id uuid.UUID) ([]
 			return err
 		}
 		var err error
-		out, err = NewScopedIngestRepository(tx, r.scopes).findRenditions(ctx, id)
+		out, err = findGeneratedRenditions(tx, id)
 		return err
 	})
 	return out, err

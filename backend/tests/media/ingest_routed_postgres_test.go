@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	objects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	flow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
@@ -173,7 +174,7 @@ func TestRoutedIngestRealPostgresAndNativeCOSPreserveFrozenWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtimeRoutes := pgmedia.NewStorageRoutes(runtime)
-	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess)
+	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 	source := newRoutedIngestFixture()
 	service := media.NewRoutedIngestService(repo, source, flow.FFProber{}, flow.FFRenderer{}, objects.NewGeneratedObjects(registry, runtimeRoutes), runtimeRoutes)
 	input := media.IngestInput{OperationID: op.String(), SeqNo: 1, URL: "local synthetic PNG"}

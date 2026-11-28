@@ -12,6 +12,7 @@ import (
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
@@ -86,5 +87,5 @@ func mediaCanvasStoreWithScope(db *gorm.DB, media pgcanvas.MediaReaderFactory, s
 
 func mediaScopedIngestActivities(t *testing.T, db *gorm.DB, _ *objectstorage.Client, policy mediaflow.DownloadPolicy) (*mediaflow.Activities, error) {
 	registry, _ := mediaFixtureRegistry(t)
-	return mediaflow.NewRoutedScopedActivitiesWithStaging(db, registry, policy, unavailableStagedFixture{}, app.NewMediaWorkerScopeAccess)
+	return mediaflow.NewRoutedScopedActivitiesWithStaging(db, registry, policy, unavailableStagedFixture{}, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 }

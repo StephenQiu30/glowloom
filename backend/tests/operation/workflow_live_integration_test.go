@@ -21,6 +21,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	operationflow "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -56,7 +57,7 @@ func TestOperationTaskResumesAfterWorkerRestartOnLocalServices(t *testing.T) {
 			database := testDB.WithContext(ctx)
 			routes := pgmedia.NewStorageRoutes(database)
 			receipts := operationapp.NewRoutedProviderStageService(staging.NewRoutedFactory(objects, routes), operationStore(database))
-			media, err := mediaflow.NewRoutedScopedActivitiesWithStaging(database, objects, mediaflow.DownloadPolicy{AllowedOrigins: []string{server.URL}, AllowTestLoopbackTLS: true, TLSRootCAs: pool}, staging.NewIngestReader(receipts), app.NewMediaWorkerScopeAccess)
+			media, err := mediaflow.NewRoutedScopedActivitiesWithStaging(database, objects, mediaflow.DownloadPolicy{AllowedOrigins: []string{server.URL}, AllowTestLoopbackTLS: true, TLSRootCAs: pool}, staging.NewIngestReader(receipts), app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 			require.NoError(t, err)
 			id, project := seedLiveMockOperation(t, database, server.URL, outcome)
 			businessPinOperation(t, database, operationapp.ProviderDispatchIdentity{OperationID: id, ProjectID: project})

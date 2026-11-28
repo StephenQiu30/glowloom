@@ -18,11 +18,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func seedIngestOperation(t *testing.T, database *gorm.DB, actor identityapp.Principal, projectID uuid.UUID, outputType string) uuid.UUID {
@@ -164,16 +168,41 @@ func TestMediaIngestPersistsOneCandidateAndModeratesExactlyOnce(t *testing.T) {
 		t.Fatalf("media asset count = %d, %v", count, err)
 	}
 	decision := mediaflow.RecordModerationInput{OperationID: opID.String(), OutputID: first.OutputID, Status: "passed"}
-	if _, err := activities.RecordModeration(ctx, decision); err != nil {
-		t.Fatalf("record moderation: %v", err)
-	}
-	if _, err := activities.RecordModeration(ctx, decision); err != nil {
-		t.Fatalf("replay moderation: %v", err)
+	outputID := uuid.MustParse(first.OutputID)
+	interrupted := errors.New("fixture operation review write interruption")
+	operations := reviewWriteFence{beforeReview: func() error {
+		for _, lock := range []struct{ query, id string }{
+			{`SELECT 1 FROM operation.operation WHERE id=? FOR UPDATE NOWAIT`, opID.String()},
+			{`SELECT 1 FROM operation.operation_output WHERE id=? FOR UPDATE NOWAIT`, first.OutputID},
+			{`SELECT 1 FROM media.media_asset WHERE id=? FOR UPDATE NOWAIT`, first.MediaAssetID},
+		} {
+			var found int
+			err := database.WithContext(ctx).Raw(lock.query, lock.id).Scan(&found).Error
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+				t.Errorf("expected %q to find an already-locked row: %v", lock.query, err)
+			}
+		}
+		return interrupted
+	}}
+	repo := pgmedia.NewScopedIngestRepository(database, mediawire.NewMediaWorkerScopeAccess, operations)
+	if err := repo.RecordModeration(ctx, opID, outputID, mediadomain.ModerationPassed, ""); !errors.Is(err, interrupted) {
+		t.Fatalf("injected operation review failed to stop commit: %v", err)
 	}
 	var asset struct {
 		Status           string
 		ModerationStatus string
 		Revision         int32
+	}
+	if err := database.Raw(`SELECT status, moderation_status, revision FROM media.media_asset WHERE id = ?::uuid`, first.MediaAssetID).Scan(&asset).Error; err != nil ||
+		asset.Status != "processing" || asset.ModerationStatus != "pending" || asset.Revision != 1 {
+		t.Fatalf("review failure did not roll back the media change: %+v, %v", asset, err)
+	}
+	if _, err := activities.RecordModeration(ctx, decision); err != nil {
+		t.Fatalf("record moderation: %v", err)
+	}
+	if _, err := activities.RecordModeration(ctx, decision); err != nil {
+		t.Fatalf("replay moderation: %v", err)
 	}
 	if err := database.Raw(`SELECT status, moderation_status, revision FROM media.media_asset WHERE id = ?::uuid`, first.MediaAssetID).Scan(&asset).Error; err != nil ||
 		asset.Status != "ready" || asset.ModerationStatus != "passed" || asset.Revision != 2 {
@@ -183,6 +212,26 @@ func TestMediaIngestPersistsOneCandidateAndModeratesExactlyOnce(t *testing.T) {
 	if _, err := activities.RecordModeration(ctx, decision); !errors.Is(err, pgmedia.ErrOutputConflict) {
 		t.Fatalf("conflicting moderation error = %v", err)
 	}
+	if err := database.Exec(`UPDATE operation.operation SET status='completed' WHERE id=?`, opID).Error; err != nil {
+		t.Fatal(err)
+	}
+	decision.Status = "passed"
+	if _, err := activities.RecordModeration(ctx, decision); err != nil {
+		t.Fatalf("identical review must replay after completion: %v", err)
+	}
+	decision.Status = "rejected"
+	if _, err := activities.RecordModeration(ctx, decision); !errors.Is(err, pgmedia.ErrOperationNotIngesting) {
+		t.Fatalf("new review must be refused after completion: %v", err)
+	}
+}
+
+type reviewWriteFence struct {
+	pgoperation.GeneratedMediaPersistence
+	beforeReview func() error
+}
+
+func (w reviewWriteFence) ReviewMediaOutput(*gorm.DB, uuid.UUID, uuid.UUID, mediadomain.ModerationStatus, string, time.Time) (bool, error) {
+	return false, w.beforeReview()
 }
 
 func TestVideoIngestCreatesProjectAspectProxyAndPoster(t *testing.T) {

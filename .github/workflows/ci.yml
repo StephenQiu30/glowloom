@@ -139,7 +139,7 @@ jobs:
             psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
           done
           psql "$admin_dsn" -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
-          for database in glowloom_governance glowloom_catalog glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test glowloom_receipt glowloom_stage_handoff_test glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test glowloom_script_recovery_ci_test glowloom_library notifications_ci_test; do
+          for database in glowloom_governance glowloom_catalog glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test glowloom_script_recovery_ci_test glowloom_library notifications_ci_test; do
             psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
             psql "postgres://postgres@127.0.0.1:5432/$database?sslmode=disable" -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
           done
@@ -192,7 +192,12 @@ jobs:
           GLOWLOOM_TEST_OPERATION_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_stage_handoff_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|M1StagedIngestPrivateImageCreatesOneCandidate)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|M1StagedIngestPrivateImageCreatesOneCandidate|TerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+          GLOWLOOM_TEST_OBJECT_STORAGE=1 \
+          GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_media_ingest_test?sslmode=disable' \
+          GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
+          GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
+            go test -race -count=1 -json ./tests/media -run '^TestMediaIngest(PersistsOneCandidateAndModeratesExactlyOnce|AndModerationUnderRuntimeRole)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
           if jq -s -e 'any(.[]; .Action == "skip")' "$RUNNER_TEMP/private-storage.jsonl"; then
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1

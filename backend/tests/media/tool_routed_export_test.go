@@ -7,6 +7,7 @@ import (
 	"time"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -37,7 +38,7 @@ func TestRoutedTimelineExportRealPostgresNativeCOSAndFFmpeg(t *testing.T) {
 		t.Fatal(e)
 	}
 	rr := pgmedia.NewStorageRoutes(runtime)
-	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess)
+	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 	ingest := media.NewRoutedIngestService(repo, newRoutedIngestFixture(), flow.FFProber{}, flow.FFRenderer{}, objects.NewGeneratedObjects(registry, rr), rr)
 	output, e := ingest.Ingest(t.Context(), media.IngestInput{OperationID: op.String(), SeqNo: 1, URL: "synthetic image"})
 	if e != nil {

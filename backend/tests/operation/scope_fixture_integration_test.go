@@ -41,10 +41,13 @@ func TestOperationScopeFixturesInRollbackTransaction(t *testing.T) {
 		t.Fatalf("own explicit project operation = %+v: %v", operation, err)
 	}
 
-	if _, _, err := pgmedia.NewIngestRepository(tx).FindOutput(t.Context(), operationID, 1); !errors.Is(err, pgmedia.ErrUnavailable) {
+	if _, _, err := pgmedia.NewScopedIngestRepository(tx, nil, pgoperation.GeneratedMediaPersistence{}).FindOutput(t.Context(), operationID, 1); !errors.Is(err, pgmedia.ErrUnavailable) {
 		t.Fatal("missing ingest authority did not fail closed", err)
 	}
-	ingest := pgmedia.NewScopedIngestRepository(tx, app.NewMediaWorkerScopeAccess)
+	if _, _, err := pgmedia.NewScopedIngestRepository(tx, app.NewMediaWorkerScopeAccess, nil).FindOutput(t.Context(), operationID, 1); !errors.Is(err, pgmedia.ErrUnavailable) {
+		t.Fatalf("missing operation persistence accepted ingest: %v", err)
+	}
+	ingest := pgmedia.NewScopedIngestRepository(tx, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 	if _, found, err := ingest.FindOutput(t.Context(), operationID, 1); err != nil || found {
 		t.Fatal("durable worker ingest authority rejected an empty output", found, err)
 	}

@@ -6,18 +6,18 @@ import (
 	"errors"
 	"testing"
 
-	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
-
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/codex"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
@@ -41,7 +41,9 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 	if err := database.Exec(`UPDATE operation.operation SET status='ingesting' WHERE id=?::uuid`, identity.OperationID.String()).Error; err != nil {
 		t.Fatal(err)
 	}
-	repo := &stagedFaultRepository{Repository: pgmedia.NewScopedIngestRepository(database, app.NewMediaWorkerScopeAccess), failSave: true}
+	writeFailure := errors.New("fixture operation output write interruption")
+	operations := &stagedOutputWriter{failure: writeFailure}
+	repo := pgmedia.NewScopedIngestRepository(database, app.NewMediaWorkerScopeAccess, operations)
 	source := &stagedReadFence{ProviderStageService: receipts}
 	service := mediaapp.NewRoutedStagedIngestService(repo, staging.NewIngestReader(source), mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(businessStorageRegistry(t), pgmedia.NewStorageRoutes(database)), pgmedia.NewStorageRoutes(database))
 	var input mediaapp.IngestInput
@@ -53,10 +55,14 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	wireReceipt := input.Receipt
-	if _, err := service.Ingest(t.Context(), input); err == nil {
-		t.Fatal("injected DB failure lost")
+	if _, err := service.Ingest(t.Context(), input); !errors.Is(err, writeFailure) {
+		t.Fatal("injected output write failure lost", err)
 	}
-	repo.failSave = false
+	var count int64
+	if err := database.Raw(`SELECT COUNT(*) FROM media.media_asset WHERE source_operation_id=?`, identity.OperationID).Scan(&count).Error; err != nil || count != 0 {
+		t.Fatal("output write failure did not roll back the media asset", count, err)
+	}
+	operations.failure = nil
 	first, err := service.Ingest(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +81,6 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 	if first != second {
 		t.Fatal("candidate replay changed immutable output", first, second)
 	}
-	var count int64
 	if err := database.Raw(`SELECT COUNT(*) FROM operation.operation_output WHERE operation_id=?::uuid`, identity.OperationID.String()).Scan(&count).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +133,21 @@ func (r *stagedReadFence) ReadImage(ctx context.Context, receipt application.Pro
 	return r.ProviderStageService.ReadImage(ctx, receipt)
 }
 
-type stagedFaultRepository struct {
-	mediaapp.Repository
-	failSave bool
+type stagedOutputWriter struct {
+	pgoperation.GeneratedMediaPersistence
+	failure error
 }
 
-func (r *stagedFaultRepository) SaveOutput(ctx context.Context, asset mediadomain.MediaAsset, renditions []mediadomain.Rendition, seq int, id uuid.UUID) (mediaapp.IngestOutput, error) {
-	if r.failSave {
-		return mediaapp.IngestOutput{}, errors.New("fixture media database interruption")
+func (r *stagedOutputWriter) InsertMediaOutput(tx *gorm.DB, id, projectID, operationID, assetID uuid.UUID, seq int) error {
+	if r.failure != nil {
+		var present bool
+		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM media.media_asset WHERE id=? AND project_id=?)`, assetID, projectID).Scan(&present).Error; err != nil {
+			return err
+		}
+		if !present {
+			return errors.New("fixture operation output writer cannot see its uncommitted media asset")
+		}
+		return r.failure
 	}
-	return r.Repository.SaveOutput(ctx, asset, renditions, seq, id)
+	return r.GeneratedMediaPersistence.InsertMediaOutput(tx, id, projectID, operationID, assetID, seq)
 }

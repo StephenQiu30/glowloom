@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/managed"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	mediapg "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -39,7 +40,7 @@ func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, identity app
 	if a.results == nil || a.registry == nil {
 		return mediaapp.ErrStorageNotReady
 	}
-	repo := mediapg.NewScopedIngestRepository(a.db, a.scopes)
+	repo := mediapg.NewScopedIngestRepository(a.db, a.scopes, pgoperation.GeneratedMediaPersistence{})
 	if d != nil {
 		checker, ok := a.store.(originalDeliveryChecker)
 		if !ok {

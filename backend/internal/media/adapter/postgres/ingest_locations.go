@@ -13,15 +13,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-type ingestOperationRecord struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	Status    string
-	IsDelete  bool
-}
-
-func (ingestOperationRecord) TableName() string { return "operation.operation" }
-
 func acceptIngestLocations(tx *gorm.DB, asset domain.MediaAsset, rends []domain.Rendition) error {
 	if asset.ObjectLocation == nil {
 		for _, r := range rends {
@@ -124,18 +115,17 @@ func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationI
 		if err := r.authorizeOperation(tx, operationID, true); err != nil {
 			return err
 		}
-		var op ingestOperationRecord
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND NOT is_delete", operationID).Take(&op).Error
+		projectID, canIngest, err := r.operations.LockIngestSource(tx, operationID, uuid.Nil, r.original != nil)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOperationNotIngesting
 		}
 		if err != nil {
 			return err
 		}
-		if err := r.requireIngestState(op.Status); err != nil {
-			return err
+		if !canIngest {
+			return ErrOperationNotIngesting
 		}
-		intent, found, err := readStorageWork(tx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: op.ProjectID, WorkID: operationID})
+		intent, found, err := readStorageWork(tx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: projectID, WorkID: operationID})
 		if err != nil {
 			return err
 		}
@@ -143,10 +133,10 @@ func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationI
 			return application.ErrStorageRouteConflict
 		}
 		var n int64
-		if err := tx.Table("operation.operation_output AS o").
+		if err := tx.Table("(?) AS o", r.operations.MediaOutputs(tx)).
 			Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id AND a.project_id = o.project_id").
 			Joins("JOIN media.object_location AS l ON l.id = a.object_location_id AND l.object_key = a.object_key").
-			Where("l.owner_intent_id = ? AND l.state = ? AND o.operation_id = ? AND o.kind = ? AND o.moderation_status = ? AND a.status = ? AND NOT o.is_delete AND NOT a.is_delete", intent.ID, domain.ObjectLocationAccepted, operationID, "media", domain.ModerationPassed, domain.StatusReady).
+			Where("l.owner_intent_id = ? AND l.state = ? AND o.operation_id = ? AND o.moderation_status = ? AND a.status = ? AND NOT a.is_delete", intent.ID, domain.ObjectLocationAccepted, operationID, domain.ModerationPassed, domain.StatusReady).
 			Count(&n).Error; err != nil {
 			return err
 		}
@@ -157,9 +147,9 @@ func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationI
 			MediaAssetID uuid.UUID
 			Kind         string
 		}
-		if err := tx.Table("operation.operation_output AS o").Select("a.id AS media_asset_id, a.kind").
+		if err := tx.Table("(?) AS o", r.operations.MediaOutputs(tx)).Select("a.id AS media_asset_id, a.kind").
 			Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id").
-			Where("o.operation_id = ? AND o.kind = ? AND NOT o.is_delete AND NOT a.is_delete", operationID, "media").
+			Where("o.operation_id = ? AND NOT a.is_delete", operationID).
 			Order("o.seq_no").Find(&outputs).Error; err != nil {
 			return err
 		}
@@ -167,7 +157,7 @@ func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationI
 			return application.ErrStorageRouteConflict
 		}
 		for _, output := range outputs {
-			rends, err := NewScopedIngestRepository(tx, r.scopes).findRenditions(ctx, output.MediaAssetID)
+			rends, err := findGeneratedRenditions(tx, output.MediaAssetID)
 			if err != nil {
 				return err
 			}

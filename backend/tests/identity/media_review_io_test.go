@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -243,7 +244,7 @@ func TestMediaIngestLateRevocationStopsEachObjectWrite(t *testing.T) {
 		t.Run([]string{"render", "original", "first_preview", "allowed"}[point], func(t *testing.T) {
 			tx, actor, team, _, project, _ := projectConsumerFixture(t)
 			op := seedReviewIngest(t, tx, project, actor.ID)
-			repo := pgmedia.NewScopedIngestRepository(tx, func(tx *gorm.DB) media.ScopeAccess { return mediaScopeTestAccess{tx: tx, worker: true} })
+			repo := pgmedia.NewScopedIngestRepository(tx, func(tx *gorm.DB) media.ScopeAccess { return mediaScopeTestAccess{tx: tx, worker: true} }, pgoperation.GeneratedMediaPersistence{})
 			objects := newReviewObjects()
 			revoke := func() {
 				if err := tx.Exec(`UPDATE workspace.team_member SET status='removed' WHERE team_id=? AND user_id=?`, team, actor.ID).Error; err != nil {
