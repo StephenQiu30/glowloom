@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"testing"
@@ -13,7 +14,6 @@ import (
 
 	"gorm.io/gorm"
 
-	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -220,11 +220,8 @@ func mediaFixtureIngestAdmission(t *testing.T, db *gorm.DB, project, operation u
 
 type unavailableStagedFixture struct{}
 
-func (unavailableStagedFixture) ValidateReceipt(context.Context, operationapp.ProviderReceipt) error {
-	return mediaapp.ErrInvalidIngest
-}
-func (unavailableStagedFixture) Download(context.Context, operationapp.ProviderReceipt) (*mediaapp.Downloaded, error) {
-	return nil, mediaapp.ErrInvalidIngest
+func (unavailableStagedFixture) Bind(context.Context, uuid.UUID, int, json.RawMessage) (mediaapp.StagedArtifact, error) {
+	return mediaapp.StagedArtifact{}, mediaapp.ErrInvalidIngest
 }
 
 // fixtureProjectUpload follows the formal admission-before-body command flow.

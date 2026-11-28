@@ -139,7 +139,7 @@ jobs:
             psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
           done
           psql "$admin_dsn" -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
-          for database in glowloom_governance glowloom_catalog glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test glowloom_receipt glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test glowloom_script_recovery_ci_test glowloom_library notifications_ci_test; do
+          for database in glowloom_governance glowloom_catalog glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test glowloom_receipt glowloom_stage_handoff_test glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test glowloom_script_recovery_ci_test glowloom_library notifications_ci_test; do
             psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
             psql "postgres://postgres@127.0.0.1:5432/$database?sslmode=disable" -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
           done
@@ -178,7 +178,7 @@ jobs:
           trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
             --head --header 'Authorization: q-sign-algorithm=sha1&fixture=readiness' http://127.0.0.1:19000/
-          # Private document, script recovery and library copy fixtures use their own databases and a synthetic bucket.
+          # Private storage, script recovery and staged receipt fixtures use their own databases and a synthetic bucket.
           jq -n --arg endpoint http://127.0.0.1:19000 --arg bucket glowloom-receipt-test \
             --arg access_key "$GLOWLOOM_TEST_STORAGE_AK" --arg secret_key "$GLOWLOOM_TEST_STORAGE_SK" \
             '{endpoint: $endpoint, bucket: $bucket, access_key: $access_key, secret_key: $secret_key, region: "us-east-1"}' \
@@ -189,9 +189,10 @@ jobs:
           GLOWLOOM_TEST_SCRIPT_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_script_recovery_ci_test?sslmode=disable' \
           GLOWLOOM_TEST_LIBRARY_OWNER_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_library?sslmode=disable' \
           GLOWLOOM_TEST_MEDIA_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_library?sslmode=disable&options=-c%20role%3Dglowloom_app' \
+          GLOWLOOM_TEST_OPERATION_STORE_DB_DSN='postgres://postgres@127.0.0.1:5432/glowloom_stage_handoff_test?sslmode=disable' \
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
-            go test -race -count=1 -json ./tests/media ./tests/script -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
+            go test -race -count=1 -json ./tests/media ./tests/script ./tests/operation -run '^Test(DocumentHTTPNonownerActualPrivateOriginalReviewReplayAndAttachment|ScriptSourceRecoveryPG.*|ProjectCopyFrozenReferencesKeepHistoricalRevisionAndProveActualTransferredBytes|UploadStoreRechecksArchiveAndRejectsForeignProject|MediaToolAdmissionUsesProjectAuthorizationLock|M1StagedIngestPrivateImageCreatesOneCandidate)$' | tee "$RUNNER_TEMP/private-storage.jsonl"
           if jq -s -e 'any(.[]; .Action == "skip")' "$RUNNER_TEMP/private-storage.jsonl"; then
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1

@@ -2,6 +2,7 @@ package operation_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -14,7 +15,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/staged"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -42,9 +42,17 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := &stagedFaultRepository{Repository: pgmedia.NewScopedIngestRepository(database, app.NewMediaWorkerScopeAccess), failSave: true}
-	businessPinOperation(t, database, identity)
-	service := mediaapp.NewRoutedStagedIngestService(repo, staged.NewReader(receipts), mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(businessStorageRegistry(t), pgmedia.NewStorageRoutes(database)), pgmedia.NewStorageRoutes(database))
-	input := mediaapp.IngestInput{OperationID: identity.OperationID.String(), SeqNo: 1, Receipt: result.Receipt}
+	source := &stagedReadFence{ProviderStageService: receipts}
+	service := mediaapp.NewRoutedStagedIngestService(repo, staging.NewIngestReader(source), mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(businessStorageRegistry(t), pgmedia.NewStorageRoutes(database)), pgmedia.NewStorageRoutes(database))
+	var input mediaapp.IngestInput
+	payload, err := json.Marshal(map[string]any{"operation_id": identity.OperationID.String(), "seq_no": 1, "url": "", "receipt": result.Receipt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(payload, &input); err != nil {
+		t.Fatal(err)
+	}
+	wireReceipt := input.Receipt
 	if _, err := service.Ingest(t.Context(), input); err == nil {
 		t.Fatal("injected DB failure lost")
 	}
@@ -53,6 +61,7 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	source.unavailable = true
 	second, err := service.Ingest(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -86,17 +95,18 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 	}
 	changed := *result.Receipt
 	changed.Identity.ProjectID = uuid.New()
-	input.Receipt = &changed
-	if _, err := service.Ingest(t.Context(), input); err == nil {
-		t.Fatal("cross-project receipt accepted")
+	changedPayload := receiptPayload(t, changed)
+	input.Receipt = &changedPayload
+	if _, err := service.Ingest(t.Context(), input); !errors.Is(err, mediaapp.ErrInvalidIngest) || !errors.Is(err, application.ErrProviderCallConflict) {
+		t.Fatal("cross-project receipt rejection lost its error chain", err)
 	}
 	changed = *result.Receipt
 	changed.ManifestSHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	input.Receipt = &changed
-	if _, err := service.Ingest(t.Context(), input); err == nil {
-		t.Fatal("wrong manifest accepted on replay")
+	changedPayload = receiptPayload(t, changed)
+	if _, err := service.Ingest(t.Context(), input); !errors.Is(err, mediaapp.ErrInvalidIngest) || !errors.Is(err, application.ErrProviderCallConflict) {
+		t.Fatal("wrong manifest rejection lost its error chain", err)
 	}
-	input.Receipt = result.Receipt
+	input.Receipt = wireReceipt
 	input.URL = "https://invalid.example/arbitrary"
 	if _, err := service.Ingest(t.Context(), input); err == nil {
 		t.Fatal("both URL and staged receipt accepted")
@@ -104,6 +114,18 @@ func TestM1StagedIngestPrivateImageCreatesOneCandidate(t *testing.T) {
 	if launch.starts != 1 {
 		t.Fatal("media retry generated another image")
 	}
+}
+
+type stagedReadFence struct {
+	*application.ProviderStageService
+	unavailable bool
+}
+
+func (r *stagedReadFence) ReadImage(ctx context.Context, receipt application.ProviderReceipt) (application.ProviderReceiptOutput, []byte, error) {
+	if r.unavailable {
+		return application.ProviderReceiptOutput{}, nil, errors.New("fixture staging bytes are no longer available")
+	}
+	return r.ProviderStageService.ReadImage(ctx, receipt)
 }
 
 type stagedFaultRepository struct {

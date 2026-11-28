@@ -1,11 +1,11 @@
-// Package staged reads bounded private provider artifacts into the media boundary.
-package staged
+package staging
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/google/uuid"
 	_ "golang.org/x/image/webp" // Register the accepted WebP image decoder.
 
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -26,25 +27,38 @@ type ReceiptSource interface {
 	ReadImage(context.Context, operationapp.ProviderReceipt) (operationapp.ProviderReceiptOutput, []byte, error)
 }
 
-// Reader adapts private receipt bytes to the existing bounded media pipeline.
-type Reader struct{ source ReceiptSource }
+// IngestReader adapts verified receipt bytes to Media's staged artifact port.
+type IngestReader struct{ source ReceiptSource }
 
-// NewReader explicitly injects the durable provider receipt boundary.
-func NewReader(source ReceiptSource) *Reader { return &Reader{source: source} }
+// NewIngestReader injects the durable provider receipt authority.
+func NewIngestReader(source ReceiptSource) *IngestReader { return &IngestReader{source: source} }
 
-// ValidateReceipt binds replay to the durable call without requiring staging bytes.
-func (r *Reader) ValidateReceipt(ctx context.Context, receipt operationapp.ProviderReceipt) error {
-	if r == nil || r.source == nil || receipt.Validate() != nil {
-		return application.ErrInvalidIngest
+// Bind verifies the exact durable call without opening the staged image.
+func (r *IngestReader) Bind(ctx context.Context, operation uuid.UUID, sequence int, payload json.RawMessage) (application.StagedArtifact, error) {
+	if r == nil || r.source == nil {
+		return application.StagedArtifact{}, application.ErrInvalidIngest
 	}
-	return classifyReceiptError(r.source.VerifyReceipt(ctx, receipt))
+	var receipt operationapp.ProviderReceipt
+	if err := json.Unmarshal(payload, &receipt); err != nil {
+		if errors.Is(err, operationapp.ErrInvalidProviderCall) {
+			return application.StagedArtifact{}, classifyReceiptError(err)
+		}
+		return application.StagedArtifact{}, application.ErrInvalidIngest
+	}
+	output := receipt.Outputs[0]
+	if receipt.Identity.OperationID != operation || int(output.Sequence) != sequence {
+		return application.StagedArtifact{}, application.ErrInvalidIngest
+	}
+	if err := r.source.VerifyReceipt(ctx, receipt); err != nil {
+		return application.StagedArtifact{}, classifyReceiptError(err)
+	}
+	return application.StagedArtifact{
+		ProjectID: receipt.Identity.ProjectID, SizeBytes: output.SizeBytes, MIMEType: output.MIMEType, SHA256: output.SHA256,
+		Download: func(ctx context.Context) (*application.Downloaded, error) { return r.download(ctx, receipt) },
+	}, nil
 }
 
-// Download validates the complete image and owns the private temporary file.
-func (r *Reader) Download(ctx context.Context, receipt operationapp.ProviderReceipt) (*application.Downloaded, error) {
-	if r == nil || r.source == nil || receipt.Validate() != nil {
-		return nil, application.ErrInvalidIngest
-	}
+func (r *IngestReader) download(ctx context.Context, receipt operationapp.ProviderReceipt) (*application.Downloaded, error) {
 	output, data, err := r.source.ReadImage(ctx, receipt)
 	if err != nil {
 		return nil, classifyReceiptError(err)

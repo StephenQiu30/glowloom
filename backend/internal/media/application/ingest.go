@@ -3,6 +3,7 @@ package application
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 
-	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/fetch"
 )
@@ -27,12 +27,13 @@ var (
 	ErrObjectAlreadyExists = errors.New("media object already exists")
 )
 
-// IngestInput is the input to a generated-media ingest step.
+// IngestInput identifies a generated result. Receipt carries the private wire
+// payload for the configured staged source.
 type IngestInput struct {
-	OperationID string                        `json:"operation_id"`
-	SeqNo       int                           `json:"seq_no"`
-	URL         string                        `json:"url"`
-	Receipt     *operationapp.ProviderReceipt `json:"receipt,omitempty"`
+	OperationID string           `json:"operation_id"`
+	SeqNo       int              `json:"seq_no"`
+	URL         string           `json:"url"`
+	Receipt     *json.RawMessage `json:"receipt,omitempty"`
 }
 
 // IngestOutput names the media and candidate records created for one result.
@@ -105,11 +106,19 @@ type Downloader interface {
 	Download(context.Context, string) (*Downloaded, error)
 }
 
-// StagedSource binds a private image to its durable provider receipt before
-// reading bounded bytes. It accepts no URL, path, or object key from a caller.
+// StagedSource verifies the receipt against the durable operation and output
+// before exposing immutable image facts and a deferred private download.
 type StagedSource interface {
-	ValidateReceipt(context.Context, operationapp.ProviderReceipt) error
-	Download(context.Context, operationapp.ProviderReceipt) (*Downloaded, error)
+	Bind(context.Context, uuid.UUID, int, json.RawMessage) (StagedArtifact, error)
+}
+
+// StagedArtifact contains the verified image facts needed to admit or replay a result.
+type StagedArtifact struct {
+	ProjectID uuid.UUID
+	SizeBytes int64
+	MIMEType  string
+	SHA256    string
+	Download  func(context.Context) (*Downloaded, error)
 }
 
 // Prober verifies the downloaded bytes and extracts media metadata.
@@ -162,12 +171,17 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 	if err != nil || opID == uuid.Nil || input.SeqNo < 1 || input.SeqNo > 8 || (input.URL == "") == (input.Receipt == nil) {
 		return IngestOutput{}, ErrInvalidIngest
 	}
+	var artifact StagedArtifact
 	if input.Receipt != nil {
-		if s.staged == nil || input.Receipt.Validate() != nil || input.Receipt.Identity.OperationID != opID || input.Receipt.Outputs[0].Sequence != int32(input.SeqNo) {
+		if s.staged == nil {
 			return IngestOutput{}, ErrInvalidIngest
 		}
-		if err := s.staged.ValidateReceipt(ctx, *input.Receipt); err != nil {
+		artifact, err = s.staged.Bind(ctx, opID, input.SeqNo, *input.Receipt)
+		if err != nil {
 			return IngestOutput{}, fmt.Errorf("validate staged media receipt: %w", err)
+		}
+		if artifact.Download == nil {
+			return IngestOutput{}, ErrInvalidIngest
 		}
 	} else if s.downloader == nil {
 		return IngestOutput{}, ErrInvalidIngest
@@ -176,8 +190,7 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 		return IngestOutput{}, fmt.Errorf("find media output: %w", err)
 	} else if found {
 		if input.Receipt != nil {
-			output := input.Receipt.Outputs[0]
-			if existing.Kind != string(domain.KindImage) || existing.ByteSize != output.SizeBytes || existing.MIMEType != output.MIMEType || existing.SHA256 != output.SHA256 {
+			if existing.Kind != string(domain.KindImage) || existing.ByteSize != artifact.SizeBytes || existing.MIMEType != artifact.MIMEType || existing.SHA256 != artifact.SHA256 {
 				return IngestOutput{}, ErrObjectMismatch
 			}
 		}
@@ -224,7 +237,7 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 	if err != nil {
 		return IngestOutput{}, fmt.Errorf("load source operation: %w", err)
 	}
-	if input.Receipt != nil && input.Receipt.Identity.ProjectID != op.ProjectID {
+	if input.Receipt != nil && artifact.ProjectID != op.ProjectID {
 		return IngestOutput{}, ErrInvalidIngest
 	}
 	target, err := s.ingestTarget(ctx, op.ID, op.ProjectID)
@@ -233,7 +246,7 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 	}
 	var downloaded *Downloaded
 	if input.Receipt != nil {
-		downloaded, err = s.staged.Download(ctx, *input.Receipt)
+		downloaded, err = artifact.Download(ctx)
 	} else {
 		downloaded, err = s.downloader.Download(ctx, input.URL)
 	}

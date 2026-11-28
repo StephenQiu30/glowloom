@@ -40,7 +40,6 @@ import (
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/outbox/adapter/postgres"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	mediastaged "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/staged"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	toolproject "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/editproject"
 	toolff "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/ffmpeg"
@@ -103,7 +102,7 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 			}
 		}
 		receiptService := operationapp.NewRoutedProviderStageService(operationstaging.NewRoutedFactory(registry, pgmedia.NewStorageRoutes(dbConn.DB)), operationwire.ProvideOperationStore(dbConn.DB))
-		activities, err := mediaflow.NewRoutedScopedActivitiesWithStaging(dbConn.DB, registry, mediaflow.DownloadPolicy{AllowedOrigins: origins, AllowTestLoopbackTLS: cfg.MediaAllowTestLoopbackTLS}, mediastaged.NewReader(receiptService), mediawire.NewMediaWorkerScopeAccess)
+		activities, err := mediaflow.NewRoutedScopedActivitiesWithStaging(dbConn.DB, registry, mediaflow.DownloadPolicy{AllowedOrigins: origins, AllowTestLoopbackTLS: cfg.MediaAllowTestLoopbackTLS}, operationstaging.NewIngestReader(receiptService), mediawire.NewMediaWorkerScopeAccess)
 		if err != nil {
 			return nil, fmt.Errorf("configure media activities: %w", err)
 		}
