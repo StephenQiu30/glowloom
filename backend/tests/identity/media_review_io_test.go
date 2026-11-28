@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -157,7 +158,7 @@ func TestMediaExportLateRevocationStopsEachObjectWrite(t *testing.T) {
 			installMediaReviewStorageColumns(t, tx)
 			actor.ScopeID = scope
 			objects := newReviewObjects()
-			registry, routes := reviewStorage(t, tx, objects)
+			registry, _ := reviewStorage(t, tx, objects)
 			asset := reviewVideo(t, tx, project)
 			sha := objects.seed(asset.ObjectKey, "source", "video/mp4")
 			if err := tx.Exec(`UPDATE media.media_asset SET sha256=? WHERE id=?`, sha, asset.ID).Error; err != nil {
@@ -198,7 +199,7 @@ func TestMediaExportLateRevocationStopsEachObjectWrite(t *testing.T) {
 				}
 				want = 2
 			}
-			_, err = tool.NewRoutedWorker(workerStore.WithStorageAdmission(func(inner *gorm.DB) tool.ToolStorageLedger { return pgmedia.NewStorageRoutes(inner) }), toolflow.NewRoutedObjects(registry, routes), renderer, reviewProbe{}, previews).Execute(t.Context(), tool.WorkID{JobID: job.ID, Attempt: 1, ExecutionID: uuid.New()})
+			_, err = tool.NewRoutedWorker(workerStore.WithStorageAdmission(func(inner *gorm.DB) tool.ToolStorageLedger { return pgmedia.NewStorageRoutes(inner) }), toolflow.NewRoutedObjects(registry, mediawire.NewStorageCleanupRoutes(tx)), renderer, reviewProbe{}, previews).Execute(t.Context(), tool.WorkID{JobID: job.ID, Attempt: 1, ExecutionID: uuid.New()})
 			if phase == "allowed" && err != nil {
 				t.Fatalf("authorized output: %v", err)
 			}

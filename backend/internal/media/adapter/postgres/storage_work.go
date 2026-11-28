@@ -325,18 +325,9 @@ func (s *StorageRoutes) BeginWorkRemoval(ctx context.Context, id uuid.UUID, loca
 			return nil
 		}
 		for _, column := range storageOwnerColumns {
-			live, err := hasLiveStorageReference(tx, column, location.ID)
-			if err != nil {
+			blocked, err := s.hasBlockingWorkReference(tx, column, location, intent, copyPrivate)
+			if err != nil || blocked {
 				return err
-			}
-			if live {
-				private, err := s.privateWorkReference(tx, column, location, intent, copyPrivate)
-				if err != nil {
-					return err
-				}
-				if !private {
-					return nil
-				}
 			}
 		}
 		row.State = domain.ObjectLocationDeletePending

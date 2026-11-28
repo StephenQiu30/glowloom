@@ -186,7 +186,11 @@ func (s *TransferStore) AuthorizeTransferRemoval(ctx context.Context, lease appl
 			return err
 		}
 		if object.TargetLocationID != nil {
-			return beginCopyRemoval(ctx, NewStorageRoutes(tx), transferWorkOwner(row.ID, row.TargetLibraryID, index, object.OutputAttempt), object.TargetLocationID, object.TargetObjectKey)
+			routes := NewStorageRoutes(tx)
+			if s.cleanupRoutes != nil {
+				routes = s.cleanupRoutes(tx)
+			}
+			return beginCopyRemoval(ctx, routes, transferWorkOwner(row.ID, row.TargetLibraryID, index, object.OutputAttempt), object.TargetLocationID, object.TargetObjectKey)
 		}
 		return nil
 	})

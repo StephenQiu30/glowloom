@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -45,7 +46,7 @@ func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	uploads := media.NewRoutedAvatarService(repo, &avatarMemoryObjects{}, func() time.Time { return now })
 	var input bytes.Buffer
 	if err := png.Encode(&input, image.NewNRGBA(image.Rect(0, 0, 2, 3))); err != nil {

@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
@@ -123,7 +124,7 @@ func TestPackageLocatedPGSDKWholeSetReplayDefaultSwitchAndPurge(t *testing.T) {
 	repo := mediaPackageStore(runtime, libraryTestAccess, transferTestGuards, time.Now).WithObjectLocations()
 	store := mediaTestStore(runtime)
 	uploads := media.NewRoutedUploadService(store, store, pgmedia.NewUploadAdmission(store), mediaflow.FFUploadProber{}, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, mediaobjects.NewRoutedUploadObjects(registry, pgmedia.NewStorageRoutes(runtime)), time.Now)
-	objects := mediaobjects.NewRoutedPackageObjects(registry, pgmedia.NewStorageRoutes(runtime))
+	objects := mediaobjects.NewRoutedPackageObjects(registry, mediawire.NewStorageCleanupRoutes(runtime))
 	service := media.NewLibraryPackageService(repo, uploads, objects, time.Now)
 	scope := domain.LibraryScope{Kind: domain.LibraryPersonal}
 	data := packageFilesZIP(t, []packageFixtureFile{{"image", "image.png", "image/png", uploadPNG(t)}})
@@ -229,7 +230,7 @@ func TestPackageLocatedCancellationChecksBytesAndRetiresOnlyOwnUnpublishedSet(t 
 	repo := mediaPackageStore(runtime, libraryTestAccess, transferTestGuards, time.Now).WithObjectLocations()
 	store := mediaTestStore(runtime)
 	uploads := media.NewRoutedUploadService(store, store, pgmedia.NewUploadAdmission(store), mediaflow.FFUploadProber{}, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, mediaobjects.NewRoutedUploadObjects(registry, pgmedia.NewStorageRoutes(runtime)), time.Now)
-	objects := mediaobjects.NewRoutedPackageObjects(registry, pgmedia.NewStorageRoutes(runtime))
+	objects := mediaobjects.NewRoutedPackageObjects(registry, mediawire.NewStorageCleanupRoutes(runtime))
 	scope := domain.LibraryScope{Kind: domain.LibraryPersonal}
 
 	data := packageFilesZIP(t, []packageFixtureFile{{"image", "cancel.png", "image/png", uploadPNG(t)}})

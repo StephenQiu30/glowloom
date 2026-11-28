@@ -416,7 +416,7 @@ func TestMediaTransferCrossPhysicalScopes(t *testing.T) {
 	if err := tx.Exec(`INSERT INTO media.library_item(id,library_id,asset_id,title,category,position) VALUES(?,?,?,'retained image','other',1)`, assetID, projectLibrary, assetID).Error; err != nil {
 		t.Fatal(err)
 	}
-	retained, err := store.WithRoutedStorage().CreateTransfer(t.Context(), identityMediaActor(actor), mediaapp.TransferInput{
+	retained, err := store.WithRoutedStorage(mediawire.NewStorageCleanupRoutes).CreateTransfer(t.Context(), identityMediaActor(actor), mediaapp.TransferInput{
 		Source: target, Target: source,
 		Items:                  []mediaapp.LibraryItemRevision{{ID: assetID, Revision: 1}},
 		ExpectedSourceRevision: 1, ExpectedTargetRevision: 2, ExpectedProjectRevision: 2, Key: uuid.New(),

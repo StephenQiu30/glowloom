@@ -48,25 +48,10 @@ func (g moduleGraph) reaches(from, to string, seen map[string]bool) bool {
 
 func checkModuleCycles(t *testing.T, imports moduleGraph) {
 	t.Helper()
-	// Existing direct imports that participate in domain-level cycles. The Go
-	// package graph is acyclic. Remove entries as ownership boundaries improve.
-	existing := moduleGraph{
-		"creation/canvas": {"media": true},
-		"media":           {"media/mediatool": true},
-		"media/mediatool": {"creation/canvas": true, "media": true},
-	}
-
 	for from, targets := range imports {
 		for to := range targets {
-			if imports.reaches(to, from, make(map[string]bool)) && !existing[from][to] {
-				t.Errorf("new cyclic module dependency: %s -> %s", from, to)
-			}
-		}
-	}
-	for from, targets := range existing {
-		for to := range targets {
-			if !imports[from][to] || !imports.reaches(to, from, make(map[string]bool)) {
-				t.Errorf("remove resolved module dependency from the baseline: %s -> %s", from, to)
+			if imports.reaches(to, from, make(map[string]bool)) {
+				t.Errorf("cyclic module dependency: %s -> %s", from, to)
 			}
 		}
 	}

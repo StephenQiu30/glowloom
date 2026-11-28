@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	toolpg "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/postgres"
@@ -44,7 +45,7 @@ func mediatoolDepthStore(db *gorm.DB, source toolpg.SavedMediaSourceFactory, med
 func mediatoolRoutedObjects(t *testing.T, db *gorm.DB) *toolflow.RoutedObjects {
 	t.Helper()
 	registry, _ := mediaFixtureRegistry(t)
-	return toolflow.NewRoutedObjects(registry, pgmedia.NewStorageRoutes(db))
+	return toolflow.NewRoutedObjects(registry, mediawire.NewStorageCleanupRoutes(db))
 }
 
 // mediatoolFixtureExec injects protected metadata as the isolated database owner.

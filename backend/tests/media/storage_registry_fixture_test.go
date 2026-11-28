@@ -14,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -173,7 +174,7 @@ type packageFixtureObjects interface {
 func mediaFixturePackageObjects(t *testing.T, db *gorm.DB) *mediaobjects.RoutedPackageObjects {
 	t.Helper()
 	registry, cfg := mediaFixtureRegistry(t)
-	routes := pgmedia.NewStorageRoutes(db)
+	routes := mediawire.NewStorageCleanupRoutes(db)
 	for id, p := range cfg.Profiles {
 		if err := routes.RegisterProfiles(t.Context(), []mediaapp.StorageProfile{{ID: id, Provider: string(p.Provider), Endpoint: p.Endpoint, SigningEndpoint: p.SigningEndpoint, Region: p.Region, Bucket: p.Bucket, AddressingStyle: string(p.AddressingStyle)}}); err != nil {
 			t.Fatal(err)

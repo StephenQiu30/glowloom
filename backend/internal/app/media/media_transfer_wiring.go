@@ -23,11 +23,11 @@ func ProvideMediaTransferWorkerStore(database *gorm.DB) *pgmedia.TransferStore {
 
 // ProvideRoutedMediaTransferStore freezes each transfer item's physical target.
 func ProvideRoutedMediaTransferStore(database *gorm.DB) *pgmedia.TransferStore {
-	return ProvideMediaTransferStore(database).WithRoutedStorage()
+	return ProvideMediaTransferStore(database).WithRoutedStorage(NewStorageCleanupRoutes)
 }
 
 // ProvideMediaTransferWorker uses only owner-fenced fixed locations.
 func ProvideMediaTransferWorker(database *gorm.DB, registry *objectstorage.Registry) (*mediaapp.TransferWorker, *pgmedia.TransferStore) {
-	store := ProvideMediaTransferWorkerStore(database).WithRoutedStorage()
+	store := ProvideMediaTransferWorkerStore(database).WithRoutedStorage(NewStorageCleanupRoutes)
 	return mediaapp.NewRoutedTransferWorker(store, mediaobjects.NewRoutedCopyObjects(registry, pgmedia.NewStorageRoutes(database)), ""), store
 }

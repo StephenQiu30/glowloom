@@ -27,10 +27,15 @@ type StorageRoutes struct {
 	db                 *gorm.DB
 	scriptRemovalCheck scriptRemovalCheck
 	copyCleanupCheck   copyCleanupCheck
+	depthRemovalCheck  depthRemovalCheck
 }
 
 type scriptRemovalCheck func(tx *gorm.DB, locationID, intentID, projectID uuid.UUID, fromObjectState bool) (bool, error)
 type copyCleanupCheck func(tx *gorm.DB, targetID, jobID uuid.UUID) (bool, error)
+type depthRemovalCheck func(*gorm.DB, uuid.UUID, application.StorageWorkOwner) (bool, error)
+
+// StorageCleanupFactory binds owner checks to the caller's storage transaction.
+type StorageCleanupFactory func(*gorm.DB) *StorageRoutes
 
 const storageRouteSingleton = 1
 
@@ -71,6 +76,13 @@ func (s *StorageRoutes) WithScriptRemovalCheck(check scriptRemovalCheck) *Storag
 func (s *StorageRoutes) WithCopyCleanupCheck(check copyCleanupCheck) *StorageRoutes {
 	bound := *s
 	bound.copyCleanupCheck = check
+	return &bound
+}
+
+// WithDepthRemovalCheck binds Media Tool's live reference policy to cleanup.
+func (s *StorageRoutes) WithDepthRemovalCheck(check depthRemovalCheck) *StorageRoutes {
+	bound := *s
+	bound.depthRemovalCheck = check
 	return &bound
 }
 

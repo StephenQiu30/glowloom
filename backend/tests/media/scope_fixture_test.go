@@ -52,8 +52,8 @@ type mediaTransferStores struct {
 
 func mediaTransferStore(db *gorm.DB, project pgmedia.LibraryProjectAccessFactory, guards pgmedia.LibraryWorkGuardFactory, clock func() time.Time) *mediaTransferStores {
 	return &mediaTransferStores{
-		TransferStore: pgmedia.NewScopedTransferStore(db, project, guards, clock, app.NewMediaScopeAccess).WithRoutedStorage(),
-		Worker:        pgmedia.NewScopedTransferStore(db, app.NewMediaLibraryWorkerProjectAccess, guards, clock, app.NewMediaWorkerScopeAccess).WithRoutedStorage(),
+		TransferStore: pgmedia.NewScopedTransferStore(db, project, guards, clock, app.NewMediaScopeAccess).WithRoutedStorage(mediawire.NewStorageCleanupRoutes),
+		Worker:        pgmedia.NewScopedTransferStore(db, app.NewMediaLibraryWorkerProjectAccess, guards, clock, app.NewMediaWorkerScopeAccess).WithRoutedStorage(mediawire.NewStorageCleanupRoutes),
 	}
 }
 

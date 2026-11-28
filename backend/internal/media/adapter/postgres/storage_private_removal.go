@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
-	mediatooldomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/domain"
 )
 
 // hasLiveStorageReference checks every registered owner before granting deletion.
@@ -35,6 +33,19 @@ func hasLiveStorageReference(tx *gorm.DB, column storageOwnerColumn, locationID 
 		}
 	}
 	return false, nil
+}
+
+func (s *StorageRoutes) hasBlockingWorkReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow, copyPrivate bool) (bool, error) {
+	if column == depthStorageOwnerColumn && s.depthRemovalCheck != nil {
+		return s.depthRemovalCheck(tx, location.ID, work.intent().Owner)
+	}
+	// Without its owner policy, any depth reference is conservatively live.
+	live, err := hasLiveStorageReference(tx, column, location.ID)
+	if err != nil || !live {
+		return live, err
+	}
+	private, err := s.privateWorkReference(tx, column, location, work, copyPrivate)
+	return !private, err
 }
 
 // privateWorkReference excludes only the current task's unpublished target
@@ -88,34 +99,6 @@ func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerCol
 		}
 		for _, row := range rows {
 			if row.WorkIntentID == nil || *row.WorkIntentID != work.ID || row.TargetLibraryID != work.OwnerID || transferWorkOwner(row.JobID, row.TargetLibraryID, row.ItemIndex, row.OutputAttempt).WorkID != work.WorkID || row.Status == string(domain.TransferItemStatusSucceeded) {
-				return false, nil
-			}
-		}
-		return true, nil
-	case "mediatool.depth_object":
-		if work.Kind != application.StorageWorkKindDepth {
-			return false, nil
-		}
-		var rows []struct {
-			JobID, ProjectID                            uuid.UUID
-			Attempt                                     int
-			ProcessState                                string
-			ExecutionUnconfirmed, CancellationRequested bool
-			Status                                      string
-		}
-		err := tx.Table("mediatool.depth_object AS o").
-			Select("o.job_id, o.attempt, j.project_id, j.process_state, j.execution_unconfirmed, j.cancellation_requested, j.status").
-			Joins("JOIN mediatool.depth_job AS j ON j.id = o.job_id AND j.attempt = o.attempt").
-			Where("o.object_location_id = ?", location.ID).
-			Find(&rows).Error
-		if err != nil {
-			return false, err
-		}
-		if len(rows) == 0 {
-			return false, nil
-		}
-		for _, row := range rows {
-			if row.ProjectID != work.OwnerID || uuid.NewSHA1(row.JobID, []byte("storage-attempt/"+strconv.Itoa(row.Attempt))) != work.WorkID || row.Status == string(mediatooldomain.DepthSucceeded) || row.Status == string(mediatooldomain.DepthReviewRequired) || !row.CancellationRequested || row.ExecutionUnconfirmed || (row.ProcessState != string(mediatooldomain.DepthProcessEnded) && row.ProcessState != string(mediatooldomain.DepthProcessNone)) {
 				return false, nil
 			}
 		}
@@ -224,18 +207,9 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 			return err
 		}
 		for _, column := range storageOwnerColumns {
-			live, err := hasLiveStorageReference(tx, column, location.ID)
-			if err != nil {
+			blocked, err := s.hasBlockingWorkReference(tx, column, location, work, copyPrivate)
+			if err != nil || blocked {
 				return err
-			}
-			if live {
-				private, err := s.privateWorkReference(tx, column, location, work, copyPrivate)
-				if err != nil {
-					return err
-				}
-				if !private {
-					return nil
-				}
 			}
 		}
 		result := tx.Model(&objectLocationRow{}).

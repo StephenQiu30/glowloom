@@ -23,9 +23,8 @@ import (
 // ProjectCopyStore owns media snapshots, immutable object intents and target registration.
 // Workspace injects its admission/fenced transaction; no method reads its copy job.
 type ProjectCopyStore struct {
-	routed           bool
-	db               *gorm.DB
-	copyCleanupCheck copyCleanupCheck
+	db            *gorm.DB
+	cleanupRoutes StorageCleanupFactory
 	scopeAuthority
 }
 
@@ -250,7 +249,7 @@ func (s *ProjectCopyStore) freezeWithReferenceFacts(ctx context.Context, actor a
 		return application.ProjectCopySnapshot{}, err
 	}
 	snapshotID := uuid.NewSHA1(binding.JobID, []byte("media-snapshot"))
-	if s.routed {
+	if s.cleanupRoutes != nil {
 		if err := bindCopyLocations(ctx, tx, projectCopyWorkOwner(binding.TargetProjectID, snapshotID), content.Objects); err != nil {
 			return application.ProjectCopySnapshot{}, err
 		}
@@ -615,7 +614,11 @@ func (s *ProjectCopyStore) AuthorizeObjectRemoval(ctx context.Context, actor app
 	}
 	for _, object := range objects {
 		if object.TargetAssetID == asset && object.RenditionKind == kind && object.TargetLocation != nil {
-			routes := NewStorageRoutes(s.db.WithContext(ctx)).WithCopyCleanupCheck(s.copyCleanupCheck)
+			tx := s.db.WithContext(ctx)
+			routes := NewStorageRoutes(tx)
+			if s.cleanupRoutes != nil {
+				routes = s.cleanupRoutes(tx)
+			}
 			return beginCopyRemoval(ctx, routes, projectCopyWorkOwner(binding.TargetProjectID, snapshot.ID), locationID(object.TargetLocation), object.TargetObjectKey)
 		}
 	}
@@ -736,10 +739,9 @@ func NewScopedProjectCopyStore(tx *gorm.DB, scopes ScopeAccessFactory) *ProjectC
 	return &ProjectCopyStore{db: tx, scopeAuthority: scopeAuthority{scopes: scopes}}
 }
 
-// WithRoutedStorage binds object locations and their Workspace cleanup authority.
-func (s *ProjectCopyStore) WithRoutedStorage(check copyCleanupCheck) *ProjectCopyStore {
+// WithRoutedStorage binds object locations and their cleanup checks.
+func (s *ProjectCopyStore) WithRoutedStorage(cleanup StorageCleanupFactory) *ProjectCopyStore {
 	clone := *s
-	clone.routed = true
-	clone.copyCleanupCheck = check
+	clone.cleanupRoutes = cleanup
 	return &clone
 }

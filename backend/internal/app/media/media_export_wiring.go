@@ -41,5 +41,5 @@ func ProvideRoutedMediaExportStore(database *gorm.DB, scopes pgmedia.ScopeAccess
 
 // ToolObjects provides each tool execution its own frozen object resolver.
 func ToolObjects(database *gorm.DB, registry *objectstorage.Registry) toolapp.WorkObjectsFactory {
-	return toolflow.NewRoutedObjects(registry, pgmedia.NewStorageRoutes(database))
+	return toolflow.NewRoutedObjects(registry, NewStorageCleanupRoutes(database))
 }

@@ -75,6 +75,9 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if internalModule(source) == "media" && strings.HasPrefix(target, "internal/execution/operation/") {
 				t.Errorf("media must receive operation persistence and verified staged artifacts from composition: %s -> %s", source, target)
 			}
+			if internalModule(source) == "media" && internalModule(target) == "media/mediatool" {
+				t.Errorf("media must receive media tool storage policy from composition: %s -> %s", source, target)
+			}
 			switch internalModule(source) {
 			case "creation/canvas", "creation/prompt", "execution/operation", "media", "media/mediatool":
 				if strings.HasPrefix(target, "internal/creation/workspace/") {

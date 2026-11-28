@@ -37,7 +37,7 @@ func TestRoutedTimelineExportRealPostgresNativeCOSAndFFmpeg(t *testing.T) {
 	if e := owner.Exec(`INSERT INTO media.storage_work_intent(id,kind,owner_id,work_id,profile_id,bucket,config_revision) VALUES(?,'operation',?,?,'cos-frozen','controlled-fixture-1250000000','controlled-v1')`, uuid.New(), project, op).Error; e != nil {
 		t.Fatal(e)
 	}
-	rr := pgmedia.NewStorageRoutes(runtime)
+	rr := mediawire.NewStorageCleanupRoutes(runtime)
 	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 	ingest := media.NewRoutedIngestService(repo, newRoutedIngestFixture(), flow.FFProber{}, flow.FFRenderer{}, objects.NewGeneratedObjects(registry, rr), rr)
 	output, e := ingest.Ingest(t.Context(), media.IngestInput{OperationID: op.String(), SeqNo: 1, URL: "synthetic image"})

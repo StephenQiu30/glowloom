@@ -34,6 +34,24 @@ func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/media/mediatool/adapter/postgres", "workspace.project")
 }
 
+func TestMediaUsesOwnerForDepthCleanup(t *testing.T) {
+	dir := filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres")
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("locate Media PostgreSQL files: %v", err)
+	}
+	for _, path := range paths {
+		switch filepath.Base(path) {
+		case "storage_inventory.go":
+			assertNoTableReference(t, path, "mediatool.", "mediatool.depth_object")
+		case "storage_empty_deployment.go":
+			assertNoTableReference(t, path, "mediatool.", "mediatool.depth_job", "mediatool.export_job", "mediatool.transcription_job")
+		default:
+			assertNoTableReference(t, path, "mediatool.")
+		}
+	}
+}
+
 func TestCanvasOwnsSavedQuoteSourceSQL(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/execution/operation/adapter/postgres", "canvas.")
 	assertNoPackageTableReferences(t, "internal/app/aigateway", "canvas.")

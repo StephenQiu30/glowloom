@@ -53,5 +53,5 @@ func (g mediaPackageReferences) HasMediaReferences(ctx context.Context, actor me
 // ProvideRoutedMediaPackages binds imported ZIPs and all assets to one frozen work profile.
 func ProvideRoutedMediaPackages(database *gorm.DB, registry *objectstorage.Registry, uploads *mediaapp.UploadService) *mediaapp.LibraryPackageService {
 	store := provideMediaPackageStore(database).WithObjectLocations()
-	return mediaapp.NewLibraryPackageService(store, uploads, mediaobjects.NewRoutedPackageObjects(registry, pgmedia.NewStorageRoutes(database)), time.Now)
+	return mediaapp.NewLibraryPackageService(store, uploads, mediaobjects.NewRoutedPackageObjects(registry, NewStorageCleanupRoutes(database)), time.Now)
 }
