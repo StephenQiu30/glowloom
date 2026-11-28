@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+	documentapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/document/application"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/transform"
@@ -79,8 +80,8 @@ func TestScriptExtractorRejectsReplacementAndChangedBytes(t *testing.T) {
 	}
 	f := inputFile(t, []byte("正文"), "text/plain")
 	f.SHA256 = strings.Repeat("0", 64)
-	if _, err := scriptwire.NewSourceExtractor().Extract(context.Background(), f); !errors.Is(err, scriptapp.ErrExtractionFailed) {
-		t.Fatal("accepted changed frozen bytes")
+	if _, err := scriptwire.NewSourceExtractor().Extract(context.Background(), f); !errors.Is(err, scriptapp.ErrExtractionFailed) || !errors.Is(err, documentapp.ErrExtractionFailed) {
+		t.Fatalf("changed frozen bytes must preserve both extraction errors: %v", err)
 	}
 }
 

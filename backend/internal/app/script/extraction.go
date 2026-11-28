@@ -32,7 +32,7 @@ func (e *localExtractor) Extract(ctx context.Context, source *media.Downloaded) 
 	result, err := e.extractor.Extract(ctx, file)
 	if err != nil {
 		if errors.Is(err, document.ErrExtractionFailed) {
-			return app.ExtractedDocument{}, app.ErrExtractionFailed
+			return app.ExtractedDocument{}, errors.Join(app.ErrExtractionFailed, err)
 		}
 		return app.ExtractedDocument{}, err
 	}
