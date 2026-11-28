@@ -144,6 +144,11 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 	if err = tx.Exec(`UPDATE workspace.team SET status='archived' WHERE id=?`, team).Error; err != nil {
 		t.Fatal(err)
 	}
+	publicCanvas := pgcanvas.NewScopedStore(tx, nil, app.NewCanvasProjectAccess)
+	readOnly, err := publicCanvas.Get(t.Context(), actor, doc.ID)
+	if err != nil || readOnly.Writable || readOnly.ReadOnlyReason != "scope_read_only" {
+		t.Fatalf("archived team should make an active project's canvas scope read-only: %+v %v", readOnly, err)
+	}
 	if err = media.AuthorizeDerivedProject(t.Context(), identityMediaActor(actor), project, false); err != nil {
 		t.Fatalf("archived read: %v", err)
 	}
@@ -154,6 +159,16 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 		t.Fatal("archived canvas write")
 	}
 	if err = tx.Exec(`UPDATE workspace.team SET status='active' WHERE id=?`, team).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Exec(`UPDATE workspace.project SET status='archived',archived_at=now() WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
+	}
+	readOnly, err = publicCanvas.Get(t.Context(), actor, doc.ID)
+	if err != nil || readOnly.Writable || readOnly.ReadOnlyReason != "project_archived" {
+		t.Fatalf("archived project should keep its distinct read-only reason: %+v %v", readOnly, err)
+	}
+	if err = tx.Exec(`UPDATE workspace.project SET status='active',archived_at=NULL WHERE id=?`, project).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Exec(`UPDATE identity.user_session SET revoked_at=now() WHERE id=?`, actor.SessionID).Error; err != nil {

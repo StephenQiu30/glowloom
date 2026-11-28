@@ -160,7 +160,7 @@ jobs:
         run: >-
           go test -race -count=1
           ./tests/workspace ./tests/media ./tests/agentbusiness ./tests/agent/modelgateway ./tests/prompt ./tests/identity
-          -run 'TestStyleLibrary|TestMediaReference|TestConversationAdmission|TestVideoLink|TestPublicVideo|TestReferenceVisual|TestChatAllows|TestConversationDocument|TestPersonalUploadNilRequest|TestUploadPublishes|TestPersonalUploadPublishes|TestProjectAgentEvalFixtureDistinguishesResults|TestProjectRAGIndexesSearchesAndFencesOriginalReceipts|TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources|TestAgentStoryboardRealPostgresYjs|TestStoryboardAdoptionRealPostgresYjs|TestGatewayModelDefaults|TestProjectAuthorizationTakesWriteLockOnFirstRead|TestMediaCopyTargetUsesNarrowScope|TestMediaToolArchivedProjectWriteConflict'
+          -run 'TestStyleLibrary|TestMediaReference|TestConversationAdmission|TestVideoLink|TestPublicVideo|TestReferenceVisual|TestChatAllows|TestConversationDocument|TestPersonalUploadNilRequest|TestUploadPublishes|TestPersonalUploadPublishes|TestProjectAgentEvalFixtureDistinguishesResults|TestProjectRAGIndexesSearchesAndFencesOriginalReceipts|TestProjectEvidenceHTTPResolvesOnlyCurrentProjectSources|TestAgentStoryboardRealPostgresYjs|TestStoryboardAdoptionRealPostgresYjs|TestGatewayModelDefaults|TestProjectAuthorizationTakesWriteLockOnFirstRead|TestMediaCopyTargetUsesNarrowScope|TestMediaToolArchivedProjectWriteConflict|TestMediaCanvasScopeConsumers'
       - name: Verify rebuilt AI core without skipped regressions
         run: |
           set -o pipefail

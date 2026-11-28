@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -17,21 +16,11 @@ var (
 	ErrMainCanvasRequired = errors.New("main canvas is required")
 )
 
-// ProjectPresentationStatus describes whether the project presentation is currently writable.
-type ProjectPresentationStatus string
-
-// Project presentation states determine whether canvas presentation writes are permitted.
-const (
-	ProjectPresentationStatusActive   ProjectPresentationStatus = ProjectPresentationStatus(workspacedomain.ProjectStatusActive)
-	ProjectPresentationStatusArchived ProjectPresentationStatus = ProjectPresentationStatus(workspacedomain.ProjectStatusArchived)
-)
-
 // ProjectPresentation contains the project facts exposed to canvas presentation readers.
 type ProjectPresentation struct {
-	MainCanvasID uuid.UUID
-	Name         string
-	Status       ProjectPresentationStatus
-	OwnerName    string
+	MainCanvasID    uuid.UUID
+	Name, OwnerName string
+	Archived        bool
 }
 
 // ProjectPresentationReader projects current workspace facts inside the caller transaction.
