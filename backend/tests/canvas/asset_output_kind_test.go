@@ -1,10 +1,14 @@
 package canvas_test
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
@@ -127,9 +131,14 @@ func TestAssetPublicTaskPreservesUnavailableCandidateFactsAndValidSiblings(t *te
 		t.Fatal("unavailable candidate opened physical bytes")
 	}
 	before := assetKindSnapshot(t, db, op)
-	detail, err := operationwire.ProvideOperationStore(db).ReadPublicTask(t.Context(), actor, project, op)
+	trace := &taskOutputReadTrace{Interface: logger.Default.LogMode(logger.Silent)}
+	traced := db.Session(&gorm.Session{Logger: trace})
+	detail, err := operationwire.ProvideOperationStore(traced).ReadPublicTask(t.Context(), actor, project, op)
 	if err != nil || len(detail.Outputs) != 6 {
 		t.Fatalf("unavailable media invalidated task or lost candidate facts: %+v %v", detail, err)
+	}
+	if trace.reads != 1 {
+		t.Errorf("task detail read output rows %d times, want once", trace.reads)
 	}
 	for i, expected := range []struct {
 		id         uuid.UUID
@@ -152,6 +161,18 @@ func TestAssetPublicTaskPreservesUnavailableCandidateFactsAndValidSiblings(t *te
 	}
 	if detail.Outputs[5].Text == nil || *detail.Outputs[5].Text != "正式正文" || assetKindSnapshot(t, db, op) != before {
 		t.Fatal("partial media availability changed JSON body or stored evidence")
+	}
+}
+
+type taskOutputReadTrace struct {
+	logger.Interface
+	reads int
+}
+
+func (l *taskOutputReadTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	if strings.Contains(sql, "AS sequence") && strings.Contains(sql, "FROM operation.operation_output") {
+		l.reads++
 	}
 }
 

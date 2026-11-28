@@ -80,11 +80,8 @@ func TestOperationDeliveryUsesMediaAssetFacts(t *testing.T) {
 		"managed_binding.go":        {"SELECT object_key FROM media.media_asset WHERE id=? AND project_id=? AND status='ready' AND moderation_status IN ('passed','skipped') AND NOT is_delete"},
 		"personal_history_facts.go": {"LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=candidate_op.project_id"},
 		"project_media.go":          {"media.object_location", "JOIN media.media_asset AS a ON a.id = i.media_asset_id AND a.project_id = o.project_id"},
-		"public_query.go": {
-			"FROM operation.operation_output output JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id",
-			"LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id",
-		},
-		"workflow_consent.go": {"FROM media.media_asset"},
+		"public_query.go":           {"FROM operation.operation_output output JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id"},
+		"workflow_consent.go":       {"FROM media.media_asset"},
 	}
 	dir := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres")
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))

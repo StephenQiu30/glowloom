@@ -20,6 +20,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func TestDeliveryMediaReadsAssetBeforeStableLocations(t *testing.T) {
@@ -30,7 +31,7 @@ func TestDeliveryMediaReadsAssetBeforeStableLocations(t *testing.T) {
 	db := businessEmptyFixtureDB(t, dsn)
 	// An imported archive from before stable locations has no binding column.
 	require.NoError(t, db.Exec(`CREATE SCHEMA media;
-		CREATE TABLE media.media_asset (id uuid PRIMARY KEY,project_id uuid,object_key text,status text,
+		CREATE TABLE media.media_asset (id uuid PRIMARY KEY,project_id uuid,object_key text,status text,kind text DEFAULT 'image',
 		 moderation_status text,is_delete boolean DEFAULT false,contains_real_person boolean DEFAULT false,
 		 consent_record_id uuid,source_operation_id uuid,byte_size bigint,mime_type text,sha256 text)`).Error)
 	project, asset := uuid.New(), uuid.New()
@@ -39,6 +40,7 @@ func TestDeliveryMediaReadsAssetBeforeStableLocations(t *testing.T) {
 	ids := []uuid.UUID{asset}
 	read, err := pgmedia.NewDeliveryAssets(db).ReadDeliveryAssets(t.Context(), project, ids)
 	require.NoError(t, err)
+	require.Equal(t, mediadomain.KindImage, read[asset].Kind)
 	require.True(t, read[asset].Reusable)
 	require.False(t, read[asset].Ready)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {

@@ -48,6 +48,7 @@ func (r *DeliveryAssets) read(ctx context.Context, projectID uuid.UUID, ids []uu
 		ID                                                   uuid.UUID
 		ObjectLocationID, SourceOperationID, ConsentRecordID *uuid.UUID
 		ObjectKey                                            string
+		Kind                                                 domain.Kind
 		Status                                               domain.Status
 		ModerationStatus                                     domain.ModerationStatus
 		IsDelete, ContainsRealPerson                         bool
@@ -55,7 +56,7 @@ func (r *DeliveryAssets) read(ctx context.Context, projectID uuid.UUID, ids []uu
 	}
 	// The JSON projection keeps established archives from before stable object
 	// locations readable. A present binding must still prove its exact key.
-	query := tx.Table("media.media_asset AS asset").Select(`asset.id,asset.status,asset.moderation_status,asset.is_delete,asset.contains_real_person,
+	query := tx.Table("media.media_asset AS asset").Select(`asset.id,asset.kind,asset.status,asset.moderation_status,asset.is_delete,asset.contains_real_person,
 		asset.consent_record_id,asset.source_operation_id,asset.object_key,asset.byte_size AS size_bytes,asset.mime_type,asset.sha256,
 		(to_jsonb(asset)->>'object_location_id')::uuid AS object_location_id`).
 		Where("asset.project_id=? AND asset.id IN ?", projectID, ids).Order("asset.id")
@@ -93,6 +94,7 @@ func (r *DeliveryAssets) read(ctx context.Context, projectID uuid.UUID, ids []uu
 		facts[asset.ID] = application.DeliveryAsset{
 			SourceOperationID: asset.SourceOperationID,
 			Content:           asset.ArtifactContent,
+			Kind:              asset.Kind,
 			Ready:             available && approved,
 			Reusable:          available && (approved || asset.ModerationStatus == domain.ModerationSkipped) && !asset.ContainsRealPerson && asset.ConsentRecordID == nil,
 		}

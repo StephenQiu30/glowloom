@@ -64,7 +64,7 @@ func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 		return fmt.Errorf("check original consumption: %w", err)
 	}
 	for _, candidate := range candidates {
-		facts, err := s.readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status)
+		facts, err := s.readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status, nil)
 		if err != nil {
 			return err
 		}

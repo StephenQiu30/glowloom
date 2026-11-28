@@ -156,7 +156,7 @@ func (s *Store) lockControlTarget(tx *gorm.DB, input application.WorkflowControl
 	target := lockedControlTarget{status: row.Status}
 	switch {
 	case input.TargetType == "operation" && input.Action == "recover":
-		outcome, err := s.readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status))
+		outcome, err := s.readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status), nil)
 		if err != nil {
 			return lockedControlTarget{}, err
 		}

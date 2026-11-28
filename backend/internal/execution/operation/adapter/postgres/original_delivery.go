@@ -105,7 +105,7 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 	if !allowed {
 		return originalDeliverySource{}, application.ErrWorkflowControlConflict
 	}
-	outcome, err := s.readBillingOutcome(tx, source.ProjectID, source.OperationID, source.Status)
+	outcome, err := s.readBillingOutcome(tx, source.ProjectID, source.OperationID, source.Status, nil)
 	if err != nil {
 		return originalDeliverySource{}, err
 	}

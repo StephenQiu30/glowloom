@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -256,26 +257,14 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 				return fmt.Errorf("frozen prepared prompt digest mismatch")
 			}
 		}
-		var outputs []struct {
-			application.TaskOutput `gorm:"embedded"`
-			Payload                json.RawMessage
+		outputs, err := readDeliveryOutputs(tx, projectID, operationID)
+		if err != nil {
+			return err
 		}
-		// Storage distinguishes media from JSON; clients consume the actual media
-		// category from the same project. Retain current candidate metadata even
-		// when media becomes unavailable; its owning endpoints authorize bytes.
-		// Exclude only references that cannot yield a real owned media category.
-		if err := tx.Raw(`SELECT output.id,output.seq_no AS sequence,
- CASE WHEN output.kind='media' THEN asset.kind ELSE output.kind END AS kind,
- output.media_asset_id,output.moderation_status,output.create_time,
- CASE WHEN output.kind='json' AND output.moderation_status='passed' THEN output.json_payload ELSE NULL END AS payload
- FROM operation.operation_output output
- LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id
- WHERE output.operation_id=?::uuid AND output.project_id=?::uuid AND NOT output.is_delete
- AND (output.kind<>'media' OR asset.id IS NOT NULL)
- ORDER BY output.seq_no`, operationID, projectID).Scan(&outputs).Error; err != nil {
-			return fmt.Errorf("read public task candidates: %w", err)
+		if err := s.attachDeliveryAssets(tx, projectID, outputs); err != nil {
+			return err
 		}
-		result.BillingOutcome, err = s.readBillingOutcome(tx, projectID, operationID, result.Status)
+		result.BillingOutcome, err = s.readBillingOutcome(tx, projectID, operationID, result.Status, outputs)
 		if err != nil {
 			return err
 		}
@@ -286,18 +275,29 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 				return err
 			}
 		}
-		for _, output := range outputs {
-			displayStatus := result.Status
-			if terminalDeliveryAllowed {
-				displayStatus = domain.StatusCompleted
-			}
-			output.IncludeReviewedText(result.Capability, displayStatus, output.Payload)
-			result.Outputs = append(result.Outputs, output.TaskOutput)
+		displayStatus := result.Status
+		if terminalDeliveryAllowed {
+			displayStatus = domain.StatusCompleted
 		}
-		if (result.Status == "completed" || terminalDeliveryAllowed && result.BillingOutcome.DeliveryState == "ready") && result.Capability == "audio.generate" && result.Mode == "omni_audio" {
+		for _, row := range outputs {
+			// Candidate metadata survives unavailability. Media access endpoints
+			// separately authorize the actual bytes.
+			if row.Deleted || (row.Kind == domain.OutputKindMedia && row.Asset == nil) {
+				continue
+			}
+			kind := row.Kind
+			if kind == domain.OutputKindMedia {
+				kind = string(row.Asset.Kind)
+			}
+			output := application.TaskOutput{ID: row.ID, Sequence: int32(row.Sequence), Kind: kind, MediaAssetID: row.AssetID, ModerationStatus: row.Moderation, CreateTime: row.CreateTime}
+			output.IncludeReviewedText(result.Capability, displayStatus, row.Payload)
+			result.Outputs = append(result.Outputs, output)
+		}
+		if (result.Status == "completed" || terminalDeliveryAllowed && result.BillingOutcome.DeliveryState == "ready") && result.Capability == "audio.generate" && result.Mode == "omni_audio" && slices.ContainsFunc(outputs, func(row deliveryOutput) bool {
+			return row.Kind == domain.OutputKindMedia && row.Moderation == "passed" && !row.Deleted
+		}) {
 			var subtitle struct{ Value []byte }
-			if err := tx.Raw(`SELECT r.result->'subtitle' AS value FROM operation.provider_result r
-              WHERE r.operation_id=? AND EXISTS(SELECT 1 FROM operation.operation_output o WHERE o.operation_id=r.operation_id AND o.project_id=? AND o.kind='media' AND o.moderation_status='passed' AND NOT o.is_delete)`, operationID, projectID).Scan(&subtitle).Error; err != nil {
+			if err := tx.Raw(`SELECT result->'subtitle' AS value FROM operation.provider_result WHERE operation_id=?`, operationID).Scan(&subtitle).Error; err != nil {
 				return err
 			}
 			if len(subtitle.Value) > 0 && string(subtitle.Value) != "null" {

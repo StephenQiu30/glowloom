@@ -3,6 +3,7 @@ package postgres
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -15,7 +16,8 @@ import (
 
 // readDeliveryReady checks the complete original result set. Supplier manifests
 // define actual outputs; planned output_count is only used for legacy results.
-func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status) (ready, conflict bool, err error) {
+// Non-nil attachedOutputs reuse output and asset facts from the caller's snapshot.
+func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status, attachedOutputs []deliveryOutput) (ready, conflict bool, err error) {
 	if !status.IsTerminal() {
 		return false, false, nil
 	}
@@ -55,9 +57,12 @@ func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status d
 	if expected < 1 {
 		return false, false, nil
 	}
-	outputs, err := readDeliveryOutputs(tx, projectID, id)
-	if err != nil {
-		return false, false, err
+	outputs := attachedOutputs
+	if outputs == nil {
+		outputs, err = readDeliveryOutputs(tx, projectID, id)
+		if err != nil {
+			return false, false, err
+		}
 	}
 	if manifest == nil && op.ReusedFromID != nil {
 		if status != domain.StatusCompleted || !op.ReuseCompleted || op.QuoteMicros == nil || *op.QuoteMicros != 0 || op.SettledMicros == nil || *op.SettledMicros != 0 || op.ProviderCalls != 0 {
@@ -66,8 +71,10 @@ func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status d
 		ready, err := s.readReusedDeliveryReady(tx, reuseSourceIdentity{ID: id, ProjectID: projectID, SourceID: *op.ReusedFromID, InputHash: op.InputHash, OutputCount: int32(op.OutputCount)}, outputs)
 		return ready, !ready, err
 	}
-	if err := s.attachDeliveryAssets(tx, projectID, outputs); err != nil {
-		return false, false, err
+	if attachedOutputs == nil {
+		if err := s.attachDeliveryAssets(tx, projectID, outputs); err != nil {
+			return false, false, err
+		}
 	}
 	if manifest == nil {
 		// This immutable binding is written only for managed-cloud execution.
@@ -113,17 +120,20 @@ func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status d
 }
 
 type deliveryOutput struct {
+	ID               uuid.UUID
 	Sequence         int
 	Kind, Moderation string
 	Deleted          bool
 	Payload          []byte
 	AssetID          *uuid.UUID
 	Asset            *media.DeliveryAsset `gorm:"-"`
+	CreateTime       time.Time
 }
 
 func readDeliveryOutputs(tx *gorm.DB, projectID, id uuid.UUID) ([]deliveryOutput, error) {
-	var outputs []deliveryOutput
-	err := tx.Raw(`SELECT seq_no AS sequence,kind,moderation_status AS moderation,is_delete AS deleted,json_payload AS payload,media_asset_id AS asset_id
+	outputs := []deliveryOutput{}
+	err := tx.Raw(`SELECT id,seq_no AS sequence,kind,moderation_status AS moderation,is_delete AS deleted,media_asset_id AS asset_id,create_time,
+   CASE WHEN moderation_status IN ('passed','skipped') AND NOT is_delete THEN json_payload END AS payload
  FROM operation.operation_output WHERE operation_id=? AND project_id=? ORDER BY seq_no`, id, projectID).Scan(&outputs).Error
 	if err != nil {
 		return nil, fmt.Errorf("read original delivery outputs: %w", err)
@@ -132,23 +142,35 @@ func readDeliveryOutputs(tx *gorm.DB, projectID, id uuid.UUID) ([]deliveryOutput
 }
 
 func (s *Store) attachDeliveryAssets(tx *gorm.DB, projectID uuid.UUID, groups ...[]deliveryOutput) error {
-	var ids []uuid.UUID
+	assets := make(map[uuid.UUID]*media.DeliveryAsset)
 	for _, outputs := range groups {
 		for _, out := range outputs {
-			if out.AssetID != nil {
-				ids = append(ids, *out.AssetID)
+			if out.AssetID == nil {
+				continue
+			}
+			if _, known := assets[*out.AssetID]; !known || out.Asset != nil {
+				assets[*out.AssetID] = out.Asset
 			}
 		}
 	}
-	assets, err := s.readDeliveryAssets(tx, projectID, ids)
+	var ids []uuid.UUID
+	for id, asset := range assets {
+		if asset == nil {
+			ids = append(ids, id)
+		}
+	}
+	read, err := s.readDeliveryAssets(tx, projectID, ids)
 	if err != nil {
 		return err
+	}
+	for id, asset := range read {
+		assets[id] = &asset
 	}
 	for _, outputs := range groups {
 		for index, out := range outputs {
 			if out.AssetID != nil {
-				if asset, ok := assets[*out.AssetID]; ok {
-					outputs[index].Asset = &asset
+				if asset := assets[*out.AssetID]; asset != nil {
+					outputs[index].Asset = asset
 				} else {
 					outputs[index].AssetID = nil
 				}
