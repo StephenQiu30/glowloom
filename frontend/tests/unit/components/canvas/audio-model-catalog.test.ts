@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({
   scopeGeneration: 1,
 }));
 vi.mock("@/api/models", () => ({ listProjectModels: mocks.list }));
-vi.mock("@/lib/request", () => ({
+vi.mock("@/lib/request", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/request")>()),
   getCreationScope: () => mocks.scope,
   getSessionGeneration: () => mocks.sessionGeneration,
   getScopeGeneration: () => mocks.scopeGeneration,

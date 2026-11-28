@@ -52,7 +52,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { getSession, getMyPreferences } from "@/api/identity";
-import { listProjectModels } from "@/api/models";
+import {
+  captureProjectModelContext,
+  findProjectModelVersion,
+  readProjectModelCatalog,
+} from "@/lib/project-model-catalog";
 import { getMediaPreview } from "@/api/media";
 import {
   createPromptDraft,
@@ -184,33 +188,6 @@ function errorText(error: unknown) {
     );
   return error instanceof Error ? error.message : "请求失败，请重试。";
 }
-async function readModelCatalog(
-  projectID: string,
-  capability: string,
-  signal?: AbortSignal,
-) {
-  const models: API.ModelResponse[] = [];
-  const cursors = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await listProjectModels(
-      {
-        project_id: projectID,
-        capability,
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      },
-      { signal },
-    );
-    models.push(...(page.items ?? []));
-    cursor = page.next_cursor ?? undefined;
-    if (cursor) {
-      if (cursors.has(cursor)) throw new RequestError("invalid_receipt");
-      cursors.add(cursor);
-    }
-  } while (cursor);
-  return models;
-}
 export function RichGeneration(props: Props) {
   const [bootKey] = useState(() => crypto.randomUUID()),
     [retry, setRetry] = useState(0),
@@ -227,14 +204,20 @@ export function RichGeneration(props: Props) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const inModelContext = captureProjectModelContext();
     async function boot() {
       try {
         const [identity, catalog, preferences] = await Promise.all([
           getSession({ signal: controller.signal }),
-          readModelCatalog(
-            props.projectID,
-            props.seed.reuse?.capability ?? props.seed.capability + ".generate",
-            controller.signal,
+          readProjectModelCatalog(
+            {
+              project_id: props.projectID,
+              capability:
+                props.seed.reuse?.capability ??
+                props.seed.capability + ".generate",
+              limit: 100,
+            },
+            { signal: controller.signal },
           )
             .then((models) => ({ models, error: "" }))
             .catch((error) => ({
@@ -243,6 +226,7 @@ export function RichGeneration(props: Props) {
             })),
           getMyPreferences({ signal: controller.signal }),
         ]);
+        if (!active || !inModelContext()) return;
         if (!identity.actor?.id) throw new RequestError("session_invalid");
         let snapshot: SavedDraft;
         if (props.canvas) {
@@ -351,7 +335,7 @@ export function RichGeneration(props: Props) {
           catalog.models,
           props.seed.creationType,
         );
-        if (active) {
+        if (active && inModelContext()) {
           props.onDraftReady?.(snapshot.draft_id);
           setReady({
             snapshot,
@@ -363,7 +347,7 @@ export function RichGeneration(props: Props) {
           setError("");
         }
       } catch (error) {
-        if (active) setError(readErrorMessage(error));
+        if (active && inModelContext()) setError(readErrorMessage(error));
       }
     }
     void boot();
@@ -513,15 +497,19 @@ function EditorWorkspace({
   async function retryModels() {
     if (modelRequest.current) return;
     const controller = new AbortController();
+    const inModelContext = captureProjectModelContext();
     modelRequest.current = controller;
     setReloadingModels(true);
     try {
-      const result = await readModelCatalog(
-        projectID,
-        seed.reuse?.capability ?? seed.capability + ".generate",
-        controller.signal,
+      const result = await readProjectModelCatalog(
+        {
+          project_id: projectID,
+          capability: seed.reuse?.capability ?? seed.capability + ".generate",
+          limit: 100,
+        },
+        { signal: controller.signal },
       );
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && inModelContext()) {
         const available = modelsForCreation(result, seed.creationType);
         catalog.current = available;
         setModels(available);
@@ -556,7 +544,7 @@ function EditorWorkspace({
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && inModelContext()) {
         setModels([]);
         setModelError(errorText(error));
         setModelRetryAttempt((attempt) => attempt + 1);
@@ -1167,28 +1155,22 @@ function EditorWorkspace({
       return;
     }
     const request = session.beginModeSelection({ modelVersion: version, mode });
+    const inModelContext = captureProjectModelContext();
     try {
-      const page = await listProjectModels({
-        project_id: projectID,
-        capability: seed.reuse?.capability ?? seed.capability + ".generate",
-        limit: 100,
-      });
-      let found = page.items?.find((m) => m.current_version?.id === version);
-      let cursor = page.next_cursor ?? undefined;
-      const seen = new Set<string>();
-      while (!found && cursor && !seen.has(cursor)) {
-        seen.add(cursor);
-        const next = await listProjectModels({
+      const found = await findProjectModelVersion(
+        {
           project_id: projectID,
           capability: seed.reuse?.capability ?? seed.capability + ".generate",
           limit: 100,
-          cursor,
-        });
-        found = next.items?.find((m) => m.current_version?.id === version);
-        cursor = next.next_cursor ?? undefined;
-      }
+        },
+        version,
+      );
       if (session.pendingTarget?.selectionEpoch !== request.selectionEpoch)
         return;
+      if (!inModelContext()) {
+        session.cancelModeSelection();
+        return;
+      }
       // Apply fresh capability facts even when the requested mode is rejected.
       setModels((values) =>
         values.map((value) =>
@@ -1216,7 +1198,7 @@ function EditorWorkspace({
       if (session.pendingTarget?.selectionEpoch !== request.selectionEpoch)
         return;
       session.cancelModeSelection();
-      setError(errorText(error));
+      if (inModelContext()) setError(errorText(error));
     }
   }
   async function recover(branch: LocalBranch) {

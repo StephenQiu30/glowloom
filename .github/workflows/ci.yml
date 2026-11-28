@@ -285,8 +285,8 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           pnpm build
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Lint the Canvas editor
-        run: pnpm exec eslint src/components/canvas-editor
+      - name: Lint frontend source and architecture boundaries
+        run: pnpm exec eslint .
       - name: Run frontend business tests
         run: pnpm exec vitest run --maxWorkers=2
       - name: Build frontend and check TypeScript

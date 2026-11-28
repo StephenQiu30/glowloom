@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { useConversation } from "@/components/conversations/use-conversation";
 const calls = vi.hoisted(() => ({
@@ -105,7 +105,49 @@ beforeEach(() => {
   calls.control.mockResolvedValue({ authorization_revision: 1 });
   calls.events.mockImplementation(() => new Promise(() => {}));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
+it("offers the eligible models after the first catalog page", async () => {
+  const unavailable = { ...model, key: "unavailable", available: false };
+  calls.models
+    .mockResolvedValueOnce({ items: [unavailable], next_cursor: "next" })
+    .mockResolvedValueOnce({ items: [model], next_cursor: null });
+  const { result } = renderHook(() =>
+    useConversation({ ownerKey: "actor/space", projectID: pid, enabled: true }),
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  expect(calls.models).toHaveBeenNthCalledWith(
+    2,
+    {
+      project_id: pid,
+      capability: "text.generate",
+      mode: "text_to_text",
+      limit: 200,
+      cursor: "next",
+    },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
+});
+
+it("drops a completed catalog if scope changes while waiting for the rest of the view", async () => {
+  setCreationScope("old-scope");
+  const skills = Promise.withResolvers<unknown[]>();
+  calls.skills.mockReturnValue(skills.promise);
+  const { result } = renderHook(() =>
+    useConversation({ ownerKey: "actor/space", projectID: pid, enabled: true }),
+  );
+  await act(async () => {});
+  expect(calls.models).toHaveBeenCalledOnce();
+  expect(result.current.model).toBeUndefined();
+  await act(async () => {
+    setCreationScope(null);
+    skills.resolve([]);
+  });
+  expect(result.current.model).toBeUndefined();
+});
+
 it("submits a frozen full draft once on double click and clears only after admission", async () => {
   const { result } = renderHook(() =>
     useConversation({

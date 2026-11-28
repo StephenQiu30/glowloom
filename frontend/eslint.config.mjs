@@ -19,6 +19,20 @@ const apiSyntaxRules = [
     message: "业务接口必须使用 Swagger 生成的 @/api 客户端。",
   },
 ];
+const catalogOrApiBarrel = String.raw`/(^|\u002f)api(\u002f(index|models)(\.ts)?)?\u002f?$/`;
+const projectCatalogRule = {
+  selector: [
+    ...[
+      "ImportDeclaration",
+      "ExportNamedDeclaration",
+      "ExportAllDeclaration",
+      "ImportExpression",
+    ].map((node) => `${node}[source.value=${catalogOrApiBarrel}]`),
+    `ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=${catalogOrApiBarrel}]`,
+  ].join(", "),
+  message:
+    "项目模型目录使用 src/lib/project-model-catalog.ts。其他接口直接导入生成的业务模块。",
+};
 
 export default defineConfig([
   ...nextVitals,
@@ -81,6 +95,12 @@ export default defineConfig([
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/app/api/**", "src/lib/request.ts"],
     rules: {
+      "no-restricted-syntax": ["error", ...apiSyntaxRules, projectCatalogRule],
+    },
+  },
+  {
+    files: ["src/lib/project-model-catalog.ts"],
+    rules: {
       "no-restricted-syntax": ["error", ...apiSyntaxRules],
     },
   },
@@ -91,6 +111,7 @@ export default defineConfig([
       "no-restricted-syntax": [
         "error",
         ...apiSyntaxRules,
+        projectCatalogRule,
         {
           selector:
             "JSXOpeningElement[name.type='JSXIdentifier'][name.name=/^(button|input|select|option|optgroup|textarea|label|fieldset|legend|details|summary|table|thead|tbody|tfoot|tr|th|td|caption|hr|progress|meter)$/]",

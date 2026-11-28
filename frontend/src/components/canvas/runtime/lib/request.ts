@@ -1,6 +1,6 @@
 import { getCSRFToken, type RequestOptions } from "@/lib/request";
 import { getSession } from "@/api/identity";
-import { listProjectModels } from "@/api/models";
+import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import { getMediaPreview } from "@/api/media";
 import { isProjectID } from "@/components/projects/project";
 
@@ -76,7 +76,7 @@ export async function request<T>(
     };
   } else if (/^\/generation\/models\/(image|text|video)$/.test(path)) {
     const capability = path.split("/").at(-1)!;
-    const page = await listProjectModels(
+    const models = await readProjectModelCatalog(
       {
         project_id: projectID(options),
         capability: `${capability}.generate`,
@@ -84,10 +84,10 @@ export async function request<T>(
       },
       transportOptions,
     );
-    data = (page.items ?? []).map(modelView);
+    data = models.map(modelView);
   } else if (path === "/generation/options") {
     const capability = String(options.params?.modality ?? "image");
-    const page = await listProjectModels(
+    const models = await readProjectModelCatalog(
       {
         project_id: projectID(options),
         capability: `${capability}.generate`,
@@ -96,7 +96,7 @@ export async function request<T>(
       transportOptions,
     );
     const fields = new Map<string, CanvasContract.Parameter>();
-    for (const model of page.items ?? [])
+    for (const model of models)
       for (const field of model.current_version?.param_schema ?? []) {
         const key =
           typeof field.key === "string"

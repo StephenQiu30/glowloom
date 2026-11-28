@@ -22,7 +22,10 @@ import {
   listAgentMessages,
   getAgentMessage,
 } from "@/api/agent";
-import { listProjectModels } from "@/api/models";
+import {
+  captureProjectModelContext,
+  readProjectModelCatalog,
+} from "@/lib/project-model-catalog";
 import { RequestError, type ServerEvent } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import { canonical } from "@/components/generation/draft-save";
@@ -354,8 +357,10 @@ export function useConversation({
       return () => controller.abort();
     }
     const options = { signal: controller.signal };
+    const inModelContext = captureProjectModelContext();
+    const isCurrent = () => !controller.signal.aborted && inModelContext();
     void Promise.allSettled([
-      listProjectModels(
+      readProjectModelCatalog(
         {
           project_id: projectID,
           capability: "text.generate",
@@ -377,12 +382,12 @@ export function useConversation({
         : Promise.resolve(null),
     ])
       .then(async ([catalog, skills, history]) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         patch((old) => ({
           ...old,
           models:
             catalog.status === "fulfilled"
-              ? (catalog.value.items ?? []).filter(
+              ? catalog.value.filter(
                   (item) =>
                     item.capability === "text.generate" &&
                     modelAvailableForMode(item, "text_to_text"),
@@ -422,8 +427,7 @@ export function useConversation({
                 { pid: projectID, sid: lookupSession, rid: knownRun },
                 options,
               );
-              if (!controller.signal.aborted)
-                patch((old) => ({ ...old, control }));
+              if (isCurrent()) patch((old) => ({ ...old, control }));
             } catch {
               /* Keep the last acknowledged business facts. */
             }
@@ -458,15 +462,14 @@ export function useConversation({
               { pid: projectID, sid: session.id, rid: session.run.root_run_id },
               options,
             );
-            if (!controller.signal.aborted)
-              patch((old) => ({ ...old, control }));
+            if (isCurrent()) patch((old) => ({ ...old, control }));
           } catch {
             /* Agent read remains usable when the business receipt is still synchronizing. */
           }
         }
       })
       .catch((error) => {
-        if (!controller.signal.aborted)
+        if (isCurrent())
           patch((old) => ({ ...old, error: message(error), loading: false }));
       });
     return () => controller.abort();
