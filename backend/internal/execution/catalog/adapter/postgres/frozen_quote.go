@@ -12,7 +12,7 @@ import (
 // LockManagedQuoteRelease locks the model and provider while matching the
 // prepared model and price. It returns nil for models outside managed execution.
 func (s *Store) LockManagedQuoteRelease(ctx context.Context, modelVersionID uuid.UUID, priceVersionID *uuid.UUID) (*application.ManagedQuoteRelease, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (s *Store) LockManagedQuoteRelease(ctx context.Context, modelVersionID uuid
 // QuotePoolVersion reads the latest pool after the caller has bound the release
 // in the same transaction. Returns a zero UUID when no pool has been published.
 func (s *Store) QuotePoolVersion(ctx context.Context, releaseID uuid.UUID) (uuid.UUID, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -52,7 +52,7 @@ func (s *Store) QuotePoolVersion(ctx context.Context, releaseID uuid.UUID) (uuid
 // FrozenSaleAvailable checks the exact pool or a retired retail-only offer.
 // Operation supplies the version it persisted and decides whether to fall back.
 func (s *Store) FrozenSaleAvailable(ctx context.Context, sale application.FrozenSale) (bool, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -82,7 +82,7 @@ func (s *Store) FrozenSaleAvailable(ctx context.Context, sale application.Frozen
 // CommercialPriceReady checks for a live offer with a linked procurement tariff.
 // Release publication has already validated the tariff.
 func (s *Store) CommercialPriceReady(ctx context.Context, priceID *uuid.UUID) (bool, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -109,7 +109,7 @@ const trialOffer = `FROM catalog.model_release r
 // It locks the credential and preset after LockTrialQuoteModel locks the release,
 // model and provider in the same transaction.
 func (s *Store) LockTrialOffer(ctx context.Context, releaseID uuid.UUID, modelVersionID, priceVersionID *uuid.UUID, currency string, maxMicros int64) (bool, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -123,7 +123,7 @@ func (s *Store) LockTrialOffer(ctx context.Context, releaseID uuid.UUID, modelVe
 
 // LockTrialVersions rechecks the selected trial release and its region at confirmation.
 func (s *Store) LockTrialVersions(ctx context.Context, releaseID uuid.UUID, allowOverseas bool) (application.QuoteVersions, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return application.QuoteVersions{}, err
 	}

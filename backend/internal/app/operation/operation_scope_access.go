@@ -16,6 +16,8 @@ import (
 
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 
+	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
+
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
@@ -86,14 +88,27 @@ func ProvideOperationWorkerAccess(tx *gorm.DB) operation.ProjectAccess {
 
 // ProvideOperationStore assembles operation persistence and cross-module dependencies.
 func ProvideOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).WithQuoteSourceReader(ProvideQuoteSourceReader).WithQuoteCatalog(ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
-		return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
-	})
+	store := pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).
+		WithQuoteSourceReader(ProvideQuoteSourceReader).
+		WithQuoteCatalog(ProvideQuoteCatalog).
+		WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).
+		WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
+			return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
+		})
+	return WithWorkflowReaders(store)
 }
 
 // ProvideQuoteCatalog binds Catalog reads to the caller's quote transaction.
 func ProvideQuoteCatalog(tx *gorm.DB) operation.QuoteCatalog {
 	return pgcatalog.NewStore(tx)
+}
+
+// WithWorkflowReaders binds Catalog and Billing to the operation's worker transaction.
+func WithWorkflowReaders(store *pgoperation.Store) *pgoperation.Store {
+	return store.WithWorkflowReaders(
+		func(tx *gorm.DB) operation.WorkflowCatalog { return pgcatalog.NewStore(tx) },
+		func(tx *gorm.DB) operation.WorkflowBilling { return pgbilling.NewStore(tx) },
+	)
 }
 
 func (a operationProjectAccess) AuthorizeCatalog(ctx context.Context, actor identity.Principal, project uuid.UUID) error {

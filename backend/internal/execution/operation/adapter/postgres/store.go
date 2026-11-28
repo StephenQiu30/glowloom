@@ -27,6 +27,8 @@ var (
 type Store struct {
 	executionAvailability      func(*gorm.DB) application.ExecutionAvailability
 	quoteModels                func(*gorm.DB) application.QuoteCatalog
+	workflowModels             func(*gorm.DB) application.WorkflowCatalog
+	workflowBilling            func(*gorm.DB) application.WorkflowBilling
 	projectMedia               func(*gorm.DB) application.ProjectMediaSigner
 	storageAdmission           OperationStorageFactory
 	db                         *gorm.DB
@@ -54,6 +56,13 @@ func (s *Store) quoteCatalog(tx *gorm.DB) (application.QuoteCatalog, error) {
 		}
 	}
 	return nil, ErrUnavailable
+}
+
+// WithWorkflowReaders binds frozen model and funding reads to the worker transaction.
+func (s *Store) WithWorkflowReaders(models func(*gorm.DB) application.WorkflowCatalog, billing func(*gorm.DB) application.WorkflowBilling) *Store {
+	s.workflowModels = models
+	s.workflowBilling = billing
+	return s
 }
 
 // WithQuoteSourceReader injects the transaction-bound Canvas reader for saved input.

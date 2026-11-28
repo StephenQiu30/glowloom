@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
@@ -79,19 +78,9 @@ func (row quoteModelRow) snapshot() (application.QuoteModelSnapshot, error) {
 	}, nil
 }
 
-func (s *Store) quoteTransaction(ctx context.Context) (*gorm.DB, error) {
-	if s == nil || s.db == nil {
-		return nil, application.ErrInvalidModelCatalog
-	}
-	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
-		return nil, application.ErrInvalidModelCatalog
-	}
-	return s.db.WithContext(ctx), nil
-}
-
 // LockCapabilityDefault returns the model designated by the active default release.
 func (s *Store) LockCapabilityDefault(ctx context.Context, capability string) (string, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -111,7 +100,7 @@ func (s *Store) LockCapabilityDefault(ctx context.Context, capability string) (s
 
 // LockEditorQuoteModel resolves the published version in an already authorized draft.
 func (s *Store) LockEditorQuoteModel(ctx context.Context, versionID uuid.UUID) (application.QuoteModelIdentity, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return application.QuoteModelIdentity{}, err
 	}
@@ -132,7 +121,7 @@ func (s *Store) LockEditorQuoteModel(ctx context.Context, versionID uuid.UUID) (
 
 // LockQuoteModel reads the contractual model, roles and sale price for a new quote.
 func (s *Store) LockQuoteModel(ctx context.Context, modelKey, capability, mode string, allowOverseas bool, at time.Time) (application.QuoteModelSnapshot, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return application.QuoteModelSnapshot{}, err
 	}
@@ -176,7 +165,7 @@ func (s *Store) LockQuoteModel(ctx context.Context, modelKey, capability, mode s
 // LockQuoteVersions resolves the current sale from an earlier model version.
 // Confirmation decides how the current facts affect the already frozen quote.
 func (s *Store) LockQuoteVersions(ctx context.Context, quotedVersion uuid.UUID, capability, mode string, allowOverseas bool, at time.Time) (application.QuoteVersions, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return application.QuoteVersions{}, err
 	}
@@ -218,7 +207,7 @@ func (s *Store) LockQuoteVersions(ctx context.Context, quotedVersion uuid.UUID, 
 // LockTrialQuoteModel reads an explicitly selected draft or active release.
 // The caller verifies platform and project authority before requesting it.
 func (s *Store) LockTrialQuoteModel(ctx context.Context, releaseID uuid.UUID, allowOverseas bool) (application.QuoteModelIdentity, application.QuoteModelSnapshot, error) {
-	tx, err := s.quoteTransaction(ctx)
+	tx, err := s.requireModelReadTransaction(ctx)
 	if err != nil {
 		return application.QuoteModelIdentity{}, application.QuoteModelSnapshot{}, err
 	}

@@ -62,6 +62,12 @@ func TestCanvasOwnsSavedQuoteSourceSQL(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/app/aigateway", "canvas.")
 }
 
+func TestOperationWorkflowUsesCatalogAndBilling(t *testing.T) {
+	path := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres/workflow_load.go")
+	assertNoTableReference(t, path, "catalog.")
+	assertNoTableReference(t, path, "billing.")
+}
+
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))

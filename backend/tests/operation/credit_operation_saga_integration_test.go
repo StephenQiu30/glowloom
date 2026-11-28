@@ -53,7 +53,7 @@ func TestCreditOperationSagaFreezesBeforeDispatchAndReleasesOnZeroCostTerminal(t
 	require.NotEqual(t, uuid.Nil, freeze.ID)
 	require.Equal(t, "accepted", freeze.Status)
 	_, err = store.LoadWorkflowOperation(t.Context(), item.Operation.ID)
-	require.ErrorIs(t, err, operationapp.ErrCreditFreezePending)
+	require.ErrorIs(t, err, billingapp.ErrCreditFreezePending)
 
 	processOperationCreditCommand(t, database, freeze.ID)
 	consumeOperationCreditEvent(t, database, billingevent.CreditCommandResultTopic, "command_id", freeze.ID, store)
@@ -94,6 +94,9 @@ func TestCreditOperationSagaFreezesBeforeDispatchAndReleasesOnZeroCostTerminal(t
 	require.NoError(t, database.Raw(`SELECT status FROM billing.credit_saga WHERE hold_id=?::uuid`, hold.ID).Scan(&sagaStatus).Error)
 	require.Equal(t, "released", holdStatus)
 	require.Equal(t, "released", sagaStatus)
+	loaded, err = store.LoadWorkflowOperation(t.Context(), item.Operation.ID)
+	require.NoError(t, err)
+	require.Equal(t, domain.StatusCancelled, loaded.Operation.Status)
 }
 
 func TestCreditOperationSagaFreezeFailureReleasesProjectReservation(t *testing.T) {
@@ -176,6 +179,18 @@ func TestCreditOperationSagaDispatchRequiresCompleteSucceededFreeze(t *testing.T
 				require.NoError(t, database.Exec(`UPDATE billing.credit_command SET caller_id='fixture:other' WHERE id=?`, commandID).Error)
 			case "wrong_source":
 				require.NoError(t, database.Exec(`UPDATE billing.credit_command SET source_id=? WHERE id=?`, uuid.New(), commandID).Error)
+			}
+			err = withOperationCreditAppRole(database, func(tx *gorm.DB) error {
+				_, err := store.BindTransaction(tx).LoadWorkflowOperation(t.Context(), item.Operation.ID)
+				return err
+			})
+			switch scenario {
+			case "accepted":
+				require.ErrorIs(t, err, billingapp.ErrCreditFreezePending)
+			case "released_hold":
+				require.ErrorIs(t, err, billingapp.ErrCreditOutcomeConflict)
+			default:
+				require.NoError(t, err)
 			}
 			var requestKey string
 			require.NoError(t, database.Raw(`SELECT provider_request_key FROM operation.operation WHERE id=?`, item.Operation.ID).Row().Scan(&requestKey))

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -54,7 +55,7 @@ func operationHandler(store OperationStore, run operationStep, finalizer Operati
 		}()
 		l, err := store.LoadWorkflowOperation(ctx, id)
 		if err != nil {
-			if errors.Is(err, app.ErrCreditFreezePending) {
+			if errors.Is(err, billing.ErrCreditFreezePending) {
 				return time.Now().Add(2 * time.Second), nil
 			}
 			return next, err

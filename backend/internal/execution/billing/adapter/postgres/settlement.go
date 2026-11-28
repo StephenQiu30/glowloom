@@ -110,15 +110,11 @@ func (s *Store) SettleInTransaction(ctx context.Context, tx *gorm.DB, input appl
 			return application.SettleResult{}, fmt.Errorf("settle wallet: %w", err)
 		}
 	} else if creditFreeze.Status == "succeeded" {
-		if creditFreeze.HoldID == nil || *creditFreeze.HoldID == uuid.Nil {
-			return application.SettleResult{}, application.ErrCreditOutcomeConflict
+		held, err := operationCreditHoldIsHeld(tx, creditFreeze)
+		if err != nil {
+			return application.SettleResult{}, err
 		}
-		var holdStatus string
-		hold := tx.Raw(`SELECT status FROM billing.credit_hold WHERE id=?::uuid AND scope_id=?::uuid`, *creditFreeze.HoldID, creditFreeze.ScopeID).Scan(&holdStatus)
-		if hold.Error != nil {
-			return application.SettleResult{}, fmt.Errorf("read operation credit hold: %w", hold.Error)
-		}
-		if hold.RowsAffected != 1 || holdStatus != "held" {
+		if !held {
 			return application.SettleResult{}, ErrSettlementConflict
 		}
 	}

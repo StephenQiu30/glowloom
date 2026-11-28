@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	task "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -37,7 +38,7 @@ func workflowFixture() application.WorkflowOperation {
 			ID: uuid.New(), OperationID: operationID, SeqNo: 0,
 			Role: "prompt", RefType: "text", TextValue: &prompt,
 		}},
-		Provider: application.WorkflowProvider{
+		Provider: catalog.WorkflowProvider{
 			ProviderKey: "mock", AdapterKey: "mock", ProviderModelID: "mock-image",
 			Queue: "agent.mock", SupportsQuery: true, ExpectedMaxMS: 60_000,
 			Moderation: "platform",
