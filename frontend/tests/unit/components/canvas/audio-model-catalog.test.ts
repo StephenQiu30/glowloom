@@ -22,7 +22,7 @@ beforeEach(() => {
 it("reads every formal audio catalog page in stable order with project identity and cancellation", async () => {
   mocks.list
     .mockResolvedValueOnce({ items: [{ id: "one" }], next_cursor: "next" })
-    .mockResolvedValueOnce({ items: [{ id: "two" }] });
+    .mockResolvedValueOnce({ items: [{ id: "two" }], next_cursor: null });
   const signal = new AbortController().signal;
   expect(await readCanvasAudioModelCatalog(identity, signal)).toEqual({
     ...identity,
@@ -75,6 +75,10 @@ it("rejects a wrong scope before reading, malformed receipt, and caller cancella
   mocks.scope = "scope";
   mocks.list.mockResolvedValue({});
   await expect(readCanvasAudioModelCatalog(identity)).rejects.toThrow();
+  mocks.list.mockResolvedValue({ items: [], next_cursor: 1 });
+  await expect(readCanvasAudioModelCatalog(identity)).rejects.toThrow(
+    "音频模型目录返回无效",
+  );
   const controller = new AbortController();
   controller.abort();
   mocks.list.mockClear();

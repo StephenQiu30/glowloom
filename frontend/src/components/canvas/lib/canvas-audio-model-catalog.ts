@@ -44,13 +44,14 @@ export async function readCanvasAudioModelCatalog(
       { signal },
     );
     assertCurrent();
+    const nextCursor = page.next_cursor ?? undefined;
     if (
       !Array.isArray(page.items) ||
-      (page.next_cursor !== undefined && typeof page.next_cursor !== "string")
+      (nextCursor !== undefined && typeof nextCursor !== "string")
     )
       throw new Error("音频模型目录返回无效");
     models.push(...page.items);
-    cursor = page.next_cursor;
+    cursor = nextCursor;
     if (cursor) {
       if (seen.has(cursor)) throw new Error("音频模型目录分页重复，请重试");
       seen.add(cursor);
