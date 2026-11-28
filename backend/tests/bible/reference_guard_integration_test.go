@@ -19,7 +19,6 @@ import (
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
-	scriptextract "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	scriptobjects "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/objects"
 	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	scriptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
@@ -108,7 +107,7 @@ func guardedImportWorker(t *testing.T, db *gorm.DB, objects *objectstorage.Clien
 	private := scriptobjects.NewRoutedStorage(businessStorageRegistry(t), pgmedia.NewStorageRoutes(db))
 	access := func(tx *gorm.DB) scriptapp.ProjectAccess { return bibleScriptAccess(bibleFixtureWorkerAccess(tx)) }
 	sources := scriptapp.NewSourceService(scriptpg.NewSourceStore(db, access).WithObjectLocations(scriptwire.ProvideScriptObjectLocations), private, time.Now)
-	return scriptapp.NewImportWorker(guardedImportStore(t, db, objects), bibleDocumentSources{mediaapp.NewRoutedDocumentSources(bibleFixtureWorkerDocumentStore(db), mediaobjects.NewRoutedReadObjects(businessStorageRegistry(t)))}, scriptextract.NewExtractor(), func(a scriptapp.ImportAuthority) *scriptapp.SourceService {
+	return scriptapp.NewImportWorker(guardedImportStore(t, db, objects), bibleDocumentSources{mediaapp.NewRoutedDocumentSources(bibleFixtureWorkerDocumentStore(db), mediaobjects.NewRoutedReadObjects(businessStorageRegistry(t)))}, scriptwire.NewSourceExtractor(), func(a scriptapp.ImportAuthority) *scriptapp.SourceService {
 		return scriptapp.NewSourceServiceSharingIO(scriptpg.NewImportSourceStore(db, access, a).WithObjectLocations(scriptwire.ProvideScriptObjectLocations), private, time.Now, sources)
 	}, scriptapp.NewSourceRecovery(scriptpg.NewImportRecoveryStore(db, access).WithObjectLocations(scriptwire.ProvideScriptObjectLocations), sources, time.Now), time.Now)
 }

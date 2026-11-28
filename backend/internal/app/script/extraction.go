@@ -10,7 +10,6 @@ import (
 	document "github.com/StephenQiu30/glowloom-server/backend/internal/creation/document/application"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
 
 const defaultExtractionConcurrency int64 = 2
@@ -40,10 +39,10 @@ func (e *localExtractor) Extract(ctx context.Context, source *media.Downloaded) 
 	return app.ExtractedDocument{Document: result.Document, Encoding: result.Encoding, Mapping: result.Mapping, Warnings: result.Warnings}, nil
 }
 
-// ProvideSourceExtractor wires the bounded in-process TXT/Markdown/DOCX extractor.
-func ProvideSourceExtractor(_ config.Config) (app.SourceExtractor, error) {
+// NewSourceExtractor wires the bounded in-process TXT/Markdown/DOCX extractor.
+func NewSourceExtractor() app.SourceExtractor {
 	return &localExtractor{
 		extractor: native.NewExtractor(),
 		slots:     semaphore.NewWeighted(defaultExtractionConcurrency),
-	}, nil
+	}
 }

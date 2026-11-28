@@ -55,6 +55,9 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if infra && !strings.HasPrefix(target, "internal/infra/") && !strings.HasPrefix(target, "internal/platform/") {
 				t.Errorf("infrastructure imports a business or composition package: %s -> %s", source, target)
 			}
+			if strings.HasPrefix(source, "internal/creation/script/") && strings.HasPrefix(target, "internal/creation/document/") {
+				t.Errorf("script must receive document extraction from composition: %s -> %s", source, target)
+			}
 			if !inner {
 				continue
 			}

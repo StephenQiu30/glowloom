@@ -4,12 +4,13 @@ import (
 	"testing"
 	"time"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+
 	currenttask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/task"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/taskfixture"
 
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 )
 
@@ -33,7 +34,7 @@ func TestScriptFileImportTaskPGActualPrivateOriginalToVersion(t *testing.T) {
 	if err := owner.Raw(`SELECT o.id,o.payload::text FROM infra.outbox o JOIN script.import_command c ON c.event_id=o.id WHERE c.actor_id=? AND c.request_id=?`, actor.ID, in.Key).Scan(&outbox).Error; err != nil {
 		t.Fatal(err)
 	}
-	taskfixture.RunWork(t, db, currenttask.Import, map[string]any{"job_id": accepted.ID}, currenttask.ImportHandler(scriptImportWorker(t, db, storage, extract.NewExtractor()), store))
+	taskfixture.RunWork(t, db, currenttask.Import, map[string]any{"job_id": accepted.ID}, currenttask.ImportHandler(scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor()), store))
 	current, err := service.Get(ctx, scriptActor(actor), pid, accepted.ID)
 	if err != nil || current.Status != "succeeded" || current.LatestVersionID == nil || current.ActiveIO || current.NeedsReconciliation {
 		t.Fatal("actual workflow durable state", current, err)

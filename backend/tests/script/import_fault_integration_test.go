@@ -7,9 +7,10 @@ import (
 	"testing"
 	"time"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 )
@@ -109,7 +110,7 @@ func TestScriptFileImportPGUnknownPublicationObjectsStayFencedUntilExactReconcil
 			if fault == "foreign_digest" {
 				uncertain = &lostPrivatePut{PrivateObjects: objects}
 			}
-			worker := scriptImportWorkerWithObjects(t, db, storage, extract.NewExtractor(), uncertain)
+			worker := scriptImportWorkerWithObjects(t, db, storage, scriptwire.NewSourceExtractor(), uncertain)
 			if err := worker.Execute(t.Context(), importDelivery(t, owner, actor, input.Key)); !errors.Is(err, app.ErrNeedsReconciliation) {
 				t.Fatal(err)
 			}
@@ -209,7 +210,7 @@ func TestScriptFileImportPGRevokedControllerCanBeRecoveredByNewExplicitControlle
 	if err := owner.Exec(`UPDATE identity."user" SET status='disabled' WHERE id=?`, first.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	worker := scriptImportWorker(t, db, storage, extract.NewExtractor())
+	worker := scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor())
 	assertRevokedImportDelivery(t, owner, scriptImportStore(db, storage), worker, importDelivery(t, owner, first, command.Key))
 	current, err := service.Get(t.Context(), scriptActor(second), pid, accepted.ID)
 	if err != nil || current.Revision != response.Revision || !current.CancellationRequested || !current.CanControl {
@@ -244,7 +245,7 @@ func TestScriptFileImportPGInternalPublicationCannotUsePublicSourceRecovery(t *t
 		t.Fatal(err)
 	}
 	objects := scriptPrivateObjects(t, db)
-	worker := scriptImportWorkerWithObjects(t, db, storage, extract.NewExtractor(), &lostPrivatePut{PrivateObjects: objects})
+	worker := scriptImportWorkerWithObjects(t, db, storage, scriptwire.NewSourceExtractor(), &lostPrivatePut{PrivateObjects: objects})
 	if err := worker.Execute(t.Context(), importDelivery(t, owner, actor, input.Key)); !errors.Is(err, app.ErrNeedsReconciliation) {
 		t.Fatal(err)
 	}
