@@ -13,7 +13,7 @@ import (
 )
 
 // This enforces the project's dependency direction, not a Go-mandated directory template.
-func TestInnerPackagesDoNotImportOuterLayers(t *testing.T) {
+func TestInternalPackageDependencyDirection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", "list", "-json", "./...")
@@ -24,7 +24,7 @@ func TestInnerPackagesDoNotImportOuterLayers(t *testing.T) {
 	}
 	const module = "github.com/StephenQiu30/glowloom-server/backend/"
 	decoder := json.NewDecoder(strings.NewReader(string(output)))
-	checked := 0
+	var checkedInner, checkedInfra int
 	for {
 		var pkg struct {
 			ImportPath string
@@ -39,26 +39,36 @@ func TestInnerPackagesDoNotImportOuterLayers(t *testing.T) {
 		source := strings.TrimPrefix(pkg.ImportPath, module)
 		parts := strings.Split(source, "/")
 		domain := slices.Contains(parts, "domain")
-		if !domain && !slices.Contains(parts, "application") {
-			continue
+		inner := domain || slices.Contains(parts, "application")
+		infra := strings.HasPrefix(source, "internal/infra/")
+		if inner {
+			checkedInner++
 		}
-		checked++
+		if infra {
+			checkedInfra++
+		}
 		for _, dependency := range pkg.Imports {
 			if !strings.HasPrefix(dependency, module) {
 				continue
 			}
 			target := strings.TrimPrefix(dependency, module)
+			if infra && !strings.HasPrefix(target, "internal/infra/") && !strings.HasPrefix(target, "internal/platform/") {
+				t.Errorf("infrastructure imports a business or composition package: %s -> %s", source, target)
+			}
+			if !inner {
+				continue
+			}
 			layers := strings.Split(target, "/")
-			outer := slices.Contains(layers, "adapter")
+			outer := slices.Contains(layers, "adapter") || strings.HasPrefix(target, "internal/app/")
 			if domain {
-				outer = outer || slices.Contains(layers, "application") || strings.HasPrefix(target, "internal/contract/gen/")
+				outer = outer || slices.Contains(layers, "application") || strings.HasPrefix(target, "internal/gen/")
 			}
 			if outer {
 				t.Errorf("inner package imports an outer layer: %s -> %s", source, target)
 			}
 		}
 	}
-	if checked == 0 {
-		t.Fatal("no domain or application packages inspected")
+	if checkedInner == 0 || checkedInfra == 0 {
+		t.Fatalf("expected inner and infrastructure packages, checked %d and %d", checkedInner, checkedInfra)
 	}
 }

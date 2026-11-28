@@ -21,6 +21,7 @@ import (
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	copywire "github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopy"
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 
@@ -31,6 +32,7 @@ import (
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	operationstaging "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -39,7 +41,6 @@ import (
 	maintenanceapp "github.com/StephenQiu30/glowloom-server/backend/internal/infra/maintenance/application"
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/outbox/adapter/postgres"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediastaged "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/staged"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
@@ -159,9 +160,10 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 		return nil, nil, fmt.Errorf("connect relay Redis: %w", err)
 	}
 	processed := pginbox.NewStore(dbConn.DB)
-	realtimeConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, realtimeConsumerGroup,
-		[]string{realtime.OperationStatusTopic, realtime.ProjectChangedTopic, realtime.BudgetChangedTopic, realtime.BillingSettledTopic},
-		identityevent.WithOperationNotifications(realtime.NewHandler(processed, redisrealtime.NewSink(redisConn.Client)), identityapp.NewNotifications(pgidentity.NewNotificationStore(dbConn.DB), time.Now)))
+	realtimeHandler := realtimewire.NewHandler(processed, redisrealtime.NewSink(redisConn.Client))
+	notifications := identityapp.NewNotifications(pgidentity.NewNotificationStore(dbConn.DB), time.Now)
+	realtimeConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, realtimeConsumerGroup, realtimeHandler.Topics(),
+		identityevent.WithOperationNotifications(realtimeHandler, operationdomain.StatusChangedTopic, notifications))
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure relay realtime consumer: %w", err)
 	}

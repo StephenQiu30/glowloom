@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 
@@ -52,7 +54,7 @@ func TestOperationStatusWithHostPostgresAndRedis(t *testing.T) {
 	if _, err := sub.Receive(ctx); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
-	handler := realtime.NewOperationStatusHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
+	handler := realtimewire.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
 	record := inbox.Record{
 		Topic: "glowloom.operation.status_changed.v1",
 		Key:   []byte(projectID),

@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	outboxapp "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
@@ -42,12 +43,12 @@ func TestRelayRolePublishesAndProjectsOnLocalServices(t *testing.T) {
 	eventID, projectID, operationID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	stream := "project:" + projectID + ":events"
 	t.Cleanup(func() { _ = redisConn.Client.Del(context.Background(), stream).Err() })
-	payload := `{"event_id":"` + eventID + `","event_type":"` + realtime.OperationStatusTopic +
+	payload := `{"event_id":"` + eventID + `","event_type":"` + operationdomain.StatusChangedTopic +
 		`","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + operationID +
 		`"},"data":{"target_type":"shot_frame","status":"submitted"}}`
 	if err := dbConn.DB.WithContext(ctx).Exec(
 		"INSERT INTO infra.outbox(id, topic, partition_key, payload) VALUES (?::uuid, ?, ?, ?::jsonb)",
-		eventID, realtime.OperationStatusTopic, projectID, payload,
+		eventID, operationdomain.StatusChangedTopic, projectID, payload,
 	).Error; err != nil {
 		t.Fatalf("insert outbox event: %v", err)
 	}
@@ -212,7 +213,7 @@ func TestRelayRoleStopsOnInvalidOutboxEvent(t *testing.T) {
 	eventID := uuid.NewString()
 	if err := dbConn.DB.WithContext(ctx).Exec(
 		"INSERT INTO infra.outbox(id, topic, partition_key, payload) VALUES (?::uuid, ?, ?, ?::jsonb)",
-		eventID, realtime.OperationStatusTopic, uuid.NewString(),
+		eventID, operationdomain.StatusChangedTopic, uuid.NewString(),
 		`{"event_id":"`+eventID+`","event_type":"wrong.topic"}`,
 	).Error; err != nil {
 		t.Fatalf("insert invalid Outbox event: %v", err)

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+
 	"github.com/google/uuid"
 
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
@@ -128,7 +130,7 @@ func TestRealtimeHandlerDispatchesBudgetChanged(t *testing.T) {
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
 	envelope := newBudgetChangedEnvelope()
-	if err := realtime.NewHandler(processed, sink).Handle(t.Context(), budgetRecord(t, envelope)); err != nil {
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), budgetRecord(t, envelope)); err != nil {
 		t.Fatalf("dispatch budget changed: %v", err)
 	}
 	if len(sink.events) != 1 || sink.events[0].Type != "budget.updated" ||

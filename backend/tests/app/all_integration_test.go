@@ -10,13 +10,14 @@ import (
 	"testing"
 	"time"
 
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
@@ -125,12 +126,12 @@ func TestAllRoleRunsAndStopsOnLocalServices(t *testing.T) {
 	}
 
 	stream := "project:" + projectID + ":events"
-	payload := `{"event_id":"` + eventID + `","event_type":"` + realtime.OperationStatusTopic +
+	payload := `{"event_id":"` + eventID + `","event_type":"` + operationdomain.StatusChangedTopic +
 		`","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + operationID +
 		`"},"data":{"target_type":"shot_frame","status":"submitted"}}`
 	if err := dbConn.DB.WithContext(ctx).Exec(
 		"INSERT INTO infra.outbox(id, topic, partition_key, payload) VALUES (?::uuid, ?, ?, ?::jsonb)",
-		eventID, realtime.OperationStatusTopic, projectID, payload,
+		eventID, operationdomain.StatusChangedTopic, projectID, payload,
 	).Error; err != nil {
 		t.Fatalf("insert combined-role event: %v", err)
 	}

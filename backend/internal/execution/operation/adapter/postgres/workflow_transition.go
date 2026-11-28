@@ -222,7 +222,7 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 	if result.RowsAffected != 1 {
 		return fmt.Errorf("insert operation transition event: wrote %d rows", result.RowsAffected)
 	}
-	const topic = "glowloom.operation.status_changed.v1"
+	const topic = domain.StatusChangedTopic
 	data := struct {
 		BatchID    *uuid.UUID `json:"batch_id,omitempty"`
 		TargetType string     `json:"target_type"`

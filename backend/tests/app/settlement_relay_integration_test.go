@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -325,7 +327,7 @@ func TestSettlementReachesBudgetSSEThroughRelay(t *testing.T) {
 	}
 	assertRelaySettlementData(t, []byte(sseData), 10)
 
-	handler := realtime.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
+	handler := realtimewire.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
 	settledRecord := observed[settlementEvent.ID]
 	if err := handler.Handle(ctx, inbox.Record{
 		Topic: settledRecord.Topic, Key: settledRecord.Key, Value: settledRecord.Value,

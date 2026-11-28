@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+
 	"github.com/google/uuid"
 
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
@@ -44,7 +46,7 @@ func (s *eventSink) Publish(_ context.Context, event realtime.Event) error {
 func TestOperationStatusEventRetriesAndDeduplicates(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{err: errors.New("redis unavailable")}
-	handler := realtime.NewOperationStatusHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	eventID, projectID, operationID, targetID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	record := inbox.Record{
 		Topic: "glowloom.operation.status_changed.v1",
@@ -76,7 +78,7 @@ func TestOperationStatusEventRetriesAndDeduplicates(t *testing.T) {
 func TestOperationStatusRejectsMismatchedRouting(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	handler := realtime.NewOperationStatusHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	projectID := uuid.NewString()
 	record := inbox.Record{
 		Topic: "glowloom.operation.status_changed.v1",

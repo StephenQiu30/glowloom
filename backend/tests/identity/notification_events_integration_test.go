@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+
 	"github.com/google/uuid"
 
 	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
@@ -33,11 +36,11 @@ func (s *notificationEventSink) Publish(_ context.Context, _ realtime.Event) err
 
 func taskNotificationRecord(t *testing.T, event, project, operation uuid.UUID, recipient *uuid.UUID, status string, now time.Time) inbox.Record {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{"event_id": event, "event_type": realtime.OperationStatusTopic, "occurred_at": now, "project_id": project, "recipient_id": recipient, "aggregate": map[string]any{"type": "operation", "id": operation}, "data": map[string]any{"target_type": "free", "status": status}})
+	payload, err := json.Marshal(map[string]any{"event_id": event, "event_type": operationdomain.StatusChangedTopic, "occurred_at": now, "project_id": project, "recipient_id": recipient, "aggregate": map[string]any{"type": "operation", "id": operation}, "data": map[string]any{"target_type": "free", "status": status}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return inbox.Record{Topic: realtime.OperationStatusTopic, Key: []byte(project.String()), Value: payload}
+	return inbox.Record{Topic: operationdomain.StatusChangedTopic, Key: []byte(project.String()), Value: payload}
 }
 
 func TestNotificationsTaskEventProjectionAndRecovery(t *testing.T) {
@@ -50,7 +53,7 @@ func TestNotificationsTaskEventProjectionAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	sink := &notificationEventSink{}
-	handler := identityevent.WithOperationNotifications(realtime.NewHandler(pginbox.NewStore(tx), sink), svc)
+	handler := identityevent.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(tx), sink), operationdomain.StatusChangedTopic, svc)
 	event, project, operation := uuid.New(), uuid.New(), uuid.New()
 	record := taskNotificationRecord(t, event, project, operation, &user.ID, "completed", now)
 	for i := 0; i < 2; i++ {

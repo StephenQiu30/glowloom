@@ -13,25 +13,24 @@ import (
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 )
 
-const operationStatusTopic = "glowloom.operation.status_changed.v1"
-
 type operationNotifications struct {
 	next          inbox.Handler
+	topic         string
 	notifications *application.Notifications
 }
 
 // WithOperationNotifications preserves the existing realtime consumer effect,
 // then projects completed/failed operations through the account-owned store.
 // It adds no topic, queue or consumer group and accepts no public recipients.
-func WithOperationNotifications(next inbox.Handler, notifications *application.Notifications) inbox.Handler {
-	return &operationNotifications{next: next, notifications: notifications}
+func WithOperationNotifications(next inbox.Handler, topic string, notifications *application.Notifications) inbox.Handler {
+	return &operationNotifications{next: next, topic: topic, notifications: notifications}
 }
 
 func (h *operationNotifications) Handle(ctx context.Context, record inbox.Record) error {
 	if err := h.next.Handle(ctx, record); err != nil {
 		return err
 	}
-	if record.Topic != operationStatusTopic {
+	if record.Topic != h.topic {
 		return nil
 	}
 	var envelope struct {

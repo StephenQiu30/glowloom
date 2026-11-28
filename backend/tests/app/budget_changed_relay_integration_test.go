@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -298,7 +300,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 
 	// Reprocessing the same Kafka record must observe the durable consumer marker
 	// and leave the project stream unchanged.
-	handler := realtime.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
+	handler := realtimewire.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
 	if err := handler.Handle(ctx, inbox.Record{
 		Topic: observed.Topic, Key: observed.Key, Value: observed.Value,
 	}); err != nil {

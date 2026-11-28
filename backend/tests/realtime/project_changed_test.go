@@ -3,7 +3,11 @@ package realtime_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
+
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 
 	"github.com/google/uuid"
 
@@ -145,13 +149,22 @@ func TestProjectChangedRejectsInvalidEnvelopeBeforeEffects(t *testing.T) {
 func TestRealtimeHandlerDispatchesKnownTopicsAndRejectsUnknown(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	handler := realtime.NewHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
+	wantTopics := []string{
+		"glowloom.billing.budget_changed.v1",
+		"glowloom.billing.settled.v1",
+		"glowloom.operation.status_changed.v1",
+		"glowloom.workspace.project_changed.v1",
+	}
+	if topics := handler.Topics(); !slices.Equal(topics, wantTopics) {
+		t.Fatalf("subscribed topics = %v, want %v", topics, wantTopics)
+	}
 
 	operationEventID, operationProjectID, operationID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	operationRecord := inbox.Record{
-		Topic: realtime.OperationStatusTopic,
+		Topic: operationdomain.StatusChangedTopic,
 		Key:   []byte(operationProjectID),
-		Value: []byte(`{"event_id":"` + operationEventID + `","event_type":"` + realtime.OperationStatusTopic + `","project_id":"` + operationProjectID + `","aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","status":"submitted"}}`),
+		Value: []byte(`{"event_id":"` + operationEventID + `","event_type":"` + operationdomain.StatusChangedTopic + `","project_id":"` + operationProjectID + `","aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","status":"submitted"}}`),
 	}
 	if err := handler.Handle(t.Context(), operationRecord); err != nil {
 		t.Fatalf("dispatch operation event: %v", err)
