@@ -69,7 +69,7 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if internalModule(source) == "media" && strings.HasPrefix(target, "internal/creation/script/") {
 				t.Errorf("media must receive script object removal authorization from composition: %s -> %s", source, target)
 			}
-			if internalModule(source) == "media" && strings.HasPrefix(target, "internal/creation/workspace/") {
+			if (internalModule(source) == "media" || internalModule(source) == "media/mediatool") && strings.HasPrefix(target, "internal/creation/workspace/") {
 				t.Errorf("media must receive project scope and authorization from composition: %s -> %s", source, target)
 			}
 			if !inner {

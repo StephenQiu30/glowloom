@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
@@ -75,6 +76,9 @@ func (a mediaScopeTestAccess) AwaitUploadProjectCommit(ctx context.Context, id u
 
 func (a mediaScopeTestAccess) AuthorizeProject(ctx context.Context, p mediaapp.Actor, id uuid.UUID, w bool) error {
 	_, err := a.project().Authorize(ctx, identityMediaPrincipal(p), id, w)
+	if errors.Is(err, workspacedomain.ErrProjectStateConflict) {
+		return errors.Join(mediaapp.ErrProjectStateConflict, err)
+	}
 	return err
 }
 func (a mediaScopeTestAccess) AuthorizePersonal(ctx context.Context, p mediaapp.Actor, w bool) error {
@@ -173,6 +177,23 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 	actor.PlatformRole = "platform_admin"
 	if err = worker.AuthorizeDerivedProject(t.Context(), identityMediaActor(actor), project, true); err == nil {
 		t.Fatal("revoked worker published")
+	}
+}
+
+func TestMediaToolArchivedProjectWriteConflict(t *testing.T) {
+	tx, actor, _, scope, project, _ := projectConsumerFixture(t)
+	actor.ScopeID = scope
+	if err := tx.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
+	}
+	canvasID, nodeID := uuid.New(), uuid.New()
+	exports := mediawire.ProvideMediaExportStore(tx)
+	if _, err := exports.Create(t.Context(), actor, project, uuid.New(), toolapp.CreateInput{CanvasID: canvasID, NodeID: nodeID, Revision: 1}); !errors.Is(err, toolapp.ErrConflict) {
+		t.Fatalf("archived project export admission: %v", err)
+	}
+	depths := mediawire.ProvideMediaDepthStore(tx, false)
+	if _, err := depths.Create(t.Context(), actor, project, uuid.New(), toolapp.DepthCreateInput{CanvasID: canvasID, NodeID: nodeID, Revision: 1}); !errors.Is(err, toolapp.ErrConflict) {
+		t.Fatalf("archived project depth admission: %v", err)
 	}
 }
 
