@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -39,7 +40,7 @@ func hasLiveStorageReference(tx *gorm.DB, column storageOwnerColumn, locationID 
 
 // privateWorkReference excludes only the current task's unpublished target
 // reservation. Source history, published assets and another task's pins remain live.
-func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
+func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow, copyPrivate bool) (bool, error) {
 	var count int64
 	switch column.table {
 	case "media.package_object":
@@ -58,7 +59,7 @@ func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerCol
 		return s.scriptRemovalCheck(tx, location.ID, work.ID, work.OwnerID, column.table == "script.object_state")
 	case "script.copy_object_intent", "script.copy_object_state", "script.script_source", "script.script_version",
 		"media.project_copy_object", "media.media_asset", "media.rendition":
-		if work.Kind != application.StorageWorkKindScript && work.Kind != application.StorageWorkKindProjectCopy {
+		if !copyPrivate {
 			return false, nil
 		}
 		return privateCopyReference(tx, column, location, work)
@@ -125,53 +126,53 @@ func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerCol
 	}
 }
 
-func privateCopyReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
-	table := "media.project_copy_snapshot"
-	query := tx.Table(table).Select("target_project_id, job_id").Where("id = ? AND target_project_id = ?", work.WorkID, work.OwnerID)
-	if work.Kind == application.StorageWorkKindScript {
-		table = "script.copy_snapshot"
-		query = tx.Table(table).Select("target_project_id, job_id").Where("id = ? AND target_project_id = ? AND storage_intent_id = ?", work.WorkID, work.OwnerID, work.ID)
-	} else if work.Kind != application.StorageWorkKindProjectCopy {
+// lockPrivateCopyRemoval takes the coordinator locks before the work and object
+// locks. The unlocked lookup only locates the immutable work owner; callers
+// still lock and recheck the work state and exact object location.
+func lockPrivateCopyRemoval(tx *gorm.DB, id uuid.UUID, state application.StorageWorkState) (bool, error) {
+	var work storageWorkRow
+	read := tx.Select("id", "kind", "owner_id", "work_id").
+		Where("id = ? AND state IN ? AND kind IN ?", id, []application.StorageWorkState{application.StorageWorkOpen, state}, []application.StorageWorkKind{application.StorageWorkKindProjectCopy, application.StorageWorkKindScript}).Take(&work)
+	if errors.Is(read.Error, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
-	var binding struct {
-		TargetProjectID uuid.UUID
-		JobID           uuid.UUID
+	if read.Error != nil {
+		return false, fmt.Errorf("read copy storage work identity: %w", read.Error)
 	}
+	query := tx.Table("media.project_copy_snapshot").Select("job_id").Where("id = ? AND target_project_id = ?", work.WorkID, work.OwnerID)
+	if work.Kind == application.StorageWorkKindScript {
+		query = tx.Table("script.copy_snapshot").Select("job_id").Where("id = ? AND target_project_id = ? AND storage_intent_id = ?", work.WorkID, work.OwnerID, work.ID)
+	}
+	var binding struct{ JobID uuid.UUID }
 	if err := query.Take(&binding).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	} else if err != nil {
-		return false, err
+		return false, fmt.Errorf("read copy snapshot owner: %w", err)
 	}
-	// The copy coordinator publishes by changing these mutable owner rows. Keep
-	// that transition outside the private-cleanup decision until this transaction ends.
-	for _, owner := range []struct {
-		table string
-		id    uuid.UUID
-	}{
-		{"workspace.project", binding.TargetProjectID},
-		{"workspace.project_copy_job", binding.JobID},
-	} {
-		var row struct{ ID uuid.UUID }
-		if err := tx.Table(owner.table).Select("id").Where("id = ?", owner.id).
-			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return false, nil
-			}
-			return false, err
-		}
-	}
-	var privateCount int64
-	if err := tx.Table("workspace.project AS p").
-		Joins("JOIN workspace.project_copy_job AS j ON j.id = ? AND j.target_project_id = p.id", binding.JobID).
-		Where("p.id = ? AND p.status = ? AND NOT p.is_delete AND j.stage = ? AND j.status <> ?", binding.TargetProjectID, workspacedomain.ProjectStatusCopying, workspacedomain.ProjectCopyStageCleanup, workspacedomain.ProjectCopyStatusSucceeded).
-		Count(&privateCount).Error; err != nil {
-		return false, err
-	}
-	if privateCount == 0 {
+	var project struct{ ID uuid.UUID }
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("workspace.project").Select("id").
+		Where("id = ? AND status = ? AND NOT is_delete", work.OwnerID, workspacedomain.ProjectStatusCopying).Take(&project).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil
 	}
-	query = tx.Table(column.table+" AS t").Where("t."+column.location+" = ?", location.ID)
+	if err != nil {
+		return false, fmt.Errorf("lock private copy target: %w", err)
+	}
+	var job struct{ ID uuid.UUID }
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("workspace.project_copy_job").Select("id").
+		Where("id = ? AND target_project_id = ? AND stage = ? AND status <> ?", binding.JobID, work.OwnerID, workspacedomain.ProjectCopyStageCleanup, workspacedomain.ProjectCopyStatusSucceeded).
+		Take(&job).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("lock copy cleanup job: %w", err)
+	}
+	return true, nil
+}
+
+func privateCopyReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
+	query := tx.Table(column.table+" AS t").Where("t."+column.location+" = ?", location.ID)
 	switch column.table {
 	case "media.project_copy_object", "script.copy_object_intent":
 		if column.location != "target_location_id" {
@@ -179,15 +180,15 @@ func privateCopyReference(tx *gorm.DB, column storageOwnerColumn, location domai
 		}
 		query = query.Where("t.snapshot_id <> ?", work.WorkID)
 	case "media.media_asset":
-		query = query.Where("t.project_id <> ? OR t.personal_actor_id IS NOT NULL", binding.TargetProjectID)
+		query = query.Where("t.project_id <> ? OR t.personal_actor_id IS NOT NULL", work.OwnerID)
 	case "media.rendition":
-		query = query.Joins("LEFT JOIN media.media_asset AS a ON a.id = t.media_asset_id").Where("a.id IS NULL OR a.project_id <> ? OR a.personal_actor_id IS NOT NULL", binding.TargetProjectID)
+		query = query.Joins("LEFT JOIN media.media_asset AS a ON a.id = t.media_asset_id").Where("a.id IS NULL OR a.project_id <> ? OR a.personal_actor_id IS NOT NULL", work.OwnerID)
 	case "script.copy_object_state":
 		intent := tx.Table("script.copy_object_intent AS i").Select("1").
 			Where("i.target_location_id = t.target_location_id AND i.target_key = t.target_key AND i.snapshot_id = ?", work.WorkID)
 		query = query.Where("NOT EXISTS (?)", intent)
 	case "script.script_source", "script.script_version":
-		query = query.Where("t.project_id <> ?", binding.TargetProjectID)
+		query = query.Where("t.project_id <> ?", work.OwnerID)
 	default:
 		return false, nil
 	}
@@ -206,8 +207,12 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 	}
 	removable := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		copyPrivate, err := lockPrivateCopyRemoval(tx, id, application.StorageWorkAccepted)
+		if err != nil || !copyPrivate {
+			return err
+		}
 		var work storageWorkRow
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id = ? AND kind IN ? AND state = ?", id, []application.StorageWorkKind{application.StorageWorkKindProjectCopy, application.StorageWorkKindScript}, application.StorageWorkAccepted).
 			Take(&work).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -226,6 +231,7 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 		if read.Error != nil {
 			return read.Error
 		}
+		// Include retired foreign asset bindings in the accepted-copy check.
 		probe := storageOwnerColumn{table: "media.media_asset", key: "object_key", location: "object_location_id"}
 		if work.Kind == application.StorageWorkKindScript {
 			probe = storageOwnerColumn{table: "script.script_source", key: "original_key", location: "original_location_id"}
@@ -240,7 +246,7 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 				return err
 			}
 			if live {
-				private, err := s.privateWorkReference(tx, column, location, work)
+				private, err := s.privateWorkReference(tx, column, location, work, copyPrivate)
 				if err != nil {
 					return err
 				}

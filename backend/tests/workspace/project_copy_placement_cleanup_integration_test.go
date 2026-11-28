@@ -15,6 +15,7 @@ import (
 
 func TestProjectCopyPlacementPGUnremovedObjectKeepsTargetAndDirectoryFenced(t *testing.T) {
 	ctx, db, owner := folderTestDB(t)
+	businessStorageEnvironment(t, owner)
 	actor, source := lifecycleActorProject(ctx, t, owner)
 	asset := uuid.New()
 	// This test exercises real persistence of a pending transfer intent, not object delivery.
