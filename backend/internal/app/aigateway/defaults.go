@@ -3,6 +3,7 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 
@@ -80,12 +81,12 @@ func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, i
 			return workspacedomain.ErrProjectRevisionConflict
 		}
 		for capability, name := range in.DefaultModels {
-			var matches int64
-			if err := tx.Raw("SELECT count(*) FROM ai.available_model WHERE name=? AND capability=?", name, capability).Row().Scan(&matches); err != nil {
-				return fmt.Errorf("check default model availability: %w", err)
-			}
-			if matches != 1 {
+			_, err := readAvailableModel(tx, name, capability)
+			if errors.Is(err, domain.ErrUnavailable) || errors.Is(err, domain.ErrInvalid) {
 				return workspace.ErrDefaultModelUnavailable
+			}
+			if err != nil {
+				return fmt.Errorf("check default model availability: %w", err)
 			}
 		}
 		q := tx.Exec("UPDATE workspace.project SET default_models=?::jsonb,revision=revision+1,update_time=clock_timestamp() WHERE id=? AND revision=? AND status='active'", string(canonical(in.DefaultModels)), in.ProjectID, in.ExpectedRevision)

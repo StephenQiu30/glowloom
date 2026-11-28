@@ -70,7 +70,8 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 			}
 		}
 	}
-	if in.InputSource != nil {
+	switch {
+	case in.InputSource != nil:
 		d, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, *in.InputSource, false)
 		if err != nil {
 			return model, nil, nil, err
@@ -119,18 +120,29 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 			}
 		}
 		params = canonical(values)
-	} else {
-		if name == "" {
-			var defaults struct{ DefaultModels []byte }
-			if err := tx.Raw("SELECT default_models FROM workspace.project WHERE id=?", p).Scan(&defaults).Error; err != nil {
-				return model, nil, nil, err
-			}
-			var models map[string]string
-			if json.Unmarshal(defaults.DefaultModels, &models) != nil {
-				return model, nil, nil, domain.ErrInvalid
-			}
-			name = models[in.Capability]
+	case name == "":
+		var raw []byte
+		if err := tx.Raw("SELECT default_models FROM workspace.project WHERE id=?", p).Row().Scan(&raw); err != nil {
+			return model, nil, nil, err
 		}
+		var defaults map[string]string
+		if json.Unmarshal(raw, &defaults) != nil {
+			return model, nil, nil, domain.ErrInvalid
+		}
+		name = defaults[in.Capability]
+		capability := in.Capability
+		if capability == "text.structured" {
+			capability = "text.generate"
+		}
+		if capability == domain.EmbeddingCapability {
+			return model, nil, nil, domain.ErrUnavailable
+		}
+		var err error
+		model, err = readAvailableModel(tx, name, capability)
+		if err != nil {
+			return model, nil, nil, err
+		}
+	default:
 		var rows []struct{ Document []byte }
 		if err := tx.Raw("SELECT document FROM ai.model_current WHERE name=? AND enabled AND document->>'protocol'<>? ORDER BY id", name, domain.EmbeddingProtocol).Scan(&rows).Error; err != nil {
 			return model, nil, nil, err

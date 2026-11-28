@@ -103,6 +103,55 @@ func TestRebuiltWorkbenchQuoteConfirmWorkerAndBills(t *testing.T) {
 	require.Zero(t, held)
 }
 
+func TestProjectDefaultQuoteUsesAvailableVersionForItsCapability(t *testing.T) {
+	db, store, model, actor := fixture(t)
+	ctx := t.Context()
+	project := uuid.New()
+	require.NoError(t, db.Exec(`
+		INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type,default_models)
+		VALUES(?,?,?,?,'Default model','16:9','realistic',jsonb_build_object('text.generate',?::text))`,
+		project, actor.OrgID, actor.ID, actor.ScopeID, model.Name).Error)
+	duplicate := model
+	duplicate.ID, duplicate.Protocol = uuid.New(), "responses"
+	require.NoError(t, store.PublishModel(ctx, duplicate))
+
+	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db}, Authorize: fixtureAuthority}
+	input := operationhttp.QuoteItemRequest{
+		Capability: "text.generate", Mode: "text_to_text", Prompt: "project default",
+		Params: json.RawMessage(`{"max_tokens":100}`), OutputCount: 1,
+	}
+	quote, err := creation.Quote(ctx, actor, project, "default-version", input)
+	require.NoError(t, err)
+	var detail struct {
+		ModelVersion uuid.UUID `json:"model_version"`
+	}
+	require.NoError(t, json.Unmarshal(quote.QuoteDetail, &detail))
+	require.Equal(t, model.ID, detail.ModelVersion)
+
+	explicit := input
+	explicit.ModelKey = model.Name
+	_, err = creation.Quote(ctx, actor, project, "explicit-ambiguous", explicit)
+	require.ErrorIs(t, err, domain.ErrUnavailable)
+
+	route := domain.Route{
+		ID: uuid.New(), ModelID: duplicate.ID, Supplier: uuid.New(), Credential: uuid.New(),
+		Group: uuid.NewString(), Protocol: duplicate.Protocol, BaseURL: "https://8.8.8.8/v1",
+		UpstreamModel: "synthetic-model", Purchase: duplicate.Price,
+	}
+	require.NoError(t, store.PublishRoute(ctx, route, []byte("synthetic"), "fixture", 2, 10000))
+	_, err = creation.Quote(ctx, actor, project, "default-ambiguous", input)
+	require.ErrorIs(t, err, domain.ErrUnavailable)
+	replay, err := creation.Quote(ctx, actor, project, "default-version", input)
+	require.NoError(t, err)
+	require.Equal(t, quote.OperationID, replay.OperationID)
+	require.JSONEq(t, string(quote.QuoteDetail), string(replay.QuoteDetail))
+
+	require.NoError(t, db.Exec(`UPDATE ai.credential AS k SET state='disabled' FROM ai.route AS r
+		WHERE k.id=r.credential_id AND r.model_id IN ?`, []uuid.UUID{model.ID, duplicate.ID}).Error)
+	_, err = creation.Quote(ctx, actor, project, "default-unavailable", input)
+	require.ErrorIs(t, err, domain.ErrUnavailable)
+}
+
 func TestCancelledSentRequestAndRevokedConsumedClaimRetainFundsWithoutResend(t *testing.T) {
 	t.Run("client-cancel", func(t *testing.T) {
 		db, store, m, a := fixture(t)
