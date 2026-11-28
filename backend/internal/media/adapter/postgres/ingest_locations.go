@@ -112,10 +112,11 @@ func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationI
 		return application.ErrInvalidIngest
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, operationID, true); err != nil {
+		project, err := r.authorizeOperation(tx, operationID, true)
+		if err != nil {
 			return err
 		}
-		projectID, canIngest, err := r.operations.LockIngestSource(tx, operationID, uuid.Nil, r.original != nil)
+		projectID, canIngest, err := r.lockIngestSource(tx, operationID, uuid.Nil, project)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOperationNotIngesting
 		}

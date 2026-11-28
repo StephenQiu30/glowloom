@@ -18,8 +18,10 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
-type originalDeliveryChecker interface {
-	CheckOriginalDelivery(*gorm.DB, application.WorkflowControlDelivery) error
+// RoutedIngestStore supplies the execution result and transaction-bound recovery authority.
+type RoutedIngestStore interface {
+	managed.IngestStore
+	AuthorizeOriginalDelivery(*gorm.DB, application.WorkflowControlDelivery) (uuid.UUID, error)
 }
 
 type legacyArtifactIngest struct {
@@ -27,12 +29,12 @@ type legacyArtifactIngest struct {
 	registry *objectstorage.Registry
 	results  *application.ManagedResults
 	scopes   mediapg.ScopeAccessFactory
-	store    managed.IngestStore
+	store    RoutedIngestStore
 }
 
 // NewRoutedIngestActivities assembles the real legacy Media transaction boundary.
 // Native Execution must inject its owned publication worker instead of this bridge.
-func NewRoutedIngestActivities(db *gorm.DB, registry *objectstorage.Registry, results *application.ManagedResults, scopes mediapg.ScopeAccessFactory, store managed.IngestStore) *managed.IngestActivities {
+func NewRoutedIngestActivities(db *gorm.DB, registry *objectstorage.Registry, results *application.ManagedResults, scopes mediapg.ScopeAccessFactory, store RoutedIngestStore) *managed.IngestActivities {
 	return managed.NewIngestActivities(store, results, &legacyArtifactIngest{db: db, registry: registry, results: results, scopes: scopes, store: store})
 }
 
@@ -42,15 +44,14 @@ func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, identity app
 	}
 	repo := mediapg.NewScopedIngestRepository(a.db, a.scopes, pgoperation.GeneratedMediaPersistence{})
 	if d != nil {
-		checker, ok := a.store.(originalDeliveryChecker)
-		if !ok {
+		if a.store == nil {
 			return application.ErrInvalidProviderCall
 		}
-		repo = repo.ForOriginalDelivery(func(tx *gorm.DB, id uuid.UUID) error {
+		repo = repo.ForOriginalDelivery(func(tx *gorm.DB, id uuid.UUID) (uuid.UUID, error) {
 			if id != d.TargetID {
-				return application.ErrInvalidWorkflowControl
+				return uuid.Nil, application.ErrInvalidWorkflowControl
 			}
-			return checker.CheckOriginalDelivery(tx, *d)
+			return a.store.AuthorizeOriginalDelivery(tx, *d)
 		})
 	}
 	service := mediaapp.NewRoutedIngestService(repo, managedArtifactDownload{results: a.results, identity: identity}, mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(a.registry, mediapg.NewStorageRoutes(a.db)), mediapg.NewStorageRoutes(a.db))

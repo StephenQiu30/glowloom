@@ -24,11 +24,13 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/storagefixture"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
@@ -223,6 +225,20 @@ func (f *originalImageGeneration) Submit(context.Context, application.Generation
 	return application.GenerationResult{Outcome: "completed", State: "succeeded", Images: f.images}, nil
 }
 
+type originalDeliveryLockTrace struct {
+	logger.Interface
+	operationID string
+	rowLocks    []string
+}
+
+func (l *originalDeliveryLockTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	statement := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(sql, `"`, "")), " "))
+	if strings.Contains(statement, "from operation.operation where") && strings.Contains(statement, l.operationID) && strings.HasSuffix(statement, " for update") {
+		l.rowLocks = append(l.rowLocks, statement)
+	}
+}
+
 func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t *testing.T) {
 	// Cross-owner coordination must commit its source state before writer calls.
 	// Keep its temporary storage route out of the other operation fixtures.
@@ -278,6 +294,33 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 	require.NoError(t, err)
 	require.True(t, receipt.Accepted)
 	delivery := application.WorkflowControlDelivery{EventID: receipt.EventID, RequestID: receipt.RequestID, ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: i.ProjectID, TargetID: i.OperationID, TargetType: "operation", Action: "recover"}
+	t.Run("requires a transaction and its authorized project", func(t *testing.T) {
+		project, err := store.AuthorizeOriginalDelivery(db, delivery)
+		require.ErrorIs(t, err, pgoperation.ErrUnavailable)
+		require.Equal(t, uuid.Nil, project)
+
+		_, foreignProject := operationStoreProject(t, db)
+		assetID, now := uuid.New(), time.Now().UTC()
+		provider, model, region := "fixture", "fixture-image", "domestic"
+		digest := strings.Repeat("a", 64)
+		asset := mediadomain.MediaAsset{
+			ID: assetID, ProjectID: foreignProject, Kind: mediadomain.KindImage,
+			Origin: mediadomain.OriginGenerated, Status: mediadomain.StatusProcessing,
+			ObjectKey: fmt.Sprintf("projects/%s/image/%s/%s.png", foreignProject, now.Format("2006/01"), assetID),
+			MimeType:  "image/png", ByteSize: 1, SHA256: &digest, SourceOperationID: &i.OperationID,
+			ProviderKey: &provider, ModelKey: &model, Region: &region,
+			ModerationStatus: mediadomain.ModerationPending, Revision: 1, CreateTime: now, UpdateTime: now,
+		}
+		repo := pgmedia.NewScopedIngestRepository(db, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{}).
+			ForOriginalDelivery(func(tx *gorm.DB, _ uuid.UUID) (uuid.UUID, error) {
+				return store.AuthorizeOriginalDelivery(tx, delivery)
+			})
+		_, err = repo.SaveOutput(t.Context(), asset, nil, 1, uuid.New())
+		require.ErrorIs(t, err, pgmedia.ErrOperationNotIngesting)
+		var stored int64
+		require.NoError(t, db.Raw(`SELECT count(*) FROM media.media_asset WHERE id=?`, assetID).Row().Scan(&stored))
+		require.Zero(t, stored)
+	})
 	err = ingest.IngestOriginal(t.Context(), delivery)
 	require.Error(t, err, "second transfer interrupts after first output archive")
 	t.Logf("interrupted ingest: %v", err)
@@ -312,7 +355,14 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
  SELECT ?,project_id,operation_id,1,'query',provider_key,'{}','{"settlement_state":"settled"}','ok',region,create_time+interval '1 second' FROM operation.provider_call WHERE operation_id=? AND action='submit'`, uuid.New(), i.OperationID).Error)
 
 	runControlTask(t, db, store, delivery)
-	runOriginalTask(t, store, ingest, delivery)
+	trace := &originalDeliveryLockTrace{Interface: logger.Default.LogMode(logger.Silent), operationID: i.OperationID.String()}
+	tracedDB := db.Session(&gorm.Session{Logger: trace})
+	tracedIngest := operationLegacyIngest(tracedDB, objects, results, app.NewMediaWorkerScopeAccess, store)
+	runOriginalTask(t, store, tracedIngest, delivery)
+	require.NotEmpty(t, trace.rowLocks, "media transactions must use Operation's recovery lock")
+	for _, statement := range trace.rowLocks {
+		require.NotContains(t, strings.ReplaceAll(statement, " ", ""), "selectproject_id,statusfromoperation.operation", "recovery already locked its exact operation")
+	}
 	require.NoError(t, ingest.IngestOriginal(t.Context(), delivery))
 	detail, err = store.ReadPublicTask(t.Context(), actor, i.ProjectID, i.OperationID)
 	require.NoError(t, err)

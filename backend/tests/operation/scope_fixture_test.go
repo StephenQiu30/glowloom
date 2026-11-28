@@ -76,7 +76,7 @@ func operationWorkerAccess(tx *gorm.DB) operationapp.ProjectAccess {
 
 func operationPlatformAccess(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }
 
-func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, results *operationapp.ManagedResults, scopes pgmedia.ScopeAccessFactory, store managed.IngestStore) *managed.IngestActivities {
+func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, results *operationapp.ManagedResults, scopes pgmedia.ScopeAccessFactory, store operationwire.RoutedIngestStore) *managed.IngestActivities {
 	return operationwire.NewRoutedIngestActivities(database, registry, results, scopes, store)
 }
 

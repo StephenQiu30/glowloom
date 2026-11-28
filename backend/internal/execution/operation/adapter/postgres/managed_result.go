@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
 // SaveManagedResult validates the original dispatch before persisting evidence.
@@ -93,27 +94,25 @@ func (s *Store) IngestOriginalText(ctx context.Context, i application.ProviderDi
 func (s *Store) ingestManagedText(ctx context.Context, i application.ProviderDispatchIdentity, d *application.WorkflowControlDelivery) error {
 	return taskruntime.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		if d != nil {
-			if err := s.CheckOriginalDelivery(tx, *d); err != nil {
+			source, err := s.lockOriginalDelivery(tx, *d)
+			if err != nil {
 				return err
 			}
-		} else if err := s.requireWorker(tx, i.OperationID, true); err != nil {
-			return err
-		}
-		var status string
-		if err := tx.Raw(`SELECT status FROM operation.operation WHERE id=? FOR UPDATE`, i.OperationID).Scan(&status).Error; err != nil {
-			return err
-		}
-		if d == nil && status != "ingesting" {
-			return application.ErrProviderCallConflict
-		}
-
-		var present int
-		r := tx.Raw(`SELECT 1 FROM operation.operation WHERE id=? AND project_id=? AND capability='text.generate' AND NOT is_delete FOR UPDATE`, i.OperationID, i.ProjectID).Scan(&present)
-		if r.Error != nil {
-			return r.Error
-		}
-		if r.RowsAffected != 1 {
-			return application.ErrProviderCallConflict
+			if source.ProviderDispatchIdentity != i || source.Capability != "text.generate" {
+				return application.ErrProviderCallConflict
+			}
+		} else {
+			if err := s.requireWorker(tx, i.OperationID, true); err != nil {
+				return err
+			}
+			var source struct{ Status domain.Status }
+			read := tx.Raw(`SELECT status FROM operation.operation WHERE id=? AND project_id=? AND capability='text.generate' AND NOT is_delete FOR UPDATE`, i.OperationID, i.ProjectID).Scan(&source)
+			if read.Error != nil {
+				return read.Error
+			}
+			if read.RowsAffected != 1 || source.Status != domain.StatusIngesting {
+				return application.ErrProviderCallConflict
+			}
 		}
 		result, err := s.withDB(tx).ReadManagedResult(ctx, i)
 		if err != nil {
@@ -127,7 +126,7 @@ func (s *Store) ingestManagedText(ctx context.Context, i application.ProviderDis
 			return err
 		}
 		var previous struct{ Payload []byte }
-		r = tx.Raw(`SELECT json_payload AS payload FROM operation.operation_output WHERE operation_id=? AND seq_no=1 AND NOT is_delete`, i.OperationID).Scan(&previous)
+		r := tx.Raw(`SELECT json_payload AS payload FROM operation.operation_output WHERE operation_id=? AND seq_no=1 AND NOT is_delete`, i.OperationID).Scan(&previous)
 		if r.Error != nil {
 			return r.Error
 		}

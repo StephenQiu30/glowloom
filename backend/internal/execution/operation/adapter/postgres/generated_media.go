@@ -1,7 +1,6 @@
 package postgres
 
 import (
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,7 +55,7 @@ func (GeneratedMediaPersistence) IngestSource(tx *gorm.DB, id uuid.UUID, origina
 
 // LockIngestSource locks the live operation and reports whether it can accept
 // new outputs. A caller may check for an existing output before using the verdict.
-func (GeneratedMediaPersistence) LockIngestSource(tx *gorm.DB, id, projectID uuid.UUID, original bool) (uuid.UUID, bool, error) {
+func (GeneratedMediaPersistence) LockIngestSource(tx *gorm.DB, id, projectID uuid.UUID) (uuid.UUID, bool, error) {
 	var source struct {
 		ProjectID uuid.UUID
 		Status    domain.Status
@@ -71,11 +70,7 @@ func (GeneratedMediaPersistence) LockIngestSource(tx *gorm.DB, id, projectID uui
 	if err := query.Take(&source).Error; err != nil {
 		return uuid.Nil, false, err
 	}
-	canIngest := source.Status == domain.StatusIngesting
-	if original {
-		canIngest = slices.Contains(originalDeliveryStates[:], source.Status)
-	}
-	return source.ProjectID, canIngest, nil
+	return source.ProjectID, source.Status == domain.StatusIngesting, nil
 }
 
 // MediaOutputs projects undeleted outputs with the keys and review facts needed

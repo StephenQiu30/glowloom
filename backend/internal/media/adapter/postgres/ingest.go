@@ -21,7 +21,7 @@ import (
 type GeneratedMediaOperations interface {
 	IngestActor(*gorm.DB, uuid.UUID) (application.Actor, uuid.UUID, error)
 	IngestSource(tx *gorm.DB, id uuid.UUID, original bool) (application.SourceOperation, error)
-	LockIngestSource(tx *gorm.DB, id, projectID uuid.UUID, original bool) (uuid.UUID, bool, error)
+	LockIngestSource(tx *gorm.DB, id, projectID uuid.UUID) (uuid.UUID, bool, error)
 	MediaOutputs(*gorm.DB) *gorm.DB
 	InsertMediaOutput(tx *gorm.DB, id, projectID, operationID, assetID uuid.UUID, seq int) error
 	ReviewMediaOutput(tx *gorm.DB, operationID, id uuid.UUID, status domain.ModerationStatus, reason string, now time.Time) (bool, error)
@@ -39,7 +39,7 @@ var (
 type IngestRepository struct {
 	db         *gorm.DB
 	operations GeneratedMediaOperations
-	original   func(*gorm.DB, uuid.UUID) error
+	original   func(*gorm.DB, uuid.UUID) (uuid.UUID, error)
 	scopeAuthority
 }
 
@@ -48,9 +48,9 @@ func NewScopedIngestRepository(db *gorm.DB, scopes ScopeAccessFactory, operation
 	return &IngestRepository{db: db, operations: operations, scopeAuthority: scopeAuthority{scopes: scopes}}
 }
 
-// ForOriginalDelivery binds each read and write transaction to the authorized
-// request for the original terminal result.
-func (r *IngestRepository) ForOriginalDelivery(authorize func(*gorm.DB, uuid.UUID) error) *IngestRepository {
+// ForOriginalDelivery binds each read and write transaction to its authorized
+// recovery request. authorize checks and locks the source and returns its project.
+func (r *IngestRepository) ForOriginalDelivery(authorize func(*gorm.DB, uuid.UUID) (uuid.UUID, error)) *IngestRepository {
 	bound := *r
 	bound.original = authorize
 	return &bound
@@ -64,7 +64,7 @@ func (r *IngestRepository) FindOutput(ctx context.Context, operationID uuid.UUID
 	var out application.IngestOutput
 	var found bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, operationID, false); err != nil {
+		if _, err := r.authorizeOperation(tx, operationID, false); err != nil {
 			return err
 		}
 		var err error
@@ -148,10 +148,11 @@ func (r *IngestRepository) SaveOutput(ctx context.Context, asset domain.MediaAss
 	}
 	var saved application.IngestOutput
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, *asset.SourceOperationID, true); err != nil {
+		project, err := r.authorizeOperation(tx, *asset.SourceOperationID, true)
+		if err != nil {
 			return err
 		}
-		_, canIngest, err := r.operations.LockIngestSource(tx, *asset.SourceOperationID, asset.ProjectID, r.original != nil)
+		_, canIngest, err := r.lockIngestSource(tx, *asset.SourceOperationID, asset.ProjectID, project)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOperationNotIngesting
 		}
@@ -223,10 +224,11 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 		return ErrOutputConflict
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, operationID, true); err != nil {
+		project, err := r.authorizeOperation(tx, operationID, true)
+		if err != nil {
 			return err
 		}
-		_, canIngest, err := r.operations.LockIngestSource(tx, operationID, uuid.Nil, r.original != nil)
+		_, canIngest, err := r.lockIngestSource(tx, operationID, uuid.Nil, project)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOutputConflict
 		}
@@ -283,21 +285,31 @@ func (r *IngestRepository) RecordModeration(ctx context.Context, operationID, ou
 	})
 }
 
-func (r *IngestRepository) authorizeOperation(tx *gorm.DB, id uuid.UUID, write bool) error {
+func (r *IngestRepository) authorizeOperation(tx *gorm.DB, id uuid.UUID, write bool) (uuid.UUID, error) {
 	if r.operations == nil {
-		return ErrUnavailable
+		return uuid.Nil, ErrUnavailable
 	}
 	if r.original != nil {
 		return r.original(tx, id)
 	}
 	actor, projectID, err := r.operations.IngestActor(tx, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrNotFound
+		return uuid.Nil, ErrNotFound
 	}
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	return r.requireProject(tx, actor, projectID, write)
+	return projectID, r.requireProject(tx, actor, projectID, write)
+}
+
+func (r *IngestRepository) lockIngestSource(tx *gorm.DB, id, expectedProject, authorizedProject uuid.UUID) (uuid.UUID, bool, error) {
+	if r.original == nil {
+		return r.operations.LockIngestSource(tx, id, expectedProject)
+	}
+	if authorizedProject == uuid.Nil || (expectedProject != uuid.Nil && expectedProject != authorizedProject) {
+		return uuid.Nil, false, gorm.ErrRecordNotFound
+	}
+	return authorizedProject, true, nil
 }
 
 // LoadOperation authorizes the durable confirming actor before any object I/O.
@@ -307,7 +319,7 @@ func (r *IngestRepository) LoadOperation(ctx context.Context, id uuid.UUID) (app
 		return out, ErrUnavailable
 	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, id, true); err != nil {
+		if _, err := r.authorizeOperation(tx, id, true); err != nil {
 			return err
 		}
 		var err error
@@ -332,7 +344,7 @@ func (r *IngestRepository) FindRenditions(ctx context.Context, id uuid.UUID) ([]
 		if q.Error != nil {
 			return q.Error
 		}
-		if err := r.authorizeOperation(tx, *row.SourceOperationID, false); err != nil {
+		if _, err := r.authorizeOperation(tx, *row.SourceOperationID, false); err != nil {
 			return err
 		}
 		var err error
