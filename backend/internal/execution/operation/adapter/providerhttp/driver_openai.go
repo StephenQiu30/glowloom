@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -47,7 +48,7 @@ func (d *OpenAICompatibleDriver) Query(ctx context.Context, c *Client, config ca
 }
 
 // Probe reads credential validity and account-visible model metadata via the concrete strategy.
-func (d *OpenAICompatibleDriver) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) ProbeResult {
+func (d *OpenAICompatibleDriver) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) catalogapp.ProbeResult {
 	return d.effectiveStrategy().Probe(ctx, c, config, key)
 }
 

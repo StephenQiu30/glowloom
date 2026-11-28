@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -82,7 +83,7 @@ func (*AnthropicDriver) Query(context.Context, *Client, catalog.ProviderConfig, 
 }
 
 // Probe only reports availability of the installed protocol; it never generates.
-func (*AnthropicDriver) Probe(ctx context.Context, c *Client, config catalog.ProviderConfig, key string) ProbeResult {
+func (*AnthropicDriver) Probe(ctx context.Context, c *Client, config catalog.ProviderConfig, key string) catalogapp.ProbeResult {
 	return (&OpenAIStandardStrategy{}).Probe(ctx, c, config, key)
 }
 

@@ -19,6 +19,30 @@ type ModelCandidate struct {
 	Metadata        json.RawMessage `json:"metadata" swaggertype:"object"`
 }
 
+// ProbeResult contains independent safe result categories and catalog candidates.
+type ProbeResult struct {
+	HTTPStatus               int
+	Auth, Adapter, Discovery string
+	Candidates               []ModelCandidate
+}
+
+// ModelProbeResult records only safe model-access evidence. An accepted task
+// is distinct from a completed generation. No generated content is kept.
+type ModelProbeResult struct {
+	Result    string
+	ErrorCode string
+	TaskID    string
+}
+
+// ReachabilityResult is address evidence only; no key or model is tested.
+type ReachabilityResult struct {
+	Result     string `json:"result"`
+	ErrorCode  string `json:"error_code,omitempty"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+	ElapsedMS  int64  `json:"elapsed_ms"`
+	Attempts   int    `json:"attempts"`
+}
+
 // ProviderCheck separates authentication, protocol and discovery evidence.
 type ProviderCheck struct {
 	Current         bool       `json:"current"`

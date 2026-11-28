@@ -9,15 +9,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
-
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
 	catalogflow "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/task"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 )
 
 // AcceptedTestAccess checks the exact accepted receipt and current authority.
@@ -25,17 +22,20 @@ type AcceptedTestAccess interface {
 	VerifyCredentialTestRequest(context.Context, catalogapp.CredentialTestRequest, uuid.UUID) error
 }
 
+type probeTransport interface {
+	Probe(ctx context.Context, config catalogdomain.ProviderConfig, key string) catalogapp.ProbeResult
+	ProbeReachability(ctx context.Context, config catalogdomain.ProviderConfig) catalogapp.ReachabilityResult
+	ReadModelIDs(ctx context.Context, config catalogdomain.ProviderConfig, key string) ([]string, error)
+	ProbeModel(ctx context.Context, config catalogdomain.ProviderConfig, model, capability, key string) catalogapp.ModelProbeResult
+	ProbeModelTask(ctx context.Context, config catalogdomain.ProviderConfig, taskID, key string) catalogapp.ModelProbeResult
+}
+
 // Activities holds worker-only dependencies; no API handler receives a private key.
 type Activities struct {
 	access   AcceptedTestAccess
 	db       *gorm.DB
 	unsealer *credentialseal.Unsealer
-	client   *providerhttp.Client
-}
-
-// NewActivities injects storage, private-key access and bounded HTTP transport.
-func NewActivities(db *gorm.DB, unsealer *credentialseal.Unsealer, client *providerhttp.Client) *Activities {
-	return &Activities{db: db, unsealer: unsealer, client: client}
+	client   probeTransport
 }
 
 // TestCredential rechecks current authority and the exact saved configuration before probing.
@@ -116,21 +116,9 @@ func (a *Activities) TestCredential(ctx context.Context, input catalogflow.Agent
 			return catalogflow.AgentTestOutput{Result: catalogdomain.TestUnreachable, AuthResult: "unknown", AdapterResult: "ok", DiscoveryResult: "unsupported", ModelResult: "unknown"}, nil
 		}
 		started := time.Now()
-		var probe providerhttp.ModelProbeResult
+		var probe catalogapp.ModelProbeResult
 		if selected.Kind == "model_query" {
-			generated, err := a.client.Query(ctx, configuration, selected.TaskID, providerKey)
-			probe = providerhttp.ModelProbeResult{Result: "unknown", TaskID: selected.TaskID}
-			if err == nil {
-				switch generated.State {
-				case "succeeded":
-					probe.Result = "completed"
-				case "queued", "running":
-					probe.Result = "accepted"
-				case "failed", "cancelled", "expired":
-					probe.Result = "rejected"
-					probe.ErrorCode = "upstream_unavailable"
-				}
-			}
+			probe = a.client.ProbeModelTask(ctx, configuration, selected.TaskID, providerKey)
 		} else {
 			probe = a.client.ProbeModel(ctx, configuration, selected.ProviderModelID, selected.Capability, providerKey)
 		}
@@ -192,6 +180,6 @@ func (a *Activities) TestCredential(ctx context.Context, input catalogflow.Agent
 }
 
 // NewScopedActivities injects receipt/current-epoch authority at the actual key owner.
-func NewScopedActivities(db *gorm.DB, unsealer *credentialseal.Unsealer, client *providerhttp.Client, access AcceptedTestAccess) *Activities {
+func NewScopedActivities(db *gorm.DB, unsealer *credentialseal.Unsealer, client probeTransport, access AcceptedTestAccess) *Activities {
 	return &Activities{db: db, unsealer: unsealer, client: client, access: access}
 }

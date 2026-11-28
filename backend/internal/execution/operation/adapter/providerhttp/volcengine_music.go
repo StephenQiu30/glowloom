@@ -38,11 +38,11 @@ func (d *VolcengineMusicDriver) Query(ctx context.Context, c *Client, config cat
 }
 
 // Probe performs the configured provider credential check.
-func (d *VolcengineMusicDriver) Probe(_ context.Context, _ *Client, config catalog.ProviderConfig, _ string) ProbeResult {
+func (d *VolcengineMusicDriver) Probe(_ context.Context, _ *Client, config catalog.ProviderConfig, _ string) catalogapp.ProbeResult {
 	if config.Validate() != nil {
-		return ProbeResult{Auth: "unknown", Adapter: "unsupported", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
+		return catalogapp.ProbeResult{Auth: "unknown", Adapter: "unsupported", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
 	}
-	return ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
+	return catalogapp.ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
 }
 
 // ProbeModelDefaultParams applies this adapter's model-probe parameter defaults.

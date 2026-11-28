@@ -8,22 +8,14 @@ import (
 	"net/http"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
 
-// ReachabilityResult is address evidence only; no key or model is tested.
-type ReachabilityResult struct {
-	Result     string `json:"result"`
-	ErrorCode  string `json:"error_code,omitempty"`
-	HTTPStatus int    `json:"http_status,omitempty"`
-	ElapsedMS  int64  `json:"elapsed_ms"`
-	Attempts   int    `json:"attempts"`
-}
-
 // ProbeReachability sends no credentials and reads only response headers. Redirects
 // remain unfollowed; only a timeout receives one additional attempt.
-func (c *Client) ProbeReachability(ctx context.Context, config catalog.ProviderConfig) ReachabilityResult {
-	result := ReachabilityResult{Result: "unsupported"}
+func (c *Client) ProbeReachability(ctx context.Context, config catalog.ProviderConfig) catalogapp.ReachabilityResult {
+	result := catalogapp.ReachabilityResult{Result: "unsupported"}
 	if config.Validate() != nil {
 		return result
 	}

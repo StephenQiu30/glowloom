@@ -96,8 +96,8 @@ func (s *OpenAIStandardStrategy) Query(_ context.Context, _ *Client, _ catalogdo
 }
 
 // Probe performs the configured provider credential check.
-func (s *OpenAIStandardStrategy) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) ProbeResult {
-	result := ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
+func (s *OpenAIStandardStrategy) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) catalogapp.ProbeResult {
+	result := catalogapp.ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
 	if config.Validate() != nil || !validKey(key) {
 		result.Adapter = "unsupported"
 		return result
