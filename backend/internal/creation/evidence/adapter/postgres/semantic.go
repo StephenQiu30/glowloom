@@ -16,7 +16,13 @@ const Profile = "ark-251215-text-1024-asymmetric-v1"
 // IndexTask is the durable provider queue task for one project policy generation.
 const IndexTask = "project.evidence_embedding"
 
-const policyModelJoin = "LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=p.default_models->>'text.embed'"
+const (
+	policyModelJoin     = "LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=p.default_models->>'text.embed'"
+	policyProjectActive = "NOT p.is_delete AND p.status='active'"
+	policyColumns       = "s.*,p.org_id,p.owner_scope_id AS scope_id,m.id AS release_id"
+	policySource        = ` FROM workspace.project p JOIN workspace.evidence_semantic_policy s ON s.project_id=p.id
+ ` + policyModelJoin + ` WHERE s.project_id=? AND s.enabled`
+)
 
 // Policy binds a project to its operator, cumulative allowance and embedding releases.
 type Policy struct {
@@ -36,10 +42,7 @@ func (p Policy) QueryReady() bool {
 // ReadPolicy locks the active project policy until admission or publication commits.
 func ReadPolicy(tx *gorm.DB, project uuid.UUID) (Policy, error) {
 	var p Policy
-	err := tx.Raw(`SELECT s.*,p.org_id,p.owner_scope_id AS scope_id,m.id AS release_id
- FROM workspace.evidence_semantic_policy s JOIN workspace.project p ON p.id=s.project_id
- `+policyModelJoin+`
- WHERE s.project_id=? AND s.enabled AND NOT p.is_delete AND p.status='active' FOR SHARE OF p,s`, project).Scan(&p).Error
+	err := tx.Raw("SELECT "+policyColumns+policySource+" AND "+policyProjectActive+" FOR SHARE OF p,s", project).Scan(&p).Error
 	return p, err
 }
 
@@ -59,19 +62,25 @@ func DisablePolicy(tx *gorm.DB, project uuid.UUID) error {
 	return deleteProjectVectors(tx, project)
 }
 
-// ClearInactiveProjectIndex discards the index of an inactive project while retaining its enabled policy.
-// It reports whether the specified generation remains eligible for future sweeps.
-func ClearInactiveProjectIndex(tx *gorm.DB, project, generation uuid.UUID) (bool, error) {
-	var inactive bool
-	res := tx.Raw(`SELECT s.enabled FROM workspace.evidence_semantic_policy s JOIN workspace.project p ON p.id=s.project_id
- WHERE s.project_id=? AND s.generation=? AND s.enabled AND (p.is_delete OR p.status<>'active') FOR SHARE OF s`, project, generation).Scan(&inactive)
-	if res.Error != nil || !inactive {
-		return false, res.Error
+// PrepareIndexSweep locks the project and its enabled generation together. An inactive project
+// discards its index and remains scheduled. A missing or replaced generation terminates the sweep.
+func PrepareIndexSweep(tx *gorm.DB, project, generation uuid.UUID) (policy Policy, inactive bool, err error) {
+	var row struct {
+		Policy        `gorm:"embedded"`
+		ProjectActive bool
+	}
+	res := tx.Raw("SELECT "+policyColumns+",("+policyProjectActive+") AS project_active"+policySource+
+		" AND s.generation=? FOR SHARE OF p,s", project, generation).Scan(&row)
+	if res.Error != nil || res.RowsAffected == 0 {
+		return Policy{}, false, res.Error
+	}
+	if row.ProjectActive {
+		return row.Policy, false, nil
 	}
 	if err := tx.Exec("UPDATE workspace.evidence_semantic_policy SET active_release_id=NULL,active_profile='' WHERE project_id=? AND generation=?", project, generation).Error; err != nil {
-		return false, err
+		return Policy{}, false, err
 	}
-	return true, deleteProjectVectors(tx, project)
+	return Policy{}, true, deleteProjectVectors(tx, project)
 }
 
 // ActivatePolicyIndex publishes the completed release and representation for the locked generation.

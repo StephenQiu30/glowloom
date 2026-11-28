@@ -166,10 +166,31 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.False(t, archivedStatus.Ready)
 	require.NoError(t, db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		require.NoError(t, tx.Exec("SET LOCAL ROLE glowloom_app").Error)
+		var restoreAttempted bool
+		var restoreErr error
+		const restoreProbe = "test:evidence_restore_during_sweep"
+		callbacks := tx.Callback().Row()
+		require.NoError(t, callbacks.After("gorm:row").Register(restoreProbe, func(query *gorm.DB) {
+			sql := query.Statement.SQL.String()
+			if restoreAttempted || !strings.Contains(sql, "workspace.evidence_semantic_policy") || !strings.Contains(sql, "FOR SHARE") {
+				return
+			}
+			restoreAttempted = true
+			restoreErr = db.WithContext(ctx).Transaction(func(other *gorm.DB) error {
+				var locked uuid.UUID
+				if err := other.Raw("SELECT id FROM workspace.project WHERE id=? FOR NO KEY UPDATE NOWAIT", project).Row().Scan(&locked); err != nil {
+					return err
+				}
+				return other.Exec("UPDATE workspace.project SET status='active' WHERE id=?", project).Error
+			})
+		}))
+		defer func() { require.NoError(t, callbacks.Remove(restoreProbe)) }()
 		worker := &aigateway.Runtime{DB: tx, Provider: runtime.Provider}
 		next, err := worker.IndexEvidence(ctx, *job)
 		require.NoError(t, err)
+		require.True(t, restoreAttempted)
 		require.True(t, next.After(time.Now()), "archived projects keep their scheduled sweep")
+		require.ErrorContains(t, restoreErr, "55P03", "project restoration waits until index cleanup commits")
 		var retained bool
 		require.NoError(t, tx.Raw(`SELECT enabled AND generation=? AND budget_id=? AND active_release_id IS NULL AND active_profile=''
  FROM workspace.evidence_semantic_policy WHERE project_id=?`, policy.Generation, policy.BudgetID, project).Row().Scan(&retained))
@@ -276,6 +297,9 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { var err error; live, err = ep.ReadPolicy(tx, project); return err }))
 	require.Equal(t, policy.BudgetID, live.BudgetID)
 	require.NotEqual(t, policy.Generation, live.Generation)
+	staleNext, err := runtime.IndexEvidence(ctx, *job)
+	require.NoError(t, err)
+	require.True(t, staleNext.IsZero(), "a replaced generation completes instead of rescheduling")
 	nextJob, err := taskruntime.NewStore(db).ForBusiness(live.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-rebuild", time.Minute)
 	require.NoError(t, err)
 	require.NotNil(t, nextJob)

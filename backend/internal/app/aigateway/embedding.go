@@ -93,12 +93,8 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 			return err
 		}
 		var err error
-		p, err = evidencepg.ReadPolicy(tx, project)
-		if err != nil {
-			return err
-		}
-		if p.Generation != generation {
-			inactive, err = evidencepg.ClearInactiveProjectIndex(tx, project, generation)
+		p, inactive, err = evidencepg.PrepareIndexSweep(tx, project, generation)
+		if err != nil || p.ProjectID == uuid.Nil {
 			return err
 		}
 		if _, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, policyActor(p), project, true); err != nil {
@@ -128,7 +124,7 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 	if err == nil && inactive {
 		return time.Now().Add(time.Minute), nil
 	}
-	if err != nil || p.Generation != generation {
+	if err != nil || p.ProjectID == uuid.Nil {
 		return time.Time{}, err
 	}
 	if len(passages) == 0 {

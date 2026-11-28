@@ -23,7 +23,7 @@ func ReadPolicyStatus(db *gorm.DB, project uuid.UUID) (PolicyStatus, error) {
 		ProjectActive bool
 	}
 	err := db.Raw(`SELECT coalesce(s.enabled,false) AS enabled,coalesce(p.default_models->>'text.embed','') AS model_key,
- NOT p.is_delete AND p.status='active' AS project_active,
+ (`+policyProjectActive+`) AS project_active,
  s.generation,m.id AS release_id,s.active_release_id,s.active_profile,s.limit_credits,coalesce(b.held,0) AS held,coalesce(b.spent,0) AS spent,
  (SELECT count(*) FROM workspace.evidence_embedding v WHERE v.project_id=s.project_id AND v.release_id=m.id) AS indexed,
  (SELECT count(*) FROM ai.request r WHERE r.project_id=s.project_id AND r.run_id=s.budget_id AND r.state='unknown') AS unknown_requests,

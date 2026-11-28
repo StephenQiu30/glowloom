@@ -13,7 +13,6 @@
 | 普通画布单镜端到端验收 | 完成 T-CONV-23 的双账号浏览器验收，核对 Agent 文本授权段账单和逐次媒体审批。真实 T-CONV-24 依赖首条 Seedance 线路、已验证文本模型和项目消费授权。 | [Plan31](workspace/content/plan/31-对话工作台与参考输入一致性实施计划.md) |
 | Agent 项目上下文与检索评测 | 在获准语料上验证上下文、项目记忆与 RAG 的联合质量、延迟、费用和撤权行为。 | [设计32](workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md) · [Plan43](workspace/content/plan/43-Agent服务Mastra架构重构执行计划.md) |
 | Go 域边界实施 | 分阶段验证跨域准入、结果归档和账务回执，通过对应 owner 的独立验收后再切换。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md) |
-| Evidence 恢复与扫描并发 | P2。验证项目在活跃策略读取与归档清理判断之间恢复时，有效代次的定期扫描能持续调度。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 旧 Operation 历史与作品入口 | 待确认。根据部署调用及历史记录核对旧画布与个人历史分页、作品读写的保留范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 旧 Operation 派单处置 | 待确认。当前仓库的旧供应商、Codex 和流程派单注册器只在测试装配中调用。核对部署版本、未消费任务和历史回执保留要求后决定退役范围。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
 | 旧 Catalog 诊断任务处置 | 待确认。仓库中旧探测构造入口仅由集成测试调用。退役前核对部署队列、在途诊断、历史 `catalog.provider_check` 证据及保留要求。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md#5-2026-11-28-架构治理验收) |
