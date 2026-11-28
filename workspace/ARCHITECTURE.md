@@ -90,4 +90,6 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 | 产品范围与交付接受           | [产品总览 PRD](./content/prd/10-产品总览与交付边界.md)                   |
 | 当前待办与阻塞               | [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md) |
 
+源码依赖、状态所有权与重构验收见[架构治理台账](./content/operations/03-架构治理台账.md)。
+
 验证按改动范围记录构建、浏览器、隔离集成和实际供应商结果；实施和真实部署以对应环境证据为准。
