@@ -379,6 +379,12 @@ func (s *Store) lockBatchQuotes(tx *gorm.DB, actor identityapp.Principal, input 
 	if batch.Status != string(domain.BatchStatusQuoted) {
 		return nil, domain.ErrQuoteNotConfirmable
 	}
+	// Quote creation holds admission before its reuse foreign key takes a
+	// source row lock. Take admission before locking children and sources,
+	// after ruling out active batches whose workers can lock their children.
+	if err := lockBillingAdmission(tx, input.ProjectID); err != nil {
+		return nil, fmt.Errorf("lock batch billing admission: %w", err)
+	}
 	var rows []operationRow
 	read = tx.Raw(`SELECT id, project_id, batch_id, target_type, target_id,
 		target_key, target_version_no, capability, mode, model_profile_version_id,

@@ -37,6 +37,10 @@ func billingTarget(op domain.Operation) string {
 	return ""
 }
 
+func lockBillingAdmission(tx *gorm.DB, projectID uuid.UUID) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+projectID.String()).Error
+}
+
 func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	key := billingTarget(op)
 	if key == "" {
@@ -44,7 +48,7 @@ func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	}
 	// Serialize admission within a project before taking target keys. This also
 	// makes batches with overlapping target sets deadlock-free.
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+op.ProjectID.String()).Error; err != nil {
+	if err := lockBillingAdmission(tx, op.ProjectID); err != nil {
 		return err
 	}
 	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-target/"+op.ProjectID.String()+"/"+key).Error; err != nil {
