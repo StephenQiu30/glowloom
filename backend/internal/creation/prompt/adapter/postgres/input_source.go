@@ -44,7 +44,7 @@ func (s *DraftStore) ReadInput(ctx context.Context, a application.Actor, p uuid.
 				return err
 			}
 		}
-		return ValidateDraftSources(tx, a, p, out.Draft, true, s.sources(tx))
+		return s.sources(tx).Validate(ctx, a, p, out.Draft, true)
 	})
 	return out, err
 }

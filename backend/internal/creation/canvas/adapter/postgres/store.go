@@ -26,10 +26,10 @@ import (
 // Store owns database transactions and current project access checks.
 type Store struct {
 	projectAuthority
-	db       *gorm.DB
-	media    MediaReaderFactory
-	subjects SubjectSourcesFactory
-	usage    CanvasUsageFactory
+	db           *gorm.DB
+	media        MediaReaderFactory
+	draftSources DraftSourcesFactory
+	usage        CanvasUsageFactory
 }
 
 // MediaReaderFactory binds the media application query to the canvas transaction.

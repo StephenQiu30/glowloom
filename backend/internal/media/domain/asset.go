@@ -229,8 +229,13 @@ func (a MediaAsset) validDocumentFacts() bool {
 // CanReference applies the local gate. The application must additionally
 // verify linked consent is active and that project access is authorized.
 func (a MediaAsset) CanReference() bool {
-	return a.Personal == nil && a.ProjectID != uuid.Nil && a.Validate() == nil && !a.IsDelete && a.Status == StatusReady &&
-		a.ModerationStatus == ModerationPassed &&
+	return a.Personal == nil && a.ProjectID != uuid.Nil && a.Validate() == nil && !a.IsDelete && a.ReferenceReviewPassed()
+}
+
+// ReferenceReviewPassed checks the recorded review and consent marker. Callers
+// separately enforce ownership, structural validity and any live consent check.
+func (a MediaAsset) ReferenceReviewPassed() bool {
+	return a.Status == StatusReady && a.ModerationStatus == ModerationPassed &&
 		(!a.ContainsRealPerson || a.ConsentRecordID != nil)
 }
 

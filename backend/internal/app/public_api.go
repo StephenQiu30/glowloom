@@ -167,7 +167,8 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mediaFactory := func(tx *gorm.DB) canvasapp.MediaReader {
 		return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
 	}
-	canvasStore := pgcanvas.NewScopedStore(database, mediaFactory, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources).WithCanvasUsage(canvaswire.NewInformationUsage)
+	canvasStore := pgcanvas.NewScopedStore(database, mediaFactory, mediawire.NewCanvasProjectAccess).
+		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources)).WithCanvasUsage(canvaswire.NewInformationUsage)
 	canvasService := canvasapp.NewService(canvasStore)
 	canvashttp.NewHandler(canvasService).RegisterLocation(identityProtected)
 	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)

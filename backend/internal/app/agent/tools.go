@@ -15,6 +15,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
@@ -64,7 +65,7 @@ func decode(raw json.RawMessage, out any) error {
 func canvasStore(tx *gorm.DB) *pgcanvas.Store {
 	return pgcanvas.NewScopedStore(tx, func(inner *gorm.DB) canvas.MediaReader {
 		return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(inner, mediawire.NewMediaWorkerScopeAccess)))
-	}, newCanvasAccess)
+	}, newCanvasAccess).WithDraftSources(promptwire.DraftSources(nil))
 }
 func canvasService(tx *gorm.DB) *canvas.Service { return canvas.NewService(canvasStore(tx)) }
 func scriptService(tx *gorm.DB) *script.SourceService {

@@ -18,9 +18,9 @@ import (
 
 // DraftFactories bind authority and source owners to the draft transaction.
 type DraftFactories struct {
-	Access         func(*gorm.DB) application.DraftAccess
-	CanvasInputs   func(*gorm.DB) application.CanvasInputs
-	SubjectSources func(*gorm.DB) application.SubjectSources
+	Access       func(*gorm.DB) application.DraftAccess
+	CanvasInputs func(*gorm.DB) application.CanvasInputs
+	Sources      func(*gorm.DB) application.DraftSources
 }
 
 // DraftStore persists complete private intent and permanent request receipts.
@@ -34,11 +34,11 @@ func NewDraftStore(db *gorm.DB, factories DraftFactories) *DraftStore {
 	return &DraftStore{db: db, factories: factories}
 }
 
-func (s *DraftStore) sources(tx *gorm.DB) application.SubjectSources {
-	if s.factories.SubjectSources == nil {
-		return nil
+func (s *DraftStore) sources(tx *gorm.DB) application.DraftSources {
+	if s.factories.Sources == nil {
+		return application.DraftSources{}
 	}
-	return s.factories.SubjectSources(tx)
+	return s.factories.Sources(tx)
 }
 
 func (s *DraftStore) canvas(tx *gorm.DB) application.CanvasInputs {
@@ -148,7 +148,7 @@ func (s *DraftStore) SaveDraft(ctx context.Context, a application.Actor, in appl
 				return err
 			}
 		}
-		if err := ValidateDraftSources(tx, a, in.ProjectID, in.Draft, false, s.sources(tx)); err != nil {
+		if err := s.sources(tx).Validate(ctx, a, in.ProjectID, in.Draft, false); err != nil {
 			return err
 		}
 		raw, err := json.Marshal(in.Draft)
@@ -217,6 +217,6 @@ func (s *DraftStore) ValidateFragment(ctx context.Context, a application.Actor, 
 		if err := s.authorize(ctx, tx, a, p, true); err != nil {
 			return err
 		}
-		return ValidateDraftSources(tx, a, p, d, false, s.sources(tx))
+		return s.sources(tx).Validate(ctx, a, p, d, false)
 	})
 }

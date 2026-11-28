@@ -198,6 +198,7 @@ jobs:
           GLOWLOOM_TEST_RECEIPT_STORAGE_CONFIG="$RUNNER_TEMP/document-storage.json" \
           GLOWLOOM_OBJECT_STORAGE_CONFIG="$document_storage_config" \
             go test -race -count=1 -json ./tests/media -run '^TestMediaIngest(PersistsOneCandidateAndModeratesExactlyOnce|AndModerationUnderRuntimeRole)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
+          go test -race -count=1 -json ./tests/prompt ./tests/subject -run '^Test(EditorUploadRecoveryIsPrivateAndReauthorized|LegacyBibleLocationPreservesLongNameHashAndDraftReference)$' | tee -a "$RUNNER_TEMP/private-storage.jsonl"
           if jq -s -e 'any(.[]; .Action == "skip")' "$RUNNER_TEMP/private-storage.jsonl"; then
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1

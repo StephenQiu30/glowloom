@@ -22,7 +22,7 @@ import (
 // ProvideDraftStore binds the source facts to the same transaction as project authorization.
 func ProvideDraftStore(db *gorm.DB, subjectSources func(*gorm.DB) promptapp.SubjectSources) *pgprompt.DraftStore {
 	return pgprompt.NewDraftStore(db, pgprompt.DraftFactories{
-		Access: DraftAccess, SubjectSources: subjectSources,
+		Access: DraftAccess, Sources: DraftSources(subjectSources),
 		CanvasInputs: func(tx *gorm.DB) promptapp.CanvasInputs { return pgcanvas.NewGenerationInputs(tx) },
 	})
 }

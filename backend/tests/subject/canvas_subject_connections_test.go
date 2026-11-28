@@ -37,7 +37,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	newStore := func() *canvaspg.Store {
 		return canvaspg.NewScopedStore(runtime, func(tx *gorm.DB) canvasapp.MediaReader {
 			return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(mediapg.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-		}, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)
+		}, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 	}
 	writer := canvasfixture.NewEditService(newStore())
 	doc, err := writer.Create(t.Context(), actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "主体连线接受"})

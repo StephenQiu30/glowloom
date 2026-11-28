@@ -21,6 +21,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 
@@ -91,7 +92,7 @@ func (a assetMutationAccess) RenameAsset(ctx context.Context, actor identity.Pri
 		result.ProjectRevision = saved.Project.Revision
 		return result, nil
 	}
-	store := pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess)
+	store := pgcanvas.NewScopedStore(a.tx, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(nil))
 	state, err := store.LoadYjs(ctx, actor, facts.ID)
 	if err != nil {
 		return result, err

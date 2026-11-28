@@ -63,6 +63,12 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 			if strings.HasPrefix(source, "internal/creation/prompt/") && strings.HasPrefix(target, "internal/creation/canvas/") {
 				t.Errorf("prompt must receive canvas input reads from composition: %s -> %s", source, target)
 			}
+			if internalModule(source) == "creation/prompt" && (internalModule(target) == "creation/bible" || internalModule(target) == "media") {
+				t.Errorf("prompt must receive legacy subject and media references from composition: %s -> %s", source, target)
+			}
+			if internalModule(source) == "creation/canvas" && strings.HasPrefix(target, "internal/creation/prompt/adapter/") {
+				t.Errorf("canvas may validate prompt sources through the application contract: %s -> %s", source, target)
+			}
 			if strings.HasPrefix(source, "internal/execution/catalog/") && strings.HasPrefix(target, "internal/execution/operation/") {
 				t.Errorf("catalog must receive provider probe transport from composition: %s -> %s", source, target)
 			}

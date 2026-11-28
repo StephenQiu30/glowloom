@@ -34,6 +34,11 @@ func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/media/mediatool/adapter/postgres", "workspace.project")
 }
 
+func TestPromptUsesOwningReferenceReaders(t *testing.T) {
+	assertNoPackageTableReferences(t, "internal/creation/prompt/adapter/postgres", "media.")
+	assertNoPackageTableReferences(t, "internal/creation/prompt/adapter/postgres", "bible.")
+}
+
 func TestMediaUsesOwnerForDepthCleanup(t *testing.T) {
 	dir := filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres")
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
