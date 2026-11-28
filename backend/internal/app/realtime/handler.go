@@ -9,7 +9,7 @@ import (
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
-	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
@@ -40,7 +40,7 @@ type Handler struct {
 func NewHandler(processed processedStore, sink eventSink) *Handler {
 	return &Handler{
 		routes: map[string]projection{
-			operation.StatusChangedTopic:        {decode: projectOperationStatus, label: "realtime"},
+			operationdomain.StatusChangedTopic:  {decode: projectOperationStatus, label: "realtime"},
 			workspacesource.ProjectChangedTopic: {decode: projectChanged, label: "project realtime"},
 			billing.BudgetChangedTopic:          {decode: projectBudgetChanged, label: "budget realtime"},
 			billing.SettledTopic:                {decode: projectBillingSettled, label: "settlement realtime"},

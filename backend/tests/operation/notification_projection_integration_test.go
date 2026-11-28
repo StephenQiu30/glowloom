@@ -17,7 +17,6 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"gorm.io/gorm"
 
-	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
@@ -95,7 +94,7 @@ func assertOperationNotificationKafka(t *testing.T, database *gorm.DB, actor ide
 	}
 	sink := &notificationSourceSink{event: event.EventID.String()}
 	svc := identity.NewNotifications(pgidentity.NewNotificationStore(database), time.Now)
-	handler := &notificationSourceConsumer{next: identityevent.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(database), sink), operationdomain.StatusChangedTopic, svc), event: event.EventID}
+	handler := &notificationSourceConsumer{next: realtimewire.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(database), sink), svc), event: event.EventID}
 	consumer, err := kafkainbox.NewConsumer(brokers, "notification-realtime-test-"+uuid.NewString(), []string{operationdomain.StatusChangedTopic}, handler)
 	if err != nil {
 		t.Fatal(err)

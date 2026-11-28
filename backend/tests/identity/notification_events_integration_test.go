@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 
-	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
@@ -36,7 +35,18 @@ func (s *notificationEventSink) Publish(_ context.Context, _ realtime.Event) err
 
 func taskNotificationRecord(t *testing.T, event, project, operation uuid.UUID, recipient *uuid.UUID, status string, now time.Time) inbox.Record {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{"event_id": event, "event_type": operationdomain.StatusChangedTopic, "occurred_at": now, "project_id": project, "recipient_id": recipient, "aggregate": map[string]any{"type": "operation", "id": operation}, "data": map[string]any{"target_type": "free", "status": status}})
+	envelope := map[string]any{
+		"event_id": event, "event_type": operationdomain.StatusChangedTopic, "project_id": project,
+		"aggregate": map[string]any{"type": "operation", "id": operation},
+		"data":      map[string]any{"target_type": "free", "status": status},
+	}
+	if !now.IsZero() {
+		envelope["occurred_at"] = now
+	}
+	if recipient != nil {
+		envelope["recipient_id"] = recipient
+	}
+	payload, err := json.Marshal(envelope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +63,7 @@ func TestNotificationsTaskEventProjectionAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	sink := &notificationEventSink{}
-	handler := identityevent.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(tx), sink), operationdomain.StatusChangedTopic, svc)
+	handler := realtimewire.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(tx), sink), svc)
 	event, project, operation := uuid.New(), uuid.New(), uuid.New()
 	record := taskNotificationRecord(t, event, project, operation, &user.ID, "completed", now)
 	for i := 0; i < 2; i++ {
@@ -84,7 +94,7 @@ func TestNotificationsTaskEventProjectionAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err = handler.Handle(t.Context(), taskNotificationRecord(t, uuid.New(), project, uuid.New(), nil, "completed", now)); err != nil {
+	if err = handler.Handle(t.Context(), taskNotificationRecord(t, uuid.New(), project, uuid.New(), nil, "completed", time.Time{})); err != nil {
 		t.Fatal("historical envelope", err)
 	}
 	if page, err = svc.Inbox(t.Context(), user, app.NotificationFilter{Category: "task"}); err != nil || len(page.Items) != 1 {

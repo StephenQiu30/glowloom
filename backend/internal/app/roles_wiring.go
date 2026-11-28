@@ -32,8 +32,6 @@ import (
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	operationstaging "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
-	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
@@ -160,7 +158,7 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 	realtimeHandler := realtimewire.NewHandler(processed, redisrealtime.NewSink(redisConn.Client))
 	notifications := identityapp.NewNotifications(pgidentity.NewNotificationStore(dbConn.DB), time.Now)
 	realtimeConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, realtimeConsumerGroup, realtimeHandler.Topics(),
-		identityevent.WithOperationNotifications(realtimeHandler, operationdomain.StatusChangedTopic, notifications))
+		realtimewire.WithOperationNotifications(realtimeHandler, notifications))
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure relay realtime consumer: %w", err)
 	}

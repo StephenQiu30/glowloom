@@ -20,7 +20,7 @@ import (
 func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 	database := operationStoreDB(t)
 	actor, projectID := operationStoreProject(t, database)
-	_, operationID, _, reservationID := operationStoreRows(t, database, actor, projectID)
+	batchID, operationID, _, reservationID := operationStoreRows(t, database, actor, projectID)
 	store := operationStore(database)
 	billingStore := pgbilling.NewStore(database)
 	if err := database.Exec(`UPDATE billing.budget SET reserved_micros = 10 WHERE project_id = ?::uuid`, projectID.String()).Error; err != nil {
@@ -105,17 +105,42 @@ func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 		t.Fatalf("replay wrote settle=%d release=%d", ledgerSettles, ledgerReleases)
 	}
 	var payload []byte
-	if err := database.Raw(`SELECT payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed.v1' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&payload); err != nil {
+	var outboxID uuid.UUID
+	var partitionKey string
+	if err := database.Raw(`SELECT id, partition_key, payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed.v1' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&outboxID, &partitionKey, &payload); err != nil {
 		t.Fatal("terminal source outbox", err)
 	}
 	var envelope struct {
+		EventID     uuid.UUID `json:"event_id"`
+		EventType   string    `json:"event_type"`
+		OccurredAt  time.Time `json:"occurred_at"`
+		OrgID       uuid.UUID `json:"org_id"`
+		ProjectID   uuid.UUID `json:"project_id"`
 		RecipientID uuid.UUID `json:"recipient_id"`
-		Data        struct {
-			Status string `json:"status"`
+		Aggregate   struct {
+			Type string    `json:"type"`
+			ID   uuid.UUID `json:"id"`
+		} `json:"aggregate"`
+		Actor struct {
+			Kind string          `json:"kind"`
+			ID   json.RawMessage `json:"id"`
+		} `json:"actor"`
+		Data struct {
+			BatchID    uuid.UUID       `json:"batch_id"`
+			TargetType string          `json:"target_type"`
+			TargetID   json.RawMessage `json:"target_id"`
+			Status     string          `json:"status"`
+			Progress   json.RawMessage `json:"progress"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.RecipientID != actor.ID || envelope.Data.Status != "completed" {
-		t.Fatal("terminal outbox lost source-confirmed recipient", envelope, err)
+	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.EventID == uuid.Nil || envelope.EventID != outboxID || partitionKey != projectID.String() ||
+		envelope.EventType != "glowloom.operation.status_changed.v1" || envelope.OccurredAt.IsZero() ||
+		envelope.OrgID != actor.OrgID || envelope.ProjectID != projectID || envelope.RecipientID != actor.ID ||
+		envelope.Aggregate.Type != "operation" || envelope.Aggregate.ID != operationID ||
+		envelope.Actor.Kind != "system" || string(envelope.Actor.ID) != "null" ||
+		envelope.Data.BatchID != batchID || envelope.Data.TargetType != "free" || envelope.Data.Status != "completed" ||
+		envelope.Data.TargetID != nil || envelope.Data.Progress != nil {
+		t.Fatalf("terminal outbox v1 envelope = %+v, error = %v", envelope, err)
 	}
 	t.Run("notification_projection_kafka", func(t *testing.T) {
 		assertOperationNotificationKafka(t, database, actor, projectID, operationID, payload)
