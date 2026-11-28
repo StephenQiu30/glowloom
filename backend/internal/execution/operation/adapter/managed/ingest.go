@@ -25,7 +25,7 @@ type IngestStore interface {
 
 // ArtifactIngest consumes immutable supplier evidence without exposing Media storage.
 type ArtifactIngest interface {
-	IngestArtifacts(context.Context, application.ProviderDispatchIdentity, application.ManagedResult, *application.WorkflowControlDelivery) error
+	IngestArtifacts(context.Context, application.ManagedResult, *application.WorkflowControlDelivery) error
 }
 
 // IngestActivities retains worker and original-result checks before owner delegation.
@@ -106,5 +106,5 @@ func (a *IngestActivities) ingestResult(ctx context.Context, identity applicatio
 	if a.media == nil {
 		return errors.New("media ingest unavailable")
 	}
-	return a.media.IngestArtifacts(ctx, identity, *result, d)
+	return a.media.IngestArtifacts(ctx, *result, d)
 }

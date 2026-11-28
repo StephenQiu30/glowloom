@@ -3,6 +3,7 @@ package operation_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,7 +129,7 @@ func TestTerminalPaidManifestRestoresOriginalDeliveryWithoutNewGeneration(t *tes
 
 // A loopback S3 wire keeps actual media ingest/probe/renderer/PG boundaries in
 // this fixture. It never contacts an object-storage service.
-func originalDeliveryObjects(t *testing.T, db *gorm.DB, identity application.ProviderDispatchIdentity, second uuid.UUID) (*objectstorage.Registry, func(func() error)) {
+func originalDeliveryObjects(t *testing.T, db *gorm.DB, identity application.ProviderDispatchIdentity, second uuid.UUID) (*objectstorage.Registry, func(func() error), func(string, []byte)) {
 	t.Helper()
 	var mu sync.Mutex
 	entries := map[string]stageTestObject{}
@@ -196,7 +197,20 @@ func originalDeliveryObjects(t *testing.T, db *gorm.DB, identity application.Pro
 	require.NoError(t, err)
 	_, err = pgmedia.NewStorageRoutes(db).PinStorageWork(t.Context(), mediaapp.StorageWorkOwner{Kind: mediaapp.StorageWorkKindOperation, OwnerID: identity.ProjectID, WorkID: identity.OperationID})
 	require.NoError(t, err)
-	return objects, func(hook func() error) { mu.Lock(); interrupted = false; afterWrite = hook; mu.Unlock() }
+	resume := func(hook func() error) { mu.Lock(); interrupted = false; afterWrite = hook; mu.Unlock() }
+	replace := func(key string, data []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		for objectPath, entry := range entries {
+			if strings.HasSuffix(objectPath, "/"+key) {
+				entry.data, entry.info.Size, entry.info.SHA256 = data, int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data))
+				entries[objectPath] = entry
+				return
+			}
+		}
+		t.Fatalf("fixture object missing: %s", key)
+	}
+	return objects, resume, replace
 }
 
 // nextOriginalDeliveryRevision uses the deployment's positive decimal ordering.
@@ -286,7 +300,7 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 	require.NoError(t, db.Raw(`SELECT u.id,u.org_id,u.role FROM identity."user" u JOIN operation.operation o ON o.confirmed_by=u.id WHERE o.id=?`, i.OperationID).Scan(&actor).Error)
 	actor = identityfixture.Session(t, db, actor)
 	second := uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-asset/"+i.OperationID.String()+"/2"))
-	objects, resume := originalDeliveryObjects(t, db, i, second)
+	objects, resume, replace := originalDeliveryObjects(t, db, i, second)
 	ingest := operationLegacyIngest(db, objects, results, app.NewMediaWorkerScopeAccess, store)
 	before, err := readDispatchBudget(t.Context(), db, i.OperationID)
 	require.NoError(t, err)
@@ -294,6 +308,10 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 	require.NoError(t, err)
 	require.True(t, receipt.Accepted)
 	delivery := application.WorkflowControlDelivery{EventID: receipt.EventID, RequestID: receipt.RequestID, ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: i.ProjectID, TargetID: i.OperationID, TargetType: "operation", Action: "recover"}
+	archiveRepo := pgmedia.NewScopedIngestRepository(db, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{}).
+		ForOriginalDelivery(func(tx *gorm.DB, _ uuid.UUID) (uuid.UUID, error) {
+			return store.AuthorizeOriginalDelivery(tx, delivery)
+		})
 	t.Run("requires a transaction and its authorized project", func(t *testing.T) {
 		project, err := store.AuthorizeOriginalDelivery(db, delivery)
 		require.ErrorIs(t, err, pgoperation.ErrUnavailable)
@@ -311,11 +329,7 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 			ProviderKey: &provider, ModelKey: &model, Region: &region,
 			ModerationStatus: mediadomain.ModerationPending, Revision: 1, CreateTime: now, UpdateTime: now,
 		}
-		repo := pgmedia.NewScopedIngestRepository(db, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{}).
-			ForOriginalDelivery(func(tx *gorm.DB, _ uuid.UUID) (uuid.UUID, error) {
-				return store.AuthorizeOriginalDelivery(tx, delivery)
-			})
-		_, err = repo.SaveOutput(t.Context(), asset, nil, 1, uuid.New())
+		_, err = archiveRepo.SaveOutput(t.Context(), asset, nil, 1, uuid.New())
 		require.ErrorIs(t, err, pgmedia.ErrOperationNotIngesting)
 		var stored int64
 		require.NoError(t, db.Raw(`SELECT count(*) FROM media.media_asset WHERE id=?`, assetID).Row().Scan(&stored))
@@ -369,6 +383,32 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 	require.Equal(t, "ready", detail.BillingOutcome.DeliveryState)
 	require.Equal(t, "confirm", detail.BillingOutcome.Regenerate)
 	require.Len(t, detail.Outputs, 2)
+	t.Run("rejects a coherent replacement of the archived original", func(t *testing.T) {
+		var stored struct {
+			ObjectKey        string
+			ObjectLocationID uuid.UUID
+		}
+		require.NoError(t, db.Raw(`SELECT object_key,object_location_id FROM media.media_asset WHERE id=?`, second).Scan(&stored).Error)
+		update := func(bytes []byte) {
+			replace(stored.ObjectKey, bytes)
+			digest := fmt.Sprintf("%x", sha256.Sum256(bytes))
+			require.NoError(t, db.Exec(`UPDATE media.media_asset SET byte_size=?,sha256=? WHERE id=?`, len(bytes), digest, second).Error)
+			require.NoError(t, db.Exec(`UPDATE media.object_location SET byte_size=?,sha256=? WHERE id=?`, len(bytes), digest, stored.ObjectLocationID).Error)
+		}
+		update(images[0].Bytes)
+		manifest, err := results.Verify(t.Context(), i)
+		require.NoError(t, err)
+		require.NotNil(t, manifest)
+		expected := make([]mediaapp.ArtifactContent, 0, len(manifest.Artifacts))
+		for _, artifact := range manifest.Artifacts {
+			expected = append(expected, mediaapp.ArtifactContent{SizeBytes: artifact.Size, MIMEType: artifact.MIME, SHA256: artifact.SHA256})
+		}
+		completeErr := archiveRepo.CompleteGeneratedWork(t.Context(), i.OperationID, expected)
+		err = ingest.IngestOriginal(t.Context(), delivery)
+		update(images[1].Bytes)
+		require.ErrorIs(t, err, mediaapp.ErrObjectMismatch)
+		require.ErrorIs(t, completeErr, mediaapp.ErrObjectMismatch)
+	})
 	// Generated provenance cannot be stripped even before a read is attempted.
 	var missingSource *pgconn.PgError
 	err = db.Exec(`UPDATE media.media_asset SET source_operation_id=NULL WHERE id=?`, second).Error
@@ -612,7 +652,7 @@ func TestRecoveredAudioShowsOnlyOriginalSubtitle(t *testing.T) {
 	receipt, err := store.RequestWorkflowControl(t.Context(), actor, application.WorkflowControlInput{ProjectID: i.ProjectID, TargetID: i.OperationID, TargetType: "operation", Action: "recover", RequestID: uuid.NewString()})
 	require.NoError(t, err)
 	d := application.WorkflowControlDelivery{TargetID: i.OperationID, ProjectID: i.ProjectID, OrgID: actor.OrgID, ActorID: actor.ID, Action: "recover", TargetType: "operation", RequestID: receipt.RequestID, EventID: receipt.EventID}
-	objects, _ := originalDeliveryObjects(t, db, i, uuid.Nil)
+	objects, _, _ := originalDeliveryObjects(t, db, i, uuid.Nil)
 	ingest := operationLegacyIngest(db, objects, results, app.NewMediaWorkerScopeAccess, store)
 	require.NoError(t, ingest.IngestOriginal(t.Context(), d))
 	after, err := store.ReadPublicTask(t.Context(), actor, i.ProjectID, i.OperationID)

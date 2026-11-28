@@ -47,7 +47,7 @@ func TestProjectArtifactRoutedPostgresAndNativeCOS(t *testing.T) {
 	if e = repo.RecordModeration(t.Context(), op, uuid.MustParse(output.OutputID), domain.ModerationPassed, ""); e != nil {
 		t.Fatal(e)
 	}
-	if e = repo.CompleteGeneratedWork(t.Context(), op, 1); e != nil {
+	if e = repo.CompleteGeneratedWork(t.Context(), op, []media.ArtifactContent{{SizeBytes: output.ByteSize, MIMEType: output.MIMEType, SHA256: output.SHA256}}); e != nil {
 		t.Fatal(e)
 	}
 	// The controlled TLS fixture uses the same validated environment projection.

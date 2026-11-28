@@ -2,7 +2,6 @@ package operation
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -38,7 +37,7 @@ func NewRoutedIngestActivities(db *gorm.DB, registry *objectstorage.Registry, re
 	return managed.NewIngestActivities(store, results, &legacyArtifactIngest{db: db, registry: registry, results: results, scopes: scopes, store: store})
 }
 
-func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, identity application.ProviderDispatchIdentity, result application.ManagedResult, d *application.WorkflowControlDelivery) error {
+func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, result application.ManagedResult, d *application.WorkflowControlDelivery) error {
 	if a.results == nil || a.registry == nil {
 		return mediaapp.ErrStorageNotReady
 	}
@@ -54,9 +53,20 @@ func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, identity app
 			return a.store.AuthorizeOriginalDelivery(tx, *d)
 		})
 	}
-	service := mediaapp.NewRoutedIngestService(repo, managedArtifactDownload{results: a.results, identity: identity}, mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(a.registry, mediapg.NewStorageRoutes(a.db)), mediapg.NewStorageRoutes(a.db))
+	routes := mediapg.NewStorageRoutes(a.db)
+	service := mediaapp.NewRoutedStagedIngestService(repo, nil, mediaflow.FFProber{}, mediaflow.FFRenderer{}, mediaobjects.NewGeneratedObjects(a.registry, routes), routes)
+	identity := result.Identity
+	contents := make([]mediaapp.ArtifactContent, 0, len(result.Artifacts))
 	for _, artifact := range result.Artifacts {
-		output, err := service.Ingest(ctx, mediaapp.IngestInput{OperationID: identity.OperationID.String(), SeqNo: artifact.Sequence, URL: strconv.Itoa(artifact.Sequence)})
+		content := mediaapp.ArtifactContent{SizeBytes: artifact.Size, MIMEType: artifact.MIME, SHA256: artifact.SHA256}
+		staged := mediaapp.StagedArtifact{ProjectID: identity.ProjectID, ArtifactContent: content, Download: func(ctx context.Context) (*mediaapp.Downloaded, error) {
+			data, err := a.results.ReadArtifact(ctx, identity, artifact)
+			if err != nil {
+				return nil, err
+			}
+			return generatedTempArtifact(data, artifact.MIME)
+		}}
+		output, err := service.IngestStaged(ctx, identity.OperationID, artifact.Sequence, staged)
 		if err != nil {
 			return err
 		}
@@ -67,23 +77,7 @@ func (a *legacyArtifactIngest) IngestArtifacts(ctx context.Context, identity app
 		if err := repo.RecordModeration(ctx, identity.OperationID, outputID, mediadomain.ModerationPassed, ""); err != nil {
 			return err
 		}
+		contents = append(contents, content)
 	}
-	return repo.CompleteGeneratedWork(ctx, identity.OperationID, len(result.Artifacts))
-}
-
-type managedArtifactDownload struct {
-	results  *application.ManagedResults
-	identity application.ProviderDispatchIdentity
-}
-
-func (d managedArtifactDownload) Download(ctx context.Context, value string) (*mediaapp.Downloaded, error) {
-	seq, err := strconv.Atoi(value)
-	if err != nil || seq < 1 || seq > 8 {
-		return nil, application.ErrInvalidProviderCall
-	}
-	artifact, data, err := d.results.ReadArtifact(ctx, d.identity, seq)
-	if err != nil {
-		return nil, err
-	}
-	return generatedTempArtifact(data, artifact.MIME)
+	return repo.CompleteGeneratedWork(ctx, identity.OperationID, contents)
 }

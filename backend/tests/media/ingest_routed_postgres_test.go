@@ -192,7 +192,7 @@ func TestRoutedIngestRealPostgresAndNativeCOSPreserveFrozenWork(t *testing.T) {
 	if err := repo.RecordModeration(t.Context(), op, uuid.MustParse(out.OutputID), domain.ModerationPassed, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.CompleteGeneratedWork(t.Context(), op, 1); err != nil {
+	if err := repo.CompleteGeneratedWork(t.Context(), op, []media.ArtifactContent{{SizeBytes: out.ByteSize, MIMEType: out.MIMEType, SHA256: out.SHA256}}); err != nil {
 		t.Fatal("complete all managed outputs", err)
 	}
 	replay, err := service.Ingest(t.Context(), input)

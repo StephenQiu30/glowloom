@@ -107,18 +107,32 @@ type Downloader interface {
 }
 
 // StagedSource verifies the receipt against the durable operation and output
-// before exposing immutable image facts and a deferred private download.
+// before exposing immutable artifact facts and a deferred private download.
 type StagedSource interface {
 	Bind(context.Context, uuid.UUID, int, json.RawMessage) (StagedArtifact, error)
 }
 
-// StagedArtifact contains the verified image facts needed to admit or replay a result.
-type StagedArtifact struct {
-	ProjectID uuid.UUID
+// ArtifactContent is the expected byte identity of a generated original.
+type ArtifactContent struct {
 	SizeBytes int64
 	MIMEType  string
 	SHA256    string
-	Download  func(context.Context) (*Downloaded, error)
+}
+
+// Kind returns the top-level media type used to validate an ingest candidate.
+func (a ArtifactContent) Kind() domain.Kind {
+	kind, subtype, ok := strings.Cut(a.MIMEType, "/")
+	if !ok || subtype == "" {
+		return ""
+	}
+	return domain.Kind(kind)
+}
+
+// StagedArtifact contains the verified facts needed to admit or replay a result.
+type StagedArtifact struct {
+	ProjectID uuid.UUID
+	ArtifactContent
+	Download func(context.Context) (*Downloaded, error)
 }
 
 // Prober verifies the downloaded bytes and extracts media metadata.
@@ -147,35 +161,61 @@ type IngestService struct {
 
 // Ingest transfers one result and atomically registers its media and output rows.
 func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOutput, error) {
-	if s == nil || s.repo == nil || s.prober == nil || s.renderer == nil || s.objects == nil {
+	if !s.configured() {
 		return IngestOutput{}, ErrUnavailable
 	}
 	opID, err := uuid.Parse(input.OperationID)
 	if err != nil || opID == uuid.Nil || input.SeqNo < 1 || input.SeqNo > 8 || (input.URL == "") == (input.Receipt == nil) {
 		return IngestOutput{}, ErrInvalidIngest
 	}
-	var artifact StagedArtifact
 	if input.Receipt != nil {
 		if s.staged == nil {
 			return IngestOutput{}, ErrInvalidIngest
 		}
-		artifact, err = s.staged.Bind(ctx, opID, input.SeqNo, *input.Receipt)
+		artifact, err := s.staged.Bind(ctx, opID, input.SeqNo, *input.Receipt)
 		if err != nil {
 			return IngestOutput{}, fmt.Errorf("validate staged media receipt: %w", err)
 		}
-		if artifact.Download == nil {
-			return IngestOutput{}, ErrInvalidIngest
-		}
-	} else if s.downloader == nil {
+		return s.IngestStaged(ctx, opID, input.SeqNo, artifact)
+	}
+	if s.downloader == nil {
 		return IngestOutput{}, ErrInvalidIngest
 	}
-	if existing, found, err := s.repo.FindOutput(ctx, opID, input.SeqNo); err != nil {
+	return s.ingest(ctx, opID, input.SeqNo, nil, func(ctx context.Context) (*Downloaded, error) {
+		return s.downloader.Download(ctx, input.URL)
+	})
+}
+
+// IngestStaged uses the receipt already verified by the artifact's owner.
+func (s *IngestService) IngestStaged(ctx context.Context, opID uuid.UUID, sequence int, artifact StagedArtifact) (IngestOutput, error) {
+	if !s.configured() {
+		return IngestOutput{}, ErrUnavailable
+	}
+	if opID == uuid.Nil || sequence < 1 || sequence > 8 || artifact.ProjectID == uuid.Nil || artifact.Download == nil || artifact.SizeBytes < 1 || len(artifact.SHA256) != 64 {
+		return IngestOutput{}, ErrInvalidIngest
+	}
+	switch artifact.Kind() {
+	case domain.KindImage, domain.KindVideo, domain.KindAudio:
+	default:
+		return IngestOutput{}, ErrInvalidIngest
+	}
+	return s.ingest(ctx, opID, sequence, &artifact, artifact.Download)
+}
+
+func (s *IngestService) configured() bool {
+	return s != nil && s.repo != nil && s.prober != nil && s.renderer != nil && s.objects != nil
+}
+
+func (a StagedArtifact) matchesOutput(output IngestOutput) bool {
+	return output.ProjectID == a.ProjectID && output.Kind == string(a.Kind()) && a.ArtifactContent == (ArtifactContent{SizeBytes: output.ByteSize, MIMEType: output.MIMEType, SHA256: output.SHA256})
+}
+
+func (s *IngestService) ingest(ctx context.Context, opID uuid.UUID, sequence int, artifact *StagedArtifact, download func(context.Context) (*Downloaded, error)) (IngestOutput, error) {
+	if existing, found, err := s.repo.FindOutput(ctx, opID, sequence); err != nil {
 		return IngestOutput{}, fmt.Errorf("find media output: %w", err)
 	} else if found {
-		if input.Receipt != nil {
-			if existing.Kind != string(domain.KindImage) || existing.ByteSize != artifact.SizeBytes || existing.MIMEType != artifact.MIMEType || existing.SHA256 != artifact.SHA256 {
-				return IngestOutput{}, ErrObjectMismatch
-			}
+		if artifact != nil && !artifact.matchesOutput(existing) {
+			return IngestOutput{}, ErrObjectMismatch
 		}
 		target, err := s.ingestTarget(ctx, opID, existing.ProjectID)
 		if err != nil {
@@ -213,19 +253,14 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 	if err != nil {
 		return IngestOutput{}, fmt.Errorf("load source operation: %w", err)
 	}
-	if input.Receipt != nil && artifact.ProjectID != op.ProjectID {
+	if artifact != nil && (artifact.ProjectID != op.ProjectID || artifact.Kind() != op.OutputKind) {
 		return IngestOutput{}, ErrInvalidIngest
 	}
 	target, err := s.ingestTarget(ctx, op.ID, op.ProjectID)
 	if err != nil {
 		return IngestOutput{}, err
 	}
-	var downloaded *Downloaded
-	if input.Receipt != nil {
-		downloaded, err = artifact.Download(ctx)
-	} else {
-		downloaded, err = s.downloader.Download(ctx, input.URL)
-	}
+	downloaded, err := download(ctx)
 	if err != nil {
 		return IngestOutput{}, fmt.Errorf("download media result: %w", err)
 	}
@@ -233,6 +268,9 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 		return IngestOutput{}, ErrInvalidIngest
 	}
 	defer func() { _ = downloaded.Close() }()
+	if artifact != nil && artifact.ArtifactContent != (ArtifactContent{SizeBytes: downloaded.Size, MIMEType: downloaded.MIMEType, SHA256: downloaded.SHA256}) {
+		return IngestOutput{}, ErrObjectMismatch
+	}
 	probe, err := s.prober.Probe(ctx, downloaded)
 	if err != nil {
 		return IngestOutput{}, fmt.Errorf("probe media result: %w", err)
@@ -260,8 +298,8 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 			_ = rendition.Result.Close()
 		}
 	}()
-	assetID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-asset/"+opID.String()+"/"+strconv.Itoa(input.SeqNo)))
-	outputID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("operation-output/"+opID.String()+"/"+strconv.Itoa(input.SeqNo)))
+	assetID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("media-asset/"+opID.String()+"/"+strconv.Itoa(sequence)))
+	outputID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("operation-output/"+opID.String()+"/"+strconv.Itoa(sequence)))
 	objectKey := path.Join("projects", op.ProjectID.String(), string(probe.Kind),
 		op.CreateTime.UTC().Format("2006"), op.CreateTime.UTC().Format("01"), assetID.String()+"."+probe.Extension)
 	if _, err := downloaded.File.Seek(0, io.SeekStart); err != nil {
@@ -320,9 +358,12 @@ func (s *IngestService) Ingest(ctx context.Context, input IngestInput) (IngestOu
 		}
 		toSave = append(toSave, rendition)
 	}
-	result, err := s.repo.SaveOutput(ctx, asset, toSave, input.SeqNo, outputID)
+	result, err := s.repo.SaveOutput(ctx, asset, toSave, sequence, outputID)
 	if err != nil {
 		return IngestOutput{}, fmt.Errorf("register media output: %w", err)
+	}
+	if artifact != nil && !artifact.matchesOutput(result) {
+		return IngestOutput{}, ErrObjectMismatch
 	}
 	return result, nil
 }

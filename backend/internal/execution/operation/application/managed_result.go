@@ -20,6 +20,20 @@ type ManagedArtifact struct {
 	DurationMS int64  `json:"duration_ms,omitempty"`
 }
 
+func (a ManagedArtifact) valid() bool {
+	if a.Sequence < 1 || a.Sequence > 8 || a.Size < 1 || a.Size > 512<<20 || !validReceiptSHA256(a.SHA256) {
+		return false
+	}
+	switch a.MIME {
+	case "image/png", "image/jpeg", "image/webp", "audio/mpeg":
+		return a.Size <= 32<<20
+	case "video/mp4":
+		return true
+	default:
+		return false
+	}
+}
+
 // ManagedResultState distinguishes a recoverable accepted task from terminal output.
 type ManagedResultState string
 
@@ -69,20 +83,7 @@ func (r ManagedResult) Validate() error {
 		return ErrInvalidProviderCall
 	}
 	for i, a := range r.Artifacts {
-		if a.Sequence != i+1 || a.Size < 1 || a.Size > 512<<20 || !validReceiptSHA256(a.SHA256) {
-			return ErrInvalidProviderCall
-		}
-		switch a.MIME {
-		case "image/png", "image/jpeg", "image/webp":
-			if a.Size > 32<<20 {
-				return ErrInvalidProviderCall
-			}
-		case "audio/mpeg":
-			if a.Size > 32<<20 {
-				return ErrInvalidProviderCall
-			}
-		case "video/mp4":
-		default:
+		if a.Sequence != i+1 || !a.valid() {
 			return ErrInvalidProviderCall
 		}
 	}
@@ -92,7 +93,6 @@ func (r ManagedResult) Validate() error {
 // ManagedResultRepository persists exact evidence, checking the claimed dispatch.
 type ManagedResultRepository interface {
 	SaveManagedResult(context.Context, ManagedResult) error
-	ReadManagedResult(context.Context, ProviderDispatchIdentity) (*ManagedResult, error)
 }
 
 // ManagedResults stages manifests independently of database acknowledgements.
@@ -243,41 +243,40 @@ func (s *ManagedResults) recover(ctx context.Context, i ProviderDispatchIdentity
 	return nil, nil
 }
 
-// ReadArtifact verifies server-derived object metadata and bounded bytes.
-func (s *ManagedResults) ReadArtifact(ctx context.Context, i ProviderDispatchIdentity, seq int) (ManagedArtifact, []byte, error) {
-	if s != nil && s.factory != nil {
+// ReadArtifact verifies object metadata and bytes against the artifact already
+// selected from the accepted result.
+func (s *ManagedResults) ReadArtifact(ctx context.Context, i ProviderDispatchIdentity, a ManagedArtifact) ([]byte, error) {
+	if s == nil || i.Validate() != nil || i.Attempt != 1 || !a.valid() {
+		return nil, ErrInvalidProviderCall
+	}
+	if s.factory != nil {
 		scoped, err := s.scoped(ctx, i)
 		if err != nil {
-			return ManagedArtifact{}, nil, err
+			return nil, err
 		}
-		return scoped.ReadArtifact(ctx, i, seq)
+		s = scoped
 	}
-	r, err := s.repo.ReadManagedResult(ctx, i)
-	if err != nil {
-		return ManagedArtifact{}, nil, err
+	if s.objects == nil {
+		return nil, ErrInvalidProviderCall
 	}
-	if r == nil || r.State != ManagedResultSucceeded || seq < 1 || seq > len(r.Artifacts) {
-		return ManagedArtifact{}, nil, ErrProviderCallConflict
-	}
-	a := r.Artifacts[seq-1]
-	key := managedArtifactKey(i, seq)
+	key := managedArtifactKey(i, a.Sequence)
 	info, err := s.objects.Stat(ctx, key)
 	if err != nil {
-		return ManagedArtifact{}, nil, err
+		return nil, err
 	}
 	if info.Size != a.Size || info.ContentType != a.MIME || info.SHA256 != a.SHA256 {
-		return ManagedArtifact{}, nil, ErrProviderCallConflict
+		return nil, ErrProviderCallConflict
 	}
 	body, err := s.objects.Open(ctx, key)
 	if err != nil {
-		return ManagedArtifact{}, nil, err
+		return nil, err
 	}
 	data, readErr := io.ReadAll(io.LimitReader(body, a.Size+1))
 	closeErr := body.Close()
 	if readErr != nil || closeErr != nil || int64(len(data)) != a.Size || imageDigest(data) != a.SHA256 {
-		return ManagedArtifact{}, nil, ErrProviderCallConflict
+		return nil, ErrProviderCallConflict
 	}
-	return a, data, nil
+	return data, nil
 }
 
 func (s *ManagedResults) writeArtifact(ctx context.Context, key string, data []byte, mime, digest string) error {

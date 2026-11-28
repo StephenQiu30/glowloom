@@ -3,6 +3,7 @@ package operation_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,9 +23,6 @@ func (r *managedRecords) SaveManagedResult(_ context.Context, v application.Mana
 	}
 	r.result = &v
 	return nil
-}
-func (r *managedRecords) ReadManagedResult(_ context.Context, _ application.ProviderDispatchIdentity) (*application.ManagedResult, error) {
-	return r.result, nil
 }
 func TestManagedManifestRecoversAfterDatabaseFailure(t *testing.T) {
 	objects := &stageTestObjects{entries: make(map[string]stageTestObject)}
@@ -57,8 +55,12 @@ func TestManagedAudioArtifactKeepsPrivateRecoveryEvidence(t *testing.T) {
 	recovered, err := service.Recover(t.Context(), identity)
 	require.NoError(t, err)
 	require.Equal(t, result, *recovered)
-	saved, data, err := service.ReadArtifact(t.Context(), identity, 1)
+	data, err := service.ReadArtifact(t.Context(), recovered.Identity, recovered.Artifacts[0])
 	require.NoError(t, err)
-	require.Equal(t, "audio/mpeg", saved.MIME)
+	require.Equal(t, "audio/mpeg", recovered.Artifacts[0].MIME)
 	require.Equal(t, audio, data)
+	wrong := recovered.Artifacts[0]
+	wrong.SHA256 = strings.Repeat("a", 64)
+	_, err = service.ReadArtifact(t.Context(), recovered.Identity, wrong)
+	require.ErrorIs(t, err, application.ErrProviderCallConflict)
 }

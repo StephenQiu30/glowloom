@@ -53,8 +53,9 @@ func (r *IngestReader) Bind(ctx context.Context, operation uuid.UUID, sequence i
 		return application.StagedArtifact{}, classifyReceiptError(err)
 	}
 	return application.StagedArtifact{
-		ProjectID: receipt.Identity.ProjectID, SizeBytes: output.SizeBytes, MIMEType: output.MIMEType, SHA256: output.SHA256,
-		Download: func(ctx context.Context) (*application.Downloaded, error) { return r.download(ctx, receipt) },
+		ProjectID:       receipt.Identity.ProjectID,
+		ArtifactContent: application.ArtifactContent{SizeBytes: output.SizeBytes, MIMEType: output.MIMEType, SHA256: output.SHA256},
+		Download:        func(ctx context.Context) (*application.Downloaded, error) { return r.download(ctx, receipt) },
 	}, nil
 }
 

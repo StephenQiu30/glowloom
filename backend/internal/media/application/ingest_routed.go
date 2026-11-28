@@ -27,7 +27,8 @@ func NewRoutedIngestService(repo Repository, downloader Downloader, prober Probe
 	return &IngestService{repo: repo, downloader: downloader, prober: prober, renderer: renderer, objects: objects, targets: targets, now: time.Now}
 }
 
-// NewRoutedStagedIngestService accepts a private receipt without changing its route.
+// NewRoutedStagedIngestService accepts owner-verified artifacts on the frozen
+// route. A source is required only for decoding wire receipts in Ingest.
 func NewRoutedStagedIngestService(repo Repository, source StagedSource, prober Prober, renderer Renderer, objects RoutedIngestObjects, targets IngestWorkReader) *IngestService {
 	return &IngestService{repo: repo, staged: source, prober: prober, renderer: renderer, objects: objects, targets: targets, now: time.Now}
 }
