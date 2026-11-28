@@ -14,7 +14,8 @@ import {
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import {
   AudioLines,
   Box,
@@ -60,11 +61,7 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import { SubjectList } from "@/components/subjects/subject-list";
 import { subjectText, type Subject } from "@/components/subjects/contracts";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  RequestError,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import "./project-asset-dialog.css";
 import {
   defaultProjectPickerFilter,
@@ -121,6 +118,8 @@ export function ProjectAssetDialog({
 }) {
   const sessionIdentity = useOptionalSession();
   const space = useSpace();
+  const { context: dialogContext, current: dialogCurrent } =
+    useRequestDialogContext(onClose);
   const [unifiedSubject, setUnifiedSubject] = useState<UnifiedSubject | null>(
     null,
   );
@@ -143,9 +142,11 @@ export function ProjectAssetDialog({
   useEffect(() => {
     if (!initialUpload) return;
     // Mount the picker modal first so Radix keeps the upload modal accessible.
-    const frame = requestAnimationFrame(() => setUpload(true));
+    const frame = requestAnimationFrame(() => {
+      if (dialogContext.isCurrent()) setUpload(true);
+    });
     return () => cancelAnimationFrame(frame);
-  }, [initialUpload]);
+  }, [dialogContext, initialUpload]);
   const [revision, setRevision] = useState(0);
   const allowDocuments = reference && allowDocumentSelection;
   function toggle(asset: ProjectPickerAsset) {
@@ -160,6 +161,7 @@ export function ProjectAssetDialog({
             : items,
     );
   }
+  if (!dialogCurrent) return null;
   return (
     <>
       <Dialog
@@ -232,7 +234,9 @@ export function ProjectAssetDialog({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setUpload(true)}
+                    onClick={() => {
+                      if (dialogContext.isCurrent()) setUpload(true);
+                    }}
                   >
                     <Upload data-icon="inline-start" />
                     上传素材
@@ -277,6 +281,7 @@ export function ProjectAssetDialog({
                   filter,
                 ])}
                 projectID={projectID}
+                dialogContext={dialogContext}
                 actorID={sessionIdentity?.actor.id}
                 kind={kind}
                 selected={selected}
@@ -346,7 +351,7 @@ export function ProjectAssetDialog({
                 value="canvases"
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <ProjectPickerCanvases />
+                <ProjectPickerCanvases dialogContext={dialogContext} />
               </TabsContent>
             )}
           </Tabs>
@@ -394,14 +399,15 @@ export function ProjectAssetDialog({
                       : !subject)
               }
               onClick={async () => {
-                if (confirmLock.current) return;
+                if (confirmLock.current || !dialogContext.isCurrent()) return;
                 confirmLock.current = true;
                 setConfirming(true);
                 setConfirmError("");
                 const controller = new AbortController();
                 confirmRequest.current = controller;
-                const scope = getScopeGeneration(),
-                  session = getSessionGeneration();
+                const { signal, isCurrent } = captureRequestContext(
+                  controller.signal,
+                );
                 try {
                   if (tab === "assets") {
                     if (
@@ -420,7 +426,7 @@ export function ProjectAssetDialog({
                               project_id: projectID,
                               item_id: asset.libraryItemID,
                             },
-                            { signal: controller.signal },
+                            { signal },
                           );
                           const current = detail.media;
                           if (
@@ -448,7 +454,7 @@ export function ProjectAssetDialog({
                         }
                         const result = await getMediaPreview(
                           { pid: projectID, asset_id: asset.id! },
-                          { signal: controller.signal },
+                          { signal },
                         );
                         if (
                           !result.asset ||
@@ -463,12 +469,7 @@ export function ProjectAssetDialog({
                         return result.asset;
                       }),
                     );
-                    if (
-                      controller.signal.aborted ||
-                      scope !== getScopeGeneration() ||
-                      session !== getSessionGeneration()
-                    )
-                      return;
+                    if (!isCurrent()) return;
                     await onAdd(verified);
                   } else if (
                     unifiedSubject &&
@@ -481,7 +482,7 @@ export function ProjectAssetDialog({
                           id: unifiedSubject.id,
                           version: unifiedSubject.version_id,
                         },
-                        { signal: controller.signal },
+                        { signal },
                       ),
                       space.selected.id,
                       {
@@ -489,16 +490,11 @@ export function ProjectAssetDialog({
                         version_id: unifiedSubject.version_id,
                       },
                     );
-                    if (
-                      controller.signal.aborted ||
-                      scope !== getScopeGeneration() ||
-                      session !== getSessionGeneration()
-                    )
-                      return;
+                    if (!isCurrent()) return;
                     await onUnifiedSubject(verified);
                   } else if (subject) onSubject?.(subject);
                 } catch (error) {
-                  if (!controller.signal.aborted)
+                  if (isCurrent())
                     setConfirmError(
                       error instanceof RequestError
                         ? readErrorMessage(error)
@@ -533,6 +529,7 @@ export function ProjectAssetDialog({
           onClose={() => setUpload(false)}
           onUploaded={(asset) => {
             setUpload(false);
+            if (!dialogContext.isCurrent()) return;
             setRevision((v) => v + 1);
             if (
               asset &&
@@ -582,6 +579,7 @@ export function ProjectAssetDialog({
 
 function MaterialList({
   projectID,
+  dialogContext,
   actorID,
   kind,
   selected,
@@ -594,6 +592,7 @@ function MaterialList({
   allowDocuments,
 }: {
   projectID: string;
+  dialogContext: ReturnType<typeof captureRequestContext>;
   actorID?: string;
   kind: string;
   selected: ProjectPickerAsset[];
@@ -615,34 +614,32 @@ function MaterialList({
   const [retry, setRetry] = useState(0);
   const request = useRef<AbortController | null>(null);
   const busy = useRef(false);
-  async function read(index: number, controller: AbortController) {
-    return requireProjectPickerPage(
-      await listMediaLibrary(
-        projectPickerQuery(projectID, kind, query, index, filter, pageSize),
-        { signal: controller.signal },
+  const read = useCallback(
+    async (index: number, signal: AbortSignal) =>
+      requireProjectPickerPage(
+        await listMediaLibrary(
+          projectPickerQuery(projectID, kind, query, index, filter, pageSize),
+          { signal },
+        ),
+        projectID,
+        kind,
+        index,
+        actorID,
+        pageSize,
       ),
-      projectID,
-      kind,
-      index,
-      actorID,
-      pageSize,
-    );
-  }
+    [projectID, kind, query, filter, pageSize, actorID],
+  );
   useEffect(() => {
+    if (!dialogContext.isCurrent()) return;
     const controller = new AbortController();
     request.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const timer = setTimeout(
       () => {
-        void read(1, controller)
+        if (!isCurrent()) return;
+        void read(1, signal)
           .then((page) => {
-            if (
-              controller.signal.aborted ||
-              scope !== getScopeGeneration() ||
-              session !== getSessionGeneration()
-            )
-              return;
+            if (!isCurrent()) return;
             setItems(page.items);
             setPageIndex(page.page);
             setTotal(page.total);
@@ -650,7 +647,7 @@ function MaterialList({
             setError("");
           })
           .catch((e) => {
-            if (!controller.signal.aborted) setError(readErrorMessage(e));
+            if (isCurrent()) setError(readErrorMessage(e));
           })
           .finally(() => {
             if (!controller.signal.aborted) setLoading(false);
@@ -663,24 +660,19 @@ function MaterialList({
       controller.abort();
       request.current?.abort();
     };
-  }, [projectID, actorID, kind, retry, query, filter, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dialogContext, query, read, retry]);
   async function more() {
-    if (busy.current || loading || !hasMore) return;
+    if (busy.current || loading || !hasMore || !dialogContext.isCurrent())
+      return;
     busy.current = true;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setError("");
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
-      const scope = getScopeGeneration(),
-        session = getSessionGeneration();
-      const page = await read(pageIndex + 1, controller);
-      if (
-        controller.signal.aborted ||
-        scope !== getScopeGeneration() ||
-        session !== getSessionGeneration()
-      )
-        return;
+      const page = await read(pageIndex + 1, signal);
+      if (!isCurrent()) return;
       setItems((previous) => [
         ...new Map(
           [...previous, ...page.items!].map((a) => [a.id, a]),
@@ -690,7 +682,7 @@ function MaterialList({
       setTotal(page.total);
       setHasMore(page.hasMore);
     } catch (e) {
-      if (!controller.signal.aborted) setError(readErrorMessage(e));
+      if (isCurrent()) setError(readErrorMessage(e));
     } finally {
       busy.current = false;
       if (!controller.signal.aborted) setLoading(false);
@@ -740,6 +732,7 @@ function MaterialList({
             actions={
               <Button
                 onClick={() => {
+                  if (!dialogContext.isCurrent()) return;
                   setError("");
                   setLoading(true);
                   setRetry((v) => v + 1);

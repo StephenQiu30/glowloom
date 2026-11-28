@@ -34,11 +34,7 @@ import type {
   CanvasReferenceSource,
   CanvasSubjectReferenceSource,
 } from "@/components/generation/reference-source";
-import {
-  RequestError,
-  getSessionGeneration,
-  getScopeGeneration,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { flowError } from "@/components/generation/contracts";
 import {
   assistantSkills,
@@ -87,6 +83,7 @@ function AssistantPanel({
   referenceSources,
   subjectSources,
 }: Props) {
+  const [panelContext] = useState(captureRequestContext);
   const [sessions, setSessions] = useState<AssistantSession[]>([]),
     [current, setCurrent] = useState<AssistantSession | null>(null);
   const [error, setError] = useState(""),
@@ -103,6 +100,7 @@ function AssistantPanel({
   }, []);
   const onOperationReady = useCallback(
     (operationID: string, draftID: string) => {
+      if (!panelContext.isCurrent()) return;
       const update = (session: AssistantSession) => {
         const last = session.turns.at(-1);
         if (
@@ -123,7 +121,7 @@ function AssistantPanel({
       setCurrent((old) => (old ? update(old) : old));
       setSessions((old) => old.map(update));
     },
-    [],
+    [panelContext],
   );
   const controller = useRef<AbortController | null>(null),
     mounted = useRef(true),
@@ -146,11 +144,13 @@ function AssistantPanel({
     };
   }, []);
   useEffect(() => {
+    if (!panelContext.isCurrent()) return;
     const abort = new AbortController();
     controller.current = abort;
-    void listCanvasAssistantSessions({ id: canvasID }, { signal: abort.signal })
+    const { signal, isCurrent } = captureRequestContext(abort.signal);
+    void listCanvasAssistantSessions({ id: canvasID }, { signal })
       .then((data) => {
-        if (abort.signal.aborted) return;
+        if (!isCurrent()) return;
         if (!Array.isArray(data.items))
           throw new RequestError("invalid_receipt");
         const items = data.items.map((s) =>
@@ -168,50 +168,54 @@ function AssistantPanel({
         setLoaded(true);
       })
       .catch((e) => {
-        if (!abort.signal.aborted) setError(flowError(e));
+        if (isCurrent()) setError(flowError(e));
       });
     return () => abort.abort();
-  }, [canvasID, projectID, reload]);
+  }, [canvasID, projectID, reload, panelContext]);
   function accept(session: AssistantSession) {
     setCurrent(session);
     setSessions((old) => [session, ...old.filter((s) => s.id !== session.id)]);
   }
   async function close() {
     if (pending) return;
+    if (!panelContext.isCurrent()) {
+      onClose();
+      return;
+    }
     try {
-      if (!guard.current || (await guard.current())) onClose();
+      const canClose = !guard.current || (await guard.current());
+      if (!mounted.current || !panelContext.isCurrent()) return;
+      if (canClose) onClose();
       else setError("输入尚未保存，请恢复保存后再关闭。");
     } catch (e) {
-      setError(flowError(e));
+      if (mounted.current && panelContext.isCurrent()) setError(flowError(e));
     }
   }
   async function choose(session: AssistantSession) {
-    if (pending) return;
+    if (pending || !panelContext.isCurrent()) return;
     try {
       if (guard.current && !(await guard.current())) throw new Error("unsaved");
+      if (!mounted.current || !panelContext.isCurrent()) return;
       intent.current = null;
       setCurrent(session);
       setError("");
     } catch {
-      setError("输入尚未保存，请恢复保存后再切换会话。");
+      if (mounted.current && panelContext.isCurrent())
+        setError("输入尚未保存，请恢复保存后再切换会话。");
     }
   }
   async function start(newSession: boolean) {
-    if (pending) return;
+    if (pending || !panelContext.isCurrent()) return;
     setPending(true);
     setError("");
     const abort = new AbortController();
     controller.current?.abort();
     controller.current = abort;
-    const sessionGeneration = getSessionGeneration(),
-      scopeGeneration = getScopeGeneration();
-    const valid = () =>
-      mounted.current &&
-      !abort.signal.aborted &&
-      sessionGeneration === getSessionGeneration() &&
-      scopeGeneration === getScopeGeneration();
+    const { signal, isCurrent } = captureRequestContext(abort.signal);
+    const valid = () => mounted.current && isCurrent();
     try {
       if (guard.current && !(await guard.current())) throw new Error("unsaved");
+      if (!valid()) return;
       if (!intent.current)
         intent.current = {
           sessionID: !newSession && current ? current.id : crypto.randomUUID(),
@@ -225,7 +229,7 @@ function AssistantPanel({
         session = requireAssistantSession(
           await readCanvasAssistantSession(
             { id: canvasID, sid: work.sessionID },
-            { signal: abort.signal },
+            { signal },
           ),
           canvasID,
           projectID,
@@ -235,7 +239,7 @@ function AssistantPanel({
           await createCanvasAssistantSession(
             { id: canvasID },
             { id: work.sessionID, title: "新对话" },
-            { signal: abort.signal },
+            { signal },
           ),
           canvasID,
           projectID,
@@ -258,16 +262,18 @@ function AssistantPanel({
               owner_kind: "prompt_draft",
               draft_id: last.draft_id,
             },
-            { signal: abort.signal },
+            { signal },
           );
+          if (!valid()) return;
           const operationID =
             submission.submission?.operation_id ?? last.operation_id;
           if (!operationID)
             throw new RequestError("canvas_assistant_turn_active");
           const task = await getOperation(
             { id: operationID, project_id: projectID },
-            { signal: abort.signal },
+            { signal },
           );
+          if (!valid()) return;
           const previews = await Promise.all(
             (task.outputs ?? [])
               .filter(
@@ -279,10 +285,11 @@ function AssistantPanel({
               .map((o) =>
                 getMediaPreview(
                   { pid: projectID, asset_id: o.media_asset_id! },
-                  { signal: abort.signal },
+                  { signal },
                 ),
               ),
           );
+          if (!valid()) return;
           if (previews.some((p) => !p.url || !p.asset))
             throw new RequestError("assistant_reply_unavailable");
           work.draft = assistantContinuation(
@@ -308,10 +315,11 @@ function AssistantPanel({
             { expected_revision: 0, draft: draftRequest(work.draft) },
             {
               headers: { "Idempotency-Key": work.draftKey },
-              signal: abort.signal,
+              signal,
             },
           ),
         );
+        if (!valid()) return;
         work.draftID = saved.draft_id;
       }
       if (!valid()) return;
@@ -327,7 +335,7 @@ function AssistantPanel({
               ? { previous_operation_id: work.previousOperationID }
               : {}),
           },
-          { signal: abort.signal },
+          { signal },
         ),
         canvasID,
         projectID,
@@ -359,7 +367,7 @@ function AssistantPanel({
                 : flowError(e),
         );
     } finally {
-      if (valid()) setPending(false);
+      if (mounted.current && controller.current === abort) setPending(false);
     }
   }
   const initialize = useEffectEvent(() => {

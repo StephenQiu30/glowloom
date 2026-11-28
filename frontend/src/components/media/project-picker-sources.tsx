@@ -16,11 +16,7 @@ import {
   defaultSubjectFilter,
 } from "@/components/subjects/unified-toolbar";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  RequestError,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { isProjectID } from "@/components/projects/project";
 import {
   defaultProjectPickerFilter,
@@ -147,7 +143,13 @@ export function requirePickerCanvases(raw: unknown) {
     throw new RequestError("invalid_receipt");
   return { items: value.items, next: value.next_cursor || undefined };
 }
-export function ProjectPickerCanvases() {
+type PickerContext = ReturnType<typeof captureRequestContext>;
+
+export function ProjectPickerCanvases({
+  dialogContext,
+}: {
+  dialogContext: PickerContext;
+}) {
   const [query, setQuery] = useState("");
   const [favorite, setFavorite] = useState(false);
   const [from, setFrom] = useState("");
@@ -159,13 +161,17 @@ export function ProjectPickerCanvases() {
         aria-label="搜索空间画布"
         placeholder="搜索空间画布"
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          if (dialogContext.isCurrent()) setQuery(e.target.value);
+        }}
       />
       <div className="flex flex-wrap items-center gap-2">
         <Checkbox
           id="picker-canvas-favorite"
           checked={favorite}
-          onCheckedChange={(v) => setFavorite(v === true)}
+          onCheckedChange={(v) => {
+            if (dialogContext.isCurrent()) setFavorite(v === true);
+          }}
         />
         <Label htmlFor="picker-canvas-favorite">仅收藏</Label>
         <Label htmlFor="picker-canvas-from">开始日期</Label>
@@ -174,7 +180,9 @@ export function ProjectPickerCanvases() {
           id="picker-canvas-from"
           type="date"
           value={from}
-          onChange={(e) => setFrom(e.target.value)}
+          onChange={(e) => {
+            if (dialogContext.isCurrent()) setFrom(e.target.value);
+          }}
         />
         <Label htmlFor="picker-canvas-through">结束日期</Label>
         <Input
@@ -182,7 +190,9 @@ export function ProjectPickerCanvases() {
           id="picker-canvas-through"
           type="date"
           value={through}
-          onChange={(e) => setThrough(e.target.value)}
+          onChange={(e) => {
+            if (dialogContext.isCurrent()) setThrough(e.target.value);
+          }}
         />
       </div>
       <p className="text-xs text-muted-foreground">
@@ -190,6 +200,7 @@ export function ProjectPickerCanvases() {
       </p>
       <CanvasResults
         key={key}
+        dialogContext={dialogContext}
         query={query}
         favorite={favorite}
         from={from}
@@ -199,11 +210,13 @@ export function ProjectPickerCanvases() {
   );
 }
 function CanvasResults({
+  dialogContext,
   query,
   favorite,
   from,
   through,
 }: {
+  dialogContext: PickerContext;
   query: string;
   favorite: boolean;
   from: string;
@@ -221,10 +234,11 @@ function CanvasResults({
   const requestKey = `${pageSize}/${cursor ?? ""}/${retry}`;
   const loading = result.loaded !== requestKey;
   useEffect(() => {
+    if (!dialogContext.isCurrent()) return;
     const controller = new AbortController();
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const run = async () => {
+      if (!isCurrent()) return;
       const range = projectPickerQuery("", "image", "", 1, {
         ...defaultProjectPickerFilter,
         from,
@@ -242,15 +256,10 @@ function CanvasResults({
             limit: pageSize,
             cursor,
           },
-          { signal: controller.signal },
+          { signal },
         ),
       );
-      if (
-        controller.signal.aborted ||
-        scope !== getScopeGeneration() ||
-        session !== getSessionGeneration()
-      )
-        return;
+      if (!isCurrent()) return;
       if (cursor && response.next === cursor)
         throw new RequestError("invalid_receipt");
       setResult((previous) => ({
@@ -269,7 +278,7 @@ function CanvasResults({
     const timer = setTimeout(
       () => {
         void run().catch(() => {
-          if (!controller.signal.aborted)
+          if (isCurrent())
             setResult((previous) => ({
               ...previous,
               error: "画布暂时无法读取，请重试。",
@@ -283,7 +292,17 @@ function CanvasResults({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, favorite, from, through, cursor, retry, requestKey, pageSize]);
+  }, [
+    dialogContext,
+    query,
+    favorite,
+    from,
+    through,
+    cursor,
+    retry,
+    requestKey,
+    pageSize,
+  ]);
   return (
     <div className="min-h-0 overflow-auto" data-canvas-wheel-scroll>
       {result.items.map((canvas) => (
@@ -299,7 +318,15 @@ function CanvasResults({
         <ContentState
           state="error"
           title={result.error}
-          actions={<Button onClick={() => setRetry((v) => v + 1)}>重试</Button>}
+          actions={
+            <Button
+              onClick={() => {
+                if (dialogContext.isCurrent()) setRetry((v) => v + 1);
+              }}
+            >
+              重试
+            </Button>
+          }
         />
       )}
       {!loading && !result.error && !result.items.length && (
@@ -309,6 +336,7 @@ function CanvasResults({
         value={pageSize}
         label="画布每页数量"
         onChange={(size) => {
+          if (!dialogContext.isCurrent()) return;
           setPageSize(size);
           setCursor(undefined);
         }}
@@ -318,7 +346,9 @@ function CanvasResults({
         <Button
           disabled={loading}
           variant="ghost"
-          onClick={() => setCursor(result.next)}
+          onClick={() => {
+            if (dialogContext.isCurrent()) setCursor(result.next);
+          }}
         >
           加载更多画布
         </Button>
