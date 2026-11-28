@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
 import { HomeCreation } from "@/app/_components/home-creation";
-import type { GenerationSeed } from "@/components/generation/generation-dialog";
+import type { GenerationSeed } from "@/components/generation/generation-input";
 
 const state = vi.hoisted(() => ({
   actor: "11111111-1111-4111-8111-111111111111",

@@ -40,7 +40,7 @@ import { RequestError } from "@/lib/request";
 import { requireAnnouncement, notificationDate } from "./contracts";
 import { positionOptions, audienceOptions } from "./announcement-editor";
 import { announcementStatus, optionLabel } from "./announcement-list";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 export function AnnouncementAdministration({ id }: { id: string }) {
   const router = useRouter();

@@ -3,7 +3,7 @@
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 export { ReadAllButton } from "./read-all-button";
 

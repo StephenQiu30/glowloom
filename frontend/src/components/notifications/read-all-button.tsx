@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 export function ReadAllButton() {
   const center = useNotificationCenter();

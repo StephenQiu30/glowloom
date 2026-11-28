@@ -1,8 +1,6 @@
 "use client";
 
 import {
-  createContext,
-  useContext,
   useEffect,
   useEffectEvent,
   useRef,
@@ -32,25 +30,7 @@ import { GlobalAnnouncement, AnnouncementDetail } from "./global-announcement";
 import { NotificationDetail } from "./notification-detail";
 import { NotificationPanel } from "./notification-panel";
 import { AutomaticAnnouncement } from "./automatic-announcement";
-
-type NotificationCenter = {
-  inboxOpen: boolean;
-  setInboxOpen: (open: boolean) => void;
-  identity: string;
-  signedIn: boolean;
-  summary: NotificationSummary | undefined;
-  summaryError: unknown;
-  readAllPending: boolean;
-  readAllError: boolean;
-  revision: number;
-  synchronize: (summary: API.NotificationSummary) => void;
-  readAll: () => Promise<void>;
-  refresh: () => Promise<void>;
-  view: (announcement: DisplayAnnouncement) => void;
-  sidebar?: API.DisplayAnnouncement;
-};
-const NotificationContext = createContext<NotificationCenter | null>(null);
-export const useNotificationCenter = () => useContext(NotificationContext);
+import { NotificationContext } from "./notification-center";
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const session = useOptionalSession();

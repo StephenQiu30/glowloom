@@ -58,10 +58,7 @@ const RichGeneration = dynamic(
   { loading: () => <p role="status">正在加载输入框…</p> },
 );
 const TaskDetail = dynamic(
-  () =>
-    import("@/components/generation/generation-dialog").then(
-      (m) => m.TaskDetail,
-    ),
+  () => import("@/components/generation/task-detail").then((m) => m.TaskDetail),
   { loading: () => <p role="status">正在读取对话…</p> },
 );
 type Props = {

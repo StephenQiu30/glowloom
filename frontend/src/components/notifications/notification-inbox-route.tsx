@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 /** Deep links open the same root panel as the bell, including selected details. */
 export function NotificationInboxRoute() {

@@ -10,7 +10,6 @@ import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
 import type { Transaction } from "@tiptap/pm/state";
-import type { ComposerCollaboration } from "./composer-session";
 import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
@@ -117,30 +116,12 @@ import {
 } from "./reference-controls";
 import { editorIssues, compatibleParams } from "./editor-capabilities";
 import { fieldsForMode, requireQuote, type Quote } from "./contracts";
-import { TaskDetail, type GenerationSeed } from "./generation-dialog";
+import { TaskDetail } from "./task-detail";
+import type { CanvasComposerOwner, GenerationSeed } from "./generation-input";
 import type {
-  CanvasLinkedReferenceSource,
   CanvasReferenceSource,
   CanvasSubjectReferenceSource,
 } from "./reference-source";
-export type CanvasComposerOwner = {
-  readOnly?: boolean;
-  contextKey: string;
-  draft: PromptDraft;
-  onChange: (draft: PromptDraft, transaction?: Transaction) => void;
-  collaboration?: ComposerCollaboration;
-  onSession?: (
-    session: ComposerSession,
-    initialDraft: PromptDraft,
-  ) => (() => void) | void;
-  // Opening the editor must not materialize an empty generation input.
-  waitForNode?: () => Promise<void>;
-  flush: (draft: PromptDraft) => Promise<API.InputSource>;
-  referenceSources?: CanvasReferenceSource[];
-  subjectSources?: CanvasSubjectReferenceSource[];
-  incomingSources?: CanvasLinkedReferenceSource[];
-  onMotion?: () => void;
-};
 type Props = {
   adoptLabel?: string;
   projectID: string;

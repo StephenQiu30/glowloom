@@ -7,7 +7,7 @@ import { AccountLogoutDialog } from "@/components/account/account-logout-dialog"
 import { useOptionalSession } from "@/components/auth/session";
 import { CreditWalletSummary } from "@/components/billing/credit-popover";
 import { useCreditWallet } from "@/components/billing/use-credit-wallet";
-import { useNotificationCenter } from "@/components/notifications/notification-provider";
+import { useNotificationCenter } from "@/components/notifications/notification-center";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 export function CanvasAccountControls({

@@ -18,7 +18,7 @@ import { RequestError } from "@/lib/request";
 import { NotificationItems } from "./notification-items";
 import { NotificationDetail } from "./notification-detail";
 import { ReadAllButton } from "./read-all-button";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 import { requireInboxNotification } from "./contracts";
 
 export function NotificationInbox() {

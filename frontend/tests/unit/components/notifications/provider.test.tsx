@@ -8,10 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig, unstable_serialize } from "swr";
-import {
-  NotificationProvider,
-  useNotificationCenter,
-} from "@/components/notifications/notification-provider";
+import { NotificationProvider } from "@/components/notifications/notification-provider";
+import { useNotificationCenter } from "@/components/notifications/notification-center";
 import * as api from "@/api/notifications";
 import { RequestError, setCreationScope } from "@/lib/request";
 

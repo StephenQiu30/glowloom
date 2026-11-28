@@ -30,7 +30,7 @@ import { NewCanvasButton } from "@/components/projects/new-canvas-button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { type Project } from "@/components/projects/project";
 import { useConversationScope } from "@/components/conversations/use-conversation-scope";
-import type { GenerationSeed } from "@/components/generation/generation-dialog";
+import type { GenerationSeed } from "@/components/generation/generation-input";
 import { ComposerToolbar } from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";

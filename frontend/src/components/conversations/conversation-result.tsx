@@ -5,10 +5,7 @@ import dynamic from "next/dynamic";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import { validatePromptDraft } from "@/components/generation/prompt-document";
 const TaskDetail = dynamic(
-  () =>
-    import("@/components/generation/generation-dialog").then(
-      (m) => m.TaskDetail,
-    ),
+  () => import("@/components/generation/task-detail").then((m) => m.TaskDetail),
   {
     loading: () => (
       <p role="status" className="text-sm text-muted-foreground">

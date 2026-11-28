@@ -17,7 +17,7 @@ import {
 import { getProject } from "@/api/projects";
 import { requireProject } from "@/components/projects/project";
 import { requireTask, type Task } from "@/components/generation/contracts";
-import type { GenerationSeed } from "@/components/generation/generation-dialog";
+import type { GenerationSeed } from "@/components/generation/generation-input";
 import { ContentState } from "@/components/layout/content-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
@@ -74,7 +74,7 @@ import {
 } from "./history-download";
 
 const TaskDetail = dynamic(() =>
-  import("@/components/generation/generation-dialog").then((m) => m.TaskDetail),
+  import("@/components/generation/task-detail").then((m) => m.TaskDetail),
 );
 const GenerationDialog = dynamic(() =>
   import("@/components/generation/generation-dialog").then(

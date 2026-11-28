@@ -17,7 +17,7 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 import { requireTask } from "@/components/generation/contracts";
-import type { CanvasComposerOwner } from "@/components/generation/rich-generation";
+import type { CanvasComposerOwner } from "@/components/generation/generation-input";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { replaceCanvasNodeAsset } from "../lib/canvas-asset-replacement.ts";
