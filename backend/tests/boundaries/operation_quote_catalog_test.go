@@ -12,48 +12,42 @@ import (
 )
 
 func TestOperationQuotesUseCatalogSelection(t *testing.T) {
-	// Operation still checks exact evidence from a frozen price, route or trial.
-	frozenReads := map[string][]string{
-		"ReadCurrentQuoteCatalog": {"where ready.version_id=b.version_id", "r.status='retired' and r.model_version_id=?"},
-		"commercialPriceReady":    {"where r.price_version_id=?"},
-		"freezeTrialRelease":      {"r.model_version_id=? and r.price_version_id=?"},
-		"currentTrialCatalog":     {"where b.operation_id=?"},
+	// These paths may read Operation's frozen bindings and legacy trial
+	// receipts. Current eligibility and pricing facts come from their owners.
+	ownerFacts := []string{
+		"catalog.model_profile", "catalog.model_release", "catalog.capability_default",
+		"catalog.route_pool_ready", "catalog.executable_release", "catalog.verified_route_key",
+		"catalog.price_rule_version", "catalog.provider_credential", "identity.user",
+		"current_version_id", "active_release_id",
 	}
-	for _, name := range []string{"create_free_quote.go", "editor_submission.go", "quote_catalog.go", "provider_trial.go"} {
+	for _, name := range []string{"create_free_quote.go", "create_quote_snapshot.go", "editor_submission.go", "quote_catalog.go", "provider_trial.go", "managed_binding.go"} {
 		t.Run(name, func(t *testing.T) {
+			forbidden := ownerFacts
+			if name == "managed_binding.go" {
+				// Managed dispatch still selects routes locally, but Identity owns trial admission.
+				forbidden = []string{"identity.user"}
+			}
 			path := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres", name)
 			positions := token.NewFileSet()
 			file, err := parser.ParseFile(positions, path, nil, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, decl := range file.Decls {
-				var allowed []string
-				if fn, ok := decl.(*ast.FuncDecl); ok {
-					allowed = frozenReads[fn.Name.Name]
-				}
-				ast.Inspect(decl, func(node ast.Node) bool {
-					literal, ok := node.(*ast.BasicLit)
-					if !ok || literal.Kind != token.STRING {
-						return true
-					}
-					text, err := strconv.Unquote(literal.Value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					sql := strings.ToLower(strings.ReplaceAll(text, `"`, ""))
-					hasSelection := slices.ContainsFunc([]string{"catalog.model_profile", "catalog.model_release", "catalog.capability_default"}, func(token string) bool {
-						return strings.Contains(sql, token)
-					})
-					isFrozenRead := slices.ContainsFunc(allowed, func(fragment string) bool { return strings.Contains(sql, fragment) })
-					selectsCurrentVersion := strings.Contains(sql, "current_version_id") ||
-						(strings.Contains(sql, "active_release_id") && (name != "provider_trial.go" || !isFrozenRead))
-					if selectsCurrentVersion || (hasSelection && !isFrozenRead) {
-						t.Errorf("%s: quote model selection belongs to Catalog", positions.Position(literal.Pos()))
-					}
+			ast.Inspect(file, func(node ast.Node) bool {
+				literal, ok := node.(*ast.BasicLit)
+				if !ok || literal.Kind != token.STRING {
 					return true
-				})
-			}
+				}
+				text, err := strconv.Unquote(literal.Value)
+				if err != nil {
+					t.Fatal(err)
+				}
+				normalized := strings.ToLower(strings.ReplaceAll(text, `"`, ""))
+				if slices.ContainsFunc(forbidden, func(fact string) bool { return strings.Contains(normalized, fact) }) {
+					t.Errorf("%s: Operation must get quote eligibility and trial account facts from their owners", positions.Position(literal.Pos()))
+				}
+				return true
+			})
 		})
 	}
 }

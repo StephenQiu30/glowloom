@@ -71,7 +71,7 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 				}
 			}
 			if item.trial != nil {
-				if err := freezeTrialRelease(tx, actor, item.Operation, *item.trial); err != nil {
+				if err := s.freezeTrialRelease(ctx, tx, actor, item.Operation, *item.trial); err != nil {
 					return err
 				}
 			} else if err := freezeManagedRelease(tx, item.Operation); err != nil {

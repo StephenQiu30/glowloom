@@ -113,7 +113,7 @@ func (s *Store) CreateFreeQuote(ctx context.Context, actor identityapp.Principal
 		if err != nil {
 			return err
 		}
-		ready, err := commercialPriceReady(tx, item.Operation.PriceRuleVersionID)
+		ready, err := s.commercialPriceReady(ctx, tx, item.Operation.PriceRuleVersionID)
 		if err != nil {
 			return err
 		}

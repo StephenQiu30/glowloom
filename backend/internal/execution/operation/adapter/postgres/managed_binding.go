@@ -57,7 +57,7 @@ func freezeManagedRelease(tx *gorm.DB, op domain.Operation) error {
 // admitManagedDispatch runs after the operation is locked and before claiming
 // the one paid send. Catalog lock ordering matches release activation. A
 // completed disable wins over this claim; an already claimed call is never sent again.
-func (s *Store) admitManagedDispatch(tx *gorm.DB, identity application.ProviderDispatchIdentity) error {
+func (s *Store) admitManagedDispatch(ctx context.Context, tx *gorm.DB, identity application.ProviderDispatchIdentity) error {
 	var row struct {
 		AdapterKey          string
 		TimePricing         string
@@ -93,12 +93,11 @@ func (s *Store) admitManagedDispatch(tx *gorm.DB, identity application.ProviderD
 	}
 	isTrial := trial.ActorID != uuid.Nil
 	if isTrial {
-		var authorized int
-		r := tx.Raw(`SELECT 1 FROM identity."user" WHERE id=? AND platform_role='platform_admin' AND status='active' AND NOT is_delete FOR SHARE`, trial.ActorID).Scan(&authorized)
-		if r.Error != nil {
-			return r.Error
+		authorized, err := s.lockTrialAdmin(ctx, tx, trial.ActorID)
+		if err != nil {
+			return err
 		}
-		if r.RowsAffected != 1 {
+		if !authorized {
 			return application.ErrWorkflowModelUnavailable
 		}
 	}

@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -37,7 +39,7 @@ func TestProviderTrialQuoteRequiresAdminAndBudgetAndCanConfirmDraft(t *testing.T
 	low := input
 	low.SupplierMaxMicros = 99
 	_, err = f.store.CreateProviderTrialQuote(t.Context(), actor, f.release, low)
-	require.Error(t, err)
+	require.ErrorIs(t, err, application.ErrFreeQuoteModelMissing)
 	quick := input
 	quick.UseQuotedCharge = true
 	quick.MaxChargeMicros = 0
@@ -86,6 +88,26 @@ func TestProviderTrialQuoteRequiresAdminAndBudgetAndCanConfirmDraft(t *testing.T
 	require.NoError(t, err)
 	require.NotNil(t, model)
 	require.NotNil(t, price)
+	require.NoError(t, database.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec("SET LOCAL ROLE glowloom_app").Error)
+		model, price, err := f.store.BindTransaction(tx).ReadCurrentQuoteCatalog(t.Context(), actor, loaded, time.Now())
+		require.NoError(t, err)
+		require.Equal(t, loaded.ModelProfileVersionID, model)
+		require.Equal(t, loaded.PriceRuleVersionID, price)
+		for _, probe := range []struct {
+			query string
+			id    uuid.UUID
+		}{
+			{`SELECT id FROM identity."user" WHERE id=? FOR UPDATE NOWAIT`, actor.ID},
+			{`SELECT id FROM catalog.provider_credential WHERE id=? FOR UPDATE NOWAIT`, f.credential},
+		} {
+			var id uuid.UUID
+			var locked *pgconn.PgError
+			require.ErrorAs(t, database.Raw(probe.query, probe.id).Row().Scan(&id), &locked)
+			require.Equal(t, "55P03", locked.Code)
+		}
+		return nil
+	}))
 	confirmed, err := f.store.ConfirmSingleQuote(t.Context(), actor, application.ConfirmSingleQuoteInput{ProjectID: i.ProjectID, OperationID: quote.OperationID, RequestID: uuid.NewString()})
 	require.NoError(t, err)
 	require.NotEqual(t, uuid.Nil, confirmed.ReservationID)
@@ -120,4 +142,21 @@ func TestProviderTrialQuoteRequiresAdminAndBudgetAndCanConfirmDraft(t *testing.T
 	require.NoError(t, err)
 	require.Nil(t, model)
 	require.Nil(t, price)
+
+	require.NoError(t, database.Raw("SELECT provider_request_key FROM operation.operation WHERE id=?", quote.OperationID).Row().Scan(&requestKey))
+	_, err = f.store.TransitionWorkflowOperation(t.Context(), application.TransitionInput{
+		OperationID: quote.OperationID, From: []domain.Status{domain.StatusConfirmed}, To: domain.StatusSubmitting, ProviderRequestKey: &requestKey,
+	})
+	require.NoError(t, err)
+	require.NoError(t, f.store.BeginProviderCall(t.Context(), application.BeginProviderCallInput{OperationID: quote.OperationID, Action: "submit", Attempt: 1, DispatchRequired: true}))
+	dispatch.OperationID, dispatch.RequestKey = quote.OperationID, requestKey
+	claimed, err = f.store.ClaimProviderDispatch(t.Context(), dispatch)
+	require.ErrorIs(t, err, application.ErrWorkflowModelUnavailable)
+	require.False(t, claimed.Claimed)
+	var claimedEffects int64
+	require.NoError(t, database.Raw(`SELECT
+		(SELECT count(*) FROM operation.provider_credential_binding WHERE operation_id=?) +
+		(SELECT count(*) FROM operation.provider_call WHERE operation_id=? AND dispatch_started_at IS NOT NULL)`,
+		quote.OperationID, quote.OperationID).Row().Scan(&claimedEffects))
+	require.Zero(t, claimedEffects)
 }

@@ -234,7 +234,7 @@ func (s *Store) LockTrialQuoteModel(ctx context.Context, releaseID uuid.UUID, al
    FROM catalog.model_release r JOIN catalog.model_profile m ON m.id=r.model_id
    JOIN catalog.model_profile_version v ON v.id=r.model_version_id JOIN catalog.price_rule_version price ON price.id=r.price_version_id
    JOIN catalog.provider p ON p.id=m.provider_id JOIN catalog.capability cap ON cap.key=m.capability
-   WHERE r.id=? AND p.status<>'archived' AND m.status<>'archived' AND (r.status='draft' OR (r.status='active' AND m.status='active' AND m.active_release_id=r.id)) AND NOT m.is_delete AND NOT p.is_delete AND NOT v.is_delete AND NOT price.is_delete
+   WHERE r.id=? AND `+trialReleaseState+` AND NOT m.is_delete AND NOT p.is_delete AND NOT v.is_delete AND NOT price.is_delete
    AND price.effective_from<=now() AND (? OR p.region='domestic') FOR SHARE OF m,p,r`, releaseID, allowOverseas).Scan(&row)
 	if result.Error != nil {
 		return application.QuoteModelIdentity{}, application.QuoteModelSnapshot{}, result.Error

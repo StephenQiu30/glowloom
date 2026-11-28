@@ -182,7 +182,7 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 			if read.RowsAffected != 1 || model.ModelKey == "" {
 				return application.ErrQuoteStale
 			}
-			commercial, err := commercialPriceReady(tx, quoted.PriceRuleVersionID)
+			commercial, err := s.commercialPriceReady(ctx, tx, quoted.PriceRuleVersionID)
 			if err != nil {
 				return err
 			}

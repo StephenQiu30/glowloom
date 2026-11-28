@@ -107,7 +107,7 @@ func (s *Store) CreateBatchFreeQuote(ctx context.Context, actor identityapp.Prin
 			if item.PromptPreparation != nil {
 				result.Items[index].FinalPrompt = *item.Inputs[0].TextValue
 			}
-			ready, err := commercialPriceReady(tx, item.Operation.PriceRuleVersionID)
+			ready, err := s.commercialPriceReady(ctx, tx, item.Operation.PriceRuleVersionID)
 			if err != nil {
 				return err
 			}

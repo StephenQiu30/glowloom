@@ -2,6 +2,7 @@ package operation_test
 
 import (
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 func TestManagedDispatchRejectsUnboundOperation(t *testing.T) {
@@ -121,8 +124,11 @@ func TestRotatedKeyNeedsOwnValidationBeforePaidDispatch(t *testing.T) {
 func TestRoutePoolFreezesActualBackupCredentialAndTariff(t *testing.T) {
 	db := operationStoreDB(t)
 	a, b := seedManagedFixture(t, db), seedManagedFixture(t, db)
-	var buyer uuid.UUID
-	require.NoError(t, db.Raw(`SELECT u.id FROM identity."user" u JOIN workspace.project p ON p.org_id=u.org_id WHERE p.id=? LIMIT 1`, a.identity.ProjectID).Row().Scan(&buyer))
+	var buyer identityapp.Principal
+	require.NoError(t, db.Raw(`SELECT u.id,u.org_id,u.role FROM identity."user" u
+		JOIN workspace.project p ON p.org_id=u.org_id WHERE p.id=?`, a.identity.ProjectID).Scan(&buyer).Error)
+	buyer = identityfixture.Session(t, db, buyer)
+	require.NoError(t, db.Exec("UPDATE workspace.project SET allow_overseas_models=true WHERE id=?", a.identity.ProjectID).Error)
 	baseCost := uuid.Nil
 	for _, f := range []managedFixture{a, b} {
 		tariff := uuid.New()
@@ -138,10 +144,19 @@ func TestRoutePoolFreezesActualBackupCredentialAndTariff(t *testing.T) {
 	// Only the backup is pinned to this aggregator endpoint.
 	require.NoError(t, db.Exec("UPDATE catalog.model_profile_version SET limits='{}' WHERE id=?", a.identity.ModelProfileVersionID).Error)
 	ver := uuid.New()
-	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,1,?)", ver, a.release, buyer).Error)
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,1,?)", ver, a.release, buyer.ID).Error)
 	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_member(version_id,release_id,priority) VALUES(?,?,0),(?,?,1)", ver, a.release, ver, b.release).Error)
 	require.NoError(t, db.Exec("INSERT INTO operation.route_pool_binding(operation_id,version_id) VALUES(?,?)", a.identity.OperationID, ver).Error)
 	require.NoError(t, db.Exec("UPDATE catalog.provider_credential SET status='disabled' WHERE id=?", a.credential).Error)
+	newPool := uuid.New()
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,2,?)", newPool, a.release, buyer.ID).Error)
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_member(version_id,release_id,priority) VALUES(?,?,0)", newPool, a.release).Error)
+	quoted, err := a.store.FindOperation(t.Context(), buyer, a.identity.ProjectID, a.identity.OperationID)
+	require.NoError(t, err)
+	model, price, err := a.store.ReadCurrentQuoteCatalog(t.Context(), buyer, quoted, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, quoted.ModelProfileVersionID, model)
+	require.Equal(t, quoted.PriceRuleVersionID, price)
 	dispatch, err := a.store.ClaimProviderDispatch(t.Context(), a.identity)
 	require.NoError(t, err)
 	require.True(t, dispatch.Claimed)

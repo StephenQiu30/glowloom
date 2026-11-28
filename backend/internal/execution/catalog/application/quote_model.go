@@ -34,3 +34,15 @@ type QuoteVersions struct {
 	ModelVersionID *uuid.UUID
 	PriceVersionID *uuid.UUID
 }
+
+// FrozenSale identifies exactly the published offer a quote used.
+// PoolVersionID is present only for quotes that froze a route pool.
+type FrozenSale struct {
+	ReleaseID      uuid.UUID
+	PoolVersionID  uuid.UUID
+	ModelVersionID uuid.UUID
+	PriceVersionID *uuid.UUID
+	Capability     string
+	Mode           string
+	AllowOverseas  bool
+}
