@@ -16,6 +16,9 @@ import (
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func submission(row creationRow) (operation.Submission, error) {
@@ -289,10 +292,12 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 		out.Status = "failed"
 	}
 	var artifact struct {
-		State   string
-		Summary []byte
+		AssetID       uuid.UUID
+		State, SHA256 string
+		Kind          mediadomain.Kind
+		Summary       []byte
 	}
-	if err := tx.Raw("SELECT state,summary FROM ai.output WHERE request_id=?", id).Scan(&artifact).Error; err != nil {
+	if err := tx.Raw("SELECT asset_id,state,kind,sha256,summary FROM ai.output WHERE request_id=?", id).Scan(&artifact).Error; err != nil {
 		return err
 	}
 	if len(artifact.Summary) > 0 {
@@ -305,17 +310,18 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 			out.Status = "completed"
 			out.BillingOutcome.DeliveryState = "ready"
 			status = "passed"
+			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: artifact.Kind, SHA256: artifact.SHA256}
+			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(tx.Statement.Context, read)
+			if err != nil {
+				return err
+			}
+			if !readable || summary.AssetID != read.AssetID || summary.SHA256 != read.SHA256 || summary.Kind != string(read.Kind) {
+				out.BillingOutcome.DeliveryState = "unrecoverable"
+				out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, ModerationStatus: "unavailable", CreateTime: record.Created})
+				return nil
+			}
 		}
 		aid := summary.AssetID
-		var present int
-		if err := tx.Raw("SELECT 1 FROM media.media_asset WHERE id=? AND project_id=? AND source_ai_request_id=? AND sha256=? AND NOT is_delete AND status='ready' AND moderation_status='passed'", aid, project, id, summary.SHA256).Scan(&present).Error; err != nil {
-			return err
-		}
-		if artifact.State == "ready" && present != 1 {
-			out.BillingOutcome.DeliveryState = "unrecoverable"
-			out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, ModerationStatus: "unavailable", CreateTime: record.Created})
-			return nil
-		}
 		out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, MediaAssetID: &aid, ModerationStatus: status, CreateTime: record.Created})
 		out.CanvasResults = []operation.CanvasHistoryResult{{AssetID: aid, Kind: summary.Kind}}
 	}

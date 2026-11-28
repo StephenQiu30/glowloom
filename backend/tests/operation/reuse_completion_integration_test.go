@@ -31,7 +31,7 @@ func TestDeliveryMediaReadsAssetBeforeStableLocations(t *testing.T) {
 	db := businessEmptyFixtureDB(t, dsn)
 	// An imported archive from before stable locations has no binding column.
 	require.NoError(t, db.Exec(`CREATE SCHEMA media;
-		CREATE TABLE media.media_asset (id uuid PRIMARY KEY,project_id uuid,object_key text,status text,kind text DEFAULT 'image',
+		CREATE TABLE media.media_asset (id uuid PRIMARY KEY,project_id uuid,object_key text,status text,kind text DEFAULT 'image',revision bigint DEFAULT 1,
 		 moderation_status text,is_delete boolean DEFAULT false,contains_real_person boolean DEFAULT false,
 		 consent_record_id uuid,source_operation_id uuid,byte_size bigint,mime_type text,sha256 text)`).Error)
 	project, asset := uuid.New(), uuid.New()

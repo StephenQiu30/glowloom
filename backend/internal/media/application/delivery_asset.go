@@ -12,8 +12,17 @@ import (
 // SourceOperationID and Content identify the generated original.
 type DeliveryAsset struct {
 	SourceOperationID *uuid.UUID
+	Location          *domain.ObjectLocation
 	Content           ArtifactContent
 	Kind              domain.Kind
+	Revision          int64
 	Ready             bool
 	Reusable          bool
+}
+
+// GatewayDeliveryIdentity binds a formal output to the Media asset it archived.
+type GatewayDeliveryIdentity struct {
+	ProjectID, RequestID, AssetID uuid.UUID
+	Kind                          domain.Kind
+	SHA256                        string
 }
