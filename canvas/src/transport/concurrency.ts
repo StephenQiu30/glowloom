@@ -1,7 +1,7 @@
 export class ConcurrencyGate {
   private active = 0;
 
-  constructor(readonly maxConcurrent = 4) {
+  constructor(readonly maxConcurrent: number) {
     if (!Number.isSafeInteger(maxConcurrent) || maxConcurrent < 1) {
       throw new Error("INVALID_MAX_CONCURRENT");
     }

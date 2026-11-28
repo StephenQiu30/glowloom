@@ -29,7 +29,7 @@ func yjsRuntimeAddress(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := `import {buildApp} from './dist/transport/app.js'; const s=await buildApp({token:'isolated-test-runtime-token-32-bytes'});await s.listen(0,'127.0.0.1');console.log(s.getHttpServer().address().port);`
+	script := `import {createHttpServer} from './dist/transport/http-server.js'; import {ConcurrencyGate} from './dist/transport/concurrency.js';const s=createHttpServer({token:'isolated-test-runtime-token-32-bytes',gate:new ConcurrencyGate(4)});console.log(await s.listen({port:0,host:'127.0.0.1'}));`
 	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", script)
 	command.Dir = root
 	pipe, err := command.StdoutPipe()
@@ -46,7 +46,7 @@ func yjsRuntimeAddress(t *testing.T) string {
 	if !scanner.Scan() {
 		t.Fatalf("runtime did not start: %s", stderr.String())
 	}
-	return "http://127.0.0.1:" + scanner.Text()
+	return scanner.Text()
 }
 func yjsEdit(t *testing.T, state canvas.YjsState, node uuid.UUID, text string, evil bool) canvas.YjsUpdate {
 	t.Helper()

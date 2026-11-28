@@ -38,7 +38,7 @@
 flowchart LR
   A[浏览器编辑器与Tiptap] --> B[内存Y.Doc与唯一提交队列]
   B <-->|唯一外部WebSocket| C[Go连接层与身份授权]
-  C <-->|受信内部合同| D[NestJS 协作运行时与隔离候选]
+  C <-->|受信内部合同| D[Canvas 协作运行时与隔离候选]
   C --> E[Go接受用例与领域校验]
   D -->|候选二进制与规范投影| E
   E --> F[(PostgreSQL: 增量 投影 回执 Outbox)]
@@ -51,7 +51,7 @@ flowchart LR
 | ---------------------------------------- | --------------------------------------------------------- | ---------------------------------------------- |
 | 前端编辑器/会话                          | 即时反馈、Yjs/Tiptap绑定、意图与未确认队列、保存呈现      | 自证权限、把本地变化当持久成功、业务IDB恢复    |
 | Go WebSocket adapter                     | `coder/websocket`连接、统一身份、协议分发、限流及授权投递 | 用连接成功代替保存确认                         |
-| NestJS 协作运行时                             | 隔离 Y.Doc 内的候选解码、合并与规范投影  | 直接信任客户端JSON、直接改Go业务表、接受前广播 |
+| Canvas 协作运行时                             | 隔离 Y.Doc 内的候选解码、合并与规范投影  | 直接信任客户端JSON、直接改Go业务表、接受前广播 |
 | Go application/domain + postgres adapter | 当前权限、合法图/素材/系统字段、幂等与数据库事务          | 在Go另写一套Yjs算法或将临时JSON当独立权威文档  |
 | 提交事件投递器                           | 重试已提交事件、按版本补齐有权客户端                      | 决定一次编辑是否被接受、依赖内存通知保证正确性 |
 
@@ -62,7 +62,7 @@ flowchart LR
 | 位置 | 职责 |
 | --- | --- |
 | `canvas/src/server.ts` | 进程入口，读取配置、监听并响应关闭信号 |
-| `canvas/src/transport/` | Nest HTTP、gRPC、服务身份及请求限额 |
+| `canvas/src/transport/` | Fastify HTTP、gRPC、共享服务身份及并发门禁 |
 | `canvas/src/runtime/` | 候选计算、更新准入、提交状态和内部命令 |
 | `canvas/src/document/` | Yjs 文档模型、共享根、富文本 Schema 和投影 |
 | `canvas/src/collaboration/` | 会话、日志、意图和重连恢复 |

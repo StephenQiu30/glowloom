@@ -9,8 +9,6 @@
     "strict": true,
     "noEmitOnError": true,
     "skipLibCheck": true,
-    "experimentalDecorators": true,
-    "emitDecoratorMetadata": true,
     "sourceMap": true,
     "types": ["node"]
   },

@@ -52,6 +52,22 @@ test("canvas/src enforces Google TypeScript flat two-level package layout and na
   assert.deepEqual(violations, []);
 });
 
+test("Canvas HTTP uses the transport adapter without a decorator framework", async () => {
+  const manifest = JSON.parse(
+    await readFile(new URL("../package.json", import.meta.url), "utf8"),
+  );
+  const dependencies = Object.keys({
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+  });
+  assert.deepEqual(
+    dependencies.filter(
+      (name) => name.startsWith("@nestjs/") || name === "reflect-metadata",
+    ),
+    [],
+  );
+});
+
 test("canvas config validation and shared HTTP/gRPC ConcurrencyGate enforce limits", () => {
   assert.throws(() => loadConfig({}), /RUNTIME_TOKEN_REQUIRED/);
   assert.throws(

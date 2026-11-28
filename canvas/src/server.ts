@@ -1,5 +1,5 @@
 import { loadConfig } from "./config.js";
-import { buildApp } from "./transport/app.js";
+import { createHttpServer } from "./transport/http-server.js";
 import { ConcurrencyGate } from "./transport/concurrency.js";
 import {
   startGrpcServer,
@@ -8,11 +8,7 @@ import {
 
 const config = loadConfig(process.env);
 const gate = new ConcurrencyGate(config.maxConcurrent);
-const app = await buildApp({
-  token: config.token,
-  maxConcurrent: config.maxConcurrent,
-  gate,
-});
+const httpServer = createHttpServer({ token: config.token, gate });
 
 let grpcServer: CanvasGrpcServer | undefined;
 let closing: Promise<void> | undefined;
@@ -25,7 +21,7 @@ function close(): Promise<void> {
     deadline.unref();
     try {
       await (grpcServer ? grpcServer.close() : Promise.resolve()).finally(() =>
-        app.close(),
+        httpServer.close(),
       );
     } finally {
       clearTimeout(deadline);
@@ -44,11 +40,10 @@ process.on("SIGTERM", onSignal);
 process.on("SIGINT", onSignal);
 
 try {
-  await app.listen(config.port, config.host);
+  await httpServer.listen({ port: config.port, host: config.host });
   grpcServer = await startGrpcServer({
     address: config.grpcAddress,
     token: config.token,
-    maxConcurrent: config.maxConcurrent,
     gate,
   });
 } catch (error) {
