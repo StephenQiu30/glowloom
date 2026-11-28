@@ -25,6 +25,7 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 	const module = "github.com/StephenQiu30/glowloom-server/backend/"
 	decoder := json.NewDecoder(strings.NewReader(string(output)))
 	var checkedInner, checkedInfra int
+	imports := make(moduleGraph)
 	for {
 		var pkg struct {
 			ImportPath string
@@ -52,6 +53,7 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 				continue
 			}
 			target := strings.TrimPrefix(dependency, module)
+			imports.add(source, target)
 			if infra && !strings.HasPrefix(target, "internal/infra/") && !strings.HasPrefix(target, "internal/platform/") {
 				t.Errorf("infrastructure imports a business or composition package: %s -> %s", source, target)
 			}
@@ -74,4 +76,5 @@ func TestInternalPackageDependencyDirection(t *testing.T) {
 	if checkedInner == 0 || checkedInfra == 0 {
 		t.Fatalf("expected inner and infrastructure packages, checked %d and %d", checkedInner, checkedInfra)
 	}
+	checkModuleCycles(t, imports)
 }
