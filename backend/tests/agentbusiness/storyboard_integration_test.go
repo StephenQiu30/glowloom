@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -225,7 +227,7 @@ func TestStoryboardAdoptionRealPostgresYjs(t *testing.T) {
 		return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
 	}
 	store := pgcanvas.NewScopedStore(runtimeDB, func(tx *gorm.DB) canvas.MediaReader { return mediaQuery(tx) }, appwire.NewCanvasProjectAccess)
-	service := canvas.NewYjsService(store, commandRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	input := canvasdomain.StoryboardCommand{ExpectedRevision: doc.Revision, Shots: []canvasdomain.StoryboardDraft{
 		{Title: "追光", Action: "主体沿着光线缓慢移动", DurationMS: 5000},
 	}}

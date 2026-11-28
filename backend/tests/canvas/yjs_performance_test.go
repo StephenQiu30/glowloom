@@ -26,7 +26,7 @@ func TestYjsSyncPerformance(t *testing.T) {
 		t.Skip("set GLOWLOOM_CANVAS_PERF=1 with a dedicated isolated PostgreSQL DSN")
 	}
 	database := canvasDB(t, "GLOWLOOM_TEST_CANVAS_DB_DSN")
-	runtime := yjsRuntime(t)
+	runtime := canvasfixture.RuntimeClient(t)
 	for _, size := range []int{50, 200, 2000} {
 		for _, mode := range []string{"text", "drag"} {
 			for repeat := range 3 {

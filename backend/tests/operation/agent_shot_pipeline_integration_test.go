@@ -153,7 +153,7 @@ func TestAgentShotOriginalQuoteRecoveryVideoAndProjectDelivery(t *testing.T) {
 		return aidomain.Receipt{}, aidomain.ErrUnknown
 	})}
 	model := m.Name
-	b := agentwire.NewBoundary(database, nil).WithCanvasRuntime(canvasfixture.CommandRuntime(t)).WithGateway(gateway)
+	b := agentwire.NewBoundary(database, nil).WithCanvasRuntime(canvasfixture.RuntimeClient(t)).WithGateway(gateway)
 	a := agent.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: agent.Hash([]byte("original shot")), Scope: agent.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: f.identity.ProjectID}, BudgetMicros: 10_000_000}
 	require.NoError(t, b.Store.AdmitRun(t.Context(), a))
 	g, err := b.Store.RegisterGrant(t.Context(), agent.GrantRequest{RootRunID: a.RootRunID, SubmissionID: a.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})

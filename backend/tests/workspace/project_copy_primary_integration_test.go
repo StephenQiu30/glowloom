@@ -1,7 +1,6 @@
 package workspace_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopyoperator"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -260,23 +258,7 @@ func TestHistoricalCopyPrimaryRepairPreservesYjsRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := exec.CommandContext(ctx, "node", "--input-type=module", "-e", `import {buildApp} from './dist/transport/app.js';const s=await buildApp({token:'isolated-copy-runtime-token-32-bytes'});await s.listen(0,'127.0.0.1');console.log(s.getHttpServer().address().port);`)
-	command.Dir = root
-	pipe, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = command.Process.Kill(); _ = command.Wait() }()
-	scanner := bufio.NewScanner(pipe)
-	if !scanner.Scan() {
-		t.Fatal("runtime did not start", stderr.String())
-	}
-	runtime := yjsruntime.New("http://127.0.0.1:"+scanner.Text(), "isolated-copy-runtime-token-32-bytes")
+	runtime := canvasfixture.RuntimeClient(t)
 	canvas := canvasfixture.NewService(workspaceCanvasStore(db, nil))
 	node := uuid.New()
 	text := "恢复前"

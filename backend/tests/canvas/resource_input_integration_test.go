@@ -190,7 +190,7 @@ func TestResourceInputPostgresAuditFailureRollsBackYjsAndInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared := application.NewYjsService(store, yjsRuntime(t))
+	shared := application.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	before, err := shared.Load(t.Context(), actor, doc.ID)
 	if err != nil {
 		t.Fatal(err)

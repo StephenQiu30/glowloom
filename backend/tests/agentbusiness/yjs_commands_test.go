@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -52,14 +51,10 @@ func (s *commandStore) CommitYjsCommands(ctx context.Context, a identity.Princip
 	}
 	return s.CommitYjs(ctx, a, in.Base, in.Update, &in.Candidate, "")
 }
-func commandRuntime(t *testing.T) *yjsruntime.Client {
-	return canvasfixture.CommandRuntime(t)
-}
-
 func TestFormalYjsCommandPreparesOutsideCommitAndPreservesStrictRevision(t *testing.T) {
 	doc := canvasdomain.Document{ID: uuid.New(), ProjectID: uuid.New(), Name: "Agent真实结构化写入", Revision: 1, SchemaVersion: 1, OperationVersion: 1, Writable: true, Nodes: []canvasdomain.Node{}, Edges: []canvasdomain.Edge{}}
 	store := &commandStore{base: canvas.YjsState{YjsBinding: canvas.YjsBinding{DocumentID: doc.ID}, Document: canvas.Snapshot(doc), CommandDocument: doc}}
-	service := canvas.NewYjsService(store, commandRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	text := "雨夜分镜。"
 	input := canvas.YjsCommandInput{CommandID: uuid.New(), SessionID: uuid.New(), ExpectedRevision: 1, Operations: []canvasdomain.Operation{{Type: "create_node", Node: &canvasdomain.Node{ID: uuid.New(), NodeType: "text", NodeAction: "resource", Title: "分镜", Config: canvasdomain.NodeConfig{Text: &text}}}}}
 	prepared, err := service.PrepareCommands(t.Context(), identity.Principal{}, doc.ID, input)
