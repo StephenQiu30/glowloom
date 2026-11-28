@@ -3,11 +3,13 @@ package canvasfixture
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 )
@@ -34,7 +36,11 @@ import { ConcurrencyGate } from './dist/transport/concurrency.js';
 const server = createHttpServer({ token: process.argv[1], gate: new ConcurrencyGate(4) });
 console.log(await server.listen({ port: 0, host: '127.0.0.1' }));
 `
-	cmd := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", script, RuntimeToken)
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	startupDeadline := time.AfterFunc(20*time.Second, cancel)
+	defer startupDeadline.Stop()
+	cmd := exec.CommandContext(ctx, "node", "--input-type=module", "-e", script, RuntimeToken)
 	cmd.Dir = filepath.Join(filepath.Dir(file), "../../..", "canvas")
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
@@ -48,9 +54,9 @@ console.log(await server.listen({ port: 0, host: '127.0.0.1' }));
 	stop := sync.OnceFunc(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	t.Cleanup(stop)
 	scanner := bufio.NewScanner(pipe)
-	if !scanner.Scan() {
+	if !scanner.Scan() || !startupDeadline.Stop() {
 		stop()
-		t.Fatalf("Canvas runtime did not start: %v %s", scanner.Err(), stderr.String())
+		t.Fatalf("Canvas runtime did not start: context=%v, output=%v, stderr=%s", ctx.Err(), scanner.Err(), stderr.String())
 	}
 	return scanner.Text()
 }
