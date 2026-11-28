@@ -10,7 +10,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	mediatooldomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/domain"
@@ -129,7 +128,10 @@ func (s *StorageRoutes) privateWorkReference(tx *gorm.DB, column storageOwnerCol
 // lockPrivateCopyRemoval takes the coordinator locks before the work and object
 // locks. The unlocked lookup only locates the immutable work owner; callers
 // still lock and recheck the work state and exact object location.
-func lockPrivateCopyRemoval(tx *gorm.DB, id uuid.UUID, state application.StorageWorkState) (bool, error) {
+func (s *StorageRoutes) lockPrivateCopyRemoval(tx *gorm.DB, id uuid.UUID, state application.StorageWorkState) (bool, error) {
+	if s.copyCleanupCheck == nil {
+		return false, nil
+	}
 	var work storageWorkRow
 	read := tx.Select("id", "kind", "owner_id", "work_id").
 		Where("id = ? AND state IN ? AND kind IN ?", id, []application.StorageWorkState{application.StorageWorkOpen, state}, []application.StorageWorkKind{application.StorageWorkKindProjectCopy, application.StorageWorkKindScript}).Take(&work)
@@ -149,26 +151,7 @@ func lockPrivateCopyRemoval(tx *gorm.DB, id uuid.UUID, state application.Storage
 	} else if err != nil {
 		return false, fmt.Errorf("read copy snapshot owner: %w", err)
 	}
-	var project struct{ ID uuid.UUID }
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("workspace.project").Select("id").
-		Where("id = ? AND status = ? AND NOT is_delete", work.OwnerID, workspacedomain.ProjectStatusCopying).Take(&project).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("lock private copy target: %w", err)
-	}
-	var job struct{ ID uuid.UUID }
-	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Table("workspace.project_copy_job").Select("id").
-		Where("id = ? AND target_project_id = ? AND stage = ? AND status <> ?", binding.JobID, work.OwnerID, workspacedomain.ProjectCopyStageCleanup, workspacedomain.ProjectCopyStatusSucceeded).
-		Take(&job).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("lock copy cleanup job: %w", err)
-	}
-	return true, nil
+	return s.copyCleanupCheck(tx, work.OwnerID, binding.JobID)
 }
 
 func privateCopyReference(tx *gorm.DB, column storageOwnerColumn, location domain.ObjectLocation, work storageWorkRow) (bool, error) {
@@ -207,7 +190,7 @@ func (s *StorageRoutes) BeginPrivateCopyRemoval(ctx context.Context, id uuid.UUI
 	}
 	removable := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		copyPrivate, err := lockPrivateCopyRemoval(tx, id, application.StorageWorkAccepted)
+		copyPrivate, err := s.lockPrivateCopyRemoval(tx, id, application.StorageWorkAccepted)
 		if err != nil || !copyPrivate {
 			return err
 		}

@@ -56,12 +56,13 @@ func ProvideProjectCopyStoreWithObjects(database *gorm.DB, scopes pgmedia.ScopeA
 }
 
 func provideProjectCopyStore(database *gorm.DB, scopes pgmedia.ScopeAccessFactory, routed bool) *pgworkspace.ProjectCopyStore {
+	newMediaStore := pgmedia.NewScopedProjectCopyStore
+	if routed {
+		newMediaStore = mediawire.NewRoutedProjectCopyStore
+	}
 	return pgworkspace.NewScopedProjectCopyStoreWithBible(database, scopewire.ProvideRequestScopeAccess, provideCopyWorkerScopeAccess, workspacewire.ProvideProjectWorkGuard,
 		func(tx *gorm.DB) workspaceapp.ProjectCopyOwners {
-			media := pgmedia.NewScopedProjectCopyStore(tx, scopes)
-			if routed {
-				media = media.WithRoutedStorage()
-			}
+			media := newMediaStore(tx, scopes)
 			canvas := pgcanvas.NewScopedProjectCopyStore(tx,
 				func(mediaTx *gorm.DB) canvasapp.MediaReader {
 					return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(mediaTx, scopes)))

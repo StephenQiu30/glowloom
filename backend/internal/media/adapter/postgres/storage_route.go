@@ -26,9 +26,11 @@ import (
 type StorageRoutes struct {
 	db                 *gorm.DB
 	scriptRemovalCheck scriptRemovalCheck
+	copyCleanupCheck   copyCleanupCheck
 }
 
 type scriptRemovalCheck func(tx *gorm.DB, locationID, intentID, projectID uuid.UUID, fromObjectState bool) (bool, error)
+type copyCleanupCheck func(tx *gorm.DB, targetID, jobID uuid.UUID) (bool, error)
 
 const storageRouteSingleton = 1
 
@@ -62,6 +64,13 @@ func NewStorageRoutes(db *gorm.DB) *StorageRoutes { return &StorageRoutes{db: db
 func (s *StorageRoutes) WithScriptRemovalCheck(check scriptRemovalCheck) *StorageRoutes {
 	bound := *s
 	bound.scriptRemovalCheck = check
+	return &bound
+}
+
+// WithCopyCleanupCheck binds the Workspace phase check to the removal transaction.
+func (s *StorageRoutes) WithCopyCleanupCheck(check copyCleanupCheck) *StorageRoutes {
+	bound := *s
+	bound.copyCleanupCheck = check
 	return &bound
 }
 

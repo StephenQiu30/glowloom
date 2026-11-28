@@ -291,7 +291,7 @@ func (s *StorageRoutes) BeginWorkRemoval(ctx context.Context, id uuid.UUID, loca
 	}
 	removable := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		copyPrivate, err := lockPrivateCopyRemoval(tx, id, application.StorageWorkCancelled)
+		copyPrivate, err := s.lockPrivateCopyRemoval(tx, id, application.StorageWorkCancelled)
 		if err != nil {
 			return err
 		}

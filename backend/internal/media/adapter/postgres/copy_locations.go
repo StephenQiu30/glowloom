@@ -145,15 +145,14 @@ func hydrateCopySourceRendition(tx *gorm.DB, row *renditionRow) error {
 	return nil
 }
 
-func beginCopyRemoval(ctx context.Context, tx *gorm.DB, owner application.StorageWorkOwner, id *uuid.UUID, key string) error {
-	intent, location, err := copyTargetLocation(ctx, tx, owner, id, key)
+func beginCopyRemoval(ctx context.Context, routes *StorageRoutes, owner application.StorageWorkOwner, id *uuid.UUID, key string) error {
+	intent, location, err := copyTargetLocation(ctx, routes.db, owner, id, key)
 	if err != nil {
 		return err
 	}
 	if location.State == domain.ObjectLocationDeleted {
 		return nil
 	}
-	routes := NewStorageRoutes(tx)
 	var allowed bool
 	if intent.State == application.StorageWorkAccepted {
 		allowed, err = routes.BeginPrivateCopyRemoval(ctx, intent.ID, location)

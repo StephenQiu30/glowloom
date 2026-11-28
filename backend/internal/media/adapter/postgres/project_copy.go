@@ -23,8 +23,9 @@ import (
 // ProjectCopyStore owns media snapshots, immutable object intents and target registration.
 // Workspace injects its admission/fenced transaction; no method reads its copy job.
 type ProjectCopyStore struct {
-	routed bool
-	db     *gorm.DB
+	routed           bool
+	db               *gorm.DB
+	copyCleanupCheck copyCleanupCheck
 	scopeAuthority
 }
 
@@ -614,7 +615,8 @@ func (s *ProjectCopyStore) AuthorizeObjectRemoval(ctx context.Context, actor app
 	}
 	for _, object := range objects {
 		if object.TargetAssetID == asset && object.RenditionKind == kind && object.TargetLocation != nil {
-			return beginCopyRemoval(ctx, s.db.WithContext(ctx), projectCopyWorkOwner(binding.TargetProjectID, snapshot.ID), locationID(object.TargetLocation), object.TargetObjectKey)
+			routes := NewStorageRoutes(s.db.WithContext(ctx)).WithCopyCleanupCheck(s.copyCleanupCheck)
+			return beginCopyRemoval(ctx, routes, projectCopyWorkOwner(binding.TargetProjectID, snapshot.ID), locationID(object.TargetLocation), object.TargetObjectKey)
 		}
 	}
 	return nil
@@ -734,9 +736,10 @@ func NewScopedProjectCopyStore(tx *gorm.DB, scopes ScopeAccessFactory) *ProjectC
 	return &ProjectCopyStore{db: tx, scopeAuthority: scopeAuthority{scopes: scopes}}
 }
 
-// WithRoutedStorage binds source and target locations before freezing new copy jobs.
-func (s *ProjectCopyStore) WithRoutedStorage() *ProjectCopyStore {
+// WithRoutedStorage binds object locations and their Workspace cleanup authority.
+func (s *ProjectCopyStore) WithRoutedStorage(check copyCleanupCheck) *ProjectCopyStore {
 	clone := *s
 	clone.routed = true
+	clone.copyCleanupCheck = check
 	return &clone
 }

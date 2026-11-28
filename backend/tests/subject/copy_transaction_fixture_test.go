@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
@@ -24,7 +25,7 @@ func locatedCopyRead[T any](ctx context.Context, db *gorm.DB, read func(*pgmedia
 	var result T
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		result, err = read(pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage())
+		result, err = read(mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess))
 		return err
 	})
 	return result, err
@@ -32,7 +33,7 @@ func locatedCopyRead[T any](ctx context.Context, db *gorm.DB, read func(*pgmedia
 
 func (s *locatedCopyTransactions) write(ctx context.Context, change func(*pgmedia.ProjectCopyStore) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return change(pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage())
+		return change(mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess))
 	})
 }
 

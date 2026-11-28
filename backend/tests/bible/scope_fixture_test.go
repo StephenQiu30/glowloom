@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	composition "github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	scriptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	scriptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
@@ -47,7 +48,7 @@ func bibleFixtureWorkerDocumentStore(db *gorm.DB) *mediapg.DocumentSourceStore {
 	return mediapg.NewScopedDocumentSourceStore(db, composition.NewMediaWorkerScopeAccess)
 }
 func bibleFixtureMediaCopyStore(db *gorm.DB) *mediapg.ProjectCopyStore {
-	return mediapg.NewScopedProjectCopyStore(db, composition.NewMediaWorkerScopeAccess).WithRoutedStorage()
+	return mediawire.NewRoutedProjectCopyStore(db, composition.NewMediaWorkerScopeAccess)
 }
 func bibleFixtureLibraryStore(db *gorm.DB, access mediapg.LibraryProjectAccessFactory, clock func() time.Time) *mediapg.LibraryStore {
 	return mediapg.NewScopedLibraryStore(db, access, clock, composition.NewMediaScopeAccess)

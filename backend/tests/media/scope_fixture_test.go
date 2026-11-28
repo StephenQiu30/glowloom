@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -68,7 +69,7 @@ func mediaPurgeStore(db *gorm.DB, project pgmedia.LibraryProjectAccessFactory, g
 }
 
 func mediaCopyStore(db *gorm.DB) *copyMediaTransactions {
-	return &copyMediaTransactions{ProjectCopyStore: pgmedia.NewScopedProjectCopyStore(db, app.NewMediaWorkerScopeAccess).WithRoutedStorage(), db: db}
+	return &copyMediaTransactions{ProjectCopyStore: mediawire.NewRoutedProjectCopyStore(db, app.NewMediaWorkerScopeAccess), db: db}
 }
 
 func mediaDocumentStore(db *gorm.DB) *pgmedia.DocumentSourceStore {

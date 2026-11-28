@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -65,7 +67,7 @@ func testPrivateCopyRemoval(t *testing.T, accepted bool) {
 	if err := owner.Exec(`INSERT INTO media.project_copy_snapshot(id,job_id,org_id,source_project_id,target_project_id,manifest_sha256,asset_count,rendition_count,content,asset_mapping) VALUES(?,?,?,?,?,repeat('b',64),1,0,'{}'::jsonb,'{}'::jsonb)`, snapshot, job, actor.OrgID, source, target).Error; err != nil {
 		t.Fatal(err)
 	}
-	workerRoutes := pgmedia.NewStorageRoutes(runtime)
+	workerRoutes := mediawire.NewStorageCleanupRoutes(runtime)
 	work, err := workerRoutes.PinStorageWork(t.Context(), media.StorageWorkOwner{Kind: "project-copy", OwnerID: target, WorkID: snapshot})
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +132,9 @@ func testPrivateCopyRemoval(t *testing.T, accepted bool) {
 	if ready, err := remove(workerRoutes, t.Context(), work.ID, foreign); err != nil || ready {
 		t.Fatal("foreign owner was removed", ready, err)
 	}
+	ready, err := remove(pgmedia.NewStorageRoutes(runtime), t.Context(), work.ID, l)
+	require.NoError(t, err)
+	require.False(t, ready, "the ledger must preserve copy references without the Workspace phase check")
 	t.Run("project lock", func(t *testing.T) {
 		checkCopyRemovalLockOrder(t, owner, runtime, work.ID, l, remove,
 			`SELECT id FROM workspace.project WHERE id=? FOR UPDATE`,
@@ -151,14 +156,17 @@ func testPrivateCopyRemoval(t *testing.T, accepted bool) {
 	if _, err := workerRoutes.ReadRemovableWorkLocation(t.Context(), l.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.Remove(t.Context(), ref); err != nil {
-		t.Fatal(err)
+	if accepted {
+		require.NoError(t, registry.Remove(t.Context(), ref))
+		require.NoError(t, workerRoutes.ConfirmWorkRemoval(t.Context(), work.ID, l))
+	} else {
+		cleanup := media.NewStorageCleanup(mediawire.NewStorageCleanupRoutes(owner), mediaobjects.NewRoutedReadObjects(registry))
+		removed, err := cleanup.ReconcileBatch(t.Context(), 10)
+		require.NoError(t, err)
+		require.Equal(t, 1, removed)
 	}
 	if _, err := registry.Stat(t.Context(), ref); !errors.Is(err, objectstorage.ErrObjectMissing) {
 		t.Fatal("physical absence not proved", err)
-	}
-	if err := workerRoutes.ConfirmWorkRemoval(t.Context(), work.ID, l); err != nil {
-		t.Fatal(err)
 	}
 	state, err := workerRoutes.ReadLocation(t.Context(), l.ID)
 	if err != nil || state.State != "deleted" || len(old.objects) != 0 {
@@ -198,7 +206,7 @@ func checkCopyRemovalLockOrder(t *testing.T, owner, runtime *gorm.DB, workID uui
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ready, err := remove(pgmedia.NewStorageRoutes(cleanup), ctx, workID, location)
+		ready, err := remove(mediawire.NewStorageCleanupRoutes(cleanup), ctx, workID, location)
 		finished <- result{ready: ready, err: err}
 	}()
 	defer func() {

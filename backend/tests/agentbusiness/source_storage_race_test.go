@@ -12,6 +12,7 @@ import (
 
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -83,7 +84,7 @@ func TestSourcePublicationCommitWinsBeforeRestrictedRemoval(t *testing.T) {
 		err   error
 	}, 1)
 	go func() {
-		ready, err := pgmedia.NewStorageRoutes(runtime).BeginPrivateCopyRemoval(ctx, plan.StorageIntentID, location)
+		ready, err := mediawire.NewStorageCleanupRoutes(runtime).BeginPrivateCopyRemoval(ctx, plan.StorageIntentID, location)
 		removal <- struct {
 			ready bool
 			err   error
@@ -113,7 +114,7 @@ func TestSourcePublicationCommitWinsBeforeRestrictedRemoval(t *testing.T) {
 	}
 	// Under Read Committed the earlier query may safely refuse the old open-work
 	// state. A fresh request must also observe the committed immutable reference.
-	ready, err := pgmedia.NewStorageRoutes(runtime).BeginPrivateCopyRemoval(ctx, plan.StorageIntentID, location)
+	ready, err := mediawire.NewStorageCleanupRoutes(runtime).BeginPrivateCopyRemoval(ctx, plan.StorageIntentID, location)
 	if err != nil || ready {
 		t.Fatal("fresh reader ignored committed source", ready, err)
 	}

@@ -31,6 +31,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -81,7 +82,7 @@ func workspaceCanvasStore(db *gorm.DB, media pgcanvas.MediaReaderFactory) *pgcan
 }
 
 func workspaceMediaCopyStore(tx *gorm.DB) *pgmedia.ProjectCopyStore {
-	return pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage()
+	return mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess)
 }
 
 func workspaceCanvasCopyStore(tx *gorm.DB, source pgcanvas.MediaReaderFactory, target pgcanvas.CopyMediaReaderFactory) *pgcanvas.ProjectCopyStore {
