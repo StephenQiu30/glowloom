@@ -9,6 +9,7 @@ import (
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -41,7 +42,7 @@ func (s personalSourceActor) PersonalSourceActor(ctx context.Context, actor medi
 // NewSourceLibrary composes personal and proven generation sources under target authority.
 func NewSourceLibrary(db *gorm.DB, objects Objects, previewTTL time.Duration) *media.SubjectLibrary {
 	library := pgmedia.NewScopedLibraryStore(db, sourceProjectFactory, time.Now, sourceScopeFactory)
-	catalogue := pgmedia.NewSubjectCatalogueStore(db, library, func(tx *gorm.DB) media.SubjectSourceActor { return personalSourceActor{db: tx} }, pgworkspace.ReadableProjectsForScope)
+	catalogue := pgmedia.NewSubjectCatalogueStore(db, library, func(tx *gorm.DB) media.SubjectSourceActor { return personalSourceActor{db: tx} }, pgworkspace.ReadableProjectsForScope, pgoperation.SubjectSourceOutputs)
 	files := media.NewRoutedLibraryMediaQuery(catalogue, objects.Routed, objects.Routed, previewTTL)
 	return media.NewSubjectLibrary(personalSourceActor{db: db}, catalogue, files)
 }

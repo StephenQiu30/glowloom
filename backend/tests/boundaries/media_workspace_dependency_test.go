@@ -14,6 +14,10 @@ func TestSubjectCatalogueUsesWorkspaceProjectScope(t *testing.T) {
 	assertNoTableReference(t, filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres/subject_catalogue.go"), "workspace.project")
 }
 
+func TestSubjectCatalogueUsesOperationOutputProjection(t *testing.T) {
+	assertNoTableReference(t, filepath.Join(serviceLayoutRoot(t), "internal/media/adapter/postgres/subject_catalogue.go"), "operation.")
+}
+
 func TestMediaToolUsesWorkspaceProjectAuthority(t *testing.T) {
 	assertNoPackageTableReferences(t, "internal/media/mediatool/adapter/postgres", "workspace.project")
 }

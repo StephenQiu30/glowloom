@@ -18,6 +18,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -177,10 +178,11 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 	personal.ScopeID = uuid.New()
 	access := func(tx *gorm.DB) catalogueAccess { return catalogueAccess{tx: tx, target: target, personal: personal} }
 	library := pgmedia.NewScopedLibraryStore(database, func(tx *gorm.DB) media.LibraryProjectAccess { return access(tx) }, time.Now, func(tx *gorm.DB) media.ScopeAccess { return access(tx) })
-	store := pgmedia.NewSubjectCatalogueStore(database, library, func(*gorm.DB) media.SubjectSourceActor { return &sourceActorFake{personal: personal} }, pgworkspace.ReadableProjectsForScope)
+	store := pgmedia.NewSubjectCatalogueStore(database, library, func(*gorm.DB) media.SubjectSourceActor { return &sourceActorFake{personal: personal} }, pgworkspace.ReadableProjectsForScope, pgoperation.SubjectSourceOutputs)
 	personalID, _ := (mediadomain.LibraryScope{Kind: mediadomain.LibraryPersonal}).Identity(personal.OrgID, personal.ID)
-	project, foreignProject := uuid.New(), uuid.New()
-	if err := database.Exec(`INSERT INTO workspace.project(id,org_id,owner_scope_id) VALUES(?,?,?),(?,?,?)`, project, target.OrgID, target.ScopeID, foreignProject, target.OrgID, uuid.New()).Error; err != nil {
+	project, otherReadableProject, foreignProject := uuid.New(), uuid.New(), uuid.New()
+	if err := database.Exec(`INSERT INTO workspace.project(id,org_id,owner_scope_id) VALUES(?,?,?),(?,?,?),(?,?,?)`,
+		project, target.OrgID, target.ScopeID, otherReadableProject, target.OrgID, target.ScopeID, foreignProject, target.OrgID, uuid.New()).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Exec(`INSERT INTO media.library(id,kind,org_id,personal_actor_id) VALUES(?,'personal',?,?)`, personalID, personal.OrgID, personal.ID).Error; err != nil {
@@ -244,6 +246,25 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 	foreign := seed(foreignProject, target.ID, "single", "image.generate", "text2image", "image", 12)
 	deleted := seed(project, target.ID, "single", "image.generate", "text2image", "image", 13)
 	trashed := seed(project, target.ID, "single", "image.generate", "text2image", "image", 14)
+	wrongProjectReceipt := seed(project, target.ID, "prompt", "image.generate", "text2image", "image", 15)
+	wrongOrgReceipt := seed(project, target.ID, "single", "image.generate", "text2image", "image", 16)
+	unreviewed := seed(project, target.ID, "single", "image.generate", "text2image", "image", 17)
+	if err := database.Exec(`UPDATE operation.prompt_submission SET project_id=? WHERE operation_id=?`, otherReadableProject, wrongProjectReceipt.operation).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`UPDATE operation.quote_request SET org_id=? WHERE result->>'operation_id'=?`, uuid.New(), wrongOrgReceipt.operation.String()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`UPDATE operation.operation_output SET moderation_status='pending' WHERE id=?`, unreviewed.id).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`INSERT INTO operation.quote_request(org_id,actor_id,result) VALUES(?,?,jsonb_build_object('operation_id',?::text))`, target.OrgID, target.ID, normal.operation.String()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`INSERT INTO operation.operation_input(operation_id,text_value,seq_no,is_delete) VALUES(?,?,2,false),(?,?,1,false),(?,?,0,true)`,
+		normal.operation, "%_花朵", normal.operation, "前缀", normal.operation, "已删除的提示文本").Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := database.Exec(`INSERT INTO operation.personal_history_output(actor_id,org_id,scope_id,operation_id,output_id,favorite) VALUES(?,?,?,?,?,true)`, target.ID, target.OrgID, target.ScopeID, upscale.operation, upscale.id).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -289,9 +310,19 @@ func TestSubjectCatalogueRealPostgresMixedPagingProvenanceAndLegacyMetadata(t *t
 	if err != nil || page.Total != 1 || page.Items[0].ID != video.id {
 		t.Fatal("real video upscale source", page, err)
 	}
-	for _, hidden := range []output{other, foreign, deleted, trashed} {
+	query.Kind, query.Quality, query.Search = "image", "", "前缀 %_花朵"
+	page, err = store.List(t.Context(), mediaBoundaryActor(target), query)
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].ID != normal.id {
+		t.Fatal("search did not match literal text in input order", page, err)
+	}
+	query.Search = "已删除的提示文本"
+	page, err = store.List(t.Context(), mediaBoundaryActor(target), query)
+	if err != nil || page.Total != 0 || len(page.Items) != 0 {
+		t.Fatal("deleted input text was searchable", page, err)
+	}
+	for _, hidden := range []output{other, foreign, deleted, trashed, wrongProjectReceipt, wrongOrgReceipt, unreviewed} {
 		if _, err := store.Detail(t.Context(), mediaBoundaryActor(target), hidden.id); !errors.Is(err, media.ErrNotFound) {
-			t.Fatal("confirmer/foreign/deleted/trashed result exposed", hidden, err)
+			t.Fatal("ineligible legacy output exposed", hidden, err)
 		}
 	}
 	item, err := store.Detail(t.Context(), mediaBoundaryActor(target), upload)
