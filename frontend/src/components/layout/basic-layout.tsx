@@ -23,7 +23,11 @@ import { pendingInvitation } from "@/components/auth/invitation-continuity";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { ProductNavigation } from "./product-navigation";
 import { PageOptionsContext, type PageOptions } from "./page-layout";
-import { resolveAdminSection, type Screen } from "./routes";
+import {
+  requiresPlatformAdmin,
+  resolveAdminSection,
+  type Screen,
+} from "./routes";
 import { AdminWorkspace } from "@/components/governance/admin-layout";
 import {
   PageToolbarContext,
@@ -34,17 +38,6 @@ import type { PageSearch } from "./product-search";
 import { ApplicationLoading } from "./application-state";
 import { loadingLayoutForScreen } from "./loading-state";
 import { ScreenLoading } from "./route-loading";
-const adminScreens = [
-  "users",
-  "models",
-  "providers",
-  "audit",
-  "health",
-  "platform/teams",
-  "platform/billing",
-  "platform/settings",
-  "platform/notifications",
-];
 const LoginContext = createContext<() => void>(() => {});
 export function useLoginDialog() {
   return useContext(LoginContext);
@@ -216,7 +209,7 @@ export function BasicLayout({
   );
   return (
     <SessionGate
-      admin={adminScreens.includes(screen)}
+      admin={requiresPlatformAdmin(screen)}
       loading={
         <ApplicationLoading
           message="正在验证登录状态…"

@@ -6,6 +6,7 @@ export const screens = [
     name: "通知管理",
     node: "4108:128603",
     group: "管理",
+    adminSection: "notifications",
   },
   { id: "conversations", name: "对话", node: "3494:92779", group: "创作" },
   { id: "home", name: "创作", node: "4186:142205", group: "创作" },
@@ -38,25 +39,68 @@ export const screens = [
     name: "平台团队",
     node: "4108:127110",
     group: "管理",
+    adminSection: "teams",
   },
   {
     id: "platform/settings",
     name: "平台设置",
     node: "4108:128289",
     group: "管理",
+    adminSection: "settings",
   },
-  { id: "platform/billing", name: "平台账务", group: "管理" },
+  {
+    id: "platform/billing",
+    name: "平台账务",
+    group: "管理",
+    adminSection: "platform-billing",
+  },
   { id: "account", name: "个人空间", node: "4166:141002", group: "账号" },
   { id: "billing", name: "积分与会员", node: "4166:141347", group: "账号" },
-  { id: "users", name: "用户管理", node: "4108:126578", group: "管理" },
-  { id: "providers", name: "AI 服务接入", node: "4146:137773", group: "管理" },
-  { id: "models", name: "AI 服务", node: "4146:137978", group: "管理" },
-  { id: "audit", name: "审计日志", node: "4108:129597", group: "管理" },
-  { id: "health", name: "运行诊断", node: "4108:129086", group: "管理" },
+  {
+    id: "users",
+    name: "用户管理",
+    node: "4108:126578",
+    group: "管理",
+    adminSection: true,
+  },
+  {
+    id: "providers",
+    name: "AI 服务接入",
+    node: "4146:137773",
+    group: "管理",
+    adminAliasFor: "models",
+  },
+  {
+    id: "models",
+    name: "AI 服务",
+    node: "4146:137978",
+    group: "管理",
+    adminSection: true,
+  },
+  {
+    id: "audit",
+    name: "审计日志",
+    node: "4108:129597",
+    group: "管理",
+    adminSection: true,
+  },
+  {
+    id: "health",
+    name: "运行诊断",
+    node: "4108:129086",
+    group: "管理",
+    adminSection: true,
+  },
   { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
   { id: "analytics", name: "数据分析", node: "3993:119616", group: "创作" },
 ] as const;
-export type Screen = (typeof screens)[number]["id"];
+type ScreenDefinition = (typeof screens)[number];
+export type Screen = ScreenDefinition["id"];
+export type AdminNavigationScreen = Extract<
+  ScreenDefinition,
+  { adminSection: string | true }
+>["id"];
+const screensById = new Map(screens.map((screen) => [screen.id, screen]));
 export const screenHref = (screen: string) =>
   screen === "home" ? "/" : `/${screen}`;
 
@@ -72,28 +116,19 @@ export function resolveScreen(pathname: string) {
   );
 }
 
-/** Resolve the active workspace navigation item for each management route. */
-export function resolveAdminSection(screen: Screen, platformAdmin = false) {
-  switch (screen) {
-    case "providers":
-      return "models";
-    case "users":
-    case "models":
-    case "health":
-    case "audit":
-      return screen;
-    case "analytics":
-      return platformAdmin ? screen : undefined;
-    case "platform/billing":
-      return "platform-billing";
-    case "platform/teams":
-      return "teams";
-    case "platform/settings":
-      return "settings";
-    case "platform/notifications":
-      return "notifications";
-    default:
-      return undefined;
-  }
+export function requiresPlatformAdmin(screen: Screen) {
+  const route = screensById.get(screen);
+  return !!route && ("adminSection" in route || "adminAliasFor" in route);
 }
+
+/** Analytics uses the management layout only in its platform-admin view. */
+export function resolveAdminSection(screen: Screen, platformAdmin = false) {
+  const route = screensById.get(screen);
+  if (route && "adminSection" in route) {
+    return route.adminSection === true ? route.id : route.adminSection;
+  }
+  if (route && "adminAliasFor" in route) return route.adminAliasFor;
+  return screen === "analytics" && platformAdmin ? screen : undefined;
+}
+
 export type AdminSection = NonNullable<ReturnType<typeof resolveAdminSection>>;
