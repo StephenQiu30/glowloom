@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
@@ -22,6 +23,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -127,6 +130,31 @@ func TestSavedEditorQuoteFreezesMediaInCompilerOrder(t *testing.T) {
 	creation := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Objects: objects}, Authorize: fixtureAuthority}
 	source := prompt.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}
 	epoch := int64(0)
+	var location uuid.UUID
+	require.NoError(t, db.Raw("SELECT object_location_id FROM media.media_asset WHERE id=?", refs[0].ID).Row().Scan(&location))
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='present' WHERE id=?", location).Error)
+	_, err = creation.Quote(t.Context(), actor, project, "editor-media-present", operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
+	require.ErrorIs(t, err, domain.ErrForbidden, "provider input requires an accepted location")
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='accepted',sha256=repeat('e',64) WHERE id=?", location).Error)
+	_, err = creation.Quote(t.Context(), actor, project, "editor-media-hash-drift", operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
+	require.ErrorIs(t, err, domain.ErrForbidden, "provider input requires matching asset and location digests")
+	require.NoError(t, db.Exec("UPDATE media.object_location SET sha256=? WHERE id=?", refs[0].Version, location).Error)
+	_, err = pgmedia.NewStore(db).LockProviderInputAsset(t.Context(), refs[0].ID, &project)
+	require.ErrorIs(t, err, media.ErrUnavailable, "provider input locks require a caller-owned transaction")
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec("SET LOCAL ROLE glowloom_app").Error)
+		other := uuid.New()
+		_, err := pgmedia.NewStore(tx).LockProviderInputAsset(t.Context(), refs[0].ID, &other)
+		require.ErrorIs(t, err, media.ErrNotFound)
+		fact, err := pgmedia.NewStore(tx).LockProviderInputAsset(t.Context(), refs[0].ID, &project)
+		require.NoError(t, err)
+		require.Equal(t, location, fact.LocationID)
+		require.Equal(t, refs[0].Version, fact.SHA256)
+		var ignored uuid.UUID
+		require.ErrorContains(t, db.Raw("SELECT id FROM media.media_asset WHERE id=? FOR UPDATE NOWAIT", refs[0].ID).Row().Scan(&ignored), "55P03")
+		require.ErrorContains(t, db.Raw("SELECT id FROM media.object_location WHERE id=? FOR UPDATE NOWAIT", location).Row().Scan(&ignored), "55P03")
+		return nil
+	}))
 	quote, err := creation.Quote(t.Context(), actor, project, "editor-media-quote", operationhttp.QuoteItemRequest{InputSource: &source, ExpectedSubmissionEpoch: &epoch})
 	require.NoError(t, err)
 	require.Equal(t, "顺序[图片2][图片1][图片2]", quote.FinalPrompt)

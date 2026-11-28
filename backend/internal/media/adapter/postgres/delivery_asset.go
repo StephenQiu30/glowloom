@@ -26,7 +26,7 @@ func (r *DeliveryAssets) ReadDeliveryAssets(ctx context.Context, projectID uuid.
 // LockDeliveryAssets holds the assets and their bound locations while the
 // caller confirms or copies historical outputs in the same transaction.
 func (r *DeliveryAssets) LockDeliveryAssets(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]application.DeliveryAsset, error) {
-	if !r.inTransaction() {
+	if r == nil || !hasMediaTransaction(r.db) {
 		return nil, application.ErrUnavailable
 	}
 	return r.read(ctx, projectID, ids, uuid.Nil, true)
@@ -39,7 +39,7 @@ func (r *DeliveryAssets) ReadGatewayDeliveryAsset(ctx context.Context, output ap
 
 // LockGatewayDeliveryAsset keeps the asset and physical location stable until publication commits.
 func (r *DeliveryAssets) LockGatewayDeliveryAsset(ctx context.Context, output application.GatewayDeliveryIdentity) (application.DeliveryAsset, bool, error) {
-	if !r.inTransaction() {
+	if r == nil || !hasMediaTransaction(r.db) {
 		return application.DeliveryAsset{}, false, application.ErrUnavailable
 	}
 	return r.gatewayAsset(ctx, output, true)
@@ -59,14 +59,6 @@ func (r *DeliveryAssets) gatewayAsset(ctx context.Context, output application.Ga
 		return application.DeliveryAsset{}, false, nil
 	}
 	return asset, true, nil
-}
-
-func (r *DeliveryAssets) inTransaction() bool {
-	if r == nil || r.db == nil || r.db.Statement == nil {
-		return false
-	}
-	_, ok := r.db.Statement.ConnPool.(gorm.TxCommitter)
-	return ok
 }
 
 func (r *DeliveryAssets) read(ctx context.Context, projectID uuid.UUID, ids []uuid.UUID, requestID uuid.UUID, lock bool) (map[uuid.UUID]application.DeliveryAsset, error) {

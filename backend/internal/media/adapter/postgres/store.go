@@ -39,6 +39,14 @@ func NewScopedStore(db *gorm.DB, scopes ScopeAccessFactory) *Store {
 	return &Store{db: db, scopeAuthority: scopeAuthority{scopes: scopes}}
 }
 
+func hasMediaTransaction(db *gorm.DB) bool {
+	if db == nil || db.Statement == nil {
+		return false
+	}
+	_, ok := db.Statement.ConnPool.(gorm.TxCommitter)
+	return ok
+}
+
 // CreateAsset records metadata for a new upload or generated result. Object
 // transfer and ingest are separate steps; this method does not mark it ready.
 func (s *Store) CreateAsset(ctx context.Context, actor application.Actor, asset domain.MediaAsset) error {

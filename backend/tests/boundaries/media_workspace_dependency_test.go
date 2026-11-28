@@ -112,20 +112,7 @@ func TestOperationDeliveryUsesMediaAssetFacts(t *testing.T) {
 }
 
 func TestGatewayDeliveryUsesMediaAssetFacts(t *testing.T) {
-	dir := filepath.Join(serviceLayoutRoot(t), "internal/app/aigateway")
-	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil || len(paths) == 0 {
-		t.Fatalf("locate AI gateway Go files: %v", err)
-	}
-	for _, path := range paths {
-		if filepath.Base(path) == "media_inputs.go" {
-			// Input admission still reads its existing asset and location proof.
-			assertNoTableReference(t, path, "media.", `SELECT a.id,a.project_id,a.revision,a.kind,a.object_key AS key,a.sha256,a.object_location_id AS location_id,a.byte_size,a.duration_ms,l.profile_id,l.bucket,l.state AS location_state,l.sha256 AS location_sha,l.byte_size AS location_size,l.object_key AS location_key
- FROM media.media_asset a JOIN media.object_location l ON l.id=a.object_location_id WHERE a.id=? AND NOT a.is_delete AND a.status='ready' AND a.moderation_status IN ('passed','skipped') AND NOT a.contains_real_person FOR SHARE OF a,l`)
-			continue
-		}
-		assertNoTableReference(t, path, "media.")
-	}
+	assertNoPackageTableReferences(t, "internal/app/aigateway", "media.")
 }
 
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
