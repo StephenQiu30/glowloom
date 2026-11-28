@@ -91,7 +91,7 @@ func (r *Runtime) mediaReferences(ctx context.Context, d application.Dispatch, r
 			if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, d.Call.Scope, true); err != nil {
 				return err
 			}
-			if err := projectScope(tx, d.Call.Scope, d.Call.Project); err != nil {
+			if err := projectScope(ctx, tx, d.Call.Scope, d.Call.Project); err != nil {
 				return err
 			}
 		}

@@ -134,6 +134,13 @@ func TestGatewayUsesWorkspaceModelDefaults(t *testing.T) {
 	}
 }
 
+func TestGatewayProjectAuthorizationUsesWorkspace(t *testing.T) {
+	dir := filepath.Join(serviceLayoutRoot(t), "internal/app/aigateway")
+	for _, name := range []string{"runtime.go", "history.go"} {
+		assertNoTableReference(t, filepath.Join(dir, name), "workspace.project")
+	}
+}
+
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))

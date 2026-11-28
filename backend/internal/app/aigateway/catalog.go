@@ -31,7 +31,7 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 			if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, a.ScopeID, false); err != nil {
 				return err
 			}
-			if err := projectScope(tx, a.ScopeID, in.ProjectID); err != nil {
+			if err := projectScope(ctx, tx, a.ScopeID, in.ProjectID); err != nil {
 				return err
 			}
 		} else if err := Authority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {

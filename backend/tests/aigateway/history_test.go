@@ -25,8 +25,8 @@ import (
 
 func TestRebuiltHistoryReadsNewCallsAndPersonalMetadataWithoutMoneyMutations(t *testing.T) {
 	db, _, m, a := fixture(t)
-	pid := uuid.New()
-	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'History','16:9','realistic')`, pid, a.OrgID, a.ID, a.ScopeID).Error)
+	pid := entrypointProject(t, db, a)
+	entrypointSession(t, db, a)
 	runtime := &aigateway.Runtime{DB: db, Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
 		u := domain.Usage{Input: 10, Output: 1}
 		cost, err := d.Route.Purchase.Cost(u)
@@ -49,6 +49,18 @@ func TestRebuiltHistoryReadsNewCallsAndPersonalMetadataWithoutMoneyMutations(t *
 	require.True(t, page.Items[0].Outputs[0].CanDownload)
 	require.False(t, page.Items[0].Outputs[0].CanPublish)
 	output := page.Items[0].Outputs[0].ID
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return aigateway.Authority(t.Context(), tx, a, a.ScopeID, pid, false)
+	}))
+	require.NoError(t, db.Exec("UPDATE workspace.project SET status='archived' WHERE id=?", pid).Error)
+	archived, err := history.ListPersonalHistory(t.Context(), a, query)
+	require.NoError(t, err)
+	require.Len(t, archived.Items, 1)
+	require.Equal(t, quote.OperationID, archived.Items[0].ID)
+	require.ErrorIs(t, db.Transaction(func(tx *gorm.DB) error {
+		return aigateway.Authority(t.Context(), tx, a, a.ScopeID, pid, false)
+	}), domain.ErrForbidden)
+	require.NoError(t, db.Exec("UPDATE workspace.project SET status='active' WHERE id=?", pid).Error)
 	favorite := true
 	key := uuid.New()
 	in := op.PersonalHistoryCommand{Action: "favorite", Favorited: &favorite, Targets: []op.PersonalHistoryTarget{{OperationID: quote.OperationID, OutputID: &output, ExpectedRevision: 0}}}

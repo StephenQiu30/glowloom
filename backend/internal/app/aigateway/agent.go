@@ -40,7 +40,7 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, sid, true); err != nil {
 			return domain.ErrForbidden
 		}
-		if err := projectScope(tx, sid, pid); err != nil {
+		if err := projectScope(ctx, tx, sid, pid); err != nil {
 			return err
 		}
 		if input.ProjectMemoryVersion != "" {

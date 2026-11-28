@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	op "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -25,12 +25,11 @@ func (h History) readAuthority(ctx context.Context, tx *gorm.DB, a identity.Prin
 	if pid == uuid.Nil {
 		return nil
 	}
-	var n int
-	q := tx.Raw("SELECT 1 FROM workspace.project WHERE id=? AND owner_scope_id=? AND org_id=? AND NOT is_delete AND status IN ('active','archived') FOR SHARE", pid, sid, a.OrgID).Scan(&n)
-	if q.Error != nil {
-		return q.Error
+	found, err := pgworkspace.LockReadableProjectForScope(ctx, tx, a.OrgID, sid, pid)
+	if err != nil {
+		return err
 	}
-	if q.RowsAffected != 1 {
+	if !found {
 		return domain.ErrForbidden
 	}
 	return nil
@@ -62,10 +61,11 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 		if err := h.readAuthority(ctx, tx, a, a.ScopeID, uuid.Nil, false); err != nil {
 			return err
 		}
-		query := `SELECT c.id FROM ai.creation c JOIN ai.request r ON r.id=c.id JOIN workspace.project p ON p.id=c.project_id
+		query := `SELECT c.id FROM ai.creation c JOIN ai.request r ON r.id=c.id JOIN ai.quote q ON q.id=c.id
+ JOIN (?) p ON p.id=c.project_id
  LEFT JOIN ai.history m ON m.request_id=c.id AND m.actor_id=c.actor_id
- WHERE c.actor_id=? AND c.scope_id=? AND p.org_id=? AND p.owner_scope_id=? AND NOT p.is_delete AND p.status IN ('active','archived') AND m.deleted_at IS NULL`
-		args := []any{a.ID, a.ScopeID, a.OrgID, a.ScopeID}
+ WHERE c.actor_id=? AND c.scope_id=? AND m.deleted_at IS NULL`
+		args := []any{pgworkspace.ReadableProjectsForScope(tx, a.OrgID, a.ScopeID), a.ID, a.ScopeID}
 		capability := `COALESCE(r.contract->>'capability','text.generate')`
 		if in.Capability != "" {
 			query += " AND " + capability + "=?"
@@ -108,7 +108,6 @@ func (h History) ListPersonalHistory(ctx context.Context, a identity.Principal, 
 				args = append(args, f.values)
 			}
 		}
-		query = strings.Replace(query, "JOIN ai.request r ON r.id=c.id", "JOIN ai.request r ON r.id=c.id JOIN ai.quote q ON q.id=c.id", 1)
 		if len(in.ProcessTypes) > 0 {
 			query += " AND false"
 		} // Processing is not a generation mode in this MVP.

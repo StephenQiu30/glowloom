@@ -1,9 +1,13 @@
 package postgres
 
 import (
+	"context"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 )
 
@@ -14,6 +18,32 @@ func readableProjectStates() []string {
 // ReadableProjectsForScope projects candidate project identities inside the caller
 // snapshot. The caller must still authorize the projects it will expose.
 func ReadableProjectsForScope(tx *gorm.DB, orgID, scopeID uuid.UUID) *gorm.DB {
-	return tx.Table("workspace.project").Select("id", "org_id").
-		Where("org_id = ? AND owner_scope_id = ? AND NOT is_delete AND status IN ?", orgID, scopeID, readableProjectStates())
+	return projectsForScope(tx, scopeID).Select("id", "org_id").
+		Where("org_id = ? AND status IN ?", orgID, readableProjectStates())
+}
+
+// LockReadableProjectForScope checks an already authorized history scope and
+// holds the readable project until the caller's transaction ends.
+func LockReadableProjectForScope(ctx context.Context, tx *gorm.DB, orgID, scopeID, projectID uuid.UUID) (bool, error) {
+	return lockProjectForScope(ctx, ReadableProjectsForScope(tx, orgID, scopeID), projectID)
+}
+
+// LockActiveProjectForScope checks a live project in an already authorized
+// creation scope and holds it through execution admission.
+func LockActiveProjectForScope(ctx context.Context, tx *gorm.DB, scopeID, projectID uuid.UUID) (bool, error) {
+	active := projectsForScope(tx, scopeID).Select("id").Where("status = ?", domain.ProjectStatusActive)
+	return lockProjectForScope(ctx, active, projectID)
+}
+
+func projectsForScope(tx *gorm.DB, scopeID uuid.UUID) *gorm.DB {
+	return tx.Table("workspace.project").Where("owner_scope_id = ? AND NOT is_delete", scopeID)
+}
+
+func lockProjectForScope(ctx context.Context, query *gorm.DB, projectID uuid.UUID) (bool, error) {
+	if _, ok := query.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return false, workspacesource.ErrProjectDependencyUnavailable
+	}
+	var row struct{ ID uuid.UUID }
+	result := query.WithContext(ctx).Where("id = ?", projectID).Clauses(clause.Locking{Strength: "SHARE"}).Find(&row)
+	return result.Error == nil && result.RowsAffected == 1, result.Error
 }
