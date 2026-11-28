@@ -16,7 +16,7 @@ func TestOperationQuotesUseCatalogSelection(t *testing.T) {
 	// receipts. Current eligibility and pricing facts come from their owners.
 	ownerFacts := []string{
 		"catalog.model_profile", "catalog.model_release", "catalog.capability_default",
-		"catalog.route_pool_ready", "catalog.executable_release", "catalog.verified_route_key",
+		"catalog.route_pool_version", "catalog.route_pool_ready", "catalog.executable_release", "catalog.verified_route_key",
 		"catalog.price_rule_version", "catalog.provider_credential", "identity.user",
 		"current_version_id", "active_release_id",
 	}
@@ -24,8 +24,8 @@ func TestOperationQuotesUseCatalogSelection(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			forbidden := ownerFacts
 			if name == "managed_binding.go" {
-				// Managed dispatch still selects routes locally, but Identity owns trial admission.
-				forbidden = []string{"identity.user"}
+				// Dispatch works from persisted pool IDs. Trial admission stays with Identity.
+				forbidden = []string{"catalog.route_pool_version", "identity.user"}
 			}
 			path := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres", name)
 			positions := token.NewFileSet()

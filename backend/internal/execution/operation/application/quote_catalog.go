@@ -16,6 +16,8 @@ type QuoteCatalog interface {
 	LockQuoteModel(ctx context.Context, modelKey, capability, mode string, allowOverseas bool, at time.Time) (catalog.QuoteModelSnapshot, error)
 	LockQuoteVersions(ctx context.Context, quotedVersion uuid.UUID, capability, mode string, allowOverseas bool, at time.Time) (catalog.QuoteVersions, error)
 	LockTrialQuoteModel(ctx context.Context, releaseID uuid.UUID, allowOverseas bool) (catalog.QuoteModelIdentity, catalog.QuoteModelSnapshot, error)
+	LockManagedQuoteRelease(ctx context.Context, modelVersionID uuid.UUID, priceVersionID *uuid.UUID) (*catalog.ManagedQuoteRelease, error)
+	QuotePoolVersion(ctx context.Context, releaseID uuid.UUID) (uuid.UUID, error)
 	FrozenSaleAvailable(ctx context.Context, sale catalog.FrozenSale) (bool, error)
 	CommercialPriceReady(ctx context.Context, priceID *uuid.UUID) (bool, error)
 	LockTrialOffer(ctx context.Context, releaseID uuid.UUID, modelVersionID, priceVersionID *uuid.UUID, currency string, maxMicros int64) (bool, error)

@@ -6,7 +6,48 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 )
+
+// LockManagedQuoteRelease locks the model and provider while matching the
+// prepared model and price. It returns nil for models outside managed execution.
+func (s *Store) LockManagedQuoteRelease(ctx context.Context, modelVersionID uuid.UUID, priceVersionID *uuid.UUID) (*application.ManagedQuoteRelease, error) {
+	tx, err := s.quoteTransaction(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row struct {
+		AdapterKey string
+		Endpoint   string
+		ReleaseID  uuid.UUID
+	}
+	err = tx.Raw(`SELECT provider.adapter_key,coalesce(v.limits->>'provider_endpoint','') AS endpoint,published.id AS release_id
+		FROM catalog.model_profile_version v JOIN catalog.model_profile m ON m.id=v.model_profile_id
+		JOIN catalog.provider provider ON provider.id=m.provider_id
+		`+activeReleaseJoin+` AND published.model_version_id=v.id AND published.price_version_id=?
+		WHERE v.id=? FOR SHARE OF m,provider`, priceVersionID, modelVersionID).Scan(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	if !domain.IsManagedCloud(row.AdapterKey) {
+		return nil, nil
+	}
+	if row.ReleaseID == uuid.Nil {
+		return nil, application.ErrModelSourceUnavailable
+	}
+	return &application.ManagedQuoteRelease{ID: row.ReleaseID, AllowsPool: row.Endpoint == ""}, nil
+}
+
+// QuotePoolVersion reads the latest pool after the caller has bound the release
+// in the same transaction. Returns a zero UUID when no pool has been published.
+func (s *Store) QuotePoolVersion(ctx context.Context, releaseID uuid.UUID) (uuid.UUID, error) {
+	tx, err := s.quoteTransaction(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	pool, err := readLatestRoutePool(tx, releaseID)
+	return pool.ID, err
+}
 
 // FrozenSaleAvailable checks the exact pool or a retired retail-only offer.
 // Operation supplies the version it persisted and decides whether to fall back.

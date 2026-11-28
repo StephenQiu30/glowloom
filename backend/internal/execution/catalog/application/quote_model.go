@@ -35,6 +35,12 @@ type QuoteVersions struct {
 	PriceVersionID *uuid.UUID
 }
 
+// ManagedQuoteRelease is the matched release and its pool eligibility.
+type ManagedQuoteRelease struct {
+	ID         uuid.UUID
+	AllowsPool bool
+}
+
 // FrozenSale identifies exactly the published offer a quote used.
 // PoolVersionID is present only for quotes that froze a route pool.
 type FrozenSale struct {

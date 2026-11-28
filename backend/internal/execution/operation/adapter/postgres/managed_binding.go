@@ -11,48 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
-
-// freezeManagedRelease runs inside quote insertion. A release includes immutable
-// configuration, model and price; saving a draft never changes this identity.
-func freezeManagedRelease(tx *gorm.DB, op domain.Operation) error {
-	if op.ModelProfileVersionID == nil {
-		return nil
-	}
-	var row struct {
-		AdapterKey string
-		ReleaseID  *uuid.UUID
-	}
-	r := tx.Raw(`SELECT p.adapter_key, r.id AS release_id
- FROM catalog.model_profile_version v JOIN catalog.model_profile m ON m.id=v.model_profile_id
- JOIN catalog.provider p ON p.id=m.provider_id
- LEFT JOIN catalog.model_release r ON r.id=m.active_release_id AND r.status='active'
- AND r.model_version_id=v.id AND r.price_version_id=?
- WHERE v.id=? FOR SHARE OF m,p`, op.PriceRuleVersionID, op.ModelProfileVersionID).Scan(&row)
-	if r.Error != nil {
-		return fmt.Errorf("read quote release: %w", r.Error)
-	}
-	if !catalogdomain.IsManagedCloud(row.AdapterKey) {
-		return nil
-	}
-	if row.ReleaseID == nil {
-		return application.ErrWorkflowModelUnavailable
-	}
-	if err := tx.Exec(`INSERT INTO operation.provider_binding(operation_id,release_id) VALUES(?,?)`, op.ID, *row.ReleaseID).Error; err != nil {
-		return fmt.Errorf("freeze quote release: %w", err)
-	}
-	// A fixed Agent authorization and explicit upstream endpoint remain pinned.
-	if err := tx.Exec(`INSERT INTO operation.route_pool_binding(operation_id,version_id)
- SELECT ?,pv.id FROM catalog.route_pool_version pv
- JOIN catalog.model_profile_version mv ON mv.id=?
- JOIN operation.operation op ON op.id=? AND op.origin<>'agent'
- WHERE pv.primary_release_id=? AND COALESCE(mv.limits->>'provider_endpoint','')=''
- ORDER BY pv.revision DESC LIMIT 1`, op.ID, op.ModelProfileVersionID, op.ID, *row.ReleaseID).Error; err != nil {
-		return err
-	}
-	return nil
-}
 
 // admitManagedDispatch runs after the operation is locked and before claiming
 // the one paid send. Catalog lock ordering matches release activation. A
