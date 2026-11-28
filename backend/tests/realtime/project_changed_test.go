@@ -6,11 +6,11 @@ import (
 	"slices"
 	"testing"
 
-	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
-	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
-
 	"github.com/google/uuid"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
@@ -38,7 +38,7 @@ type projectChangedEnvelope struct {
 func newProjectChangedEnvelope() projectChangedEnvelope {
 	projectID := uuid.NewString()
 	envelope := projectChangedEnvelope{
-		EventID: uuid.NewString(), EventType: realtime.ProjectChangedTopic,
+		EventID: uuid.NewString(), EventType: workspacesource.ProjectChangedTopic,
 		OccurredAt: "2026-09-27T08:00:00Z", OrgID: uuid.NewString(),
 		ProjectID: projectID,
 	}
@@ -57,13 +57,13 @@ func unitProjectChangedRecord(t *testing.T, envelope projectChangedEnvelope) inb
 	if err != nil {
 		t.Fatalf("encode project changed event: %v", err)
 	}
-	return inbox.Record{Topic: realtime.ProjectChangedTopic, Key: []byte(envelope.ProjectID), Value: payload}
+	return inbox.Record{Topic: workspacesource.ProjectChangedTopic, Key: []byte(envelope.ProjectID), Value: payload}
 }
 
 func TestProjectChangedProjectsOnlySafeInvalidationFields(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	handler := realtime.NewProjectChangedHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	envelope := newProjectChangedEnvelope()
 	if err := handler.Handle(t.Context(), unitProjectChangedRecord(t, envelope)); err != nil {
 		t.Fatalf("handle project changed event: %v", err)
@@ -85,7 +85,7 @@ func TestProjectChangedProjectsOnlySafeInvalidationFields(t *testing.T) {
 func TestProjectChangedRetriesFailedPublishAndDeduplicatesEventID(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{err: errors.New("redis unavailable")}
-	handler := realtime.NewProjectChangedHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	envelope := newProjectChangedEnvelope()
 	record := unitProjectChangedRecord(t, envelope)
 
@@ -127,7 +127,7 @@ func TestProjectChangedRejectsInvalidEnvelopeBeforeEffects(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := &processedStore{seen: make(map[string]bool)}
 			sink := &eventSink{}
-			handler := realtime.NewProjectChangedHandler(store, sink)
+			handler := realtimewire.NewHandler(store, sink)
 			envelope := newProjectChangedEnvelope()
 			record := unitProjectChangedRecord(t, envelope)
 			test.mutate(&envelope, &record)

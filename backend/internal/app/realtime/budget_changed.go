@@ -1,7 +1,6 @@
-package application
+package realtime
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -9,40 +8,12 @@ import (
 	"github.com/google/uuid"
 
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
+	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
 
-// BudgetChangedTopic carries available-balance changes from the billing Outbox.
-const BudgetChangedTopic = "glowloom.billing.budget_changed.v1"
-
-// BudgetChangedHandler projects one committed budget change to project SSE.
-type BudgetChangedHandler struct {
-	processed ProcessedStore
-	sink      Sink
-}
-
-// NewBudgetChangedHandler injects durable deduplication and the realtime sink.
-func NewBudgetChangedHandler(processed ProcessedStore, sink Sink) *BudgetChangedHandler {
-	return &BudgetChangedHandler{processed: processed, sink: sink}
-}
-
-// Handle publishes before marking the event processed so failed effects retry.
-func (h *BudgetChangedHandler) Handle(ctx context.Context, record inbox.Record) error {
-	event, err := projectBudgetChanged(record)
-	if err != nil {
-		return err
-	}
-	_, err = h.processed.ProcessExternalOnce(ctx, "realtime", event.ID, func(ctx context.Context) error {
-		return h.sink.Publish(ctx, event)
-	})
-	if err != nil {
-		return fmt.Errorf("publish budget realtime event %s: %w", event.ID, err)
-	}
-	return nil
-}
-
-func projectBudgetChanged(record inbox.Record) (Event, error) {
-	if record.Topic != BudgetChangedTopic || len(record.Value) == 0 || len(record.Value) > 32*1024 {
-		return Event{}, fmt.Errorf("%w: topic or payload size", ErrInvalidEvent)
+func projectBudgetChanged(record inbox.Record) (realtime.Event, error) {
+	if len(record.Value) == 0 || len(record.Value) > maxProjectEventPayloadSize {
+		return realtime.Event{}, fmt.Errorf("%w: topic or payload size", realtime.ErrInvalidEvent)
 	}
 	var body struct {
 		EventID    uuid.UUID `json:"event_id"`
@@ -66,7 +37,7 @@ func projectBudgetChanged(record inbox.Record) (Event, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(record.Value, &body); err != nil {
-		return Event{}, fmt.Errorf("%w: decode budget change: %w", ErrInvalidEvent, err)
+		return realtime.Event{}, fmt.Errorf("%w: decode budget change: %w", realtime.ErrInvalidEvent, err)
 	}
 	if body.EventID == uuid.Nil || body.OrgID == uuid.Nil || body.ProjectID == uuid.Nil ||
 		body.OccurredAt.IsZero() || body.Actor.Kind != "user" || body.Actor.ID == uuid.Nil ||
@@ -77,12 +48,10 @@ func projectBudgetChanged(record inbox.Record) (Event, error) {
 		body.Data.AvailableMicros == nil || body.Data.IsOverrun == nil ||
 		(*body.Data.AvailableMicros < 0) != *body.Data.IsOverrun ||
 		*body.Data.AvailableMicros > *body.Data.LimitMicros {
-		return Event{}, fmt.Errorf("%w: invalid budget change envelope", ErrInvalidEvent)
+		return realtime.Event{}, fmt.Errorf("%w: invalid budget change envelope", realtime.ErrInvalidEvent)
 	}
-	return Event{
+	return realtime.Event{
 		ID: body.EventID.String(), ProjectID: body.ProjectID.String(), Type: "budget.updated",
 		AvailableMicros: *body.Data.AvailableMicros,
 	}, nil
 }
-
-var _ inbox.Handler = (*BudgetChangedHandler)(nil)

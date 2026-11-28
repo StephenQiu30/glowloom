@@ -1,7 +1,6 @@
-package application
+package realtime
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -9,40 +8,12 @@ import (
 	"github.com/google/uuid"
 
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
+	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
 
-// ProjectChangedTopic carries project invalidations from the workspace Outbox.
-const ProjectChangedTopic = "glowloom.workspace.project_changed.v1"
-
-// ProjectChangedHandler projects a workspace event into a safe SSE invalidation.
-type ProjectChangedHandler struct {
-	processed ProcessedStore
-	sink      Sink
-}
-
-// NewProjectChangedHandler injects durable deduplication and the realtime sink.
-func NewProjectChangedHandler(processed ProcessedStore, sink Sink) *ProjectChangedHandler {
-	return &ProjectChangedHandler{processed: processed, sink: sink}
-}
-
-// Handle validates routing and writes the projection before acknowledging Kafka.
-func (h *ProjectChangedHandler) Handle(ctx context.Context, record inbox.Record) error {
-	event, err := projectChanged(record)
-	if err != nil {
-		return err
-	}
-	_, err = h.processed.ProcessExternalOnce(ctx, "realtime", event.ID, func(ctx context.Context) error {
-		return h.sink.Publish(ctx, event)
-	})
-	if err != nil {
-		return fmt.Errorf("publish project realtime event %s: %w", event.ID, err)
-	}
-	return nil
-}
-
-func projectChanged(record inbox.Record) (Event, error) {
-	if record.Topic != ProjectChangedTopic || len(record.Value) == 0 || len(record.Value) > 32*1024 {
-		return Event{}, fmt.Errorf("%w: topic or payload size", ErrInvalidEvent)
+func projectChanged(record inbox.Record) (realtime.Event, error) {
+	if len(record.Value) == 0 || len(record.Value) > maxProjectEventPayloadSize {
+		return realtime.Event{}, fmt.Errorf("%w: topic or payload size", realtime.ErrInvalidEvent)
 	}
 	var body struct {
 		EventID    uuid.UUID `json:"event_id"`
@@ -64,7 +35,7 @@ func projectChanged(record inbox.Record) (Event, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(record.Value, &body); err != nil {
-		return Event{}, fmt.Errorf("%w: decode project change: %w", ErrInvalidEvent, err)
+		return realtime.Event{}, fmt.Errorf("%w: decode project change: %w", realtime.ErrInvalidEvent, err)
 	}
 	if body.EventID == uuid.Nil || body.OrgID == uuid.Nil || body.ProjectID == uuid.Nil ||
 		body.Actor.Kind != "user" || body.Actor.ID == uuid.Nil || body.OccurredAt.IsZero() ||
@@ -72,9 +43,9 @@ func projectChanged(record inbox.Record) (Event, error) {
 		body.Aggregate.Type != "project" || body.Aggregate.ID != body.ProjectID ||
 		body.Aggregate.Revision == nil || *body.Aggregate.Revision < 1 ||
 		!validProjectChange(body.Data.Change) {
-		return Event{}, fmt.Errorf("%w: invalid project change envelope", ErrInvalidEvent)
+		return realtime.Event{}, fmt.Errorf("%w: invalid project change envelope", realtime.ErrInvalidEvent)
 	}
-	return Event{
+	return realtime.Event{
 		ID: body.EventID.String(), ProjectID: body.ProjectID.String(), Type: "project.updated",
 		Revision: *body.Aggregate.Revision, Change: body.Data.Change,
 	}, nil
@@ -88,5 +59,3 @@ func validProjectChange(change string) bool {
 		return false
 	}
 }
-
-var _ inbox.Handler = (*ProjectChangedHandler)(nil)

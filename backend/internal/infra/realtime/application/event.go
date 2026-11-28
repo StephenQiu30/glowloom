@@ -1,8 +1,7 @@
-// Package application provides realtime event projections and the event sink contract.
+// Package application provides contracts for realtime events and their delivery.
 package application
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 )
@@ -24,14 +23,4 @@ type Event struct {
 	Revision        int64
 	Change          string
 	AvailableMicros int64
-}
-
-// ProcessedStore commits a consumer marker after its external effect succeeds.
-type ProcessedStore interface {
-	ProcessExternalOnce(context.Context, string, string, func(context.Context) error) (bool, error)
-}
-
-// Sink stores and publishes one realtime event.
-type Sink interface {
-	Publish(context.Context, Event) error
 }

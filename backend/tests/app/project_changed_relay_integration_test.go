@@ -16,24 +16,18 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
-
-	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
-
-	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-
-	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	workspacewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/workspace"
+	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
+	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
-
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
@@ -63,11 +57,6 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	).Error; err != nil {
 		t.Fatalf("insert test organization: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := dbConn.DB.Exec("DELETE FROM workspace.organization WHERE id = ?::uuid", orgID.String()).Error; err != nil {
-			t.Errorf("delete test organization: %v", err)
-		}
-	})
 	if err := dbConn.DB.WithContext(ctx).Exec(`
 		INSERT INTO identity."user"
 		  (id, org_id, login_name, display_name, role, password_hash, must_change_password)
@@ -75,14 +64,10 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	`, actorID.String(), orgID.String(), "relay-"+actorID.String(), "Relay project actor", "unused-test-hash").Error; err != nil {
 		t.Fatalf("insert test actor: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := dbConn.DB.Exec("DELETE FROM identity.\"user\" WHERE id = ?::uuid", actorID.String()).Error; err != nil {
-			t.Errorf("delete test actor: %v", err)
-		}
-	})
 
-	actor := identityapp.Principal{ID: actorID, OrgID: orgID, Role: identitydomain.RoleProducer}
-	created, err := workspaceapp.NewCreateProjectCommand(pgworkspace.NewStore(dbConn.DB), time.Now).Execute(
+	actor := identityfixture.Session(t, dbConn.DB, identityapp.Principal{ID: actorID, OrgID: orgID, Role: identitydomain.RoleProducer})
+	store := workspacewire.ProvideWorkspaceLifecycleStore(dbConn.DB)
+	created, err := workspaceapp.NewCreateProjectCommand(store, time.Now).Execute(
 		ctx, actor, workspacesource.CreateProjectInput{
 			Name: "Relay 实时项目", AspectRatio: "16:9", StyleType: "realistic", RequestID: uuid.NewString(),
 		},
@@ -92,6 +77,23 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	}
 	projectID := created.ID.String()
 	stream := "project:" + projectID + ":events"
+	t.Cleanup(func() {
+		if err := dbConn.DB.Exec(
+			"DELETE FROM infra.processed_event WHERE event_id IN (SELECT id FROM infra.outbox WHERE partition_key = ?)",
+			projectID,
+		).Error; err != nil {
+			t.Errorf("delete project consumer markers: %v", err)
+		}
+		if err := dbConn.DB.Exec("DELETE FROM infra.outbox WHERE partition_key = ?", projectID).Error; err != nil {
+			t.Errorf("delete project Outbox events: %v", err)
+		}
+		// The authenticated project, wallet and receipt rows belong to this
+		// disposable database. The relay queue and replay stream are shared
+		// with the other tests that may use it.
+		if err := redisConn.Client.Del(context.Background(), stream).Err(); err != nil {
+			t.Errorf("delete project replay stream: %v", err)
+		}
+	})
 	var outbox []struct {
 		ID    uuid.UUID
 		Topic string
@@ -104,7 +106,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	var changeID, auditID uuid.UUID
 	for _, event := range outbox {
 		switch event.Topic {
-		case realtime.ProjectChangedTopic:
+		case workspacesource.ProjectChangedTopic:
 			changeID = event.ID
 		case "glowloom.audit.recorded.v1":
 			auditID = event.ID
@@ -115,26 +117,6 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 	if changeID == uuid.Nil || auditID == uuid.Nil {
 		t.Fatalf("project Outbox missing change or audit event: %+v", outbox)
 	}
-	t.Cleanup(func() {
-		if err := dbConn.DB.Exec(
-			"DELETE FROM infra.processed_event WHERE event_id IN (SELECT id FROM infra.outbox WHERE partition_key = ?)",
-			projectID,
-		).Error; err != nil {
-			t.Errorf("delete project consumer markers: %v", err)
-		}
-		if err := dbConn.DB.Exec("DELETE FROM infra.outbox WHERE partition_key = ?", projectID).Error; err != nil {
-			t.Errorf("delete project Outbox events: %v", err)
-		}
-		if err := dbConn.DB.Exec("DELETE FROM billing.budget WHERE project_id = ?::uuid", projectID).Error; err != nil {
-			t.Errorf("delete test budget: %v", err)
-		}
-		if err := dbConn.DB.Exec("DELETE FROM workspace.project WHERE id = ?::uuid", projectID).Error; err != nil {
-			t.Errorf("delete test project: %v", err)
-		}
-		if err := redisConn.Client.Del(context.Background(), stream).Err(); err != nil {
-			t.Errorf("delete project replay stream: %v", err)
-		}
-	})
 
 	streamHandler, err := sse.NewHandler(redisConn.Client, func(_ *http.Request, id string) bool {
 		return id == projectID
@@ -254,7 +236,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 
 	newName := "修改后的私密项目名称"
 	newDescription := "修改说明不得进入事件"
-	updated, err := workspaceapp.NewUpdateProjectCommand(pgworkspace.NewStore(dbConn.DB), time.Now).Execute(
+	updated, err := workspaceapp.NewUpdateProjectCommand(store, time.Now).Execute(
 		ctx, actor, workspaceapp.UpdateProjectInput{
 			ProjectID: created.ID, ExpectedRevision: created.Revision,
 			Name: &newName, Description: &newDescription, RequestID: uuid.NewString(),
@@ -281,7 +263,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 			t.Fatal("project update Outbox leaked a free-form setting")
 		}
 		switch event.Topic {
-		case realtime.ProjectChangedTopic:
+		case workspacesource.ProjectChangedTopic:
 			updateChangeID = event.ID
 		case "glowloom.audit.recorded.v1":
 			updateAuditID = event.ID

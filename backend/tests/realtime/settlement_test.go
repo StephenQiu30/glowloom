@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
-
 	"github.com/google/uuid"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
@@ -37,7 +37,7 @@ type settlementEnvelope struct {
 
 func newSettlementEnvelope() settlementEnvelope {
 	envelope := settlementEnvelope{
-		EventID: uuid.NewString(), EventType: realtime.BillingSettledTopic,
+		EventID: uuid.NewString(), EventType: billingdomain.SettledTopic,
 		OccurredAt: "2026-09-28T08:00:00Z", OrgID: uuid.NewString(),
 		ProjectID: uuid.NewString(),
 	}
@@ -56,13 +56,13 @@ func settlementRecord(t *testing.T, envelope settlementEnvelope) inbox.Record {
 	if err != nil {
 		t.Fatalf("encode settlement: %v", err)
 	}
-	return inbox.Record{Topic: realtime.BillingSettledTopic, Key: []byte(envelope.ProjectID), Value: value}
+	return inbox.Record{Topic: billingdomain.SettledTopic, Key: []byte(envelope.ProjectID), Value: value}
 }
 
 func TestBillingSettlementProjectsAvailableBalanceAndDeduplicates(t *testing.T) {
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{err: errors.New("redis unavailable")}
-	handler := realtime.NewBillingSettledHandler(processed, sink)
+	handler := realtimewire.NewHandler(processed, sink)
 	envelope := newSettlementEnvelope()
 	record := settlementRecord(t, envelope)
 	if err := handler.Handle(t.Context(), record); !errors.Is(err, sink.err) {
@@ -93,7 +93,7 @@ func TestBillingSettlementProjectsNegativeBalanceAfterOverrun(t *testing.T) {
 	envelope := newSettlementEnvelope()
 	envelope.Data.AvailableMicros = -25
 	envelope.Data.BudgetOverrun = true
-	if err := realtime.NewBillingSettledHandler(processed, sink).Handle(t.Context(), settlementRecord(t, envelope)); err != nil {
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), settlementRecord(t, envelope)); err != nil {
 		t.Fatalf("project overrun settlement: %v", err)
 	}
 	if len(sink.events) != 1 || sink.events[0].AvailableMicros != -25 {
@@ -117,7 +117,7 @@ func TestBillingSettlementRejectsInvalidEnvelopeBeforeEffects(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			processed := &processedStore{seen: make(map[string]bool)}
 			sink := &eventSink{}
-			handler := realtime.NewBillingSettledHandler(processed, sink)
+			handler := realtimewire.NewHandler(processed, sink)
 			envelope := newSettlementEnvelope()
 			record := settlementRecord(t, envelope)
 			test.mutate(&envelope, &record)
@@ -148,7 +148,7 @@ func TestLegacyBillingSettlementWithoutAvailableBalanceResyncs(t *testing.T) {
 	record.Value = value
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	if err := realtime.NewBillingSettledHandler(processed, sink).Handle(t.Context(), record); err != nil {
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), record); err != nil {
 		t.Fatalf("project legacy settlement: %v", err)
 	}
 	if processed.calls != 1 || len(sink.events) != 1 ||
@@ -172,7 +172,7 @@ func TestBillingSettlementRejectsNullBalanceBeforeEffects(t *testing.T) {
 	record.Value = value
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	if err := realtime.NewBillingSettledHandler(processed, sink).Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
 		t.Fatalf("null balance = %v, want ErrInvalidEvent", err)
 	}
 	if processed.calls != 0 || len(sink.events) != 0 {

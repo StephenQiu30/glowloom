@@ -5,10 +5,10 @@ import (
 	"errors"
 	"testing"
 
-	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
-
 	"github.com/google/uuid"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
@@ -37,7 +37,7 @@ type budgetChangedEnvelope struct {
 
 func newBudgetChangedEnvelope() budgetChangedEnvelope {
 	envelope := budgetChangedEnvelope{
-		EventID: uuid.NewString(), EventType: realtime.BudgetChangedTopic,
+		EventID: uuid.NewString(), EventType: billingdomain.BudgetChangedTopic,
 		OccurredAt: "2026-09-27T08:00:00Z", OrgID: uuid.NewString(),
 		ProjectID: uuid.NewString(),
 	}
@@ -57,13 +57,13 @@ func budgetRecord(t *testing.T, envelope budgetChangedEnvelope) inbox.Record {
 	if err != nil {
 		t.Fatalf("encode budget event: %v", err)
 	}
-	return inbox.Record{Topic: realtime.BudgetChangedTopic, Key: []byte(envelope.ProjectID), Value: value}
+	return inbox.Record{Topic: billingdomain.BudgetChangedTopic, Key: []byte(envelope.ProjectID), Value: value}
 }
 
 func TestBudgetChangedProjectsAvailableBalanceAndDeduplicates(t *testing.T) {
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{err: errors.New("redis unavailable")}
-	handler := realtime.NewBudgetChangedHandler(processed, sink)
+	handler := realtimewire.NewHandler(processed, sink)
 	envelope := newBudgetChangedEnvelope()
 	record := budgetRecord(t, envelope)
 	if err := handler.Handle(t.Context(), record); !errors.Is(err, sink.err) {
@@ -111,7 +111,7 @@ func TestBudgetChangedRejectsInvalidEnvelopeBeforeEffects(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			processed := &processedStore{seen: make(map[string]bool)}
 			sink := &eventSink{}
-			handler := realtime.NewBudgetChangedHandler(processed, sink)
+			handler := realtimewire.NewHandler(processed, sink)
 			envelope := newBudgetChangedEnvelope()
 			record := budgetRecord(t, envelope)
 			test.mutate(&envelope, &record)
@@ -153,7 +153,7 @@ func TestBudgetChangedRejectsMissingOverrunFlagBeforeEffects(t *testing.T) {
 	record.Value = value
 	processed := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	if err := realtime.NewBudgetChangedHandler(processed, sink).Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
+	if err := realtimewire.NewHandler(processed, sink).Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
 		t.Fatalf("missing overrun flag = %v, want ErrInvalidEvent", err)
 	}
 	if processed.calls != 0 || len(sink.events) != 0 {

@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
-
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -21,13 +19,14 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
@@ -134,7 +133,7 @@ func TestSettlementReachesBudgetSSEThroughRelay(t *testing.T) {
 
 	observer, err := kgo.NewClient(
 		kgo.SeedBrokers(strings.Split(brokers, ",")...),
-		kgo.ConsumeTopics(realtime.BillingSettledTopic, settlementBudgetLowTopic),
+		kgo.ConsumeTopics(billingdomain.SettledTopic, settlementBudgetLowTopic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 	)
 	if err != nil {
@@ -205,7 +204,7 @@ func TestSettlementReachesBudgetSSEThroughRelay(t *testing.T) {
 		}
 		events[row.Topic] = row
 	}
-	settlementEvent, settledOK := events[realtime.BillingSettledTopic]
+	settlementEvent, settledOK := events[billingdomain.SettledTopic]
 	lowEvent, lowOK := events[settlementBudgetLowTopic]
 	if !settledOK || !lowOK {
 		t.Fatalf("settlement Outbox topics = %+v; want settled and budget_low", events)

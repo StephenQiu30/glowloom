@@ -11,8 +11,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
@@ -171,8 +173,8 @@ func TestSettleInTransactionRecordsFactsAndReplaysOnce(t *testing.T) {
 				t.Fatalf("settlement balance data=%+v, want available=%d overrun=%t", event.Data, tc.available, tc.overrun)
 			}
 			projection := &settlementProjectionRecorder{}
-			if err := realtime.NewBillingSettledHandler(projection, projection).Handle(t.Context(), inbox.Record{
-				Topic: realtime.BillingSettledTopic, Key: []byte(input.ProjectID.String()), Value: row.Payload,
+			if err := realtimewire.NewHandler(projection, projection).Handle(t.Context(), inbox.Record{
+				Topic: billingdomain.SettledTopic, Key: []byte(input.ProjectID.String()), Value: row.Payload,
 			}); err != nil {
 				t.Fatalf("project real settlement event: %v", err)
 			}

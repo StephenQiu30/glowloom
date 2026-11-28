@@ -2,7 +2,6 @@ package realtime
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 
@@ -12,30 +11,6 @@ import (
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 )
-
-type operationStatusHandler struct {
-	processed realtime.ProcessedStore
-	sink      realtime.Sink
-}
-
-func newOperationStatusHandler(processed realtime.ProcessedStore, sink realtime.Sink) *operationStatusHandler {
-	return &operationStatusHandler{processed: processed, sink: sink}
-}
-
-// Handle validates the Kafka route and sends one project invalidation event.
-func (h *operationStatusHandler) Handle(ctx context.Context, record inbox.Record) error {
-	event, err := projectOperationStatus(record)
-	if err != nil {
-		return err
-	}
-	_, err = h.processed.ProcessExternalOnce(ctx, "realtime", event.ID, func(ctx context.Context) error {
-		return h.sink.Publish(ctx, event)
-	})
-	if err != nil {
-		return fmt.Errorf("publish realtime event %s: %w", event.ID, err)
-	}
-	return nil
-}
 
 func projectOperationStatus(record inbox.Record) (realtime.Event, error) {
 	var body struct {
@@ -57,7 +32,7 @@ func projectOperationStatus(record inbox.Record) (realtime.Event, error) {
 	if err := json.Unmarshal(record.Value, &body); err != nil {
 		return realtime.Event{}, fmt.Errorf("%w: decode: %w", realtime.ErrInvalidEvent, err)
 	}
-	if record.Topic != domain.StatusChangedTopic || body.EventType != record.Topic ||
+	if body.EventType != record.Topic ||
 		body.Aggregate.Type != "operation" || string(record.Key) != body.ProjectID ||
 		body.Data.TargetType == "" || body.Data.Status == "" {
 		return realtime.Event{}, fmt.Errorf("%w: routing or required field mismatch", realtime.ErrInvalidEvent)
@@ -87,5 +62,3 @@ func projectOperationStatus(record inbox.Record) (realtime.Event, error) {
 		Status: body.Data.Status, Progress: body.Data.Progress,
 	}, nil
 }
-
-var _ inbox.Handler = (*operationStatusHandler)(nil)

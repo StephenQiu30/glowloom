@@ -11,10 +11,10 @@ import (
 	redisclient "github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 )
@@ -59,7 +59,7 @@ func TestProjectChangedWithHostPostgresAndRedis(t *testing.T) {
 		t.Fatalf("subscribe to project channel: %v", err)
 	}
 
-	handler := realtime.NewProjectChangedHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
+	handler := realtimewire.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
 	first := projectChangedRecord(t, firstID, projectID, orgID, actorID, 1, "created")
 	if err := handler.Handle(ctx, first); err != nil {
 		t.Fatalf("handle created event: %v", err)

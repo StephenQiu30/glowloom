@@ -15,11 +15,7 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-const (
-	budgetChangedTopic = "glowloom.billing.budget_changed.v1"
-	budgetLowTopic     = "glowloom.billing.budget_low.v1"
-	budgetAuditTopic   = "glowloom.audit.recorded.v1"
-)
+const budgetAuditTopic = "glowloom.audit.recorded.v1"
 
 // ErrInvalidChangeBudget means the input or committed result is invalid.
 var ErrInvalidChangeBudget = errors.New("invalid change-budget command")
@@ -119,7 +115,7 @@ func budgetChangedEvents(actor identityapp.Principal, before, after domain.Budge
 	}
 	changeID, auditID := uuid.New(), uuid.New()
 	change, err := json.Marshal(map[string]any{
-		"event_id": changeID, "event_type": budgetChangedTopic,
+		"event_id": changeID, "event_type": domain.BudgetChangedTopic,
 		"occurred_at": occurredAt, "org_id": actor.OrgID, "project_id": after.ProjectID,
 		"actor":     map[string]any{"kind": "user", "id": actor.ID},
 		"aggregate": map[string]any{"type": "budget", "id": after.ID, "revision": after.Revision},
@@ -154,13 +150,13 @@ func budgetChangedEvents(actor identityapp.Principal, before, after domain.Budge
 	}
 	key := after.ProjectID.String()
 	events := []identityapp.OutboxEvent{
-		{ID: changeID, Topic: budgetChangedTopic, PartitionKey: key, Payload: change},
+		{ID: changeID, Topic: domain.BudgetChangedTopic, PartitionKey: key, Payload: change},
 		{ID: auditID, Topic: budgetAuditTopic, PartitionKey: key, Payload: audit},
 	}
 	if !wasLow && isLow {
 		lowID := uuid.New()
 		low, err := json.Marshal(map[string]any{
-			"event_id": lowID, "event_type": budgetLowTopic,
+			"event_id": lowID, "event_type": domain.BudgetLowTopic,
 			"occurred_at": occurredAt, "org_id": actor.OrgID, "project_id": after.ProjectID,
 			"actor":     map[string]any{"kind": "user", "id": actor.ID},
 			"aggregate": map[string]any{"type": "budget", "id": after.ID, "revision": after.Revision},
@@ -172,7 +168,7 @@ func budgetChangedEvents(actor identityapp.Principal, before, after domain.Budge
 		if err != nil {
 			return nil, fmt.Errorf("encode budget low event: %w", err)
 		}
-		events = append(events, identityapp.OutboxEvent{ID: lowID, Topic: budgetLowTopic, PartitionKey: key, Payload: low})
+		events = append(events, identityapp.OutboxEvent{ID: lowID, Topic: domain.BudgetLowTopic, PartitionKey: key, Payload: low})
 	}
 	return events, nil
 }
