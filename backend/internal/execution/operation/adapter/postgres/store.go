@@ -29,6 +29,7 @@ type Store struct {
 	quoteModels                func(*gorm.DB) application.QuoteCatalog
 	workflowModels             func(*gorm.DB) application.WorkflowCatalog
 	workflowBilling            func(*gorm.DB) application.WorkflowBilling
+	deliveryAssets             func(*gorm.DB) application.DeliveryMedia
 	projectMedia               func(*gorm.DB) application.ProjectMediaSigner
 	storageAdmission           OperationStorageFactory
 	db                         *gorm.DB
@@ -63,6 +64,21 @@ func (s *Store) WithWorkflowReaders(models func(*gorm.DB) application.WorkflowCa
 	s.workflowModels = models
 	s.workflowBilling = billing
 	return s
+}
+
+// WithDeliveryMedia binds delivery and reuse reads to the operation transaction.
+func (s *Store) WithDeliveryMedia(factory func(*gorm.DB) application.DeliveryMedia) *Store {
+	s.deliveryAssets = factory
+	return s
+}
+
+func (s *Store) deliveryMedia(tx *gorm.DB) (application.DeliveryMedia, error) {
+	if s.deliveryAssets != nil {
+		if reader := s.deliveryAssets(tx); reader != nil {
+			return reader, nil
+		}
+	}
+	return nil, ErrUnavailable
 }
 
 // WithQuoteSourceReader injects the transaction-bound Canvas reader for saved input.

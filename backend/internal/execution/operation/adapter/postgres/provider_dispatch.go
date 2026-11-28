@@ -93,7 +93,7 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 		if cancelled {
 			return application.ErrProviderDispatchCancelled
 		}
-		if err := checkStoredBillingBarrier(tx, identity.ProjectID, identity.OperationID); err != nil {
+		if err := s.checkStoredBillingBarrier(tx, identity.ProjectID, identity.OperationID); err != nil {
 			return err
 		}
 		var unfunded bool

@@ -31,6 +31,19 @@ func TestReadReuseSourceAvailableRechecksMutableOutputs(t *testing.T) {
 		}
 	}
 	assertAvailable(true)
+	var location uuid.UUID
+	if err := database.Raw(`SELECT a.object_location_id FROM operation.operation_output o JOIN media.media_asset a ON a.id=o.media_asset_id WHERE o.operation_id=?`, sourceID).Row().Scan(&location); err != nil {
+		t.Fatalf("read reusable object location: %v", err)
+	}
+	for _, state := range []struct {
+		name      string
+		available bool
+	}{{"unknown", false}, {"present", true}, {"accepted", true}} {
+		if err := database.Exec(`UPDATE media.object_location SET state=? WHERE id=?`, state.name, location).Error; err != nil {
+			t.Fatalf("set reusable object location %s: %v", state.name, err)
+		}
+		assertAvailable(state.available)
+	}
 	if err := database.Exec(`
 		INSERT INTO operation.operation_output
 		  (id, project_id, operation_id, seq_no, kind, json_payload, moderation_status)
@@ -121,8 +134,8 @@ func TestReadReuseSourceAvailableHoldsMediaLockThroughOuterTransaction(t *testin
 	sourceID := seedCompletedOutput(t, database, projectID, hash, "passed", "ready", "passed")
 	quoted := quotedSnapshotItem(projectID, 0).Operation
 	quoted.InputHash, quoted.ReusedFromID = hash, &sourceID
-	var asset struct{ ID uuid.UUID }
-	if err := database.Raw(`SELECT id FROM media.media_asset WHERE source_operation_id = ?::uuid`, sourceID.String()).Scan(&asset).Error; err != nil {
+	var asset struct{ ID, ObjectLocationID uuid.UUID }
+	if err := database.Raw(`SELECT id,object_location_id FROM media.media_asset WHERE source_operation_id = ?::uuid`, sourceID.String()).Scan(&asset).Error; err != nil {
 		t.Fatalf("read source asset id: %v", err)
 	}
 	if err := database.Transaction(func(tx *gorm.DB) error {
@@ -142,6 +155,18 @@ func TestReadReuseSourceAvailableHoldsMediaLockThroughOuterTransaction(t *testin
 		var pgError *pgconn.PgError
 		if err := <-blocked; !errors.As(err, &pgError) || pgError.Code != "55P03" {
 			t.Fatalf("concurrent asset update = %v, want lock timeout", err)
+		}
+		blockedLocation := make(chan error, 1)
+		go func() {
+			blockedLocation <- database.Transaction(func(other *gorm.DB) error {
+				if err := other.Exec(`SET LOCAL lock_timeout = '250ms'`).Error; err != nil {
+					return err
+				}
+				return other.Exec(`UPDATE media.object_location SET state='unknown' WHERE id=?`, asset.ObjectLocationID).Error
+			})
+		}()
+		if err := <-blockedLocation; !errors.As(err, &pgError) || pgError.Code != "55P03" {
+			t.Fatalf("concurrent location update = %v, want lock timeout", err)
 		}
 		blockedInsert := make(chan error, 1)
 		go func() {

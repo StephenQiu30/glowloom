@@ -112,7 +112,7 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 				return err
 			}
 		}
-		if err := checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
+		if err := s.checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
 			return err
 		}
 		confirmedAt := time.Now().UTC()

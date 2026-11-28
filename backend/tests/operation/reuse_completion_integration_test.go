@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -18,7 +19,35 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 )
+
+func TestDeliveryMediaReadsAssetBeforeStableLocations(t *testing.T) {
+	dsn := os.Getenv("GLOWLOOM_TEST_OPERATION_STORE_DB_DSN")
+	if dsn == "" {
+		t.Skip("requires an isolated PostgreSQL database")
+	}
+	db := businessEmptyFixtureDB(t, dsn)
+	// An imported archive from before stable locations has no binding column.
+	require.NoError(t, db.Exec(`CREATE SCHEMA media;
+		CREATE TABLE media.media_asset (id uuid PRIMARY KEY,project_id uuid,object_key text,status text,
+		 moderation_status text,is_delete boolean DEFAULT false,contains_real_person boolean DEFAULT false,
+		 consent_record_id uuid,source_operation_id uuid,byte_size bigint,mime_type text,sha256 text)`).Error)
+	project, asset := uuid.New(), uuid.New()
+	require.NoError(t, db.Exec(`INSERT INTO media.media_asset(id,project_id,object_key,status,moderation_status,byte_size,mime_type)
+		VALUES (?,?,'imported/archive.png','ready','skipped',3,'image/png')`, asset, project).Error)
+	ids := []uuid.UUID{asset}
+	read, err := pgmedia.NewDeliveryAssets(db).ReadDeliveryAssets(t.Context(), project, ids)
+	require.NoError(t, err)
+	require.True(t, read[asset].Reusable)
+	require.False(t, read[asset].Ready)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		locked, err := pgmedia.NewDeliveryAssets(tx).LockDeliveryAssets(t.Context(), project, ids)
+		require.NoError(t, err)
+		require.Equal(t, read, locked)
+		return nil
+	}))
+}
 
 func completedReuseDelivery(t *testing.T, db *gorm.DB, moderation string, unattributed bool) (identityapp.Principal, uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID) {
 	t.Helper()

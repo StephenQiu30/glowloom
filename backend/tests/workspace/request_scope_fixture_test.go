@@ -128,13 +128,14 @@ func (a workspaceOperationAccess) AuthorizeOperation(ctx context.Context, actor 
 }
 
 func workspaceOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(db, func(tx *gorm.DB) operationapp.ProjectAccess {
+	store := pgoperation.NewScopedStore(db, func(tx *gorm.DB) operationapp.ProjectAccess {
 		return workspaceOperationAccess{tx: tx}
 	}, func(tx *gorm.DB) operationapp.ProjectAccess {
 		return workspaceOperationAccess{tx: tx, worker: true}
 	}, func(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operationapp.ExecutionAvailability {
 		return workspaceExecutionAvailability{tx: tx}
 	})
+	return operationwire.WithOperationReaders(store)
 }
 
 // Lifecycle fixtures exercise admission locks with an uninstalled synthetic

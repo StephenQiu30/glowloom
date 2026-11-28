@@ -63,12 +63,12 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 			}
 			return nil
 		}
-		status, err := lockControlTarget(tx, input)
+		status, err := s.lockControlTarget(tx, input)
 		if err != nil {
 			return err
 		}
 		if input.Action == "recover" {
-			outcome, readErr := readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(status))
+			outcome, readErr := s.readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(status))
 			if readErr != nil {
 				return readErr
 			}
@@ -130,7 +130,7 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 	return result, err
 }
 
-func lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (string, error) {
+func (s *Store) lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (string, error) {
 	var row struct {
 		Status            string
 		PausedReason      *string
@@ -155,7 +155,7 @@ func lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (str
 	}
 	switch {
 	case input.TargetType == "operation" && input.Action == "recover":
-		outcome, err := readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status))
+		outcome, err := s.readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status))
 		if err != nil {
 			return "", err
 		}
@@ -163,7 +163,7 @@ func lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (str
 			return "", application.ErrWorkflowControlConflict
 		}
 		if domain.Status(row.Status).IsTerminal() && outcome.DeliveryState != "ready" {
-			allowed, err := originalDeliveryAllowed(tx, input.TargetID)
+			allowed, err := s.originalDeliveryAllowed(tx, input.TargetID)
 			if err != nil {
 				return "", err
 			}

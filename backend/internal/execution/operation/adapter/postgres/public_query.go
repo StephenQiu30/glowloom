@@ -277,7 +277,7 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 		}
 		var terminalDeliveryAllowed bool
 		if result.Status.IsTerminal() && result.Status != domain.StatusCompleted {
-			terminalDeliveryAllowed, err = originalDeliveryAllowed(tx, operationID)
+			terminalDeliveryAllowed, err = s.originalDeliveryAllowed(tx, operationID)
 			if err != nil {
 				return err
 			}
@@ -290,7 +290,7 @@ func (s *Store) ReadPublicTask(ctx context.Context, actor identityapp.Principal,
 			output.IncludeReviewedText(result.Capability, displayStatus, output.Payload)
 			result.Outputs = append(result.Outputs, output.TaskOutput)
 		}
-		result.BillingOutcome, err = readBillingOutcome(tx, projectID, operationID, result.Status)
+		result.BillingOutcome, err = s.readBillingOutcome(tx, projectID, operationID, result.Status)
 		if err != nil {
 			return err
 		}

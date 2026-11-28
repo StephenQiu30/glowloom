@@ -29,14 +29,14 @@ func (s *Store) canDeliverWorkflowControl(ctx context.Context, delivery applicat
 	if delivery.TargetType == application.WorkflowTargetOperation {
 		readErr = s.db.WithContext(ctx).Raw(`SELECT status FROM operation.operation WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete`, delivery.TargetID, delivery.ProjectID).Scan(&status).Error
 		if readErr == nil && delivery.Action == application.WorkflowActionRecover && domain.Status(status).IsTerminal() {
-			outcome, err := readBillingOutcome(s.db.WithContext(ctx), delivery.ProjectID, delivery.TargetID, domain.Status(status))
+			outcome, err := s.readBillingOutcome(s.db.WithContext(ctx), delivery.ProjectID, delivery.TargetID, domain.Status(status))
 			if err != nil || outcome.DeliveryState == "ready" {
 				return false, err
 			}
 			if err := s.requireRecoveryRequester(s.db.WithContext(ctx), delivery); err != nil {
 				return false, err
 			}
-			return originalDeliveryAllowed(s.db.WithContext(ctx), delivery.TargetID)
+			return s.originalDeliveryAllowed(s.db.WithContext(ctx), delivery.TargetID)
 		}
 		if readErr == nil && (status == "" || domain.Status(status).IsTerminal()) {
 			return false, nil

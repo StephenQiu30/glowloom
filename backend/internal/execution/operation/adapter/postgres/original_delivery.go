@@ -18,7 +18,7 @@ var originalDeliveryStates = [...]domain.Status{domain.StatusFailed, domain.Stat
 
 // originalDeliveryAllowed requires immutable paid evidence, an exact original
 // dispatch identity and no rejected output. It never authorizes a provider call.
-func originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
+func (s *Store) originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
 	var row struct {
 		ProjectID uuid.UUID
 		Status    domain.Status
@@ -34,7 +34,7 @@ func originalDeliveryAllowed(tx *gorm.DB, id uuid.UUID) (bool, error) {
 	}
 	// readBillingFacts validates the exact result identity and the immutable
 	// reserve/settle/release set using the latest supplier observation.
-	result, err := readBillingOutcome(tx, row.ProjectID, id, row.Status)
+	result, err := s.readBillingOutcome(tx, row.ProjectID, id, row.Status)
 	return result.ChargeState == "settled" && !result.ReconciliationRequired && result.ChargedMicros != nil && *result.ChargedMicros > 0, err
 }
 
@@ -95,7 +95,7 @@ func (s *Store) lockOriginalDelivery(tx *gorm.DB, d application.WorkflowControlD
 	if locked.RowsAffected != 1 {
 		return originalDeliverySource{}, application.ErrWorkflowControlConflict
 	}
-	allowed, err := originalDeliveryAllowed(tx, d.TargetID)
+	allowed, err := s.originalDeliveryAllowed(tx, d.TargetID)
 	if err != nil {
 		return originalDeliverySource{}, err
 	}

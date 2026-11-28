@@ -79,7 +79,7 @@ func (s *Store) ClaimUnsentBackup(ctx context.Context, id application.ProviderDi
 		if r.Error != nil || r.RowsAffected != 1 {
 			return r.Error
 		}
-		if err := checkStoredBillingBarrier(tx, id.ProjectID, id.OperationID); err != nil {
+		if err := s.checkStoredBillingBarrier(tx, id.ProjectID, id.OperationID); err != nil {
 			return err
 		}
 		if err := s.checkWorkflowInputsForSubmission(tx, id.OperationID, id.ProjectID); err != nil {

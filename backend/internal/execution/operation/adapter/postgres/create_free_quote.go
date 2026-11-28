@@ -195,7 +195,7 @@ func (s *Store) prepareFreeQuoteItem(ctx context.Context, tx *gorm.DB, actor ide
 		return QuoteItem{}, "", err
 	}
 	if input.Source != nil {
-		if err := checkBillingBarrier(tx, domain.Operation{ProjectID: input.ProjectID, Source: input.Source}); err != nil {
+		if err := s.checkBillingBarrier(tx, domain.Operation{ProjectID: input.ProjectID, Source: input.Source}); err != nil {
 			return QuoteItem{}, "", err
 		}
 	}

@@ -29,6 +29,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 )
 
 type operationProjectAccess struct {
@@ -95,7 +96,7 @@ func ProvideOperationStore(db *gorm.DB) *pgoperation.Store {
 		WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
 			return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
 		})
-	return WithWorkflowReaders(store)
+	return WithOperationReaders(store)
 }
 
 // ProvideQuoteCatalog binds Catalog reads to the caller's quote transaction.
@@ -103,12 +104,12 @@ func ProvideQuoteCatalog(tx *gorm.DB) operation.QuoteCatalog {
 	return pgcatalog.NewStore(tx)
 }
 
-// WithWorkflowReaders binds Catalog and Billing to the operation's worker transaction.
-func WithWorkflowReaders(store *pgoperation.Store) *pgoperation.Store {
+// WithOperationReaders binds Catalog, Billing and Media to operation transactions.
+func WithOperationReaders(store *pgoperation.Store) *pgoperation.Store {
 	return store.WithWorkflowReaders(
 		func(tx *gorm.DB) operation.WorkflowCatalog { return pgcatalog.NewStore(tx) },
 		func(tx *gorm.DB) operation.WorkflowBilling { return pgbilling.NewStore(tx) },
-	)
+	).WithDeliveryMedia(func(tx *gorm.DB) operation.DeliveryMedia { return pgmedia.NewDeliveryAssets(tx) })
 }
 
 func (a operationProjectAccess) AuthorizeCatalog(ctx context.Context, actor identity.Principal, project uuid.UUID) error {

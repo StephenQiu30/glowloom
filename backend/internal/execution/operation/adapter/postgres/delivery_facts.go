@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -15,7 +15,7 @@ import (
 
 // readDeliveryReady checks the complete original result set. Supplier manifests
 // define actual outputs; planned output_count is only used for legacy results.
-func readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status) (ready, conflict bool, err error) {
+func (s *Store) readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status) (ready, conflict bool, err error) {
 	if !status.IsTerminal() {
 		return false, false, nil
 	}
@@ -63,8 +63,11 @@ func readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Statu
 		if status != domain.StatusCompleted || !op.ReuseCompleted || op.QuoteMicros == nil || *op.QuoteMicros != 0 || op.SettledMicros == nil || *op.SettledMicros != 0 || op.ProviderCalls != 0 {
 			return false, true, nil
 		}
-		ready, err := readReusedDeliveryReady(tx, reuseSourceIdentity{ID: id, ProjectID: projectID, SourceID: *op.ReusedFromID, InputHash: op.InputHash, OutputCount: int32(op.OutputCount)}, outputs)
+		ready, err := s.readReusedDeliveryReady(tx, reuseSourceIdentity{ID: id, ProjectID: projectID, SourceID: *op.ReusedFromID, InputHash: op.InputHash, OutputCount: int32(op.OutputCount)}, outputs)
 		return ready, !ready, err
+	}
+	if err := s.attachDeliveryAssets(tx, projectID, outputs); err != nil {
+		return false, false, err
 	}
 	if manifest == nil {
 		// This immutable binding is written only for managed-cloud execution.
@@ -89,7 +92,7 @@ func readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Statu
 		if out.Sequence != index+1 || out.Deleted || out.Moderation != "passed" {
 			return false, false, nil
 		}
-		if manifest != nil && manifest.Text != "" {
+		if manifest.Text != "" {
 			var value struct {
 				Text string `json:"text"`
 			}
@@ -98,17 +101,11 @@ func readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Statu
 			}
 			continue
 		}
-		if out.Kind == "media" {
-			if out.Unreadable || out.AssetID == nil || out.AssetDeleted == nil || *out.AssetDeleted || out.AssetStatus == nil || *out.AssetStatus != "ready" || out.AssetModeration == nil || *out.AssetModeration != "passed" || out.Source == nil || *out.Source != id {
-				return false, false, nil
-			}
-			if manifest != nil {
-				artifact := manifest.Artifacts[index]
-				if out.Size == nil || *out.Size != artifact.Size || out.MIME == nil || *out.MIME != artifact.MIME || out.SHA == nil || *out.SHA != artifact.SHA256 {
-					return false, false, nil
-				}
-			}
-		} else if manifest != nil {
+		if out.Kind != domain.OutputKindMedia || out.Asset == nil || !out.Asset.Ready || out.Asset.SourceOperationID == nil || *out.Asset.SourceOperationID != id {
+			return false, false, nil
+		}
+		artifact := manifest.Artifacts[index]
+		if out.Asset.Content != (media.ArtifactContent{SizeBytes: artifact.Size, MIMEType: artifact.MIME, SHA256: artifact.SHA256}) {
 			return false, false, nil
 		}
 	}
@@ -116,59 +113,60 @@ func readDeliveryReady(tx *gorm.DB, projectID, id uuid.UUID, status domain.Statu
 }
 
 type deliveryOutput struct {
-	Sequence                     int
-	Kind, Moderation             string
-	Deleted                      bool
-	Payload                      []byte
-	AssetID                      *uuid.UUID
-	BoundLocationID              *uuid.UUID
-	ObjectKey                    string
-	Unreadable                   bool
-	AssetDeleted                 *bool
-	AssetStatus, AssetModeration *string
-	MIME, SHA                    *string
-	Size                         *int64
-	Source                       *uuid.UUID
-	ContainsRealPerson           bool
-	ConsentRecordID              *uuid.UUID
+	Sequence         int
+	Kind, Moderation string
+	Deleted          bool
+	Payload          []byte
+	AssetID          *uuid.UUID
+	Asset            *media.DeliveryAsset `gorm:"-"`
 }
 
 func readDeliveryOutputs(tx *gorm.DB, projectID, id uuid.UUID) ([]deliveryOutput, error) {
 	var outputs []deliveryOutput
-	err := tx.Raw(`SELECT o.seq_no AS sequence,o.kind,o.moderation_status AS moderation,o.is_delete AS deleted,o.json_payload AS payload,
- a.id AS asset_id,(to_jsonb(a)->>'object_location_id')::uuid AS bound_location_id,a.object_key,a.is_delete AS asset_deleted,a.status AS asset_status,a.moderation_status AS asset_moderation,a.mime_type AS mime,a.sha256 AS sha,a.byte_size AS size,a.source_operation_id AS source,a.contains_real_person,a.consent_record_id
- FROM operation.operation_output o LEFT JOIN media.media_asset a ON a.id=o.media_asset_id AND a.project_id=o.project_id WHERE o.operation_id=? AND o.project_id=? ORDER BY o.seq_no`, id, projectID).Scan(&outputs).Error
+	err := tx.Raw(`SELECT seq_no AS sequence,kind,moderation_status AS moderation,is_delete AS deleted,json_payload AS payload,media_asset_id AS asset_id
+ FROM operation.operation_output WHERE operation_id=? AND project_id=? ORDER BY seq_no`, id, projectID).Scan(&outputs).Error
 	if err != nil {
 		return nil, fmt.Errorf("read original delivery outputs: %w", err)
 	}
-	// Legacy archives have no physical binding. If a binding exists, resolve
-	// its exact identity just as a media read would, without object I/O.
-	var ids []uuid.UUID
-	for _, out := range outputs {
-		if out.BoundLocationID != nil {
-			ids = append(ids, *out.BoundLocationID)
-		}
-	}
-	if len(ids) == 0 {
-		return outputs, nil
-	}
-	var locations []struct {
-		ID                                  uuid.UUID
-		ProfileID, Bucket, ObjectKey, State string
-	}
-	if err := tx.Raw(`SELECT id,profile_id,bucket,object_key,state FROM media.object_location WHERE id IN ?`, ids).Scan(&locations).Error; err != nil {
-		return nil, fmt.Errorf("read archived object locations: %w", err)
-	}
-	byID := make(map[uuid.UUID]*media.ObjectLocation, len(locations))
-	for _, l := range locations {
-		byID[l.ID] = &media.ObjectLocation{ID: l.ID, State: media.ObjectLocationState(l.State), Ref: media.ObjectRef{ProfileID: l.ProfileID, Bucket: l.Bucket, Key: l.ObjectKey}}
-	}
-	for index, out := range outputs {
-		if out.BoundLocationID != nil {
-			outputs[index].Unreadable = !byID[*out.BoundLocationID].Readable(out.ObjectKey)
-		}
-	}
 	return outputs, nil
+}
+
+func (s *Store) attachDeliveryAssets(tx *gorm.DB, projectID uuid.UUID, groups ...[]deliveryOutput) error {
+	var ids []uuid.UUID
+	for _, outputs := range groups {
+		for _, out := range outputs {
+			if out.AssetID != nil {
+				ids = append(ids, *out.AssetID)
+			}
+		}
+	}
+	assets, err := s.readDeliveryAssets(tx, projectID, ids)
+	if err != nil {
+		return err
+	}
+	for _, outputs := range groups {
+		for index, out := range outputs {
+			if out.AssetID != nil {
+				if asset, ok := assets[*out.AssetID]; ok {
+					outputs[index].Asset = &asset
+				} else {
+					outputs[index].AssetID = nil
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) readDeliveryAssets(tx *gorm.DB, projectID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]media.DeliveryAsset, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	reader, err := s.deliveryMedia(tx)
+	if err != nil {
+		return nil, err
+	}
+	return reader.ReadDeliveryAssets(tx.Statement.Context, projectID, ids)
 }
 
 // Legacy archives accept their established complete zero- or one-based set.
@@ -189,10 +187,7 @@ func validLegacyDelivery(outputs []deliveryOutput, expected, base int, reusable 
 				return false
 			}
 		case "media":
-			if out.Unreadable || out.AssetID == nil || out.AssetDeleted == nil || *out.AssetDeleted || out.AssetStatus == nil || *out.AssetStatus != "ready" || out.AssetModeration == nil || !reusableModeration(*out.AssetModeration) || len(out.Payload) != 0 {
-				return false
-			}
-			if out.ContainsRealPerson || out.ConsentRecordID != nil {
+			if out.Asset == nil || !out.Asset.Reusable || len(out.Payload) != 0 {
 				return false
 			}
 		default:
@@ -205,8 +200,8 @@ func validLegacyDelivery(outputs []deliveryOutput, expected, base int, reusable 
 // Completion records independent copied outputs. The source's frozen identity
 // and exact payload/asset relationship remain evidence, while hiding its history
 // or disabling an old catalog does not revoke the completed copy's access.
-func readReusedDeliveryReady(tx *gorm.DB, identity reuseSourceIdentity, outputs []deliveryOutput) (bool, error) {
-	if identity.ID == identity.SourceID || identity.InputHash == "" || identity.OutputCount < 1 || !validLegacyDelivery(outputs, int(identity.OutputCount), 0, true) {
+func (s *Store) readReusedDeliveryReady(tx *gorm.DB, identity reuseSourceIdentity, outputs []deliveryOutput) (bool, error) {
+	if identity.ID == identity.SourceID || identity.InputHash == "" || identity.OutputCount < 1 {
 		return false, nil
 	}
 	var source struct{ OutputCount int32 }
@@ -221,7 +216,10 @@ func readReusedDeliveryReady(tx *gorm.DB, identity reuseSourceIdentity, outputs 
 	if err != nil {
 		return false, err
 	}
-	if !validLegacyDelivery(original, int(identity.OutputCount), 0, true) {
+	if err := s.attachDeliveryAssets(tx, identity.ProjectID, outputs, original); err != nil {
+		return false, err
+	}
+	if !validLegacyDelivery(outputs, int(identity.OutputCount), 0, true) || !validLegacyDelivery(original, int(identity.OutputCount), 0, true) {
 		return false, nil
 	}
 	for index, out := range outputs {

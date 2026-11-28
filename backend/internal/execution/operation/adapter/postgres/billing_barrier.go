@@ -37,7 +37,7 @@ func billingTarget(op domain.Operation) string {
 	return ""
 }
 
-func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
+func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	key := billingTarget(op)
 	if key == "" {
 		return nil
@@ -60,7 +60,7 @@ func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 		return fmt.Errorf("check original consumption: %w", err)
 	}
 	for _, candidate := range candidates {
-		facts, err := readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status)
+		facts, err := s.readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status)
 		if err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	return nil
 }
 
-func checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
+func (s *Store) checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
 	var row struct {
 		TargetType string
 		TargetID   *uuid.UUID
@@ -94,5 +94,5 @@ func checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
 		}
 		op.Source = &source
 	}
-	return checkBillingBarrier(tx, op)
+	return s.checkBillingBarrier(tx, op)
 }

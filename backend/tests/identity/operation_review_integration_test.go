@@ -53,7 +53,7 @@ func reviewOperationStore(tx *gorm.DB) *pgoperation.Store {
 	store := pgoperation.NewScopedStore(tx, nil, func(db *gorm.DB) operation.ProjectAccess {
 		return reviewWorkerGate{operationScopeGate{pgworkspace.NewWorkerProjectContentAccessStore(db, workspace.NewScopeAccess(pgworkspace.NewScopeStore(db, func(db *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(db) })))}}
 	})
-	return operationwire.WithWorkflowReaders(store)
+	return operationwire.WithOperationReaders(store)
 }
 
 func TestManagedWorkflowRevocationClosesPersistedReservation(t *testing.T) {

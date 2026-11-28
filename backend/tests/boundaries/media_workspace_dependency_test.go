@@ -68,6 +68,52 @@ func TestOperationWorkflowUsesCatalogAndBilling(t *testing.T) {
 	assertNoTableReference(t, path, "billing.")
 }
 
+func TestOperationDeliveryUsesMediaAssetFacts(t *testing.T) {
+	// Keep the known references for other contracts until their callers migrate.
+	remaining := map[string][]string{
+		"create_free_quote.go": {"FROM media.media_asset"},
+		"history_publication.go": {
+			"JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=op.project_id",
+			"JOIN media.media_asset a ON a.id=w.media_asset_id AND a.project_id=p.id AND output.media_asset_id=a.id AND NOT a.is_delete AND a.status='ready' AND a.moderation_status='passed'",
+			"LEFT JOIN media.object_location location ON location.id=a.object_location_id",
+		},
+		"managed_binding.go":        {"SELECT object_key FROM media.media_asset WHERE id=? AND project_id=? AND status='ready' AND moderation_status IN ('passed','skipped') AND NOT is_delete"},
+		"personal_history_facts.go": {"LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=candidate_op.project_id"},
+		"project_media.go":          {"media.object_location", "JOIN media.media_asset AS a ON a.id = i.media_asset_id AND a.project_id = o.project_id"},
+		"public_query.go": {
+			"FROM operation.operation_output output JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id",
+			"LEFT JOIN media.media_asset asset ON asset.id=output.media_asset_id AND asset.project_id=output.project_id",
+		},
+		"workflow_consent.go": {"FROM media.media_asset"},
+	}
+	dir := filepath.Join(serviceLayoutRoot(t), "internal/execution/operation/adapter/postgres")
+	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("locate Operation PostgreSQL files: %v", err)
+	}
+	for _, path := range paths {
+		name := filepath.Base(path)
+		inspectTableReferences(t, path, "media.", func(position token.Position, value string) {
+			for _, line := range strings.Split(value, "\n") {
+				if !mentionsTable(line, "media.") {
+					continue
+				}
+				index := slices.Index(remaining[name], strings.TrimSpace(line))
+				if index == -1 {
+					t.Errorf("%s: Media fact must be accessed through its owning module: %s", position, strings.TrimSpace(line))
+					continue
+				}
+				remaining[name] = slices.Delete(remaining[name], index, index+1)
+			}
+		})
+	}
+	for name, lines := range remaining {
+		if len(lines) > 0 {
+			t.Errorf("%s: remove obsolete Media exceptions: %q", name, lines)
+		}
+	}
+}
+
 func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string) {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(serviceLayoutRoot(t), directory, "*.go"))
@@ -80,6 +126,15 @@ func assertNoPackageTableReferences(t *testing.T, directory, tablePrefix string)
 }
 
 func assertNoTableReference(t *testing.T, path, tablePrefix string, allowedLiterals ...string) {
+	t.Helper()
+	inspectTableReferences(t, path, tablePrefix, func(position token.Position, value string) {
+		if !slices.Contains(allowedLiterals, value) {
+			t.Errorf("%s: table %q must be accessed through its owning module", position, tablePrefix)
+		}
+	})
+}
+
+func inspectTableReferences(t *testing.T, path, tablePrefix string, found func(token.Position, string)) {
 	t.Helper()
 	positions := token.NewFileSet()
 	file, err := parser.ParseFile(positions, path, nil, 0)
@@ -95,9 +150,13 @@ func assertNoTableReference(t *testing.T, path, tablePrefix string, allowedLiter
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Contains(allowedLiterals, value) && strings.Contains(strings.ToLower(strings.ReplaceAll(value, `"`, "")), tablePrefix) {
-			t.Errorf("%s: table %q must be accessed through its owning module", positions.Position(literal.Pos()), tablePrefix)
+		if mentionsTable(value, tablePrefix) {
+			found(positions.Position(literal.Pos()), value)
 		}
 		return true
 	})
+}
+
+func mentionsTable(value, prefix string) bool {
+	return strings.Contains(strings.ToLower(strings.ReplaceAll(value, `"`, "")), prefix)
 }

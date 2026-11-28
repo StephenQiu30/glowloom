@@ -85,7 +85,7 @@ func operationStore(database *gorm.DB) *pgoperation.Store {
 		WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).
 		WithQuoteCatalog(operationwire.ProvideQuoteCatalog).
 		WithExecutionAvailability(fixtureExecutionAvailability)
-	return operationwire.WithWorkflowReaders(store)
+	return operationwire.WithOperationReaders(store)
 }
 
 func operationBillingStore(database *gorm.DB) *pgbilling.Store {

@@ -164,7 +164,7 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 		var total int64
 		var lastReserve billingapp.ReserveResult
 		for _, quoted := range selected {
-			if err := checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
+			if err := s.checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
 				return err
 			}
 			if quoted.QuoteMicros == nil || *quoted.QuoteMicros < 0 ||

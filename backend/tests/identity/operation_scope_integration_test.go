@@ -52,7 +52,7 @@ func operationFixture(t *testing.T) (*gorm.DB, identity.Principal, uuid.UUID, uu
 	if err := tx.Exec(`INSERT INTO operation.operation(id,project_id,target_type,capability,mode,input_hash,origin,status,confirmed_by,confirmed_at) VALUES(?,?,'free','image.generate','standard','scope-test','upload','confirmed',?,now())`, id, project, a.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	store := operationwire.WithWorkflowReaders(pgoperation.NewScopedStore(tx, request, worker))
+	store := operationwire.WithOperationReaders(pgoperation.NewScopedStore(tx, request, worker))
 	return tx, a, team, id, store
 }
 func TestOperationRequestAndDurableWorkerScope(t *testing.T) {
