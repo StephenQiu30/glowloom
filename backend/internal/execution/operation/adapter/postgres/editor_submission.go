@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 
@@ -13,7 +14,7 @@ import (
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -119,7 +120,7 @@ func recordEditorSubmission(tx *gorm.DB, a identityapp.Principal, p uuid.UUID, s
 	}
 	return tx.Exec(`UPDATE operation.prompt_submission_slot SET epoch=?,submission_id=? WHERE actor_id=? AND project_id=? AND owner_key=?`, epoch+1, id, a.ID, p, source.OwnerKey()).Error
 }
-func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, []promptdomain.ReferenceMapping, error) {
+func (s *Store) compileEditorInput(ctx context.Context, tx *gorm.DB, input application.CreateFreeQuoteInput, d promptdomain.Draft) (application.CreateFreeQuoteInput, []promptdomain.ReferenceMapping, error) {
 	if d.ModelVersion == nil || d.Mode == nil {
 		return input, nil, application.ErrFreeQuoteInputNotReady
 	}
@@ -127,17 +128,16 @@ func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d p
 	if err != nil {
 		return input, nil, application.ErrFreeQuoteInputNotReady
 	}
-	var model struct{ ModelKey, Capability string }
-	r := tx.Raw(`SELECT m.model_key,m.capability FROM catalog.model_profile m
- JOIN catalog.provider p ON p.id=m.provider_id
- LEFT JOIN catalog.model_release r ON r.id=m.active_release_id AND r.status='active' AND r.model_id=m.id
- WHERE CASE WHEN p.adapter_key IN ? THEN r.model_version_id ELSE m.current_version_id END=?
- AND m.status='active' AND NOT m.is_delete AND NOT p.is_delete FOR SHARE OF m,p`, catalogdomain.ManagedCloudAdapters(), version).Scan(&model)
-	if r.Error != nil {
-		return input, nil, r.Error
+	selection, err := s.quoteCatalog(tx)
+	if err != nil {
+		return input, nil, err
 	}
-	if r.RowsAffected != 1 {
+	model, err := selection.LockEditorQuoteModel(ctx, version)
+	if errors.Is(err, catalogapp.ErrModelSourceUnavailable) {
 		return input, nil, application.ErrFreeQuoteModelMissing
+	}
+	if err != nil {
+		return input, nil, err
 	}
 	if d.CinemaKit != nil && !d.CinemaKit.Supports(model.Capability) {
 		return input, nil, application.ErrFreeQuoteInputNotReady
@@ -164,7 +164,7 @@ func compileEditorInput(tx *gorm.DB, input application.CreateFreeQuoteInput, d p
 	if err != nil {
 		return input, nil, err
 	}
-	prepared := application.FreeQuoteItemInput{ModelKey: model.ModelKey, Capability: model.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: raw, OutputCount: int32(count), ForceRegenerate: input.ForceRegenerate}
+	prepared := application.FreeQuoteItemInput{ModelKey: model.Key, Capability: model.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: raw, OutputCount: int32(count), ForceRegenerate: input.ForceRegenerate}
 	for _, m := range compiled.Media {
 		id, err := uuid.Parse(m.SourceID)
 		if err != nil {

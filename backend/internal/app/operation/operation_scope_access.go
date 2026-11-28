@@ -90,9 +90,14 @@ func ProvideOperationWorkerAccess(tx *gorm.DB) operation.ProjectAccess {
 
 // ProvideOperationStore assembles operation persistence and cross-module dependencies.
 func ProvideOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).WithQuoteSourceReader(ProvideQuoteSourceReader).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
+	return pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).WithQuoteSourceReader(ProvideQuoteSourceReader).WithQuoteCatalog(ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
 		return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
 	})
+}
+
+// ProvideQuoteCatalog binds Catalog reads to the caller's quote transaction.
+func ProvideQuoteCatalog(tx *gorm.DB) operation.QuoteCatalog {
+	return pgcatalog.NewStore(tx)
 }
 
 // ProvidePromptPreferenceStore assembles prompt preferences with operation authority.

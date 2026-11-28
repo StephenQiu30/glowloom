@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -23,7 +24,7 @@ func TestPrepareFreeQuotePricesAndFreezesValidatedPrompt(t *testing.T) {
 		},
 	}
 	modelID := uuid.New()
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "provider-image-v1", Region: "domestic",
 		Modes: []string{"text_to_image"}, Limits: json.RawMessage(`{"max_outputs":4,"resolutions":["720p","1080p"]}`),
 		ParamSchema: json.RawMessage(`[{"field":"resolution","type":"string","required":true,"enum":["720p","1080p","4k"]}]`),
@@ -80,7 +81,7 @@ func TestPrepareFreeQuoteRejectsMissingRequiredAndOutOfRangeParams(t *testing.T)
 			Prompt: "一棵树", Params: json.RawMessage(`{}`), OutputCount: 1,
 		},
 	}
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "provider-image-v1", Region: "domestic",
 		Modes: []string{"text_to_image"}, Limits: json.RawMessage(`{"max_outputs":2}`),
 		ParamSchema: json.RawMessage(`[{"field":"steps","type":"integer","required":true,"min":1,"max":10,"step":2}]`),
@@ -110,7 +111,7 @@ func TestPrepareFreeQuotePricesExactIntegerDuration(t *testing.T) {
 			Prompt: "海浪", Params: json.RawMessage(`{"duration_ms":1500.0}`), OutputCount: 1,
 		},
 	}
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "provider-video-v1", Region: "domestic",
 		Modes: []string{"text_to_video"}, Limits: json.RawMessage(`{"max_outputs":1,"durations_ms":[1000,2000]}`),
 		ParamSchema: json.RawMessage(`[{"field":"duration_ms","type":"integer","required":true,"min":1000,"max":2000}]`),
@@ -148,7 +149,7 @@ func TestPrepareFreeQuoteFreezesMediaAndChecksPublishedRoles(t *testing.T) {
 			MediaInputs: []operationapp.FreeQuoteMediaInput{{Role: "subject", MediaAssetID: assetID}},
 		},
 	}
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "provider-image-v1", Region: "domestic",
 		Modes: []string{"image_to_image"}, InputRoles: []string{"prompt", "subject"},
 		Limits:      json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":1,"types":["image"],"max_bytes":100},"_total_images":1}}`),
@@ -183,35 +184,35 @@ func TestPrepareFreeQuoteFreezesMediaAndChecksPublishedRoles(t *testing.T) {
 	}
 	for _, caseSpec := range []struct {
 		name   string
-		change func(*operationapp.FreeQuoteCatalog, []operationapp.FreeQuoteMediaFact)
+		change func(*catalogapp.QuoteModelSnapshot, []operationapp.FreeQuoteMediaFact)
 	}{
-		{"over bytes", func(_ *operationapp.FreeQuoteCatalog, facts []operationapp.FreeQuoteMediaFact) {
+		{"over bytes", func(_ *catalogapp.QuoteModelSnapshot, facts []operationapp.FreeQuoteMediaFact) {
 			facts[0].ByteSize = 101
 		}},
-		{"wrong type", func(_ *operationapp.FreeQuoteCatalog, facts []operationapp.FreeQuoteMediaFact) {
+		{"wrong type", func(_ *catalogapp.QuoteModelSnapshot, facts []operationapp.FreeQuoteMediaFact) {
 			facts[0].Kind = "video"
 		}},
-		{"missing digest", func(_ *operationapp.FreeQuoteCatalog, facts []operationapp.FreeQuoteMediaFact) { facts[0].SHA256 = "" }},
-		{"unsupported role", func(c *operationapp.FreeQuoteCatalog, _ []operationapp.FreeQuoteMediaFact) {
+		{"missing digest", func(_ *catalogapp.QuoteModelSnapshot, facts []operationapp.FreeQuoteMediaFact) { facts[0].SHA256 = "" }},
+		{"unsupported role", func(c *catalogapp.QuoteModelSnapshot, _ []operationapp.FreeQuoteMediaFact) {
 			c.InputRoles = []string{"prompt"}
 		}},
-		{"zero count", func(c *operationapp.FreeQuoteCatalog, _ []operationapp.FreeQuoteMediaFact) {
+		{"zero count", func(c *catalogapp.QuoteModelSnapshot, _ []operationapp.FreeQuoteMediaFact) {
 			c.Limits = json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":0,"types":["image"]}}}`)
 		}},
-		{"zero total", func(c *operationapp.FreeQuoteCatalog, _ []operationapp.FreeQuoteMediaFact) {
+		{"zero total", func(c *catalogapp.QuoteModelSnapshot, _ []operationapp.FreeQuoteMediaFact) {
 			c.Limits = json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":1,"types":["image"]},"_total_images":0}}`)
 		}},
-		{"video too long", func(c *operationapp.FreeQuoteCatalog, facts []operationapp.FreeQuoteMediaFact) {
+		{"video too long", func(c *catalogapp.QuoteModelSnapshot, facts []operationapp.FreeQuoteMediaFact) {
 			duration := int64(15001)
 			facts[0].Kind, facts[0].DurationMS = "video", &duration
 			c.Limits = json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":1,"types":["video"],"max_ms":15000}}}`)
 		}},
-		{"video invalid duration", func(c *operationapp.FreeQuoteCatalog, facts []operationapp.FreeQuoteMediaFact) {
+		{"video invalid duration", func(c *catalogapp.QuoteModelSnapshot, facts []operationapp.FreeQuoteMediaFact) {
 			duration := int64(-1)
 			facts[0].Kind, facts[0].DurationMS = "video", &duration
 			c.Limits = json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":1,"types":["video"],"max_ms":15000}}}`)
 		}},
-		{"provider resolution unsupported", func(c *operationapp.FreeQuoteCatalog, _ []operationapp.FreeQuoteMediaFact) {
+		{"provider resolution unsupported", func(c *catalogapp.QuoteModelSnapshot, _ []operationapp.FreeQuoteMediaFact) {
 			c.Limits = json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":1,"types":["image"],"min_resolution":"1024x1024"}}}`)
 		}},
 	} {

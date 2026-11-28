@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/google/uuid"
@@ -42,7 +43,7 @@ func TestQuoteFreezesSubjectBindingProofAndRejectsUnprovedBinding(t *testing.T) 
 		ModelKey: "image.mock", Capability: "image.generate", Mode: "text_to_image", Prompt: "主体", Params: json.RawMessage(`{}`), OutputCount: 1,
 		MediaInputs: []operationapp.FreeQuoteMediaInput{{Role: "subject", MediaAssetID: asset, SubjectBindingID: &binding}},
 	}}
-	catalog := operationapp.FreeQuoteCatalog{ModelVersionID: uuid.New(), ProviderModelID: "mock", Region: "domestic", Modes: []string{"text_to_image"}, InputRoles: []string{"subject"},
+	catalog := catalogapp.QuoteModelSnapshot{ModelVersionID: uuid.New(), ProviderModelID: "mock", Region: "domestic", Modes: []string{"text_to_image"}, InputRoles: []string{"subject"},
 		Limits: json.RawMessage(`{"max_outputs":1,"roles":{"subject":{"max_count":8,"types":["image"]}}}`), ParamSchema: json.RawMessage(`[]`),
 		Price: catalogdomain.PriceRuleVersion{ID: uuid.New(), ModelID: uuid.New(), VersionNo: 1, Unit: catalogdomain.PricePerImage, Rule: json.RawMessage(`{"base_micros":1}`), Currency: "CNY", EffectiveFrom: now}}
 	facts := []operationapp.FreeQuoteMediaFact{{ID: asset, Kind: "image", SHA256: strings.Repeat("a", 64), ByteSize: 20, SubjectBindingID: &binding, SubjectBindingSHA256: strings.Repeat("b", 64)}}

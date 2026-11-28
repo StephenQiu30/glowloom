@@ -84,7 +84,7 @@ func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, 
 }
 
 func operationStore(database *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(database, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithExecutionAvailability(fixtureExecutionAvailability)
+	return pgoperation.NewScopedStore(database, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
 }
 
 func operationBillingStore(database *gorm.DB) *pgbilling.Store {

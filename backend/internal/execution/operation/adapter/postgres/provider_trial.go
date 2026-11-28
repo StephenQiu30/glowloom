@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -65,31 +66,14 @@ func (s *Store) CreateProviderTrialQuote(ctx context.Context, actor identityapp.
 		if found {
 			return json.Unmarshal(stored, &result)
 		}
-		var row freeQuoteCatalogRow
-		var model struct{ Key, Capability string }
-		r := tx.Raw(`SELECT m.model_key AS key,m.capability FROM catalog.model_release r JOIN catalog.model_profile m ON m.id=r.model_id WHERE r.id=?`, releaseID).Scan(&model)
-		if r.Error != nil {
-			return r.Error
+		selection, err := s.quoteCatalog(tx)
+		if err != nil {
+			return err
 		}
-		if r.RowsAffected != 1 {
+		model, catalog, err := selection.LockTrialQuoteModel(ctx, releaseID, project.AllowOverseasModels)
+		if errors.Is(err, catalogapp.ErrModelSourceUnavailable) {
 			return application.ErrFreeQuoteModelMissing
 		}
-		r = tx.Raw(`SELECT r.id AS release_id,m.id AS model_id,v.id AS version_id,v.provider_model_id,p.region,to_jsonb(v.modes)::text AS modes,to_jsonb(cap.input_roles)::text AS input_roles,
-   v.limits::text AS limits,v.param_schema::text AS param_schema,price.id AS price_id,price.version_no AS price_version_no,
-   price.unit AS price_unit,price.rule::text AS price_rule,price.currency::text AS price_currency,price.fx_rate_to_cny::text AS price_fx_rate_to_cny,
-   price.source_url AS price_source_url,price.reviewed_at AS price_reviewed_at,price.effective_from AS price_effective_from
-   FROM catalog.model_release r JOIN catalog.model_profile m ON m.id=r.model_id
-   JOIN catalog.model_profile_version v ON v.id=r.model_version_id JOIN catalog.price_rule_version price ON price.id=r.price_version_id
-   JOIN catalog.provider p ON p.id=m.provider_id JOIN catalog.capability cap ON cap.key=m.capability
-   WHERE r.id=? AND p.status<>'archived' AND m.status<>'archived' AND (r.status='draft' OR (r.status='active' AND m.status='active' AND m.active_release_id=r.id)) AND NOT m.is_delete AND NOT p.is_delete AND NOT v.is_delete AND NOT price.is_delete
-   AND price.effective_from<=now() AND (? OR p.region='domestic') FOR SHARE OF m,p,r`, releaseID, project.AllowOverseasModels).Scan(&row)
-		if r.Error != nil {
-			return r.Error
-		}
-		if r.RowsAffected != 1 {
-			return application.ErrFreeQuoteModelMissing
-		}
-		catalog, err := freeCatalogFromRow(row)
 		if err != nil {
 			return err
 		}

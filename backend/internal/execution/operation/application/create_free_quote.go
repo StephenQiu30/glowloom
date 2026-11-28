@@ -16,6 +16,7 @@ import (
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -122,19 +123,6 @@ func (i CreateFreeQuoteInput) Validate() error {
 	return i.FreeQuoteItemInput.Validate()
 }
 
-// FreeQuoteCatalog is a locked, current model and effective price snapshot.
-type FreeQuoteCatalog struct {
-	ReleaseID       uuid.UUID
-	ModelVersionID  uuid.UUID
-	ProviderModelID string
-	Region          string
-	Modes           []string
-	InputRoles      []string
-	Limits          json.RawMessage
-	ParamSchema     json.RawMessage
-	Price           catalogdomain.PriceRuleVersion
-}
-
 // FreeQuoteMediaFact is a project-scoped locked media snapshot supplied by the adapter.
 type FreeQuoteMediaFact struct {
 	MIMEType             string
@@ -159,7 +147,7 @@ type PreparedFreeQuote struct {
 // PrepareFreeQuote validates the published model and actual request, then
 // calculates the frozen fingerprint and exact price. The candidate is trusted
 // only after a project-scoped completed-output lookup by the adapter.
-func PrepareFreeQuote(input CreateFreeQuoteInput, catalog FreeQuoteCatalog, media []FreeQuoteMediaFact, now time.Time, candidate *uuid.UUID) (PreparedFreeQuote, error) {
+func PrepareFreeQuote(input CreateFreeQuoteInput, catalog catalogapp.QuoteModelSnapshot, media []FreeQuoteMediaFact, now time.Time, candidate *uuid.UUID) (PreparedFreeQuote, error) {
 	if input.PromptTemplate != nil {
 		return PreparedFreeQuote{}, promptapp.ErrTemplateUnavailable
 	}

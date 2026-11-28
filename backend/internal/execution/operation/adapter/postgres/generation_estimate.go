@@ -32,7 +32,7 @@ func (s *Store) EstimateGeneration(ctx context.Context, actor identityapp.Princi
 		if err != nil {
 			return err
 		}
-		input, _, err := compileEditorInput(tx, application.CreateFreeQuoteInput{
+		input, _, err := s.compileEditorInput(ctx, tx, application.CreateFreeQuoteInput{
 			ProjectID:          projectID,
 			RequestID:          uuid.NewString(),
 			FreeQuoteItemInput: application.FreeQuoteItemInput{ForceRegenerate: regenerate},

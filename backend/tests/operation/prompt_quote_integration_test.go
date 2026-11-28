@@ -29,7 +29,7 @@ import (
 )
 
 func templateQuoteStore(database *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(database, operationwire.ProvidePromptCompiler, nil, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithExecutionAvailability(fixtureExecutionAvailability)
+	return pgoperation.NewScopedStoreWithEditor(database, operationwire.ProvidePromptCompiler, nil, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
 }
 
 func seedTemplateQuoteCatalog(t *testing.T, database *gorm.DB, projectID uuid.UUID) string {

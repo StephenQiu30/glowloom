@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -104,47 +103,15 @@ func (s *Store) ReadCurrentQuoteCatalog(ctx context.Context, actor identityapp.P
 				return nil
 			}
 		}
-		var current struct {
-			ReleaseID      *uuid.UUID
-			ModelVersionID *uuid.UUID
-			PriceVersionID *uuid.UUID
+		selection, err := s.quoteCatalog(tx)
+		if err != nil {
+			return err
 		}
-		result = tx.Raw(fmt.Sprintf(`
-			SELECT published.id AS release_id, CASE WHEN provider.adapter_key IN (%[1]s) THEN published.model_version_id ELSE m.current_version_id END AS model_version_id,
-			       price.id AS price_version_id
-			FROM catalog.model_profile_version AS quoted_version
-			JOIN catalog.model_profile AS m
-			  ON m.id = quoted_version.model_profile_id AND NOT m.is_delete
-			JOIN catalog.provider AS provider
-			  ON provider.id = m.provider_id AND NOT provider.is_delete
-			JOIN LATERAL (SELECT k.id FROM catalog.provider_credential k WHERE k.provider_id=provider.id
- AND (k.status='active' OR (provider.adapter_key IN (%[1]s) AND k.status='draining' AND k.pool_enabled)) AND NOT k.is_delete
- ORDER BY k.id LIMIT 1 FOR SHARE OF k) credential ON true
-			LEFT JOIN catalog.model_release AS published ON published.id=m.active_release_id AND published.status='active'
-			JOIN catalog.capability AS capability
-			  ON capability.key = m.capability AND NOT capability.is_delete
-			JOIN catalog.model_profile_version AS current_version
-			  ON current_version.id = CASE WHEN provider.adapter_key IN (%[1]s) THEN published.model_version_id ELSE m.current_version_id END
-			 AND current_version.model_profile_id = m.id AND NOT current_version.is_delete
-			LEFT JOIN LATERAL (
-			  SELECT id FROM catalog.price_rule_version
-			  WHERE (provider.adapter_key NOT IN (%[1]s) OR id=published.price_version_id) AND model_profile_id = m.id AND effective_from <= ?
-			    AND NOT is_delete
-			  ORDER BY effective_from DESC, version_no DESC
-			  LIMIT 1
-			) AS price ON true
-			WHERE quoted_version.id = ?::uuid AND (provider.adapter_key NOT IN (%[1]s) OR EXISTS (SELECT 1 FROM catalog.provider_config_version pc JOIN catalog.provider_preset_version pv ON pv.id=pc.preset_version_id JOIN catalog.provider_preset preset ON preset.id=pv.preset_id WHERE pc.id=published.config_version_id AND NOT preset.emergency_disabled)) AND NOT quoted_version.is_delete
-			  AND m.capability = ? AND m.status = 'active'
-			  AND provider.status = 'active'
-			  AND (? OR provider.region = 'domestic')
-			  AND ? = ANY(current_version.modes)
-			FOR SHARE OF m, provider
-		`, catalogdomain.ManagedCloudSQLInList()), at, quoted.ModelProfileVersionID.String(), quoted.Capability,
-			project.AllowOverseasModels, quoted.Mode).Scan(&current)
-		if result.Error != nil {
-			return fmt.Errorf("read current quote model and price: %w", result.Error)
+		current, err := selection.LockQuoteVersions(ctx, *quoted.ModelProfileVersionID, quoted.Capability, quoted.Mode, project.AllowOverseasModels, at)
+		if err != nil {
+			return err
 		}
-		if result.RowsAffected == 1 && (current.ReleaseID == nil || (frozen.ReleaseID != uuid.Nil && *current.ReleaseID == frozen.ReleaseID)) {
+		if current.ReleaseID == nil || (frozen.ReleaseID != uuid.Nil && *current.ReleaseID == frozen.ReleaseID) {
 			if current.ModelVersionID == nil {
 				return nil
 			}

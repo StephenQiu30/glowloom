@@ -13,6 +13,7 @@ import (
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -25,7 +26,7 @@ func (r *quotePreferenceReader) ReadCustomizations(context.Context, promptapp.Ac
 	return nil, nil
 }
 
-func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFreeQuoteInput, operationapp.FreeQuoteCatalog, promptapp.Preparation) {
+func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFreeQuoteInput, catalogapp.QuoteModelSnapshot, promptapp.Preparation) {
 	t.Helper()
 	definition, _ := promptdomain.DefinitionFor(operation)
 	revision := int64(0)
@@ -47,7 +48,7 @@ func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFr
 	if operation == "storyboard_video" && reader.calls != 0 {
 		t.Fatal("video quote read personal preferences")
 	}
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "template-test-v1", Region: "domestic", Modes: []string{input.Mode},
 		Limits: json.RawMessage(`{"max_outputs":1}`), ParamSchema: json.RawMessage(`[]`),
 		Price: catalogdomain.PriceRuleVersion{ID: uuid.New(), ModelID: uuid.New(), VersionNo: 1, Unit: catalogdomain.PricePer1KChars, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: time.Now().Add(-time.Minute)},

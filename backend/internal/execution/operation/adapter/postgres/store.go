@@ -26,6 +26,7 @@ var (
 // Store keeps the database handle injected by the composition root.
 type Store struct {
 	executionAvailability      func(*gorm.DB) application.ExecutionAvailability
+	quoteModels                func(*gorm.DB) application.QuoteCatalog
 	projectMedia               func(*gorm.DB) application.ProjectMediaSigner
 	storageAdmission           OperationStorageFactory
 	db                         *gorm.DB
@@ -38,6 +39,21 @@ type Store struct {
 	quoteSources               func(*gorm.DB) application.QuoteSourceReader
 	subjectMedia               func(*gorm.DB) application.SubjectMediaAccess
 	creditOperationSagaEnabled bool
+}
+
+// WithQuoteCatalog injects Catalog's transaction-bound model selection.
+func (s *Store) WithQuoteCatalog(factory func(*gorm.DB) application.QuoteCatalog) *Store {
+	s.quoteModels = factory
+	return s
+}
+
+func (s *Store) quoteCatalog(tx *gorm.DB) (application.QuoteCatalog, error) {
+	if s.quoteModels != nil {
+		if reader := s.quoteModels(tx); reader != nil {
+			return reader, nil
+		}
+	}
+	return nil, ErrUnavailable
 }
 
 // WithQuoteSourceReader injects the transaction-bound Canvas reader for saved input.
@@ -106,11 +122,6 @@ func (s *Store) subjects(tx *gorm.DB) application.SubjectMediaAccess {
 
 // NewStore injects the caller's database handle.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
-
-// NewStoreWithPromptCompiler injects a compiler that reads through the quote transaction.
-func NewStoreWithPromptCompiler(db *gorm.DB, factory func(*gorm.DB) application.QuotePromptCompiler) *Store {
-	return &Store{db: db, promptCompiler: factory}
-}
 
 // FindBatch checks the actor and project before returning a batch.
 func (s *Store) FindBatch(ctx context.Context, actor identityapp.Principal, projectID, batchID uuid.UUID) (domain.Batch, error) {
@@ -346,11 +357,6 @@ func (r operationInputRow) domain() domain.OperationInput {
 		RefVersion: r.RefVersion, TextValue: r.TextValue,
 		MediaAssetID: r.MediaAssetID, MaskAssetID: r.MaskAssetID,
 	}
-}
-
-// NewStoreWithEditor binds snapshot reads to the same quote/confirmation transaction.
-func NewStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, snapshots func(*gorm.DB) application.EditorSnapshots) *Store {
-	return &Store{db: db, promptCompiler: compiler, editorSnapshots: snapshots}
 }
 
 // NewScopedStoreWithEditor preserves quote composition and explicit authority.

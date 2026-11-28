@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
@@ -16,6 +17,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -233,6 +235,7 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	// Saving a new configuration is a draft until an explicit release switch.
 	// Both the public catalog and execution gate must keep the pinned version.
 	draft := uuid.New()
+	insertModelCatalogPrice(ctx, t, database, active, 4, 3500, past.Add(time.Minute))
 	require.NoError(t, database.Exec(`INSERT INTO catalog.model_profile_version(id,model_profile_id,version_no,provider_model_id,modes,limits,param_schema,supports_query,supports_cancel,supports_callback,expected_max_ms,queue)
  SELECT ?,model_profile_id,3,'test-model-v3',ARRAY['text2video'],limits,param_schema,supports_query,supports_cancel,supports_callback,expected_max_ms,queue FROM catalog.model_profile_version WHERE id=?`, draft, current).Error)
 	require.NoError(t, database.Exec(`UPDATE catalog.model_profile SET current_version_id=? WHERE id=?`, draft, active).Error)
@@ -243,6 +246,17 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	require.Equal(t, newer, page.Models[0].CurrentPrice.ID)
 	var selectable bool
 	err = database.Transaction(func(tx *gorm.DB) error {
+		quotes := pgcatalog.NewStore(tx)
+		_, draftErr := quotes.LockEditorQuoteModel(ctx, draft)
+		require.ErrorIs(t, draftErr, catalogapp.ErrModelSourceUnavailable)
+		preview, err := quotes.LockQuoteModel(ctx, query.ModelKey, "video.generate", "image2video", false, time.Now())
+		require.NoError(t, err)
+		require.Equal(t, current, preview.ModelVersionID)
+		require.Equal(t, newer, preview.Price.ID)
+		freshness, err := quotes.LockQuoteVersions(ctx, draft, "video.generate", "image2video", false, time.Now())
+		require.NoError(t, err)
+		require.Equal(t, &current, freshness.ModelVersionID)
+		require.Equal(t, &newer, freshness.PriceVersionID)
 		var gateErr error
 		selectable, gateErr = app.NewCatalogStore(tx).AvailableForNewExecution(ctx, current, release, "image2video")
 		return gateErr
@@ -254,6 +268,57 @@ func TestModelCatalogReadsProjectPolicyCurrentVersionsAndEffectivePricesOnLocalP
 	page, err = store.ListModelsForProject(ctx, actor, query)
 	require.NoError(t, err)
 	require.Empty(t, page.Models)
+}
+
+func TestCatalogQuoteReadsHoldLocksInCallerTransaction(t *testing.T) {
+	ctx, database := modelCatalogDB(t)
+	provider := insertModelCatalogProvider(ctx, t, database, "domestic", "active", "ok")
+	key, capability, mode := "quote-lock-"+uuid.NewString(), "text.generate", "text_to_text"
+	model, version := insertModelCatalogModel(ctx, t, database, key, provider, capability, "active", mode, false)
+	at := time.Now().UTC()
+	price := insertModelCatalogPrice(ctx, t, database, model, 1, 1500, at.Add(-time.Hour))
+	_, err := pgcatalog.NewStore(database).LockEditorQuoteModel(ctx, version)
+	require.ErrorIs(t, err, catalogapp.ErrInvalidModelCatalog)
+
+	lockRows := func(query string, id uuid.UUID) error {
+		return database.WithContext(ctx).Transaction(func(other *gorm.DB) error {
+			var seen uuid.UUID
+			return other.Raw(query, id).Row().Scan(&seen)
+		})
+	}
+	for _, path := range []string{"editor", "quote", "confirmation"} {
+		t.Run(path, func(t *testing.T) {
+			require.NoError(t, database.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				store := pgcatalog.NewStore(tx)
+				switch path {
+				case "editor":
+					selected, err := store.LockEditorQuoteModel(ctx, version)
+					require.NoError(t, err)
+					require.Equal(t, key, selected.Key)
+				case "quote":
+					selected, err := store.LockQuoteModel(ctx, key, capability, mode, false, at)
+					require.NoError(t, err)
+					require.Equal(t, version, selected.ModelVersionID)
+					require.Equal(t, price, selected.Price.ID)
+				case "confirmation":
+					selected, err := store.LockQuoteVersions(ctx, version, capability, mode, false, at)
+					require.NoError(t, err)
+					require.Equal(t, &price, selected.PriceVersionID)
+					var credentialErr *pgconn.PgError
+					require.ErrorAs(t, lockRows("SELECT id FROM catalog.provider_credential WHERE provider_id=? FOR UPDATE NOWAIT", provider), &credentialErr)
+					require.Equal(t, "55P03", credentialErr.Code)
+				}
+				var lockErr *pgconn.PgError
+				require.ErrorAs(t, lockRows("SELECT id FROM catalog.model_profile WHERE id=? FOR UPDATE NOWAIT", model), &lockErr)
+				require.Equal(t, "55P03", lockErr.Code)
+				require.ErrorAs(t, lockRows("SELECT id FROM catalog.provider WHERE id=? FOR UPDATE NOWAIT", provider), &lockErr)
+				require.Equal(t, "55P03", lockErr.Code)
+				return nil
+			}))
+			require.NoError(t, lockRows("SELECT id FROM catalog.model_profile WHERE id=? FOR UPDATE NOWAIT", model))
+			require.NoError(t, lockRows("SELECT id FROM catalog.provider WHERE id=? FOR UPDATE NOWAIT", provider))
+		})
+	}
 }
 
 func seedCatalogProjectionRelease(t *testing.T, db *gorm.DB, project, model, price uuid.UUID) (uuid.UUID, uuid.UUID) {

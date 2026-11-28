@@ -21,6 +21,7 @@ import (
 
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 
@@ -131,7 +132,7 @@ func workspaceOperationStore(db *gorm.DB) *pgoperation.Store {
 		return workspaceOperationAccess{tx: tx}
 	}, func(tx *gorm.DB) operationapp.ProjectAccess {
 		return workspaceOperationAccess{tx: tx, worker: true}
-	}, func(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }).WithExecutionAvailability(func(tx *gorm.DB) operationapp.ExecutionAvailability {
+	}, func(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operationapp.ExecutionAvailability {
 		return workspaceExecutionAvailability{tx: tx}
 	})
 }
