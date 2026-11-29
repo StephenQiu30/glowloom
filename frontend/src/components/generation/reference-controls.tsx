@@ -251,6 +251,8 @@ export function ReferenceControls({
   );
   const { context: referenceContext, current: referenceCurrent } =
     useRequestContextOwner(referenceOwner, scopeID);
+  const referenceScopeCurrent =
+    referenceCurrent && !!scopeID && referenceContext.scopeID === scopeID;
   const activeReferenceOwner = useRef<typeof referenceOwner | null>(null);
   const displayLabel = (id: string) =>
     session.referencePending(id)
@@ -279,11 +281,12 @@ export function ReferenceControls({
   const subjectDialog = referenceCurrent ? openSubject : null;
   const menu = referenceCurrent && menuOpen;
   const [subjectRefresh, setSubjectRefresh] = useState(0);
-  const [lookup, setLookup] = useState<{
+  const [openLookup, setLookup] = useState<{
     query: string;
     seq: number;
     range?: { from: number; to: number };
   } | null>(null);
+  const lookup = referenceScopeCurrent ? openLookup : null;
   const [fileIds, setFileIds] = useState<string[]>([]);
   const [unavailablePaste, setUnavailablePaste] = useState<string | null>(null);
   const [detailsID, setDetailsID] = useState<string | null>(null);
@@ -346,12 +349,11 @@ export function ReferenceControls({
   if (transientOwner !== referenceOwner) {
     setTransientOwner(referenceOwner);
     setOpenSubject(null);
+    setLookup(null);
     setMention(null);
     setMenu(false);
     setSearch("");
   }
-  const subjectScopeCurrent =
-    referenceCurrent && !!scopeID && referenceContext.scopeID === scopeID;
   const subjectCatalog = useSubjectPage(referenceContext, {
     actorID,
     scopeID,
@@ -359,25 +361,32 @@ export function ReferenceControls({
     revision: subjectRefresh,
     enabled:
       authorized &&
-      subjectScopeCurrent &&
+      referenceScopeCurrent &&
       !subjectDialog &&
       !!(menu || mention),
   });
-  function ownsSubjectInteraction() {
+  function ownsReferenceInteraction() {
     return (
       activeReferenceOwner.current === referenceOwner &&
-      referenceContext.isCurrent()
+      referenceContext.isCurrent() &&
+      !session.editor.isDestroyed
     );
   }
   function openSubjectDialog(dialog: SubjectDialog) {
-    if (ownsSubjectInteraction()) setOpenSubject(dialog);
+    if (ownsReferenceInteraction()) setOpenSubject(dialog);
   }
   function focusSubjectEditor() {
-    if (ownsSubjectInteraction() && !session.editor.isDestroyed)
-      session.editor.commands.focus();
+    if (ownsReferenceInteraction()) session.editor.commands.focus();
+  }
+  function openProjectLookup(
+    query: string,
+    range?: { from: number; to: number },
+  ) {
+    if (projectID && referenceScopeCurrent && ownsReferenceInteraction())
+      setLookup({ query, seq: session.snapshot().localSeq, range });
   }
   function insertUnifiedSubject(subject: UnifiedSubject, inline: boolean) {
-    if (!subjectScopeCurrent || !ownsSubjectInteraction()) return;
+    if (!referenceScopeCurrent || !ownsReferenceInteraction()) return;
     const original = draft.references.find(
       (reference) => reference.id === subjectDialog?.replace,
     );
@@ -998,11 +1007,7 @@ export function ReferenceControls({
       <Button
         variant="outline"
         onClick={() => {
-          setLookup({
-            query: search,
-            seq: session.snapshot().localSeq,
-            range: mention?.range,
-          });
+          openProjectLookup(search, mention?.range);
           setMenu(false);
         }}
       >
@@ -1446,11 +1451,10 @@ export function ReferenceControls({
               <CommandItem
                 value="search"
                 onSelect={() => {
-                  setLookup({
-                    query: inline ? search : sourceQuery,
-                    seq: session.snapshot().localSeq,
-                    range: inline ? mention?.range : undefined,
-                  });
+                  openProjectLookup(
+                    inline ? search : sourceQuery,
+                    inline ? mention?.range : undefined,
+                  );
                   setMenu(false);
                   setAddOpen(false);
                 }}
@@ -1915,12 +1919,12 @@ export function ReferenceControls({
                       : ""
                   }
                   onSubject={
-                    authorized && actorID && subjectScopeCurrent
+                    authorized && actorID && referenceScopeCurrent
                       ? (subject) => insertUnifiedSubject(subject, true)
                       : undefined
                   }
                   onCreateSubject={
-                    authorized && actorID && subjectScopeCurrent
+                    authorized && actorID && referenceScopeCurrent
                       ? () => {
                           openSubjectDialog({
                             kind: "create",
@@ -1933,7 +1937,7 @@ export function ReferenceControls({
                       : undefined
                   }
                   onBrowseSubjects={
-                    authorized && actorID && subjectScopeCurrent
+                    authorized && actorID && referenceScopeCurrent
                       ? () => {
                           openSubjectDialog({
                             kind: "library",
@@ -1956,28 +1960,30 @@ export function ReferenceControls({
             <Dialog
               open
               onOpenChange={(open) => {
-                if (!open) {
-                  setLookup(null);
-                  session.editor.commands.focus(undefined, {
-                    scrollIntoView: false,
-                  });
-                }
+                if (!open && ownsReferenceInteraction()) setLookup(null);
               }}
             >
               <DialogContent
                 aria-describedby={undefined}
                 className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  if (ownsReferenceInteraction()) session.editor.view.focus();
+                }}
               >
                 <DialogTitle>选择项目参考</DialogTitle>
 
                 <ReferenceSearch
+                  context={referenceContext}
                   projectID={projectID}
                   initialQuery={lookup.query}
                   onClose={() => {
+                    if (!ownsReferenceInteraction()) return;
+                    session.editor.commands.scrollIntoView();
                     setLookup(null);
-                    session.editor.commands.focus();
                   }}
                   onSelect={(candidates) => {
+                    if (!ownsReferenceInteraction()) return;
                     if (session.snapshot().localSeq !== lookup.seq) {
                       setError("检索期间草稿已变化，请重新打开候选后插入。");
                       setLookup(null);
@@ -2003,9 +2009,9 @@ export function ReferenceControls({
                             ),
                       );
                       session.insertReferences(bindings, lookup.range);
+                      session.editor.commands.scrollIntoView();
                       setError("");
                       setLookup(null);
-                      session.editor.commands.focus();
                     } catch (e) {
                       setError(String(e));
                     }
@@ -2101,7 +2107,7 @@ export function ReferenceControls({
             <Dialog
               open
               onOpenChange={(open) => {
-                if (!open && ownsSubjectInteraction()) setOpenSubject(null);
+                if (!open && ownsReferenceInteraction()) setOpenSubject(null);
               }}
             >
               <DialogContent
@@ -2117,7 +2123,7 @@ export function ReferenceControls({
                 <DialogDescription>
                   草稿将引用所选主体的当前版本。
                 </DialogDescription>
-                {actorID && scopeID && subjectScopeCurrent ? (
+                {actorID && scopeID && referenceScopeCurrent ? (
                   <UnifiedSubjectLibrary
                     key={`${actorID}/${scopeID}`}
                     actorID={actorID}
@@ -2138,18 +2144,18 @@ export function ReferenceControls({
           {subjectDialog?.kind === "create" &&
           actorID &&
           scopeID &&
-          subjectScopeCurrent ? (
+          referenceScopeCurrent ? (
             <UnifiedSubjectEditor
               key={`${actorID}/${scopeID}`}
               actorID={actorID}
               scopeID={scopeID}
               onClose={() => {
-                if (!ownsSubjectInteraction()) return;
+                if (!ownsReferenceInteraction()) return;
                 setOpenSubject(null);
                 focusSubjectEditor();
               }}
               onSaved={(subject) => {
-                if (!ownsSubjectInteraction()) return;
+                if (!ownsReferenceInteraction()) return;
                 setSubjectRefresh((value) => value + 1);
                 insertUnifiedSubject(subject, true);
               }}

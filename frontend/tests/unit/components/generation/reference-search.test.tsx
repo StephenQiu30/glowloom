@@ -1,7 +1,14 @@
 import { render, findFeedback } from "../../../feedback";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ReferenceSearch } from "@/components/generation/reference-search";
+import { getRequestContext, setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({ media: vi.fn() }));
 vi.mock("@/api/media", () => ({ listMediaAssets: api.media }));
 vi.mock("@/api/bible", () => ({
@@ -11,9 +18,63 @@ vi.mock("@/api/bible", () => ({
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+beforeEach(() => setCreationScope("scope"));
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
+  vi.useRealTimers();
   vi.resetAllMocks();
+});
+it("a retired search does not dispatch its debounced project read", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  api.media.mockResolvedValue({ items: [] });
+  render(
+    <ReferenceSearch
+      context={getRequestContext()}
+      projectID="project"
+      initialQuery="旧查询"
+      onSelect={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await act(async () => {
+    setCreationScope(null);
+    await vi.advanceTimersByTimeAsync(250);
+  });
+  expect(api.media).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("搜索项目引用")).toBeNull();
+});
+
+it("rejects a loaded project candidate immediately after its scope retires", async () => {
+  api.media.mockResolvedValue({
+    items: [
+      {
+        id: "old",
+        project_id: "project",
+        kind: "image",
+        file_name: "旧素材.png",
+      },
+    ],
+  });
+  const chosen = vi.fn();
+  render(
+    <ReferenceSearch
+      context={getRequestContext()}
+      projectID="project"
+      initialQuery=""
+      onSelect={chosen}
+      onClose={vi.fn()}
+    />,
+  );
+  const candidate = await screen.findByRole("option", { name: /旧素材/ });
+  const signal = api.media.mock.calls[0][1].signal as AbortSignal;
+  act(() => {
+    setCreationScope(null);
+    fireEvent.click(candidate);
+  });
+  expect(signal.aborted).toBe(true);
+  expect(chosen).not.toHaveBeenCalled();
+  expect(screen.queryByRole("option", { name: /旧素材/ })).toBeNull();
 });
 it("ignores an older authorized search result and selects the current result by keyboard", async () => {
   let release!: (page: API.AssetPage) => void;
@@ -26,6 +87,7 @@ it("ignores an older authorized search result and selects the current result by 
   const chosen = vi.fn();
   render(
     <ReferenceSearch
+      context={getRequestContext()}
       projectID="project"
       initialQuery="旧"
       onSelect={chosen}
@@ -76,6 +138,7 @@ it("rejects a response from a different project", async () => {
   });
   render(
     <ReferenceSearch
+      context={getRequestContext()}
       projectID="project"
       initialQuery=""
       onSelect={() => {}}
@@ -98,6 +161,7 @@ it("uses command keyboard selection without submitting the separate batch checkb
   const chosen = vi.fn();
   render(
     <ReferenceSearch
+      context={getRequestContext()}
       projectID="project"
       initialQuery=""
       onSelect={chosen}
@@ -114,10 +178,12 @@ it("uses command keyboard selection without submitting the separate batch checkb
   ]);
 
   chosen.mockClear();
+  fireEvent.click(screen.getByRole("checkbox", { name: "second.png" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "first.png" }));
   expect(chosen).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "插入所选 1 项" }));
+  fireEvent.click(screen.getByRole("button", { name: "插入所选 2 项" }));
   expect(chosen).toHaveBeenCalledWith([
+    expect.objectContaining({ id: "second" }),
     expect.objectContaining({ id: "first" }),
   ]);
 });
