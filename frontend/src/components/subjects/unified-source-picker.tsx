@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ContentState } from "@/components/layout/content-state";
-import { captureRequestContext, RequestError } from "@/lib/request";
+import { RequestError } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";
 import { subjectError, type SelectedSubjectMedia } from "./unified-contracts";
 import {
@@ -62,7 +62,7 @@ export function UnifiedSubjectSourcePicker({
   const scrollRoot = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const sources = useSubjectSources(actorID, scopeID, kind, group, pageSize);
-  const { page, loadMore } = sources;
+  const { page, loadMore, available, context } = sources;
   const multiple = kind === "image" && !!onSelectMany;
   const limit = multiple
     ? Math.max(0, Math.min(121, Math.floor(maxSelection)))
@@ -125,6 +125,7 @@ export function UnifiedSubjectSourcePicker({
   }
   async function confirm() {
     if (
+      !context.isCurrent() ||
       !selected.length ||
       selected.length > limit ||
       pending ||
@@ -135,7 +136,7 @@ export function UnifiedSubjectSourcePicker({
     setIssue({ owner, message: "" });
     const controller = new AbortController();
     flight.current = controller;
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     try {
       const values = await Promise.all(
         selected.map(async (item): Promise<SelectedSubjectMedia> => {
@@ -184,6 +185,7 @@ export function UnifiedSubjectSourcePicker({
   }
   const mediaLabel =
     kind === "image" ? "图片" : kind === "video" ? "视频" : "音频";
+  if (!available) return null;
   return (
     <Dialog
       open
@@ -295,6 +297,7 @@ export function UnifiedSubjectSourcePicker({
                     className={`relative block w-full overflow-hidden rounded-lg bg-muted ${kind === "video" ? "aspect-video" : "aspect-square"}`}
                   >
                     <UnifiedSubjectMedia
+                      scopeID={scopeID}
                       media={{
                         asset_id: item.media.id,
                         asset_revision: item.media.revision,

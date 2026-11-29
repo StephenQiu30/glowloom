@@ -79,7 +79,7 @@ const page = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  setCreationScope(null);
+  setCreationScope(scopeID);
   api.list.mockReset().mockResolvedValue(page);
 });
 
@@ -130,14 +130,11 @@ it("导出等待时切换空间，晚到Blob不得触发下载", async () => {
       screen.getByRole("checkbox", { name: "选择主体 海边香氛" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "下载" }));
-    setCreationScope(actorID);
-    resolve(new Blob(["fixture"], { type: "application/zip" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "下载" })).toHaveProperty(
-        "disabled",
-        false,
-      ),
-    );
+    await act(async () => {
+      setCreationScope(actorID);
+      resolve(new Blob(["fixture"], { type: "application/zip" }));
+    });
+    expect(screen.queryByRole("button", { name: "下载" })).toBeNull();
     expect(create).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
   } finally {
@@ -294,9 +291,14 @@ it("批量结果未知后切换空间，旧冻结命令不能在新空间重试"
   render(<UnifiedSubjectLibrary actorID={actorID} scopeID={scopeID} />);
   fireEvent.click(await screen.findByRole("button", { name: "收藏 海边香氛" }));
   const retry = await screen.findByRole("button", { name: "重试原操作" });
-  setCreationScope(actorID);
-  fireEvent.click(retry);
+  act(() => {
+    setCreationScope(actorID);
+    fireEvent.click(retry);
+  });
   expect(api.batch).toHaveBeenCalledOnce();
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull(),
+  );
 });
 
 it("删除结果未知时在确认框内可重试同一请求，避免锁死在遮罩后", async () => {

@@ -7,10 +7,9 @@ import {
 } from "react";
 import { getSubjectVersion } from "@/api/subjects";
 import {
-  getCreationScope,
-  getScopeGeneration,
-  getSessionGeneration,
+  getRequestContext,
   subscribeContextChange,
+  type RequestContext,
 } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
@@ -19,15 +18,13 @@ import { requireCanvasSubjectVersion } from "../lib/canvas-subject-source";
 import { subjectConfig } from "@/components/canvas-editor/subject/subject-node-state.ts";
 
 const empty = new Map<string, UnifiedSubject>();
-const contextGeneration = () =>
-  `${getSessionGeneration()}/${getScopeGeneration()}`;
 type Pin = { subject_id: string; version_id: string };
 const pinKey = (pin: Pin) => `${pin.subject_id}/${pin.version_id}`;
 
 function createSubjectCapabilityRuntime(
   projectID: string,
   scopeID: string,
-  generation: string,
+  context: RequestContext | null,
   enabled: boolean,
   onChange: (values: ReadonlyMap<string, UnifiedSubject>) => void,
 ) {
@@ -68,8 +65,8 @@ function createSubjectCapabilityRuntime(
         !enabled ||
         !projectID ||
         !scopeID ||
-        getCreationScope() !== scopeID ||
-        contextGeneration() !== generation
+        !context?.isCurrent() ||
+        context.scopeID !== scopeID
       )
         return;
       const next = new Map<string, Pin>();
@@ -98,19 +95,14 @@ function createSubjectCapabilityRuntime(
       for (const [id, pin] of pins) {
         if (cache.has(id) || pending.has(id)) continue;
         const controller = new AbortController();
+        const { signal, isCurrent } = context.withSignal(controller.signal);
         pending.set(id, controller);
         void getSubjectVersion(
           { id: pin.subject_id, version: pin.version_id },
-          { signal: controller.signal },
+          { signal },
         )
           .then((value) => {
-            if (
-              !active ||
-              controller.signal.aborted ||
-              pending.get(id) !== controller ||
-              contextGeneration() !== generation ||
-              getCreationScope() !== scopeID
-            )
+            if (!active || !isCurrent() || pending.get(id) !== controller)
               return;
             cache.set(id, requireCanvasSubjectVersion(value, scopeID, pin));
             publish();
@@ -132,33 +124,31 @@ export function useCanvasAudioSubjectCapabilities(
   enabled = true,
 ) {
   const { projectID, scopeID } = identity;
-  const generation = useSyncExternalStore(
+  const context = useSyncExternalStore(
     subscribeContextChange,
-    contextGeneration,
-    () => "server",
+    getRequestContext,
+    () => null,
   );
-  const key = JSON.stringify([projectID, scopeID, generation, enabled]);
   const [snapshot, setSnapshot] = useState<{
-    key: string;
+    runtime: ReturnType<typeof createSubjectCapabilityRuntime>;
     values: ReadonlyMap<string, UnifiedSubject>;
-  }>({ key: "", values: empty });
-  const runtime = useMemo(
-    () =>
-      createSubjectCapabilityRuntime(
-        projectID,
-        scopeID,
-        generation,
-        enabled,
-        (values) => setSnapshot({ key, values }),
-      ),
-    [enabled, generation, key, projectID, scopeID],
-  );
+  } | null>(null);
+  const runtime = useMemo(() => {
+    const instance = createSubjectCapabilityRuntime(
+      projectID,
+      scopeID,
+      context,
+      enabled,
+      (values) => setSnapshot({ runtime: instance, values }),
+    );
+    return instance;
+  }, [context, enabled, projectID, scopeID]);
   useLayoutEffect(() => {
     runtime.start();
     return () => runtime.dispose();
   }, [runtime]);
   return {
     prepare: runtime.prepare,
-    pinnedSubjects: snapshot.key === key ? snapshot.values : empty,
+    pinnedSubjects: snapshot?.runtime === runtime ? snapshot.values : empty,
   };
 }

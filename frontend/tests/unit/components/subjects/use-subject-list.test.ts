@@ -1,7 +1,8 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSubjectList } from "@/components/subjects/use-subject-list";
 import type { SubjectFilter } from "@/components/subjects/unified-toolbar";
+import { setCreationScope } from "@/lib/request";
 
 const api = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/api/subjects", () => ({ listSubjects: api.list }));
@@ -46,9 +47,52 @@ function batch(page: number, favorite = false) {
   };
 }
 
+beforeEach(() => setCreationScope(scopeID));
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.resetAllMocks();
+});
+
+it("原空间退休时中止游标读取，旧结果与操作不得在新上下文继续", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  api.list.mockResolvedValueOnce(batch(1)).mockReturnValueOnce(pending.promise);
+  const { result } = renderHook(() =>
+    useSubjectList(actorID, scopeID, "", all),
+  );
+  await waitFor(() => expect(result.current.hasMore).toBe(true));
+  act(() => result.current.loadMore());
+  const { retry, refresh } = result.current;
+  const signal = api.list.mock.calls[1][1].signal as AbortSignal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    retry();
+    refresh();
+    pending.resolve(batch(2));
+  });
+  expect(result.current.page).toBeUndefined();
+  expect(api.list).toHaveBeenCalledTimes(2);
+});
+
+it("过渡期挂载的主体列表等待匹配的范围，退休后同空间回切也不复用", async () => {
+  setCreationScope(null);
+  api.list.mockResolvedValue(batch(1));
+  const { result } = renderHook(() =>
+    useSubjectList(actorID, scopeID, "", all),
+  );
+  act(() => result.current.retry());
+  expect(api.list).not.toHaveBeenCalled();
+  act(() => setCreationScope(actorID));
+  expect(api.list).not.toHaveBeenCalled();
+  act(() => setCreationScope(scopeID));
+  await waitFor(() => expect(result.current.page?.items).toHaveLength(1));
+  act(() => {
+    setCreationScope(null);
+    setCreationScope(scopeID);
+  });
+  expect(result.current.page).toBeUndefined();
+  expect(api.list).toHaveBeenCalledOnce();
 });
 
 it("已加载第二批后切收藏再返回，从第一批重读且不混入旧批次", async () => {

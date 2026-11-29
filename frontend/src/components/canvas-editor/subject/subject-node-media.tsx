@@ -15,18 +15,21 @@ export function SubjectNodeMedia({
   media,
   config,
   projectID,
+  scopeID,
   label,
   interactive = false,
 }: {
   media: CanvasSubjectMedia;
   config: CanvasSubjectConfig;
   projectID: string;
+  scopeID: string;
   label: string;
   interactive?: boolean;
 }) {
   if (media.binding_id && config.subject_id && config.version_id)
     return (
       <UnifiedSubjectMedia
+        scopeID={scopeID}
         media={{
           ...media,
           bound: {

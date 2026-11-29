@@ -1,6 +1,7 @@
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { useCallback, useEffect, useState } from "react";
 import { listSubjectSources } from "@/api/subjects";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { RequestError } from "@/lib/request";
 import { subjectError } from "./unified-contracts";
 import {
@@ -25,6 +26,11 @@ export function useSubjectSources(
   group: string,
   batchSize: number = DEFAULT_PAGE_SIZE,
 ) {
+  const { context, current: active } = useRequestContextOwner(
+    JSON.stringify([actorID, scopeID]),
+    scopeID,
+  );
+  const available = active && context.scopeID === scopeID;
   const key = JSON.stringify([actorID, scopeID, kind, group, batchSize]);
   const [position, setPosition] = useState({ key, page: 1, attempt: 0 });
   const [result, setResult] = useState<Result | null>(null);
@@ -34,12 +40,15 @@ export function useSubjectSources(
   }
   const pageIndex = position.key === key ? position.page : 1;
   const attempt = position.key === key ? position.attempt : 0;
-  const current = result?.key === key ? result : null;
+  const current = available && result?.key === key ? result : null;
   const error = current?.failedAttempt === attempt ? current.error : undefined;
-  const loading = !error && (!current?.page || current.page.page < pageIndex);
+  const loading =
+    available && !error && (!current?.page || current.page.page < pageIndex);
 
   useEffect(() => {
+    if (!available || !context.isCurrent()) return;
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     listSubjectSources(
       {
         kind,
@@ -48,11 +57,11 @@ export function useSubjectSources(
         page: pageIndex,
         page_size: batchSize,
       },
-      { signal: controller.signal },
+      { signal },
     )
       .then((value) => requireSubjectSourcePage(value, actorID, scopeID, kind))
       .then((page) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         if (page.page !== pageIndex || page.page_size !== batchSize)
           throw new RequestError("invalid_receipt");
         setResult((previous) => {
@@ -77,7 +86,7 @@ export function useSubjectSources(
         });
       })
       .catch((reason) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         setResult((previous) => ({
           ...(previous?.key === key ? previous : { key, hasMore: false }),
           error: subjectError(reason),
@@ -85,25 +94,41 @@ export function useSubjectSources(
         }));
       });
     return () => controller.abort();
-  }, [actorID, scopeID, kind, group, key, batchSize, pageIndex, attempt]);
+  }, [
+    available,
+    context,
+    actorID,
+    scopeID,
+    kind,
+    group,
+    key,
+    batchSize,
+    pageIndex,
+    attempt,
+  ]);
 
   const loadedPage = current?.page?.page ?? 0;
   const hasMore = current?.hasMore ?? false;
   const loadMore = useCallback(() => {
-    if (!hasMore || loading || error) return;
+    if (!context.isCurrent() || !hasMore || loading || error) return;
     setPosition((previous) =>
       previous.key === key && previous.page > loadedPage
         ? previous
         : { key, page: loadedPage + 1, attempt: 0 },
     );
-  }, [key, loadedPage, hasMore, loading, error]);
+  }, [context, key, loadedPage, hasMore, loading, error]);
 
   return {
+    context,
+    available,
     page: current?.page,
     error,
     loading,
     hasMore,
     loadMore,
-    retry: () => setPosition({ key, page: pageIndex, attempt: attempt + 1 }),
+    retry: () => {
+      if (available && context.isCurrent())
+        setPosition({ key, page: pageIndex, attempt: attempt + 1 });
+    },
   };
 }

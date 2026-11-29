@@ -366,6 +366,7 @@ export function CanvasSubjectNode({
       <div className="canvas-subject-main">
         {local?.primary ? (
           <SubjectNodeMedia
+            scopeID={scopeID}
             media={local.primary}
             config={config}
             projectID={projectID}
@@ -374,6 +375,7 @@ export function CanvasSubjectNode({
           />
         ) : subject && !local ? (
           <UnifiedSubjectMedia
+            scopeID={scopeID}
             media={boundMedia(subject, subject.primary)}
             label={subject.name}
             interactive
@@ -463,6 +465,7 @@ export function CanvasSubjectNode({
             {local.references.map((media) => (
               <div key={media.asset_id}>
                 <SubjectNodeMedia
+                  scopeID={scopeID}
                   media={media}
                   config={config}
                   projectID={projectID}
@@ -473,6 +476,7 @@ export function CanvasSubjectNode({
           </div>
           {local.voice && (
             <SubjectNodeMedia
+              scopeID={scopeID}
               media={local.voice.media}
               config={config}
               projectID={projectID}
@@ -488,6 +492,7 @@ export function CanvasSubjectNode({
             {subject.references.map((media) => (
               <div key={media.binding_id}>
                 <UnifiedSubjectMedia
+                  scopeID={scopeID}
                   media={boundMedia(subject, media)}
                   label={media.file_name}
                 />
@@ -496,6 +501,7 @@ export function CanvasSubjectNode({
           </div>
           {subject.voice && (
             <UnifiedSubjectMedia
+              scopeID={scopeID}
               media={boundMedia(subject, subject.voice.media)}
               label={subject.voice.name}
               interactive
@@ -720,6 +726,7 @@ function SubjectImport({
             <Label key={subject.id} className="canvas-subject-import-card">
               <div>
                 <UnifiedSubjectMedia
+                  scopeID={scopeID}
                   media={boundMedia(subject, subject.primary)}
                   label={subject.name}
                 />

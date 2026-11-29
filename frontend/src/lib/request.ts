@@ -135,17 +135,34 @@ let scopeGeneration = 0;
 export function getScopeGeneration() {
   return scopeGeneration;
 }
-/** Captures the private request context for work that publishes after awaiting. */
-export function captureRequestContext(callerSignal?: AbortSignal) {
-  const signal = callerSignal
-    ? AbortSignal.any([contextController.signal, callerSignal])
-    : contextController.signal;
+function requestAttempt(signal: AbortSignal) {
   return { signal, isCurrent: () => !signal.aborted };
+}
+function requestContext(signal: AbortSignal) {
+  return {
+    ...requestAttempt(signal),
+    key: `${sessionGeneration}/${scopeGeneration}`,
+    scopeID: creationScope,
+    withSignal: (local: AbortSignal) =>
+      requestAttempt(AbortSignal.any([signal, local])),
+  };
+}
+export type RequestContext = ReturnType<typeof requestContext>;
+let contextController = new AbortController();
+let currentContext = requestContext(contextController.signal);
+/** Provides the stable snapshot published on private identity or scope changes. */
+export function getRequestContext() {
+  return currentContext;
+}
+/** Creates an operation handle for work that publishes after awaiting. */
+export function captureRequestContext(callerSignal?: AbortSignal) {
+  return callerSignal
+    ? currentContext.withSignal(callerSignal)
+    : requestAttempt(currentContext.signal);
 }
 export function sessionCancellation() {
   return new axios.CanceledError("identity_or_scope_changed");
 }
-let contextController = new AbortController();
 let scopeSwitching = false;
 const scopeDeniedListeners = new Set<() => void>();
 export function setScopeSwitching(value: boolean) {
@@ -163,6 +180,7 @@ export function getCreationScope() {
 function publishContextChange() {
   const retired = contextController;
   contextController = new AbortController();
+  currentContext = requestContext(contextController.signal);
   pendingRenewal = null;
   recoveryFlight = null;
   retired.abort();

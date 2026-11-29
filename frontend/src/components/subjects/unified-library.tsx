@@ -39,7 +39,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
-import { captureRequestContext, RequestError } from "@/lib/request";
+import { RequestError } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";
 import {
   UnifiedSubjectToolbar,
@@ -68,16 +68,7 @@ type Mutation = {
   body: { action: string; items: SubjectSelection[] };
   subjects: UnifiedSubject[];
 };
-export function UnifiedSubjectLibrary({
-  actorID,
-  scopeID,
-  query = "",
-  onSelect,
-  toolbarInHeader = false,
-  embedded = false,
-  onLockChange,
-  onBatchMode,
-}: {
+type SubjectLibraryProps = {
   toolbarInHeader?: boolean;
   embedded?: boolean;
   onLockChange?: (locked: boolean) => void;
@@ -86,10 +77,37 @@ export function UnifiedSubjectLibrary({
   scopeID: string;
   query?: string;
   onSelect?: (value: UnifiedSubject) => void;
-}) {
+};
+export function UnifiedSubjectLibrary(props: SubjectLibraryProps) {
+  return (
+    <SubjectLibrary
+      key={JSON.stringify([props.actorID, props.scopeID])}
+      {...props}
+    />
+  );
+}
+function SubjectLibrary({
+  actorID,
+  scopeID,
+  query = "",
+  onSelect,
+  toolbarInHeader = false,
+  embedded = false,
+  onLockChange,
+  onBatchMode,
+}: SubjectLibraryProps) {
   const [filter, setFilter] = useState<SubjectFilter>(defaultSubjectFilter);
-  const { page, error, loading, restartRequired, loadMore, retry, refresh } =
-    useSubjectList(actorID, scopeID, query, filter);
+  const {
+    page,
+    error,
+    loading,
+    restartRequired,
+    loadMore,
+    retry,
+    refresh,
+    context,
+    available,
+  } = useSubjectList(actorID, scopeID, query, filter);
   const [batch, setBatch] = useState(false);
   const [batchQuery, setBatchQuery] = useState(query);
   if (batchQuery !== query) {
@@ -124,22 +142,24 @@ export function UnifiedSubjectLibrary({
   const locked = pending || uncertain || exporting;
   const searching = Boolean(query.trim());
   useEffect(() => {
+    if (!available) return;
     onLockChange?.(locked || !!editing);
     return () => onLockChange?.(false);
-  }, [locked, editing, onLockChange]);
+  }, [available, locked, editing, onLockChange]);
   useEffect(() => {
+    if (!available) return;
     onBatchMode?.(batch);
     return () => onBatchMode?.(false);
-  }, [batch, onBatchMode]);
+  }, [available, batch, onBatchMode]);
   useEffect(() => () => flight.current?.abort(), []);
   async function mutate(action?: string, subjects?: UnifiedSubject[]) {
-    if (busy.current || exportBusy.current) return;
+    if (!context.isCurrent() || busy.current || exportBusy.current) return;
     const op =
       operation.current ??
       (action && subjects?.length
         ? {
             key: crypto.randomUUID(),
-            context: captureRequestContext().signal,
+            context: context.signal,
             subjects,
             body: {
               action,
@@ -157,7 +177,7 @@ export function UnifiedSubjectLibrary({
     setWriteError("");
     const controller = new AbortController();
     flight.current = controller;
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     try {
       const response = requireSubjectBatchResult(
         await batchSubjects(op.body, {
@@ -199,14 +219,20 @@ export function UnifiedSubjectLibrary({
     }
   }
   async function download(subjects: UnifiedSubject[]) {
-    if (!subjects.length || locked || exportBusy.current || busy.current)
+    if (
+      !context.isCurrent() ||
+      !subjects.length ||
+      locked ||
+      exportBusy.current ||
+      busy.current
+    )
       return;
     exportBusy.current = true;
     setExporting(true);
     setWriteError("");
     const controller = new AbortController();
     flight.current = controller;
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     let url = "";
     try {
       const blob = await exportSubjects(
@@ -304,6 +330,7 @@ export function UnifiedSubjectLibrary({
       </>
     );
   }
+  if (!available) return null;
   return (
     <section
       className="unified-subject-library flex min-w-0 flex-col gap-4"
@@ -469,17 +496,17 @@ export function UnifiedSubjectLibrary({
                         variant="ghost"
                         className="unified-subject-open h-auto w-full p-0"
                         disabled={locked}
-                        onClick={() =>
-                          batch
-                            ? toggle(subject)
-                            : onSelect
-                              ? onSelect(subject)
-                              : setEditing(subject)
-                        }
+                        onClick={() => {
+                          if (!context.isCurrent()) return;
+                          if (batch) toggle(subject);
+                          else if (onSelect) onSelect(subject);
+                          else setEditing(subject);
+                        }}
                         aria-label={`${batch ? "选择" : onSelect ? "引用" : "设置"}主体 ${subject.name}`}
                       >
                         <span className="unified-subject-cover">
                           <UnifiedSubjectMedia
+                            scopeID={scopeID}
                             media={selectedSubjectMedia(
                               subject,
                               subject.primary,

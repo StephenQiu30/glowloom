@@ -12,7 +12,7 @@ import {
 import { previewLibraryMediaAsset } from "@/api/media";
 import { getSubjectMedia, previewSubjectSource } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { requirePreview } from "@/components/media/library";
 import type { SelectedSubjectMedia } from "./unified-contracts";
 
@@ -91,14 +91,18 @@ function SubjectAudio({
 }
 
 export function UnifiedSubjectMedia({
+  scopeID,
   media,
   label,
   interactive = false,
 }: {
+  scopeID: string | undefined;
   media: SubjectPreviewMedia;
   label: string;
   interactive?: boolean;
 }) {
+  const { context, current: active } = useRequestContextOwner(scopeID, scopeID);
+  const available = active && context.scopeID === scopeID;
   const [state, setState] = useState<{
     identity: string;
     url: string;
@@ -109,12 +113,26 @@ export function UnifiedSubjectMedia({
   const versionID = media.bound?.versionID;
   const bindingID = media.bound?.bindingID;
   const mediaIdentity = subjectID
-    ? `${subjectID}/${versionID}/${bindingID}`
-    : `${media.library_item_id ?? media.asset_id}/${media.asset_revision}`;
-  const identity = `${getSessionGeneration()}/${getScopeGeneration()}/${mediaIdentity}`;
+    ? JSON.stringify([subjectID, versionID, bindingID])
+    : JSON.stringify([
+        media.library_source,
+        media.library_item_id,
+        media.asset_id,
+        media.asset_revision,
+      ]);
+  const identity = `${context.key}/${mediaIdentity}`;
   useEffect(() => {
+    if (!available || !context.isCurrent()) return;
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     let objectURL = "";
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+      },
+      { once: true },
+    );
     const request =
       subjectID && versionID && bindingID
         ? getSubjectMedia(
@@ -123,9 +141,9 @@ export function UnifiedSubjectMedia({
               version: versionID,
               binding: bindingID,
             },
-            { responseType: "blob", signal: controller.signal },
+            { responseType: "blob", signal },
           ).then((blob) => {
-            if (controller.signal.aborted) throw new Error("preview_cancelled");
+            if (!isCurrent()) return "";
             if (!(blob instanceof Blob) || !blob.size)
               throw new Error("empty_media");
             objectURL = URL.createObjectURL(blob);
@@ -134,29 +152,26 @@ export function UnifiedSubjectMedia({
         : media.library_source === "subject"
           ? previewSubjectSource(
               { item_id: media.library_item_id ?? media.asset_id },
-              { signal: controller.signal },
+              { signal },
             ).then((value) => requirePreview(value, media.asset_id))
           : previewLibraryMediaAsset(
               {
                 item_id: media.library_item_id ?? media.asset_id,
                 scope: "personal",
               },
-              { signal: controller.signal },
+              { signal },
             ).then((value) => requirePreview(value, media.asset_id));
     request
       .then((url) => {
-        if (!controller.signal.aborted)
-          setState({ identity, url, error: false });
+        if (isCurrent()) setState({ identity, url, error: false });
       })
       .catch(() => {
-        if (!controller.signal.aborted)
-          setState({ identity, url: "", error: true });
+        if (isCurrent()) setState({ identity, url: "", error: true });
       });
-    return () => {
-      controller.abort();
-      if (objectURL) URL.revokeObjectURL(objectURL);
-    };
+    return () => controller.abort();
   }, [
+    available,
+    context,
     identity,
     subjectID,
     versionID,
@@ -166,7 +181,14 @@ export function UnifiedSubjectMedia({
     media.library_source,
     retry,
   ]);
-  const failed = () => setState({ identity, url: "", error: true });
+  const failed = () => {
+    if (!context.isCurrent()) return;
+    setState((previous) =>
+      previous?.identity === identity
+        ? { identity, url: "", error: true }
+        : previous,
+    );
+  };
   const current = state?.identity === identity ? state : null;
   const Icon =
     media.kind === "audio"
@@ -174,6 +196,7 @@ export function UnifiedSubjectMedia({
       : media.kind === "video"
         ? Video
         : ImageIcon;
+  if (!available) return null;
   if (!current?.url || current.error)
     return (
       <div

@@ -1589,6 +1589,7 @@ export function ReferenceControls({
                         preview:
                           authorized && subject ? (
                             <UnifiedSubjectMedia
+                              scopeID={scopeID}
                               media={subject}
                               label={displayLabel(ref.id)}
                             />
@@ -1731,6 +1732,7 @@ export function ReferenceControls({
                             <ReferenceThumbnail className="absolute inset-0">
                               {authorized && subjectPreview && !home ? (
                                 <UnifiedSubjectMedia
+                                  scopeID={scopeID}
                                   media={subjectPreview}
                                   label={displayLabel(ref.id)}
                                 />
@@ -1920,6 +1922,7 @@ export function ReferenceControls({
                 }}
               >
                 <ReferenceMentionMenu
+                  scopeID={scopeID}
                   session={session}
                   draft={draft}
                   canvas={incomingSources !== undefined}

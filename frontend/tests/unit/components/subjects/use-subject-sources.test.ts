@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSubjectSources } from "@/components/subjects/use-subject-sources";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/api/subjects", () => ({ listSubjectSources: api.list }));
 const actor = "11111111-1111-4111-8111-111111111111";
@@ -39,8 +40,32 @@ function batch(page: number, items = [item(page)], total = 41) {
     capabilities: { upscaled_filter: false },
   };
 }
-beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+beforeEach(() => {
+  vi.resetAllMocks();
+  setCreationScope(scope);
+});
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
+it("范围未确认时不读取，切换时取消在途分页并拒绝迟到结果", async () => {
+  setCreationScope(null);
+  const pending = Promise.withResolvers<unknown>();
+  api.list.mockReturnValueOnce(pending.promise);
+  const { result } = renderHook(() =>
+    useSubjectSources(actor, scope, "image", "all"),
+  );
+  expect(api.list).not.toHaveBeenCalled();
+  act(() => setCreationScope(scope));
+  expect(api.list).toHaveBeenCalledOnce();
+  const signal = api.list.mock.calls[0][1].signal as AbortSignal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    pending.resolve(batch(1));
+  });
+  expect(result.current.page).toBeUndefined();
+});
 it("分批追加、ID去重、同帧只请求一次，并在total耗尽后停止", async () => {
   api.list.mockImplementation(async ({ page }) =>
     batch(page, page === 2 ? [item(1), item(2)] : [item(page)]),

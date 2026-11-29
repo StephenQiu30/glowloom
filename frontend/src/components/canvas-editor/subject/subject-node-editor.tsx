@@ -305,6 +305,7 @@ export function SubjectNodeEditor({
             {local.primary && (
               <div className="h-44 overflow-hidden rounded-md bg-muted">
                 <SubjectNodeMedia
+                  scopeID={scopeID}
                   media={local.primary}
                   config={currentConfig}
                   projectID={projectID}
@@ -356,6 +357,7 @@ export function SubjectNodeEditor({
                 <div className="w-24" key={media.asset_id}>
                   <div className="h-20">
                     <SubjectNodeMedia
+                      scopeID={scopeID}
                       media={media}
                       config={currentConfig}
                       projectID={projectID}
@@ -454,6 +456,7 @@ export function SubjectNodeEditor({
                   }
                 />
                 <SubjectNodeMedia
+                  scopeID={scopeID}
                   media={local.voice.media}
                   config={currentConfig}
                   projectID={projectID}

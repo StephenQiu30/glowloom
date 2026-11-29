@@ -56,6 +56,7 @@ const page = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  setCreationScope(team);
   api.list.mockImplementation(async (query) =>
     query.kind === "image"
       ? {
@@ -80,7 +81,10 @@ beforeEach(() => {
   );
   api.get.mockResolvedValue(entry);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 it("团队目标空间通过专用来源读取本人资产，确认使用正式asset事实", async () => {
   const onSelect = vi.fn();
   render(
@@ -361,6 +365,7 @@ it("切换空间立即隐藏旧选择并中止正在核验的请求", async () =
   fireEvent.click(await screen.findByRole("button", { name: entry.title }));
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
   const signal = api.get.mock.calls[0][1].signal;
+  act(() => setCreationScope(personalOrg));
   view.rerender(
     <UnifiedSubjectSourcePicker
       actorID={actor}
@@ -389,15 +394,20 @@ it("请求空间切换后，旧素材核验错误不会覆盖尚未重挂的弹�
   try {
     openPicker({ onSelect });
     fireEvent.click(await screen.findByRole("button", { name: entry.title }));
-    fireEvent.click(screen.getByRole("button", { name: "确认" }));
+    const confirm = screen.getByRole("button", { name: "确认" });
+    fireEvent.click(confirm);
     await act(async () => {
       setCreationScope(personalOrg);
       detail.reject(new RequestError("forbidden", 403));
     });
+    expect(screen.queryByRole("button", { name: entry.title })).toBeNull();
+    expect(screen.queryByRole("button", { name: "确认" })).toBeNull();
+    fireEvent.click(confirm);
     expect(
       screen.queryByRole("heading", { name: "暂时无法读取资产" }),
     ).toBeNull();
     expect(onSelect).not.toHaveBeenCalled();
+    expect(api.get).toHaveBeenCalledTimes(1);
     expect(api.get.mock.calls[0][1].signal.aborted).toBe(true);
   } finally {
     setCreationScope(null);

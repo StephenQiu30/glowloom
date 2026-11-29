@@ -527,6 +527,7 @@ export function UnifiedSubjectEditor({
                     <>
                       <div className="relative min-w-0 flex-1 self-stretch">
                         <UnifiedSubjectMedia
+                          scopeID={scopeID}
                           media={primary}
                           label={
                             primary.kind === "video" ? "主参考视频" : "主参考图"
@@ -560,6 +561,7 @@ export function UnifiedSubjectEditor({
                               className="relative h-16 w-full shrink-0 overflow-hidden rounded-md bg-muted"
                             >
                               <UnifiedSubjectMedia
+                                scopeID={scopeID}
                                 media={reference}
                                 label={`补充参考${index + 1}`}
                               />
@@ -657,6 +659,7 @@ export function UnifiedSubjectEditor({
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <div className="min-w-0 flex-1">
                         <UnifiedSubjectMedia
+                          scopeID={scopeID}
                           media={voice.media}
                           label={voice.name}
                           interactive

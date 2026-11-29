@@ -36,13 +36,9 @@ export function ProjectPickerSubjects({
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(defaultSubjectFilter);
-  const { page, error, loading, hasMore, loadMore, retry } = useSubjectList(
-    actorID,
-    scopeID,
-    query,
-    filter,
-    pageSize,
-  );
+  const { page, error, loading, hasMore, loadMore, retry, available, context } =
+    useSubjectList(actorID, scopeID, query, filter, pageSize);
+  if (!available) return null;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <Input
@@ -75,10 +71,13 @@ export function ProjectPickerSubjects({
               className="canvas-material-card h-auto flex-col items-stretch p-2 whitespace-normal"
               aria-label={`选择主体 ${subject.name}`}
               aria-pressed={selected === subject.id}
-              onClick={() => onSelect(subject)}
+              onClick={() => {
+                if (context.isCurrent()) onSelect(subject);
+              }}
             >
               <div className="canvas-material-preview">
                 <UnifiedSubjectMedia
+                  scopeID={scopeID}
                   label={subject.name}
                   media={{
                     ...subject.primary,
