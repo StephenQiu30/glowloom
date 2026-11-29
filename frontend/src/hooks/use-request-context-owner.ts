@@ -5,7 +5,7 @@ import { getRequestContext, subscribeContextChange } from "@/lib/request";
 
 /** Keep the context that authorized this view until its owner changes. */
 export function useRequestContextOwner(
-  ownerKey?: string,
+  ownerKey?: string | object,
   expectedScopeID?: string,
 ) {
   const latest = useSyncExternalStore(

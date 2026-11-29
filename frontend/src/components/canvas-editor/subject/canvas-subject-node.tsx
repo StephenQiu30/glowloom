@@ -1,6 +1,4 @@
 "use client";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -8,21 +6,19 @@ import {
   AtSign,
   Contact,
   FolderOpen,
-  Heart,
-  LoaderCircle,
   MousePointer2,
   Pencil,
   Settings2,
   Upload,
   X,
 } from "lucide-react";
-import { getSubjectVersion, listSubjects } from "@/api/subjects";
+import { getSubjectVersion } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import {
   SubjectNodeEditor,
   type SubjectMediaTarget,
 } from "./subject-node-editor.tsx";
+import { CanvasSubjectImport } from "./canvas-subject-import";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,20 +29,10 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
 import {
-  requireUnifiedSubjectPage,
+  selectedSubjectMedia,
   type UnifiedSubject,
-  type UnifiedSubjectPage,
-  type SubjectMedia,
 } from "@/components/subjects/unified-contracts";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { canonical } from "@/components/generation/draft-save";
@@ -57,21 +43,10 @@ import {
   materializeSubject,
   localSubjectConfig,
   type CanvasSubjectConfig,
-  importCanvasSubjects,
   setSubjectConfig,
   subjectConfig,
 } from "./subject-node-state.ts";
 import "./subject-node.css";
-function boundMedia(subject: UnifiedSubject, media: SubjectMedia) {
-  return {
-    ...media,
-    bound: {
-      subjectID: subject.id,
-      versionID: subject.version_id,
-      bindingID: media.binding_id,
-    },
-  };
-}
 export function CanvasSubjectNode({
   client,
   nodeID,
@@ -376,7 +351,7 @@ export function CanvasSubjectNode({
         ) : subject && !local ? (
           <UnifiedSubjectMedia
             scopeID={scopeID}
-            media={boundMedia(subject, subject.primary)}
+            media={selectedSubjectMedia(subject, subject.primary)}
             label={subject.name}
             interactive
           />
@@ -493,7 +468,7 @@ export function CanvasSubjectNode({
               <div key={media.binding_id}>
                 <UnifiedSubjectMedia
                   scopeID={scopeID}
-                  media={boundMedia(subject, media)}
+                  media={selectedSubjectMedia(subject, media)}
                   label={media.file_name}
                 />
               </div>
@@ -502,7 +477,7 @@ export function CanvasSubjectNode({
           {subject.voice && (
             <UnifiedSubjectMedia
               scopeID={scopeID}
-              media={boundMedia(subject, subject.voice.media)}
+              media={selectedSubjectMedia(subject, subject.voice.media)}
               label={subject.voice.name}
               interactive
             />
@@ -536,7 +511,8 @@ export function CanvasSubjectNode({
         />
       )}
       {open && (
-        <SubjectImport
+        <CanvasSubjectImport
+          key={JSON.stringify([actorID, scopeID, projectID, nodeID])}
           client={client}
           nodeID={nodeID}
           actorID={actorID}
@@ -545,274 +521,5 @@ export function CanvasSubjectNode({
         />
       )}
     </div>
-  );
-}
-function SubjectImport({
-  client,
-  nodeID,
-  actorID,
-  scopeID,
-  onClose,
-}: {
-  client: CanvasYjsLiveSession;
-  nodeID: string;
-  actorID: string;
-  scopeID: string;
-  onClose: () => void;
-}) {
-  const [query, setQuery] = useState("");
-  const [favorite, setFavorite] = useState(false);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<UnifiedSubject[]>([]);
-  const [listing, setListing] = useState<{
-    key: string;
-    page?: UnifiedSubjectPage;
-    error?: string;
-  } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const flight = useRef<AbortController | null>(null);
-  const [applied, setApplied] = useState(false);
-  const key = `${actorID}/${scopeID}/${query}/${favorite}/${pageSize}/${page}`;
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      listSubjects(
-        {
-          q: query.trim() || undefined,
-          favorite: favorite || undefined,
-          page,
-          page_size: pageSize,
-          order: "updated_desc",
-        },
-        { signal: controller.signal },
-      )
-        .then((value) => requireUnifiedSubjectPage(value, actorID, scopeID))
-        .then((value) => {
-          if (!controller.signal.aborted) setListing({ key, page: value });
-        })
-        .catch(() => {
-          if (!controller.signal.aborted)
-            setListing({ key, error: "暂时无法读取主体库" });
-        });
-    }, 200);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [actorID, scopeID, query, favorite, page, key, pageSize]);
-  useEffect(() => () => flight.current?.abort(), []);
-  const current = listing?.key === key ? listing : null;
-  const close = () => {
-    if (saving) return;
-    flight.current?.abort();
-    onClose();
-  };
-  async function confirm() {
-    if (busy || !selected.length) return;
-    if (applied) {
-      setBusy(true);
-      setSaving(true);
-      setError("");
-      try {
-        await client.waitForSaved();
-        onClose();
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "保存仍未确认");
-      } finally {
-        setBusy(false);
-        setSaving(false);
-      }
-      return;
-    }
-    const controller = new AbortController();
-    flight.current = controller;
-    setBusy(true);
-    setError("");
-    const epoch = client.getDocumentEpoch();
-    const session = getSessionGeneration(),
-      scope = getScopeGeneration();
-    const initial = client
-      .getSnapshot()
-      .document?.nodes.find((node) => node.id === nodeID);
-    const baseline = initial ? canonical(subjectConfig(initial)) : null;
-    try {
-      const verified = await Promise.all(
-        selected.map(async (subject) =>
-          requireCanvasSubjectVersion(
-            await getSubjectVersion(
-              { id: subject.id, version: subject.version_id },
-              { signal: controller.signal },
-            ),
-            scopeID,
-            { subject_id: subject.id, version_id: subject.version_id },
-          ),
-        ),
-      );
-      if (controller.signal.aborted) return;
-      if (!epoch || client.getDocumentEpoch() !== epoch)
-        throw new Error("画布历史版本已变化，请重新确认导入");
-      if (session !== getSessionGeneration() || scope !== getScopeGeneration())
-        throw new Error("账号或空间已变化，请重新打开主体库");
-      const graph = client.getSnapshot().document;
-      const target = graph?.nodes.find((node) => node.id === nodeID);
-      if (!graph || !target || canonical(subjectConfig(target)) !== baseline)
-        throw new Error("主体节点已变化，请重新确认导入");
-      const next = importCanvasSubjects(graph, nodeID, verified);
-      if (!client.canAccept(next))
-        throw new Error("画布当前不可编辑，选择已保留");
-      setSaving(true);
-      client.change(next, true);
-      setApplied(true);
-      await client.waitForSaved();
-      if (!controller.signal.aborted) onClose();
-    } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(cause instanceof Error ? cause.message : "导入尚未确认");
-    } finally {
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        setSaving(false);
-      }
-    }
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(value) => {
-        if (!value) close();
-      }}
-    >
-      <DialogContent
-        aria-describedby={undefined}
-        className="canvas-subject-import"
-        onMouseDown={(event) => event.stopPropagation()}
-        showCloseButton={!busy}
-        onPointerDown={(event) => event.stopPropagation()}
-        onEscapeKeyDown={(event) => {
-          if (saving) event.preventDefault();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>主体导入</DialogTitle>
-        </DialogHeader>
-        <div className="canvas-subject-import-tools">
-          <Input
-            aria-label="搜索主体"
-            placeholder="搜索主体"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setPage(1);
-            }}
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="只看收藏主体"
-            aria-pressed={favorite}
-            onClick={() => {
-              setFavorite((value) => !value);
-              setPage(1);
-            }}
-          >
-            <Heart fill={favorite ? "currentColor" : "none"} />
-          </Button>
-        </div>
-        <div className="canvas-subject-import-grid">
-          {current?.page?.items.map((subject) => (
-            <Label key={subject.id} className="canvas-subject-import-card">
-              <div>
-                <UnifiedSubjectMedia
-                  scopeID={scopeID}
-                  media={boundMedia(subject, subject.primary)}
-                  label={subject.name}
-                />
-              </div>
-              <span>{subject.name}</span>
-              <Checkbox
-                aria-label={`选择主体 ${subject.name}`}
-                disabled={
-                  busy ||
-                  (!selected.some((item) => item.id === subject.id) &&
-                    selected.length >= 32)
-                }
-                checked={selected.some((item) => item.id === subject.id)}
-                onCheckedChange={(value) =>
-                  setSelected((items) =>
-                    value
-                      ? [...items, subject]
-                      : items.filter((item) => item.id !== subject.id),
-                  )
-                }
-              />
-            </Label>
-          ))}
-        </div>
-        {!current && <p role="status">正在读取主体…</p>}
-        {current?.error && <FeedbackToast message={current.error} />}
-        {current?.page?.total === 0 && (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>暂无主体</EmptyTitle>
-              <EmptyDescription>
-                可调整搜索条件，或先在主体库添加主体。
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-        {error && <FeedbackToast message={error} />}
-        <DialogFooter>
-          <span className="mr-auto text-sm text-muted-foreground">
-            已选择 {selected.length} 个主体
-          </span>
-          <PageSizeSelect
-            label="主体每页数量"
-            value={pageSize}
-            disabled={busy}
-            onChange={(size) => {
-              setPageSize(size);
-              setPage(1);
-            }}
-          />
-          <Button
-            variant="ghost"
-            disabled={busy || page <= 1}
-            onClick={() => setPage((value) => value - 1)}
-          >
-            上一页
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={
-              busy || !current?.page || page * pageSize >= current.page.total
-            }
-            onClick={() => setPage((value) => value + 1)}
-          >
-            下一页
-          </Button>
-          <Button variant="outline" disabled={saving} onClick={close}>
-            取消
-          </Button>
-          <Button
-            disabled={busy || !selected.length}
-            onClick={() => void confirm()}
-          >
-            {busy ? (
-              <>
-                <LoaderCircle className="animate-spin" />
-                {saving ? "正在保存…" : "正在导入…"}
-              </>
-            ) : applied ? (
-              "检查保存状态"
-            ) : (
-              "导入"
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

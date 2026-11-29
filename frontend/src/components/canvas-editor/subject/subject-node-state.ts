@@ -41,22 +41,31 @@ export function setSubjectConfig(
     },
   };
 }
+export const MAX_SUBJECTS_PER_IMPORT = 32;
+
+export type ImportedSubjectPin = {
+  nodeID: string;
+  subjectID: string;
+  versionID: string;
+};
+
 /** All selected immutable versions enter one canvas transaction. */
 export function importCanvasSubjects(
   graph: CanvasEditorState,
   nodeID: string,
   subjects: UnifiedSubject[],
-): CanvasEditorState {
+): { graph: CanvasEditorState; pins: ImportedSubjectPin[] } {
   const target = graph.nodes.find((node) => node.id === nodeID);
   if (!target || target.type !== "subject") throw new Error("导入目标已不存在");
   const previous = subjectConfig(target);
   if (
     !subjects.length ||
-    subjects.length > 32 ||
+    subjects.length > MAX_SUBJECTS_PER_IMPORT ||
     new Set(subjects.map((subject) => subject.id)).size !== subjects.length
   )
-    throw new Error("请选择1至32个不同主体");
+    throw new Error(`请选择1至${MAX_SUBJECTS_PER_IMPORT}个不同主体`);
   const nodes = [...graph.nodes];
+  const pins: ImportedSubjectPin[] = [];
   subjects.forEach((subject, index) => {
     if (!isProjectID(subject.id) || !isProjectID(subject.version_id))
       throw new Error("主体版本无效");
@@ -81,6 +90,11 @@ export function importCanvasSubjects(
     );
     if (index === 0) nodes[nodes.indexOf(target)] = next;
     else nodes.push(next);
+    pins.push({
+      nodeID: next.id,
+      subjectID: subject.id,
+      versionID: subject.version_id,
+    });
   });
   const previousSources = new Set(
     previous.local
@@ -90,19 +104,22 @@ export function importCanvasSubjects(
       : [],
   );
   return {
-    ...graph,
-    nodes,
-    connections: previousSources.size
-      ? graph.connections.filter(
-          (edge) =>
-            edge.toNodeId !== target.id ||
-            !previousSources.has(edge.fromNodeId) ||
-            !!edge.documentData ||
-            edge.serviceData?.edge_type !== "annotation" ||
-            !!edge.serviceData.binding ||
-            !!edge.serviceData.role,
-        )
-      : graph.connections,
+    pins,
+    graph: {
+      ...graph,
+      nodes,
+      connections: previousSources.size
+        ? graph.connections.filter(
+            (edge) =>
+              edge.toNodeId !== target.id ||
+              !previousSources.has(edge.fromNodeId) ||
+              !!edge.documentData ||
+              edge.serviceData?.edge_type !== "annotation" ||
+              !!edge.serviceData.binding ||
+              !!edge.serviceData.role,
+          )
+        : graph.connections,
+    },
   };
 }
 

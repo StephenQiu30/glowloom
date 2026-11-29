@@ -16,8 +16,19 @@ import type {
   CanvasYjsLiveSession,
   YjsView,
 } from "@/components/canvas/yjs-live-session";
-const api = vi.hoisted(() => ({ preview: vi.fn() }));
+import { setCreationScope } from "@/lib/request";
+const api = vi.hoisted(() => ({
+  preview: vi.fn(),
+  list: vi.fn(),
+  version: vi.fn(),
+}));
 vi.mock("@/api/media", () => ({ getMediaPreview: api.preview }));
+vi.mock("@/api/subjects", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/subjects")>()),
+  listSubjects: api.list,
+  getSubjectVersion: api.version,
+  getSubjectMedia: vi.fn(async () => new Blob(["fixture"])),
+}));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("@/components/feedback/feedback-toast", () => ({
   FeedbackToast: ({ message }: { message: string }) => (
@@ -27,7 +38,11 @@ vi.mock("@/components/feedback/feedback-toast", () => ({
 registerBuiltinNodes();
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
+  vi.useRealTimers();
   api.preview.mockReset();
+  api.list.mockReset();
+  api.version.mockReset();
 });
 function setup(
   select = vi.fn(
@@ -56,7 +71,9 @@ function setup(
     getSnapshot: () => view,
     getDocumentEpoch: () => epoch,
     canAccept: () => view.writable && !view.migration,
-    waitForSaved: vi.fn(async () => {}),
+    waitForSaved: vi.fn<
+      (_check?: () => void, _signal?: AbortSignal) => Promise<API.DocumentDTO>
+    >(async () => ({})),
     change: vi.fn((document: NonNullable<YjsView["document"]>) => {
       view = { ...view, document };
       listeners.forEach((f) => f());
@@ -108,6 +125,120 @@ function setup(
     current: () => view.document!.nodes[0],
   };
 }
+it("主体导入在搜索消抖期间退休，关闭旧弹窗且不发查询", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  setCreationScope("scope");
+  api.list.mockReturnValue(new Promise(() => {}));
+  setup();
+  fireEvent.click(screen.getByRole("button", { name: "导入主体" }));
+  const search = screen.getByRole("textbox", { name: "搜索主体" });
+  fireEvent.change(search, { target: { value: "旧空间关键词" } });
+  await act(async () => {
+    setCreationScope(null);
+    await vi.advanceTimersByTimeAsync(250);
+  });
+  expect(api.list).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
+});
+
+async function selectSubjectForImport() {
+  setCreationScope("scope");
+  const subject = {
+    id: "11111111-1111-4111-8111-111111111111",
+    version_id: "22222222-2222-4222-8222-222222222222",
+    owner_scope_id: "scope",
+    revision: 1,
+    name: "待导入主体",
+    description: "",
+    primary: {
+      binding_id: "33333333-3333-4333-8333-333333333333",
+      asset_id: "44444444-4444-4444-8444-444444444444",
+      asset_revision: 1,
+      kind: "image",
+      file_name: "fixture.png",
+      mime_type: "image/png",
+    },
+    references: [],
+    favorite: false,
+    created_at: "2026-11-28T00:00:00Z",
+    updated_at: "2026-11-28T00:00:00Z",
+  };
+  api.list.mockResolvedValue({
+    current_actor_id: "actor",
+    current_scope_id: "scope",
+    page: 1,
+    page_size: 20,
+    total: 1,
+    items: [subject],
+    capabilities: { intelligent_voice: { available: false } },
+  });
+  api.version.mockResolvedValue(subject);
+  const h = setup();
+  fireEvent.click(screen.getByRole("button", { name: "导入主体" }));
+  fireEvent.click(
+    await screen.findByRole("checkbox", { name: "选择主体 待导入主体" }),
+  );
+  return { ...h, subject };
+}
+
+it("已提交主体导入时，空间退休只取消本地保存等待", async () => {
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  const h = await selectSubjectForImport();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "导入" }));
+  await waitFor(() => expect(h.client.waitForSaved).toHaveBeenCalledOnce());
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
+  const signal = h.client.waitForSaved.mock.calls[0][1];
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal?.aborted).toBe(true);
+    pending.reject(new Error("fixture late save error"));
+  });
+  expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
+  expect(screen.queryByText("fixture late save error")).toBeNull();
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
+});
+
+it("保存恢复验原节点版本，旧图保持弹窗并且不重复写入", async () => {
+  const h = await selectSubjectForImport();
+  h.client.waitForSaved
+    .mockRejectedValueOnce(new Error("保存尚未确认"))
+    .mockResolvedValueOnce({ nodes: [{ id: h.node.id }] })
+    .mockResolvedValueOnce({
+      nodes: [
+        {
+          id: h.node.id,
+          config: {
+            subject: {
+              version: 1,
+              subject_id: h.subject.id,
+              version_id: h.subject.version_id,
+            },
+          },
+        },
+      ],
+    });
+  const submit = screen.getByRole("button", { name: "导入" });
+  act(() => {
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+  });
+  await screen.findByText("保存尚未确认");
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(
+    screen.getByRole("checkbox", { name: "选择主体 待导入主体" }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
+  await screen.findByText("保存回执尚未确认所选主体版本");
+  fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull(),
+  );
+  expect(h.client.waitForSaved).toHaveBeenCalledTimes(3);
+  expect(h.client.change).toHaveBeenCalledOnce();
+});
 it("卡片名称和描述各写入一次原节点，Escape不保存，输入法Enter不提交", async () => {
   const h = setup();
   fireEvent.click(screen.getByRole("button", { name: "编辑主体名称" }));

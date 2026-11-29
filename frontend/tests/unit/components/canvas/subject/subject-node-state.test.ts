@@ -32,10 +32,21 @@ const subjects = [1, 2].map(
 it("fills the original node and adds distinct pinned nodes in one graph mutation", () => {
   const original = graph();
   const target = original.nodes[0];
-  const next = importCanvasSubjects(original, target.id, subjects);
+  const { graph: next, pins } = importCanvasSubjects(
+    original,
+    target.id,
+    subjects,
+  );
   expect(next.nodes[0].id).toBe(target.id);
   expect(next.nodes.map((n) => n.title)).toEqual(["主体1", "主体2"]);
   expect(new Set(next.nodes.map((n) => n.id)).size).toBe(2);
+  expect(pins).toEqual(
+    subjects.map((subject, index) => ({
+      nodeID: next.nodes[index].id,
+      subjectID: subject.id,
+      versionID: subject.version_id,
+    })),
+  );
   expect(subjectConfig(next.nodes[1])).toEqual({
     version: 1,
     subject_id: subjects[1].id,

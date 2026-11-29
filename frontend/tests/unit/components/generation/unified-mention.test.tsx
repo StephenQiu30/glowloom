@@ -7,13 +7,14 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   ComposerSession,
   composerEditorOptions,
 } from "@/components/generation/composer-session";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { ReferenceControls } from "@/components/generation/reference-controls";
+import { setCreationScope } from "@/lib/request";
 
 const fixture = vi.hoisted(() => ({
   actor: "11111111-1111-4111-8111-111111111111",
@@ -78,14 +79,113 @@ function createdSubject() {
   };
 }
 const editors: Editor[] = [];
+beforeEach(() => {
+  setCreationScope(fixture.scope);
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+});
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   editors.splice(0).forEach((editor) => {
     const dom = editor.view.dom;
     editor.destroy();
     dom.remove();
   });
   vi.clearAllMocks();
+});
+
+it("空间退休时撤下已加载的主体候选，保留正在输入的正文", async () => {
+  fixture.list.mockResolvedValue({
+    current_actor_id: fixture.actor,
+    current_scope_id: fixture.scope,
+    items: [createdSubject()],
+    page: 1,
+    page_size: 20,
+    total: 1,
+    capabilities: { intelligent_voice: { available: false } },
+  });
+  const editor = new Editor(
+    composerEditorOptions({
+      contextKey: "retired-subject-mention",
+      replicaId: "test",
+      draft: emptyPromptDraft(),
+    }),
+  );
+  editors.push(editor);
+  const session = new ComposerSession(editor);
+  render(
+    <ReferenceControls
+      session={session}
+      draft={session.snapshot().draft}
+      projectID="project"
+      authorized
+      compact
+    />,
+  );
+  act(() => {
+    editor.commands.insertContent("保留正文 @");
+  });
+  const candidate = await screen.findByRole("option", { name: /新主体/ });
+  act(() => {
+    setCreationScope(null);
+    fireEvent.click(candidate);
+  });
+  expect(screen.queryByRole("option", { name: /新主体/ })).toBeNull();
+  expect(editor.getText()).toBe("保留正文 @");
+  expect(session.snapshot().draft.references).toHaveLength(0);
+  expect(fixture.list).toHaveBeenCalledTimes(1);
+});
+
+it("同一入口换编辑器时，旧全部主体弹窗不能沿用旧正文的触发区间", async () => {
+  fixture.list.mockResolvedValue({
+    current_actor_id: fixture.actor,
+    current_scope_id: fixture.scope,
+    items: [],
+    page: 1,
+    page_size: 20,
+    total: 0,
+    capabilities: { intelligent_voice: { available: false } },
+  });
+  const [first, second] = ["old-editor", "new-editor"].map((contextKey) => {
+    const editor = new Editor(
+      composerEditorOptions({
+        contextKey,
+        replicaId: "test",
+        draft: emptyPromptDraft(),
+      }),
+    );
+    editors.push(editor);
+    return new ComposerSession(editor);
+  });
+  function composerView(session: ComposerSession) {
+    return (
+      <ReferenceControls
+        session={session}
+        draft={session.snapshot().draft}
+        projectID="project"
+        authorized
+        compact
+      />
+    );
+  }
+  document.body.append(first.editor.view.dom, second.editor.view.dom);
+  const view = render(composerView(first));
+  act(() => {
+    first.editor.commands.insertContent("旧正文 @");
+    second.editor.commands.insertContent("另一份正文");
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "全部主体" }));
+  await screen.findByRole("dialog", { name: "选择主体" });
+  view.rerender(composerView(second));
+  second.editor.view.dom.focus();
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 40));
+  });
+  expect(screen.queryByRole("dialog", { name: "选择主体" })).toBeNull();
+  expect(document.activeElement).toBe(second.editor.view.dom);
+  expect(first.editor.getText()).toBe("旧正文 @");
+  expect(second.editor.getText()).toBe("另一份正文");
 });
 
 it("@直接读取当前空间主体，选择后替换触发文本并冻结跨项目绑定", async () => {

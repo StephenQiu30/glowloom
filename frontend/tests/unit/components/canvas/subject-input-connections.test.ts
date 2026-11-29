@@ -82,7 +82,9 @@ describe("subject input domain batch", () => {
         file_name: "主体.png",
       },
     };
-    const result = importCanvasSubjects(linked, f.target.id, [subject]);
+    const { graph: result } = importCanvasSubjects(linked, f.target.id, [
+      subject,
+    ]);
     expect(result.connections).toEqual([]);
     expect(subjectConfig(result.nodes.at(-1)!)).toEqual({
       version: 1,

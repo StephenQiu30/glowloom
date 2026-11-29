@@ -83,6 +83,7 @@
   cursor: pointer;
 }
 .canvas-subject-import-card > div {
+  position: relative;
   height: 140px;
   overflow: hidden;
   border-radius: 10px;

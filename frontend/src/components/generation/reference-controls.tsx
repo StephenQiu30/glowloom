@@ -1,5 +1,4 @@
 "use client";
-import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import dynamic from "next/dynamic";
 import { cn } from "cn";
@@ -39,11 +38,10 @@ import {
 } from "@/components/ui/command";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getMediaPreview } from "@/api/media";
-import { listSubjects, getSubjectVersion } from "@/api/subjects";
+import { getSubjectVersion } from "@/api/subjects";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import {
-  requireUnifiedSubjectPage,
   subjectError,
   type UnifiedSubject,
 } from "@/components/subjects/unified-contracts";
@@ -58,7 +56,8 @@ import {
   requireCanvasSubjectVersion,
 } from "@/components/canvas/lib/canvas-subject-source";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
-import { captureRequestContext } from "@/lib/request";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
+import { useSubjectPage } from "@/components/subjects/use-subject-page";
 import {
   referenceRoleLabel,
   type CanvasLinkedReferenceSource,
@@ -246,20 +245,13 @@ export function ReferenceControls({
   };
   const actorID = useOptionalSession()?.actor.id;
   const scopeID = useSpace().selected?.id;
-  const ownerKey = JSON.stringify([actorID, scopeID, projectID]);
-  const [referenceOwner, setReferenceOwner] = useState(() => ({
-    key: ownerKey,
-    session,
-    context: captureRequestContext(),
-  }));
-  if (referenceOwner.key !== ownerKey || referenceOwner.session !== session) {
-    setReferenceOwner({
-      key: ownerKey,
-      session,
-      context: captureRequestContext(),
-    });
-  }
-  const referenceContext = referenceOwner.context;
+  const referenceOwner = useMemo(
+    () => ({ actorID, scopeID, projectID, session }),
+    [actorID, scopeID, projectID, session],
+  );
+  const { context: referenceContext, current: referenceCurrent } =
+    useRequestContextOwner(referenceOwner, scopeID);
+  const activeReferenceOwner = useRef<typeof referenceOwner | null>(null);
   const displayLabel = (id: string) =>
     session.referencePending(id)
       ? "待确认引用"
@@ -271,25 +263,22 @@ export function ReferenceControls({
       replace?: string;
       inline?: boolean;
     } | null>(null),
-    [subjects, setSubjects] = useState(false),
-    [subjectReplace, setSubjectReplace] = useState<string | null>(null),
-    [menu, setMenu] = useState(false),
+    [menuOpen, setMenu] = useState(false),
     [search, setSearch] = useState(""),
     [role, setRole] = useState("reference_image"),
     [error, setError] = useState(""),
     [remove, setRemove] = useState<string | null>(null),
     [review, setReview] = useState(false);
-  const [createSubject, setCreateSubject] = useState(false);
-  const subjectInsertionRange = useRef<
-    { from: number; to: number } | undefined
-  >(undefined);
+  type SubjectDialog = {
+    kind: "library" | "create";
+    inline: boolean;
+    replace?: string;
+    range?: { from: number; to: number };
+  };
+  const [openSubject, setOpenSubject] = useState<SubjectDialog | null>(null);
+  const subjectDialog = referenceCurrent ? openSubject : null;
+  const menu = referenceCurrent && menuOpen;
   const [subjectRefresh, setSubjectRefresh] = useState(0);
-  const [subjectCatalog, setSubjectCatalog] = useState<{
-    key: string;
-    items: UnifiedSubject[];
-    loading: boolean;
-    error: string;
-  }>({ key: "", items: [], loading: false, error: "" });
   const [lookup, setLookup] = useState<{
     query: string;
     seq: number;
@@ -304,11 +293,13 @@ export function ReferenceControls({
   );
   const [sourceQuery, setSourceQuery] = useState("");
   const [sourceReading, setSourceReading] = useState<{
-    context: typeof referenceContext;
+    owner: typeof referenceOwner;
     nodeID: string;
   } | null>(null);
   const readingSource =
-    sourceReading?.context === referenceContext ? sourceReading.nodeID : null;
+    referenceCurrent && sourceReading?.owner === referenceOwner
+      ? sourceReading.nodeID
+      : null;
   const sourceRequest = useRef<AbortController | null>(null);
   const currentSources = useRef({
     canvasSources,
@@ -322,13 +313,14 @@ export function ReferenceControls({
       incomingSources,
     };
   }, [canvasSources, canvasSubjectSources, incomingSources]);
-  useLayoutEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    activeReferenceOwner.current = referenceOwner;
+    return () => {
+      activeReferenceOwner.current = null;
       sourceRequest.current?.abort();
       sourceRequest.current = null;
-    },
-    [referenceContext],
-  );
+    };
+  }, [referenceContext, referenceOwner]);
   const referenceUploadInput = useRef<HTMLInputElement>(null);
   const referenceStackAnchor = useRef<HTMLDivElement>(null);
   const referenceStackAdd = useRef<HTMLButtonElement>(null);
@@ -345,69 +337,49 @@ export function ReferenceControls({
   const inlineSource = useRef(false);
   const files = useRef(new Map<string, File>()),
     [uploading, setUploading] = useState<string[]>([]);
-  const [mention, setMention] = useState<{
+  const [mentionState, setMention] = useState<{
     range: { from: number; to: number };
     index: number;
   } | null>(null);
-  const subjectCatalogOpen =
-    authorized && !!actorID && !!scopeID && !!(menu || mention || subjects);
-  const subjectCatalogKey = `${actorID}/${scopeID}/${search}/${subjectRefresh}`;
-  useEffect(() => {
-    if (
-      !subjectCatalogOpen ||
-      !actorID ||
-      !scopeID ||
-      !referenceContext.isCurrent()
-    )
-      return;
-    const controller = new AbortController();
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
-    const key = subjectCatalogKey;
-    void listSubjects(
-      {
-        q: search || undefined,
-        page: 1,
-        page_size: DEFAULT_PAGE_SIZE,
-        order: "updated_desc",
-      },
-      { signal },
-    )
-      .then((result) => {
-        if (!isCurrent()) return;
-        const page = requireUnifiedSubjectPage(result, actorID, scopeID);
-        setSubjectCatalog({
-          key,
-          items: page.items,
-          loading: false,
-          error: "",
-        });
-      })
-      .catch((cause) => {
-        if (isCurrent())
-          setSubjectCatalog({
-            key,
-            items: [],
-            loading: false,
-            error: subjectError(cause),
-          });
-      });
-    return () => controller.abort();
-  }, [
-    subjectCatalogOpen,
-    subjectCatalogKey,
+  const mention = referenceCurrent ? mentionState : null;
+  const [transientOwner, setTransientOwner] = useState(referenceOwner);
+  if (transientOwner !== referenceOwner) {
+    setTransientOwner(referenceOwner);
+    setOpenSubject(null);
+    setMention(null);
+    setMenu(false);
+    setSearch("");
+  }
+  const subjectScopeCurrent =
+    referenceCurrent && !!scopeID && referenceContext.scopeID === scopeID;
+  const subjectCatalog = useSubjectPage(referenceContext, {
     actorID,
     scopeID,
-    search,
-    referenceContext,
-  ]);
-  const currentSubjectCatalog =
-    subjectCatalogOpen && subjectCatalog.key === subjectCatalogKey
-      ? subjectCatalog
-      : { items: [], loading: subjectCatalogOpen, error: "" };
+    query: search,
+    revision: subjectRefresh,
+    enabled:
+      authorized &&
+      subjectScopeCurrent &&
+      !subjectDialog &&
+      !!(menu || mention),
+  });
+  function ownsSubjectInteraction() {
+    return (
+      activeReferenceOwner.current === referenceOwner &&
+      referenceContext.isCurrent()
+    );
+  }
+  function openSubjectDialog(dialog: SubjectDialog) {
+    if (ownsSubjectInteraction()) setOpenSubject(dialog);
+  }
+  function focusSubjectEditor() {
+    if (ownsSubjectInteraction() && !session.editor.isDestroyed)
+      session.editor.commands.focus();
+  }
   function insertUnifiedSubject(subject: UnifiedSubject, inline: boolean) {
-    if (!referenceContext.isCurrent()) return;
+    if (!subjectScopeCurrent || !ownsSubjectInteraction()) return;
     const original = draft.references.find(
-      (reference) => reference.id === subjectReplace,
+      (reference) => reference.id === subjectDialog?.replace,
     );
     const binding = unifiedSubjectBinding(
       subject,
@@ -424,18 +396,11 @@ export function ReferenceControls({
           reference.source.sourceId === subject.id &&
           reference.source.sourceVersion === subject.version_id,
       );
-      add(
-        existing ?? binding,
-        inline,
-        subjectInsertionRange.current ?? mention?.range,
-      );
+      add(existing ?? binding, inline, subjectDialog?.range ?? mention?.range);
     }
-    setSubjects(false);
-    setCreateSubject(false);
-    setSubjectReplace(null);
+    setOpenSubject(null);
     setMention(null);
     setMenu(false);
-    subjectInsertionRange.current = undefined;
   }
   const mentionFrom = mention?.range.from;
   const mentionAnchor = useMemo(
@@ -555,9 +520,11 @@ export function ReferenceControls({
         item.assetID === source.assetID &&
         (!("edgeID" in source) || item.edgeID === source.edgeID),
     );
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = referenceContext.withSignal(
+      controller.signal,
+    );
     sourceRequest.current = controller;
-    setSourceReading({ context: referenceContext, nodeID: source.nodeID });
+    setSourceReading({ owner: referenceOwner, nodeID: source.nodeID });
     try {
       const preview = await getMediaPreview(
         { pid: projectID, asset_id: source.assetID },
@@ -620,10 +587,12 @@ export function ReferenceControls({
       return;
     const controller = new AbortController();
     const seq = session.snapshot().localSeq;
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = referenceContext.withSignal(
+      controller.signal,
+    );
     const range = inline ? mention?.range : undefined;
     sourceRequest.current = controller;
-    setSourceReading({ context: referenceContext, nodeID: source.nodeID });
+    setSourceReading({ owner: referenceOwner, nodeID: source.nodeID });
     try {
       const binding =
         source.source === "canvas_subject"
@@ -967,10 +936,7 @@ export function ReferenceControls({
         <Button
           variant="outline"
           disabled={disabled}
-          onClick={() => {
-            setSubjectReplace(null);
-            setSubjects(true);
-          }}
+          onClick={() => openSubjectDialog({ kind: "library", inline: false })}
         >
           添加主体
         </Button>
@@ -1221,10 +1187,13 @@ export function ReferenceControls({
                   size="sm"
                   variant="ghost"
                   disabled={disabled}
-                  onClick={() => {
-                    setSubjectReplace(ref.id);
-                    setSubjects(true);
-                  }}
+                  onClick={() =>
+                    openSubjectDialog({
+                      kind: "library",
+                      inline: false,
+                      replace: ref.id,
+                    })
+                  }
                 >
                   更新 / 替换主体版本
                 </Button>
@@ -1311,9 +1280,7 @@ export function ReferenceControls({
               value="subject"
               disabled={!authorized}
               onSelect={() => {
-                setSubjectReplace(null);
-                inlineSource.current = inline;
-                setSubjects(true);
+                openSubjectDialog({ kind: "library", inline });
                 setAddOpen(false);
                 setMenu(false);
               }}
@@ -1468,9 +1435,7 @@ export function ReferenceControls({
               <CommandItem
                 value="subject"
                 onSelect={() => {
-                  setSubjectReplace(null);
-                  inlineSource.current = inline;
-                  setSubjects(true);
+                  openSubjectDialog({ kind: "library", inline });
                   setAddOpen(false);
                   setMenu(false);
                 }}
@@ -1942,33 +1907,41 @@ export function ReferenceControls({
                   query={mention ? search : ""}
                   busy={!!readingSource}
                   disabled={disabled}
-                  subjectCandidates={currentSubjectCatalog.items}
-                  subjectLoading={currentSubjectCatalog.loading}
-                  subjectError={currentSubjectCatalog.error}
+                  subjectCandidates={subjectCatalog.page?.items}
+                  subjectLoading={subjectCatalog.loading}
+                  subjectError={
+                    subjectCatalog.failure
+                      ? subjectError(subjectCatalog.failure.cause)
+                      : ""
+                  }
                   onSubject={
-                    authorized && actorID && scopeID
+                    authorized && actorID && subjectScopeCurrent
                       ? (subject) => insertUnifiedSubject(subject, true)
                       : undefined
                   }
                   onCreateSubject={
-                    authorized && actorID && scopeID
+                    authorized && actorID && subjectScopeCurrent
                       ? () => {
-                          subjectInsertionRange.current = mention?.range;
-                          inlineSource.current = true;
+                          openSubjectDialog({
+                            kind: "create",
+                            inline: true,
+                            range: mention?.range,
+                          });
                           setMention(null);
                           setMenu(false);
-                          setCreateSubject(true);
                         }
                       : undefined
                   }
                   onBrowseSubjects={
-                    authorized && actorID && scopeID
+                    authorized && actorID && subjectScopeCurrent
                       ? () => {
-                          subjectInsertionRange.current = mention?.range;
-                          inlineSource.current = true;
+                          openSubjectDialog({
+                            kind: "library",
+                            inline: true,
+                            range: mention?.range,
+                          });
                           setMention(null);
                           setMenu(false);
-                          setSubjects(true);
                         }
                       : undefined
                   }
@@ -2124,12 +2097,11 @@ export function ReferenceControls({
               }}
             />
           )}
-          {subjects && (
+          {subjectDialog?.kind === "library" && (
             <Dialog
               open
               onOpenChange={(open) => {
-                setSubjects(open);
-                if (!open) subjectInsertionRange.current = undefined;
+                if (!open && ownsSubjectInteraction()) setOpenSubject(null);
               }}
             >
               <DialogContent
@@ -2138,14 +2110,14 @@ export function ReferenceControls({
                 className="max-h-[85dvh] overflow-y-auto sm:max-w-4xl"
                 onCloseAutoFocus={(event) => {
                   event.preventDefault();
-                  session.editor.commands.focus();
+                  focusSubjectEditor();
                 }}
               >
                 <DialogTitle>选择主体</DialogTitle>
                 <DialogDescription>
                   草稿将引用所选主体的当前版本。
                 </DialogDescription>
-                {actorID && scopeID ? (
+                {actorID && scopeID && subjectScopeCurrent ? (
                   <UnifiedSubjectLibrary
                     key={`${actorID}/${scopeID}`}
                     actorID={actorID}
@@ -2153,7 +2125,7 @@ export function ReferenceControls({
                     onSelect={(subject) =>
                       insertUnifiedSubject(
                         subject,
-                        compact && inlineSource.current,
+                        compact && subjectDialog.inline,
                       )
                     }
                   />
@@ -2163,17 +2135,21 @@ export function ReferenceControls({
               </DialogContent>
             </Dialog>
           )}
-          {createSubject && actorID && scopeID ? (
+          {subjectDialog?.kind === "create" &&
+          actorID &&
+          scopeID &&
+          subjectScopeCurrent ? (
             <UnifiedSubjectEditor
               key={`${actorID}/${scopeID}`}
               actorID={actorID}
               scopeID={scopeID}
               onClose={() => {
-                setCreateSubject(false);
-                subjectInsertionRange.current = undefined;
-                session.editor.commands.focus();
+                if (!ownsSubjectInteraction()) return;
+                setOpenSubject(null);
+                focusSubjectEditor();
               }}
               onSaved={(subject) => {
+                if (!ownsSubjectInteraction()) return;
                 setSubjectRefresh((value) => value + 1);
                 insertUnifiedSubject(subject, true);
               }}
