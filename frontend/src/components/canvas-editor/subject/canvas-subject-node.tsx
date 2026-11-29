@@ -1,5 +1,12 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
@@ -34,11 +41,11 @@ import {
   selectedSubjectMedia,
   type UnifiedSubject,
 } from "@/components/subjects/unified-contracts";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { canonical } from "@/components/generation/draft-save";
 import { requireCanvasSubjectVersion } from "@/components/canvas/lib/canvas-subject-source";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
+import type { CanvasEditorState } from "../lib/canvas-document-adapter";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
   materializeSubject,
@@ -61,10 +68,11 @@ export function CanvasSubjectNode({
   scopeID: string;
   projectID: string;
 }) {
-  const { context, current } = useRequestContextOwner(
-    JSON.stringify([actorID, scopeID, projectID, nodeID]),
-    scopeID,
+  const owner = useMemo(
+    () => ({ client, actorID, scopeID, projectID, nodeID }),
+    [client, actorID, scopeID, projectID, nodeID],
   );
+  const { context, current } = useRequestContextOwner(owner, scopeID);
   const available = current && context.scopeID === scopeID;
   const view = useSyncExternalStore(
     client.subscribe,
@@ -83,18 +91,55 @@ export function CanvasSubjectNode({
   const canvasButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
   const descriptionButton = useRef<HTMLButtonElement>(null);
-  const inlineLock = useRef(false);
+  const inlineFocus = useRef<{
+    field: "title" | "description";
+    epoch: string | null;
+    signal: AbortSignal;
+  } | null>(null);
+  const cardLifetime = useRef<{
+    owner: typeof owner;
+    signal: AbortSignal;
+  } | null>(null);
+  const inlineLock = useRef<AbortSignal | null>(null);
   const inlineCancelled = useRef(false);
-  const [inline, setInline] = useState<{
+  const [inlineDraft, setInline] = useState<{
     field: "title" | "description";
     value: string;
     title: string;
     config: CanvasSubjectConfig;
     epoch: string | null;
-    session: number;
-    scope: number;
+    owner: typeof owner;
   } | null>(null);
-  const [inlineBusy, setInlineBusy] = useState(false);
+  const inline = inlineDraft?.owner === owner ? inlineDraft : null;
+  const [pendingInline, setPendingInline] = useState<{
+    owner: typeof owner;
+    signal: AbortSignal;
+  } | null>(null);
+  const inlineBusy = pendingInline?.owner === owner;
+  useLayoutEffect(() => {
+    const lifetime = new AbortController();
+    cardLifetime.current = { owner, signal: lifetime.signal };
+    return () => {
+      lifetime.abort();
+      cardLifetime.current = null;
+      if (inlineLock.current === lifetime.signal) inlineLock.current = null;
+    };
+  }, [context, owner]);
+  useLayoutEffect(() => {
+    if (inline) return;
+    const focus = inlineFocus.current;
+    inlineFocus.current = null;
+    if (
+      focus &&
+      !focus.signal.aborted &&
+      context.isCurrent() &&
+      client.getDocumentEpoch() === focus.epoch
+    )
+      (focus.field === "title"
+        ? nameButton
+        : descriptionButton
+      ).current?.focus();
+  }, [client, context, inline, owner]);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -139,8 +184,13 @@ export function CanvasSubjectNode({
   const canEdit =
     view.writable && !view.migration && (!subjectID || !!subject || !!local);
   const description = local?.description ?? subject?.description ?? "";
+  function activeCardSignal() {
+    const card = cardLifetime.current;
+    if (card?.owner === owner && !card.signal.aborted && context.isCurrent())
+      return card.signal;
+  }
   function beginInline(field: "title" | "description") {
-    if (!canEdit || inlineLock.current) return;
+    if (!canEdit || !activeCardSignal() || inlineLock.current) return;
     inlineCancelled.current = false;
     setInline({
       field,
@@ -148,33 +198,55 @@ export function CanvasSubjectNode({
       title: node!.title,
       config: structuredClone(config!),
       epoch: client.getDocumentEpoch(),
-      session: getSessionGeneration(),
-      scope: getScopeGeneration(),
+      owner,
     });
   }
-  function restoreInlineFocus(field: "title" | "description") {
-    queueMicrotask(() =>
-      (field === "title" ? nameButton : descriptionButton).current?.focus(),
-    );
+  function requestInlineFocus(field: "title" | "description") {
+    const signal = activeCardSignal();
+    if (signal)
+      inlineFocus.current = { field, epoch: client.getDocumentEpoch(), signal };
+  }
+  async function saveSubjectGraph(
+    cardSignal: AbortSignal,
+    next: CanvasEditorState,
+    epoch: string | null,
+    onSaved: () => void,
+    failure: string,
+  ) {
+    const { signal, isCurrent } = context.withSignal(cardSignal);
+    const message = "画布、账号或空间已变化，请重新编辑";
+    const sameEpoch = () => !!epoch && client.getDocumentEpoch() === epoch;
+    if (!isCurrent()) return;
+    if (!sameEpoch()) {
+      setError(message);
+      return;
+    }
+    const checkEpoch = () => {
+      if (!sameEpoch()) throw new Error(message);
+    };
+    try {
+      client.change(next, true);
+      await client.waitForSaved(checkEpoch, signal);
+      if (isCurrent() && sameEpoch()) onSaved();
+    } catch (cause) {
+      if (isCurrent() && sameEpoch())
+        setError(cause instanceof Error ? cause.message : failure);
+    }
   }
   async function commitInline(restoreFocus = false) {
-    if (!inline || inlineLock.current || inlineCancelled.current) return;
+    const signal = activeCardSignal();
+    if (!inline || !signal || inlineLock.current || inlineCancelled.current)
+      return;
     const value = inline.field === "title" ? inline.value.trim() : inline.value;
     if (value === (inline.field === "title" ? inline.title : description)) {
+      if (restoreFocus) requestInlineFocus(inline.field);
       setInline(null);
       return;
     }
-    inlineLock.current = true;
-    setInlineBusy(true);
+    inlineLock.current = signal;
+    setPendingInline({ owner, signal });
     setError("");
     try {
-      if (
-        !inline.epoch ||
-        client.getDocumentEpoch() !== inline.epoch ||
-        getSessionGeneration() !== inline.session ||
-        getScopeGeneration() !== inline.scope
-      )
-        throw new Error("画布、账号或空间已变化，请重新编辑");
       const graph = client.getSnapshot().document;
       const target = graph?.nodes.find((item) => item.id === nodeID);
       if (
@@ -212,15 +284,23 @@ export function CanvasSubjectNode({
       });
       if (!client.canAccept(next))
         throw new Error("画布当前不可编辑，当前输入已保留");
-      client.change(next, true);
-      await client.waitForSaved();
-      setInline(null);
-      if (restoreFocus) restoreInlineFocus(inline.field);
+      await saveSubjectGraph(
+        signal,
+        next,
+        inline.epoch,
+        () => {
+          if (restoreFocus) requestInlineFocus(inline.field);
+          setInline(null);
+        },
+        "保存尚未确认",
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存尚未确认");
     } finally {
-      inlineLock.current = false;
-      setInlineBusy(false);
+      if (inlineLock.current === signal) inlineLock.current = null;
+      setPendingInline((pending) =>
+        pending?.signal === signal ? null : pending,
+      );
     }
   }
   function inlineKey(event: React.KeyboardEvent) {
@@ -229,7 +309,7 @@ export function CanvasSubjectNode({
       event.preventDefault();
       event.stopPropagation();
       inlineCancelled.current = true;
-      if (inline) restoreInlineFocus(inline.field);
+      if (inline) requestInlineFocus(inline.field);
       setInline(null);
     } else if (
       event.key === "Enter" &&
@@ -241,6 +321,8 @@ export function CanvasSubjectNode({
     }
   }
   const clear = async () => {
+    const signal = activeCardSignal();
+    if (!signal) return;
     try {
       const graph = client.getSnapshot().document;
       if (!graph || !client.canAccept(graph))
@@ -251,10 +333,16 @@ export function CanvasSubjectNode({
           item.id === nodeID ? setSubjectConfig(item, { version: 1 }) : item,
         ),
       });
-      client.change(next, true);
-      await client.waitForSaved();
-      setError("");
-      toast.success("主体引用已移除");
+      await saveSubjectGraph(
+        signal,
+        next,
+        client.getDocumentEpoch(),
+        () => {
+          setError("");
+          toast.success("主体引用已移除");
+        },
+        "移除尚未确认",
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "移除尚未确认");
     }

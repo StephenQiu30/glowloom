@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   version: vi.fn(),
 }));
+const success = vi.hoisted(() => vi.fn());
+vi.mock("@/components/feedback/notification", () => ({ toast: { success } }));
 vi.mock("@/api/media", () => ({ getMediaPreview: api.preview }));
 vi.mock("@/api/subjects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/subjects")>()),
@@ -48,6 +50,7 @@ afterEach(() => {
   api.preview.mockReset();
   api.list.mockReset();
   api.version.mockReset();
+  success.mockReset();
 });
 function setup(
   select = vi.fn(
@@ -85,7 +88,7 @@ function setup(
     }),
   };
   const pid = "11111111-1111-4111-8111-111111111111";
-  render(
+  const { unmount } = render(
     <CanvasMediaSelectionContext.Provider value={select}>
       <CanvasSubjectNode
         client={client as unknown as CanvasYjsLiveSession}
@@ -101,6 +104,7 @@ function setup(
     node,
     pid,
     select,
+    unmount,
     foreign: () => {
       view = {
         ...view,
@@ -130,6 +134,88 @@ function setup(
     current: () => view.document!.nodes[0],
   };
 }
+it.each([
+  ["改名", "空间退休"],
+  ["清除引用", "空间退休"],
+  ["改名", "卡片卸载"],
+  ["清除引用", "卡片卸载"],
+])("%s提交后遇到%s时结束等待并保留图变更", async (action, retirement) => {
+  const h = setup();
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  if (action === "改名") {
+    fireEvent.click(screen.getByRole("button", { name: "编辑主体名称" }));
+    const input = screen.getByRole("textbox", { name: "主体名称" });
+    fireEvent.change(input, { target: { value: "新名称" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  } else {
+    const document = h.client.getSnapshot().document!;
+    api.preview.mockResolvedValue({});
+    act(() =>
+      h.client.change({
+        ...document,
+        nodes: [
+          setSubjectConfig(h.node, {
+            version: 1,
+            local: {
+              description: "",
+              references: [],
+              primary: {
+                kind: "image",
+                asset_id: "22222222-2222-4222-8222-222222222222",
+                asset_revision: 1,
+              },
+            },
+          }),
+        ],
+      }),
+    );
+    h.client.change.mockClear();
+    fireEvent.click(
+      screen.getByRole("button", { name: "移除主媒体并清除主体" }),
+    );
+  }
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.waitForSaved).toHaveBeenCalledOnce();
+  const signal = h.client.waitForSaved.mock.calls[0][1];
+  await act(async () => {
+    if (retirement === "空间退休") setCreationScope(null);
+    else h.unmount();
+    expect(signal?.aborted).toBe(true);
+    pending.resolve({});
+  });
+  expect(success).not.toHaveBeenCalled();
+  expect(h.client.change).toHaveBeenCalledOnce();
+  if (action === "改名") expect(h.current().title).toBe("新名称");
+  else expect(subjectConfig(h.current())).toEqual({ version: 1 });
+});
+it("画布 epoch 变化停止当前保存等待并保留输入，旧等待不报错或恢复焦点", async () => {
+  const h = setup();
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体名称" }));
+  const input = screen.getByRole("textbox", { name: "主体名称" });
+  fireEvent.change(input, { target: { value: "新名称" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  const checkEpoch = h.client.waitForSaved.mock.calls[0][0];
+  expect(checkEpoch).toBeTypeOf("function");
+  await act(async () => {
+    h.epoch();
+    try {
+      checkEpoch?.();
+    } catch (error) {
+      pending.reject(error);
+    }
+  });
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "主体名称" })).toHaveProperty(
+    "value",
+    "新名称",
+  );
+  expect(input).toHaveProperty("disabled", false);
+});
+
 it("空间退休同步中止主体卡片的固定版本读取", async () => {
   const reading = Promise.withResolvers<unknown>();
   api.version.mockReturnValueOnce(reading.promise);
@@ -315,6 +401,16 @@ it("卡片名称和描述各写入一次原节点，Escape不保存，输入法E
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "主体名称" })).toBeNull(),
   );
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "编辑主体名称" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体名称" }));
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "主体名称" }), {
+    key: "Enter",
+  });
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "编辑主体名称" }),
+  );
   expect(h.current().id).toBe(h.node.id);
   expect(h.client.change).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "编辑主体描述" }));
@@ -322,6 +418,9 @@ it("卡片名称和描述各写入一次原节点，Escape不保存，输入法E
   fireEvent.change(description, { target: { value: "取消的描述" } });
   fireEvent.keyDown(description, { key: "Escape" });
   expect(h.client.change).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "编辑主体描述" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "编辑主体描述" }));
   description = screen.getByRole("textbox", { name: "主体描述" });
   fireEvent.change(description, { target: { value: "角色说明" } });
