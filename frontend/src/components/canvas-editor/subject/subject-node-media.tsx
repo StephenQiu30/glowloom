@@ -5,7 +5,7 @@ import { getMediaPreview } from "@/api/media";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
 import { Button } from "@/components/ui/button";
 import { requirePreview } from "@/components/media/library";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import type {
   CanvasSubjectConfig,
   CanvasSubjectMedia,
@@ -44,9 +44,16 @@ export function SubjectNodeMedia({
     );
   return (
     <ProjectSubjectMedia
-      key={`${projectID}/${media.asset_id}/${media.asset_revision}/${getSessionGeneration()}/${getScopeGeneration()}`}
+      key={JSON.stringify([
+        projectID,
+        scopeID,
+        media.asset_id,
+        media.asset_revision,
+        media.kind,
+      ])}
       media={media}
       projectID={projectID}
+      scopeID={scopeID}
       label={label}
       interactive={interactive}
     />
@@ -55,22 +62,25 @@ export function SubjectNodeMedia({
 function ProjectSubjectMedia({
   media,
   projectID,
+  scopeID,
   label,
   interactive,
 }: {
   media: CanvasSubjectMedia;
   projectID: string;
+  scopeID: string;
   label: string;
   interactive: boolean;
 }) {
+  const { context, current } = useRequestContextOwner(scopeID, scopeID);
+  const available = current && context.scopeID === scopeID;
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   const [retry, setRetry] = useState(0);
   useEffect(() => {
+    if (!available || !context.isCurrent()) return;
     const controller = new AbortController();
-    getMediaPreview(
-      { pid: projectID, asset_id: media.asset_id },
-      { signal: controller.signal },
-    )
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    getMediaPreview({ pid: projectID, asset_id: media.asset_id }, { signal })
       .then((value) => {
         if (
           value.asset?.project_id !== projectID ||
@@ -81,14 +91,22 @@ function ProjectSubjectMedia({
         return requirePreview(value, media.asset_id);
       })
       .then((url) => {
-        if (!controller.signal.aborted) setState({ url });
+        if (isCurrent()) setState({ url });
       })
       .catch(() => {
-        if (!controller.signal.aborted)
-          setState({ error: "素材已失效或无权读取" });
+        if (isCurrent()) setState({ error: "素材已失效或无权读取" });
       });
     return () => controller.abort();
-  }, [projectID, media.asset_id, media.asset_revision, media.kind, retry]);
+  }, [
+    available,
+    context,
+    projectID,
+    media.asset_id,
+    media.asset_revision,
+    media.kind,
+    retry,
+  ]);
+  if (!available) return null;
   if (state.error)
     return (
       <div role="status">
@@ -97,6 +115,7 @@ function ProjectSubjectMedia({
           <Button
             variant="ghost"
             onClick={() => {
+              if (!context.isCurrent()) return;
               setState({});
               setRetry((value) => value + 1);
             }}

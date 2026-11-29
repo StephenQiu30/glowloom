@@ -6,12 +6,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasSubjectNode } from "@/components/canvas-editor/subject/canvas-subject-node.tsx";
 import { CanvasMediaSelectionContext } from "@/components/canvas-editor/lib/canvas-media-selection.ts";
 import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
-import { subjectConfig } from "@/components/canvas-editor/subject/subject-node-state.ts";
+import {
+  setSubjectConfig,
+  subjectConfig,
+} from "@/components/canvas-editor/subject/subject-node-state.ts";
+import { SubjectNodeMedia } from "@/components/canvas-editor/subject/subject-node-media.tsx";
 import type {
   CanvasYjsLiveSession,
   YjsView,
@@ -36,6 +40,7 @@ vi.mock("@/components/feedback/feedback-toast", () => ({
   ),
 }));
 registerBuiltinNodes();
+beforeEach(() => setCreationScope("scope"));
 afterEach(() => {
   cleanup();
   setCreationScope(null);
@@ -125,6 +130,65 @@ function setup(
     current: () => view.document!.nodes[0],
   };
 }
+it("空间退休同步中止主体卡片的固定版本读取", async () => {
+  const reading = Promise.withResolvers<unknown>();
+  api.version.mockReturnValueOnce(reading.promise);
+  const h = setup();
+  const pin = {
+    version: 1 as const,
+    subject_id: "11111111-1111-4111-8111-111111111111",
+    version_id: "22222222-2222-4222-8222-222222222222",
+  };
+  act(() => {
+    const document = h.client.getSnapshot().document!;
+    h.client.change({ ...document, nodes: [setSubjectConfig(h.node, pin)] });
+  });
+  await waitFor(() => expect(api.version).toHaveBeenCalledOnce());
+  const signal = api.version.mock.calls[0][1].signal as AbortSignal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    reading.reject(new Error("fixture retired read"));
+  });
+  expect(screen.queryAllByText("正在读取主体…")).toHaveLength(0);
+  expect(screen.queryByText("主体已删除或当前空间无权读取")).toBeNull();
+});
+
+it("空间退休同步撤下已经读到的项目媒体预览", async () => {
+  const projectID = "11111111-1111-4111-8111-111111111111";
+  const media = {
+    asset_id: "22222222-2222-4222-8222-222222222222",
+    asset_revision: 1,
+    kind: "image" as const,
+  };
+  api.preview.mockResolvedValue({
+    url: "https://fixture.test/project-preview.png",
+    expires_at: new Date(Date.now() + 30_000).toISOString(),
+    asset: {
+      id: media.asset_id,
+      project_id: projectID,
+      revision: media.asset_revision,
+      kind: media.kind,
+    },
+  });
+  render(
+    <SubjectNodeMedia
+      projectID={projectID}
+      scopeID="scope"
+      media={media}
+      config={{ version: 1 }}
+      label="项目媒体"
+    />,
+  );
+  await screen.findByRole("img", { name: "项目媒体" });
+  const signal = api.preview.mock.calls[0][1].signal as AbortSignal;
+  act(() => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+  });
+  expect(screen.queryByRole("img", { name: "项目媒体" })).toBeNull();
+  expect(api.preview).toHaveBeenCalledOnce();
+});
 it("主体导入在搜索消抖期间退休，关闭旧弹窗且不发查询", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   setCreationScope("scope");

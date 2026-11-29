@@ -35,6 +35,7 @@ import {
   type UnifiedSubject,
 } from "@/components/subjects/unified-contracts";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { canonical } from "@/components/generation/draft-save";
 import { requireCanvasSubjectVersion } from "@/components/canvas/lib/canvas-subject-source";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
@@ -60,6 +61,11 @@ export function CanvasSubjectNode({
   scopeID: string;
   projectID: string;
 }) {
+  const { context, current } = useRequestContextOwner(
+    JSON.stringify([actorID, scopeID, projectID, nodeID]),
+    scopeID,
+  );
+  const available = current && context.scopeID === scopeID;
   const view = useSyncExternalStore(
     client.subscribe,
     client.getSnapshot,
@@ -99,14 +105,18 @@ export function CanvasSubjectNode({
   const config = node ? subjectConfig(node) : null;
   const subjectID = config?.subject_id,
     versionID = config?.version_id;
-  const identity = `${scopeID}/${subjectID ?? ""}/${versionID ?? ""}/${retry}`;
+  const identity = JSON.stringify([
+    context.key,
+    projectID,
+    subjectID,
+    versionID,
+    retry,
+  ]);
   useEffect(() => {
-    if (!subjectID || !versionID) return;
+    if (!available || !context.isCurrent() || !subjectID || !versionID) return;
     const controller = new AbortController();
-    getSubjectVersion(
-      { id: subjectID, version: versionID },
-      { signal: controller.signal },
-    )
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    getSubjectVersion({ id: subjectID, version: versionID }, { signal })
       .then((value) =>
         requireCanvasSubjectVersion(value, scopeID, {
           subject_id: subjectID,
@@ -114,17 +124,17 @@ export function CanvasSubjectNode({
         }),
       )
       .then((subject) => {
-        if (!controller.signal.aborted) setResult({ key: identity, subject });
+        if (isCurrent()) setResult({ key: identity, subject });
       })
       .catch(() => {
-        if (!controller.signal.aborted)
+        if (isCurrent())
           setResult({ key: identity, error: "主体已删除或当前空间无权读取" });
       });
     return () => controller.abort();
-  }, [subjectID, versionID, scopeID, identity]);
-  if (!node || !config) return null;
-  const current = result?.key === identity ? result : null;
-  const subject = current?.subject;
+  }, [available, context, subjectID, versionID, scopeID, identity]);
+  if (!available || !node || !config) return null;
+  const display = result?.key === identity ? result : null;
+  const subject = display?.subject;
   const local = config.local;
   const canEdit =
     view.writable && !view.migration && (!subjectID || !!subject || !!local);
@@ -361,7 +371,7 @@ export function CanvasSubjectNode({
               <EmptyTitle>添加主体主媒体</EmptyTitle>
               <EmptyDescription>
                 {subjectID && !local
-                  ? (current?.error ?? "正在读取主体…")
+                  ? (display?.error ?? "正在读取主体…")
                   : "导入主体或添加图片、视频"}
               </EmptyDescription>
             </EmptyHeader>
@@ -416,8 +426,8 @@ export function CanvasSubjectNode({
                 </Button>
               </EmptyContent>
             ) : (
-              <p role={current?.error ? "alert" : "status"}>
-                {current?.error ?? "正在读取主体…"}
+              <p role={display?.error ? "alert" : "status"}>
+                {display?.error ?? "正在读取主体…"}
               </p>
             )}
           </Empty>
@@ -484,7 +494,7 @@ export function CanvasSubjectNode({
           )}
         </>
       )}
-      {current?.error && (
+      {display?.error && (
         <Button
           variant="outline"
           size="sm"
