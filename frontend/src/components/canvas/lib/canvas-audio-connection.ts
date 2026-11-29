@@ -1,5 +1,5 @@
 import { getSubjectVersion } from "@/api/subjects";
-import { getSessionGeneration, getScopeGeneration } from "@/lib/request";
+import { captureRequestContext } from "@/lib/request";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasYjsLiveSession } from "../yjs-live-session";
@@ -47,29 +47,24 @@ export function createCanvasAudioConnector(
   readCatalog: CatalogReader = readCanvasAudioModelCatalog,
 ) {
   const identity = { projectID, scopeID };
+  const owner = captureRequestContext();
   let disposed = false;
-  let busy = false;
   let confirmationUnknown = false;
-  const requests = new Set<AbortController>();
+  let active: AbortController | null = null;
   return {
     start() {
       disposed = false;
     },
     dispose() {
       disposed = true;
-      for (const request of requests) request.abort();
-      requests.clear();
+      active?.abort();
     },
     async connect(input: CanvasAudioConnectionRequest): Promise<string> {
-      const request = structuredClone(input);
+      owner.signal.throwIfAborted();
       if (confirmationUnknown)
         throw new Error("上一次连接保存结果尚未确认，请检查画布后重新打开");
-      if (busy || disposed) throw new Error("正在处理连接，请稍后重试");
-      const sessionGeneration = getSessionGeneration();
-      const scopeGeneration = getScopeGeneration();
-      const contextCurrent = () =>
-        getSessionGeneration() === sessionGeneration &&
-        getScopeGeneration() === scopeGeneration;
+      if (active || disposed) throw new Error("正在处理连接，请稍后重试");
+      const request = structuredClone(input);
       const view = client.getSnapshot();
       const before = view.document;
       const epoch = client.getDocumentEpoch();
@@ -128,11 +123,11 @@ export function createCanvasAudioConnector(
       const targetIdentity = identityOf(target);
       let published = false;
       const abort = new AbortController();
-      requests.add(abort);
-      busy = true;
+      active = abort;
+      const { signal, isCurrent } = captureRequestContext(abort.signal);
       try {
         const [catalog, resolved] = await Promise.all([
-          readCatalog(identity, abort.signal),
+          readCatalog(identity, signal),
           Promise.all(
             sources
               .filter((source) => source.type === "subject")
@@ -143,7 +138,7 @@ export function createCanvasAudioConnector(
                   throw new Error("主体素材尚未就绪");
                 const value = await getSubjectVersion(
                   { id: config.subject_id, version: config.version_id },
-                  { signal: abort.signal },
+                  { signal },
                 );
                 return [
                   source.id,
@@ -155,7 +150,7 @@ export function createCanvasAudioConnector(
               }),
           ),
         ]);
-        abort.signal.throwIfAborted();
+        signal.throwIfAborted();
         const pinned = new Map<string, UnifiedSubject>(
           resolved.flatMap(([id, value]) => (value ? [[id, value]] : [])),
         );
@@ -163,7 +158,7 @@ export function createCanvasAudioConnector(
         const current = currentView.document;
         if (
           disposed ||
-          !contextCurrent() ||
+          !isCurrent() ||
           !current ||
           !currentView.writable ||
           client.getDocumentEpoch() !== epoch ||
@@ -236,7 +231,7 @@ export function createCanvasAudioConnector(
           target.id,
         );
         if (
-          !contextCurrent() ||
+          !isCurrent() ||
           client.getSnapshot().document !== current ||
           client.getDocumentEpoch() !== epoch ||
           !client.canAcceptConnectionGraph(candidate) ||
@@ -246,14 +241,12 @@ export function createCanvasAudioConnector(
           throw new Error("画布已变化或素材尚未就绪，请重新连接");
         client.change(candidate, true);
         published = true;
-        const saved = await client.waitForSaved(() => {
-          if (
-            disposed ||
-            !contextCurrent() ||
-            client.getDocumentEpoch() !== epoch
-          )
+        const checkSavedContext = () => {
+          if (disposed || !isCurrent() || client.getDocumentEpoch() !== epoch)
             throw new Error("画布版本已变化");
-        });
+        };
+        const saved = await client.waitForSaved(checkSavedContext, signal);
+        checkSavedContext();
         const previousEdges = new Set(
           current.connections.map((edge) => edge.id),
         );
@@ -274,11 +267,11 @@ export function createCanvasAudioConnector(
         return target.id;
       } catch (error) {
         if (published) confirmationUnknown = true;
+        signal.throwIfAborted();
         throw error;
       } finally {
         abort.abort();
-        requests.delete(abort);
-        busy = false;
+        active = null;
       }
     },
   };

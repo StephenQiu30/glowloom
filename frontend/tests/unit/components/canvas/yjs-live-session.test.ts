@@ -256,6 +256,41 @@ it("persists colorTags through the real live-session Yjs update and authoritativ
   ]);
   accepted.destroy();
 });
+it("cancels a save waiter without removing the submitted collaboration operation", async () => {
+  const { client, sockets } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  const draft = structuredClone(client.getSnapshot().document!);
+  draft.nodes[0].position = { x: 100, y: 200 };
+  client.change(draft, true);
+  await vi.waitFor(() => {
+    expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+      1,
+    );
+  });
+  const controller = new AbortController();
+  const subscribe = client.subscribe;
+  const removed = vi.fn();
+  vi.spyOn(client, "subscribe").mockImplementationOnce((listener) => {
+    const unsubscribe = subscribe(listener);
+    return () => {
+      unsubscribe();
+      removed();
+    };
+  });
+  const waiting = expect(
+    client.waitForSavedSnapshot(undefined, controller.signal),
+  ).rejects.toMatchObject({
+    name: "AbortError",
+    message: "画布保存确认已取消",
+  });
+  controller.abort();
+  await waiting;
+  expect(removed).toHaveBeenCalledOnce();
+  expect(client.getSnapshot().dirty).toBe(true);
+  expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+    1,
+  );
+});
 it("holds an unfinished gesture and submits only the final atomic position, without periodic polling", async () => {
   const { client, sockets } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());

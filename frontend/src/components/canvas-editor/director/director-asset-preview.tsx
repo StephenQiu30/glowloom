@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { getMediaPreview } from "@/api/media";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { captureRequestContext } from "@/lib/request";
 import { developmentMediaURL } from "@/lib/development-transport";
 import { Button } from "@/components/ui/button";
 
@@ -35,9 +35,11 @@ export function DirectorAssetPreview({
 
 export function DirectorProjectAssetPreview({
   projectID,
+  context,
   asset,
 }: {
   projectID: string;
+  context: ReturnType<typeof captureRequestContext>;
   asset: API.AssetSummary;
 }) {
   const element = useRef<HTMLDivElement>(null);
@@ -64,21 +66,16 @@ export function DirectorProjectAssetPreview({
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (!visible || !asset.id) return;
-    const controller = new AbortController(),
-      scope = getScopeGeneration(),
-      session = getSessionGeneration();
-    const current = () =>
-      !controller.signal.aborted &&
-      scope === getScopeGeneration() &&
-      session === getSessionGeneration();
+    if (!visible || !asset.id || !context.isCurrent()) return;
+    const controller = new AbortController();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     async function load() {
       try {
         const result = await getMediaPreview(
           { pid: projectID, asset_id: asset.id! },
-          { signal: controller.signal },
+          { signal },
         );
-        if (!current()) return;
+        if (!isCurrent()) return;
         if (
           result.asset?.id !== asset.id ||
           result.asset?.project_id !== projectID ||
@@ -91,23 +88,32 @@ export function DirectorProjectAssetPreview({
           !Number.isFinite(Date.parse(result.expires_at ?? ""))
         )
           throw new Error("预览不可用");
-        const value =
-          asset.kind === "model"
-            ? await (
-                await import("./director-asset-preview-renderer.ts")
-              ).renderDirectorAssetThumbnail(result.url, controller.signal)
-            : result.url;
-        if (current()) {
+        let value = result.url;
+        if (asset.kind === "model") {
+          const { renderDirectorAssetThumbnail } =
+            await import("./director-asset-preview-renderer.ts");
+          if (!isCurrent()) return;
+          value = await renderDirectorAssetThumbnail(value, signal);
+        }
+        if (isCurrent()) {
           setURL(value);
           setError(false);
         }
       } catch {
-        if (current()) setError(true);
+        if (isCurrent()) setError(true);
       }
     }
     void load();
     return () => controller.abort();
-  }, [visible, projectID, asset.id, asset.kind, asset.revision, retry]);
+  }, [
+    context,
+    visible,
+    projectID,
+    asset.id,
+    asset.kind,
+    asset.revision,
+    retry,
+  ]);
   return (
     <div ref={element} className="director-library-preview">
       {error ? (
@@ -116,6 +122,7 @@ export function DirectorProjectAssetPreview({
           variant="ghost"
           onClick={(event) => {
             event.stopPropagation();
+            if (!context.isCurrent()) return;
             setError(false);
             setRetry((v) => v + 1);
           }}
@@ -130,7 +137,9 @@ export function DirectorProjectAssetPreview({
           sizes="140px"
           unoptimized
           className="object-contain"
-          onError={() => setError(true)}
+          onError={() => {
+            if (context.isCurrent()) setError(true);
+          }}
         />
       ) : (
         <span role="status">{visible ? "正在加载预览…" : "素材预览"}</span>

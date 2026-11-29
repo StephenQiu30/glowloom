@@ -6,6 +6,7 @@ import { createCanvasAudioConnector } from "@/components/canvas/lib/canvas-audio
 import {
   createCanvasAudioConnectionDraft,
   canvasAudioComposerForPersistence,
+  type CanvasAudioCatalogIdentity,
   type CanvasAudioModelCatalog,
 } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
 import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/canvas-audio-connection-preview.ts";
@@ -14,7 +15,10 @@ import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts"
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 vi.mock("@/api/subjects", () => ({ getSubjectVersion: vi.fn() }));
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  setCreationScope(null);
+  vi.clearAllMocks();
+});
 function fixture() {
   const identity = {
     projectID: crypto.randomUUID(),
@@ -65,7 +69,9 @@ function fixture() {
   const change = vi.fn((next: CanvasEditorState) => {
     graph = next;
   });
-  const waitForSaved = vi.fn(async (): Promise<API.DocumentDTO> => ({
+  const waitForSaved = vi.fn<
+    (check?: () => void, signal?: AbortSignal) => Promise<API.DocumentDTO>
+  >(async () => ({
     nodes: graph.nodes.map((node) => ({
       id: node.id,
       config: node.serviceData?.config,
@@ -81,7 +87,12 @@ function fixture() {
     change,
     waitForSaved,
   } as unknown as CanvasYjsLiveSession;
-  const read = vi.fn(async () => catalog);
+  const read = vi.fn<
+    (
+      identity: CanvasAudioCatalogIdentity,
+      signal?: AbortSignal,
+    ) => Promise<typeof catalog>
+  >(async () => catalog);
   const connector = createCanvasAudioConnector(
     client,
     identity.projectID,
@@ -435,4 +446,47 @@ it("rejects an identity/scope switch after a catalog resolved and before publica
   await expect(f.connector.connect(f.request)).rejects.toThrow();
   expect(f.change).not.toHaveBeenCalled();
   setCreationScope(null);
+});
+
+it("cancels the active lookup and rejects further work from a retired connector", async () => {
+  setCreationScope(crypto.randomUUID());
+  const f = fixture();
+  const lookup = Promise.withResolvers<typeof f.catalog>();
+  f.read.mockReturnValueOnce(lookup.promise);
+  const rejection = expect(
+    f.connector.connect(f.request),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  const signal = f.read.mock.calls[0][1];
+  setCreationScope(crypto.randomUUID());
+  expect(signal?.aborted).toBe(true);
+  lookup.resolve(f.catalog);
+  await rejection;
+  await expect(f.connector.connect(f.request)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(f.read).toHaveBeenCalledOnce();
+  expect(f.change).not.toHaveBeenCalled();
+});
+
+it("cannot announce a save receipt that resumes after the connector context retires", async () => {
+  setCreationScope(crypto.randomUUID());
+  const f = fixture();
+  const entered = Promise.withResolvers<AbortSignal>();
+  const receipt = Promise.withResolvers<API.DocumentDTO>();
+  const wait = f.waitForSaved.getMockImplementation()!;
+  f.waitForSaved.mockImplementationOnce(
+    (_check?: () => void, signal?: AbortSignal) => {
+      entered.resolve(signal!);
+      return receipt.promise;
+    },
+  );
+  const result = expect(f.connector.connect(f.request)).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  const signal = await entered.promise;
+  setCreationScope(crypto.randomUUID());
+  receipt.resolve(await wait());
+  await result;
+  expect(signal.aborted).toBe(true);
+  expect(f.change).toHaveBeenCalledOnce();
 });

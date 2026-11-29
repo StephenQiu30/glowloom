@@ -1013,13 +1013,20 @@ export class CanvasYjsLiveSession {
     return { canvas_id: this.config.canvasID, node_id: nodeID, revision };
   };
 
-  waitForSaved = async (check?: () => void): Promise<API.DocumentDTO> => {
-    return (await this.waitForSavedSnapshot(check)).document;
+  waitForSaved = async (
+    check?: () => void,
+    signal?: AbortSignal,
+  ): Promise<API.DocumentDTO> => {
+    return (await this.waitForSavedSnapshot(check, signal)).document;
   };
 
   waitForSavedSnapshot = (
     check: () => void = () => {},
+    signal?: AbortSignal,
   ): Promise<{ document: API.DocumentDTO; graphHash: string }> => {
+    const canceled = () =>
+      Object.assign(new Error("画布保存确认已取消"), { name: "AbortError" });
+    if (signal?.aborted) return Promise.reject(canceled());
     return new Promise((resolve, reject) => {
       let finished = false;
       let requestedRevision = "";
@@ -1037,12 +1044,15 @@ export class CanvasYjsLiveSession {
         finished = true;
         clearTimeout(timer);
         unsubscribe();
+        signal?.removeEventListener("abort", cancel);
         if (result instanceof Error) reject(result);
         else resolve(result);
       };
+      const cancel = () => finish(canceled());
       const inspect = () => {
         try {
           check();
+          if (finished) return;
           const session = this.session;
           if (
             this.disposed ||
@@ -1076,6 +1086,7 @@ export class CanvasYjsLiveSession {
           finish(error instanceof Error ? error : problem("保存确认失败"));
         }
       };
+      signal?.addEventListener("abort", cancel, { once: true });
       unsubscribe = this.subscribe(inspect);
       inspect();
       if (!finished) this.schedule();

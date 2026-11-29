@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { captureRequestContext, subscribeContextChange } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -27,6 +28,7 @@ import "./director-asset-library.css";
 
 export type DirectorAssetLibraryProps = {
   projectID: string;
+  context: ReturnType<typeof captureRequestContext>;
   tab: "actors" | "objects" | "backgrounds";
   disabled?: boolean;
   refreshKey?: number;
@@ -46,10 +48,16 @@ export type DirectorAssetLibraryProps = {
   onCanvasPicker: (kind: "billboard" | "panorama") => void;
 };
 export function DirectorAssetLibrary(props: DirectorAssetLibraryProps) {
+  const current = useSyncExternalStore(
+    subscribeContextChange,
+    props.context.isCurrent,
+    () => true,
+  );
+  if (!current) return null;
   return <AssetLibrary key={`${props.projectID}/${props.tab}`} {...props} />;
 }
 function AssetLibrary(props: DirectorAssetLibraryProps) {
-  const { tab, disabled, projectID } = props;
+  const { tab, disabled, projectID, context } = props;
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
     [category, setCategory] = useState("all"),
@@ -137,6 +145,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
         <DirectorProjectAssets
           key={props.refreshKey ?? 0}
           projectID={projectID}
+          context={context}
           kind={tab === "backgrounds" ? "image" : "model"}
           objectKind={objectKind}
           search={search}

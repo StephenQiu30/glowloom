@@ -15,6 +15,7 @@ import {
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/api/subjects", () => ({
   getSubjectVersion: api.read,
@@ -73,6 +74,7 @@ const editors: Editor[] = [];
 afterEach(() => {
   cleanup();
   editors.splice(0).forEach((e) => e.destroy());
+  setCreationScope(null);
   vi.clearAllMocks();
 });
 function setup() {
@@ -92,11 +94,11 @@ function setup() {
     subjectID: subject.id,
     versionID: subject.version_id,
   };
-  const view = (sources = [source]) => (
+  const view = (sources = [source], projectID = "project") => (
     <ReferenceControls
       session={session}
       draft={session.snapshot().draft}
-      projectID="project"
+      projectID={projectID}
       compact
       canvasSources={[]}
       canvasSubjectSources={sources}
@@ -152,4 +154,46 @@ it("rejects an unauthorized scope or substituted fixed version", async () => {
   await waitFor(() => expect(api.read).toHaveBeenCalledOnce());
   await act(async () => {});
   expect(session.snapshot().draft.references).toHaveLength(0);
+});
+
+it("discards an old verification error after the request context changes", async () => {
+  setCreationScope(subject.owner_scope_id);
+  const reply = Promise.withResolvers<unknown>();
+  api.read.mockReturnValueOnce(reply.promise);
+  const { session } = setup();
+  await choose();
+  const signal = api.read.mock.calls[0][1].signal;
+  await act(async () => {
+    setCreationScope(subject.id);
+    reply.reject(new Error("旧主体读取失败"));
+  });
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByText("旧主体读取失败")).toBeNull();
+  expect(session.snapshot().draft.references).toHaveLength(0);
+});
+
+it("a retired editor cannot start a new subject verification", async () => {
+  setCreationScope(subject.owner_scope_id);
+  const { session } = setup();
+  await act(async () => setCreationScope(subject.id));
+  await choose();
+  expect(api.read).not.toHaveBeenCalled();
+  expect(session.snapshot().draft.references).toHaveLength(0);
+});
+
+it("changing only the editor project revokes the old verification and allows a new one", async () => {
+  const old = Promise.withResolvers<unknown>();
+  api.read.mockReturnValueOnce(old.promise).mockResolvedValueOnce(subject);
+  const { session, rendered, view, source } = setup();
+  await choose();
+  const signal = api.read.mock.calls[0][1].signal;
+  rendered.rerender(view([source], "next-project"));
+  expect(signal.aborted).toBe(true);
+  fireEvent.click(screen.getByRole("option", { name: "画布固定主体" }));
+  await act(async () => old.reject(new Error("旧项目无法核验")));
+  await waitFor(() =>
+    expect(session.snapshot().draft.references).toHaveLength(1),
+  );
+  expect(api.read).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("旧项目无法核验")).toBeNull();
 });

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DirectorProjectAssetPreview } from "@/components/canvas-editor/director/director-asset-preview.tsx";
+import { captureRequestContext, setCreationScope } from "@/lib/request";
 const mocks = vi.hoisted(() => ({ preview: vi.fn(), render: vi.fn() }));
 vi.mock("@/api/media", () => ({ getMediaPreview: mocks.preview }));
 vi.mock(
@@ -34,11 +35,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.resetAllMocks();
 });
 it("renders the authorized GLB as an image rather than assigning a GLB URL to an img", async () => {
   render(
-    <DirectorProjectAssetPreview projectID={asset.project_id} asset={asset} />,
+    <DirectorProjectAssetPreview
+      context={captureRequestContext()}
+      projectID={asset.project_id}
+      asset={asset}
+    />,
   );
   const image = await screen.findByRole("img");
   expect(image.getAttribute("src")).toContain("data:image/png");
@@ -53,7 +59,11 @@ it("rejects an expired or changed receipt before loading model bytes and allows 
     asset: { ...asset, revision: 2 },
   });
   render(
-    <DirectorProjectAssetPreview projectID={asset.project_id} asset={asset} />,
+    <DirectorProjectAssetPreview
+      context={captureRequestContext()}
+      projectID={asset.project_id}
+      asset={asset}
+    />,
   );
   fireEvent.click(await screen.findByRole("button", { name: "重试预览" }));
   await screen.findByRole("img");
@@ -68,12 +78,37 @@ it("aborts an in-flight thumbnail render and ignores its late result", async () 
       }),
   );
   const { unmount } = render(
-    <DirectorProjectAssetPreview projectID={asset.project_id} asset={asset} />,
+    <DirectorProjectAssetPreview
+      context={captureRequestContext()}
+      projectID={asset.project_id}
+      asset={asset}
+    />,
   );
   await waitFor(() => expect(mocks.render).toHaveBeenCalled());
   const signal = mocks.render.mock.calls[0][1];
   unmount();
   expect(signal.aborted).toBe(true);
   await act(async () => resolve("data:image/png;base64,AA=="));
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
+it("a scope switch aborts the worker reading the old thumbnail", async () => {
+  setCreationScope(asset.project_id);
+  const thumbnail = Promise.withResolvers<string>();
+  mocks.render.mockReturnValueOnce(thumbnail.promise);
+  render(
+    <DirectorProjectAssetPreview
+      context={captureRequestContext()}
+      projectID={asset.project_id}
+      asset={asset}
+    />,
+  );
+  await waitFor(() => expect(mocks.render).toHaveBeenCalledOnce());
+  const signal = mocks.render.mock.calls[0][1];
+  await act(async () => {
+    setCreationScope(asset.id);
+    thumbnail.resolve("data:image/png;base64,AA==");
+  });
+  expect(signal.aborted).toBe(true);
   expect(screen.queryByRole("img")).toBeNull();
 });

@@ -8,15 +8,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DirectorProjectAssets } from "@/components/canvas-editor/director/director-project-assets.tsx";
-const mocks = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn(), scope: 0 }));
+import { captureRequestContext, setCreationScope } from "@/lib/request";
+const mocks = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn() }));
 vi.mock("@/api/media", () => ({
   listMediaLibrary: mocks.list,
   getMediaPreview: mocks.preview,
-}));
-vi.mock("@/lib/request", () => ({
-  getScopeGeneration: () => mocks.scope,
-  getSessionGeneration: () => 0,
-  RequestError: class extends Error {},
 }));
 vi.mock(
   "@/components/canvas-editor/director/director-asset-preview.tsx",
@@ -54,6 +50,7 @@ function page(items = [asset], index = 1, total = items.length) {
 function mount() {
   const props = {
     projectID,
+    context: captureRequestContext(),
     kind: "model" as const,
     objectKind: "actor" as const,
     search: "",
@@ -63,12 +60,12 @@ function mount() {
   return { ...render(<DirectorProjectAssets {...props} />), props };
 }
 beforeEach(() => {
-  mocks.scope = 0;
   mocks.list.mockResolvedValue(page());
   mocks.preview.mockResolvedValue({ asset });
 });
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.resetAllMocks();
 });
 it("loads project-scoped media and verifies the current receipt before handing off placement", async () => {
@@ -121,6 +118,24 @@ it("deduplicates later pages and preserves the server page progression", async (
   expect(screen.getAllByText("真实预览入口")).toHaveLength(2);
   expect(mocks.list.mock.calls[1][0].page).toBe(2);
 });
+it("a list retry does not cancel an independent asset selection", async () => {
+  const more = Promise.withResolvers<unknown>();
+  const preview = Promise.withResolvers<unknown>();
+  mocks.list
+    .mockResolvedValueOnce(page([asset], 1, 41))
+    .mockReturnValueOnce(more.promise);
+  mocks.preview.mockReturnValueOnce(preview.promise);
+  const { props } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "加载更多" }));
+  fireEvent.click(screen.getByRole("button", { name: /场景模型/ }));
+  const signal = mocks.preview.mock.calls[0][1].signal;
+  await act(async () => more.reject(new Error("翻页暂时失败")));
+  fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3));
+  expect(signal.aborted).toBe(false);
+  await act(async () => preview.resolve({ asset }));
+  expect(props.onSelect).toHaveBeenCalledOnce();
+});
 it("rejects changed asset revisions before placement", async () => {
   mocks.preview.mockResolvedValue({ asset: { ...asset, revision: 2 } });
   const { props } = mount();
@@ -156,7 +171,28 @@ it("ignores a response after account or organization scope changes", async () =>
   const { props } = mount();
   fireEvent.click(await screen.findByRole("button", { name: /场景模型/ }));
   await waitFor(() => expect(mocks.preview).toHaveBeenCalled());
-  mocks.scope++;
+  const signal = mocks.preview.mock.calls[0][1].signal;
+  setCreationScope(asset.id);
   await act(async () => resolve({ asset }));
+  expect(signal.aborted).toBe(true);
   expect(props.onSelect).not.toHaveBeenCalled();
+});
+
+it("does not dispatch a queued or newly keyed search from the retired library", async () => {
+  vi.useFakeTimers();
+  try {
+    setCreationScope(projectID);
+    const { props, rerender } = mount();
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    rerender(<DirectorProjectAssets {...props} search="待执行" />);
+    await act(async () => {
+      setCreationScope(asset.id);
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    rerender(<DirectorProjectAssets {...props} search="切换后" />);
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(mocks.list).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -58,7 +58,7 @@ import {
   requireCanvasSubjectVersion,
 } from "@/components/canvas/lib/canvas-subject-source";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { captureRequestContext } from "@/lib/request";
 import {
   referenceRoleLabel,
   type CanvasLinkedReferenceSource,
@@ -78,6 +78,7 @@ import {
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useId,
@@ -245,6 +246,20 @@ export function ReferenceControls({
   };
   const actorID = useOptionalSession()?.actor.id;
   const scopeID = useSpace().selected?.id;
+  const ownerKey = JSON.stringify([actorID, scopeID, projectID]);
+  const [referenceOwner, setReferenceOwner] = useState(() => ({
+    key: ownerKey,
+    session,
+    context: captureRequestContext(),
+  }));
+  if (referenceOwner.key !== ownerKey || referenceOwner.session !== session) {
+    setReferenceOwner({
+      key: ownerKey,
+      session,
+      context: captureRequestContext(),
+    });
+  }
+  const referenceContext = referenceOwner.context;
   const displayLabel = (id: string) =>
     session.referencePending(id)
       ? "待确认引用"
@@ -288,7 +303,12 @@ export function ReferenceControls({
     null,
   );
   const [sourceQuery, setSourceQuery] = useState("");
-  const [readingSource, setReadingSource] = useState<string | null>(null);
+  const [sourceReading, setSourceReading] = useState<{
+    context: typeof referenceContext;
+    nodeID: string;
+  } | null>(null);
+  const readingSource =
+    sourceReading?.context === referenceContext ? sourceReading.nodeID : null;
   const sourceRequest = useRef<AbortController | null>(null);
   const currentSources = useRef({
     canvasSources,
@@ -302,7 +322,13 @@ export function ReferenceControls({
       incomingSources,
     };
   }, [canvasSources, canvasSubjectSources, incomingSources]);
-  useEffect(() => () => sourceRequest.current?.abort(), []);
+  useLayoutEffect(
+    () => () => {
+      sourceRequest.current?.abort();
+      sourceRequest.current = null;
+    },
+    [referenceContext],
+  );
   const referenceUploadInput = useRef<HTMLInputElement>(null);
   const referenceStackAnchor = useRef<HTMLDivElement>(null);
   const referenceStackAdd = useRef<HTMLButtonElement>(null);
@@ -327,8 +353,15 @@ export function ReferenceControls({
     authorized && !!actorID && !!scopeID && !!(menu || mention || subjects);
   const subjectCatalogKey = `${actorID}/${scopeID}/${search}/${subjectRefresh}`;
   useEffect(() => {
-    if (!subjectCatalogOpen || !actorID || !scopeID) return;
+    if (
+      !subjectCatalogOpen ||
+      !actorID ||
+      !scopeID ||
+      !referenceContext.isCurrent()
+    )
+      return;
     const controller = new AbortController();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const key = subjectCatalogKey;
     void listSubjects(
       {
@@ -337,10 +370,10 @@ export function ReferenceControls({
         page_size: DEFAULT_PAGE_SIZE,
         order: "updated_desc",
       },
-      { signal: controller.signal },
+      { signal },
     )
       .then((result) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         const page = requireUnifiedSubjectPage(result, actorID, scopeID);
         setSubjectCatalog({
           key,
@@ -350,7 +383,7 @@ export function ReferenceControls({
         });
       })
       .catch((cause) => {
-        if (!controller.signal.aborted)
+        if (isCurrent())
           setSubjectCatalog({
             key,
             items: [],
@@ -359,12 +392,20 @@ export function ReferenceControls({
           });
       });
     return () => controller.abort();
-  }, [subjectCatalogOpen, subjectCatalogKey, actorID, scopeID, search]);
+  }, [
+    subjectCatalogOpen,
+    subjectCatalogKey,
+    actorID,
+    scopeID,
+    search,
+    referenceContext,
+  ]);
   const currentSubjectCatalog =
     subjectCatalogOpen && subjectCatalog.key === subjectCatalogKey
       ? subjectCatalog
       : { items: [], loading: subjectCatalogOpen, error: "" };
   function insertUnifiedSubject(subject: UnifiedSubject, inline: boolean) {
+    if (!referenceContext.isCurrent()) return;
     const original = draft.references.find(
       (reference) => reference.id === subjectReplace,
     );
@@ -497,7 +538,13 @@ export function ReferenceControls({
     source: CanvasReferenceSource,
     inline: boolean,
   ) {
-    if (!source.assetID || disabled || sourceRequest.current) return;
+    if (
+      !source.assetID ||
+      disabled ||
+      sourceRequest.current ||
+      !referenceContext.isCurrent()
+    )
+      return;
     const controller = new AbortController();
     const seq = session.snapshot().localSeq;
     const range = inline ? mention?.range : undefined;
@@ -508,22 +555,15 @@ export function ReferenceControls({
         item.assetID === source.assetID &&
         (!("edgeID" in source) || item.edgeID === source.edgeID),
     );
-    const sessionGeneration = getSessionGeneration(),
-      scopeGeneration = getScopeGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     sourceRequest.current = controller;
-    setReadingSource(source.nodeID);
+    setSourceReading({ context: referenceContext, nodeID: source.nodeID });
     try {
       const preview = await getMediaPreview(
         { pid: projectID, asset_id: source.assetID },
-        { signal: controller.signal },
+        { signal },
       );
-      if (
-        controller.signal.aborted ||
-        session.editor.isDestroyed ||
-        getSessionGeneration() !== sessionGeneration ||
-        getScopeGeneration() !== scopeGeneration
-      )
-        return;
+      if (!isCurrent() || session.editor.isDestroyed) return;
       if (
         preview.asset?.project_id !== projectID ||
         preview.asset.id !== source.assetID ||
@@ -556,35 +596,39 @@ export function ReferenceControls({
       setAddOpen(false);
       setSourceKind(null);
     } catch (error) {
-      if (!controller.signal.aborted)
+      if (isCurrent() && !session.editor.isDestroyed)
         setError(
           error instanceof Error ? error.message : "参考来源暂时无法核验。",
         );
     } finally {
-      sourceRequest.current = null;
-      if (!controller.signal.aborted) setReadingSource(null);
+      if (sourceRequest.current === controller) {
+        sourceRequest.current = null;
+        if (!controller.signal.aborted) setSourceReading(null);
+      }
     }
   }
   async function addCanvasSubject(
     source: CanvasSubjectReferenceSource,
     inline: boolean,
   ) {
-    if (disabled || !scopeID || sourceRequest.current) return;
+    if (
+      disabled ||
+      !scopeID ||
+      sourceRequest.current ||
+      !referenceContext.isCurrent()
+    )
+      return;
     const controller = new AbortController();
     const seq = session.snapshot().localSeq;
-    const sessionGeneration = getSessionGeneration();
-    const scopeGeneration = getScopeGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const range = inline ? mention?.range : undefined;
     sourceRequest.current = controller;
-    setReadingSource(source.nodeID);
+    setSourceReading({ context: referenceContext, nodeID: source.nodeID });
     try {
       const binding =
         source.source === "canvas_subject"
           ? localCanvasSubjectReference(
-              await getCanvas(
-                { id: source.canvasID },
-                { signal: controller.signal },
-              ),
+              await getCanvas({ id: source.canvasID }, { signal }),
               projectID,
               source.canvasID,
               source.nodeID,
@@ -594,19 +638,13 @@ export function ReferenceControls({
               requireCanvasSubjectVersion(
                 await getSubjectVersion(
                   { id: source.subjectID, version: source.versionID },
-                  { signal: controller.signal },
+                  { signal },
                 ),
                 scopeID,
                 { subject_id: source.subjectID, version_id: source.versionID },
               ),
             );
-      if (
-        controller.signal.aborted ||
-        session.editor.isDestroyed ||
-        getSessionGeneration() !== sessionGeneration ||
-        getScopeGeneration() !== scopeGeneration
-      )
-        return;
+      if (!isCurrent() || session.editor.isDestroyed) return;
       if (session.snapshot().localSeq !== seq)
         throw new Error("正文已变化，请重新选择参考。");
       if (
@@ -634,13 +672,15 @@ export function ReferenceControls({
       setAddOpen(false);
       setSourceKind(null);
     } catch (cause) {
-      if (!controller.signal.aborted)
+      if (isCurrent() && !session.editor.isDestroyed)
         setError(
           cause instanceof Error ? cause.message : "主体来源暂时无法核验。",
         );
     } finally {
-      if (sourceRequest.current === controller) sourceRequest.current = null;
-      if (!controller.signal.aborted) setReadingSource(null);
+      if (sourceRequest.current === controller) {
+        sourceRequest.current = null;
+        if (!controller.signal.aborted) setSourceReading(null);
+      }
     }
   }
   function choose(file: File, replace?: ReferenceBinding, inline = false) {
