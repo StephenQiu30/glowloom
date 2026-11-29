@@ -1,5 +1,6 @@
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
+  hasCanvasPendingIntent,
   openCanvasPendingJournal,
   type CanvasPendingJournal,
   type CanvasPendingJournalFactory,
@@ -265,6 +266,7 @@ export class CanvasYjsLiveSession {
   private online = false;
   private permitted = false;
   private disposed = false;
+  private closingDraftProtection?: "PENDING" | "UNAVAILABLE";
   private failures = 0;
   private interruptedAt?: number;
   private lastFrameAt?: number;
@@ -395,6 +397,7 @@ export class CanvasYjsLiveSession {
     baseline: PromptDraft | null = null,
     reason = "生成输入尚未同步",
   ) => {
+    if (this.disposed) return;
     validatePromptDraft(input);
     const retained = {
       draft: structuredClone(input),
@@ -584,6 +587,7 @@ export class CanvasYjsLiveSession {
     composer: ComposerSession,
     serverDraft?: PromptDraft | null,
   ) => {
+    if (this.disposed) return () => {};
     this.inputBindings.get(nodeID)?.cleanup();
     const boundNode = this.view.document?.nodes.find(
       (node) => node.id === nodeID,
@@ -644,29 +648,35 @@ export class CanvasYjsLiveSession {
     composer.editor.view.dom.addEventListener("compositionstart", protect);
     composer.editor.view.dom.addEventListener("compositionend", protect);
     binding.cleanup = () => {
-      if (
-        !composer.editor.isDestroyed &&
-        composerFingerprint(readableInput(composer)) !== binding.cleanEditor
-      )
-        this.retainInputDraft(
-          nodeID,
-          readableInput(composer),
-          binding.baseline,
-          "生成输入尚未同步，已保留本页草稿",
-        );
-      protect();
-      unregister();
-      composer.editor.off("transaction", onTransaction);
-      if (!composer.editor.isDestroyed) {
-        composer.editor.view.dom.removeEventListener("input", protect);
-        composer.editor.view.dom.removeEventListener(
-          "compositionstart",
-          protect,
-        );
-        composer.editor.view.dom.removeEventListener("compositionend", protect);
+      if (this.inputBindings.get(nodeID) !== binding) return;
+      this.inputBindings.delete(nodeID);
+      try {
+        if (
+          !composer.editor.isDestroyed &&
+          composerFingerprint(readableInput(composer)) !== binding.cleanEditor
+        )
+          this.retainInputDraft(
+            nodeID,
+            readableInput(composer),
+            binding.baseline,
+            "生成输入尚未同步，已保留本页草稿",
+          );
+        protect();
+      } finally {
+        unregister();
+        composer.editor.off("transaction", onTransaction);
+        if (!composer.editor.isDestroyed) {
+          composer.editor.view.dom.removeEventListener("input", protect);
+          composer.editor.view.dom.removeEventListener(
+            "compositionstart",
+            protect,
+          );
+          composer.editor.view.dom.removeEventListener(
+            "compositionend",
+            protect,
+          );
+        }
       }
-      if (this.inputBindings.get(nodeID) === binding)
-        this.inputBindings.delete(nodeID);
     };
     this.inputBindings.set(nodeID, binding);
     this.refreshInputBindings();
@@ -1130,6 +1140,7 @@ export class CanvasYjsLiveSession {
     this.view = {
       ...this.view,
       unsafeToLeave:
+        !!this.closingDraftProtection ||
         this.gesture ||
         hasLocalMedia ||
         !!this.restoreCommand ||
@@ -1139,7 +1150,8 @@ export class CanvasYjsLiveSession {
           (!this.journal || !session?.protected || !!session.journalError)),
       recoveryRemaining: this.journal?.remaining ?? 0,
       localPersistence:
-        this.config.recoveryJournal === false
+        this.closingDraftProtection ??
+        (this.config.recoveryJournal === false
           ? "MEMORY"
           : this.journalError || session?.journalError
             ? "UNAVAILABLE"
@@ -1147,7 +1159,7 @@ export class CanvasYjsLiveSession {
               ? "PROTECTED"
               : this.journal
                 ? "PENDING"
-                : "CHECKING",
+                : "CHECKING"),
       inputDrafts,
       connected: this.online,
       writable:
@@ -1161,8 +1173,9 @@ export class CanvasYjsLiveSession {
       canUndo: !!this.undoManager?.canUndo(),
       canRedo: !!this.undoManager?.canRedo(),
       phase:
-        this.config.recoveryJournal !== false &&
-        (this.journalError || session?.journalError)
+        this.closingDraftProtection === "UNAVAILABLE" ||
+        (this.config.recoveryJournal !== false &&
+          (this.journalError || session?.journalError))
           ? "本机草稿保存失败，请勿关闭页面"
           : this.uploads.size
             ? "素材上传中"
@@ -1234,6 +1247,7 @@ export class CanvasYjsLiveSession {
   }
   start() {
     this.disposed = false;
+    this.closingDraftProtection = undefined;
     window.addEventListener("online", this.resume);
     window.addEventListener("pageshow", this.restored);
     this.journalReady = this.config.recoveryJournal === false;
@@ -1275,11 +1289,17 @@ export class CanvasYjsLiveSession {
     }
   };
   private restored = (event: PageTransitionEvent) => {
-    if (event.persisted) {
-      this.permitted = false;
-      void this.reconnect(true);
-    }
+    if (event.persisted) this.renewAccess();
   };
+  private setWritePermission(permitted: boolean) {
+    this.permitted = permitted;
+    if (!permitted && this.view.writable) this.emit();
+  }
+  private renewAccess() {
+    this.online = false;
+    this.setWritePermission(false);
+    void this.reconnect(true);
+  }
   private connect() {
     if (this.disposed || this.renewal || !this.journalReady) return;
     const url = new URL(
@@ -1325,6 +1345,7 @@ export class CanvasYjsLiveSession {
           await this.receive(JSON.parse(String(event.data)) as Packet);
         })
         .catch((cause) => {
+          if (this.socket !== socket || this.disposed) return;
           this.emit({
             message: cause instanceof Error ? cause.message : "协作消息无效",
           });
@@ -1391,6 +1412,14 @@ export class CanvasYjsLiveSession {
       try {
         await this.config.renew(abort.signal);
       } catch (cause) {
+        if (this.disposed || abort.signal.aborted) return;
+        if (
+          cause instanceof RequestError &&
+          [403, 404].includes(cause.status)
+        ) {
+          this.stop("access_revoked");
+          return;
+        }
         this.permitted = false;
         this.emit({
           message: cause instanceof Error ? cause.message : "请重新登录",
@@ -1504,6 +1533,12 @@ export class CanvasYjsLiveSession {
       this.setPeers(packet.presence ?? []);
       return;
     }
+    if (
+      packet.type === "error" &&
+      packet.status === 409 &&
+      packet.code === "canvas_read_only"
+    )
+      this.permitted = false;
     const control = packet.op_id && this.controls.get(packet.op_id);
     if (control && packet.type === "error" && (packet.status ?? 503) < 500) {
       clearTimeout(control.timer);
@@ -1511,8 +1546,10 @@ export class CanvasYjsLiveSession {
       if (this.restoreCommand?.op_id === packet.op_id)
         this.restoreCommand = null;
       control.reject(problem(packet.code ?? "Control rejected"));
-      this.emit();
-      if (![401, 403, 404].includes(packet.status ?? 0)) return;
+      if (![401, 403, 404].includes(packet.status ?? 0)) {
+        this.emit();
+        return;
+      }
     } else if (
       control &&
       ["yjs_history", "yjs_version", "yjs_restore_ack"].includes(packet.type)
@@ -1533,27 +1570,13 @@ export class CanvasYjsLiveSession {
         return;
       }
       if ([401, 403, 404].includes(packet.status ?? 0)) {
-        this.permitted = false;
         if (packet.status !== 401) {
-          this.captureTextDrafts();
-          await this.session?.protect();
-          this.session?.destroy();
-          this.session = null;
-          this.dto = null;
-          this.draft = null;
-          this.emit({
-            document: null,
-            dto: null,
-            inputDrafts: {},
-            recovery: [],
-            message: "画布访问权限已失效",
-          });
-          this.stop();
+          this.stop("access_revoked");
           return;
         }
         this.closeReason = "access_expired";
         this.noteInterruption();
-        void this.reconnect(true);
+        this.renewAccess();
         return;
       }
       this.rejectRPC(problem(packet.code ?? "协作暂不可用"));
@@ -1589,7 +1612,7 @@ export class CanvasYjsLiveSession {
         throw problem("画布协作身份无效");
       this.dto = state.document;
       this.online = true;
-      this.permitted = !!state.document.permissions?.write;
+      this.setWritePermission(!!state.document.permissions?.write);
       this.failures = 0;
       this.interruptedAt = undefined;
       this.closeReason = "peer_close";
@@ -1625,21 +1648,27 @@ export class CanvasYjsLiveSession {
             stored ? archiveRecovery(stored, initial) : undefined,
           );
       }
-      if (this.session!.confirmed.epoch !== state.epoch) {
+      const session = this.session!;
+      if (session.confirmed.epoch !== state.epoch) {
         this.epochPending = initial;
         this.emit({ message: "画布版本已切换，正在查证原提交并保留本页输入" });
         queueMicrotask(() => void this.adoptEpoch());
         return;
-      } else await this.session!.receive({ ...initial, snapshot: true });
-      if (this.session?.status === "REJECTED" && !this.session.inFlight) {
-        const record = archiveRecovery(this.session.record(), initial);
+      }
+      await session.receive({ ...initial, snapshot: true });
+      if (this.disposed || this.session !== session) return;
+      if (session.status === "REJECTED" && !session.inFlight) {
+        const record = archiveRecovery(session.record(), initial);
         if (this.config.recoveryJournal !== false)
           await this.journal!.put(record);
+        if (this.disposed || this.session !== session) return;
         this.sealedOriginalMissing = false;
         this.makeSession(initial, record);
       }
       this.emit({ migration: false, message: "" });
-      if (this.config.recoveryJournal !== false) await this.session?.protect();
+      const current = this.session;
+      if (this.config.recoveryJournal !== false) await current?.protect();
+      if (this.disposed || this.session !== current) return;
       this.render();
       this.schedule();
       return;
@@ -1701,15 +1730,19 @@ export class CanvasYjsLiveSession {
       const recovery = archiveRecovery(session.record(), initial);
       if (this.config.recoveryJournal !== false)
         await this.journal!.put(recovery);
+      if (this.disposed || this.session !== session) return;
       this.epochPending = null;
       this.makeSession(initial, recovery);
-      if (this.journal) await this.session?.protect();
+      const adopted = this.session;
+      if (this.journal) await adopted?.protect();
+      if (this.disposed || this.session !== adopted) return;
       this.emit({ message: "" });
       this.render();
     } catch (cause) {
-      this.emit({
-        message: cause instanceof Error ? cause.message : "版本切换需要处理",
-      });
+      if (!this.disposed)
+        this.emit({
+          message: cause instanceof Error ? cause.message : "版本切换需要处理",
+        });
     } finally {
       this.switchingEpoch = false;
     }
@@ -1816,7 +1849,9 @@ export class CanvasYjsLiveSession {
   }
 
   private async archiveMissingOriginal(initial: CommittedState) {
-    const record = this.session!.record();
+    const session = this.session;
+    if (!session || this.disposed) return;
+    const record = session.record();
     const original = record.inFlight;
     const settled: RecoveryRecord<ServiceGraph> = {
       ...record,
@@ -1836,11 +1871,14 @@ export class CanvasYjsLiveSession {
     const recovery = archiveRecovery(settled, initial);
     if (this.config.recoveryJournal !== false)
       await this.journal!.put(recovery);
+    if (this.disposed || this.session !== session) return;
     this.journalError = null;
     this.epochPending = null;
     this.sealedOriginalMissing = false;
     this.makeSession(initial, recovery);
-    if (this.journal) await this.session?.protect();
+    const adopted = this.session;
+    if (this.journal) await adopted?.protect();
+    if (this.disposed || this.session !== adopted) return;
     this.emit({ message: "" });
     this.render();
   }
@@ -2079,9 +2117,17 @@ export class CanvasYjsLiveSession {
     }
   };
   private captureTextDrafts() {
-    for (const [id, entry] of this.draftReaders)
-      if (entry.session === this.session)
+    const failures: unknown[] = [];
+    for (const [id, entry] of this.draftReaders) {
+      if (entry.session !== this.session) continue;
+      try {
         entry.session.setTextDraft(id, entry.read());
+      } catch (cause) {
+        failures.push(cause);
+      }
+    }
+    if (failures.length)
+      throw new AggregateError(failures, "读取本机文字草稿失败");
   }
   rename = (name: string) => {
     const value = name.trim();
@@ -2290,21 +2336,64 @@ export class CanvasYjsLiveSession {
     if (!this.online) this.resume();
     else this.schedule();
   };
-  stop() {
-    this.captureTextDrafts();
+  stop(reason?: "access_revoked") {
+    if (this.disposed) return;
+    if (reason === "access_revoked") {
+      this.dto = null;
+      this.draft = null;
+      this.rendered = null;
+    }
+    let captureFailed = false;
+    try {
+      this.captureTextDrafts();
+    } catch {
+      captureFailed = true;
+    }
+    for (const binding of this.inputBindings.values()) {
+      try {
+        binding.cleanup();
+      } catch {
+        captureFailed = true;
+      }
+    }
+    this.inputGuards.clear();
     const session = this.session,
       journal = this.journal;
+    let needsProtection = false;
+    if (
+      session &&
+      !session.protected &&
+      this.config.recoveryJournal !== false
+    ) {
+      try {
+        needsProtection = hasCanvasPendingIntent(session.record());
+      } catch {
+        captureFailed = true;
+      }
+    }
+    if (captureFailed || (needsProtection && !journal))
+      this.closingDraftProtection = "UNAVAILABLE";
+    else if (needsProtection) this.closingDraftProtection = "PENDING";
+    const lifecycle = ++this.journalLifecycle;
+    const completeProtection = (saved: boolean) => {
+      if (
+        this.journalLifecycle !== lifecycle ||
+        this.closingDraftProtection !== "PENDING"
+      )
+        return;
+      this.closingDraftProtection = saved ? undefined : "UNAVAILABLE";
+      this.emit();
+    };
     if (journal)
       void (async () => {
-        await session?.protect();
+        const saved = (await session?.protect()) === true;
         await journal.close();
-      })();
+        return saved;
+      })().then(completeProtection, () => completeProtection(false));
     this.journal = null;
     this.journalReady = false;
-    this.journalLifecycle++;
     this.disposed = true;
     clearTimeout(this.cursorTimer);
-    this.setPeers([]);
     for (const control of this.controls.values()) {
       clearTimeout(control.timer);
       control.reject(problem("Canvas closed"));
@@ -2331,8 +2420,16 @@ export class CanvasYjsLiveSession {
     this.receipts.clear();
     this.online = false;
     this.permitted = false;
-    this.emit();
-    for (const binding of this.inputBindings.values()) binding.cleanup();
-    this.inputGuards.clear();
+    this.emit(
+      reason === "access_revoked"
+        ? {
+            document: null,
+            dto: null,
+            inputDrafts: {},
+            message: "画布访问权限已失效",
+          }
+        : undefined,
+    );
+    this.setPeers([]);
   }
 }

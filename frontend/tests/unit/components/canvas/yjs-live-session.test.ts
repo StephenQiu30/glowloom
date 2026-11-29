@@ -660,15 +660,28 @@ it("does not retry renewal when current account authority is denied", async () =
   vi.useFakeTimers();
   try {
     const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
-    const { sockets } = setup(false, renew);
+    const { client, sockets } = setup(false, renew);
     await vi.advanceTimersByTimeAsync(0);
     sockets[0].close();
     await vi.advanceTimersByTimeAsync(60000);
     expect(renew).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(1);
+    expect(client.getSnapshot().document).toBeNull();
+    expect(client.getSnapshot().writable).toBe(false);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("uses a canvas read-only rejection as write authority before the next heartbeat", async () => {
+  const { client, sockets } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  sockets[0].receive({ type: "error", status: 409, code: "canvas_read_only" });
+  await vi.waitFor(() =>
+    expect(client.getSnapshot().message).toBe("canvas_read_only"),
+  );
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(client.getSnapshot().document).not.toBeNull();
 });
 
 async function acknowledgeAfterLaterSnapshot(lostOriginal = false) {
@@ -1265,7 +1278,7 @@ it.each(["server", "local"] as const)(
   },
 );
 it.each(["delete", "revoke"])(
-  "%s preserves unsynchronized composer input after unbinding",
+  "%s keeps unsynchronized input readable only with canvas access",
   async (action) => {
     const f = inputFixture();
     await vi.waitFor(() =>
@@ -1284,10 +1297,15 @@ it.each(["delete", "revoke"])(
       ).toBe(false),
     );
     unbind();
-    expect(JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft)).toContain(
-      "本页未同步",
-    );
-    expect(() => f.client.resolveInputDraft(f.nodeID, "local")).toThrow();
+    if (action === "delete") {
+      expect(
+        JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft),
+      ).toContain("本页未同步");
+      expect(() => f.client.resolveInputDraft(f.nodeID, "local")).toThrow();
+    } else {
+      expect(composer.editor.getText()).toBe("本页未同步");
+      expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+    }
     await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
   },
 );
@@ -2601,12 +2619,19 @@ it("connection media projection rejects unfinished local bytes and strips only a
   ).toThrow();
 });
 
-async function durableSessionFixture() {
-  const seed = setup();
+async function durableSessionFixture(twoNodes = false) {
+  const seed = setup(twoNodes);
   seed.client.stop();
   const records = new Map<string, RecoveryRecord<ServiceGraph>>(),
     locks = new Set<string>();
   let failWrites = false;
+  let blockedWrite: { started: () => void; release: Promise<void> } | undefined;
+  const waitForWrite = async () => {
+    const blocked = blockedWrite;
+    if (!blocked) return;
+    blocked.started();
+    await blocked.release;
+  };
   const store: CanvasPendingStore = {
     list: async (namespace) =>
       [...records]
@@ -2614,6 +2639,7 @@ async function durableSessionFixture() {
         .map(([, record]) => structuredClone(record)),
     put: async (namespace, record) => {
       if (failWrites) throw new Error("QuotaExceededError");
+      await waitForWrite();
       records.set(
         namespace + ":" + record.scope.sessionId + ":" + record.scope.epoch,
         structuredClone(record),
@@ -2621,11 +2647,16 @@ async function durableSessionFixture() {
     },
     remove: async (namespace, scope) => {
       if (failWrites) throw new Error("QuotaExceededError");
+      await waitForWrite();
       records.delete(namespace + ":" + scope.sessionId + ":" + scope.epoch);
     },
   };
   const scopeID = crypto.randomUUID();
-  const open = async (actorID = seed.actorID, epoch = seed.state.epoch) => {
+  const open = async (
+    actorID = seed.actorID,
+    epoch = seed.state.epoch,
+    renew: () => Promise<void> = async () => {},
+  ) => {
     const sockets: Socket[] = [];
     const client = new CanvasYjsLiveSession({
       canvasID: seed.state.document.id!,
@@ -2633,7 +2664,7 @@ async function durableSessionFixture() {
       actorID,
       scopeID,
       csrf: () => "csrf-not-journaled",
-      renew: async () => {},
+      renew,
       recoveryJournal: (identity) =>
         openCanvasPendingJournal(identity, {
           store,
@@ -2674,6 +2705,19 @@ async function durableSessionFixture() {
     open,
     close,
     records,
+    activeLeases: () => locks.size,
+    pauseWrites: () => {
+      const started = vi.fn();
+      const release = Promise.withResolvers<void>();
+      blockedWrite = { started, release: release.promise };
+      return {
+        started,
+        release: () => {
+          blockedWrite = undefined;
+          release.resolve();
+        },
+      };
+    },
     failWrites: () => {
       failWrites = true;
     },
@@ -2836,6 +2880,227 @@ it("device recovery cannot cross actor identity and a forbidden response keeps i
     false,
   );
 });
+it.each([403, 404])(
+  "withdraws the revoked canvas before waiting on the device draft (%s)",
+  async (status) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    const next = structuredClone(client.getSnapshot().document!);
+    next.nodes[0].position.x = 777;
+    client.change(next, true);
+    await vi.waitFor(() =>
+      expect(
+        sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
+      ).toBe(true),
+    );
+    const blocked = f.pauseWrites();
+    try {
+      sockets[0].receive({ type: "error", status, code: "access_revoked" });
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getDocumentEpoch()).toBeNull();
+      expect(client.canAccept(next)).toBe(false);
+    } finally {
+      blocked.release();
+    }
+    await f.close(client);
+    expect([...f.records.values()].some((record) => record.inFlight)).toBe(
+      true,
+    );
+  },
+);
+it("publishes a same-epoch write downgrade before persisting the snapshot", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        document: {
+          ...f.state.document,
+          permissions: { read: true, write: false },
+        },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(false));
+    expect(client.getSnapshot().document).not.toBeNull();
+    expect(client.getDocumentEpoch()).toBe(f.state.epoch);
+  } finally {
+    blocked.release();
+  }
+  await f.close(client);
+});
+it("revocation protects an attached composer draft and hides it from the closed session", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const composer = createInputComposer(f);
+  const unbind = client.bindInputComposer(f.nodeID, composer);
+  composer.editor.commands.insertContent("失权前的未提交输入");
+  expect([...f.records.values()]).toHaveLength(0);
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(f.activeLeases()).toBe(1);
+    expect(client.getSnapshot().unsafeToLeave).toBe(true);
+    unbind();
+    client.retainInputDraft(f.nodeID, composer.snapshot().draft);
+    expect(client.getSnapshot().inputDrafts).toEqual({});
+    expect(client.readInputDraft(f.nodeID)).toBeNull();
+  } finally {
+    blocked.release();
+  }
+  await f.close(client);
+  expect(client.getSnapshot().unsafeToLeave).toBe(false);
+  expect(JSON.stringify([...f.records.values()][0]?.forms[f.nodeID])).toContain(
+    "失权前的未提交输入",
+  );
+});
+it("revocation still closes the canvas and warns when a local draft cannot be protected", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const composer = createInputComposer(f);
+  client.bindInputComposer(f.nodeID, composer);
+  composer.editor.commands.insertContent("持久化失败的输入");
+  f.failWrites();
+  sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+  await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot()).toMatchObject({
+    writable: false,
+    inputDrafts: {},
+    unsafeToLeave: true,
+    localPersistence: "UNAVAILABLE",
+  });
+});
+it("revocation closes the connection before notifying presence even if a draft reader throws", async () => {
+  const f = await durableSessionFixture(true);
+  const { client, sockets } = await f.open();
+  const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(() => {
+    throw new Error("fixture draft reader failure");
+  });
+  const otherNode = f.state.document.nodes![1].id!;
+  const unregisterOther = client.textBinding(otherNode)!.registerDraftReader!(
+    () => ({
+      schemaVersion: 1,
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "另一个草稿可保留" }],
+          },
+        ],
+      },
+    }),
+  );
+  const snapshots: ReturnType<typeof client.getSnapshot>[] = [];
+  const unsubscribe = client.subscribePresence(() =>
+    snapshots.push(client.getSnapshot()),
+  );
+  try {
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(client.getSnapshot().unsafeToLeave).toBe(true);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({ document: null, writable: false });
+  } finally {
+    unregister();
+    unregisterOther();
+    unsubscribe();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(
+    JSON.stringify([...f.records.values()][0]?.textDrafts[otherNode] ?? null),
+  ).toContain("另一个草稿可保留");
+});
+it("a same-epoch snapshot received before denied renewal cannot clear revocation", async () => {
+  const f = await durableSessionFixture();
+  const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+  const { client, sockets } = await f.open(undefined, undefined, renew);
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].close();
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it("revocation during epoch persistence cannot reopen the closed session", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: { ...f.state, epoch: crypto.randomUUID() },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(client.getDocumentEpoch()).toBeNull();
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().document).toBeNull();
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it.each(["expired credential", "page restoration"])(
+  "suspends edits during renewal after %s",
+  async (trigger) => {
+    const pending = Promise.withResolvers<void>();
+    const renew = vi.fn(() => pending.promise);
+    const { client, sockets, state, actorID } = setup(false, renew);
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    try {
+      if (trigger === "expired credential") {
+        sockets[0].receive({
+          type: "error",
+          status: 401,
+          code: "access_expired",
+        });
+      } else {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      }
+      await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getSnapshot().document).not.toBeNull();
+    } finally {
+      pending.resolve();
+    }
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1].onopen?.();
+    sockets[1].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  },
+);
 it("a device journal quota failure blocks transport submission and never labels the draft protected", async () => {
   const f = await durableSessionFixture(),
     opened = await f.open();
