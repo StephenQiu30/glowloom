@@ -11,10 +11,7 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CinemaCameraPicker } from "./cinema-camera-picker.tsx";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";

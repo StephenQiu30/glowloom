@@ -287,6 +287,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Lint frontend source and architecture boundaries
         run: pnpm exec eslint .
+      - name: Check frontend formatting
+        run: pnpm format:check
       - name: Run frontend business tests
         run: pnpm exec vitest run --maxWorkers=2
       - name: Build frontend and check TypeScript

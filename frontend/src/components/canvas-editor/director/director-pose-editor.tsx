@@ -3,10 +3,7 @@ import { Euler, Quaternion } from "three";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  FieldSet,
-  FieldLegend,
-} from "@/components/ui/field";
+import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { directorPoseBoneDeltas } from "./director-poses.ts";
 import type { DirectorObject, DirectorTransform } from "./director-model.ts";
 const GROUPS = [

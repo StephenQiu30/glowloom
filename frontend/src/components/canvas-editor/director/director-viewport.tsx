@@ -1,8 +1,5 @@
 "use client";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { DirectorNodePoses } from "./director-workspaces.ts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

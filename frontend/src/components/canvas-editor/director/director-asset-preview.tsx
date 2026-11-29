@@ -2,10 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { getMediaPreview } from "@/api/media";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { developmentMediaURL } from "@/lib/development-transport";
 import { Button } from "@/components/ui/button";
 

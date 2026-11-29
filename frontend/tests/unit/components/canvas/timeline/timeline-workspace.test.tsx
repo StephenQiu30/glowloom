@@ -46,12 +46,18 @@ vi.mock("@/components/canvas-editor/timeline/timeline-thumbnail.tsx", () => ({
 vi.mock("@/components/canvas-editor/timeline/timeline-export.tsx", () => ({
   TimelineExport: () => null,
 }));
-vi.mock("@/components/canvas-editor/timeline/timeline-aspect-select.tsx", () => ({
-  TimelineAspectSelect: () => null,
-}));
-vi.mock("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx", () => ({
-  TimelineUploadDialog: vi.fn(() => <div data-testid="batch-upload" />),
-}));
+vi.mock(
+  "@/components/canvas-editor/timeline/timeline-aspect-select.tsx",
+  () => ({
+    TimelineAspectSelect: () => null,
+  }),
+);
+vi.mock(
+  "@/components/canvas-editor/timeline/timeline-upload-dialog.tsx",
+  () => ({
+    TimelineUploadDialog: vi.fn(() => <div data-testid="batch-upload" />),
+  }),
+);
 beforeEach(() => {
   mediaState.media = {};
   mediaState.errors = {};

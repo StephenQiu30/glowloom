@@ -1,19 +1,10 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useRef, useState } from "react";
-import {
-  getMediaPreview,
-  listMediaLibrary,
-} from "@/api/media";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getMediaPreview, listMediaLibrary } from "@/api/media";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   directorProjectQuery,

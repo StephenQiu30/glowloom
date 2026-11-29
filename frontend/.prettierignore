@@ -2,3 +2,6 @@
 node_modules/
 pnpm-lock.yaml
 next-env.d.ts
+
+# Generated compact motion payload, validated by the built-in director motion tests.
+/public/director/motions/quaternius-ual1-standard.json

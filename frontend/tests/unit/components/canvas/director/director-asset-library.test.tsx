@@ -4,14 +4,20 @@ import {
   DirectorAssetLibrary,
   type DirectorAssetLibraryProps,
 } from "@/components/canvas-editor/director/director-asset-library.tsx";
-vi.mock("@/components/canvas-editor/director/director-project-assets.tsx", () => ({
-  DirectorProjectAssets: () => <p>项目素材列表</p>,
-}));
-vi.mock("@/components/canvas-editor/director/director-asset-preview.tsx", () => ({
-  DirectorAssetPreview: ({ name }: { name: string }) => (
-    <span role="img" aria-label={name} />
-  ),
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-project-assets.tsx",
+  () => ({
+    DirectorProjectAssets: () => <p>项目素材列表</p>,
+  }),
+);
+vi.mock(
+  "@/components/canvas-editor/director/director-asset-preview.tsx",
+  () => ({
+    DirectorAssetPreview: ({ name }: { name: string }) => (
+      <span role="img" aria-label={name} />
+    ),
+  }),
+);
 afterEach(cleanup);
 function mount(
   tab: DirectorAssetLibraryProps["tab"] = "actors",

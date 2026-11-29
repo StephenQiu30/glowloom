@@ -5,10 +5,7 @@ import { getMediaPreview } from "@/api/media";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
 import { Button } from "@/components/ui/button";
 import { requirePreview } from "@/components/media/library";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import type {
   CanvasSubjectConfig,
   CanvasSubjectMedia,

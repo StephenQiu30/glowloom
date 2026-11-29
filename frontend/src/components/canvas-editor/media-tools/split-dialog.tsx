@@ -3,12 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 // See /licenses/canvas-sources.md.
 import { cn } from "cn";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-} from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

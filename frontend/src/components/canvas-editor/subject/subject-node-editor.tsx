@@ -16,10 +16,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { canonical } from "@/components/generation/draft-save";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasNodeData } from "../types/canvas.ts";

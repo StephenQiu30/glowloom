@@ -3,10 +3,7 @@ import { FieldError } from "@/components/ui/field";
 
 import { useEffect, useId, useRef, useState } from "react";
 import { uploadMediaAsset } from "@/api/media";
-import {
-  mediaError,
-  validateUpload,
-} from "@/components/media/library";
+import { mediaError, validateUpload } from "@/components/media/library";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
 import { Button } from "@/components/ui/button";

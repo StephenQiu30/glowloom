@@ -32,9 +32,12 @@ vi.mock("@/api/canvases", () => ({
   saveDirectorRecovery: vi.fn().mockResolvedValue({ revision: 1 }),
   deleteDirectorRecovery: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/components/canvas-editor/director/director-project-assets.tsx", () => ({
-  DirectorProjectAssets: () => null,
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-project-assets.tsx",
+  () => ({
+    DirectorProjectAssets: () => null,
+  }),
+);
 vi.mock("next/dynamic", () => ({
   default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
     captured.picker = props;
@@ -47,12 +50,15 @@ vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
     return null;
   },
 }));
-vi.mock("@/components/canvas-editor/director/director-import-dialog.tsx", () => ({
-  DirectorImportDialog: (props: DirectorImportDialogProps) => {
-    captured.importer = props;
-    return <div data-testid="local-import" />;
-  },
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-import-dialog.tsx",
+  () => ({
+    DirectorImportDialog: (props: DirectorImportDialogProps) => {
+      captured.importer = props;
+      return <div data-testid="local-import" />;
+    },
+  }),
+);
 vi.mock("@/components/canvas-editor/director/director-capture.tsx", () => ({
   DirectorCapture: () => null,
   DirectorGallery: () => null,

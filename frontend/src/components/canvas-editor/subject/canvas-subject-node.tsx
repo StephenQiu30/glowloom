@@ -16,10 +16,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import {
-  getSubjectVersion,
-  listSubjects,
-} from "@/api/subjects";
+import { getSubjectVersion, listSubjects } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
@@ -51,10 +48,7 @@ import {
   type UnifiedSubjectPage,
   type SubjectMedia,
 } from "@/components/subjects/unified-contracts";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { canonical } from "@/components/generation/draft-save";
 import { requireCanvasSubjectVersion } from "@/components/canvas/lib/canvas-subject-source";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";

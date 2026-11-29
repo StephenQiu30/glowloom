@@ -1,8 +1,5 @@
 "use client";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 import { useEffect, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
@@ -11,18 +8,11 @@ import {
   getAssetCommand,
   saveMyAsset,
 } from "@/components/canvas/runtime/api/asset-bff";
-import {
-  ApiError,
-  unwrap,
-} from "@/components/canvas/runtime/lib/request";
+import { ApiError, unwrap } from "@/components/canvas/runtime/lib/request";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
   DialogContent,

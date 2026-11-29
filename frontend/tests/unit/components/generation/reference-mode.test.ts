@@ -220,7 +220,16 @@ it("默认模型跳过不可用及不兼容参考，按服务端目录顺序选�
     ...model,
     current_version: {
       ...model.current_version,
-      param_schema: [{ field: "size", label: "尺寸", type: "string", component: "select", enum: ["1024"], default: "1024" }],
+      param_schema: [
+        {
+          field: "size",
+          label: "尺寸",
+          type: "string",
+          component: "select",
+          enum: ["1024"],
+          default: "1024",
+        },
+      ],
       limits: { ...model.current_version?.limits, max_outputs: 2 },
     },
   };

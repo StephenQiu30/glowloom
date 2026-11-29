@@ -30,9 +30,12 @@ vi.mock("@/components/ui/dialog", () => ({
 vi.mock("@/api/canvases", () => ({
   readDirectorRecovery: vi.fn().mockResolvedValue({ draft: null }),
 }));
-vi.mock("@/components/canvas-editor/director/director-project-assets.tsx", () => ({
-  DirectorProjectAssets: () => null,
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-project-assets.tsx",
+  () => ({
+    DirectorProjectAssets: () => null,
+  }),
+);
 vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
   DirectorViewport: (props: ComponentProps<typeof DirectorViewport>) => {
     captured.viewport = props;

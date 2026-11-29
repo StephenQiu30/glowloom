@@ -15,10 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useSubjectVoiceJob } from "@/components/subjects/unified-voice-job";
 import { UnifiedSubjectVoiceControls } from "@/components/subjects/unified-voice-controls";
 import type { SelectedSubjectMedia } from "@/components/subjects/unified-contracts";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import {
   projectSubjectMedia,
   type CanvasSubjectMedia,

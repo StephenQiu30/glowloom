@@ -18,9 +18,12 @@ vi.mock("@/lib/request", () => ({
   getSessionGeneration: () => 0,
   RequestError: class extends Error {},
 }));
-vi.mock("@/components/canvas-editor/director/director-asset-preview.tsx", () => ({
-  DirectorProjectAssetPreview: () => <span>真实预览入口</span>,
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-asset-preview.tsx",
+  () => ({
+    DirectorProjectAssetPreview: () => <span>真实预览入口</span>,
+  }),
+);
 const projectID = "10000000-0000-4000-8000-000000000001";
 const asset = {
   id: "10000000-0000-4000-8000-000000000002",

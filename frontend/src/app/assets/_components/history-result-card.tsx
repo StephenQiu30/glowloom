@@ -106,7 +106,9 @@ export function HistoryResultCard({
           {title}
         </span>
         <span className="w-full truncate text-xs text-muted-foreground">
-          {[generationStatusLabel(card.task), metadata].filter(Boolean).join(" · ")}
+          {[generationStatusLabel(card.task), metadata]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
         <span className="w-full truncate text-xs text-muted-foreground">
           {new Date(card.task.create_time).toLocaleString("zh-CN")}

@@ -8,10 +8,7 @@ import {
   Focus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cinemaCatalog, type CinemaCamera } from "./cinema-kit-model.ts";
 import { CinemaPreview, cinemaPreviewAsset } from "./cinema-preview.tsx";
 
