@@ -81,13 +81,15 @@ export function CanvasSubjectNode({
   );
   const node = view.document?.nodes.find((item) => item.id === nodeID);
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<{
+  const [editorDraft, setEditorDraft] = useState<{
+    owner: typeof owner;
     initialSelection?: {
       target: SubjectMediaTarget;
       upload?: boolean;
       canvas?: boolean;
     };
   } | null>(null);
+  const editing = editorDraft?.owner === owner ? editorDraft : null;
   const canvasButton = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
   const descriptionButton = useRef<HTMLButtonElement>(null);
@@ -403,7 +405,7 @@ export function CanvasSubjectNode({
           size="icon-sm"
           aria-label="编辑主体"
           disabled={!canEdit}
-          onClick={() => setEditing({})}
+          onClick={() => setEditorDraft({ owner })}
         >
           <Settings2 data-icon="inline-start" />
         </Button>
@@ -480,7 +482,8 @@ export function CanvasSubjectNode({
                   size="sm"
                   disabled={!canEdit}
                   onClick={() =>
-                    setEditing({
+                    setEditorDraft({
+                      owner,
                       initialSelection: { target: "primary", canvas: true },
                     })
                   }
@@ -493,7 +496,10 @@ export function CanvasSubjectNode({
                   size="sm"
                   disabled={!canEdit}
                   onClick={() =>
-                    setEditing({ initialSelection: { target: "primary" } })
+                    setEditorDraft({
+                      owner,
+                      initialSelection: { target: "primary" },
+                    })
                   }
                 >
                   <FolderOpen data-icon="inline-start" />
@@ -504,7 +510,8 @@ export function CanvasSubjectNode({
                   size="sm"
                   disabled={!canEdit}
                   onClick={() =>
-                    setEditing({
+                    setEditorDraft({
+                      owner,
                       initialSelection: { target: "primary", upload: true },
                     })
                   }
@@ -597,14 +604,26 @@ export function CanvasSubjectNode({
           actorID={actorID}
           scopeID={scopeID}
           client={client}
+          context={context}
           node={node}
           subject={subject}
           projectID={projectID}
           initialSelection={editing.initialSelection}
           onClose={() => {
-            setEditing(null);
-            if (editing.initialSelection?.canvas)
-              queueMicrotask(() => canvasButton.current?.focus());
+            const signal = activeCardSignal();
+            if (!signal) return;
+            setEditorDraft(null);
+            if (editing.initialSelection?.canvas) {
+              const epoch = client.getDocumentEpoch();
+              queueMicrotask(() => {
+                if (
+                  !signal.aborted &&
+                  context.isCurrent() &&
+                  client.getDocumentEpoch() === epoch
+                )
+                  canvasButton.current?.focus();
+              });
+            }
           }}
         />
       )}

@@ -8,7 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasSubjectNode } from "@/components/canvas-editor/subject/canvas-subject-node.tsx";
-import { CanvasMediaSelectionContext } from "@/components/canvas-editor/lib/canvas-media-selection.ts";
+import {
+  CanvasMediaSelectionContext,
+  type CanvasMediaSelection,
+} from "@/components/canvas-editor/lib/canvas-media-selection.ts";
 import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
@@ -53,7 +56,7 @@ afterEach(() => {
   success.mockReset();
 });
 function setup(
-  select = vi.fn(
+  select: CanvasMediaSelection | null = vi.fn(
     async () => null as ReturnType<typeof createCanvasNode> | null,
   ),
 ) {
@@ -452,7 +455,107 @@ it("画布选择取消不写入并恢复卡片入口", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-it("画布主媒体选中后填充原节点并只提交一次", async () => {
+it("卡片直选不可用时打开设置并显示原因", async () => {
+  const h = setup(null);
+  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "画布选择暂不可用",
+  );
+  expect(screen.getByRole("dialog", { name: "编辑画布主体" })).toBeTruthy();
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+it("空间退休同步取消主体设置的画布选择", async () => {
+  const pending =
+    Promise.withResolvers<Awaited<ReturnType<CanvasMediaSelection>>>();
+  const select = vi.fn<CanvasMediaSelection>(() => pending.promise);
+  const h = setup(select);
+  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await waitFor(() => expect(select).toHaveBeenCalledOnce());
+  const signal = select.mock.calls[0][2];
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    pending.resolve(null);
+  });
+  expect(h.client.change).not.toHaveBeenCalled();
+  expect(api.preview).not.toHaveBeenCalled();
+});
+
+it.each(["空间退休", "卡片卸载"])(
+  "主体设置已提交时，%s只取消其保存等待",
+  async (retirement) => {
+    const h = setup();
+    const pending = Promise.withResolvers<API.DocumentDTO>();
+    h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+    fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "主体名称" }), {
+      target: { value: "主体设置名称" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+    expect(h.client.change).toHaveBeenCalledOnce();
+    const signal = h.client.waitForSaved.mock.calls[0][1];
+    await act(async () => {
+      if (retirement === "空间退休") setCreationScope(null);
+      else h.unmount();
+      expect(signal?.aborted).toBe(true);
+      pending.resolve({});
+    });
+    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.current().title).toBe("主体设置名称");
+    expect(screen.queryByRole("dialog", { name: "编辑画布主体" })).toBeNull();
+  },
+);
+
+it("主体设置保存失败后只检查回执，成功后关闭", async () => {
+  const h = setup();
+  h.client.waitForSaved.mockRejectedValueOnce(new Error("模拟保存未确认"));
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "主体名称" }), {
+    target: { value: "主体设置名称" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("模拟保存未确认");
+  fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.client.waitForSaved).toHaveBeenCalledTimes(2);
+  expect(h.client.change).toHaveBeenCalledOnce();
+});
+
+it("主体设置在 epoch 变化后保留内容并忽略旧保存回执", async () => {
+  const h = setup();
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+  const name = screen.getByRole("textbox", { name: "主体名称" });
+  fireEvent.change(name, { target: { value: "主体设置名称" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  await act(async () => {
+    h.epoch();
+    expect(h.client.waitForSaved.mock.calls[0][0]).toThrow(
+      "画布、账号或空间已变化",
+    );
+    pending.resolve({});
+  });
+  expect(screen.getByRole("alert").textContent).toContain("请重新打开主体编辑");
+  expect((name as HTMLInputElement).value).toBe("主体设置名称");
+  expect(h.client.change).toHaveBeenCalledOnce();
+});
+
+it("设置内取消画布选择后恢复来源按钮焦点", async () => {
+  const pending = Promise.withResolvers<null>();
+  const select = vi.fn<CanvasMediaSelection>(() => pending.promise);
+  const h = setup(select);
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+  fireEvent.click(screen.getByRole("button", { name: "从画布添加" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await act(async () => pending.resolve(null));
+  const trigger = await screen.findByRole("button", { name: "从画布添加" });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+function setupCanvasImageSelection() {
   const source = createCanvasNode("image", { x: 500, y: 0 });
   const assetID = "22222222-2222-4222-8222-222222222222";
   source.serviceData = {
@@ -461,16 +564,70 @@ it("画布主媒体选中后填充原节点并只提交一次", async () => {
     node_action: "resource",
     media_ref: { asset_id: assetID },
   };
-  const select = vi.fn(async () => source);
+  const select = vi.fn<CanvasMediaSelection>(async () => source);
   const h = setup(select);
   act(() => h.addSource(source));
-  api.preview.mockResolvedValue({
-    asset: { id: assetID, project_id: h.pid, revision: 1, kind: "image" },
+  const asset = { id: assetID, project_id: h.pid, revision: 1, kind: "image" };
+  return { ...h, asset, select };
+}
+
+it("空间退休中止正在读取的画布素材预览并丢弃迟到回执", async () => {
+  const h = setupCanvasImageSelection();
+  const pending = Promise.withResolvers<{ asset: API.AssetSummary }>();
+  api.preview.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  const signal = api.preview.mock.calls[0][1].signal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    pending.resolve({ asset: h.asset });
   });
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+it("画布选择拒绝同类型的其他素材回执", async () => {
+  const h = setupCanvasImageSelection();
+  api.preview.mockResolvedValue({
+    asset: { ...h.asset, id: "33333333-3333-4333-8333-333333333333" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "所选节点素材已变化，请重新选择",
+  );
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+
+it("卡片直选失败后，设置内重新选择只修改草稿或恢复来源焦点", async () => {
+  const h = setupCanvasImageSelection();
+  api.preview.mockRejectedValueOnce(new Error("模拟素材读取失败"));
+  fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "模拟素材读取失败",
+  );
+
+  h.select.mockImplementationOnce(async () => null);
+  fireEvent.click(screen.getByRole("button", { name: "从画布添加" }));
+  const trigger = await screen.findByRole("button", { name: "从画布添加" });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+  api.preview.mockResolvedValue({ asset: h.asset });
+  fireEvent.click(trigger);
+  await screen.findByRole("button", { name: "移除主媒体并清除主体" });
+  expect(h.client.change).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(subjectConfig(h.current()).local?.primary?.asset_id).toBe(h.asset.id);
+});
+
+it("画布主媒体选中后填充原节点并只提交一次", async () => {
+  const h = setupCanvasImageSelection();
+  api.preview.mockResolvedValue({ asset: h.asset });
   fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
   await waitFor(() => expect(h.client.change).toHaveBeenCalledTimes(1));
   expect(h.current().id).toBe(h.node.id);
-  expect(subjectConfig(h.current()).local?.primary?.asset_id).toBe(assetID);
+  expect(subjectConfig(h.current()).local?.primary?.asset_id).toBe(h.asset.id);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 it("epoch变化时不提交卡片输入", async () => {
