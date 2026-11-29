@@ -116,6 +116,9 @@ export function SubjectNodeEditor({
   function sameEpoch() {
     return client.getDocumentEpoch() === baseline.epoch;
   }
+  function canAdoptVoice() {
+    return sameEpoch() && client.getSnapshot().writable;
+  }
   function checkEpoch() {
     if (!sameEpoch()) throw new Error(epochChanged);
   }
@@ -474,15 +477,12 @@ export function SubjectNodeEditor({
             <h3>音色</h3>
             <SubjectNodeVoice
               actorID={actorID}
+              context={context}
               scopeID={scopeID}
               projectID={projectID}
-              disabled={
-                !local.primary ||
-                busy ||
-                applied ||
-                liveEpoch !== baseline.epoch ||
-                !client.getSnapshot().writable
-              }
+              disabled={!local.primary || busy || applied || !canAdoptVoice()}
+              canAdopt={canAdoptVoice}
+              subscribeCanvas={client.subscribe}
               onReady={(name, media) => {
                 active();
                 change({ ...local, voice: { name, media } });

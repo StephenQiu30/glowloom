@@ -1,6 +1,6 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   createMediaTransfer,
   retryMediaTransfer,
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useSubjectVoiceJob } from "@/components/subjects/unified-voice-job";
 import { UnifiedSubjectVoiceControls } from "@/components/subjects/unified-voice-controls";
 import type { SelectedSubjectMedia } from "@/components/subjects/unified-contracts";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import type { RequestContext } from "@/lib/request";
 import {
   projectSubjectMedia,
   type CanvasSubjectMedia,
@@ -25,15 +25,21 @@ import { requireVoiceTransfer } from "./subject-voice-transfer.ts";
 type Attempt = { key: string; input: API.TransferInput; job?: API.TransferJob };
 export function SubjectNodeVoice({
   actorID,
+  context,
   scopeID,
   projectID,
   disabled,
+  canAdopt,
+  subscribeCanvas,
   onReady,
 }: {
   actorID: string;
+  context: RequestContext;
   scopeID: string;
   projectID: string;
   disabled: boolean;
+  canAdopt: () => boolean;
+  subscribeCanvas: (listener: () => void) => () => void;
   onReady: (name: string, media: CanvasSubjectMedia) => void;
 }) {
   const [ready, setReady] = useState<{
@@ -49,7 +55,7 @@ export function SubjectNodeVoice({
   } | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const lock = useRef(false);
+  const publishVoice = useRef(onReady);
   const attempt = useRef<Attempt | null>(null),
     flight = useRef<AbortController | null>(null);
   const voice = useSubjectVoiceJob({
@@ -64,29 +70,42 @@ export function SubjectNodeVoice({
       setError("");
     },
   });
-  useEffect(() => () => flight.current?.abort(), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    publishVoice.current = onReady;
+  }, [onReady]);
+  useLayoutEffect(() => {
+    return () => {
+      flight.current?.abort();
+      flight.current = null;
+    };
+  }, []);
+  useLayoutEffect(() => {
     if (disabled) flight.current?.abort();
   }, [disabled]);
   async function adopt(action?: "retry" | "reconcile") {
-    if (!ready || busy || disabled || lock.current) return;
-    lock.current = true;
+    if (
+      !ready ||
+      disabled ||
+      flight.current ||
+      !context.isCurrent() ||
+      !canAdopt()
+    )
+      return;
     const controller = new AbortController();
     flight.current = controller;
-    const session = getSessionGeneration(),
-      scope = getScopeGeneration();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    const unsubscribe = subscribeCanvas(() => {
+      if (!canAdopt()) controller.abort();
+    });
+    signal.addEventListener("abort", unsubscribe, { once: true });
     const active = () => {
-      if (
-        controller.signal.aborted ||
-        session !== getSessionGeneration() ||
-        scope !== getScopeGeneration()
-      )
-        throw new Error("账号、空间或画布已变化");
+      signal.throwIfAborted();
+      if (!canAdopt()) throw new Error("画布已变化或当前不可编辑");
     };
     setBusy(true);
     setError("");
     try {
-      const options = { signal: controller.signal };
+      const options = { signal };
       if (!attempt.current) {
         const [source, target, detail, project] = await Promise.all([
           listMediaLibrary(
@@ -185,7 +204,10 @@ export function SubjectNodeVoice({
             preview.asset.kind !== "audio"
           )
             throw new Error("项目音频尚未就绪");
-          onReady(ready.name, projectSubjectMedia(preview.asset, projectID));
+          publishVoice.current(
+            ready.name,
+            projectSubjectMedia(preview.asset, projectID),
+          );
           setReady(null);
           attempt.current = null;
           setStarted(false);
@@ -200,31 +222,33 @@ export function SubjectNodeVoice({
         )
           throw new Error("音频转移尚未完成，请恢复读取；不会重新生成音色。");
         await new Promise<void>((resolve, reject) => {
+          signal.throwIfAborted();
           const abort = () => {
             clearTimeout(timer);
-            reject(new Error("已取消读取"));
+            reject(signal.reason);
           };
           const timer = setTimeout(() => {
-            controller.signal.removeEventListener("abort", abort);
+            signal.removeEventListener("abort", abort);
             resolve();
           }, 1200);
-          controller.signal.addEventListener("abort", abort, { once: true });
+          signal.addEventListener("abort", abort, { once: true });
         });
         active();
         value = await getMediaTransfer({ job_id: job.id! }, options);
       }
     } catch (cause) {
-      if (!controller.signal.aborted)
+      if (isCurrent() && canAdopt())
         setError(
           cause instanceof Error
             ? cause.message
             : "音频加入项目尚未确认，请恢复原请求",
         );
     } finally {
-      lock.current = false;
+      if (!signal.aborted) unsubscribe();
+      signal.removeEventListener("abort", unsubscribe);
       if (flight.current === controller) {
         flight.current = null;
-        setBusy(false);
+        if (context.isCurrent()) setBusy(false);
       }
     }
   }
