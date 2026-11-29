@@ -1,10 +1,12 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
   useEffectEvent,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import Link from "next/link";
@@ -15,7 +17,11 @@ import { CanvasLoading } from "@/components/layout/loading-state";
 import { Button } from "@/components/ui/button";
 import { isProjectID } from "@/components/projects/project";
 import { locateCanvas } from "@/api/canvases";
-import { RequestError } from "@/lib/request";
+import {
+  getRequestContext,
+  RequestError,
+  subscribeContextChange,
+} from "@/lib/request";
 
 type CanvasLocation = {
   canvas_id: string;
@@ -35,6 +41,11 @@ export function CanvasLocationGate({
   children: (location: CanvasLocation) => ReactNode;
 }) {
   const space = useSpace();
+  const context = useSyncExternalStore(
+    subscribeContextChange,
+    getRequestContext,
+    () => null,
+  );
   const router = useRouter();
   const search = useSearchParams();
   const [destination, setDestination] = useState<Destination>({
@@ -42,12 +53,15 @@ export function CanvasLocationGate({
   });
   const [attempt, setAttempt] = useState(0);
   const switching = useRef<string | null>(null);
+  const locating = destination.kind === "loading";
 
   useEffect(() => {
+    if (!locating || !context?.scopeID || !context.isCurrent()) return;
     const controller = new AbortController();
-    void locateCanvas({ id: canvasID }, { signal: controller.signal }).then(
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    void locateCanvas({ id: canvasID }, { signal }).then(
       (location) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         if (
           !location ||
           location.canvas_id !== canvasID ||
@@ -67,7 +81,7 @@ export function CanvasLocationGate({
         });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted)
+        if (isCurrent())
           setDestination({
             kind: "error",
             unavailable:
@@ -77,9 +91,14 @@ export function CanvasLocationGate({
       },
     );
     return () => controller.abort();
-  }, [canvasID, attempt]);
+  }, [canvasID, attempt, context, locating]);
 
   const target = destination.kind === "ready" ? destination.location : null;
+  const scopeReady =
+    !!target &&
+    !space.pending &&
+    space.selected?.id === target.scope_id &&
+    context?.scopeID === target.scope_id;
   const unavailableSpace =
     target &&
     !space.pending &&
@@ -108,8 +127,7 @@ export function CanvasLocationGate({
   ]);
 
   useEffect(() => {
-    if (!target || space.selected?.id !== target.scope_id || space.pending)
-      return;
+    if (!target || !scopeReady || !context?.isCurrent()) return;
     if (
       search.get("scope_id") === target.scope_id &&
       search.get("project_id") === target.project_id
@@ -119,7 +137,7 @@ export function CanvasLocationGate({
     params.set("scope_id", target.scope_id);
     params.set("project_id", target.project_id);
     router.replace(`/canvas?${params}`, { scroll: false });
-  }, [target, space.selected?.id, space.pending, router, search]);
+  }, [target, scopeReady, context, router, search]);
 
   const inaccessible =
     (destination.kind === "error" && destination.unavailable) ||
@@ -158,7 +176,6 @@ export function CanvasLocationGate({
         }
       />
     );
-  if (!target || space.pending || space.selected?.id !== target.scope_id)
-    return <CanvasLoading />;
-  return children(target);
+  if (!context || !target || !scopeReady) return <CanvasLoading />;
+  return <Fragment key={context.key}>{children(target)}</Fragment>;
 }

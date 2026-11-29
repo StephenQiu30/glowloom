@@ -1,13 +1,15 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { useEffect, useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasLocationGate } from "@/components/canvas/canvas-location-gate";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 
 const mock = vi.hoisted(() => ({
   request: vi.fn(),
@@ -47,6 +49,7 @@ const content = () => (
 beforeEach(() => {
   vi.clearAllMocks();
   mock.selected = "personal";
+  setCreationScope(mock.selected);
   mock.pending = false;
   mock.error = "";
   mock.spaces = [{ id: "personal" }, { id: team }];
@@ -54,26 +57,119 @@ beforeEach(() => {
   mock.select.mockResolvedValue(undefined);
   mock.request.mockResolvedValue(destination);
 });
-afterEach(cleanup);
-it("resolves old links before connecting and canonicalizes only after selecting the authorized team", async () => {
-  const view = render(content());
-  expect(screen.queryByTestId("editor")).toBeNull();
-  await waitFor(() => expect(mock.select).toHaveBeenCalledWith(team));
-  expect(mock.replace).not.toHaveBeenCalled();
-  mock.pending = true;
-  view.rerender(content());
-  expect(screen.queryByTestId("editor")).toBeNull();
-  mock.pending = false;
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
+it.each(["selection", "request"] as const)(
+  "waits for both scope confirmations before connecting when %s is published first",
+  async (first) => {
+    const view = render(content());
+    expect(screen.queryByTestId("editor")).toBeNull();
+    await waitFor(() => expect(mock.select).toHaveBeenCalledWith(team));
+    expect(mock.replace).not.toHaveBeenCalled();
+    mock.pending = true;
+    view.rerender(content());
+    expect(screen.queryByTestId("editor")).toBeNull();
+    if (first === "selection") {
+      mock.pending = false;
+      mock.selected = team;
+      view.rerender(content());
+      expect(screen.queryByTestId("editor")).toBeNull();
+      expect(mock.replace).not.toHaveBeenCalled();
+      act(() => setCreationScope(team));
+    } else {
+      act(() => setCreationScope(team));
+      expect(screen.queryByTestId("editor")).toBeNull();
+      mock.selected = team;
+      view.rerender(content());
+      expect(screen.queryByTestId("editor")).toBeNull();
+      expect(mock.replace).not.toHaveBeenCalled();
+      mock.pending = false;
+      view.rerender(content());
+    }
+    expect(screen.getByTestId("editor").textContent).toBe(team);
+    await waitFor(() =>
+      expect(mock.replace).toHaveBeenCalledWith(
+        `/canvas?project_id=${project}&canvas_id=${canvas}&scope_id=${team}`,
+        { scroll: false },
+      ),
+    );
+    expect(mock.select).toHaveBeenCalledTimes(1);
+  },
+);
+it("removes the workspace as soon as its request scope retires", async () => {
   mock.selected = team;
-  view.rerender(content());
-  expect(screen.getByTestId("editor").textContent).toBe(team);
-  await waitFor(() =>
-    expect(mock.replace).toHaveBeenCalledWith(
-      `/canvas?project_id=${project}&canvas_id=${canvas}&scope_id=${team}`,
-      { scroll: false },
-    ),
+  setCreationScope(team);
+  render(content());
+  await screen.findByTestId("editor");
+  act(() => setCreationScope(null));
+  expect(screen.queryByTestId("editor")).toBeNull();
+  expect(mock.select).not.toHaveBeenCalled();
+});
+it("restarts a retired in-flight location lookup without publishing its error", async () => {
+  const abandoned = Promise.withResolvers<unknown>();
+  mock.request.mockReturnValueOnce(abandoned.promise);
+  render(content());
+  await waitFor(() => expect(mock.request).toHaveBeenCalledOnce());
+  const signal = mock.request.mock.calls[0][1].signal as AbortSignal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    abandoned.reject(new RequestError("identity_or_scope_changed"));
+  });
+  expect(screen.queryByText("无法打开画布")).toBeNull();
+  expect(mock.request).toHaveBeenCalledOnce();
+  mock.selected = team;
+  act(() => setCreationScope(team));
+  await screen.findByTestId("editor");
+  expect(mock.request).toHaveBeenCalledTimes(2);
+});
+it("recreates the workspace when the same scope gets reauthorized in one update", async () => {
+  mock.selected = team;
+  setCreationScope(team);
+  const mounted = vi.fn();
+  const disposed = vi.fn();
+  function Workspace() {
+    useEffect(() => {
+      mounted();
+      return disposed;
+    }, []);
+    return <div data-testid="workspace">画布及节点标题</div>;
+  }
+  render(
+    <CanvasLocationGate canvasID={canvas}>
+      {() => <Workspace />}
+    </CanvasLocationGate>,
   );
-  expect(mock.select).toHaveBeenCalledTimes(1);
+  await screen.findByTestId("workspace");
+  act(() => {
+    setCreationScope(null);
+    setCreationScope(team);
+  });
+  expect(disposed).toHaveBeenCalledOnce();
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("workspace")).toBeTruthy();
+});
+it("does not normalize the URL after the render's scope retires", async () => {
+  mock.selected = team;
+  setCreationScope(team);
+  const mounted = vi.fn();
+  function RetiresOnMount() {
+    useLayoutEffect(() => {
+      mounted();
+      setCreationScope(null);
+    }, []);
+    return <div data-testid="workspace">旧画布</div>;
+  }
+  render(
+    <CanvasLocationGate canvasID={canvas}>
+      {() => <RetiresOnMount />}
+    </CanvasLocationGate>,
+  );
+  await waitFor(() => expect(mounted).toHaveBeenCalledOnce());
+  expect(screen.queryByTestId("workspace")).toBeNull();
+  expect(mock.replace).not.toHaveBeenCalled();
 });
 it("ignores tampered scope hints and uses server ownership", async () => {
   mock.query += "&scope_id=foreign";

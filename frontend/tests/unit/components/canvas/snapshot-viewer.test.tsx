@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ServiceCanvasWorkspace } from "@/components/canvas/service-workspace";
+import { setCreationScope } from "@/lib/request";
+const scopeID = vi.hoisted(() => "10000000-0000-4000-8000-000000000003");
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () =>
@@ -15,8 +17,8 @@ vi.mock("@/components/auth/session", () => ({
 }));
 vi.mock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    selected: { id: "10000000-0000-4000-8000-000000000003" },
-    spaces: [{ id: "10000000-0000-4000-8000-000000000003" }],
+    selected: { id: scopeID },
+    spaces: [{ id: scopeID }],
     pending: false,
     error: "",
   }),
@@ -26,7 +28,7 @@ vi.mock("@/api/canvases", () => ({
   locateCanvas: async () => ({
     canvas_id: "10000000-0000-4000-8000-000000000001",
     project_id: "10000000-0000-4000-8000-000000000002",
-    scope_id: "10000000-0000-4000-8000-000000000003",
+    scope_id: scopeID,
   }),
 }));
 vi.mock("@/components/canvas/yjs-workspace", () => ({
@@ -42,8 +44,10 @@ vi.mock("@/components/canvas/yjs-workspace", () => ({
     </div>
   ),
 }));
+beforeEach(() => setCreationScope(scopeID));
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.unstubAllEnvs();
 });
 it.each(["false", "true", ""])(
@@ -51,8 +55,6 @@ it.each(["false", "true", ""])(
   async (value) => {
     vi.stubEnv("NEXT_PUBLIC_CANVAS_YJS", value);
     render(<ServiceCanvasWorkspace />);
-    expect(
-      await screen.findByText("Yjs actor 10000000-0000-4000-8000-000000000003"),
-    ).toBeTruthy();
+    expect(await screen.findByText(`Yjs actor ${scopeID}`)).toBeTruthy();
   },
 );
