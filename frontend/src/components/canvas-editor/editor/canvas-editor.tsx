@@ -644,6 +644,7 @@ function InfiniteCanvasPage({
       setComposing(false);
     }
   }, [composing, nodes, dialogNodeId]);
+  const pressedCanvasPointers = useRef(new Set<number>());
   const [pointerActive, setPointerActive] = useState(false);
   const measureMedia = useCanvasMediaSize(
     nodes,
@@ -654,16 +655,23 @@ function InfiniteCanvasPage({
     setNodes,
   );
   useEffect(() => {
-    const settled = () => setPointerActive(false);
-    window.addEventListener("pointerup", settled);
-    window.addEventListener("mouseup", settled);
-    window.addEventListener("pointercancel", settled);
-    window.addEventListener("blur", settled);
+    const pressed = pressedCanvasPointers.current;
+    const releasePointer = (event: PointerEvent) => {
+      if (pressed.delete(event.pointerId) && pressed.size === 0)
+        setPointerActive(false);
+    };
+    const clearPointers = () => {
+      pressed.clear();
+      setPointerActive(false);
+    };
+    // A control can consume the release before it bubbles back to the window.
+    window.addEventListener("pointerup", releasePointer, true);
+    window.addEventListener("pointercancel", releasePointer, true);
+    window.addEventListener("blur", clearPointers);
     return () => {
-      window.removeEventListener("pointerup", settled);
-      window.removeEventListener("mouseup", settled);
-      window.removeEventListener("pointercancel", settled);
-      window.removeEventListener("blur", settled);
+      window.removeEventListener("pointerup", releasePointer, true);
+      window.removeEventListener("pointercancel", releasePointer, true);
+      window.removeEventListener("blur", clearPointers);
     };
   }, []);
 
@@ -6331,11 +6339,17 @@ function InfiniteCanvasPage({
         setComposing(false);
       }}
       onPointerDownCapture={(event) => {
-        const target = event.target as Element;
-        // React portal events reach this owner, but menus and dialogs are not
-        // canvas gestures. Their pointerup may select before the window settles.
-        if (!event.currentTarget.contains(target)) return;
-        if (!target.closest("[data-canvas-no-zoom]")) setPointerActive(true);
+        const target = event.target;
+        // React portal events also reach this owner. Only the canvas can claim a press.
+        if (
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.closest("[data-canvas-no-zoom]")
+        )
+          return;
+        const pressed = pressedCanvasPointers.current;
+        if (pressed.size === 0) setPointerActive(true);
+        pressed.add(event.pointerId);
       }}
     >
       {cinemaCreate && (
