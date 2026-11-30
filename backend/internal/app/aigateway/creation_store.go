@@ -126,7 +126,10 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 			}
 			epoch = slot.Epoch + 1
 		}
-		source := creationSource(in)
+		source, err := c.freezeCreationSource(ctx, tx, a, p, in)
+		if err != nil {
+			return err
+		}
 		if in.Source != nil && in.Source.ShotID != nil {
 			if !in.Source.Valid() {
 				return domain.ErrInvalid

@@ -165,8 +165,17 @@ func (c Creation) Task(ctx context.Context, a identity.Principal, p, id uuid.UUI
 		out.EditorReferenceMapping = quote.ReferenceMapping
 		text := quote.FinalPrompt
 		out.Inputs = append(out.Inputs, operation.TaskInput{Sequence: 0, Role: "prompt", Text: &text})
-		var source promptdomain.InputSource
-		if json.Unmarshal(row.Source, &source) == nil && source.Kind == "canvas_input" {
+		var source struct {
+			promptdomain.InputSource
+			TargetContentVersion string `json:"target_content_version"`
+		}
+		if len(row.Source) > 0 {
+			if err := json.Unmarshal(row.Source, &source); err != nil {
+				return err
+			}
+		}
+		out.TargetContentVersion = source.TargetContentVersion
+		if source.Kind == "canvas_input" {
 			out.Source = &operationdomain.CanvasSource{CanvasID: source.CanvasID, NodeID: source.NodeID, Revision: source.CanvasRevision}
 		} else {
 			var canvasSource operationdomain.CanvasSource

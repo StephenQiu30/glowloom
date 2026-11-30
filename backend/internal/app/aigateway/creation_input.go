@@ -9,7 +9,6 @@ import (
 	"gorm.io/gorm"
 
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
-	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -17,12 +16,6 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-func creationSource(in operationhttp.QuoteItemRequest) []byte {
-	if in.InputSource != nil {
-		return canonical(in.InputSource)
-	}
-	return canonical(in.Source)
-}
 func nativePrompt(m domain.Model, raw json.RawMessage) string {
 	if m.Protocol == "media" {
 		var v domain.MediaInput
@@ -55,20 +48,6 @@ func (c Creation) quoteInput(ctx context.Context, tx *gorm.DB, a identity.Princi
 	}
 	if in.OutputCount > 1 || in.OutputCount < 0 {
 		return model, nil, nil, domain.ErrInvalid
-	}
-	if in.Source != nil {
-		if !in.Source.Valid() || in.Source.RowID != nil {
-			return model, nil, nil, domain.ErrInvalid
-		}
-		if in.Source.ShotID == nil {
-			var n int64
-			if err := tx.Raw("SELECT count(*) FROM canvas.document d JOIN canvas.node n ON n.document_id=d.id WHERE d.id=? AND d.project_id=? AND d.revision=? AND n.id=? AND n.node_type<>? AND NOT d.is_delete AND NOT n.is_delete", in.Source.CanvasID, p, in.Source.Revision, in.Source.NodeID, canvasdomain.NodeTypeStoryboard).Scan(&n).Error; err != nil {
-				return model, nil, nil, err
-			}
-			if n != 1 {
-				return model, nil, nil, domain.ErrConflict
-			}
-		}
 	}
 	if in.InputSource != nil {
 		d, err := operationwire.ProvidePromptEditor(tx).ReadInput(ctx, a, p, *in.InputSource, false)
