@@ -207,3 +207,34 @@ it("keeps image cards unchanged while repeating intrinsic-ratio track images at 
   expect(view.container.querySelector("img")?.src).toBe(source.url);
   expect(view.container.querySelector("[data-thumbnail-strip]")).toBeNull();
 });
+
+it("授权退休时立即清除图片条带并释放音频解码消费者", async () => {
+  const controller = new AbortController();
+  const decoded = Promise.withResolvers<number[]>();
+  const release = vi.fn();
+  waveform.acquire.mockReturnValue({ promise: decoded.promise, release });
+  const view = render(
+    <>
+      <TimelineThumbnail
+        media={{ ...media("image"), signal: controller.signal }}
+        kind="image"
+        strip
+      />
+      <TimelineThumbnail
+        media={{ ...media("audio"), signal: controller.signal }}
+        kind="audio"
+      />
+    </>,
+  );
+  const strip = view.container.querySelector<HTMLElement>(
+    "[data-thumbnail-strip]",
+  )!;
+  expect(strip.style.backgroundImage).toContain("media.example");
+  controller.abort();
+  expect(strip.style.backgroundImage).toBe("");
+  expect(release).toHaveBeenCalledOnce();
+  await act(async () => decoded.resolve([0.5]));
+  expect(view.queryByRole("img", { name: "音频波形" })).toBeNull();
+  view.unmount();
+  expect(release).toHaveBeenCalledOnce();
+});

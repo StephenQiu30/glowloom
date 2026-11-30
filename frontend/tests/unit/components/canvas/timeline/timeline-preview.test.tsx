@@ -335,3 +335,28 @@ it("retains media sources after StrictMode effect replay and pauses on real unmo
   expect(pause.mock.instances).toContain(video);
   expect(pause.mock.instances).toContain(sound);
 });
+
+it("授权退休时立即解除浏览器播放器的旧媒体源", () => {
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const load = vi
+    .spyOn(HTMLMediaElement.prototype, "load")
+    .mockImplementation(() => {});
+  const { media, ...props } = fixture();
+  const [id, source] = Object.entries(media)[0];
+  const controller = new AbortController();
+  const { container } = render(
+    <StrictMode>
+      <TimelinePreview
+        {...props}
+        media={{ [id]: { ...source, signal: controller.signal } }}
+      />
+    </StrictMode>,
+  );
+  const video = container.querySelector("video")!;
+  expect(video.getAttribute("src")).toBe(source.url);
+  load.mockClear();
+  controller.abort();
+  expect(video.getAttribute("src")).toBeNull();
+  expect(load).toHaveBeenCalledOnce();
+});

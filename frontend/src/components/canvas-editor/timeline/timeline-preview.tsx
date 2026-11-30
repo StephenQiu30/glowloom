@@ -3,11 +3,13 @@
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Timeline, type TimelineClip } from "./timeline-model.ts";
+import { useMediaSource } from "@/components/media/use-media-source";
 import { timelinePreviewDimensions } from "./timeline-aspect-ratio.ts";
 export type TimelineMedia = {
   asset: API.AssetSummary;
   url: string;
   retryGeneration?: number;
+  signal?: AbortSignal;
 };
 function PreviewMedia({
   clip,
@@ -26,12 +28,17 @@ function PreviewMedia({
   volume: number;
   onError: (message: string, source?: TimelineMedia) => void;
 }) {
-  const element = useRef<HTMLMediaElement | null>(null);
+  const element = useRef<HTMLMediaElement>(null);
+  const assignPlayer = useCallback((value: HTMLMediaElement | null) => {
+    element.current = value;
+  }, []);
+  const bindPlayer = useMediaSource(media.url, media.signal, assignPlayer);
+  const bindImage = useMediaSource<HTMLImageElement>(media.url, media.signal);
   const [failedURL, setFailedURL] = useState<string | null>(null);
   const reportedURL = useRef<string | null>(null);
   const failed = failedURL === media.url;
   const report = useCallback(() => {
-    if (reportedURL.current === media.url) return;
+    if (media.signal?.aborted || reportedURL.current === media.url) return;
     reportedURL.current = media.url;
     element.current?.pause();
     setFailedURL(media.url);
@@ -39,7 +46,7 @@ function PreviewMedia({
   }, [clip.title, media, onError]);
   useEffect(() => {
     const value = element.current;
-    if (!value) return;
+    if (!value || media.signal?.aborted) return;
     const time = (clip.source_start_ms + playhead - clip.start_ms) / 1000;
     if (!playing || Math.abs(value.currentTime - time) > 0.15)
       value.currentTime = time;
@@ -52,10 +59,10 @@ function PreviewMedia({
     );
     value.volume = Math.max(0, Math.min(1, volume * clip.volume * gain));
     value.muted = muted;
-  }, [clip, playhead, playing, muted, volume, onError, media.url]);
+  }, [clip, playhead, playing, muted, volume, media.url, media.signal]);
   useEffect(() => {
     const value = element.current;
-    if (!value) return;
+    if (!value || media.signal?.aborted) return;
     let active = true;
     if (playing && !failed) {
       void value.play().catch(() => {
@@ -66,14 +73,7 @@ function PreviewMedia({
       active = false;
       value.pause();
     };
-  }, [playing, media.url, failed, report]);
-  useEffect(() => {
-    const value = element.current;
-    return () => {
-      value?.pause();
-      // React owns src. StrictMode replays cleanup without removing this DOM node.
-    };
-  }, []);
+  }, [playing, media.url, media.signal, failed, report]);
   const crop = clip.crop;
   const style =
     crop && media.asset.width && media.asset.height
@@ -87,16 +87,7 @@ function PreviewMedia({
         }
       : { width: "100%", height: "100%", objectFit: "contain" as const };
   if (clip.kind === "audio")
-    return (
-      <audio
-        ref={(node) => {
-          element.current = node;
-        }}
-        src={media.url}
-        preload="auto"
-        onError={report}
-      />
-    );
+    return <audio ref={bindPlayer} preload="auto" onError={report} />;
   const mediaRatio = crop
     ? crop.width! / crop.height!
     : media.asset.width && media.asset.height
@@ -112,13 +103,10 @@ function PreviewMedia({
       }}
     >
       {clip.kind === "image" ? (
-        <img src={media.url} alt={clip.title} style={style} onError={report} />
+        <img ref={bindImage} alt={clip.title} style={style} onError={report} />
       ) : (
         <video
-          ref={(node) => {
-            element.current = node;
-          }}
-          src={media.url}
+          ref={bindPlayer}
           playsInline
           preload="auto"
           style={style}

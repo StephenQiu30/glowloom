@@ -29,6 +29,7 @@ export async function readProjectMediaPreview(
   )
     throw new RequestError("invalid_receipt");
   return {
+    asset,
     url: requirePreview(value, assetID, allowDevelopmentURL),
     expiresAt: Date.parse(value.expires_at!),
   };

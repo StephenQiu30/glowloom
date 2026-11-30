@@ -14,6 +14,7 @@ import {
   type ProjectPreviewGrant,
   type ProjectPreviewSelection,
 } from "./project-preview";
+import { useMediaSource } from "./use-media-source";
 
 type PreviewResult = {
   context: RequestContext;
@@ -44,23 +45,7 @@ export function useProjectPreview(
   const load = useRef<(failed?: ProjectPreviewGrant) => void>(null);
   const position = useRef(0);
 
-  const bindSource = useCallback(
-    (element: HTMLImageElement | HTMLMediaElement | null) => {
-      if (!element || !url || !context.isCurrent()) return;
-      if (element.getAttribute("src") !== url) element.src = url;
-      const releaseSource = () => {
-        if (element.getAttribute("src") !== url) return;
-        element.removeAttribute("src");
-        if (element instanceof HTMLMediaElement) element.load();
-      };
-      context.signal.addEventListener("abort", releaseSource, { once: true });
-      return () => {
-        context.signal.removeEventListener("abort", releaseSource);
-        releaseSource();
-      };
-    },
-    [context, url],
-  );
+  const bindSource = useMediaSource(url, context.signal);
 
   useLayoutEffect(() => {
     if (!available || !context.isCurrent()) return;

@@ -1,167 +1,183 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { getMediaPreview } from "@/api/media";
-import { mediaError, requirePreview } from "@/components/media/library";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  subscribeContextChange,
-  RequestError,
-} from "@/lib/request";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { mediaError } from "@/components/media/library";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
+import { RequestError } from "@/lib/request";
 import type { TimelineMedia } from "@/components/canvas-editor/timeline/timeline-preview.tsx";
-const contextIdentity = () =>
-  `${getSessionGeneration()}/${getScopeGeneration()}`;
+
+const maxConcurrentReads = 6;
 
 /** Owns expiring preview URLs for exactly one mounted timeline and identity. */
 export function useTimelineMedia(
   projectID: string,
   scope: string,
   clipIDs: string,
+  enabled = true,
 ) {
-  const context = useSyncExternalStore(
-    subscribeContextChange,
-    contextIdentity,
-    contextIdentity,
-  );
-  const key = `${context}/${projectID}/${scope}/${clipIDs}`;
-  const retryRequest = useRef<{
+  const owner = JSON.stringify([projectID, scope]);
+  const { context, current } = useRequestContextOwner(owner);
+  const activeOwner = current && enabled;
+  const key = JSON.stringify([owner, context.key, clipIDs]);
+  const request = useRef<{
     key: string;
+    start: () => void;
     retry: (id?: string) => void;
   } | null>(null);
   const [state, setState] = useState<{
     key: string;
+    signal: AbortSignal;
     media: Record<string, TimelineMedia>;
     errors: Record<string, string>;
-  }>({ key: "", media: {}, errors: {} });
-  useEffect(() => {
-    const abort = new AbortController();
+  }>();
+
+  useLayoutEffect(() => {
+    if (!activeOwner || !context.isCurrent()) return;
+    const local = new AbortController();
+    const { signal, isCurrent } = context.withSignal(local.signal);
     const ids = JSON.parse(clipIDs) as string[];
     const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const expiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const generations = new Map<string, number>();
-    const requestQueue: Array<() => void> = [];
-    let activeRequests = 0;
-    const startQueuedRequests = () => {
-      while (activeRequests < 6 && requestQueue.length) {
-        activeRequests++;
-        requestQueue.shift()!();
-      }
-    };
-    const current = () =>
-      !abort.signal.aborted && contextIdentity() === context;
-    const values: Record<string, TimelineMedia> = {};
-    const failures: Record<string, string> = {};
-    const publish = () => {
-      if (current())
-        setState({ key, media: { ...values }, errors: { ...failures } });
-    };
-    async function load(requested: string[]) {
-      let index = 0;
-      async function worker() {
-        while (index < requested.length && current()) {
-          const id = requested[index++];
-          const generation = (generations.get(id) ?? 0) + 1;
-          generations.set(id, generation);
-          const accepts = () => current() && generations.get(id) === generation;
-          clearTimeout(refreshTimers.get(id));
-          try {
-            await new Promise<void>((resolve) => {
-              requestQueue.push(resolve);
-              startQueuedRequests();
-            });
-            let value: Awaited<ReturnType<typeof getMediaPreview>>;
-            try {
-              if (!accepts()) continue;
-              value = await getMediaPreview(
-                { pid: projectID, asset_id: id },
-                { signal: abort.signal },
-              );
-            } finally {
-              activeRequests--;
-              startQueuedRequests();
-            }
-            if (!accepts()) continue;
-            if (value.asset?.project_id !== projectID)
-              throw new Error("素材项目不匹配");
-            const url = requirePreview(value, id);
-            values[id] = {
-              asset: value.asset,
-              url,
-              retryGeneration: generation,
-            };
-            delete failures[id];
-            clearTimeout(expiryTimers.get(id));
-            const remaining = Date.parse(value.expires_at!) - Date.now();
-            expiryTimers.set(
-              id,
-              setTimeout(
-                () => {
-                  // A pending refresh does not extend the old URL's authorization.
-                  if (!current()) return;
-                  delete values[id];
-                  failures[id] = "预览授权已过期，请重新读取素材";
-                  publish();
-                },
-                Math.max(0, remaining),
-              ),
-            );
-            refreshTimers.set(
-              id,
-              setTimeout(
-                () => void load([id]),
-                Math.max(1000, remaining - Math.min(30000, remaining / 10)),
-              ),
-            );
-          } catch (cause) {
-            if (!accepts()) continue;
-            clearTimeout(expiryTimers.get(id));
-            delete values[id];
-            failures[id] =
-              cause instanceof RequestError
-                ? mediaError(cause)
-                : cause instanceof Error &&
-                    /[\u4e00-\u9fff]/.test(cause.message)
-                  ? cause.message
-                  : "素材读取失败，请重试。";
-          }
-          publish();
-        }
-      }
-      await Promise.all(
-        Array.from({ length: Math.min(requested.length, 6) }, worker),
-      );
-      if (current()) publish();
+    const queue = new Map<string, number>();
+    const sources = new Map<string, AbortController>();
+    const media: Record<string, TimelineMedia> = {};
+    const errors: Record<string, string> = {};
+    let active = 0;
+
+    function publish() {
+      if (isCurrent())
+        setState({ key, signal, media: { ...media }, errors: { ...errors } });
     }
-    const retry = (id?: string) => {
-      if (!current()) return;
-      const requested = id ? ids.filter((value) => value === id) : ids;
-      for (const assetID of requested) {
-        clearTimeout(expiryTimers.get(assetID));
-        clearTimeout(refreshTimers.get(assetID));
-        delete values[assetID];
-        delete failures[assetID];
+
+    function removeSource(id: string) {
+      sources.get(id)?.abort();
+      sources.delete(id);
+      delete media[id];
+    }
+
+    function drain() {
+      while (isCurrent() && active < maxConcurrentReads) {
+        const next = queue.entries().next();
+        if (next.done) return;
+        const [id, generation] = next.value;
+        queue.delete(id);
+        active++;
+        void read(id, generation).finally(() => {
+          active--;
+          drain();
+        });
+      }
+    }
+
+    function schedule(requested: string[]) {
+      if (!isCurrent()) return;
+      for (const id of requested) {
+        const generation = (generations.get(id) ?? 0) + 1;
+        generations.set(id, generation);
+        clearTimeout(refreshTimers.get(id));
+        queue.set(id, generation);
+      }
+      drain();
+    }
+
+    async function read(id: string, generation: number) {
+      const accepts = () => isCurrent() && generations.get(id) === generation;
+      try {
+        const { asset, url, expiresAt } = await readProjectMediaPreview(
+          projectID,
+          id,
+          signal,
+        );
+        if (!accepts()) return;
+        clearTimeout(expiryTimers.get(id));
+        removeSource(id);
+        const controller = new AbortController();
+        sources.set(id, controller);
+        media[id] = {
+          asset,
+          url,
+          retryGeneration: generation,
+          signal: AbortSignal.any([signal, controller.signal]),
+        };
+        delete errors[id];
+
+        const remaining = expiresAt - Date.now();
+        expiryTimers.set(
+          id,
+          setTimeout(
+            () => {
+              if (!isCurrent()) return;
+              removeSource(id);
+              errors[id] = "预览授权已过期，请重新读取素材";
+              publish();
+            },
+            Math.max(0, remaining),
+          ),
+        );
+        refreshTimers.set(
+          id,
+          setTimeout(
+            () => schedule([id]),
+            Math.max(1000, remaining - Math.min(30000, remaining / 10)),
+          ),
+        );
+      } catch (cause) {
+        if (!accepts()) return;
+        clearTimeout(expiryTimers.get(id));
+        removeSource(id);
+        errors[id] =
+          cause instanceof RequestError
+            ? mediaError(cause)
+            : cause instanceof Error && /[\u4e00-\u9fff]/.test(cause.message)
+              ? cause.message
+              : "素材读取失败，请重试。";
       }
       publish();
-      void load(requested);
-    };
-    retryRequest.current = { key, retry };
-    void load(ids);
-    return () => {
-      abort.abort();
-      if (retryRequest.current?.retry === retry) retryRequest.current = null;
-      for (const timer of refreshTimers.values()) clearTimeout(timer);
-      for (const timer of expiryTimers.values()) clearTimeout(timer);
-    };
-  }, [key, context, projectID, clipIDs]);
+    }
+
+    function retry(id?: string) {
+      if (!isCurrent()) return;
+      const requested = id ? ids.filter((assetID) => assetID === id) : ids;
+      for (const assetID of requested) {
+        clearTimeout(expiryTimers.get(assetID));
+        removeSource(assetID);
+        delete errors[assetID];
+      }
+      publish();
+      schedule(requested);
+    }
+
+    const operation = { key, start: () => schedule(ids), retry };
+    request.current = operation;
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (request.current === operation) request.current = null;
+        queue.clear();
+        for (const timer of refreshTimers.values()) clearTimeout(timer);
+        for (const timer of expiryTimers.values()) clearTimeout(timer);
+      },
+      { once: true },
+    );
+    return () => local.abort();
+  }, [activeOwner, key, context, projectID, clipIDs]);
+
+  useEffect(() => {
+    const operation = request.current;
+    queueMicrotask(() => operation?.start());
+  }, [activeOwner, key]);
+
+  const visible =
+    activeOwner && state?.key === key && !state.signal.aborted
+      ? state
+      : undefined;
   return {
-    media: state.key === key ? state.media : {},
-    error:
-      state.key === key
-        ? [...new Set(Object.values(state.errors))].join("；")
-        : "",
-    errors: state.key === key ? state.errors : {},
+    media: visible?.media ?? {},
+    error: [...new Set(Object.values(visible?.errors ?? {}))].join("；"),
+    errors: visible?.errors ?? {},
     retry: (id?: string) => {
-      if (retryRequest.current?.key === key) retryRequest.current.retry(id);
+      if (request.current?.key === key) request.current.retry(id);
     },
   };
 }
