@@ -2,7 +2,7 @@
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Plus, Search, UserRound, MapPin, Box } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,17 +24,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { listBibleEntries, getBibleEntry } from "@/api/bible";
 import { ProjectMediaPreview } from "@/components/media/project-media";
-import { RequestError } from "@/lib/request";
-import { isProjectID } from "@/components/projects/project";
-import {
-  kinds,
-  requireSubject,
-  subjectImage,
-  subjectText,
-  type Subject,
-} from "./contracts";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
+import { kinds, subjectImage, subjectText, type Subject } from "./contracts";
+import { readProjectSubjectPage } from "./project-subject-page";
 import { SubjectEditor } from "./subject-editor";
 import { SubjectDetail } from "./subject-detail";
 export function SubjectList({
@@ -44,6 +37,7 @@ export function SubjectList({
   projectID: string;
   kind?: API.Kind;
 }) {
+  const { context, current } = useRequestContextOwner();
   const [items, setItems] = useState<Subject[]>([]),
     [cursor, setCursor] = useState<string | undefined>(),
     [query, setQuery] = useState(""),
@@ -59,62 +53,33 @@ export function SubjectList({
     undefined,
   ]);
   const pageCursor = cursorHistory.at(-1);
-  const read = useCallback(
-    async (next?: string, signal?: AbortSignal) => {
-      const p = await listBibleEntries(
-        { pid: projectID, kind, deleted, limit: pageSize, cursor: next },
-        { signal },
-      );
-      signal?.throwIfAborted();
-      if (
-        !Array.isArray(p.entries) ||
-        p.entries.some(
-          (s) =>
-            !isProjectID(s.head?.id) ||
-            s.head?.project_id !== projectID ||
-            s.head.kind !== kind,
-        )
-      )
-        throw new RequestError("invalid_receipt");
-      const entries = await Promise.all(
-        p.entries.map(async (s) =>
-          requireSubject(
-            await getBibleEntry(
-              { pid: projectID, kind, id: s.head!.id! },
-              { signal },
-            ),
-            projectID,
-            kind,
-            s.head!.id,
-          ),
-        ),
-      );
-      return { items: entries, cursor: p.next_cursor };
-    },
-    [projectID, kind, deleted, pageSize],
-  );
-  useEffect(() => {
-    const c = new AbortController();
-    pageRequest.current = c;
-    void read(pageCursor, c.signal)
+  useLayoutEffect(() => {
+    if (!context.isCurrent()) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    void readProjectSubjectPage(
+      { pid: projectID, kind, deleted, limit: pageSize, cursor: pageCursor },
+      signal,
+    )
       .then((p) => {
-        if (!c.signal.aborted) {
+        if (isCurrent()) {
           setItems(p.items);
           setCursor(p.cursor);
           setError("");
         }
       })
       .catch((e) => {
-        if (!c.signal.aborted) setError(readErrorMessage(e));
+        if (isCurrent()) setError(readErrorMessage(e));
       })
       .finally(() => {
-        if (!c.signal.aborted) setLoading(false);
+        if (isCurrent()) setLoading(false);
       });
     return () => {
-      c.abort();
-      pageRequest.current?.abort();
+      controller.abort();
+      pageRequest.current = null;
     };
-  }, [read, retry, pageCursor]);
+  }, [context, projectID, kind, deleted, pageSize, pageCursor, retry]);
   function change(s: Subject) {
     setItems((v) =>
       [s, ...v.filter((i) => i.head.id !== s.head.id)].slice(0, pageSize),
@@ -123,6 +88,7 @@ export function SubjectList({
     setLoading(true);
     setRetry((n) => n + 1);
   }
+  if (!current) return null;
   const shown = items.filter(
     (s) =>
       !!s.head.deleted === deleted &&

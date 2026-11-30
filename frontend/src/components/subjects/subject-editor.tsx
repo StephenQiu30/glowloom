@@ -1,7 +1,7 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldSet, Field, FieldLabel, FieldGroup } from "@/components/ui/field";
-import { useRef, useState, useId, useLayoutEffect } from "react";
+import { useRef, useState, useId } from "react";
 import { ImagePlus } from "lucide-react";
 import {
   Dialog,
@@ -48,16 +48,7 @@ export function SubjectEditor({
   onSaved: (s: Subject) => void;
 }) {
   const formFieldId = useId();
-  const { context, current } = useRequestDialogContext(onClose);
-  const lifetime = useRef<AbortSignal | null>(null);
-  useLayoutEffect(() => {
-    const controller = new AbortController();
-    lifetime.current = context.withSignal(controller.signal).signal;
-    return () => {
-      controller.abort();
-      lifetime.current = null;
-    };
-  }, [context]);
+  const { current, lifetime } = useRequestDialogContext(onClose);
 
   const [name, setName] = useState(initial ? subjectText(initial).name! : "");
   const [description, setDescription] = useState(

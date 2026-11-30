@@ -153,54 +153,79 @@ it("rejects a response from a different project", async () => {
   expect(screen.queryByText("私有图片")).toBeNull();
 });
 
-it("项目引用仍可用原场景主体的固定版本", async () => {
-  const project = "11111111-1111-4111-8111-111111111111";
-  const id = "22222222-2222-4222-8222-222222222222";
-  const version = "33333333-3333-4333-8333-333333333333";
-  const head = {
-    id,
-    project_id: project,
-    kind: "location",
-    revision: 1,
-    current_version_id: version,
-  };
-  const subject = {
-    head,
-    current: {
-      id: version,
-      entry_id: id,
+it.each(["固定版本", "随后删除", "版本缺失"])(
+  "项目引用核对旧场景的详情回执（%s）",
+  async (scenario) => {
+    const project = "11111111-1111-4111-8111-111111111111";
+    const id = "22222222-2222-4222-8222-222222222222";
+    const version = "33333333-3333-4333-8333-333333333333";
+    const head = {
+      id,
       project_id: project,
-      location: { name: "雨巷" },
-    },
-  };
-  api.media.mockResolvedValue({ items: [] });
-  api.listSubjects.mockResolvedValue({ entries: [{ head }] });
-  api.getSubject.mockResolvedValue(subject);
-  const insert = vi.fn();
-  render(
-    <ReferenceSearch
-      context={getRequestContext()}
-      projectID={project}
-      initialQuery="雨巷"
-      onSelect={insert}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "引用检索类型" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(await screen.findByRole("option", { name: "场景主体" }));
-  fireEvent.click(await screen.findByRole("option", { name: /雨巷/ }));
-  expect(api.listSubjects).toHaveBeenCalledWith(
-    expect.objectContaining({ pid: project, kind: "location" }),
-    expect.anything(),
-  );
-  expect(api.getSubject).toHaveBeenCalledWith(
-    { pid: project, kind: "location", id },
-    expect.anything(),
-  );
-  expect(insert).toHaveBeenCalledWith([expect.objectContaining({ subject })]);
-});
+      kind: "location",
+      revision: 1,
+      deleted: false,
+      current_version_id: version,
+    };
+    const subject = {
+      head,
+      current: {
+        id: version,
+        entry_id: id,
+        project_id: project,
+        location: { name: "雨巷" },
+      },
+    };
+    api.media.mockResolvedValue({ items: [] });
+    api.listSubjects.mockResolvedValue({ entries: [{ head }] });
+    api.getSubject.mockResolvedValue({
+      ...subject,
+      head: {
+        ...subject.head,
+        deleted: scenario === "随后删除",
+        current_version_id: scenario === "版本缺失" ? undefined : version,
+      },
+      current: {
+        ...subject.current,
+        id: scenario === "版本缺失" ? undefined : version,
+      },
+    });
+    const insert = vi.fn();
+    render(
+      <ReferenceSearch
+        context={getRequestContext()}
+        projectID={project}
+        initialQuery="雨巷"
+        onSelect={insert}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "引用检索类型" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: "场景主体" }));
+    if (scenario === "固定版本") {
+      fireEvent.click(await screen.findByRole("option", { name: /雨巷/ }));
+    } else {
+      if (scenario === "版本缺失") await findFeedback();
+      else await screen.findByText("没有匹配的授权来源。");
+      expect(screen.queryByRole("option", { name: /雨巷/ })).toBeNull();
+      expect(insert).not.toHaveBeenCalled();
+    }
+    expect(api.listSubjects).toHaveBeenCalledWith(
+      expect.objectContaining({ pid: project, kind: "location" }),
+      expect.anything(),
+    );
+    expect(api.getSubject).toHaveBeenCalledWith(
+      { pid: project, kind: "location", id },
+      expect.anything(),
+    );
+    if (scenario === "固定版本")
+      expect(insert).toHaveBeenCalledWith([
+        expect.objectContaining({ subject }),
+      ]);
+  },
+);
 
 it("uses command keyboard selection without submitting the separate batch checkboxes", async () => {
   api.media.mockResolvedValue({

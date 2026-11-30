@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { RequestError } from "@/lib/request";
+import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import { flowError } from "@/components/generation/contracts";
 import {
   deleteBibleEntry,
@@ -50,6 +51,7 @@ export function SubjectDetail({
   onClose: () => void;
   onChanged: (s: Subject) => void;
 }) {
+  const { current, lifetime } = useRequestDialogContext(onClose);
   const [value, setValue] = useState(subject),
     [edit, setEdit] = useState(false),
     [action, setAction] = useState<"delete" | "restore" | "confirm" | null>(
@@ -57,6 +59,7 @@ export function SubjectDetail({
     ),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false),
+    [refreshing, setRefreshing] = useState(false),
     [uncertain, setUncertain] = useState(false),
     [stale, setStale] = useState(false),
     [proof, setProof] = useState<API.ImpactProof>(),
@@ -75,7 +78,8 @@ export function SubjectDetail({
     onChanged(s);
   }
   async function control() {
-    if (!action || busy.current) return;
+    const signal = lifetime.current;
+    if (!action || busy.current || !signal || signal.aborted) return;
     busy.current = true;
     setPending(true);
     setError("");
@@ -95,8 +99,10 @@ export function SubjectDetail({
             ? restoreBibleEntry
             : confirmBibleEntry;
       const response = await fn(params, t.body, {
+        signal,
         headers: { "Idempotency-Key": t.key },
       }).catch((error: unknown) => {
+        signal.throwIfAborted();
         const impact = deletionImpact(error);
         if (
           action !== "delete" ||
@@ -111,8 +117,12 @@ export function SubjectDetail({
           body: { ...t.body, acknowledged_impact: impact },
         };
         op.current = t;
-        return fn(params, t.body, { headers: { "Idempotency-Key": t.key } });
+        return fn(params, t.body, {
+          signal,
+          headers: { "Idempotency-Key": t.key },
+        });
       });
+      signal.throwIfAborted();
       const receipt = requireSubjectReceipt(
         response,
         value.head.kind,
@@ -121,11 +131,12 @@ export function SubjectDetail({
       if (receipt.revision !== t.body.expected_revision! + 1)
         throw new RequestError("invalid_receipt");
       const s = requireSubject(
-        await getBibleEntry(params),
+        await getBibleEntry(params, { signal }),
         params.pid,
         params.kind,
         params.id,
       );
+      signal.throwIfAborted();
       if (
         s.head.revision < receipt.revision ||
         (s.head.revision === receipt.revision &&
@@ -146,6 +157,7 @@ export function SubjectDetail({
       setUncertain(false);
       op.current = null;
     } catch (e) {
+      if (signal.aborted) return;
       const impact = deletionImpact(e);
       if (impact) {
         setError(
@@ -173,15 +185,20 @@ export function SubjectDetail({
       }
     } finally {
       busy.current = false;
-      setPending(false);
+      if (!signal.aborted) setPending(false);
     }
   }
   async function versions(next?: string) {
-    if (historyPending) return;
+    const signal = lifetime.current;
+    if (historyPending || !signal || signal.aborted) return;
     setHistoryPending(true);
     setError("");
     try {
-      const r = await listBibleVersions({ ...params, limit: 20, cursor: next });
+      const r = await listBibleVersions(
+        { ...params, limit: 20, cursor: next },
+        { signal },
+      );
+      signal.throwIfAborted();
       if (
         !Array.isArray(r.versions) ||
         r.versions.some(
@@ -192,22 +209,26 @@ export function SubjectDetail({
       setHistory((h) => (next ? [...(h ?? []), ...r.versions!] : r.versions!));
       setCursor(r.next_cursor);
     } catch (e) {
-      setError(flowError(e));
+      if (!signal.aborted) setError(flowError(e));
     } finally {
-      setHistoryPending(false);
+      if (!signal.aborted) setHistoryPending(false);
     }
   }
   async function refresh() {
+    const signal = lifetime.current;
+    if (busy.current || !signal || signal.aborted) return;
+    busy.current = true;
+    setRefreshing(true);
     setError("");
     try {
-      changed(
-        requireSubject(
-          await getBibleEntry(params),
-          params.pid,
-          params.kind,
-          params.id,
-        ),
+      const s = requireSubject(
+        await getBibleEntry(params, { signal }),
+        params.pid,
+        params.kind,
+        params.id,
       );
+      signal.throwIfAborted();
+      changed(s);
       if (!uncertain) {
         setStale(false);
         setAction(null);
@@ -215,7 +236,10 @@ export function SubjectDetail({
         op.current = null;
       }
     } catch (e) {
-      setError(flowError(e));
+      if (!signal.aborted) setError(flowError(e));
+    } finally {
+      busy.current = false;
+      if (!signal.aborted) setRefreshing(false);
     }
   }
   const text = subjectText(value),
@@ -228,6 +252,7 @@ export function SubjectDetail({
     setStale(false);
     op.current = null;
   }
+  if (!current) return null;
   return (
     <>
       <Dialog
@@ -274,14 +299,16 @@ export function SubjectDetail({
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="outline"
-                  disabled={pending || uncertain || !!value.head.deleted}
+                  disabled={
+                    pending || refreshing || uncertain || !!value.head.deleted
+                  }
                   onClick={() => setEdit(true)}
                 >
                   编辑主体
                 </Button>
                 <Button
                   variant="outline"
-                  disabled={pending || uncertain}
+                  disabled={pending || refreshing || uncertain}
                   onClick={() => {
                     setError("");
                     setAction(value.head.deleted ? "restore" : "delete");
@@ -294,7 +321,7 @@ export function SubjectDetail({
                   value.head.confirmed_version_id !== value.current.id && (
                     <Button
                       variant="outline"
-                      disabled={pending || uncertain}
+                      disabled={pending || refreshing || uncertain}
                       onClick={() => setAction("confirm")}
                     >
                       确认当前版本
@@ -309,7 +336,7 @@ export function SubjectDetail({
                 </Button>
                 <Button
                   variant="ghost"
-                  disabled={pending}
+                  disabled={pending || refreshing}
                   onClick={() => void refresh()}
                 >
                   刷新
@@ -346,7 +373,7 @@ export function SubjectDetail({
                   {error && !uncertain && (
                     <Button
                       variant="link"
-                      disabled={pending}
+                      disabled={pending || refreshing}
                       onClick={() => void refresh()}
                     >
                       刷新主体后重试
@@ -367,7 +394,7 @@ export function SubjectDetail({
                 </Button>
                 <Button
                   variant={action === "delete" ? "destructive" : "default"}
-                  disabled={pending || stale}
+                  disabled={pending || refreshing || stale}
                   onClick={() => void control()}
                 >
                   {pending

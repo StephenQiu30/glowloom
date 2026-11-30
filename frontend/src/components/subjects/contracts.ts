@@ -31,6 +31,7 @@ export function requireSubject(
     !v.current ||
     v.current.entry_id !== v.head.id ||
     v.current.project_id !== project ||
+    !isProjectID(v.current.id) ||
     v.current.id !== v.head.current_version_id ||
     typeof v.current[kind]?.name !== "string"
   )

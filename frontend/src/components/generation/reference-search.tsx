@@ -19,13 +19,9 @@ import {
 } from "@/components/ui/select";
 import { useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { listMediaAssets } from "@/api/media";
-import { getBibleEntry, listBibleEntries } from "@/api/bible";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
-import {
-  requireSubject,
-  subjectText,
-  type Subject,
-} from "@/components/subjects/contracts";
+import { subjectText, type Subject } from "@/components/subjects/contracts";
+import { readProjectSubjectPage } from "@/components/subjects/project-subject-page";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
 import {
@@ -128,53 +124,17 @@ export function ReferenceSearch({
                 });
             cursor = response.next_cursor;
           } else {
-            const response = await listBibleEntries(
+            const response = await readProjectSubjectPage(
               { pid: projectID, kind, limit: 40, cursor },
-              { signal },
+              signal,
             );
             if (!isCurrent()) return;
-            if (!Array.isArray(response.entries))
-              throw new Error("主体检索回执不完整");
-            const heads = response.entries.filter((entry) => {
-              if (
-                !entry.head?.id ||
-                entry.head.project_id !== projectID ||
-                entry.head.kind !== kind
-              )
-                throw new Error("主体检索范围不匹配");
-              return true;
-            });
-            // Existing list summaries may omit the pinned version. Resolve in bounded batches.
-            for (let i = 0; i < heads.length; i += 8) {
-              const subjects = await Promise.all(
-                heads
-                  .slice(i, i + 8)
-                  .map(async (entry) =>
-                    requireSubject(
-                      await getBibleEntry(
-                        { pid: projectID, kind, id: entry.head!.id! },
-                        { signal },
-                      ),
-                      projectID,
-                      kind,
-                      entry.head!.id,
-                    ),
-                  ),
-              );
-              for (const subject of subjects)
-                if (
-                  subjectText(subject)
-                    .name?.toLocaleLowerCase()
-                    .includes(query.toLocaleLowerCase())
-                )
-                  items.push({
-                    id: subject.head.id,
-                    name: subjectText(subject).name!,
-                    subject,
-                  });
-              if (!isCurrent()) return;
+            for (const subject of response.items) {
+              const name = subjectText(subject).name!;
+              if (name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+                items.push({ id: subject.head.id, name, subject });
             }
-            cursor = response.next_cursor;
+            cursor = response.cursor;
           }
           if (!cursor) break;
         }

@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SubjectList } from "@/components/subjects/subject-list";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
 vi.mock("@/api/bible", () => ({
   listBibleEntries: api.list,
@@ -42,7 +43,53 @@ const detail = {
 };
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.resetAllMocks();
+});
+
+it("空间退休时取消分页，迟到的列表不读取详情", async () => {
+  setCreationScope(project);
+  const response = Promise.withResolvers<unknown>();
+  api.list.mockReturnValueOnce(response.promise);
+  api.get.mockResolvedValue(detail);
+  render(<SubjectList projectID={project} />);
+  expect(api.list).toHaveBeenCalledOnce();
+  await act(async () => {
+    setCreationScope(id);
+    response.resolve({ entries: [detail] });
+  });
+  expect(api.get).not.toHaveBeenCalled();
+  expect(api.list.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(screen.queryByRole("button", { name: "创建角色" })).toBeNull();
+});
+
+it("换空间停止剩余详情批次，已经发出的读取共用原授权", async () => {
+  setCreationScope(project);
+  const pending = Promise.withResolvers<unknown>();
+  const entries = Array.from({ length: 9 }, (_, index) => ({
+    head: { ...detail.head, id: `22222222-2222-4222-8222-22222222222${index}` },
+  }));
+  api.list.mockResolvedValue({ entries });
+  api.get.mockImplementation(async ({ id: entryID }) => {
+    await pending.promise;
+    return {
+      ...detail,
+      head: { ...detail.head, id: entryID },
+      current: { ...detail.current, entry_id: entryID },
+    };
+  });
+  render(<SubjectList projectID={project} />);
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(8));
+  const signal = api.list.mock.calls[0][1].signal;
+  expect(
+    api.get.mock.calls.every(([, options]) => options.signal === signal),
+  ).toBe(true);
+  await act(async () => {
+    setCreationScope(id);
+    pending.resolve(undefined);
+  });
+  expect(signal.aborted).toBe(true);
+  expect(api.get).toHaveBeenCalledTimes(8);
 });
 
 it("主体页复用真实游标前后翻页，调整数量回到首屏", async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useOptionalSession } from "@/components/auth/session";
@@ -13,6 +13,7 @@ import { ProjectPicker } from "@/components/projects/project-picker";
 import type { Project } from "@/components/projects/project";
 import { kinds } from "@/components/subjects/contracts";
 import { Button } from "@/components/ui/button";
+import { getRequestContext, subscribeContextChange } from "@/lib/request";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const SubjectList = dynamic(() =>
@@ -62,6 +63,12 @@ function ProjectHistory() {
 export function SubjectHistoryPage() {
   const session = useOptionalSession();
   const space = useSpace();
+  const context = useSyncExternalStore(
+    subscribeContextChange,
+    getRequestContext,
+    () => null,
+  );
+  const waitingForScope = space.pending || (!!session && !!space.selected);
   return (
     <PageLayout screen="subjects">
       <PageHeader title="项目历史主体" className="mb-(--layout-gap)">
@@ -69,12 +76,12 @@ export function SubjectHistoryPage() {
           <Link href="/subjects">返回主体</Link>
         </Button>
       </PageHeader>
-      {session && space.selected ? (
-        <ProjectHistory key={`${session.actor.id}/${space.selected.id}`} />
+      {session && space.selected && context?.scopeID === space.selected.id ? (
+        <ProjectHistory key={`${session.actor.id}/${context.key}`} />
       ) : (
         <ContentState
-          state={space.pending ? "loading" : "empty"}
-          title={space.pending ? "正在读取创作空间" : "登录后查看历史主体"}
+          state={waitingForScope ? "loading" : "empty"}
+          title={waitingForScope ? "正在读取创作空间" : "登录后查看历史主体"}
           description={space.error || undefined}
         />
       )}
