@@ -42,6 +42,8 @@ it("suspends wheel motion until 150ms idle plus the next frame and cancels on un
   act(() => vi.advanceTimersByTime(16));
   expect(moving).toHaveBeenLastCalledWith(false);
   fireEvent.wheel(canvas, { deltaY: 100, ctrlKey: true });
+  act(() => vi.advanceTimersByTime(150));
+  expect(moving).toHaveBeenLastCalledWith(true);
   view.unmount();
   expect(vi.getTimerCount()).toBe(0);
 });

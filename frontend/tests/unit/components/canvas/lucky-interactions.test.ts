@@ -4,8 +4,8 @@ import {
   applyCanvasDragPositions,
 } from "@/components/canvas-editor/node-drag.ts";
 import { canvasConnectionGeometry } from "@/components/canvas-editor/connection-geometry.ts";
-import { canvasWheelViewport } from "@/components/canvas-editor/wheel.ts";
-import { canvasPoint } from "@/components/canvas-editor/viewport.ts";
+import { canvasWheelViewport } from "@/components/canvas-editor/lib/canvas-wheel.ts";
+import { canvasPoint } from "@/components/canvas-editor/lib/canvas-viewport.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types.ts";
 
 afterEach(() => {

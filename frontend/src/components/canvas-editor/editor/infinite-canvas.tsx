@@ -1,10 +1,19 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+// Pointer gesture handling adapts basketikun/infinite-canvas @ 9f2bd9f (MIT).
+// Copyright (c) 2026 basketikun. See /licenses/infinite-canvas.txt.
+import React, {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   canvasThemes,
   type CanvasBackgroundMode,
 } from "../runtime/lib/theme.ts";
 import { CANVAS_GRID_SIZE } from "../lib/canvas-viewport.ts";
+import { CANVAS_DRAG_THRESHOLD } from "../constants/canvas-drag.ts";
 import { canvasWheelViewport } from "../lib/canvas-wheel.ts";
 import {
   hasCanvasOverlay,
@@ -12,6 +21,7 @@ import {
   isCanvasShortcut,
 } from "../lib/canvas-keyboard.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
+import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import type { ViewportTransform } from "../types/canvas.ts";
 
 type InfiniteCanvasProps = {
@@ -31,6 +41,25 @@ type InfiniteCanvasProps = {
   children: React.ReactNode;
 };
 
+type CanvasPan = {
+  pointerID: number;
+  target: HTMLDivElement;
+  startX: number;
+  startY: number;
+  initial: ViewportTransform;
+  hasMoved: boolean;
+  startedOnBackground: boolean;
+};
+
+function movePan(pan: CanvasPan, event: PointerEvent): ViewportTransform {
+  const dx = event.clientX - pan.startX;
+  const dy = event.clientY - pan.startY;
+  pan.hasMoved ||=
+    Math.abs(dx) > CANVAS_DRAG_THRESHOLD ||
+    Math.abs(dy) > CANVAS_DRAG_THRESHOLD;
+  return { x: pan.initial.x + dx, y: pan.initial.y + dy, k: pan.initial.k };
+}
+
 export function InfiniteCanvas({
   containerRef,
   viewport,
@@ -48,15 +77,7 @@ export function InfiniteCanvas({
   children,
 }: InfiniteCanvasProps) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
-  const panState = useRef({
-    isPanning: false,
-    startX: 0,
-    startY: 0,
-    initialX: 0,
-    initialY: 0,
-    hasMoved: false,
-    startedOnBackground: false,
-  });
+  const panState = useRef<CanvasPan | null>(null);
   const viewportRef = useRef(viewport);
   const changeRef = useRef(onViewportChange);
   const previewRef = useRef(onViewportPreview);
@@ -68,12 +89,64 @@ export function InfiniteCanvas({
   const [wheelMoving, setWheelMoving] = useState(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelIdleFrame = useRef<number | null>(null);
+  function clearViewportFrame() {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+    nextViewportRef.current = null;
+  }
+  function releasePan() {
+    const pan = panState.current;
+    panState.current = null;
+    if (pan?.target.hasPointerCapture?.(pan.pointerID))
+      pan.target.releasePointerCapture(pan.pointerID);
+  }
+  const scheduleViewport = useEffectEvent((next: ViewportTransform) => {
+    nextViewportRef.current = next;
+    previewRef.current?.(next);
+    if (frameRef.current !== null) return;
+    frameRef.current = requestAnimationFrame(() => {
+      frameRef.current = null;
+      const pending = nextViewportRef.current;
+      nextViewportRef.current = null;
+      if (!pending) return;
+      viewportRef.current = pending;
+      changeRef.current(pending);
+    });
+  });
+  const finishPan = useEffectEvent((event?: PointerEvent) => {
+    const pan = panState.current;
+    if (
+      !pan ||
+      (event && event.pointerId !== pan.pointerID) ||
+      (event?.type === "lostpointercapture" && event.target !== pan.target)
+    )
+      return;
+    const completed = event?.type === "pointerup";
+    const next = completed ? movePan(pan, event) : pan.initial;
+    clearViewportFrame();
+    releasePan();
+    setIsPanning(false);
+    if (event?.type === "pointercancel") setIsSpacePressed(false);
+    document.body.style.cursor = "";
+    viewportRef.current = next;
+    previewRef.current?.(next);
+    changeRef.current(next);
+    if (completed && !pan.hasMoved && pan.startedOnBackground)
+      deselectRef.current?.();
+  });
+  const resetViewportInput = useEffectEvent(() => {
+    if (panState.current) finishPan();
+    else clearViewportFrame();
+    setIsSpacePressed(false);
+  });
   useEffect(() => {
     onViewportMotionChange?.(isPanning || wheelMoving);
   }, [isPanning, wheelMoving, onViewportMotionChange]);
   useEffect(
     () => () => {
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
+      if (wheelIdleFrame.current !== null)
+        cancelAnimationFrame(wheelIdleFrame.current);
     },
     [],
   );
@@ -85,14 +158,19 @@ export function InfiniteCanvas({
     deselectRef.current = onCanvasDeselect;
   }, [viewport, onViewportChange, onViewportPreview, onCanvasDeselect]);
 
-  useEffect(
-    () => () => {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
-    },
-    [],
-  );
-
   useEffect(() => {
+    const handlePanEscape = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !isImeComposing(event) &&
+        !hasCanvasOverlay(document) &&
+        panState.current
+      ) {
+        event.preventDefault();
+        resetViewportInput();
+      }
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         !isCanvasShortcut(event) ||
@@ -112,49 +190,33 @@ export function InfiniteCanvas({
       }
     };
 
-    const handleBlur = () => {
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-      nextViewportRef.current = null;
-      setIsSpacePressed(false);
-      panState.current.isPanning = false;
-      setIsPanning(false);
-      document.body.style.cursor = "";
-    };
+    const handleBlur = () => resetViewportInput();
     const handleFocus = (event: FocusEvent) => {
       if (!isCanvasKeyboardTarget(event.target)) handleBlur();
     };
 
+    window.addEventListener("keydown", handlePanEscape, true);
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focusin", handleFocus);
-    window.addEventListener("pointercancel", handleBlur);
     return () => {
+      window.removeEventListener("keydown", handlePanEscape, true);
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focusin", handleFocus);
-      window.removeEventListener("pointercancel", handleBlur);
     };
   }, []);
 
   useEffect(() => {
-    if (!isSpacePressed) return;
+    if (!isSpacePressed && !isPanning) return;
     const observer = new MutationObserver(() => {
-      if (hasCanvasOverlay(document)) {
-        if (frameRef.current) cancelAnimationFrame(frameRef.current);
-        frameRef.current = null;
-        nextViewportRef.current = null;
-        setIsSpacePressed(false);
-        panState.current.isPanning = false;
-        setIsPanning(false);
-        document.body.style.cursor = "";
-      }
+      if (hasCanvasOverlay(document)) resetViewportInput();
     });
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [isSpacePressed]);
+  }, [isSpacePressed, isPanning]);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -172,6 +234,11 @@ export function InfiniteCanvas({
       hasCanvasOverlay(document)
     )
       return;
+    if (panState.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     event.currentTarget.focus({ preventScroll: true });
     const activeTool = isSpacePressed ? "pan" : tool;
     const shouldPan =
@@ -182,11 +249,11 @@ export function InfiniteCanvas({
       event.stopPropagation();
       event.currentTarget.setPointerCapture(event.pointerId);
       panState.current = {
-        isPanning: true,
+        pointerID: event.pointerId,
+        target: event.currentTarget,
         startX: event.clientX,
         startY: event.clientY,
-        initialX: viewportRef.current.x,
-        initialY: viewportRef.current.y,
+        initial: viewportRef.current,
         hasMoved: false,
         startedOnBackground: isBackgroundClick,
       };
@@ -208,7 +275,7 @@ export function InfiniteCanvas({
       event.defaultPrevented ||
       tool === "pan" ||
       isSpacePressed ||
-      panState.current.isPanning ||
+      panState.current ||
       hasCanvasOverlay(document)
     )
       return;
@@ -230,62 +297,23 @@ export function InfiniteCanvas({
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
-      if (!panState.current.isPanning) return;
-
-      const dx = event.clientX - panState.current.startX;
-      const dy = event.clientY - panState.current.startY;
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-        panState.current.hasMoved = true;
-      }
-
-      nextViewportRef.current = {
-        x: panState.current.initialX + dx,
-        y: panState.current.initialY + dy,
-        k: viewportRef.current.k,
-      };
-      previewRef.current?.(nextViewportRef.current);
-      if (frameRef.current) return;
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = null;
-        if (nextViewportRef.current) {
-          viewportRef.current = nextViewportRef.current;
-          changeRef.current(nextViewportRef.current);
-          nextViewportRef.current = null;
-        }
-      });
+      const pan = panState.current;
+      if (!pan || event.pointerId !== pan.pointerID) return;
+      scheduleViewport(movePan(pan, event));
     };
 
-    const handlePointerUp = (event: PointerEvent) => {
-      if (!panState.current.isPanning) return;
-      if (frameRef.current) cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-      nextViewportRef.current = null;
-      if (event.type !== "pointercancel") {
-        const next = {
-          x:
-            panState.current.initialX + event.clientX - panState.current.startX,
-          y:
-            panState.current.initialY + event.clientY - panState.current.startY,
-          k: viewportRef.current.k,
-        };
-        viewportRef.current = next;
-        changeRef.current(next);
-      }
-      if (!panState.current.hasMoved && panState.current.startedOnBackground) {
-        deselectRef.current?.();
-      }
-      panState.current.isPanning = false;
-      setIsPanning(false);
-      document.body.style.cursor = "";
-    };
-
+    const handlePointerEnd = (event: PointerEvent) => finishPan(event);
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerUp);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    window.addEventListener("lostpointercapture", handlePointerEnd);
     return () => {
+      clearViewportFrame();
       window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerUp);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+      window.removeEventListener("lostpointercapture", handlePointerEnd);
+      releasePan();
       document.body.style.cursor = "";
     };
   }, []);
@@ -304,8 +332,7 @@ export function InfiniteCanvas({
       )
         return;
       event.preventDefault();
-      if (panState.current.isPanning || (!event.deltaX && !event.deltaY))
-        return;
+      if (panState.current || (!event.deltaX && !event.deltaY)) return;
       const rect = container.getBoundingClientRect();
       const next = canvasWheelViewport(
         viewportRef.current,
@@ -326,16 +353,7 @@ export function InfiniteCanvas({
       }, 150);
       // Accumulate events immediately, but commit the viewport at most once per frame.
       viewportRef.current = next;
-      nextViewportRef.current = next;
-      previewRef.current?.(next);
-      if (frameRef.current !== null) return;
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = null;
-        if (nextViewportRef.current) {
-          changeRef.current(nextViewportRef.current);
-          nextViewportRef.current = null;
-        }
-      });
+      scheduleViewport(next);
     };
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => container.removeEventListener("wheel", handleWheel);
