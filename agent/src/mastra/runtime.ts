@@ -1,6 +1,7 @@
 import { Mastra } from '@mastra/core';
 import { Agent } from '@mastra/core/agent';
 import {
+  canvasStageStepId,
   createCanvasWorkflow,
   type CanvasStageRunner,
   type CanvasWorkflow,
@@ -40,6 +41,15 @@ export interface MastraRuntimeOptions {
     identity: RunIdentityHeaders,
     options?: CreateGatewayModelOptions | string,
   ) => MastraModelConfig;
+}
+
+export class CanvasNodeExecutionError extends Error {
+  constructor(
+    readonly nodeId: string,
+    cause: Error,
+  ) {
+    super('Canvas workflow node failed', { cause });
+  }
 }
 
 export interface AgentTeam {
@@ -191,7 +201,7 @@ export async function createMastraRuntime(
     continuityReviewer,
     snapshotPrompts: () => options.prompts.snapshot(),
     async runCanvasWorkflow(runId, graph, execute, signal) {
-      const workflow = createCanvasWorkflow(execute);
+      const workflow = createCanvasWorkflow(graph, execute);
       // The closure is scoped to this invocation. The registered workflow
       // definitions and unrelated agents cannot observe its tools or skills.
       workflow.__registerMastra(mastra);
@@ -202,8 +212,15 @@ export async function createMastraRuntime(
       signal.throwIfAborted();
       signal.addEventListener('abort', cancel, { once: true });
       try {
-        const outcome = await run.start({ inputData: { runId, graph } });
+        const outcome = await run.start({ inputData: { runId } });
         signal.throwIfAborted();
+        if (outcome.status === 'failed') {
+          const node = graph.nodes.find(
+            ({ id }) =>
+              outcome.steps[canvasStageStepId(id)]?.status === 'failed',
+          );
+          if (node) throw new CanvasNodeExecutionError(node.id, outcome.error);
+        }
         if (outcome.status !== 'success') {
           throw new Error(`Canvas workflow ended with ${outcome.status}`);
         }

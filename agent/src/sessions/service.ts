@@ -10,7 +10,7 @@ import {
 import type { GatewayProtocol } from '../business/gateway-provider.js';
 import { canvasWorkflowSchema } from '../mastra/canvas-workflow.js';
 import { AgentError } from './errors.js';
-import type { AgentTeam } from '../mastra/runtime.js';
+import { CanvasNodeExecutionError, type AgentTeam } from '../mastra/runtime.js';
 import {
   filterToolsByAllowlist,
   skillWorkspace,
@@ -589,6 +589,9 @@ export class SessionService implements AgentApplication {
       await this.emitDurableEvent(runId, 'run.failed', {
         root_run_id: runId,
         code: 'execution_failed',
+        ...(error instanceof CanvasNodeExecutionError
+          ? { node_id: error.nodeId }
+          : {}),
       });
     } finally {
       clearInterval(leaseTimer);

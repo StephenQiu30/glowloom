@@ -7,6 +7,7 @@ import { InMemoryStore } from '@mastra/core/storage';
 import { describe, expect, it } from 'vitest';
 import { resourceDirectory } from '../src/config.js';
 import {
+  canvasStageStepId,
   canvasWorkflowSchema,
   createCanvasWorkflow,
 } from '../src/mastra/canvas-workflow.js';
@@ -89,26 +90,33 @@ describe('canvas Skill execution', () => {
     }
   });
 
-  it('executes edited graph dependencies and rejects cycles before execution', async () => {
+  it('persists one native step per pinned node and supplies only its declared inputs', async () => {
     const graph = {
       id: 'group',
       nodes: [
         {
-          id: 'review',
-          skill: 'short-drama-review',
-          title: 'Review',
-          task: 'Use the edited input',
-          after: ['script', 'reference'],
+          id: 'init',
+          skill: 'novel-script',
+          title: 'Unrelated',
+          task: 'Private notes',
+          after: [],
         },
         {
-          id: 'script',
+          id: '__proto__',
           skill: 'novel-script',
           title: 'Script',
           task: 'Generate a script',
           after: [],
         },
         {
-          id: 'reference',
+          id: 'collect-results',
+          skill: 'short-drama-review',
+          title: 'Review',
+          task: 'Use the edited input',
+          after: ['设定/一.镜', '__proto__'],
+        },
+        {
+          id: '设定/一.镜',
           skill: 'character-refs',
           title: 'Reference',
           task: 'Generate character direction',
@@ -117,29 +125,90 @@ describe('canvas Skill execution', () => {
       ],
     };
     const storage = new InMemoryStore();
-    const workflow = createCanvasWorkflow(async (node, inputs) => ({
+    const workflow = createCanvasWorkflow(graph, async (node, inputs) => ({
       nodeId: node.id,
       title: node.title,
       text: [node.task, ...inputs.map((input) => input.text)].join(' / '),
-      skillDigest: 'test',
+      skillDigest: 'a'.repeat(64),
     }));
+    for (const node of graph.nodes) node.task = 'Edited after admission';
     workflow.__registerMastra(new Mastra({ storage }));
     const runId = randomUUID();
     const run = await workflow.createRun({ runId });
-    const result = await run.start({ inputData: { runId, graph } });
+    const result = await run.start({ inputData: { runId } });
     expect(result.status).toBe('success');
     if (result.status !== 'success') throw new Error('Canvas workflow failed');
     expect(result.result.results.map((node) => node.nodeId)).toEqual([
-      'script',
-      'reference',
-      'review',
+      'init',
+      '__proto__',
+      '设定/一.镜',
+      'collect-results',
     ]);
-    expect(result.result.results[2]?.text).toBe(
-      'Use the edited input / Generate a script / Generate character direction',
+    expect(result.result.results[0]?.text).toBe('Private notes');
+    expect(result.result.results[3]?.text).toBe(
+      'Use the edited input / Generate character direction / Generate a script',
     );
-    graph.nodes[1]?.after.push('review');
+    const snapshot = await workflow.getWorkflowRunById(runId);
+    for (const artifact of result.result.results) {
+      expect(
+        snapshot?.steps?.[canvasStageStepId(artifact.nodeId)],
+      ).toMatchObject({
+        status: 'success',
+        output: artifact,
+      });
+    }
+
+    graph.nodes[1]?.after.push('collect-results');
     expect(
       canvasWorkflowSchema.safeParse(graph).error?.issues[0]?.message,
     ).toContain('cycle');
   });
+
+  it.each([
+    { text: '   ' },
+    { nodeId: 'another-source' },
+    { title: 'An unrelated title' },
+    { skillDigest: 'unversioned' },
+  ])(
+    'marks an invalid node artifact failed and never executes its dependent',
+    async (invalid) => {
+      const stage = {
+        id: 'source',
+        title: 'Source',
+        skill: 'novel-script',
+        task: 'Extract facts',
+        after: [],
+      };
+      const graph = {
+        id: 'group',
+        nodes: [stage, { ...stage, id: 'review', after: ['source'] }],
+      };
+      const calls: string[] = [];
+      const workflow = createCanvasWorkflow(graph, async (node) => {
+        calls.push(node.id);
+        return {
+          nodeId: node.id,
+          title: node.title,
+          text: 'Draft',
+          skillDigest: 'a'.repeat(64),
+          ...invalid,
+        };
+      });
+      workflow.__registerMastra(new Mastra({ storage: new InMemoryStore() }));
+      const runId = randomUUID();
+      const run = await workflow.createRun({ runId });
+      const result = await run.start({ inputData: { runId } });
+      expect(result.status).toBe('failed');
+      expect(result.steps[canvasStageStepId('source')]).toMatchObject({
+        status: 'failed',
+      });
+      expect(calls).toEqual(['source']);
+      const snapshot = await workflow.getWorkflowRunById(runId);
+      expect(
+        Object.values(snapshot?.steps ?? {})
+          .flat()
+          .filter((step) => step.status === 'failed'),
+      ).toHaveLength(1);
+    },
+  );
 });

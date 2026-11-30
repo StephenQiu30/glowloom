@@ -19,13 +19,13 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-Agent 服务与多 Agent 的现行唯一架构合同（2026-11-25，SRC-AGV2-02，见[设计48](./content/design/48-Agent服务Mastra架构与技术选型设计.md)）：同仓库独立 `agent/`（Node 24、TypeScript strict ESM），基于 **Mastra**（底层 **Vercel AI SDK**）以纯内核库形态运行，移除 NestJS、Fastify、Prisma、Pi Durable、TypeBox 与双向内部 OpenAPI 生成链。Go → Agent 与 Agent → Go 鉴权/配额/摘要通过唯一真源 `backend/api/proto/glowloom/agent/runtime.proto` 的强类型 gRPC（含 Server Streaming）通信；Agent → Go 业务工具通过 Go 内部 MCP Server（`/internal/agent-mcp`）与 `@mastra/mcp` 交互；Agent 文本 LLM 调用通过 Go 统一渠道透传网关（`/internal/agent-gateway`）完成，100% 保留 Prompt Cache/Thinking/流式特性并闭环多租户计费账本。
+同仓独立的 `agent/` 使用 Node.js 24 和 TypeScript strict ESM。已确定以 Pi 构建整个 Agent 服务。制作人与专家用 `@earendil-works/pi-agent-core` 执行模型和工具循环，模型经宿主的调用适配器进入 Agent 网关，由 Vercel AI SDK 与获准 Provider 执行。长任务采用 Temporal，生产实现建议使用原生 TypeScript SDK。固定模板另测 Mastra 的 Temporal 适配器。当前 Compose 和 Agent 依赖尚未接入 Temporal，现有 Mastra 承接旧工作流，Vercel AI SDK 已接入当前 Go 网关。既有 Provider 和预算中间件在 Pi 迁移中继续复用。迁移次序和协议边界见[设计48 完整选型表](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。
 
-`agent` 服务与根目录 `agent/`、包名 `agent`（private）、Compose/CI `agent`、镜像 `glowloom/agent` 统一命名，仅监听内部 gRPC（`:4402`）与极简 HTTP 健康探针（`:4401`，仅 `/healthz`、`/readyz`）。数据访问层采用 **`@mastra/pg`（显式关闭运行时自动 DDL）+ `Kysely` + `pg` + `Zod`**，复用 PostgreSQL 独立 `agent` schema 与受限角色，所有表结构仍唯一静态声明于 `backend/db/schema.sql`。编排采用混合模式（Producer 主 Agent + 专家子 Agent + 关键审批流程走 Mastra Workflow 原生 `suspend/resume`）；记忆与业务真源分离；声明式 Skill 绑定 MCP 白名单且容器内零脚本执行；可观测性与评测采用双轨（离线 Mastra Scorers + Vitest 轨迹门禁，线上自托管 Langfuse OTel Trace + Prompt 管理与本地兜底）。目录与编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
+`agent/`、Compose 服务与 CI 作业均使用 `agent`，镜像为 `glowloom/agent`。Go 通过内部 gRPC（`:4402`）启动运行，健康探针沿用 `:4401`。Agent 通过 Go 内部 MCP 访问受权业务工具。目标架构由 Temporal 保存长流程执行历史。Agent 经 Kysely 和 `pg` 在受限的 `agent` schema 中保存会话、资源快照、事件投影以及 Go 审批和业务回执的引用。织光应用表统一由 `backend/db/schema.sql` 定义。Temporal 基础设施的持久化由 Temporal 部署管理。内容质量与恢复使用独立评分器和 Vitest 验证，运行追踪接入 OTel 与自托管 Langfuse。目录和编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
 
 `canvas` 服务对应 `canvas/`、Compose 内部地址 `canvas:4402`（gRPC）/ `canvas:4400`（HTTP 健康）、镜像 `glowloom/canvas` 与私有包 `@glowloom/canvas`。服务定位为**纯协作引擎（前后端同构 Yjs/Tiptap 协议内核 + 无状态 Node 24 gRPC 候选计算边车）**，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
 
-Agent 创作业务合同由[设计32](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md)维护，运行架构与工程目录规范由[设计48](./content/design/48-Agent服务Mastra架构与技术选型设计.md)和 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) 维护。
+Agent 创作业务合同由[设计32](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md)维护，运行架构与工程目录规范由[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md)和 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) 维护。
 
 Go 业务模块按 `adapter → application → domain` 单向依赖并显式注入依赖；编码与审查遵循根 [AGENTS](https://github.com/StephenQiu30/glowloom/blob/main/AGENTS.md) 中的 Google Go 与 Vercel/Next.js 规则。独立 Node 24 TypeScript 服务遵循 Google TypeScript Style Guide 及各自目录下的 `AGENTS.md` 约定。两端都不预建空层、通用框架或仅转发调用的抽象。
 
@@ -33,7 +33,7 @@ Go 业务后端已按 [设计47](./content/design/47-Go模块化单体架构与R
 
 Go 业务代码收敛于 `backend/internal/`（按业务域组织 `identity`、`creation`、`media`、`execution` 及专用子包 `agent`、`skill`、`analytics`、`observability`、`audit`、`infra`、`platform`、`app`、`gen`），保留根 `backend/go.mod`/`go.sum`、`backend/cmd/glowloom`、`backend/api/proto`、`backend/db` 与 `backend/tests`。已有业务分层保持 `adapter → application → domain`：`domain` 只含规则，`application` 编排用例，`adapter/<技术>` 对接协议、数据库或外部系统；领域与应用不依赖 Gin、GORM，跨模块事实由消费方定义小接口，不使用 `util`、`common` 等无职责通用包。
 
-`backend/internal/platform/` 的职责为 Go 配置、日志及 PostgreSQL、Redis、Kafka、对象存储连接。Agent 独立拥有 Mastra 内核、gRPC/健康探针与受限 PostgreSQL Storage；双方不共享业务数据库模型。配置只接受当前 `GLOWLOOM_*`，不保留旧键回退。实际凭据、数据库角色与既有资源使用现有部署配置；新增受限角色/schema 由部署管理员按完整结构定义提供，应用启动不建表。
+`backend/internal/platform/` 的职责为 Go 配置、日志及 PostgreSQL、Redis、Kafka、对象存储连接。Agent 独立拥有 Pi 执行循环、gRPC/健康探针与受限 PostgreSQL 运行存储；双方不共享业务数据库模型。配置只接受当前 `GLOWLOOM_*`，不保留旧键回退。实际凭据、数据库角色与既有资源使用现有部署配置；新增受限角色/schema 由部署管理员按完整结构定义提供，应用启动不建表。
 
 前端复用组件按 feature 放在 `frontend/src/components/<feature>/`；`components/ui/` 只保留有消费者的 shadcn/Radix 基础组件。当前跨页面复用内容按实际业务职责归属维护，直接导入具体文件，不使用产品拼音目录或统一导出层。
 

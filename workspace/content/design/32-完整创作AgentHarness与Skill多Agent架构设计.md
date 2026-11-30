@@ -1,6 +1,6 @@
 # 完整创作 Agent、Skill 与多 Agent 设计
 
-来源为[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)及[需求25](../requirement/25-多模态创作与Agent编排需求.md)。产品验收见[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)。服务运行架构由[设计48](48-Agent服务Mastra架构与技术选型设计.md)维护，短剧角色与生产编排见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
+来源为[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)及[需求25](../requirement/25-多模态创作与Agent编排需求.md)。产品验收见[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)。服务运行架构由[设计48](48-Agent服务Pi架构与技术选型设计.md)维护，短剧角色与生产编排见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
 
 ## 1. 摘要
 
@@ -41,7 +41,7 @@
 
 ### 7.2 Skill、MCP 与实际产物
 
-Skill 的发现、启停和正文读取按作用域与版本执行，运行固定正文、依赖附件与工具资格。用户安装、更新或回退后，新运行解析项目当前可用版本。脚本和外部集成通过已授权的工具执行，执行部署边界见[设计48](48-Agent服务Mastra架构与技术选型设计.md)。
+Skill 的发现、启停和正文读取按作用域与版本执行，运行固定正文、依赖附件与工具资格。用户安装、更新或回退后，新运行解析项目当前可用版本。脚本和外部集成通过已授权的工具执行，执行部署边界见[设计48](48-Agent服务Pi架构与技术选型设计.md)。
 
 外部 MCP 工具需配置、发现并显式授权。区分 tools、resources、prompts。外部任务查询保存提供方任务 ID，金额或写入副作用未知时先查证。工作流、Skill 指令、业务工具及实际产物分别保留各自的身份与版本。
 
@@ -81,6 +81,6 @@ Skill 的发现、启停和正文读取按作用域与版本执行，运行固�
 
 ## 8. 实施与验收
 
-验收采用 [PRD19 的接受条件与场景](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪)。Agent 运行时、技能与业务边界按[设计48](48-Agent服务Mastra架构与技术选型设计.md)核对，短剧制作按[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)核对。进度见 [BACKLOG](../../../BACKLOG.md)。
+验收采用 [PRD19 的接受条件与场景](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪)。Agent 运行时、技能与业务边界按[设计48](48-Agent服务Pi架构与技术选型设计.md)核对，短剧制作按[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)核对。进度见 [BACKLOG](../../../BACKLOG.md)。
 
 [此前架构与业务评审记录](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/design/32-%E5%AE%8C%E6%95%B4%E5%88%9B%E4%BD%9CAgentHarness%E4%B8%8ESkill%E5%A4%9AAgent%E6%9E%B6%E6%9E%84%E8%AE%BE%E8%AE%A1.md)。

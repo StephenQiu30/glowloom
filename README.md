@@ -17,7 +17,7 @@
   <a href="BACKLOG.md">当前进展</a>
 </p>
 
-> 独立 Agent 服务使用 TypeScript、Mastra 和受限 PostgreSQL，经 gRPC 接收运行请求，模型与业务工具通过 Go 授权调用。见 [Agent 服务设计](workspace/content/design/48-Agent服务Mastra架构与技术选型设计.md)。
+> 独立 Agent 服务采用 Node.js、TypeScript 和受限 PostgreSQL，通过 gRPC 接收运行请求。当前运行内核为 Mastra，重构使用 Pi，模型网关继续采用 Vercel AI SDK，长任务接入 Temporal。见 [Agent 服务设计](workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)。
 
 ## 在织光中创作
 
@@ -63,7 +63,7 @@ docker compose ps
 
 首次启动成功后，打开工作台；需要私人素材、主体、画布或生成时，使用有效账号登录，并按对象权限访问。容器健康不等于真实生成能力已验收。
 
-`docker-compose.yml` 是应用的基础部署配置，包含 5 个应用服务：`frontend`、`backend`、`canvas`、`agent` 与 `workspace`（架构合同见 [设计47](workspace/content/design/47-Go模块化单体架构与RPC集成设计.md) 与 [设计48](workspace/content/design/48-Agent服务Mastra架构与技术选型设计.md)）。Go 后端以模块化单体 `backend/cmd/glowloom --role=all` 运行，统一承接公开 HTTP/SSE/WebSocket API、后台任务 Worker、Kafka 事件 Relay 与进程内有界并发的文档提取及 FFmpeg 规范化，通过强类型 gRPC 与 `canvas` / `agent` 通信。更新后端镜像时执行：
+`docker-compose.yml` 是应用的基础部署配置，包含 5 个应用服务：`frontend`、`backend`、`canvas`、`agent` 与 `workspace`（架构合同见 [设计47](workspace/content/design/47-Go模块化单体架构与RPC集成设计.md) 与 [设计48](workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)）。Go 后端以模块化单体 `backend/cmd/glowloom --role=all` 运行，统一承接公开 HTTP/SSE/WebSocket API、后台任务 Worker、Kafka 事件 Relay 与进程内有界并发的文档提取及 FFmpeg 规范化，通过强类型 gRPC 与 `canvas` / `agent` 通信。更新后端镜像时执行：
 
 ```sh
 docker compose up -d --build --wait backend
@@ -122,7 +122,7 @@ Go 二进制和 Next.js 构建产物均在镜像构建阶段生成，容器启�
 ```text
 frontend/      Next.js 工作台与交互界面（含画布编辑器 UI）
 backend/       单 Go module 模块化单体（API / Worker / Relay）与数据库唯一结构定义
-agent/         独立 Node 24 TypeScript / Mastra Agent 服务（gRPC + MCP + Kysely）
+agent/         独立 Node 24 TypeScript Agent 服务（gRPC + MCP + Kysely，目标内核 Pi）
 canvas/        纯 Yjs 协作引擎（同构内核 + 无状态 gRPC 候选计算）
 workspace/     官方 Fumadocs 知识库（正文在 content/）
 ```

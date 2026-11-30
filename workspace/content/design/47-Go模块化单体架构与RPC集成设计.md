@@ -8,7 +8,7 @@
 
 - **单一 Go 进程与二进制**：回收独立 `gateway`、`creation`、`media`、`worker`、`relay` 容器与进程，由单一 `glowloom` 单体进程统一承载公开 HTTP/SSE/WebSocket API、后台任务处理与本地媒体/文档计算。
 - **本地 ACID 事务替代分布式围栏**：移除跨 Go 服务的 `WriterFence`、17 个 Go 内部微服务 `.proto` 及四套受限业务 DB 角色拆分，跨模块不变量回归单一 PostgreSQL 数据库的本地事务与行锁。
-- **Go ↔ Canvas / Agent 升级为强类型 RPC**：保留 `canvas/`（Yjs）与 `agent/`（Pi Durable）两个独立 Node.js 运行时，使用 **Buf + Protobuf + gRPC** 统一跨语言远程调用（含服务端流式替代内部 SSE），消除脆弱的双向内部 OpenAPI 胶水。
+- **Go ↔ Canvas / Agent 升级为强类型 RPC**：保留 `canvas/`（Yjs）与 `agent/`（目标内核 Pi）两个独立 Node.js 运行时，使用 **Buf + Protobuf + gRPC** 统一跨语言远程调用（含服务端流式替代内部 SSE），消除脆弱的双向内部 OpenAPI 胶水。
 - **不重复造轮子**：全面清点并替换自研基础设施与已归档依赖（移除归档的 `google/wire`，引入 `errgroup`/`semaphore`、Buf 工具链，评估以 **River** 事务队列替代自研 `taskruntime` + Outbox/Relay），保持工程简洁、稳定、可维护。
 
 ## 2. 参与者
@@ -40,7 +40,7 @@
 1. **Google Go 规范**：所有 Go 代码继续遵循 [AGENTS](../../../AGENTS.md) 中的 Google Go Style Guide / Decisions / Best Practices 与 `adapter → application → domain` 单向依赖。
 2. **唯一数据库规范**：`backend/db/schema.sql` 仍是唯一结构规范，`backend/db/data.sql` 是唯一公共种子；严禁 `migrations/` 目录、自动迁移框架与运行时 DDL。
 3. **前端与公共合同不变**：浏览器仍经前端同站代理访问 `/api`、SSE 与 WebSocket；公共 OpenAPI 继续沿用 `swag` → `@umijs/openapi` 生成 `frontend/src/api/`。
-4. **独立 Node 运行时保留**：`canvas/`（Yjs 协作核心与共享编辑器）与 `agent/`（Pi Durable 运行时）的语言与状态所有权不变，Go 不重写 Yjs 或 Pi，不监督 Node 进程。
+4. **独立 Node 运行时保留**：`canvas/`（Yjs 协作核心与共享编辑器）与 `agent/`（Pi Agent 服务）的语言与状态所有权不变，Go 不重写 Yjs 或 Pi，不监督 Node 进程。
 
 ## 4. 目标
 
@@ -97,7 +97,7 @@ flowchart LR
   BE <-->|对象读写| COS[(对象存储 COS)]
 
   BE <-->|gRPC + Protobuf| Canvas[Canvas Runtime<br/>Node.js / NestJS / Yjs :4400]
-  BE <-->|双向 gRPC + Server Stream| Agent[Agent Runtime<br/>Node.js / NestJS / Pi :4401]
+  BE <-->|双向 gRPC + Server Stream| Agent[Agent Runtime<br/>Node.js / Pi :4402]
   Agent <-->|独立 agent schema| PG
 ```
 
@@ -106,7 +106,7 @@ flowchart LR
 | `frontend`  | Next.js / React / TS   | 界面呈现、同站代理、消费 `@glowloom/canvas/editor`           | 对外 HTTP/WS/SSE；对内直连 `backend` |
 | `backend`   | Go 模块化单体          | 全部核心业务权威、认证授权、计费、媒体/文档处理、后台任务    | 对外 HTTP/SSE/WS；对 `canvas`/`agent` 走 gRPC |
 | `canvas`    | Node.js / NestJS / Yjs | 无状态 Yjs 候选合并与投影计算（无 DB 访问）                  | gRPC Server（`:4400`）             |
-| `agent`     | Node.js / NestJS / Pi  | Agent 会话、规划、子 Agent 与恢复执行（独立 `agent` schema） | gRPC Server（`:4401`）+ gRPC Client 调 Go |
+| `agent`     | Node.js / Pi（目标） | Agent 会话、规划、子 Agent 与恢复执行（独立 `agent` schema） | gRPC Server（`:4402`）+ gRPC Client 调 Go |
 | `workspace` | Next.js / Fumadocs     | 项目知识库阅读与搜索（`:1130`）                              | 独立静态/预渲染站点                |
 
 ### 7.2 清理的微服务冗余清单
@@ -214,7 +214,7 @@ Google Go 关键工程落地点：
 
 #### 7.4.3 Go ↔ Agent 双向 RPC 合同
 
-1. **Go → Agent（`glowloom.agent.AgentRuntime`，Agent 作为 gRPC Server，端口 `4401`）**：
+1. **Go → Agent（`glowloom.agent.AgentRuntime`，Agent 作为 gRPC Server，端口 `4402`）**：
    - 会话管理：`CreateSession`、`ListSessions`、`GetSession`、`UpdateSession`
    - 运行与控制：`CreateRun`、`ListRuns`、`GetRun`、`SubmitControl`、`GetSubmission`、`ListMessages`
    - **事件流（Server Streaming）**：`StreamRunEvents(StreamRunEventsRequest { session_id, run_id, last_event_id }) returns (stream RunEvent)`
@@ -256,7 +256,7 @@ Google Go 关键工程落地点：
   1. `frontend`（Next.js，宿主 `127.0.0.1:1122`，直连 `http://backend:8080`）
   2. `backend`（Go 单体，公开 HTTP 宿主 `127.0.0.1:1123 -> 8080`，内网 gRPC `9090` 仅暴露给 `agent`）
   3. `canvas`（Node.js Yjs 运行时，内网 gRPC `4400`）
-  4. `agent`（Node.js Pi Durable 运行时，内网 gRPC `4401`）
+  4. `agent`（Node.js Agent 服务，目标内核 Pi，内网 gRPC `4402`）
   5. `workspace`（Fumadocs 知识库，宿主 `127.0.0.1:1130`）
 - 移除 `gateway`、`creation`、`media`、`worker`、`relay` 五个冗余容器及其专属环境变量（`GLOWLOOM_GATEWAY_*`、`GLOWLOOM_CREATION_EXTRACTION_*`、`GLOWLOOM_MEDIA_NORMALIZATION_*`）。
 

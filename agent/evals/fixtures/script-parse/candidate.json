@@ -1,0 +1,106 @@
+{
+  "source": {
+    "id": "ring-at-the-station",
+    "revision": "demo-v1"
+  },
+  "producer": "independent-chat-agent / synthetic excerpt / structure and facts in two prompts",
+  "document": {
+    "scenes": [
+      {
+        "span_start": 0,
+        "span_end": 49,
+        "items": [
+          {
+            "span_start": 8,
+            "span_end": 22,
+            "type": "action",
+            "content": "阿渡把刻着🌙的戒指攥在手里。"
+          },
+          {
+            "span_start": 23,
+            "span_end": 35,
+            "type": "line",
+            "kind": "dialogue",
+            "speaker_text": "阿渡",
+            "content": "我还没把它给阿兄。"
+          },
+          {
+            "span_start": 36,
+            "span_end": 49,
+            "type": "line",
+            "kind": "voiceover",
+            "speaker_text": "广播",
+            "content": "末班车进站。"
+          }
+        ]
+      },
+      {
+        "span_start": 50,
+        "span_end": 84,
+        "items": [
+          {
+            "span_start": 58,
+            "span_end": 71,
+            "type": "line",
+            "kind": "inner",
+            "speaker_text": "阿兄",
+            "content": "他会回来吗？"
+          },
+          {
+            "span_start": 72,
+            "span_end": 84,
+            "type": "action",
+            "content": "阿兄把一把钥匙放在桌上。"
+          }
+        ]
+      }
+    ],
+    "unassigned_lines": []
+  },
+  "facts": [
+    {
+      "predicate": "持有",
+      "subject": "阿渡",
+      "object": "戒指",
+      "scope": "E1/S1",
+      "polarity": "affirmed",
+      "evidence": [
+        {
+          "start": 8,
+          "end": 22
+        }
+      ]
+    },
+    {
+      "predicate": "交给",
+      "subject": "阿渡",
+      "object": "阿兄",
+      "item": "戒指",
+      "scope": "E1/S1",
+      "polarity": "negated",
+      "evidence": [
+        {
+          "start": 8,
+          "end": 22
+        },
+        {
+          "start": 23,
+          "end": 35
+        }
+      ]
+    },
+    {
+      "predicate": "位于",
+      "subject": "钥匙",
+      "object": "桌上",
+      "scope": "E1/S2",
+      "polarity": "affirmed",
+      "evidence": [
+        {
+          "start": 72,
+          "end": 84
+        }
+      ]
+    }
+  ]
+}

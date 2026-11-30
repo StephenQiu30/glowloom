@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { afterAll, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { createDatabaseBundle } from '../src/database/connection.js';
 import { createMastraRuntime } from '../src/mastra/runtime.js';
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
@@ -18,9 +26,24 @@ afterAll(async () => {
   await Promise.all(closers.map((close) => close()));
 });
 
-it.skipIf(!dsn)(
-  'runs a pinned graph through the service, native Skill tools, and restricted PostgreSQL role',
-  async () => {
+describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
+  let db: ReturnType<typeof createDatabaseBundle>;
+  let store: SessionStore;
+  let service: SessionService;
+  const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
+  const secondOutput = '复核了上游审查意见。';
+  const emptyTask = '空白输出样例';
+  const requests: Array<{
+    model: string;
+    messages: unknown[];
+    tools?: Array<{ function: { name: string } }>;
+  }> = [];
+
+  beforeEach(() => {
+    requests.length = 0;
+  });
+
+  beforeAll(async () => {
     if (!dsn) throw new Error('Missing isolated database');
     const parsed = new URL(dsn);
     if (
@@ -30,13 +53,8 @@ it.skipIf(!dsn)(
     ) {
       throw new Error('Expected a restricted, isolated test database');
     }
-    const db = createDatabaseBundle(dsn, 5);
+    db = createDatabaseBundle(dsn, 5);
     closers.push(() => db.close());
-    const requests: Array<{
-      model: string;
-      messages: unknown[];
-      tools?: Array<{ function: { name: string } }>;
-    }> = [];
     const mock = createServer(async (request, response) => {
       if (request.url !== '/internal/agent-gateway/chat/completions') {
         response.writeHead(404).end();
@@ -51,9 +69,12 @@ it.skipIf(!dsn)(
       const tool = body.tools?.find(
         (candidate) => candidate.function.name === 'skill_read',
       );
+      const text = JSON.stringify(body.messages);
+      const hasUpstreamResult = text.includes(firstOutput);
       const invoke =
         tool &&
-        JSON.stringify(body.messages).includes('审查第一集') &&
+        !hasUpstreamResult &&
+        text.includes('审查第一集') &&
         !body.messages.some(
           (message) =>
             typeof message === 'object' &&
@@ -61,6 +82,7 @@ it.skipIf(!dsn)(
             'role' in message &&
             message.role === 'tool',
         );
+      const output = hasUpstreamResult ? secondOutput : firstOutput;
       const message = invoke
         ? {
             role: 'assistant',
@@ -81,7 +103,7 @@ it.skipIf(!dsn)(
           }
         : {
             role: 'assistant',
-            content: '已完成审查并读取固定版本的阶段契约。',
+            content: text.includes(emptyTask) ? '   ' : output,
           };
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(
         JSON.stringify({
@@ -94,7 +116,11 @@ it.skipIf(!dsn)(
               finish_reason: invoke ? 'tool_calls' : 'stop',
             },
           ],
-          usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 },
+          usage: {
+            prompt_tokens: 30,
+            completion_tokens: 20,
+            total_tokens: 50,
+          },
         }),
       );
     }).listen(0, '127.0.0.1');
@@ -114,7 +140,7 @@ it.skipIf(!dsn)(
       defaultModel: 'test-model',
     };
     const skills = new SkillRegistry();
-    const store = new SessionStore(db.db);
+    store = new SessionStore(db.db);
     const eventBus = new InMemoryEventBus();
     const team = await createMastraRuntime({
       storage: db.mastraStore,
@@ -124,7 +150,7 @@ it.skipIf(!dsn)(
       pipelines: new PipelineRegistry(),
       logger,
     });
-    const service = new SessionService({
+    service = new SessionService({
       store,
       eventBus,
       agentTeam: team,
@@ -134,6 +160,9 @@ it.skipIf(!dsn)(
       leaseMs: 30_000,
       recoveryPollMs: 5_000,
     });
+  });
+
+  async function createSession() {
     const identity = { actorId: randomUUID(), projectId: randomUUID() };
     const canvasId = randomUUID();
     const session = await service.createSession({
@@ -142,7 +171,13 @@ it.skipIf(!dsn)(
       requestId: randomUUID(),
       title: 'Skill workflow integration',
     });
+    return { identity, session };
+  }
+
+  it('persists each pinned canvas step and passes its output to the dependent reviewer', async () => {
+    const { identity, session } = await createSession();
     const nodeId = randomUUID();
+    const followupNodeId = randomUUID();
     const start = {
       identity,
       sessionId: session.id,
@@ -161,6 +196,13 @@ it.skipIf(!dsn)(
               task: '读取阶段契约，返回审查结果',
               after: [],
             },
+            {
+              id: followupNodeId,
+              skill: 'short-drama-review',
+              title: '复核意见',
+              task: '只读复核上游问题单，保留原稿',
+              after: [nodeId],
+            },
           ],
         },
       },
@@ -171,27 +213,56 @@ it.skipIf(!dsn)(
       async () => {
         const run = await service.getRun(identity, runId);
         expect(run.state.status).toBe('completed');
-        expect(
-          run.messages_page.items.map((item) => item.content).join(' '),
-        ).toContain('已完成审查');
+        const content = run.messages_page.items
+          .map((item) => item.content)
+          .join(' ');
+        expect(content).toContain(firstOutput);
+        expect(content).toContain(secondOutput);
         const events = await service.listRunEventsAfter(identity, runId);
         expect(
-          events.events.some(
-            (event) =>
-              event.event === 'workflow.node.completed' &&
-              event.data.node_id === nodeId,
-          ),
-        ).toBe(true);
+          events.events
+            .filter((event) => event.event === 'workflow.node.completed')
+            .map((event) => event.data.node_id),
+        ).toEqual([nodeId, followupNodeId]);
       },
       { timeout: 16_000, interval: 100 },
     );
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
     expect(requests[1]?.messages).toContainEqual(
       expect.objectContaining({
         role: 'tool',
         content: expect.stringContaining('REV-01'),
       }),
     );
+    expect(requests[2]?.messages).toContainEqual(
+      expect.objectContaining({
+        role: 'user',
+        content: expect.stringContaining(firstOutput),
+      }),
+    );
+    const workflows = await db.mastraStore.getStore('workflows');
+    const snapshot = await workflows?.loadWorkflowSnapshot({
+      runId,
+      workflowName: 'canvas-skill-workflow',
+    });
+    expect(snapshot?.status).toBe('success');
+    const nativeSteps = Object.values(snapshot?.context ?? {});
+    expect(nativeSteps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          status: 'success',
+          output: expect.objectContaining({ nodeId, text: firstOutput }),
+        }),
+        expect.objectContaining({
+          status: 'success',
+          output: expect.objectContaining({
+            nodeId: followupNodeId,
+            text: secondOutput,
+          }),
+        }),
+      ]),
+    );
+    const beforeReplay = await service.getRun(identity, runId);
     expect((await service.startRun(start)).root_run_id).toBe(runId);
     const persisted = await new SessionStore(db.db).skillsForRun(runId);
     const prompts = await store.promptsForRun(runId);
@@ -210,6 +281,8 @@ it.skipIf(!dsn)(
       )?.length,
     ).toBeGreaterThan(0);
     const latest = await service.getRun(identity, runId);
+    expect(latest.snapshot_cursor).toBe(beforeReplay.snapshot_cursor);
+    expect(requests).toHaveLength(3);
     expect(latest.snapshot_cursor).toMatch(/^\d+:0$/);
     expect(latest.messages_page.items[0]?.sequence).toMatch(/^\d+:0$/);
     const [message] = latest.messages_page.items;
@@ -230,6 +303,60 @@ it.skipIf(!dsn)(
         )
       ).events,
     ).toEqual([]);
-  },
-  25_000,
-);
+  }, 25_000);
+
+  it('identifies the failed canvas node and stops before the dependent node', async () => {
+    const { identity, session } = await createSession();
+    const draft = randomUUID();
+    const review = randomUUID();
+    const nextTask = '下游写回步骤';
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: '检验本次流程的错误反馈',
+      manifest: {
+        model_key: 'test-model',
+        workflow: {
+          id: randomUUID(),
+          nodes: [
+            {
+              id: draft,
+              skill: 'short-drama-review',
+              title: '初审',
+              task: emptyTask,
+              after: [],
+            },
+            {
+              id: review,
+              skill: 'short-drama-review',
+              title: '复核',
+              task: nextTask,
+              after: [draft],
+            },
+          ],
+        },
+      },
+    });
+    const runId = String(accepted.root_run_id);
+    await vi.waitFor(
+      async () => {
+        const run = await service.getRun(identity, runId);
+        expect(run.state.status).toBe('failed');
+        const { events } = await service.listRunEventsAfter(identity, runId);
+        expect(events.find((e) => e.event === 'run.failed')?.data).toEqual({
+          root_run_id: runId,
+          code: 'execution_failed',
+          node_id: draft,
+        });
+        expect(events.some((e) => e.event === 'workflow.node.completed')).toBe(
+          false,
+        );
+      },
+      { timeout: 16_000, interval: 100 },
+    );
+    expect(requests).toHaveLength(1);
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain(nextTask);
+  }, 25_000);
+});

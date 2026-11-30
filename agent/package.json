@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "test": "vitest run tests",
-    "eval": "vitest run evals"
+    "eval": "vitest run evals",
+    "eval:parse": "node evals/run-script-parse.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.108",

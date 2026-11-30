@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
+import { pinnedSkillSchema } from '../skills/loader.js';
 
 const key = z.string().min(1).max(100);
 const nodeSchema = z
@@ -68,16 +70,12 @@ export function orderCanvasNodes(graph: CanvasWorkflow): CanvasStage[] {
 const resultSchema = z.object({
   nodeId: key,
   title: z.string(),
-  skillDigest: z.string(),
-  text: z.string(),
+  skillDigest: pinnedSkillSchema.shape.digest,
+  text: z.string().refine((text) => text.trim().length > 0),
 });
 export type CanvasStageResult = z.infer<typeof resultSchema>;
-const workflowInput = z.object({
-  runId: z.uuid(),
-  graph: canvasWorkflowSchema,
-});
+const workflowInput = z.object({ runId: z.uuid() });
 const workflowOutput = z.object({ results: z.array(resultSchema) });
-const workflowState = z.object({ results: z.array(resultSchema).default([]) });
 
 export type CanvasStageRunner = (
   stage: CanvasStage,
@@ -85,38 +83,64 @@ export type CanvasStageRunner = (
   signal: AbortSignal,
 ) => Promise<CanvasStageResult>;
 
-export function createCanvasWorkflow(executeStage: CanvasStageRunner) {
-  const processGraph = createStep({
-    id: 'execute-canvas-graph',
-    description: 'Execute published canvas Skill nodes in dependency order',
-    stateSchema: workflowState,
-    inputSchema: workflowInput,
-    outputSchema: workflowOutput,
-    execute: async ({ inputData, getState, setState, abortSignal }) => {
-      const state = await getState();
-      const outputs = new Map(
-        (state.results ?? []).map((result) => [result.nodeId, result]),
-      );
-      for (const node of orderCanvasNodes(inputData.graph)) {
-        abortSignal.throwIfAborted();
-        if (outputs.has(node.id)) continue;
-        const inputs = node.after.map((id) => {
-          const result = outputs.get(id);
-          if (!result) throw new Error(`Missing workflow result: ${id}`);
-          return result;
-        });
-        outputs.set(node.id, await executeStage(node, inputs, abortSignal));
-        await setState({ results: [...outputs.values()] });
-      }
-      return { results: [...outputs.values()] };
-    },
-  });
-  return createWorkflow({
+// Keep user-defined IDs out of Mastra's object keys and preserve identity on reorder.
+export function canvasStageStepId(nodeId: string): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(nodeId))
+    .digest('hex');
+  return `canvas-stage-${digest}`;
+}
+
+export function createCanvasWorkflow(
+  graph: CanvasWorkflow,
+  executeStage: CanvasStageRunner,
+) {
+  const ordered = orderCanvasNodes(canvasWorkflowSchema.parse(graph));
+  const workflow = createWorkflow({
     id: 'canvas-skill-workflow',
     inputSchema: workflowInput,
     outputSchema: workflowOutput,
-    stateSchema: workflowState,
-  })
-    .then(processGraph)
+  });
+  for (const node of ordered) {
+    const dependencies = node.after.map(canvasStageStepId);
+    workflow.then(
+      createStep({
+        id: canvasStageStepId(node.id),
+        description: node.title,
+        inputSchema: z.unknown(),
+        outputSchema: resultSchema,
+        execute: async ({ getStepResultAsync, abortSignal }) => {
+          abortSignal.throwIfAborted();
+          // Serial execution orders side effects; only declared edges carry content.
+          const inputs = await Promise.all(
+            dependencies.map((id) => getStepResultAsync<CanvasStageResult>(id)),
+          );
+          const result = resultSchema.parse(
+            await executeStage(node, inputs, abortSignal),
+          );
+          if (result.nodeId !== node.id || result.title !== node.title) {
+            throw new Error(`Artifact does not match canvas node: ${node.id}`);
+          }
+          return result;
+        },
+      }),
+    );
+  }
+
+  return workflow
+    .then(
+      createStep({
+        id: 'collect-results',
+        inputSchema: z.unknown(),
+        outputSchema: workflowOutput,
+        execute: async ({ getStepResultAsync }) => ({
+          results: await Promise.all(
+            ordered.map((node) =>
+              getStepResultAsync<CanvasStageResult>(canvasStageStepId(node.id)),
+            ),
+          ),
+        }),
+      }),
+    )
     .commit();
 }
