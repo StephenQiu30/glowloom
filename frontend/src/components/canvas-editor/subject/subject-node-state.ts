@@ -136,6 +136,8 @@ export type CanvasSubjectLocal = {
   references: CanvasSubjectMedia[];
   voice?: { name: string; media: CanvasSubjectMedia };
 };
+export const MAX_SUBJECT_VOICE_NAME_LENGTH = 512;
+
 export function subjectLocalMedia(local: CanvasSubjectLocal) {
   return [
     ...(local.primary ? [local.primary] : []),
@@ -146,6 +148,7 @@ export function subjectLocalMedia(local: CanvasSubjectLocal) {
 export function requireSubjectLocal(
   value: unknown,
   pinned: boolean,
+  mode: "draft" | "persisted" = "persisted",
 ): CanvasSubjectLocal {
   const local = value as CanvasSubjectLocal;
   if (
@@ -169,12 +172,17 @@ export function requireSubjectLocal(
         (key) => !["name", "media"].includes(key),
       ) ||
         typeof local.voice.name !== "string" ||
-        !local.voice.name.trim() ||
-        Array.from(local.voice.name).length > 512 ||
-        local.voice.name.includes("\0") ||
         local.voice.media?.kind !== "audio"))
   )
     throw new Error("主体媒体角色无效");
+  if (
+    mode === "persisted" &&
+    local.voice &&
+    (!local.voice.name.trim() ||
+      Array.from(local.voice.name).length > MAX_SUBJECT_VOICE_NAME_LENGTH ||
+      local.voice.name.includes("\0"))
+  )
+    throw new Error("请填写有效的音色名称");
   const ids = new Set<string>();
   for (const media of subjectLocalMedia(local)) {
     if (

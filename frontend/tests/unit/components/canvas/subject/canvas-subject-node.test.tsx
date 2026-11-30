@@ -522,6 +522,76 @@ it("主体设置保存失败后只检查回执，成功后关闭", async () => {
   expect(h.client.change).toHaveBeenCalledOnce();
 });
 
+it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", async () => {
+  const h = setup();
+  const primary = {
+    asset_id: "22222222-2222-4222-8222-222222222222",
+    asset_revision: 1,
+    kind: "image" as const,
+  };
+  const auxiliary = {
+    ...primary,
+    asset_id: "33333333-3333-4333-8333-333333333333",
+  };
+  const voice = {
+    name: "原有音色",
+    media: {
+      ...primary,
+      kind: "audio" as const,
+      asset_id: "44444444-4444-4444-8444-444444444444",
+    },
+  };
+  api.preview.mockImplementation(
+    async ({ asset_id }: API.getMediaPreviewParams) => {
+      const media = [primary, auxiliary, voice.media].find(
+        (item) => item.asset_id === asset_id,
+      )!;
+      return {
+        asset: {
+          id: asset_id,
+          project_id: h.pid,
+          revision: 1,
+          kind: media.kind,
+        },
+        url: `https://fixture.example/${asset_id}`,
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+      };
+    },
+  );
+  act(() =>
+    h.client.change({
+      ...h.client.getSnapshot().document!,
+      nodes: [
+        setSubjectConfig(h.current(), {
+          version: 1,
+          local: { description: "", primary, references: [auxiliary], voice },
+        }),
+      ],
+    }),
+  );
+  h.client.change.mockClear();
+
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+  const name = screen.getByRole("textbox", { name: "音色名称" });
+  const removeLabel = `移除辅助媒体 ${auxiliary.asset_id}`;
+  fireEvent.change(name, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: removeLabel }));
+  expect(screen.queryByRole("button", { name: removeLabel })).toBeNull();
+  expect(h.client.change).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("音色名称");
+  expect(h.client.change).not.toHaveBeenCalled();
+  fireEvent.change(name, { target: { value: "新的音色" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(subjectConfig(h.current()).local).toMatchObject({
+    references: [],
+    voice: { name: "新的音色", media: voice.media },
+  });
+});
+
 it("主体设置在 epoch 变化后保留内容并忽略旧保存回执", async () => {
   const h = setup();
   const pending = Promise.withResolvers<API.DocumentDTO>();

@@ -29,6 +29,7 @@ import type { CanvasNodeData } from "../types/canvas.ts";
 import {
   localSubjectConfig,
   materializeSubject,
+  MAX_SUBJECT_VOICE_NAME_LENGTH,
   projectSubjectMedia,
   requireSubjectLocal,
   setSubjectConfig,
@@ -127,7 +128,7 @@ export function SubjectNodeEditor({
     checkEpoch();
   }
   function change(next: CanvasSubjectLocal) {
-    requireSubjectLocal(next, !!baseline.config.subject_id);
+    requireSubjectLocal(next, !!baseline.config.subject_id, "draft");
     setLocal(next);
     setCleared(false);
     setError("");
@@ -494,7 +495,7 @@ export function SubjectNodeEditor({
                 <Input
                   id={`${node.id}-voice`}
                   value={local.voice.name}
-                  maxLength={512}
+                  maxLength={MAX_SUBJECT_VOICE_NAME_LENGTH}
                   disabled={busy || applied}
                   onChange={(event) =>
                     setLocal({
