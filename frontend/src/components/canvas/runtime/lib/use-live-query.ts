@@ -83,12 +83,6 @@ export function matchesProjection(
         event.resourceType === "search.scope" &&
         event.payload.resourceType === "canvas"
       );
-    case "canvas-version-history":
-      return (
-        event.resourceType === "canvas.directory" &&
-        event.payload.resourceType === "canvas-snapshot" &&
-        String(event.payload.canvasId) === String(key[3])
-      );
     case "canvas-search-status":
       return (
         event.resourceType === "search.scope" &&
@@ -169,7 +163,6 @@ const liveNames = new Set([
   "personal-projects",
   "workspace-search",
   "project-canvases",
-  "canvas-version-history",
   "canvas-search-status",
   "canvas-workflows",
   "task-records",
@@ -210,9 +203,7 @@ export function patchProjection(
     event.resourceType === "credit.activity" ||
     event.resourceType === "search.scope" ||
     event.resourceType === "asset.review" ||
-    ["my-assets", "project-canvases", "canvas-version-history"].includes(
-      String(key[0]),
-    )
+    ["my-assets", "project-canvases"].includes(String(key[0]))
   )
     return { data, read: true };
   const name = key[0];

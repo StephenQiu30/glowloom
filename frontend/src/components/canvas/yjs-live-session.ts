@@ -1813,15 +1813,6 @@ export class CanvasYjsLiveSession {
         this.schedule();
     }
   }
-  initialize = () => {
-    if (this.dto && this.online)
-      this.socket?.send(
-        JSON.stringify({
-          type: "yjs_initialize",
-          body: { revision: this.dto.revision },
-        }),
-      );
-  };
   private rpc(
     type: string,
     update: FrozenUpdate,
