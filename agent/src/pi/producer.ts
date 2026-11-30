@@ -61,10 +61,19 @@ const toolPolicy = z.object({
   }),
 });
 
-function allowsRole(resource: unknown, role: AgentRole): boolean {
+const mediaConfirmationTools = new Set([
+  'operation_confirm',
+  'operation_batch_confirm',
+]);
+
+function allowsRole(name: string, resource: unknown, role: AgentRole): boolean {
   const parsed = toolPolicy.safeParse(resource);
   if (!parsed.success) return false;
   const { roles, effect } = parsed.data.mcp._meta;
+  const canonical = name.replace(/^glowloom_/, '');
+  // Temporal owns paid submission. Preparation skills scope their own tools.
+  if (effect === 'billable' || mediaConfirmationTools.has(canonical))
+    return false;
   // Go also exposes role-less read-only harness helpers to the supervising producer.
   if (!roles?.length) return role === 'producer' && effect === 'read';
   if (role === 'continuity_reviewer' && effect !== 'read') return false;
@@ -153,7 +162,9 @@ export function createScopedPiProducer(
           : [];
       async function toolsForRole(role: AgentRole) {
         const scoped = Object.fromEntries(
-          businessTools.filter(([, resource]) => allowsRole(resource, role)),
+          businessTools.filter(([name, resource]) =>
+            allowsRole(name, resource, role),
+          ),
         );
         return [...(await piTools(scoped)), ...resources];
       }

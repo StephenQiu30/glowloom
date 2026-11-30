@@ -1,11 +1,11 @@
 ---
 name: character-turnaround-sheet
-description: 为漫剧角色生成正/侧/背三视图与场景定妆图，并锁定主体库 subject_id 与专属 voice_id
-allowed-tools: bible_list_assets subject_list media_estimate_quote media_submit_image media_get_task subject_lock_reference voice_bind_character
+description: 从角色设定准备一张正侧背三视图，或把创作者选中的已有三视图绑定到角色造型
+allowed-tools: search_project_evidence read_project_evidence subject_list subject_get media_image_inspect bible_change
 ---
 
-# Character Turnaround Sheet Skill
+# 角色三视图
 
-1. 对比 `bible_list_assets` 与 `subject_list`，仅对未锁定 `subject_id` 的新增角色/换装/场景发起三视图生成。
-2. 批量出图前必须先调用 `media_estimate_quote` 汇总报价并等待 HITL 审批通过（取得 `decision_id`）。
-3. 出图采用后调用 `subject_lock_reference` 与 `voice_bind_character` 锁定唯一视觉与声音锚点。
+1. 找到创作者指定的角色与当前造型。用已有文字设定和项目画风准备一张包含正面、侧面、背面的整图提示词，核对三面的体态、发型、服装和标志物。已有主展示图可作为参考。
+2. 创作者只要求准备时，交付可编辑的提示词。明确要求生成时，由生产 Skill 取得报价与确认。根据已知角色与造型版本记录待绑定目标。
+3. 创作者明确选用项目里已有的三视图时，先核对图片、权限和当前造型的版本。使用正式设定命令，将同一图片作为 `turnaround_sheet` 和 `primary`，保留该造型其它已绑定的用途。版本或引用无法核实时，交付草案和待确认项。以实际写入回执报告结果。

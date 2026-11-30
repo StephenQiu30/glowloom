@@ -7,7 +7,7 @@ allowed-tools: operation_quote operation_propose operation_batch_quote operation
 
 # 确认后生产
 
-在织光中，用当前项目已定稿的提示词和参考资料准备生成清单。创作者可在报价前调整模型、参数和目标。图片提示词归 `short-drama-image-prompts`，视频提示词归 `short-drama-video-prompts`，台词归 `short-drama-write`。
+在创作者明确的制作范围内，用当前项目的提示词和参考资料，为依赖已就绪的项目准备生成清单。依赖尚缺时保留草稿，后续批次须确认自己的清单。创作者可在报价前调整模型、参数和目标。图片提示词归 `short-drama-image-prompts`，视频提示词归 `short-drama-video-prompts`，台词归 `short-drama-write`。
 
 ## 准备和提交
 
@@ -20,7 +20,7 @@ allowed-tools: operation_quote operation_propose operation_batch_quote operation
 
 | 生成任务 | 取用的创作成果 |
 | --- | --- |
-| 人物设定图、场景图、分镜首帧 | 对应人物、场景或镜头的定稿提示词与已选参考图。同一角色的多个候选可逐项报价。 |
+| 角色主形象、三视图、场景图、关键道具图、分镜首帧 | 对应角色造型、场景、道具或镜头的定稿提示词与已选参考图。角色卡三视图按一张正侧背整图规划。 |
 | 动态视频 | 当前镜头或镜头组的动作提示词，以及已就绪的起始帧或首尾帧。需要依赖上一镜成片的任务，等素材就绪后单独发起。 |
 | 配音或配乐 | 对白原文、角色声线与情绪，或对应配乐条目的完整曲词和风格要求。先核对当前网关支持的生成方式。 |
 

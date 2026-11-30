@@ -33,6 +33,9 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
   const firstOutput = `已完成审查并读取固定版本的阶段契约。审查编号 ${randomUUID()}`;
   const secondOutput = '复核了上游审查意见。';
   const emptyTask = '空白输出样例';
+  const extractionGoal = '提取第二集的章节资产';
+  const extractionSkill = 'chapter-asset-extraction';
+  const extractionOutput = '道具候选：钥匙，归属变化待确认。';
   const requests: Array<{
     model: string;
     messages: unknown[];
@@ -71,18 +74,28 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
       );
       const text = JSON.stringify(body.messages);
       const hasUpstreamResult = text.includes(firstOutput);
-      const invoke =
-        tool &&
-        !hasUpstreamResult &&
-        text.includes('审查第一集') &&
-        !body.messages.some(
-          (message) =>
-            typeof message === 'object' &&
-            message !== null &&
-            'role' in message &&
-            message.role === 'tool',
-        );
-      const output = hasUpstreamResult ? secondOutput : firstOutput;
+      const extracting = text.includes(extractionGoal);
+      const resource = extracting
+        ? { skillName: extractionSkill, path: 'references/candidate-review.md' }
+        : !hasUpstreamResult && text.includes('审查第一集')
+          ? {
+              skillName: 'short-drama-review',
+              path: 'references/stage-contract.md',
+            }
+          : undefined;
+      const hasToolOutput = body.messages.some(
+        (message) =>
+          typeof message === 'object' &&
+          message !== null &&
+          'role' in message &&
+          message.role === 'tool',
+      );
+      const invoke = tool && resource && !hasToolOutput;
+      const output = extracting
+        ? extractionOutput
+        : hasUpstreamResult
+          ? secondOutput
+          : firstOutput;
       const message = invoke
         ? {
             role: 'assistant',
@@ -93,10 +106,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
                 type: 'function',
                 function: {
                   name: tool.function.name,
-                  arguments: JSON.stringify({
-                    skillName: 'short-drama-review',
-                    path: 'references/stage-contract.md',
-                  }),
+                  arguments: JSON.stringify(resource),
                 },
               },
             ],
@@ -172,6 +182,45 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
     });
     return { identity, session };
   }
+
+  it('pins a selected Glowloom Skill and reads its bundled reference in a conversation', async () => {
+    const { identity, session } = await createSession();
+    const accepted = await service.startRun({
+      identity,
+      sessionId: session.id,
+      requestId: randomUUID(),
+      expectedExecutionRevision: 0,
+      goal: extractionGoal,
+      manifest: {
+        model_key: 'test-model',
+        skill_names: [extractionSkill],
+      },
+    });
+    const runId = String(accepted.root_run_id);
+    await vi.waitFor(
+      async () => {
+        const snapshot = await service.getRun(identity, runId);
+        expect(snapshot.state.status).toBe('completed');
+        expect(snapshot.messages_page.items).toContainEqual(
+          expect.objectContaining({ content: extractionOutput }),
+        );
+      },
+      { timeout: 16_000 },
+    );
+    const pinned = await new SessionStore(db.db).skillsForRun(runId);
+    expect(pinned.map(({ name }) => name)).toEqual([extractionSkill]);
+    expect(pinned[0]?.tree.entries).toHaveProperty([
+      'references/candidate-review.md',
+    ]);
+    expect(pinned[0]?.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages).toContainEqual(
+      expect.objectContaining({
+        role: 'tool',
+        content: expect.stringContaining('正文无颜色描述时，颜色留待确定'),
+      }),
+    );
+  });
 
   it('persists each pinned canvas step and passes its output to the dependent reviewer', async () => {
     const { identity, session } = await createSession();

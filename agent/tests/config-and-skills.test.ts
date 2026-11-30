@@ -56,6 +56,14 @@ describe('config, declarative skills, and prompt fallback', () => {
     expect(scriptSkill).toBeDefined();
     expect(scriptSkill?.allowedTools).toContain('read_project_script');
 
+    const extraction = skills.find(
+      (skill) => skill.name === 'chapter-asset-extraction',
+    );
+    expect(extraction?.allowedTools).toEqual([
+      'search_project_evidence',
+      'read_project_evidence',
+    ]);
+
     const production = skills.find(
       (skill) => skill.name === 'short-drama-produce',
     );
@@ -65,6 +73,26 @@ describe('config, declarative skills, and prompt fallback', () => {
       'operation_batch_quote',
       'operation_batch_propose',
     ]);
+
+    for (const skillName of [
+      'character-turnaround-sheet',
+      'grid-2x2-storyboard',
+      'i2v-motion-prompting',
+      'short-drama-storyboard',
+    ]) {
+      const preparation = skills.find((skill) => skill.name === skillName);
+      expect(preparation?.allowedTools).toContain('search_project_evidence');
+      expect(preparation?.allowedTools).toContain('read_project_evidence');
+      expect(preparation?.allowedTools).not.toContain('operation_propose');
+      expect(preparation?.allowedTools).not.toContain(
+        'operation_batch_propose',
+      );
+      expect(
+        preparation?.allowedTools.some((name) =>
+          name.startsWith('media_submit_'),
+        ),
+      ).toBe(false);
+    }
 
     const filtered = filterToolsByAllowlist(
       {

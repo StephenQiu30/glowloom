@@ -4,7 +4,11 @@ import { createGatewayModel } from '../src/business/gateway-provider.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
 import { createScopedPiProducer } from '../src/pi/producer.js';
-import { SkillRegistry, skillWorkspace } from '../src/skills/loader.js';
+import {
+  filterToolsByAllowlist,
+  SkillRegistry,
+  skillWorkspace,
+} from '../src/skills/loader.js';
 
 const identity = {
   actorId: 'actor',
@@ -194,6 +198,53 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     );
   });
 
+  it.each([false, true])(
+    'keeps direct media dispatch out of Pi tools (canvas stage = %s)',
+    async (stageOnly) => {
+      const requests = gateway(() => '角色主形象和场景参考待采用');
+      const runtime = createScopedPiProducer({
+        model: model(),
+        prompts,
+        stageOnly,
+        workspace: undefined,
+        extraInstructions: undefined,
+      });
+      const tool = (effect: 'read' | 'write' | 'billable') => ({
+        mcp: { _meta: { roles: ['producer'], effect } },
+        inputSchema: z.object({}),
+        execute: vi.fn(),
+      });
+      await runtime.generate('整理设定资产', {
+        ...defaultOptions,
+        toolsets: {
+          glowloom: {
+            glowloom_subject_list: tool('read'),
+            glowloom_media_submit_image: tool('billable'),
+            glowloom_operation_quote: tool('write'),
+            glowloom_operation_propose: tool('write'),
+            glowloom_operation_batch_quote: tool('write'),
+            glowloom_operation_batch_propose: tool('write'),
+            glowloom_operation_confirm: tool('write'),
+            glowloom_operation_batch_confirm: tool('write'),
+          },
+        },
+      });
+      const visible = requests[0]?.tools?.map((t) => t.function.name) ?? [];
+      expect(visible).toContain('glowloom_subject_list');
+      expect(visible).not.toContain('glowloom_media_submit_image');
+      expect(visible).not.toContain('glowloom_operation_confirm');
+      expect(visible).not.toContain('glowloom_operation_batch_confirm');
+      for (const name of [
+        'operation_quote',
+        'operation_propose',
+        'operation_batch_quote',
+        'operation_batch_propose',
+      ]) {
+        expect(visible).toContain('glowloom_' + name);
+      }
+    },
+  );
+
   it.each(['length', 'stop'])(
     'discards unconfirmed tool arguments on a %s response',
     async (finishReason) => {
@@ -260,6 +311,89 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     ).toBe(false);
     expect(requests[1]?.messages.at(-1)?.content).toContain('REV-01');
   });
+
+  it.each([
+    ['completed', 'ready', '已归档，待审片'],
+    ['unknown', 'pending', '原任务待核对'],
+  ])(
+    'carries a %s shot task receipt through the pinned read-only Skill',
+    async (status, delivery, result) => {
+      const skill = (await new SkillRegistry().discover()).find(
+        ({ name }) => name === 'shot-delivery-review',
+      )!;
+      const stage = createScopedPiProducer({
+        model: model(),
+        prompts,
+        stageOnly: true,
+        extraInstructions: skill.instructions,
+        workspace: await skillWorkspace([skill]),
+      });
+      const operationId = '16ef3f37-871d-4fa3-8906-d33c9bc7b0be';
+      const assetId = '32aa4ffc-1acf-4f9b-8d52-d505677b29c4';
+      const task = {
+        id: operationId,
+        status,
+        billing_outcome: { delivery_state: delivery },
+        outputs: delivery === 'ready' ? [{ media_asset_id: assetId }] : [],
+      };
+      const read = vi.fn(async () => ({
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ status: 'completed', result: task }),
+          },
+        ],
+      }));
+      const quote = vi.fn();
+      gateway((body, turn) => {
+        const names = body.tools?.map(({ function: tool }) => tool.name);
+        expect(names).toContain('glowloom_operation_task');
+        expect(names).not.toContain('glowloom_operation_quote');
+        if (turn === 1) {
+          expect(body.messages[0]?.content).toContain('任务待核对');
+          return {
+            name: 'glowloom_operation_task',
+            args: { operation_id: operationId },
+          };
+        }
+        const message = body.messages.at(-1);
+        expect(message?.role).toBe('tool');
+        const receipt = JSON.parse(message!.content!) as Awaited<
+          ReturnType<typeof read>
+        >;
+        expect(JSON.parse(receipt.content[0]!.text).result).toEqual(task);
+        return result;
+      });
+
+      expect(
+        await stage.generate(`核对第三镜的原任务 ${operationId}`, {
+          ...defaultOptions,
+          toolsets: {
+            glowloom: filterToolsByAllowlist(
+              {
+                glowloom_operation_task: {
+                  inputSchema: z.object({ operation_id: z.uuid() }),
+                  mcp: { _meta: { effect: 'read', roles: ['producer', 'qa'] } },
+                  execute: read,
+                },
+                glowloom_operation_quote: {
+                  inputSchema: z.object({}),
+                  mcp: { _meta: { effect: 'write', roles: ['producer'] } },
+                  execute: quote,
+                },
+              },
+              skill.allowedTools,
+            ),
+          },
+        }),
+      ).toEqual({ text: result });
+      expect(read).toHaveBeenCalledExactlyOnceWith(
+        { operation_id: operationId },
+        expect.anything(),
+      );
+      expect(quote).not.toHaveBeenCalled();
+    },
+  );
 
   it('stops tool loops at the requested turn limit and blocks denied model requests before transport', async () => {
     const denied = vi.fn(async () => ({ allowed: false, used: 8, max: 8 }));
