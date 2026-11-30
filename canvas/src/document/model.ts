@@ -427,10 +427,12 @@ export function applyCommandCanvasChanges(doc: Y.Doc, before: any, after: any) {
   return applyExplicitCanvasReplacement(doc, before, after);
 }
 
+export const reviewedCanvasOrigin = Symbol("reviewed local canvas");
+
 /** Graph commands have a separate history from Tiptap's ySyncPluginKey transactions. */
 export function canvasUndoManager(doc: Y.Doc) {
   return new Y.UndoManager(root(doc), {
-    trackedOrigins: new Set(["local-canvas"]),
+    trackedOrigins: new Set(["local-canvas", reviewedCanvasOrigin]),
     captureTimeout: 500,
   });
 }

@@ -2131,16 +2131,21 @@ export class CanvasYjsLiveSession {
         throw problem("画布权限或版本已变化，请重新打开图片工具");
       return graph;
     };
-    const currentGraph = () => {
-      const graph = requireCurrentSession();
-      if (!this.view.writable) throw problem("画布当前无法接收派生图片");
+    const requireSource = (graph: CanvasEditorState) => {
       const node = graph.nodes.find((item) => item.id === source.id);
       if (
         node?.type !== "image" ||
         !identity ||
-        canvasContentReferenceIdentity(node) !== identity ||
-        (sourceURL && sourceURL !== localSource(node))
+        canvasContentReferenceIdentity(node) !== identity
       )
+        throw problem("来源图片已变化，请重新打开图片工具");
+      return node;
+    };
+    const currentGraph = () => {
+      const graph = requireCurrentSession();
+      if (!this.view.writable) throw problem("画布当前无法接收派生图片");
+      const node = requireSource(graph);
+      if (sourceURL && sourceURL !== localSource(node))
         throw problem("来源图片已变化，请重新打开图片工具");
       this.connectionMediaNode(node);
       return graph;
@@ -2189,13 +2194,24 @@ export class CanvasYjsLiveSession {
             !session?.inFlight && !session?.pending.length && !this.draining,
         );
       currentGraph();
-      const base = this.rendered;
-      if (!base || this.gesture) throw problem("画布正在编辑，请稍后重试");
+      const dto = this.dto;
+      if (
+        !session ||
+        !dto ||
+        dto.revision !== session.confirmed.contentRevision ||
+        this.gesture
+      )
+        throw problem("画布正在编辑，请稍后重试");
+      const base = serviceProjection(
+        session.committedSnapshot,
+        asShared(dto),
+      ) as unknown as API.DocumentDTO;
       const current = serviceGraph(
         base,
         this.config.canvasID,
         this.config.projectID,
       );
+      requireSource(current);
       const existingIDs = new Set(current.nodes.map((node) => node.id));
       const candidate = appendCanvasDerivedImages(
         current,
@@ -2215,7 +2231,21 @@ export class CanvasYjsLiveSession {
       );
       if (!this.canAccept(candidate))
         throw problem("画布当前无法接收派生图片，请稍后重试");
-      this.commitEditorChange(candidate, base);
+      const after = serviceSnapshot(
+        asShared(serviceDocumentFromEditor(base, candidate)),
+      );
+      const admit = await session.prepareReviewedChange(
+        after,
+        serviceSnapshot(asShared(base)),
+      );
+      currentGraph();
+      if (this.gesture) throw problem("画布正在编辑，请稍后重试");
+      this.undoManager?.stopCapturing();
+      try {
+        this.withEditorHistoryFrame(after, admit);
+      } finally {
+        this.undoManager?.stopCapturing();
+      }
       this.render();
       this.schedule();
       const derivedIDs = new Set(images.map((image) => image.id));
@@ -2251,16 +2281,23 @@ export class CanvasYjsLiveSession {
   private commitEditorChange(state: CanvasEditorState, base: API.DocumentDTO) {
     const session = this.session!;
     const after = serviceDocumentFromEditor(base, state);
-    this.historyFrame = {
-      before: session.snapshot,
-      after: serviceSnapshot(asShared(after)),
-    };
+    const snapshot = serviceSnapshot(asShared(after));
+    this.withEditorHistoryFrame(snapshot, () =>
+      session.change(snapshot, serviceSnapshot(asShared(base))),
+    );
+    return after;
+  }
+
+  private withEditorHistoryFrame(
+    after: ReturnType<typeof serviceSnapshot>,
+    apply: () => void,
+  ) {
+    this.historyFrame = { before: this.session!.snapshot, after };
     try {
-      session.change(this.historyFrame.after, serviceSnapshot(asShared(base)));
+      apply();
     } finally {
       this.historyFrame = null;
     }
-    return after;
   }
 
   private retryDraft() {

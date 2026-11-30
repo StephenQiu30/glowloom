@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import * as Y from "yjs";
 import {
+  canvasUndoManager,
   createCanvasDocument,
   readCanvasDocument,
 } from "../dist/document/model.js";
@@ -143,6 +145,121 @@ function fixture() {
     },
   };
 }
+
+test("a reviewed write is journaled with its complete fence and reopens under the same original request", async () => {
+  const f = fixture();
+  try {
+    const session = f.open();
+    const reviewed = changeAsset(session.snapshot, replacement);
+    const derived = structuredClone(reviewed.graph.nodes[0]);
+    derived.id = id("14");
+    derived.native.id = derived.id;
+    reviewed.graph.nodes.push(derived);
+    const admit = await session.prepareReviewedChange(reviewed);
+    assert.equal(session.inFlight, null);
+    assert.equal(
+      session.snapshot.graph.nodes[0].native.media_ref.asset_id,
+      original,
+    );
+    admit();
+    const frozen = (await session.persist()).inFlight;
+    assert.equal(frozen.reviewSeq, "0");
+    assert.equal(
+      frozen.payloadHash,
+      createHash("sha256")
+        .update(Buffer.from(frozen.update, "base64"))
+        .digest("hex"),
+    );
+    const later = session.snapshot;
+    later.title = "later local title";
+    later.graph.nodes.find((node) => node.id === derived.id).title =
+      "derived rename";
+    later.graph.connections.push({
+      id: id("15"),
+      fromNodeId: later.graph.nodes[0].id,
+      toNodeId: derived.id,
+    });
+    session.change(later);
+    const saved = JSON.parse(JSON.stringify(await session.persist()));
+    assert.deepEqual(saved.inFlight, frozen);
+    assert.equal(saved.pending.length, 1);
+    assert.equal(saved.inFlightIntents.length, 2);
+    assert.ok(saved.inFlightIntents.every((intent) => intent.originalOnly));
+    assert.ok(
+      saved.intents.some(
+        (intent) => intent.after.value === "later local title",
+      ),
+    );
+    session.destroy();
+
+    f.advance(peerAsset, "new source");
+    const recovered = f.open(saved);
+    const queried = [];
+    f.transport.query = async (request) => {
+      queried.push(structuredClone(request));
+      return null;
+    };
+    f.transport.submit = async (request) => {
+      assert.equal(request.reviewSeq, "0");
+      assert.equal(f.state().commitSeq, "1");
+      f.requests.push(structuredClone(request));
+      throw Object.assign(new Error("REVIEW_STALE"), {
+        code: "REVIEW_STALE",
+        definitive: true,
+        originalOutcome: "REJECTED",
+      });
+    };
+    await assert.rejects(recovered.flush(), /REVIEW_STALE/);
+    assert.deepEqual(queried, [frozen]);
+    assert.deepEqual(f.requests, [frozen]);
+    assert.equal(recovered.status, "REJECTED");
+    assert.equal(
+      recovered.snapshot.graph.nodes[0].native.media_ref.asset_id,
+      peerAsset,
+    );
+    await assert.rejects(recovered.flush(), /RECOVERY_REQUIRED/);
+    assert.deepEqual(f.requests, [frozen]);
+    const archive = f.open(archiveRecovery(recovered.record(), f.state()));
+    const fields = recoveryFields(archive.recoverySources[0], archive.snapshot);
+    assert.deepEqual(
+      fields.map((field) => field.after.value),
+      ["later local title"],
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("a prepared review cannot install over a changed baseline and remains undoable after admission", async () => {
+  const f = fixture();
+  try {
+    const session = f.open();
+    const stale = await session.prepareReviewedChange(
+      changeAsset(session.snapshot, replacement),
+    );
+    await session.receive({ ...f.advance(peerAsset, "later"), snapshot: true });
+    assert.throws(stale, /REVIEW_STALE/);
+    assert.equal(session.inFlight, null);
+    assert.equal(session.pending.length, 0);
+
+    const undo = canvasUndoManager(session.doc);
+    const current = await session.prepareReviewedChange(
+      changeAsset(session.snapshot, replacement),
+    );
+    current();
+    assert.equal(session.inFlight.reviewSeq, "1");
+    assert.equal(undo.canUndo(), true);
+    undo.undo();
+    assert.equal(
+      session.snapshot.graph.nodes[0].native.media_ref.asset_id,
+      peerAsset,
+    );
+    assert.equal(session.pending.length, 1);
+    undo.destroy();
+  } finally {
+    f.close();
+  }
+});
 
 test("formal media reference intent survives rejection, rechecks a stale review, and cannot bypass asset authorization on recovery", async () => {
   const f = fixture();

@@ -2680,7 +2680,11 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
   expect(key(0)).not.toBe(key(1));
   await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
   const packet = f.submissions()[0];
-  const wire = packet.body as { update: string; payloadHash: string };
+  const wire = packet.body as {
+    update: string;
+    payloadHash: string;
+    reviewSeq?: string;
+  };
   expect(confirmed).not.toHaveBeenCalled();
   const server = new Y.Doc();
   try {
@@ -2757,6 +2761,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
     });
     await waiting;
     expect(confirmed).toHaveBeenCalledOnce();
+    expect(wire.reviewSeq).toBe(f.state.commitSeq);
   } finally {
     server.destroy();
   }
@@ -3034,8 +3039,11 @@ it("connection media projection rejects unfinished local bytes and strips only a
   ).toThrow();
 });
 
-async function durableSessionFixture(twoNodes = false) {
-  const seed = setup(twoNodes);
+async function durableSessionFixture(
+  twoNodes = false,
+  configure?: (document: API.DocumentDTO) => void,
+) {
+  const seed = setup(twoNodes, undefined, configure);
   seed.client.stop();
   const records = new Map<string, RecoveryRecord<ServiceGraph>>(),
     locks = new Set<string>();
@@ -3139,6 +3147,85 @@ async function durableSessionFixture(twoNodes = false) {
     },
   };
 }
+
+it("rejects an old derived image while the newer authoritative source is still waiting on the local journal", async () => {
+  const original = crypto.randomUUID();
+  const f = await durableSessionFixture(false, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: original },
+    });
+  });
+  const { client, sockets } = await f.open();
+  const source = client.getSnapshot().document!.nodes[0];
+  const child = createCanvasNode(
+    "image",
+    { x: 400, y: 0 },
+    {
+      content: "data:image/png;base64,YQ==",
+    },
+  );
+  const upload =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof mediaAPI.uploadMediaAsset>>
+    >();
+  const send = vi
+    .spyOn(mediaAPI, "uploadMediaAsset")
+    .mockReturnValueOnce(upload.promise);
+  const operation = client.beginImageDerivation(
+    source,
+    new AbortController().signal,
+  );
+  const result = operation.submit([child]);
+  const rejection = expect(result).rejects.toThrow("来源图片已变化");
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  const blocked = f.pauseWrites(f.state.epoch);
+  const latest = structuredClone(f.state.document);
+  latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+  const remote = new Y.Doc();
+  try {
+    Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(f.state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(client.commitSeq).toBe("1");
+    expect(
+      client.getSnapshot().document!.nodes[0].serviceData?.media_ref?.asset_id,
+    ).toBe(original);
+    upload.resolve({
+      asset: {
+        id: crypto.randomUUID(),
+        kind: "image",
+        project_id: f.state.document.project_id,
+        revision: 1,
+      },
+    });
+    await rejection;
+    expect(sockets[0].sent.some((packet) => packet.type === "yjs_submit")).toBe(
+      false,
+    );
+  } finally {
+    blocked.release();
+    remote.destroy();
+  }
+  await f.close(client);
+});
+
 it.each([false, true])(
   "reuses a same-page retiring session (abandoned intermediate=%s)",
   async (abandonedIntermediate) => {
