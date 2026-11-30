@@ -198,7 +198,10 @@ import {
   commitCanvasGraphResult,
   type CanvasGraphResult,
 } from "../lib/canvas-graph-commit.ts";
-import { InfiniteCanvas } from "./infinite-canvas.tsx";
+import {
+  InfiniteCanvas,
+  type CanvasViewportInput,
+} from "./infinite-canvas.tsx";
 import { registerBuiltinNodes } from "../nodes/builtin-nodes.tsx";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
 import { useProjectActionActive } from "@/components/canvas/project/project-action-provider";
@@ -858,22 +861,23 @@ function InfiniteCanvasPage({
     clearPressClick,
     finishPressClick,
     ignorePressClick,
+    isPressRejected,
     onClickCapture,
     onContextMenuCapture,
     onDoubleClickCapture,
     wasClickRejected,
   } = useCanvasGestureClicks(hasGraphGesture);
-  const endSelectionBox = useCallback(() => {
+  const endSelectionBox = useCallback((keepCapture = false) => {
     const gesture = selectionGestureRef.current;
     if (!gesture) return null;
     selectionGestureRef.current = null;
     setSelectionBox(null);
-    releaseCanvasPointer(gesture);
+    if (!keepCapture) releaseCanvasPointer(gesture);
     return gesture;
   }, []);
   const cancelSelectionBox = useCallback(
-    (ignoreNativeClick = true) => {
-      const gesture = endSelectionBox();
+    ({ ignoreNativeClick = true, keepCapture = false } = {}) => {
+      const gesture = endSelectionBox(keepCapture);
       if (!gesture) return false;
       if (ignoreNativeClick)
         ignorePressClick(gesture.pointerID, gesture.target);
@@ -883,6 +887,27 @@ function InfiniteCanvasPage({
       return true;
     },
     [endSelectionBox, ignorePressClick],
+  );
+  const claimViewportPinch = useCallback<CanvasViewportInput["claimPinch"]>(
+    (target, first, second, from) => {
+      const connecting = connectingParamsRef.current;
+      if (
+        nodeDragRef.current ||
+        isNodeResizing ||
+        (connecting && !connecting.tap && connectionStartRef.current) ||
+        (from === "candidate" && isPressRejected(first.id))
+      )
+        return false;
+      const box = selectionGestureRef.current;
+      if (box) {
+        if (box.pointerID !== first.id || box.target !== target) return false;
+        cancelSelectionBox({ keepCapture: true, ignoreNativeClick: false });
+      }
+      ignorePressClick(first.id, target, first.origin);
+      ignorePressClick(second.id, target, second.origin);
+      return true;
+    },
+    [cancelSelectionBox, ignorePressClick, isNodeResizing, isPressRejected],
   );
   const pendingConnectionCreateRef = useRef(pendingConnectionCreate);
   const generationRequestsRef = useRef(
@@ -3279,7 +3304,8 @@ function InfiniteCanvasPage({
             snapToGridRef.current,
           );
       } else if (selectionGestureRef.current?.pointerID === event.pointerId) {
-        if (event.buttons === 0) cancelSelectionBox(false);
+        if (event.buttons === 0)
+          cancelSelectionBox({ ignoreNativeClick: false });
         else updateSelectionBox(event);
       }
     };
@@ -3301,7 +3327,7 @@ function InfiniteCanvasPage({
           !owner.target.isConnected);
       if (ownsEvent(nodeDragRef.current)) cancelNodeDrag(!physicalCancel);
       if (ownsEvent(selectionGestureRef.current))
-        cancelSelectionBox(!physicalCancel);
+        cancelSelectionBox({ ignoreNativeClick: !physicalCancel });
       if (
         physicalCancel &&
         !nodeDragRef.current &&
@@ -6561,13 +6587,6 @@ function InfiniteCanvasPage({
           if (pressed.size === 0) setPointerActive(true);
           pressed.add(event.pointerId);
         }
-        if (hasGraphGesture() && containerRef.current?.contains(target)) {
-          ignorePressClick(event.pointerId, target);
-          // Prevent the secondary press from generating a compatibility mousedown
-          // on ports and resize handles that manage their own pointer events.
-          event.preventDefault();
-          event.stopPropagation();
-        }
       }}
       onClickCapture={onClickCapture}
       onContextMenuCapture={onContextMenuCapture}
@@ -6626,6 +6645,11 @@ function InfiniteCanvasPage({
         <InfiniteCanvas
           containerRef={containerRef}
           viewport={viewport}
+          input={{
+            hasGraphGesture,
+            claimPinch: claimViewportPinch,
+            rejectPress: ignorePressClick,
+          }}
           onViewportPreview={previewViewport}
           onViewportMotionChange={setViewportMoving}
           tool={canvasTool}

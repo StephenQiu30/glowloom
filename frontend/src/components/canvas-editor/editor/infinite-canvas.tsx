@@ -12,7 +12,7 @@ import {
   canvasThemes,
   type CanvasBackgroundMode,
 } from "../runtime/lib/theme.ts";
-import { CANVAS_GRID_SIZE } from "../lib/canvas-viewport.ts";
+import { CANVAS_GRID_SIZE, zoomAt } from "../lib/canvas-viewport.ts";
 import { CANVAS_DRAG_THRESHOLD } from "../constants/canvas-drag.ts";
 import { canvasWheelViewport } from "../lib/canvas-wheel.ts";
 import {
@@ -22,7 +22,20 @@ import {
 } from "../lib/canvas-keyboard.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
-import type { ViewportTransform } from "../types/canvas.ts";
+import type { Position, ViewportTransform } from "../types/canvas.ts";
+
+type ViewportPress = { id: number; origin: Element };
+
+export type CanvasViewportInput = {
+  hasGraphGesture: () => boolean;
+  claimPinch: (
+    target: HTMLDivElement,
+    first: ViewportPress,
+    second: ViewportPress,
+    from: "pan" | "candidate",
+  ) => boolean;
+  rejectPress: (pointerID: number, target: Element) => void;
+};
 
 type InfiniteCanvasProps = {
   containerRef: React.RefObject<HTMLDivElement | null>;
@@ -32,6 +45,7 @@ type InfiniteCanvasProps = {
   onViewportChange: (viewport: ViewportTransform) => void;
   onViewportPreview?: (viewport: ViewportTransform) => void;
   onViewportMotionChange?: (moving: boolean) => void;
+  input?: CanvasViewportInput;
   onBackgroundPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onCanvasDeselect?: () => void;
   onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
@@ -41,23 +55,103 @@ type InfiniteCanvasProps = {
   children: React.ReactNode;
 };
 
-type CanvasPan = {
-  pointerID: number;
+type CanvasContact = ViewportPress & { point: Position };
+type CanvasViewportGesture = {
   target: HTMLDivElement;
-  startX: number;
-  startY: number;
   initial: ViewportTransform;
-  hasMoved: boolean;
-  startedOnBackground: boolean;
-};
+  rollback: ViewportTransform;
+} & (
+  | {
+      kind: "pan";
+      contact: CanvasContact;
+      start: Position;
+      touch: boolean;
+      canDeselect: boolean;
+    }
+  | {
+      kind: "pinch";
+      contacts: [CanvasContact, CanvasContact];
+      startCenter: Position;
+      startSpan: number;
+    }
+);
 
-function movePan(pan: CanvasPan, event: PointerEvent): ViewportTransform {
-  const dx = event.clientX - pan.startX;
-  const dy = event.clientY - pan.startY;
-  pan.hasMoved ||=
+function pointerPoint(
+  event: Pick<PointerEvent, "clientX" | "clientY">,
+): Position {
+  return { x: event.clientX, y: event.clientY };
+}
+
+function isNavigationTarget(target: Element) {
+  return (
+    !target.closest(
+      "[data-canvas-no-zoom],[data-canvas-no-pan],[data-connection-create-menu],input,textarea,select,button,a,[contenteditable='true']",
+    ) && !hasCanvasOverlay(target.ownerDocument)
+  );
+}
+
+function isBackground(target: Element) {
+  return !target.closest("[data-node-id],[data-connection-id]");
+}
+
+function pinchGeometry(
+  [first, second]: [CanvasContact, CanvasContact],
+  { left, top }: Pick<DOMRect, "left" | "top">,
+) {
+  return {
+    center: {
+      x: (first.point.x + second.point.x) / 2 - left,
+      y: (first.point.y + second.point.y) / 2 - top,
+    },
+    span: Math.max(
+      1,
+      Math.hypot(
+        second.point.x - first.point.x,
+        second.point.y - first.point.y,
+      ),
+    ),
+  };
+}
+
+function gestureContacts(gesture: CanvasViewportGesture) {
+  return gesture.kind === "pinch" ? gesture.contacts : [gesture.contact];
+}
+
+function releaseCapture(target: HTMLDivElement, pointerID: number) {
+  if (target.hasPointerCapture?.(pointerID))
+    target.releasePointerCapture(pointerID);
+}
+
+function moveGesture(
+  gesture: CanvasViewportGesture,
+  contact: CanvasContact,
+  event: PointerEvent,
+): ViewportTransform {
+  contact.point = pointerPoint(event);
+  if (gesture.kind === "pinch") {
+    const { center, span } = pinchGeometry(
+      gesture.contacts,
+      gesture.target.getBoundingClientRect(),
+    );
+    return zoomAt(
+      gesture.initial,
+      gesture.startCenter,
+      (gesture.initial.k * span) / gesture.startSpan,
+      center,
+    );
+  }
+  const dx = contact.point.x - gesture.start.x;
+  const dy = contact.point.y - gesture.start.y;
+  if (
     Math.abs(dx) > CANVAS_DRAG_THRESHOLD ||
-    Math.abs(dy) > CANVAS_DRAG_THRESHOLD;
-  return { x: pan.initial.x + dx, y: pan.initial.y + dy, k: pan.initial.k };
+    Math.abs(dy) > CANVAS_DRAG_THRESHOLD
+  )
+    gesture.canDeselect = false;
+  return {
+    x: gesture.initial.x + dx,
+    y: gesture.initial.y + dy,
+    k: gesture.initial.k,
+  };
 }
 
 export function InfiniteCanvas({
@@ -68,6 +162,7 @@ export function InfiniteCanvas({
   onViewportChange,
   onViewportPreview,
   onViewportMotionChange,
+  input,
   onBackgroundPointerDown,
   onCanvasDeselect,
   onCanvasDoubleClick,
@@ -77,7 +172,10 @@ export function InfiniteCanvas({
   children,
 }: InfiniteCanvasProps) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
-  const panState = useRef<CanvasPan | null>(null);
+  const gestureRef = useRef<CanvasViewportGesture | null>(null);
+  const touchCandidate = useRef<
+    (CanvasContact & { target: HTMLDivElement }) | null
+  >(null);
   const viewportRef = useRef(viewport);
   const changeRef = useRef(onViewportChange);
   const previewRef = useRef(onViewportPreview);
@@ -85,7 +183,7 @@ export function InfiniteCanvas({
   const frameRef = useRef<number | null>(null);
   const nextViewportRef = useRef<ViewportTransform | null>(null);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
-  const [isPanning, setIsPanning] = useState(false);
+  const [isNavigating, setIsNavigating] = useState(false);
   const [wheelMoving, setWheelMoving] = useState(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelIdleFrame = useRef<number | null>(null);
@@ -94,11 +192,12 @@ export function InfiniteCanvas({
     frameRef.current = null;
     nextViewportRef.current = null;
   }
-  function releasePan() {
-    const pan = panState.current;
-    panState.current = null;
-    if (pan?.target.hasPointerCapture?.(pan.pointerID))
-      pan.target.releasePointerCapture(pan.pointerID);
+  function releaseGesture() {
+    const gesture = gestureRef.current;
+    gestureRef.current = null;
+    if (gesture)
+      for (const contact of gestureContacts(gesture))
+        releaseCapture(gesture.target, contact.id);
   }
   const scheduleViewport = useEffectEvent((next: ViewportTransform) => {
     nextViewportRef.current = next;
@@ -113,35 +212,62 @@ export function InfiniteCanvas({
       changeRef.current(pending);
     });
   });
-  const finishPan = useEffectEvent((event?: PointerEvent) => {
-    const pan = panState.current;
-    if (
-      !pan ||
-      (event && event.pointerId !== pan.pointerID) ||
-      (event?.type === "lostpointercapture" && event.target !== pan.target)
-    )
-      return;
-    const completed = event?.type === "pointerup";
-    const next = completed ? movePan(pan, event) : pan.initial;
+  const settleGesture = useEffectEvent((next: ViewportTransform) => {
     clearViewportFrame();
-    releasePan();
-    setIsPanning(false);
-    if (event?.type === "pointercancel") setIsSpacePressed(false);
+    releaseGesture();
+    setIsNavigating(false);
     document.body.style.cursor = "";
     viewportRef.current = next;
     previewRef.current?.(next);
     changeRef.current(next);
-    if (completed && !pan.hasMoved && pan.startedOnBackground)
-      deselectRef.current?.();
+  });
+  const finishGesture = useEffectEvent((event: PointerEvent) => {
+    const gesture = gestureRef.current;
+    if (!gesture) return;
+    const contacts = gestureContacts(gesture);
+    const contact = contacts.find((item) => item.id === event.pointerId);
+    if (
+      !contact ||
+      (event.type === "lostpointercapture" && event.target !== gesture.target)
+    )
+      return;
+    if (event.type !== "pointerup") {
+      settleGesture(gesture.rollback);
+      if (event.type === "pointercancel") setIsSpacePressed(false);
+      return;
+    }
+    const next = moveGesture(gesture, contact, event);
+    if (gesture.kind === "pinch") {
+      const remaining =
+        gesture.contacts[0] === contact
+          ? gesture.contacts[1]
+          : gesture.contacts[0];
+      gestureRef.current = {
+        kind: "pan",
+        target: gesture.target,
+        contact: remaining,
+        start: remaining.point,
+        initial: next,
+        rollback: gesture.rollback,
+        touch: true,
+        canDeselect: false,
+      };
+      releaseCapture(gesture.target, contact.id);
+      scheduleViewport(next);
+      return;
+    }
+    settleGesture(next);
+    if (gesture.canDeselect) deselectRef.current?.();
   });
   const resetViewportInput = useEffectEvent(() => {
-    if (panState.current) finishPan();
+    touchCandidate.current = null;
+    if (gestureRef.current) settleGesture(gestureRef.current.rollback);
     else clearViewportFrame();
     setIsSpacePressed(false);
   });
   useEffect(() => {
-    onViewportMotionChange?.(isPanning || wheelMoving);
-  }, [isPanning, wheelMoving, onViewportMotionChange]);
+    onViewportMotionChange?.(isNavigating || wheelMoving);
+  }, [isNavigating, wheelMoving, onViewportMotionChange]);
   useEffect(
     () => () => {
       if (wheelIdle.current !== null) clearTimeout(wheelIdle.current);
@@ -165,7 +291,7 @@ export function InfiniteCanvas({
         !event.defaultPrevented &&
         !isImeComposing(event) &&
         !hasCanvasOverlay(document) &&
-        panState.current
+        gestureRef.current
       ) {
         event.preventDefault();
         resetViewportInput();
@@ -210,60 +336,119 @@ export function InfiniteCanvas({
   }, []);
 
   useEffect(() => {
-    if (!isSpacePressed && !isPanning) return;
+    if (!isSpacePressed && !isNavigating) return;
     const observer = new MutationObserver(() => {
       if (hasCanvasOverlay(document)) resetViewportInput();
     });
     observer.observe(document.body, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [isSpacePressed, isPanning]);
+  }, [isSpacePressed, isNavigating]);
 
-  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDownCapture = (
+    event: React.PointerEvent<HTMLDivElement>,
+  ) => {
     const target = event.target instanceof Element ? event.target : null;
     // React portals retain ancestry; their controls and overlays are outside the canvas DOM.
     if (!target || !event.currentTarget.contains(target)) return;
-    if (target?.closest("[data-canvas-no-zoom],[data-canvas-no-pan]")) return;
-    if (target?.closest("[data-connection-create-menu]")) return;
-    const isBackgroundClick = !target?.closest(
-      "[data-node-id],[data-connection-id]",
-    );
+    const canNavigate = isNavigationTarget(target);
+    const gesture = gestureRef.current;
+    const first =
+      gesture?.kind === "pan" && gesture.touch
+        ? gesture.contact
+        : !gesture
+          ? touchCandidate.current
+          : null;
+    const touch = event.pointerType === "touch" && event.button === 0;
+    const surface = event.currentTarget;
+    const contact = {
+      id: event.pointerId,
+      origin: target,
+      point: pointerPoint(event),
+    };
     if (
-      target.closest(
-        "input,textarea,select,button,a,[contenteditable='true']",
-      ) ||
-      hasCanvasOverlay(document)
-    )
+      canNavigate &&
+      touch &&
+      first &&
+      first.id !== event.pointerId &&
+      input?.claimPinch(
+        surface,
+        first,
+        contact,
+        gesture ? "pan" : "candidate",
+      ) !== false
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      const contacts: [CanvasContact, CanvasContact] = [first, contact];
+      const { center, span } = pinchGeometry(
+        contacts,
+        surface.getBoundingClientRect(),
+      );
+      const initial = nextViewportRef.current ?? viewportRef.current;
+      gestureRef.current = {
+        kind: "pinch",
+        target: surface,
+        contacts,
+        initial,
+        rollback: gesture?.rollback ?? initial,
+        startCenter: center,
+        startSpan: span,
+      };
+      touchCandidate.current = null;
+      if (!surface.hasPointerCapture?.(first.id))
+        surface.setPointerCapture(first.id);
+      surface.setPointerCapture(event.pointerId);
+      setIsNavigating(true);
       return;
-    if (panState.current) {
+    }
+    if (
+      input?.hasGraphGesture() ||
+      (gesture && (canNavigate || gesture.kind === "pinch" || gesture.touch))
+    ) {
+      input?.rejectPress(event.pointerId, target);
       event.preventDefault();
       event.stopPropagation();
       return;
     }
-    event.currentTarget.focus({ preventScroll: true });
+    if (!canNavigate) return;
+    surface.focus({ preventScroll: true });
     const activeTool = isSpacePressed ? "pan" : tool;
     const shouldPan =
       event.button === 1 || (event.button === 0 && activeTool === "pan");
-
     if (shouldPan) {
       event.preventDefault();
       event.stopPropagation();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      panState.current = {
-        pointerID: event.pointerId,
-        target: event.currentTarget,
-        startX: event.clientX,
-        startY: event.clientY,
+      touchCandidate.current = null;
+      surface.setPointerCapture(event.pointerId);
+      gestureRef.current = {
+        kind: "pan",
+        target: surface,
+        contact,
+        start: contact.point,
         initial: viewportRef.current,
-        hasMoved: false,
-        startedOnBackground: isBackgroundClick,
+        rollback: viewportRef.current,
+        touch,
+        canDeselect: isBackground(target),
       };
-      setIsPanning(true);
+      setIsNavigating(true);
       document.body.style.cursor = "grabbing";
-      return;
+    } else if (touch && !touchCandidate.current) {
+      touchCandidate.current = {
+        ...contact,
+        target: surface,
+      };
     }
+  };
 
-    if (event.eventPhase === 1) return;
-    if (event.button === 0 && isBackgroundClick) {
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (
+      event.button === 0 &&
+      target instanceof Element &&
+      event.currentTarget.contains(target) &&
+      isBackground(target) &&
+      isNavigationTarget(target)
+    ) {
       event.preventDefault();
       onBackgroundPointerDown?.(event);
     }
@@ -274,7 +459,7 @@ export function InfiniteCanvas({
       event.defaultPrevented ||
       tool === "pan" ||
       isSpacePressed ||
-      panState.current ||
+      gestureRef.current ||
       hasCanvasOverlay(document)
     )
       return;
@@ -296,23 +481,41 @@ export function InfiniteCanvas({
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
-      const pan = panState.current;
-      if (!pan || event.pointerId !== pan.pointerID) return;
-      scheduleViewport(movePan(pan, event));
+      const candidate = touchCandidate.current;
+      if (candidate?.id === event.pointerId) {
+        if (event.buttons === 0) touchCandidate.current = null;
+        else candidate.point = pointerPoint(event);
+      }
+      const gesture = gestureRef.current;
+      const contact =
+        gesture &&
+        gestureContacts(gesture).find((item) => item.id === event.pointerId);
+      if (gesture && contact)
+        scheduleViewport(moveGesture(gesture, contact, event));
     };
 
-    const handlePointerEnd = (event: PointerEvent) => finishPan(event);
-    window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerEnd);
-    window.addEventListener("pointercancel", handlePointerEnd);
-    window.addEventListener("lostpointercapture", handlePointerEnd);
+    const handlePointerEnd = (event: PointerEvent) => {
+      const candidate = touchCandidate.current;
+      if (
+        candidate?.id === event.pointerId &&
+        (event.type !== "lostpointercapture" ||
+          candidate.target === event.target)
+      )
+        touchCandidate.current = null;
+      finishGesture(event);
+    };
+    window.addEventListener("pointermove", handlePointerMove, true);
+    window.addEventListener("pointerup", handlePointerEnd, true);
+    window.addEventListener("pointercancel", handlePointerEnd, true);
+    window.addEventListener("lostpointercapture", handlePointerEnd, true);
     return () => {
       clearViewportFrame();
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerEnd);
-      window.removeEventListener("pointercancel", handlePointerEnd);
-      window.removeEventListener("lostpointercapture", handlePointerEnd);
-      releasePan();
+      window.removeEventListener("pointermove", handlePointerMove, true);
+      window.removeEventListener("pointerup", handlePointerEnd, true);
+      window.removeEventListener("pointercancel", handlePointerEnd, true);
+      window.removeEventListener("lostpointercapture", handlePointerEnd, true);
+      touchCandidate.current = null;
+      releaseGesture();
       document.body.style.cursor = "";
     };
   }, []);
@@ -331,7 +534,7 @@ export function InfiniteCanvas({
       )
         return;
       event.preventDefault();
-      if (panState.current || (!event.deltaX && !event.deltaY)) return;
+      if (gestureRef.current || (!event.deltaX && !event.deltaY)) return;
       const rect = container.getBoundingClientRect();
       const next = canvasWheelViewport(
         viewportRef.current,
@@ -359,7 +562,7 @@ export function InfiniteCanvas({
   }, [containerRef]);
 
   const activeTool = isSpacePressed ? "pan" : tool;
-  const cursor = isPanning
+  const cursor = isNavigating
     ? "grabbing"
     : activeTool === "pan"
       ? "grab"
@@ -377,15 +580,7 @@ export function InfiniteCanvas({
         cursor,
         ...{ "--canvas-connection-stroke-world-width": `${1 / viewport.k}px` },
       }}
-      onPointerDownCapture={(event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (
-          !target?.closest(
-            "input,textarea,select,button,[contenteditable='true'],[data-canvas-no-zoom]",
-          )
-        )
-          handlePointerDown(event);
-      }}
+      onPointerDownCapture={handlePointerDownCapture}
       onPointerDown={handlePointerDown}
       onDoubleClick={handleDoubleClick}
       onContextMenu={onContextMenu}

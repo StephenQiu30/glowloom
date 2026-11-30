@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { createPortal } from "react-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasProviders } from "@/components/canvas/editor";
@@ -17,9 +23,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
-function renderEditor(nodes: CanvasEditorState["nodes"] = []) {
+function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   const onChange = vi.fn<(state: CanvasEditorState, stable: boolean) => void>();
   render(
     <TooltipProvider>
@@ -35,7 +42,7 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = []) {
             },
             mediaEnabled: false,
             canNavigate: true,
-            frozen: false,
+            frozen,
             onChange,
             toolbar: () => (
               <>
@@ -141,7 +148,7 @@ it("defers a decoded image's geometry until the last pointer is released", () =>
   expect(onChange.mock.lastCall?.[1]).toBe(true);
 });
 
-function renderDraggableNode(type: "image" | "text" = "image") {
+function renderDraggableNode(type: "image" | "text" = "image", frozen = false) {
   const node = {
     id: "draggable-image",
     title: "拖动图片",
@@ -150,7 +157,7 @@ function renderDraggableNode(type: "image" | "text" = "image") {
     width: 120,
     height: 100,
   };
-  const editor = renderEditor([node]);
+  const editor = renderEditor([node], frozen);
   const element = screen.getByRole("group", { name: /拖动图片/ });
   const body = element.querySelector(".canvas-node-body")!;
   const start = {
@@ -318,6 +325,101 @@ it("blocks a foreign press's click even when its release follows the owner", () 
     });
   expect(fireEvent(port, click())).toBe(false);
   expect(fireEvent(port, click())).toBe(true);
+});
+
+it("transfers a touch box to viewport navigation and restores the existing selection", () => {
+  vi.useFakeTimers();
+  const { element, surface, press, start, node, onChange } =
+    renderDraggableNode();
+  press();
+  fireEvent.pointerUp(window, { ...start, buttons: 0 });
+  const selection = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  expect(selection()).toMatch(/^已选中/);
+
+  const first = {
+    pointerId: 81,
+    pointerType: "touch",
+    clientX: 180,
+    clientY: 185,
+    buttons: 1,
+  };
+  const second = { ...first, pointerId: 82, clientX: 280 };
+  fireEvent.pointerDown(surface, first);
+  fireEvent.pointerMove(window, { ...first, clientX: 185 });
+  expect(selection()).not.toMatch(/^已选中/);
+  expect(fireEvent.pointerDown(surface, second)).toBe(false);
+  expect(selection()).toMatch(/^已选中/);
+  fireEvent.pointerMove(window, { ...second, clientX: 375 });
+  act(() => vi.advanceTimersByTime(20));
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  expect(world.style.transform).toContain("scale(2)");
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerCancel(window, first);
+  expect(world.style.transform).toContain("scale(1)");
+  expect(selection()).toMatch(/^已选中/);
+});
+
+it.each([PointerEvent, MouseEvent])(
+  "keeps read-only pinch ownership through a %p click after canceling",
+  (ClickEvent) => {
+    vi.useFakeTimers();
+    const { body, surface } = renderDraggableNode("image", true);
+    const first = {
+      pointerId: 91,
+      pointerType: "touch",
+      clientX: 45,
+      clientY: 55,
+      buttons: 1,
+    };
+    const second = { ...first, pointerId: 92, clientX: 245 };
+    fireEvent.pointerDown(body, first);
+    fireEvent.pointerDown(surface, second);
+    fireEvent.pointerMove(window, { ...second, clientX: 345 });
+    act(() => vi.advanceTimersByTime(20));
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    expect(world.style.transform).toContain("scale(1.5)");
+
+    fireEvent.keyDown(surface, { key: "Escape" });
+    fireEvent.pointerUp(body, { ...first, buttons: 0 });
+    expect(
+      fireEvent(
+        body,
+        new ClickEvent("click", {
+          ...first,
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        }),
+      ),
+    ).toBe(false);
+  },
+);
+
+it("keeps an active mouse port connection from handing the viewport to two touches", () => {
+  vi.useFakeTimers();
+  const { element, surface } = renderDraggableNode();
+  const port = element.querySelector(
+    '[data-canvas-connection-handle][data-side="right"]',
+  )!;
+  fireEvent.mouseDown(port, { button: 0, clientX: 140, clientY: 80 });
+  fireEvent.mouseMove(window, { clientX: 170, clientY: 90 });
+  const first = {
+    pointerId: 93,
+    pointerType: "touch",
+    clientX: 200,
+    clientY: 200,
+    buttons: 1,
+  };
+  const second = { ...first, pointerId: 94, clientX: 300 };
+  fireEvent.pointerDown(surface, first);
+  fireEvent.pointerDown(surface, second);
+  fireEvent.pointerMove(window, { ...second, clientX: 420 });
+  act(() => vi.advanceTimersByTime(20));
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  expect(world.style.transform).toContain("scale(1)");
 });
 
 it("reopens the document gate when the owner returns with no buttons pressed", () => {

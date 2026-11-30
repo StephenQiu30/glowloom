@@ -15,6 +15,146 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+function touch(pointerId: number, clientX: number, clientY: number) {
+  return {
+    pointerType: "touch",
+    pointerId,
+    button: 0,
+    buttons: 1,
+    clientX,
+    clientY,
+  };
+}
+
+function renderTouchViewport(tool: "select" | "pan" = "select") {
+  vi.useFakeTimers();
+  const change = vi.fn();
+  const preview = vi.fn();
+  const motion = vi.fn();
+  const deselect = vi.fn();
+  const background = vi.fn();
+  const view = render(
+    <InfiniteCanvas
+      containerRef={createRef()}
+      viewport={{ x: 20, y: 30, k: 1 }}
+      tool={tool}
+      onViewportChange={change}
+      onViewportPreview={preview}
+      onViewportMotionChange={motion}
+      onBackgroundPointerDown={background}
+      onCanvasDeselect={deselect}
+    >
+      <textarea data-canvas-no-zoom />
+    </InfiniteCanvas>,
+  );
+  return {
+    ...view,
+    surface: view.getByLabelText("创作画布"),
+    change,
+    preview,
+    motion,
+    deselect,
+    background,
+  };
+}
+
+it("双指通过移动的中点锚定世界坐标，抬起后由剩余触点接续平移", () => {
+  const { surface, change, preview, motion, deselect, background } =
+    renderTouchViewport();
+  fireEvent.pointerDown(surface, touch(1, 100, 100));
+  fireEvent.pointerDown(surface, touch(2, 200, 100));
+  expect(background).toHaveBeenCalledOnce();
+  expect(motion).toHaveBeenLastCalledWith(true);
+  fireEvent.pointerDown(surface, touch(3, 275, 225));
+  fireEvent.pointerMove(window, touch(3, 800, 900));
+  fireEvent.pointerCancel(window, touch(3, 800, 900));
+  fireEvent.pointerMove(window, touch(2, 300, 120));
+  const beforeHandoff = preview.mock.lastCall?.[0];
+  expect((200 - beforeHandoff.x) / beforeHandoff.k).toBeCloseTo(130);
+  expect((110 - beforeHandoff.y) / beforeHandoff.k).toBeCloseTo(70);
+  expect(beforeHandoff.k).toBeCloseTo(Math.hypot(200, 20) / 100);
+  expect(change).not.toHaveBeenCalled();
+
+  fireEvent.pointerUp(window, { ...touch(2, 300, 120), buttons: 0 });
+  fireEvent.pointerMove(window, touch(1, 125, 145));
+  fireEvent.pointerUp(window, { ...touch(1, 135, 155), buttons: 0 });
+  expect(change).toHaveBeenLastCalledWith({
+    x: beforeHandoff.x + 35,
+    y: beforeHandoff.y + 55,
+    k: beforeHandoff.k,
+  });
+  expect(deselect).not.toHaveBeenCalled();
+  expect(motion).toHaveBeenLastCalledWith(false);
+  const commits = change.mock.calls.length;
+  act(() => vi.advanceTimersByTime(20));
+  expect(change).toHaveBeenCalledTimes(commits);
+});
+
+it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
+  "平移转双指缩放后 %s 恢复整个手势起点",
+  (reason) => {
+    const { surface, change, motion } = renderTouchViewport("pan");
+    fireEvent.pointerDown(surface, touch(1, 100, 100));
+    fireEvent.pointerMove(window, touch(1, 120, 130));
+    // Promote a pan whose frame has not committed yet.
+    fireEvent.pointerDown(surface, touch(2, 220, 130));
+    fireEvent.pointerMove(window, touch(2, 350, 130));
+    act(() => vi.advanceTimersByTime(20));
+    expect(change.mock.lastCall?.[0].k).toBeCloseTo(2.3);
+    fireEvent.pointerMove(window, touch(1, 115, 135));
+    if (reason === "Escape") fireEvent.keyDown(surface, { key: "Escape" });
+    else if (reason === "blur") fireEvent.blur(window);
+    else
+      fireEvent(
+        surface,
+        new PointerEvent(reason, { ...touch(2, 350, 130), bubbles: true }),
+      );
+    expect(change).toHaveBeenLastCalledWith({ x: 20, y: 30, k: 1 });
+    expect(motion).toHaveBeenLastCalledWith(false);
+    const commits = change.mock.calls.length;
+    act(() => vi.advanceTimersByTime(20));
+    fireEvent.pointerUp(window, { ...touch(1, 155, 175), buttons: 0 });
+    expect(change).toHaveBeenCalledTimes(commits);
+  },
+);
+
+it("输入控件的触点不会参与双指缩放", () => {
+  const { surface, getByRole, change } = renderTouchViewport();
+  fireEvent.pointerDown(getByRole("textbox"), touch(1, 100, 100));
+  fireEvent.pointerDown(surface, touch(2, 200, 100));
+  fireEvent.pointerMove(window, touch(2, 260, 100));
+  act(() => vi.advanceTimersByTime(20));
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("双指缩放复用比例上下限，交接后触点取消仍恢复最初视口", () => {
+  const { surface, preview, change } = renderTouchViewport();
+  fireEvent.pointerDown(surface, touch(1, 100, 100));
+  fireEvent.pointerDown(surface, touch(2, 200, 100));
+  fireEvent.pointerMove(window, touch(2, 100, 100));
+  expect(preview.mock.lastCall?.[0].k).toBe(0.05);
+  fireEvent.pointerMove(window, touch(2, 890, 100));
+  expect(preview.mock.lastCall?.[0].k).toBe(5);
+  fireEvent.pointerUp(window, { ...touch(2, 800, 130), buttons: 0 });
+  fireEvent.pointerMove(window, touch(1, 125, 145));
+  act(() => vi.advanceTimersByTime(20));
+  expect(change.mock.lastCall?.[0].k).toBe(5);
+  fireEvent.pointerCancel(window, touch(1, 125, 145));
+  expect(change).toHaveBeenLastCalledWith({ x: 20, y: 30, k: 1 });
+});
+
+it("画布容器移动时仍使用两个触点在当前画布内的中点", () => {
+  const { surface, preview } = renderTouchViewport();
+  let rect = new DOMRect(30, 20, 800, 600);
+  surface.getBoundingClientRect = () => rect;
+  fireEvent.pointerDown(surface, touch(1, 100, 100));
+  fireEvent.pointerDown(surface, touch(2, 200, 100));
+  rect = new DOMRect(80, 40, 750, 580);
+  fireEvent.pointerMove(window, touch(2, 300, 100));
+  expect(preview).toHaveBeenLastCalledWith({ x: -80, y: -40, k: 2 });
+});
+
 it("平移由单一指针持有，松手消费终点并取消待处理帧", () => {
   vi.useFakeTimers();
   const change = vi.fn();

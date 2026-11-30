@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type MouseEvent } from "react";
 
 // Release may still produce a deferred compatibility click on touch devices.
 const CLICK_AFTER_RELEASE_MS = 1000;
-type RejectedPress = { surface: Element; expiry?: number };
+type RejectedPress = { surface: Element; origin?: Element; expiry?: number };
 
 function canvasClickSurface(target: Element) {
   const viewport = target.closest("[data-canvas-viewport]");
@@ -18,10 +18,21 @@ export function useCanvasGestureClicks(hasActiveGesture: () => boolean) {
     window.clearTimeout(presses.get(pointerID)?.expiry);
     presses.delete(pointerID);
   }, []);
-  const ignorePressClick = useCallback((pointerID: number, target: Element) => {
-    const surface = canvasClickSurface(target);
-    if (surface) canceledPresses.current.set(pointerID, { surface });
-  }, []);
+  const isPressRejected = useCallback(
+    (pointerID: number) => canceledPresses.current.has(pointerID),
+    [],
+  );
+  const ignorePressClick = useCallback(
+    (pointerID: number, target: Element, pressTarget?: Element) => {
+      const surface = canvasClickSurface(target);
+      if (surface)
+        canceledPresses.current.set(pointerID, {
+          surface,
+          origin: (pressTarget && canvasClickSurface(pressTarget)) || undefined,
+        });
+    },
+    [],
+  );
   const finishPressClick = useCallback(
     (pointerID: number) => {
       const press = canceledPresses.current.get(pointerID);
@@ -55,8 +66,11 @@ export function useCanvasGestureClicks(hasActiveGesture: () => boolean) {
 
   function rejectedPointerID(native: globalThis.MouseEvent, surface: Element) {
     for (const [pointerID, press] of canceledPresses.current) {
-      if ("pointerId" in native && native.pointerId !== pointerID) continue;
-      if (press.surface === surface) return pointerID;
+      if ("pointerId" in native) {
+        if (native.pointerId !== pointerID) continue;
+        if (press.surface.contains(surface)) return pointerID;
+      } else if (press.surface === surface || press.origin === surface)
+        return pointerID;
     }
   }
 
@@ -101,6 +115,7 @@ export function useCanvasGestureClicks(hasActiveGesture: () => boolean) {
 
   return {
     clearPressClick,
+    isPressRejected,
     finishPressClick,
     ignorePressClick,
     onClickCapture,
