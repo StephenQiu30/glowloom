@@ -33,9 +33,8 @@ function props(): ComponentProps<typeof CanvasNode> {
     onHoverStart: vi.fn(),
     onHoverEnd: vi.fn(),
     onConnectStart: vi.fn(),
-    onResizeStart: vi.fn(),
+    onResizePointerDown: vi.fn(),
     onResize: vi.fn(),
-    onResizeEnd: vi.fn(),
     onContentChange: vi.fn(),
     onTitleChange: vi.fn(),
     onContextMenu: vi.fn(),
@@ -64,12 +63,12 @@ it("方向键调整节点尺寸，Shift加速，不触发画布移动", () => {
   );
   const handle = screen.getByRole("button", { name: "调整节点大小：右下角" });
   fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
-  expect(p.onResizeStart).toHaveBeenCalledWith("resize-node");
-  expect(p.onResize).toHaveBeenLastCalledWith("resize-node", 330, 200, {
+  expect(p.onResize).toHaveBeenCalledExactlyOnceWith("resize-node", {
     x: 0,
     y: 0,
+    width: 330,
+    height: 200,
   });
-  expect(p.onResizeEnd).toHaveBeenCalledWith("resize-node");
   expect(key).not.toHaveBeenCalled();
 });
 
@@ -110,9 +109,11 @@ it("视频键盘缩放保持比例，文本缩小不低于最小尺寸", () => {
       shiftKey: true,
     },
   );
-  expect(p.onResize).toHaveBeenLastCalledWith("resize-node", 330, 185.625, {
+  expect(p.onResize).toHaveBeenLastCalledWith("resize-node", {
     x: 0,
     y: 0,
+    width: 330,
+    height: 185.625,
   });
   view.rerender(
     <CanvasNode {...p} data={{ ...p.data, width: 220, height: 160 }} />,
@@ -131,9 +132,11 @@ it("侧边只改对应维度，Enter复位保持对边，组合输入不改尺�
   render(<CanvasNode {...p} />);
   const handle = screen.getByRole("button", { name: "调整节点大小：左边" });
   fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
-  expect(p.onResize).toHaveBeenLastCalledWith("resize-node", 310, 200, {
+  expect(p.onResize).toHaveBeenLastCalledWith("resize-node", {
     x: 10,
     y: 0,
+    width: 310,
+    height: 200,
   });
   fireEvent.keyDown(handle, { key: "Enter", isComposing: true });
   expect(p.onResize).toHaveBeenCalledTimes(1);

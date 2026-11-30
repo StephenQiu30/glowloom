@@ -20,6 +20,15 @@ import { hasCanvasOverlay, isCanvasShortcut } from "../lib/canvas-keyboard.ts";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import { useCanvasGestureClicks } from "./use-canvas-gesture-clicks.ts";
 import {
+  applyCanvasNodeResize,
+  canvasNodeAspectRatio,
+  canvasNodeResizeRect,
+  nodeHasResizeGeometry,
+  resizeCanvasNode,
+  type CanvasResizeHandle,
+  type CanvasResizeRect,
+} from "../lib/canvas-node-resize.ts";
+import {
   containerKind,
   containerDescendantIDs,
   hiddenContainerMemberIDs,
@@ -266,6 +275,7 @@ import {
 import { canvasPoint, fitCanvasNodes, zoomAt } from "../lib/canvas-viewport.ts";
 import {
   getNodeDefinition,
+  getNodeResizeRatio,
   isBuiltinNodeType as isBuiltinType,
   useNodeRegistryVersion,
 } from "../lib/node-registry.ts";
@@ -353,6 +363,7 @@ const NODE_STATUS_IDLE = "idle" as const;
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
+const CANVAS_ADMISSION_RETRY_MESSAGE = "画布暂时无法接收修改，请稍后重试";
 
 function applyGeneratedVideo(
   item: CanvasNodeData,
@@ -380,10 +391,48 @@ function applyGeneratedVideo(
 const subscribeToMount = () => () => {};
 
 type CanvasPointerCapture = { pointerID: number; target: Element };
+type CanvasNodeResizeGesture = CanvasPointerCapture & {
+  nodeId: string;
+  nodeType: CanvasNodeTypeId;
+  handle: CanvasResizeHandle;
+  start: Position;
+  initial: CanvasResizeRect;
+  ratio?: number;
+  preview: CanvasResizeRect;
+  frame: number | null;
+};
 
 function releaseCanvasPointer({ pointerID, target }: CanvasPointerCapture) {
   if (target.hasPointerCapture?.(pointerID))
     target.releasePointerCapture(pointerID);
+}
+
+function resolveNodeResize(
+  gesture: CanvasNodeResizeGesture,
+  point: Position,
+): CanvasResizeRect {
+  const dx = point.x - gesture.start.x;
+  const dy = point.y - gesture.start.y;
+  if (!dx && !dy) return gesture.initial;
+  return resizeCanvasNode(
+    gesture.initial,
+    gesture.handle,
+    dx,
+    dy,
+    gesture.ratio,
+  );
+}
+
+function nodeMatchesResize(
+  node: CanvasNodeData,
+  gesture: CanvasNodeResizeGesture,
+) {
+  return (
+    node.id === gesture.nodeId &&
+    node.type === gesture.nodeType &&
+    nodeHasResizeGeometry(node, gesture.initial) &&
+    Object.is(getNodeResizeRatio(node), gesture.ratio)
+  );
 }
 
 export default function CanvasPage({
@@ -441,6 +490,7 @@ function InfiniteCanvasPage({
   });
   const projectActionActive = useProjectActionActive();
   const { message, modal } = useAppFeedback();
+  const warn = message.warning;
 
   // Subscribe to the registry version so plugin registration changes rerender the canvas.
   const nodeRegistryVersion = useNodeRegistryVersion((state) => state.version);
@@ -470,6 +520,13 @@ function InfiniteCanvasPage({
       })
     | null
   >(null);
+  const nodeResizeRef = useRef<CanvasNodeResizeGesture | null>(null);
+  const resizedNodeIds = useRef(new Set<string>());
+  const [nodeResizePreview, setNodeResizePreview] = useState<{
+    nodeId: string;
+    rect: CanvasResizeRect;
+  } | null>(null);
+  const isNodeResizing = nodeResizePreview !== null;
   const releasedDragSessionRef = useRef<CanvasNodeDragSession | null>(null);
   /** A click-drag that may turn out to be the first half of a double-click. */
   const recentClickDragRef = useRef<{
@@ -518,13 +575,14 @@ function InfiniteCanvasPage({
     },
     [],
   );
-  const setNodes: Dispatch<SetStateAction<CanvasNodeData[]>> = useCallback(
-    (next) => {
+  const setNodes = useCallback(
+    (next: SetStateAction<CanvasNodeData[]>) => {
       const value =
         typeof next === "function" ? next(nodesStateRef.current) : next;
-      if (!admitGraph(value, connectionsStateRef.current)) return;
+      if (!admitGraph(value, connectionsStateRef.current)) return false;
       nodesStateRef.current = value;
       setNodesState(value);
+      return true;
     },
     [admitGraph],
   );
@@ -677,22 +735,6 @@ function InfiniteCanvasPage({
     setNodes,
   );
   useEffect(() => {
-    const clearPointers = () => {
-      pressedCanvasPointers.current.clear();
-      setPointerActive(false);
-    };
-    // A control can consume the release before it bubbles back to the window.
-    window.addEventListener("pointerup", releasePressedPointer, true);
-    window.addEventListener("pointercancel", releasePressedPointer, true);
-    window.addEventListener("blur", clearPointers);
-    return () => {
-      window.removeEventListener("pointerup", releasePressedPointer, true);
-      window.removeEventListener("pointercancel", releasePressedPointer, true);
-      window.removeEventListener("blur", clearPointers);
-    };
-  }, [releasePressedPointer]);
-
-  useEffect(() => {
     const runs = documentIntegration?.generation?.runs;
     if (!runs) return;
     setNodes((previous) => {
@@ -798,17 +840,21 @@ function InfiniteCanvasPage({
       applyingRemote.current = undefined;
       if (disposition === "echo") return;
     }
-    if (isNodeDragging) return;
-    integrationRef.current?.onChange(
-      {
-        nodes,
-        connections,
-        backgroundMode: initialProject.backgroundMode,
-        showImageInfo: initialProject.showImageInfo,
-        viewport: savedViewport,
-      },
-      !composing && !isNodeDragging && !pointerActive,
-    );
+    const integration = integrationRef.current;
+    if (isNodeDragging || !integration) return;
+    const state = {
+      nodes,
+      connections,
+      backgroundMode: initialProject.backgroundMode,
+      showImageInfo: initialProject.showImageInfo,
+      viewport: savedViewport,
+    };
+    const stable = !composing && !pointerActive;
+    if (resizedNodeIds.current.size) {
+      const resizing = [...resizedNodeIds.current];
+      if (stable) resizedNodeIds.current.clear();
+      integration.onChange(state, stable, resizing);
+    } else integration.onChange(state, stable);
   }, [
     nodes,
     connections,
@@ -819,7 +865,6 @@ function InfiniteCanvasPage({
     isNodeDragging,
     pointerActive,
   ]);
-  const [isNodeResizing, setIsNodeResizing] = useState(false);
   const [stackGalleryID, setStackGalleryID] = useState<string | null>(null);
   const [dropTargetGroupId, setDropTargetGroupId] = useState<string | null>(
     null,
@@ -861,10 +906,10 @@ function InfiniteCanvasPage({
     const connecting = connectingParamsRef.current;
     return !!(
       nodeDragRef.current ||
-      isNodeResizing ||
+      nodeResizeRef.current ||
       (connecting && !connecting.tap && connectionStartRef.current)
     );
-  }, [isNodeResizing]);
+  }, []);
   const hasGraphGesture = useCallback(
     () => hasActiveGraphEdit() || !!selectionGestureRef.current,
     [hasActiveGraphEdit],
@@ -941,7 +986,7 @@ function InfiniteCanvasPage({
           setConnectionsState(candidate.connections);
         },
       );
-      if (!accepted) message.warning("画布暂时无法接收修改，请稍后重试");
+      if (!accepted) message.warning(CANVAS_ADMISSION_RETRY_MESSAGE);
       return accepted;
     },
     [message],
@@ -1837,7 +1882,19 @@ function InfiniteCanvasPage({
     () => new Map(nodes.map((node) => [node.id, node])),
     [nodes],
   );
-  const panelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
+  const resizedNodeId = nodeResizePreview?.nodeId;
+  const resizedNode = useMemo(() => {
+    if (!nodeResizePreview) return undefined;
+    const node = nodeById.get(nodeResizePreview.nodeId);
+    return node && applyCanvasNodeResize(node, nodeResizePreview.rect);
+  }, [nodeById, nodeResizePreview]);
+  const displayNode = useCallback(
+    (node: CanvasNodeData) =>
+      node.id === resizedNode?.id ? resizedNode : node,
+    [resizedNode],
+  );
+  const savedPanelNode = dialogNodeId ? nodeById.get(dialogNodeId) : undefined;
+  const panelNode = savedPanelNode && displayNode(savedPanelNode);
   const panelAnchorY = panelNode
     ? viewport.y + panelNode.position.y * viewport.k
     : 0;
@@ -1910,12 +1967,21 @@ function InfiniteCanvasPage({
     () =>
       isMiniMapOpen && viewportLayer
         ? {
-            nodes: nodes.filter((node) => !hiddenContainerMembers.has(node.id)),
+            nodes: nodes
+              .filter((node) => !hiddenContainerMembers.has(node.id))
+              .map(displayNode),
             viewportSize: size,
             layer: viewportLayer,
           }
         : undefined,
-    [hiddenContainerMembers, isMiniMapOpen, nodes, size, viewportLayer],
+    [
+      displayNode,
+      hiddenContainerMembers,
+      isMiniMapOpen,
+      nodes,
+      size,
+      viewportLayer,
+    ],
   );
   const visibleNodes = useMemo(() => {
     const visible = new Map(
@@ -1923,6 +1989,7 @@ function InfiniteCanvasPage({
     );
     // Keep active editors and expanded batches mounted outside their root bounds.
     const pinnedIds = new Set([...selectedNodeIds, ...expandedBatchNodeIds]);
+    if (resizedNodeId) pinnedIds.add(resizedNodeId);
     if (isNodeDragging)
       nodeDragRef.current?.session.movedIds.forEach((id) => pinnedIds.add(id));
     if (dialogNodeId) pinnedIds.add(dialogNodeId);
@@ -1943,21 +2010,24 @@ function InfiniteCanvasPage({
     nodeById,
     nodeOrder,
     isNodeDragging,
+    resizedNodeId,
   ]);
 
   // Connections are culled like nodes; a cubic curve stays inside its control-point hull, so endpoint bounds widened by the curvature is a safe test.
   const visibleConnections = useMemo(
     () =>
       connections.flatMap((connection) => {
-        const from = nodeById.get(connection.fromNodeId);
-        const to = nodeById.get(connection.toNodeId);
+        const source = nodeById.get(connection.fromNodeId);
+        const target = nodeById.get(connection.toNodeId);
         if (
-          !from ||
-          !to ||
-          hiddenContainerMembers.has(from.id) ||
-          hiddenContainerMembers.has(to.id)
+          !source ||
+          !target ||
+          hiddenContainerMembers.has(source.id) ||
+          hiddenContainerMembers.has(target.id)
         )
           return [];
+        const from = displayNode(source);
+        const to = displayNode(target);
         const startX = from.position.x + from.width;
         const startY = from.position.y + from.height / 2;
         const endX = to.position.x;
@@ -1977,7 +2047,14 @@ function InfiniteCanvasPage({
           bounds.top <= viewBounds.bottom;
         return dragging || inView ? [{ connection, from, to }] : [];
       }),
-    [connections, nodeById, viewBounds, isNodeDragging, hiddenContainerMembers],
+    [
+      connections,
+      nodeById,
+      displayNode,
+      viewBounds,
+      isNodeDragging,
+      hiddenContainerMembers,
+    ],
   );
   useLayoutEffect(() => {
     releasedDragSessionRef.current?.settle(nodes, connections);
@@ -1987,12 +2064,18 @@ function InfiniteCanvasPage({
   useEffect(
     () => () => {
       const drag = nodeDragRef.current;
+      const resize = nodeResizeRef.current;
       const selection = selectionGestureRef.current;
       nodeDragRef.current = null;
+      nodeResizeRef.current = null;
       selectionGestureRef.current = null;
       if (drag) {
         drag.session.cancel();
         releaseCanvasPointer(drag);
+      }
+      if (resize) {
+        if (resize.frame !== null) cancelAnimationFrame(resize.frame);
+        releaseCanvasPointer(resize);
       }
       if (selection) releaseCanvasPointer(selection);
     },
@@ -2906,7 +2989,9 @@ function InfiniteCanvasPage({
       if (
         !element ||
         !event.currentTarget.contains(element) ||
-        element.closest("[data-canvas-connection-handle]")
+        element.closest(
+          "[data-canvas-connection-handle],[data-canvas-resize-handle]",
+        )
       )
         return;
       const current = connectingParamsRef.current;
@@ -3095,9 +3180,127 @@ function InfiniteCanvasPage({
     [endNodeDrag, isMobile, setNodes],
   );
 
+  const handleNodeResize = useCallback(
+    (nodeId: string, rect: CanvasResizeRect) => {
+      if (hasGraphGesture() || viewportPointerOwner.current) return;
+      const current = nodesStateRef.current.find((node) => node.id === nodeId);
+      if (!current || nodeHasResizeGeometry(current, rect)) return;
+      const resizeIDs = resizedNodeIds.current;
+      const alreadyPending = resizeIDs.has(nodeId);
+      if (integrationRef.current) resizeIDs.add(nodeId);
+      const accepted = setNodes((prev) =>
+        prev.map((node) =>
+          node.id === nodeId ? applyCanvasNodeResize(node, rect) : node,
+        ),
+      );
+      if (!accepted) {
+        if (!alreadyPending) resizeIDs.delete(nodeId);
+        warn(CANVAS_ADMISSION_RETRY_MESSAGE);
+      }
+    },
+    [hasGraphGesture, setNodes, warn],
+  );
+
+  const startNodeResize = useCallback(
+    (
+      event: ReactPointerEvent<HTMLButtonElement>,
+      nodeId: string,
+      handle: CanvasResizeHandle,
+    ) => {
+      event.preventDefault();
+      if (
+        viewportPointerOwner.current ||
+        hasGraphGesture() ||
+        integrationRef.current?.frozen
+      )
+        return;
+      const node = nodesStateRef.current.find((item) => item.id === nodeId);
+      if (!node) return;
+      if (!admitGraph(nodesStateRef.current, connectionsStateRef.current)) {
+        warn(CANVAS_ADMISSION_RETRY_MESSAGE);
+        return;
+      }
+      const target = event.currentTarget;
+      target.setPointerCapture(event.pointerId);
+      const initial = canvasNodeResizeRect(node);
+      nodeResizeRef.current = {
+        target,
+        pointerID: event.pointerId,
+        nodeId,
+        nodeType: node.type,
+        handle,
+        start: screenToCanvas(event.clientX, event.clientY),
+        initial,
+        ratio: getNodeResizeRatio(node),
+        preview: initial,
+        frame: null,
+      };
+      setNodeResizePreview({ nodeId, rect: initial });
+    },
+    [admitGraph, hasGraphGesture, screenToCanvas, warn],
+  );
+
+  const endNodeResize = useCallback(() => {
+    const gesture = nodeResizeRef.current;
+    if (!gesture) return null;
+    nodeResizeRef.current = null;
+    if (gesture.frame !== null) cancelAnimationFrame(gesture.frame);
+    releaseCanvasPointer(gesture);
+    setNodeResizePreview(null);
+    return gesture;
+  }, []);
+
+  const cancelNodeResize = useCallback(
+    (ignoreNativeClick = true) => {
+      const gesture = endNodeResize();
+      if (!gesture) return false;
+      if (ignoreNativeClick)
+        ignorePressClick(gesture.pointerID, gesture.target);
+      return true;
+    },
+    [endNodeResize, ignorePressClick],
+  );
+
+  const finishNodeResize = useCallback(
+    (event: PointerEvent) => {
+      if (nodeResizeRef.current?.pointerID !== event.pointerId) return;
+      const gesture = endNodeResize();
+      if (
+        gesture?.target.isConnected &&
+        nodesStateRef.current.some((node) => nodeMatchesResize(node, gesture))
+      ) {
+        handleNodeResize(
+          gesture.nodeId,
+          resolveNodeResize(
+            gesture,
+            screenToCanvas(event.clientX, event.clientY),
+          ),
+        );
+      }
+    },
+    [endNodeResize, handleNodeResize, screenToCanvas],
+  );
+
   useLayoutEffect(() => {
     if (documentIntegration?.frozen) cancelNodeDrag();
   }, [cancelNodeDrag, documentIntegration?.frozen]);
+
+  useLayoutEffect(() => {
+    const gesture = nodeResizeRef.current;
+    if (
+      gesture &&
+      (documentIntegration?.frozen ||
+        referencePickerNodeId ||
+        !gesture.target.isConnected ||
+        !nodes.some((node) => nodeMatchesResize(node, gesture)))
+    )
+      cancelNodeResize();
+  }, [
+    cancelNodeResize,
+    documentIntegration?.frozen,
+    nodes,
+    referencePickerNodeId,
+  ]);
 
   const handleGlobalMouseMove = useCallback(
     (event: MouseEvent) => {
@@ -3314,7 +3517,23 @@ function InfiniteCanvasPage({
         finishPressClick(event.pointerId);
       }
       const drag = nodeDragRef.current;
-      if (drag?.pointerID === event.pointerId) {
+      const resize = nodeResizeRef.current;
+      if (resize?.pointerID === event.pointerId) {
+        if (event.buttons === 0) cancelNodeResize(false);
+        else {
+          resize.preview = resolveNodeResize(
+            resize,
+            screenToCanvas(event.clientX, event.clientY),
+          );
+          resize.frame ??= requestAnimationFrame(() => {
+            resize.frame = null;
+            setNodeResizePreview({
+              nodeId: resize.nodeId,
+              rect: resize.preview,
+            });
+          });
+        }
+      } else if (drag?.pointerID === event.pointerId) {
         drag.awaitingMousePress = false;
         if (event.buttons === 0) cancelNodeDrag(false);
         else
@@ -3331,10 +3550,13 @@ function InfiniteCanvasPage({
     };
     const handlePointerUp = (event: PointerEvent) => {
       finishPressClick(event.pointerId);
+      finishNodeResize(event);
       finishNodeDrag(event);
-      if (selectionGestureRef.current?.pointerID !== event.pointerId) return;
-      updateSelectionBox(event);
-      endSelectionBox();
+      if (selectionGestureRef.current?.pointerID === event.pointerId) {
+        updateSelectionBox(event);
+        endSelectionBox();
+      }
+      releasePressedPointer(event);
     };
     const cancelPointer = (event: PointerEvent) => {
       const physicalCancel = event.type === "pointercancel";
@@ -3346,20 +3568,26 @@ function InfiniteCanvasPage({
           owner.target === event.target ||
           !owner.target.isConnected);
       if (ownsEvent(nodeDragRef.current)) cancelNodeDrag(!physicalCancel);
+      if (ownsEvent(nodeResizeRef.current)) cancelNodeResize(!physicalCancel);
       if (ownsEvent(selectionGestureRef.current))
         cancelSelectionBox({ ignoreNativeClick: !physicalCancel });
       if (
         physicalCancel &&
         !nodeDragRef.current &&
+        !nodeResizeRef.current &&
         !selectionGestureRef.current &&
         !pendingConnectionCreateRef.current
       )
         setConnecting(null);
+      if (physicalCancel) releasePressedPointer(event);
     };
     const handleBlur = () => {
       cancelNodeDrag();
+      cancelNodeResize();
       cancelSelectionBox();
       if (!pendingConnectionCreateRef.current) setConnecting(null);
+      pressedCanvasPointers.current.clear();
+      setPointerActive(false);
     };
     const handleFocusIn = (event: FocusEvent) => {
       if (
@@ -3368,6 +3596,7 @@ function InfiniteCanvasPage({
       )
         return;
       cancelNodeDrag();
+      cancelNodeResize();
       cancelSelectionBox();
     };
     window.addEventListener("pointerup", handlePointerUp, true);
@@ -3386,12 +3615,15 @@ function InfiniteCanvasPage({
     };
   }, [
     cancelNodeDrag,
+    cancelNodeResize,
     cancelSelectionBox,
     clearPressClick,
     endSelectionBox,
     finishNodeDrag,
+    finishNodeResize,
     finishPressClick,
     releasePressedPointer,
+    screenToCanvas,
     setConnecting,
     updateSelectionBox,
   ]);
@@ -3444,7 +3676,7 @@ function InfiniteCanvasPage({
         !event.repeat &&
         !isImeComposing(event) &&
         !hasCanvasOverlay(document) &&
-        (cancelNodeDrag() || cancelSelectionBox())
+        (cancelNodeDrag() || cancelNodeResize() || cancelSelectionBox())
       ) {
         event.preventDefault();
         return;
@@ -3600,6 +3832,7 @@ function InfiniteCanvasPage({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     cancelNodeDrag,
+    cancelNodeResize,
     cancelSelectionBox,
     copySelectedNodes,
     duplicateNode,
@@ -3690,24 +3923,6 @@ function InfiniteCanvasPage({
     ],
   );
 
-  const handleNodeResize = useCallback(
-    (nodeId: string, width: number, height: number, position?: Position) => {
-      setNodes((prev) =>
-        prev.map((node) =>
-          node.id === nodeId
-            ? { ...node, width, height, position: position || node.position }
-            : node,
-        ),
-      );
-    },
-    [setNodes],
-  );
-
-  const handleNodeResizeStart = useCallback(() => {
-    setIsNodeResizing(true);
-  }, []);
-  const handleNodeResizeEnd = useCallback(() => setIsNodeResizing(false), []);
-
   const toggleNodeFreeResize = useCallback(
     (nodeId: string) => {
       setNodes((prev) =>
@@ -3716,9 +3931,7 @@ function InfiniteCanvasPage({
           const freeResize = !node.metadata?.freeResize;
           if (freeResize || node.type !== CanvasNodeType.Image)
             return { ...node, metadata: { ...node.metadata, freeResize } };
-          const ratio =
-            (node.metadata?.naturalWidth || node.width) /
-            (node.metadata?.naturalHeight || node.height || 1);
+          const ratio = canvasNodeAspectRatio(node);
           const height = node.width / ratio;
           return {
             ...node,
@@ -6841,7 +7054,7 @@ function InfiniteCanvasPage({
                 readOnly={documentIntegration?.frozen}
                 collaboration={documentIntegration?.textBinding?.(node.id)}
                 key={node.id}
-                data={node}
+                data={displayNode(node)}
                 scale={viewport.k}
                 isSelected={selectedNodeIds.has(node.id)}
                 isRelated={relatedHighlight.nodeIds.has(node.id)}
@@ -6944,9 +7157,8 @@ function InfiniteCanvasPage({
                 onHoverStart={handleNodeHoverStart}
                 onHoverEnd={handleNodeHoverEnd}
                 onConnectStart={handleConnectStart}
-                onResizeStart={handleNodeResizeStart}
+                onResizePointerDown={startNodeResize}
                 onResize={handleNodeResize}
-                onResizeEnd={handleNodeResizeEnd}
                 onContentChange={handleNodeContentChange}
                 acceptContent={(content, richText) =>
                   admitGraph(

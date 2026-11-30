@@ -61,7 +61,11 @@ export type CanvasDocumentIntegration = {
       },
     ) => Promise<string>;
   };
-  onChange: (state: CanvasEditorState, stable: boolean) => void;
+  onChange: (
+    state: CanvasEditorState,
+    stable: boolean,
+    resizedNodeIds?: readonly string[],
+  ) => void;
   pendingForms?: CanvasPendingForms;
   onPendingForm?: (
     nodeId: string,

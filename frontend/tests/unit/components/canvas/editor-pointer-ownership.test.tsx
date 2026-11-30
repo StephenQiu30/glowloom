@@ -27,23 +27,33 @@ afterEach(() => {
 });
 
 function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
-  const onChange = vi.fn<(state: CanvasEditorState, stable: boolean) => void>();
+  const onChange =
+    vi.fn<
+      (
+        state: CanvasEditorState,
+        stable: boolean,
+        resizedNodeIds?: readonly string[],
+      ) => void
+    >();
   const onCursor = vi.fn();
-  render(
+  const admit = vi.fn(() => true);
+  const initialState: CanvasEditorState = {
+    nodes,
+    connections: [],
+    backgroundMode: "dots",
+    showImageInfo: false,
+    viewport: { x: 0, y: 0, k: 1 },
+  };
+  const workspace = (state: CanvasEditorState, readOnly: boolean) => (
     <TooltipProvider>
       <CanvasProviders>
         <CanvasPage
           documentIntegration={{
-            initialState: {
-              nodes,
-              connections: [],
-              backgroundMode: "dots",
-              showImageInfo: false,
-              viewport: { x: 0, y: 0, k: 1 },
-            },
+            initialState: state,
             mediaEnabled: false,
             canNavigate: true,
-            frozen,
+            frozen: readOnly,
+            admit,
             onChange,
             onCursor,
             toolbar: () => (
@@ -60,11 +70,16 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
           }}
         />
       </CanvasProviders>
-    </TooltipProvider>,
+    </TooltipProvider>
   );
+  const view = render(workspace(initialState, frozen));
+  const replaceDocument = (
+    next: CanvasEditorState["nodes"],
+    readOnly = frozen,
+  ) => view.rerender(workspace({ ...initialState, nodes: next }, readOnly));
   const surface = screen.getByLabelText("创作画布");
   expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
-  return { onChange, surface, onCursor };
+  return { admit, onChange, surface, onCursor, replaceDocument };
 }
 
 function openMinimap(nodes?: CanvasEditorState["nodes"]) {
@@ -225,6 +240,215 @@ it("the viewport gives the minimap and the main surface one gesture owner", () =
   expect(world.style.transform).toBe(mapped);
   fireEvent.pointerCancel(window, mapTouch(103));
   expect(world.style.transform).toBe(initial);
+});
+
+function renderResizableNode(
+  fields: Partial<CanvasEditorState["nodes"][number]> = {},
+) {
+  vi.useFakeTimers();
+  const node = {
+    id: "resize-node",
+    title: "尺寸节点",
+    type: "text" as const,
+    position: { x: 100, y: 140 },
+    width: 320,
+    height: 200,
+    ...fields,
+  };
+  const editor = renderEditor([node]);
+  fireEvent.keyDown(editor.surface, { key: "a", ctrlKey: true });
+  const handle = screen.getByRole("button", {
+    name: "调整节点大小：左上角",
+  });
+  const element = screen.getByRole("group", { name: /尺寸节点/ });
+  const owner = {
+    pointerId: 110,
+    pointerType: "touch",
+    button: 0,
+    buttons: 1,
+    clientX: 100,
+    clientY: 140,
+  };
+  const readRect = () => ({
+    transform: element.style.transform,
+    width: element.style.width,
+    height: element.style.height,
+  });
+  const flush = () => act(() => vi.advanceTimersByTime(20));
+  return { ...editor, node, handle, owner, readRect, flush };
+}
+
+it("previews resize with the owning touch and publishes only its final geometry", () => {
+  const { admit, onChange, node, handle, owner, readRect, flush } =
+    renderResizableNode();
+  fireEvent.pointerDown(handle, { ...owner, ctrlKey: true });
+  fireEvent.pointerMove(handle, { ...owner, clientX: 70, clientY: 120 });
+  flush();
+  const preview = {
+    transform: "translate(70px, 120px)",
+    width: "350px",
+    height: "220px",
+  };
+  expect(readRect()).toEqual(preview);
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
+
+  const foreign = { ...owner, pointerId: 111, clientX: 35, clientY: 40 };
+  fireEvent.pointerDown(handle, foreign);
+  fireEvent.pointerMove(handle, foreign);
+  fireEvent.pointerUp(handle, { ...foreign, buttons: 0 });
+  flush();
+  expect(readRect()).toEqual(preview);
+  expect(onChange.mock.lastCall?.[1]).toBe(false);
+
+  fireEvent.pointerMove(handle, { ...owner, clientX: 20, clientY: 72 });
+  expect(readRect()).toEqual(preview);
+  fireEvent.pointerUp(handle, {
+    ...owner,
+    clientX: 60,
+    clientY: 110,
+    buttons: 0,
+  });
+  expect(readRect()).toEqual({
+    transform: "translate(60px, 110px)",
+    width: "360px",
+    height: "230px",
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject({
+    position: { x: 60, y: 110 },
+    width: 360,
+    height: 230,
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+  expect(admit).toHaveBeenCalledTimes(2);
+  flush();
+  expect(readRect().width).toBe("360px");
+});
+
+it("carries resize intent through the last pressed pointer to stable publication", () => {
+  const { node, handle, owner, surface, onChange } = renderResizableNode();
+  fireEvent.pointerDown(handle, owner);
+  const foreign = { ...owner, pointerId: 111, clientX: 200, clientY: 240 };
+  fireEvent.pointerDown(surface, foreign);
+  fireEvent.pointerUp(handle, {
+    ...owner,
+    clientX: 65,
+    clientY: 115,
+    buttons: 0,
+  });
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      nodes: [expect.objectContaining({ width: 355, height: 225 })],
+    }),
+    false,
+    [node.id],
+  );
+  fireEvent.pointerUp(surface, { ...foreign, buttons: 0 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true, [node.id]);
+});
+
+it.each([
+  "pointercancel",
+  "lostpointercapture",
+  "Escape",
+  "blur",
+  "focus leaves",
+])("returns a mouse resize to its initial geometry after %s", (reason) => {
+  const { admit, onChange, node, handle, owner, readRect, flush } =
+    renderResizableNode();
+  const startRect = readRect();
+  const mouse = { ...owner, pointerType: "mouse" };
+  const moved = { ...mouse, clientX: 70, clientY: 120 };
+  fireEvent.pointerDown(handle, mouse);
+  fireEvent.mouseDown(handle, mouse);
+  fireEvent.pointerMove(handle, moved);
+  fireEvent.mouseMove(handle, moved);
+  flush();
+  expect(readRect()).not.toEqual(startRect);
+  fireEvent.pointerMove(handle, { ...moved, clientX: 20 });
+
+  if (reason === "Escape") fireEvent.keyDown(handle, { key: "Escape" });
+  else if (reason === "blur") fireEvent.blur(window);
+  else if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else fireEvent(handle, new PointerEvent(reason, { ...moved, bubbles: true }));
+  fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+  fireEvent.mouseUp(handle, moved);
+  flush();
+  expect(readRect()).toEqual(startRect);
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
+});
+
+it.each(["remote geometry", "write permission"])(
+  "retires a resize preview when %s changes before release",
+  (reason) => {
+    const { admit, node, handle, owner, readRect, flush, replaceDocument } =
+      renderResizableNode();
+    const moved = { ...owner, clientX: 70, clientY: 120 };
+    fireEvent.pointerDown(handle, owner);
+    fireEvent.pointerMove(handle, moved);
+    flush();
+    expect(readRect().width).toBe("350px");
+
+    const remote = reason === "remote geometry";
+    const saved = remote
+      ? { ...node, position: { x: 180, y: 210 }, width: 285, height: 180 }
+      : node;
+    fireEvent.pointerMove(handle, { ...moved, clientX: 20 });
+    replaceDocument([saved], !remote);
+    fireEvent.pointerUp(window, { ...moved, buttons: 0 });
+    flush();
+    expect(readRect()).toEqual({
+      transform: `translate(${saved.position.x}px, ${saved.position.y}px)`,
+      width: `${saved.width}px`,
+      height: `${saved.height}px`,
+    });
+    expect(admit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ nodes: [node] }),
+    );
+  },
+);
+
+it.each(["start", "release"])(
+  "keeps saved geometry when admission rejects resize at %s",
+  (phase) => {
+    const { admit, node, handle, owner, readRect, flush, onChange } =
+      renderResizableNode();
+    if (phase === "start") admit.mockReturnValue(false);
+    fireEvent.pointerDown(handle, owner);
+    const moved = { ...owner, clientX: 40, clientY: 120 };
+    fireEvent.pointerMove(handle, moved);
+    flush();
+    expect(readRect().width).toBe(phase === "start" ? "320px" : "380px");
+    if (phase === "release") admit.mockReturnValue(false);
+    fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+    expect(readRect().width).toBe("320px");
+    expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+    expect(onChange.mock.lastCall?.[1]).toBe(true);
+  },
+);
+
+it("drops a preview computed before the incoming image aspect policy changed", () => {
+  const { node, handle, owner, readRect, flush, replaceDocument, admit } =
+    renderResizableNode({ type: "image", metadata: { freeResize: true } });
+  fireEvent.pointerDown(handle, owner);
+  const moved = { ...owner, clientX: 70, clientY: 120 };
+  fireEvent.pointerMove(handle, moved);
+  flush();
+  expect(readRect().width).toBe("350px");
+  replaceDocument([{ ...node, metadata: { freeResize: false } }]);
+  fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+  flush();
+  expect(readRect().width).toBe("320px");
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
 });
 
 it("keeps the editor unstable until its last pressed pointer ends", () => {

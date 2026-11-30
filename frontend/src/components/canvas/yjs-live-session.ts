@@ -1,5 +1,12 @@
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import {
+  applyCanvasNodeResize,
+  canvasNodeResizeRect,
+  nodeHasResizeGeometry,
+  type CanvasResizeRect,
+} from "@/components/canvas-editor/lib/canvas-node-resize.ts";
+import { getNodeResizeRatio } from "@/components/canvas-editor/lib/node-registry.ts";
+import {
   hasCanvasPendingIntent,
   openCanvasPendingJournal,
   prepareCanvasPendingJournal,
@@ -284,6 +291,8 @@ export class CanvasYjsLiveSession {
   private dto: API.DocumentDTO | null = null;
   private rendered: API.DocumentDTO | null = null;
   private draft: CanvasEditorState | null = null;
+  private draftBase: API.DocumentDTO | null = null;
+  private draftResizeNodeIds: readonly string[] = [];
   private gesture = false;
   private online = false;
   private permitted = false;
@@ -1220,8 +1229,12 @@ export class CanvasYjsLiveSession {
     this.render();
     this.schedule();
   };
-  private render() {
+  private render({
+    message,
+    refreshEditor,
+  }: { message?: string; refreshEditor?: boolean } = {}) {
     if (!this.session || !this.dto) return;
+    const feedback = message === undefined ? undefined : { message };
     if (!this.gesture) {
       const projected = serviceProjection(
         this.session.snapshot,
@@ -1235,6 +1248,9 @@ export class CanvasYjsLiveSession {
       );
       // Media bytes remain page-local until upload; unrelated shared edits still render.
       if (this.draft) {
+        const sharedIDs = new Set(
+          this.draftBase?.nodes?.map((node) => node.id),
+        );
         const privateNodes = this.draft.nodes.filter((node) =>
           localSource(node),
         );
@@ -1248,7 +1264,7 @@ export class CanvasYjsLiveSession {
                 content: node.metadata?.content,
               },
             };
-          else graph.nodes.push(node);
+          else if (!sharedIDs.has(node.id)) graph.nodes.push(node);
         }
       }
       const same =
@@ -1256,8 +1272,12 @@ export class CanvasYjsLiveSession {
           JSON.stringify(this.view.document?.nodes) &&
         JSON.stringify(graph.connections) ===
           JSON.stringify(this.view.document?.connections);
-      this.emit({ document: same ? this.view.document : graph, dto: this.dto });
-    } else this.emit();
+      this.emit({
+        ...feedback,
+        document: same && !refreshEditor ? this.view.document : graph,
+        dto: this.dto,
+      });
+    } else this.emit(feedback);
   }
   start() {
     this.disposed = false;
@@ -1983,6 +2003,7 @@ export class CanvasYjsLiveSession {
     this.session.pending.length < 128 &&
     new TextEncoder().encode(JSON.stringify(state)).byteLength <
       16 * 1024 * 1024;
+
   /** Expose durable media identity without changing the page-local upload preview. */
   connectionMediaNode = (node: CanvasNodeData): CanvasNodeData => {
     const source = localSource(node);
@@ -2063,9 +2084,41 @@ export class CanvasYjsLiveSession {
       return false;
     }
   };
-  change = (state: CanvasEditorState, stable: boolean) => {
-    if (!this.session || !this.rendered || !this.canAccept(state)) return;
+  change = (
+    state: CanvasEditorState,
+    stable: boolean,
+    resizeNodeIds: readonly string[] = [],
+  ) => {
+    this.applyEditorChange(state, stable, this.rendered, resizeNodeIds);
+  };
+  private retryDraft() {
+    if (this.draft)
+      this.applyEditorChange(
+        this.draft,
+        !this.gesture,
+        this.draftBase ?? this.rendered,
+        this.draftResizeNodeIds,
+      );
+  }
+  private applyEditorChange(
+    state: CanvasEditorState,
+    stable: boolean,
+    base: API.DocumentDTO | null,
+    resizeNodeIds: readonly string[],
+  ) {
+    if (!this.session || !base) return;
+    if (!this.canAccept(state)) {
+      if (stable && this.gesture) {
+        this.gesture = false;
+        this.draftBase ??= base;
+        this.render({ refreshEditor: true });
+        this.schedule();
+      }
+      return;
+    }
     this.draft = state;
+    this.draftBase = base;
+    this.draftResizeNodeIds = resizeNodeIds;
     this.gesture = !stable;
     if (!stable) {
       this.emit();
@@ -2126,8 +2179,7 @@ export class CanvasYjsLiveSession {
           })
           .finally(() => {
             this.uploads.delete(node.id);
-            if (!this.disposed && this.draft)
-              this.change(this.draft, !this.gesture);
+            if (!this.disposed) this.retryDraft();
           });
       }
     }
@@ -2143,7 +2195,7 @@ export class CanvasYjsLiveSession {
       }
     }
     const baseline = serviceGraph(
-      this.rendered,
+      base,
       this.config.canvasID,
       this.config.projectID,
     );
@@ -2160,28 +2212,78 @@ export class CanvasYjsLiveSession {
         (edge) => ids.has(edge.fromNodeId) && ids.has(edge.toNodeId),
       ),
     };
+    const staleResizes = new Map<string, CanvasResizeRect>();
     try {
-      const after = serviceDocumentFromEditor(this.rendered, ready);
+      const before = this.session.snapshot;
+      if (resizeNodeIds.length) {
+        const latest = serviceGraph(
+          serviceProjection(
+            before,
+            asShared(this.dto ?? base),
+          ) as unknown as API.DocumentDTO,
+          this.config.canvasID,
+          this.config.projectID,
+        );
+        for (const nodeId of resizeNodeIds) {
+          const initial = baseline.nodes.find((node) => node.id === nodeId);
+          if (!initial) continue;
+          const target = latest.nodes.find((node) => node.id === nodeId);
+          const rect = canvasNodeResizeRect(initial);
+          if (
+            !target ||
+            initial.type !== target.type ||
+            !nodeHasResizeGeometry(target, rect) ||
+            !Object.is(getNodeResizeRatio(target), getNodeResizeRatio(initial))
+          )
+            staleResizes.set(nodeId, rect);
+        }
+      }
+      if (staleResizes.size) {
+        const discardStaleResize = (node: CanvasNodeData) => {
+          const rect = staleResizes.get(node.id);
+          return rect ? applyCanvasNodeResize(node, rect) : node;
+        };
+        ready.nodes = ready.nodes.map(discardStaleResize);
+        this.draft = { ...state, nodes: state.nodes.map(discardStaleResize) };
+        this.draftResizeNodeIds = resizeNodeIds.filter(
+          (id) => !staleResizes.has(id),
+        );
+      }
+      const after = serviceDocumentFromEditor(base, ready);
       this.historyFrame = {
-        before: this.session.snapshot,
+        before,
         after: serviceSnapshot(asShared(after)),
       };
       try {
         this.session.change(
           this.historyFrame.after,
-          serviceSnapshot(asShared(this.rendered)),
+          serviceSnapshot(asShared(base)),
         );
       } finally {
         this.historyFrame = null;
       }
-      this.render();
-      this.schedule();
+      // Later media completion replays only changes omitted from the submitted graph.
+      this.draftBase = after;
+      this.draftResizeNodeIds = this.draftResizeNodeIds.filter((id) =>
+        blocked.has(id),
+      );
     } catch (cause) {
-      this.emit({
+      // Retry the explicit differences from the original projection. Using the
+      // refreshed view would turn unrelated remote edits into stale local writes.
+      this.render({
+        refreshEditor: true,
         message: cause instanceof Error ? cause.message : "修改需要恢复",
       });
+      this.schedule();
+      return;
     }
-  };
+    this.render(
+      staleResizes.size
+        ? { refreshEditor: true, message: "节点尺寸或比例已更新，请重新调整" }
+        : undefined,
+    );
+    this.schedule();
+  }
   textBinding = (nodeID: string): NodeTextBinding | undefined => {
     if (
       !this.session ||
@@ -2407,7 +2509,7 @@ export class CanvasYjsLiveSession {
   retry = () => {
     if (!this.view.document) this.emit({ message: "", phase: "正在连接" });
     this.uploadErrors.clear();
-    if (this.draft) this.change(this.draft, !this.gesture);
+    this.retryDraft();
     if (!this.online) this.resume();
     else this.schedule();
   };
@@ -2417,6 +2519,8 @@ export class CanvasYjsLiveSession {
       this.dto = null;
       this.draft = null;
       this.rendered = null;
+      this.draftBase = null;
+      this.draftResizeNodeIds = [];
     }
     let captureFailed = false;
     try {

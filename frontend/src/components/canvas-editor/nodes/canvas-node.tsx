@@ -65,7 +65,7 @@ import React, {
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import type { CanvasResourceReference } from "../lib/canvas-resource-references.ts";
-import { getNodeDefinition } from "../lib/node-registry.ts";
+import { getNodeDefinition, getNodeResizeRatio } from "../lib/node-registry.ts";
 import { buildNodeContext } from "../lib/plugin-node-context.ts";
 import { pickImageSource } from "@/components/canvas/runtime/lib/media/image-thumbnail";
 import { formatBytes } from "@/components/canvas/runtime/lib/media/image-utils";
@@ -80,7 +80,6 @@ import {
   type CanvasNodeData,
   type CanvasNodeImage,
   type CanvasNodeText,
-  type Position,
 } from "../types/canvas.ts";
 import type {
   CanvasNodeContext,
@@ -92,8 +91,10 @@ import { RichTextContent } from "../runtime/components/editor/rich-text/rich-tex
 import type { RichTextDocument } from "../runtime/components/editor/types/rich-text.ts";
 
 import {
+  canvasNodeResizeRect,
   resizeCanvasNode,
-  type CanvasResizeHandle as ResizeCorner,
+  type CanvasResizeHandle,
+  type CanvasResizeRect,
 } from "../lib/canvas-node-resize.ts";
 import { getNodeSpec } from "../constants/canvas.ts";
 const selectionBlue = "var(--ring)";
@@ -135,14 +136,12 @@ type CanvasNodeProps = {
     nodeId: string,
     handleType: "source" | "target",
   ) => void;
-  onResizeStart: (nodeId: string) => void;
-  onResize: (
+  onResizePointerDown: (
+    event: React.PointerEvent<HTMLButtonElement>,
     nodeId: string,
-    width: number,
-    height: number,
-    position?: Position,
+    handle: CanvasResizeHandle,
   ) => void;
-  onResizeEnd: (nodeId: string) => void;
+  onResize: (nodeId: string, rect: CanvasResizeRect) => void;
   onContentChange: (
     nodeId: string,
     content: string,
@@ -231,9 +230,8 @@ export const CanvasNode = React.memo(function CanvasNode({
   onHoverStart,
   onHoverEnd,
   onConnectStart,
-  onResizeStart,
+  onResizePointerDown,
   onResize,
-  onResizeEnd,
   onContentChange,
   onTitleChange,
   onColorTagChange,
@@ -268,7 +266,12 @@ export const CanvasNode = React.memo(function CanvasNode({
   );
   const [isEditingContent, setIsEditingContent] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(data.title || "");
+  const [titleDraft, setTitleDraft] = useState({
+    source: data.title,
+    value: data.title || "",
+  });
+  if (titleDraft.source !== data.title)
+    setTitleDraft({ source: data.title, value: data.title || "" });
   const hasImageContent =
     data.type === CanvasNodeType.Image && Boolean(data.metadata?.content);
   const hasVideoContent =
@@ -308,22 +311,6 @@ export const CanvasNode = React.memo(function CanvasNode({
       : "transparent";
   const textareaRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
-  const resizeRef = useRef({
-    isResizing: false,
-    corner: "bottom-right" as ResizeCorner,
-    startX: 0,
-    startY: 0,
-    startLeft: 0,
-    startTop: 0,
-    startWidth: 0,
-    startHeight: 0,
-    keepRatio: false,
-    ratio: 1,
-  });
-
-  useEffect(() => {
-    setTitleDraft(data.title || "");
-  }, [data.title]);
 
   useEffect(() => {
     if (!isEditingTitle) return;
@@ -332,15 +319,15 @@ export const CanvasNode = React.memo(function CanvasNode({
   }, [isEditingTitle]);
 
   const finishTitleEditing = useCallback(() => {
-    const title = titleDraft.trim() || data.title || "未命名节点";
-    setTitleDraft(title);
+    const title = titleDraft.value.trim() || data.title || "未命名节点";
+    setTitleDraft({ source: data.title, value: title });
     setIsEditingTitle(false);
     if (title !== data.title) onTitleChange(data.id, title);
   }, [
     data.id,
     data.title,
     onTitleChange,
-    titleDraft,
+    titleDraft.value,
     setTitleDraft,
     setIsEditingTitle,
   ]);
@@ -396,75 +383,6 @@ export const CanvasNode = React.memo(function CanvasNode({
     return () =>
       window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
   }, [isEditingContent]);
-
-  const handleResizeMove = useCallback(
-    (event: MouseEvent) => {
-      if (!resizeRef.current.isResizing) return;
-
-      const dx = (event.clientX - resizeRef.current.startX) / scale;
-      const dy = (event.clientY - resizeRef.current.startY) / scale;
-      const current = resizeRef.current;
-      const next = resizeCanvasNode(
-        {
-          x: current.startLeft,
-          y: current.startTop,
-          width: current.startWidth,
-          height: current.startHeight,
-        },
-        current.corner,
-        dx,
-        dy,
-        current.keepRatio ? current.ratio : undefined,
-      );
-      onResize(data.id, next.width, next.height, { x: next.x, y: next.y });
-    },
-    [data.id, onResize, scale],
-  );
-
-  const handleResizeUp = useCallback(
-    function finishResize() {
-      resizeRef.current.isResizing = false;
-      window.removeEventListener("mousemove", handleResizeMove);
-      window.removeEventListener("mouseup", finishResize);
-      onResizeEnd(data.id);
-    },
-    [data.id, handleResizeMove, onResizeEnd],
-  );
-
-  const handleResizeMouseDown = (
-    event: React.MouseEvent,
-    corner: ResizeCorner,
-  ) => {
-    event.stopPropagation();
-    event.preventDefault();
-    onResizeStart(data.id);
-    resizeRef.current = {
-      isResizing: true,
-      corner,
-      startX: event.clientX,
-      startY: event.clientY,
-      startLeft: data.position.x,
-      startTop: data.position.y,
-      startWidth: data.width,
-      startHeight: data.height,
-      keepRatio:
-        (data.type === CanvasNodeType.Image && !data.metadata?.freeResize) ||
-        data.type === CanvasNodeType.Video ||
-        Boolean(definition?.keepAspectRatio?.(data)),
-      ratio:
-        (data.metadata?.naturalWidth || data.width) /
-        (data.metadata?.naturalHeight || data.height || 1),
-    };
-    window.addEventListener("mousemove", handleResizeMove);
-    window.addEventListener("mouseup", handleResizeUp);
-  };
-
-  useEffect(() => {
-    return () => {
-      window.removeEventListener("mousemove", handleResizeMove);
-      window.removeEventListener("mouseup", handleResizeUp);
-    };
-  }, [handleResizeMove, handleResizeUp]);
 
   const panelOpen = showPanel && !referenceSelectionState && !isGroup;
   const descriptionID = useId();
@@ -580,19 +498,25 @@ export const CanvasNode = React.memo(function CanvasNode({
                   <Input
                     aria-label="节点名称"
                     ref={titleInputRef}
-                    value={titleDraft}
+                    value={titleDraft.value}
                     disabled={readOnly}
                     maxLength={64}
                     className="h-6 max-w-full border-0 border-b border-dashed px-0 outline-none"
                     onChange={(event) => {
-                      setTitleDraft(event.target.value);
+                      setTitleDraft({
+                        source: data.title,
+                        value: event.target.value,
+                      });
                       onTitleChange(data.id, event.target.value);
                     }}
                     onBlur={finishTitleEditing}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") finishTitleEditing();
                       if (event.key === "Escape") {
-                        setTitleDraft(data.title || "");
+                        setTitleDraft({
+                          source: data.title,
+                          value: data.title || "",
+                        });
                         setIsEditingTitle(false);
                       }
                     }}
@@ -845,7 +769,9 @@ export const CanvasNode = React.memo(function CanvasNode({
               (isSelected || isEditingContent) ? (
                 <ResizeHandles
                   scale={scale}
-                  onMouseDown={handleResizeMouseDown}
+                  onPointerDown={(event, handle) =>
+                    onResizePointerDown(event, data.id, handle)
+                  }
                   onKeyDown={(event, handle) => {
                     if (isImeComposing(event)) return;
                     const horizontal =
@@ -877,36 +803,19 @@ export const CanvasNode = React.memo(function CanvasNode({
                         (defaults.height - data.height) *
                         (handle === "top" ? -1 : 1);
                     }
-                    const keepRatio =
-                      (data.type === CanvasNodeType.Image &&
-                        !data.metadata?.freeResize) ||
-                      data.type === CanvasNodeType.Video ||
-                      Boolean(definition?.keepAspectRatio?.(data));
-                    const ratio =
-                      (data.metadata?.naturalWidth || data.width) /
-                      (data.metadata?.naturalHeight || data.height || 1);
                     const next = resizeCanvasNode(
-                      {
-                        ...data.position,
-                        width: data.width,
-                        height: data.height,
-                      },
+                      canvasNodeResizeRect(data),
                       handle,
                       dx,
                       dy,
-                      keepRatio ? ratio : undefined,
+                      getNodeResizeRatio(data),
                     );
                     if (
                       next.width === data.width &&
                       next.height === data.height
                     )
                       return;
-                    onResizeStart(data.id);
-                    onResize(data.id, next.width, next.height, {
-                      x: next.x,
-                      y: next.y,
-                    });
-                    onResizeEnd(data.id);
+                    onResize(data.id, next);
                   }}
                 />
               ) : null}
@@ -1883,7 +1792,7 @@ function BatchFrame({
   );
 }
 const resizeHandles: {
-  handle: ResizeCorner;
+  handle: CanvasResizeHandle;
   label: string;
   cursor: string;
 }[] = [
@@ -1930,12 +1839,15 @@ const resizeHandles: {
 ];
 function ResizeHandles({
   scale,
-  onMouseDown,
+  onPointerDown,
   onKeyDown,
 }: {
   scale: number;
-  onMouseDown: (event: React.MouseEvent, corner: ResizeCorner) => void;
-  onKeyDown: (event: React.KeyboardEvent, corner: ResizeCorner) => void;
+  onPointerDown: (
+    event: React.PointerEvent<HTMLButtonElement>,
+    handle: CanvasResizeHandle,
+  ) => void;
+  onKeyDown: (event: React.KeyboardEvent, handle: CanvasResizeHandle) => void;
 }) {
   // Hot zones stay in screen pixels while the node body follows canvas zoom.
   const unit = 1 / Math.max(scale, 0.01);
@@ -1972,12 +1884,13 @@ function ResizeHandles({
         aria-label={`调整节点大小：${label}`}
         title={`拖动或方向键调整${label}${handle.includes("-") ? "" : "；Enter 重置该方向尺寸"}`}
         data-canvas-no-pan
+        data-canvas-resize-handle
         className="canvas-node-resize absolute z-50"
         style={{ ...position, cursor }}
-        onMouseDown={(event) => {
-          if (event.button === 0) onMouseDown(event, handle);
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          if (event.button === 0) onPointerDown(event, handle);
         }}
-        onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => onKeyDown(event, handle)}

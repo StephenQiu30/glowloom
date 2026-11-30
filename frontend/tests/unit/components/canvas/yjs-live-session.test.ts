@@ -30,6 +30,7 @@ import {
 } from "@/components/generation/composer-session";
 import * as Y from "yjs";
 import {
+  applyCanvasChanges,
   createCanvasDocument,
   readCanvasDocument,
 } from "@glowloom/canvas/model";
@@ -321,6 +322,165 @@ it("revocation drops shared state and refuses late callbacks", async () => {
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(client.getSnapshot().document).toBeNull();
 });
+it.each(["deleted target", "admission closed", "a deleted media preview"])(
+  "projects a deferred remote deletion after a resize ends with %s",
+  async (reason) => {
+    const media = reason === "a deleted media preview";
+    const { client, sockets, state, actorID, nodeID } = setup(
+      true,
+      undefined,
+      (document) => {
+        if (media) document.nodes![0].node_type = "image";
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const before = structuredClone(client.getSnapshot().document!);
+    if (media) before.nodes[0].metadata!.content = "blob:preview";
+    client.change(before, false);
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    const others = remote.getMap("canvas").get("nodes") as Y.Map<
+      Y.Map<unknown>
+    >;
+    others.delete(nodeID);
+    const remaining = state.document.nodes![1];
+    (others.get(remaining.id!)!.get("data") as Y.Map<unknown>).set(
+      "title",
+      "远端已改名",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: {
+        ...state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: {
+          ...state.document,
+          revision: "2",
+          nodes: [{ ...remaining, title: "远端已改名" }],
+        },
+      },
+    });
+    remote.destroy();
+    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    expect(client.getSnapshot().document?.nodes[0]?.id).toBe(nodeID);
+
+    const resized = structuredClone(before);
+    resized.nodes[0].width += 40;
+    const deny =
+      reason !== "deleted target"
+        ? vi.spyOn(client, "canAccept").mockReturnValue(false)
+        : undefined;
+    client.change(resized, true);
+    const expectRemote = () =>
+      expect(client.getSnapshot().document?.nodes).toMatchObject([
+        { id: remaining.id, title: "远端已改名" },
+      ]);
+    expectRemote();
+    expect(client.getSnapshot().unsafeToLeave).toBe(media);
+    expect(sockets[0].sent.some((frame) => frame.type === "yjs_submit")).toBe(
+      false,
+    );
+    if (reason === "deleted target")
+      expect(client.getSnapshot().message).toContain("TARGET_DELETED");
+    if (media) return;
+    deny?.mockRestore();
+    client.retry();
+    expectRemote();
+    client.retry();
+    expectRemote();
+    expect(sockets[0].sent.some((frame) => frame.type === "yjs_submit")).toBe(
+      false,
+    );
+  },
+);
+
+it.each([false, true])(
+  "rechecks resize policy at stable submission and preserves independent edits (%s)",
+  async (withIndependentEdit) => {
+    const { client, sockets, state, actorID, nodeID } = setup(
+      withIndependentEdit,
+      undefined,
+      (document) => {
+        document.nodes![0].node_type = "image";
+        document.nodes![0].config = {
+          editor: { schemaVersion: 1, metadata: { freeResize: true } },
+        };
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const visible = client.getSnapshot().document!;
+    client.change(visible, false);
+    const resized = structuredClone(visible);
+    resized.nodes[0].width += 40;
+    if (withIndependentEdit) resized.nodes[1].title = "同期编辑";
+    client.change(resized, false, [nodeID]);
+
+    const latest = structuredClone(state.document);
+    latest.nodes![0].config!.editor!.metadata!.freeResize = false;
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: {
+        ...state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+    remote.destroy();
+    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    expect(client.getSnapshot().document).toBe(visible);
+    client.change(resized, true, [nodeID]);
+    expect(client.getSnapshot().document?.nodes[0]?.metadata?.freeResize).toBe(
+      false,
+    );
+    expect(client.getSnapshot().document?.nodes[0]?.width).toBe(320);
+    expect(client.getSnapshot().message).toContain("请重新调整");
+    if (withIndependentEdit) {
+      expect(client.getSnapshot().document?.nodes[1]?.title).toBe("同期编辑");
+      await vi.waitFor(() =>
+        expect(
+          sockets[0].sent.filter((frame) => frame.type === "yjs_submit"),
+        ).toHaveLength(1),
+      );
+    }
+    client.retry();
+    client.retry();
+    expect(client.getSnapshot().document?.nodes[0]?.width).toBe(320);
+    expect(
+      sockets[0].sent.filter((frame) => frame.type === "yjs_submit"),
+    ).toHaveLength(withIndependentEdit ? 1 : 0);
+  },
+);
+
+it("reprojects the same saved graph identity to roll back rejected optimistic geometry", async () => {
+  const { client } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  const before = client.getSnapshot().document!;
+  client.change(before, false);
+  const drafted = structuredClone(before);
+  drafted.nodes[0].width += 40;
+  vi.spyOn(client, "canAccept").mockReturnValue(false);
+  client.change(drafted, true);
+  expect(client.getSnapshot().document).toEqual(before);
+  expect(client.getSnapshot().document).not.toBe(before);
+  expect(client.getSnapshot().unsafeToLeave).toBe(false);
+});
+
 it("captures a live composition reader before a remote deletion rebuilds the document", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());

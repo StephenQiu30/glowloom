@@ -54,7 +54,6 @@ const BUILTIN_DEFINITIONS: CanvasNodeDefinition[] = [
     title: "图片",
     icon: <ImageIcon className={iconClass} />,
     minimapColor: "var(--node-image)",
-    keepAspectRatio: (node: CanvasNodeData) => !node.metadata?.freeResize,
     resource: builtinResource,
   },
   {
@@ -62,7 +61,6 @@ const BUILTIN_DEFINITIONS: CanvasNodeDefinition[] = [
     title: "视频",
     icon: <SquarePlay className={iconClass} />,
     minimapColor: "var(--node-video)",
-    keepAspectRatio: () => true,
     resource: builtinResource,
   },
   {
