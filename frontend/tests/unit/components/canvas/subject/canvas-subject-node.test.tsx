@@ -92,6 +92,17 @@ function setup(
   } as unknown as YjsView;
   let epoch = "first";
   const listeners = new Set<() => void>();
+  const receipt = (): API.DocumentDTO => ({
+    nodes: view.document!.nodes.map((item) => ({
+      id: item.id,
+      node_type: item.type,
+      title: item.title,
+      config: item.serviceData?.config,
+    })),
+  });
+  const waitForSaved = vi.fn<
+    (_check?: () => void, _signal?: AbortSignal) => Promise<API.DocumentDTO>
+  >(async () => receipt());
   const client = {
     subscribe: (f: () => void) => {
       listeners.add(f);
@@ -100,9 +111,19 @@ function setup(
     getSnapshot: () => view,
     getDocumentEpoch: () => epoch,
     canAccept: () => view.writable && !view.migration,
-    waitForSaved: vi.fn<
-      (_check?: () => void, _signal?: AbortSignal) => Promise<API.DocumentDTO>
-    >(async () => ({})),
+    waitForSaved,
+    waitForSavedSnapshot: vi.fn(
+      async (
+        check?: () => void,
+        signal?: AbortSignal,
+        matches?: (document: API.DocumentDTO) => boolean,
+      ) => {
+        const document = await waitForSaved(check, signal);
+        if (matches && !matches(document))
+          throw new Error("画布保存结果尚未确认");
+        return { document, graphHash: "fixture" };
+      },
+    ),
     change: vi.fn((document: NonNullable<YjsView["document"]>) => {
       view = { ...view, document };
       listeners.forEach((f) => f());
@@ -126,14 +147,15 @@ function setup(
     pid,
     select,
     unmount,
-    foreign: () => {
+    receipt,
+    foreign: (title = "协作者的新名称") => {
       view = {
         ...view,
         document: {
           ...view.document!,
           nodes: view.document!.nodes.map((n) => ({
             ...n,
-            title: "协作者的新名称",
+            title,
           })),
         },
       };
@@ -764,6 +786,97 @@ it("主体设置保存失败后只检查回执，成功后关闭", async () => {
   fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(h.client.waitForSaved).toHaveBeenCalledTimes(2);
+  expect(h.client.change).toHaveBeenCalledOnce();
+});
+
+it.each(["卡片改名", "设置标题", "设置主体配置"])(
+  "%s遇到同代覆盖时保留输入，重查原修改且不重写",
+  async (entry) => {
+    const h = setup();
+    const pending = Promise.withResolvers<API.DocumentDTO>();
+    h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: entry === "卡片改名" ? "编辑主体名称" : "编辑主体",
+      }),
+    );
+    const input = screen.getByRole("textbox", { name: "主体名称" });
+    fireEvent.change(input, { target: { value: "原来要保存的名称" } });
+    if (entry === "卡片改名") fireEvent.keyDown(input, { key: "Enter" });
+    else fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+    const ownReceipt = h.receipt();
+    expect(h.client.change).toHaveBeenCalledOnce();
+    await act(async () => {
+      if (entry === "设置主体配置") {
+        const changed = h.receipt();
+        changed.nodes![0].config = { subject: { version: 1 } };
+        pending.resolve(changed);
+      } else {
+        h.foreign();
+        pending.resolve(h.receipt());
+      }
+    });
+    expect(screen.getByRole("textbox", { name: "主体名称" })).toHaveProperty(
+      "value",
+      "原来要保存的名称",
+    );
+    expect(input).toHaveProperty("readOnly", true);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "画布保存结果尚未确认",
+    );
+    if (entry === "卡片改名") {
+      expect(
+        screen.getByRole("button", { name: "编辑主体描述" }),
+      ).toHaveProperty("disabled", true);
+      expect(screen.getByRole("button", { name: "关闭保存检查" })).toBeTruthy();
+    }
+    h.client.waitForSaved.mockResolvedValueOnce(ownReceipt);
+    if (entry !== "设置主体配置") act(() => h.foreign("原来要保存的名称"));
+    fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "主体名称" })).toBeNull(),
+    );
+    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.client.waitForSaved).toHaveBeenCalledTimes(2);
+  },
+);
+
+it("清除主媒体前的配置回执不能确认移除，检查原回执不再次清除", async () => {
+  const h = setupVoice();
+  const before = h.receipt();
+  h.client.waitForSaved.mockResolvedValueOnce(before);
+  fireEvent.click(screen.getByRole("button", { name: "移除主媒体并清除主体" }));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "画布保存结果尚未确认",
+  );
+  expect(success).not.toHaveBeenCalled();
+  expect(h.client.change).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "检查移除状态" }));
+  await waitFor(() => expect(success).toHaveBeenCalledWith("主体引用已移除"));
+  expect(screen.queryByRole("button", { name: "检查移除状态" })).toBeNull();
+  expect(h.client.change).toHaveBeenCalledOnce();
+});
+
+it("保存等待中按 Escape 保留原输入，等待结束后可关闭检查", async () => {
+  const h = setup();
+  const pending = Promise.withResolvers<API.DocumentDTO>();
+  h.client.waitForSaved.mockReturnValueOnce(pending.promise);
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体名称" }));
+  const input = screen.getByRole("textbox", { name: "主体名称" });
+  fireEvent.change(input, { target: { value: "待确认的名称" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.getByRole("textbox", { name: "主体名称" })).toHaveProperty(
+    "value",
+    "待确认的名称",
+  );
+  await act(async () => pending.reject(new Error("保存尚未确认")));
+  fireEvent.click(await screen.findByRole("button", { name: "关闭保存检查" }));
+  expect(screen.queryByRole("textbox", { name: "主体名称" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "编辑主体名称" }),
+  );
   expect(h.client.change).toHaveBeenCalledOnce();
 });
 

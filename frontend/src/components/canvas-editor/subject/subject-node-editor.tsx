@@ -43,6 +43,7 @@ import {
   type SubjectNodeVoiceRecovery,
 } from "./subject-node-voice.tsx";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
+import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
@@ -115,22 +116,23 @@ export function SubjectNodeEditor({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [applied, setApplied] = useState(false);
+  const [submission, setSubmission] = useState<{
+    fields: SubjectSaveFields;
+    voiceAssetID?: string;
+  }>();
+  const applied = !!submission;
   const [cleared, setCleared] = useState(false);
   const [adoptedVoiceAssetID, setAdoptedVoiceAssetID] = useState<string>();
   const lock = useRef(false);
   const currentConfig = { ...baseline.config, local };
   const epochChanged = "画布、账号或空间已变化，请重新打开主体编辑";
   function sameEpoch() {
-    return client.getDocumentEpoch() === baseline.epoch;
+    return (
+      baseline.epoch !== null && client.getDocumentEpoch() === baseline.epoch
+    );
   }
   function canAdoptVoice() {
-    return (
-      baseline.epoch !== null &&
-      sameEpoch() &&
-      context.isCurrent() &&
-      client.getSnapshot().writable
-    );
+    return sameEpoch() && context.isCurrent() && client.getSnapshot().writable;
   }
   function checkEpoch() {
     if (!sameEpoch()) throw new Error(epochChanged);
@@ -174,7 +176,8 @@ export function SubjectNodeEditor({
     setBusy(true);
     setError("");
     try {
-      if (!applied) {
+      let saved = submission;
+      if (!saved) {
         if (!title.trim() || Array.from(title.trim()).length > 128)
           throw new Error("主体名称应为1至128个字符");
         const graph = client.getSnapshot().document;
@@ -200,15 +203,20 @@ export function SubjectNodeEditor({
         if (!client.canAccept(next))
           throw new Error("画布当前不可编辑，修改已保留");
         client.change(next, true);
-        setApplied(true);
+        saved = {
+          fields: { title: title.trim(), config },
+          voiceAssetID: adoptedVoiceAssetID ?? nextLocal.voice?.media.asset_id,
+        };
+        setSubmission(saved);
       }
-      await client.waitForSaved(checkEpoch, request.signal);
+      await client.waitForSavedSnapshot(
+        checkEpoch,
+        request.signal,
+        subjectSaveMatches(client, node.id, saved.fields),
+      );
       if (!request.isCurrent()) return;
       checkEpoch();
-      finishSubjectNodeVoiceRecovery(
-        voiceRecovery,
-        adoptedVoiceAssetID ?? nextLocal.voice?.media.asset_id,
-      );
+      finishSubjectNodeVoiceRecovery(voiceRecovery, saved.voiceAssetID);
       onClose();
     } catch (cause) {
       if (request.isCurrent()) {
@@ -346,7 +354,8 @@ export function SubjectNodeEditor({
               id={`${node.id}-name`}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              disabled={busy || applied}
+              disabled={busy}
+              readOnly={applied}
               maxLength={128}
             />
           </div>
@@ -358,7 +367,8 @@ export function SubjectNodeEditor({
               onChange={(event) =>
                 setLocal({ ...local, description: event.target.value })
               }
-              disabled={busy || applied}
+              disabled={busy}
+              readOnly={applied}
               maxLength={8192}
             />
           </div>

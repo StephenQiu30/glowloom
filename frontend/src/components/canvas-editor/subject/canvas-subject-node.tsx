@@ -49,7 +49,6 @@ import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { canonical } from "@/components/generation/draft-save";
 import { requireCanvasSubjectVersion } from "@/components/canvas/lib/canvas-subject-source";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
-import type { CanvasEditorState } from "../lib/canvas-document-adapter";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
   materializeSubject,
@@ -58,6 +57,7 @@ import {
   setSubjectConfig,
   subjectConfig,
 } from "./subject-node-state.ts";
+import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
 import "./subject-node.css";
 export function CanvasSubjectNode({
   client,
@@ -113,22 +113,29 @@ export function CanvasSubjectNode({
     owner: typeof owner;
     signal: AbortSignal;
   } | null>(null);
-  const inlineLock = useRef<AbortSignal | null>(null);
+  const saveLock = useRef<AbortSignal | null>(null);
   const inlineCancelled = useRef(false);
   const [inlineDraft, setInline] = useState<{
     field: "title" | "description";
     value: string;
     title: string;
     config: CanvasSubjectConfig;
+    submitted?: SubjectSaveFields;
     epoch: string | null;
     owner: typeof owner;
   } | null>(null);
   const inline = inlineDraft?.owner === owner ? inlineDraft : null;
-  const [pendingInline, setPendingInline] = useState<{
+  const [pendingSave, setPendingSave] = useState<{
     owner: typeof owner;
     signal: AbortSignal;
   } | null>(null);
-  const inlineBusy = pendingInline?.owner === owner;
+  const saving = pendingSave?.owner === owner;
+  const [clearDraft, setClearDraft] = useState<{
+    owner: typeof owner;
+    epoch: string | null;
+    config: CanvasSubjectConfig;
+  }>();
+  const clearing = clearDraft?.owner === owner ? clearDraft : undefined;
   useLayoutEffect(() => {
     const lifetime = new AbortController();
     cardLifetime.current = { owner, signal: lifetime.signal };
@@ -136,7 +143,7 @@ export function CanvasSubjectNode({
       lifetime.abort();
       cardLifetime.current = null;
       voiceSession.current = null;
-      if (inlineLock.current === lifetime.signal) inlineLock.current = null;
+      if (saveLock.current === lifetime.signal) saveLock.current = null;
     };
   }, [context, owner]);
   useLayoutEffect(() => {
@@ -229,7 +236,13 @@ export function CanvasSubjectNode({
     });
   }
   function beginInline(field: "title" | "description") {
-    if (!canEdit || !activeCardSignal() || inlineLock.current) return;
+    if (
+      !canEdit ||
+      inline?.submitted ||
+      !activeCardSignal() ||
+      saveLock.current
+    )
+      return;
     inlineCancelled.current = false;
     setInline({
       field,
@@ -247,15 +260,24 @@ export function CanvasSubjectNode({
   }
   async function saveSubjectGraph(
     cardSignal: AbortSignal,
-    next: CanvasEditorState,
-    epoch: string | null,
-    onSaved: () => void,
-    failure: string,
+    {
+      epoch,
+      fields,
+      submit,
+      onSaved,
+      failure,
+    }: {
+      epoch: string | null;
+      fields: SubjectSaveFields;
+      submit?: () => void;
+      onSaved: () => void;
+      failure: string;
+    },
   ) {
     const { signal, isCurrent } = context.withSignal(cardSignal);
     const message = "画布、账号或空间已变化，请重新编辑";
     const sameEpoch = () => !!epoch && client.getDocumentEpoch() === epoch;
-    if (!isCurrent()) return;
+    if (!isCurrent() || saveLock.current) return;
     if (!sameEpoch()) {
       setError(message);
       return;
@@ -263,29 +285,54 @@ export function CanvasSubjectNode({
     const checkEpoch = () => {
       if (!sameEpoch()) throw new Error(message);
     };
+    saveLock.current = cardSignal;
+    setPendingSave({ owner, signal: cardSignal });
+    setError("");
     try {
-      client.change(next, true);
-      await client.waitForSaved(checkEpoch, signal);
+      submit?.();
+      await client.waitForSavedSnapshot(
+        checkEpoch,
+        signal,
+        subjectSaveMatches(client, nodeID, fields),
+      );
       if (isCurrent() && sameEpoch()) onSaved();
     } catch (cause) {
       if (isCurrent() && sameEpoch())
         setError(cause instanceof Error ? cause.message : failure);
+    } finally {
+      if (saveLock.current === cardSignal) saveLock.current = null;
+      setPendingSave((pending) =>
+        pending?.signal === cardSignal ? null : pending,
+      );
     }
   }
   async function commitInline(restoreFocus = false) {
     const signal = activeCardSignal();
-    if (!inline || !signal || inlineLock.current || inlineCancelled.current)
+    if (!inline || !signal || saveLock.current || inlineCancelled.current)
       return;
     const value = inline.field === "title" ? inline.value.trim() : inline.value;
-    if (value === (inline.field === "title" ? inline.title : description)) {
+    if (
+      !inline.submitted &&
+      value === (inline.field === "title" ? inline.title : description)
+    ) {
       if (restoreFocus) requestInlineFocus(inline.field);
       setInline(null);
       return;
     }
-    inlineLock.current = signal;
-    setPendingInline({ owner, signal });
-    setError("");
+    const onSaved = () => {
+      if (restoreFocus) requestInlineFocus(inline.field);
+      setInline(null);
+    };
     try {
+      if (inline.submitted) {
+        await saveSubjectGraph(signal, {
+          epoch: inline.epoch,
+          fields: inline.submitted,
+          onSaved,
+          failure: "保存尚未确认",
+        });
+        return;
+      }
       const graph = client.getSnapshot().document;
       const target = graph?.nodes.find((item) => item.id === nodeID);
       if (
@@ -323,23 +370,20 @@ export function CanvasSubjectNode({
       });
       if (!client.canAccept(next))
         throw new Error("画布当前不可编辑，当前输入已保留");
-      await saveSubjectGraph(
-        signal,
-        next,
-        inline.epoch,
-        () => {
-          if (restoreFocus) requestInlineFocus(inline.field);
-          setInline(null);
+      const fields: SubjectSaveFields =
+        inline.field === "title" ? { title: value } : { config: nextConfig };
+      await saveSubjectGraph(signal, {
+        epoch: inline.epoch,
+        fields,
+        submit: () => {
+          client.change(next, true);
+          setInline({ ...inline, submitted: fields });
         },
-        "保存尚未确认",
-      );
+        onSaved,
+        failure: "保存尚未确认",
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存尚未确认");
-    } finally {
-      if (inlineLock.current === signal) inlineLock.current = null;
-      setPendingInline((pending) =>
-        pending?.signal === signal ? null : pending,
-      );
     }
   }
   function inlineKey(event: React.KeyboardEvent) {
@@ -347,9 +391,7 @@ export function CanvasSubjectNode({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      inlineCancelled.current = true;
-      if (inline) requestInlineFocus(inline.field);
-      setInline(null);
+      closeInline();
     } else if (
       event.key === "Enter" &&
       (inline?.field === "title" || event.metaKey || event.ctrlKey)
@@ -359,29 +401,51 @@ export function CanvasSubjectNode({
       void commitInline(true);
     }
   }
+  function closeInline() {
+    if (saveLock.current) return;
+    inlineCancelled.current = true;
+    if (inline) requestInlineFocus(inline.field);
+    setInline(null);
+    setError("");
+  }
   const clear = async () => {
     const signal = activeCardSignal();
-    if (!signal) return;
+    if (!signal || saveLock.current) return;
+    const onSaved = () => {
+      setClearDraft(undefined);
+      toast.success("主体引用已移除");
+    };
     try {
+      if (clearing) {
+        await saveSubjectGraph(signal, {
+          epoch: clearing.epoch,
+          fields: { config: clearing.config },
+          onSaved,
+          failure: "移除尚未确认",
+        });
+        return;
+      }
       const graph = client.getSnapshot().document;
       if (!graph || !client.canAccept(graph))
         throw new Error("画布当前不可编辑");
+      const config = { version: 1 } as const;
+      const epoch = client.getDocumentEpoch();
       const next = reconcileSubjectSourceRelations(graph, {
         ...graph,
         nodes: graph.nodes.map((item) =>
-          item.id === nodeID ? setSubjectConfig(item, { version: 1 }) : item,
+          item.id === nodeID ? setSubjectConfig(item, config) : item,
         ),
       });
-      await saveSubjectGraph(
-        signal,
-        next,
-        client.getDocumentEpoch(),
-        () => {
-          setError("");
-          toast.success("主体引用已移除");
+      await saveSubjectGraph(signal, {
+        epoch,
+        fields: { config },
+        submit: () => {
+          client.change(next, true);
+          setClearDraft({ owner, epoch, config });
         },
-        "移除尚未确认",
-      );
+        onSaved,
+        failure: "移除尚未确认",
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "移除尚未确认");
     }
@@ -414,13 +478,15 @@ export function CanvasSubjectNode({
             aria-label="主体名称"
             autoFocus
             value={inline.value}
-            disabled={inlineBusy}
+            readOnly={saving || !!inline.submitted}
             maxLength={128}
             onChange={(event) =>
               setInline({ ...inline, value: event.target.value })
             }
             onKeyDown={inlineKey}
-            onBlur={() => void commitInline()}
+            onBlur={() => {
+              if (!inline.submitted) void commitInline();
+            }}
           />
         ) : (
           <Button
@@ -429,7 +495,7 @@ export function CanvasSubjectNode({
             size="sm"
             className="min-w-0 flex-1 justify-start"
             aria-label="编辑主体名称"
-            disabled={!canEdit}
+            disabled={!canEdit || !!inline?.submitted}
             onClick={() => beginInline("title")}
           >
             <AtSign data-icon="inline-start" />
@@ -453,14 +519,16 @@ export function CanvasSubjectNode({
           placeholder="添加描述…"
           autoFocus
           value={inline.value}
-          disabled={inlineBusy}
+          readOnly={saving || !!inline.submitted}
           maxLength={8192}
           className="min-h-16 resize-none"
           onChange={(event) =>
             setInline({ ...inline, value: event.target.value })
           }
           onKeyDown={inlineKey}
-          onBlur={() => void commitInline()}
+          onBlur={() => {
+            if (!inline.submitted) void commitInline();
+          }}
         />
       ) : (
         <Button
@@ -469,7 +537,7 @@ export function CanvasSubjectNode({
           size="sm"
           className="w-full justify-start"
           aria-label="编辑主体描述"
-          disabled={!canEdit}
+          disabled={!canEdit || !!inline?.submitted}
           onClick={() => beginInline("description")}
         >
           <span className="truncate">{description || "添加描述…"}</span>
@@ -559,6 +627,7 @@ export function CanvasSubjectNode({
             size="icon-sm"
             className="canvas-subject-clear"
             aria-label="移除主媒体并清除主体"
+            disabled={saving || !!clearing}
             onClick={() => void clear()}
           >
             <X />
@@ -623,6 +692,37 @@ export function CanvasSubjectNode({
         >
           重试读取
         </Button>
+      )}
+      {inline?.submitted && !saving && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void commitInline(true)}
+          >
+            检查保存状态
+          </Button>
+          <Button variant="ghost" size="sm" onClick={closeInline}>
+            关闭保存检查
+          </Button>
+        </div>
+      )}
+      {clearing && !saving && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => void clear()}>
+            检查移除状态
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setClearDraft(undefined);
+              setError("");
+            }}
+          >
+            关闭移除检查
+          </Button>
+        </div>
       )}
       {error && <FeedbackToast message={error} />}
       {editing && (

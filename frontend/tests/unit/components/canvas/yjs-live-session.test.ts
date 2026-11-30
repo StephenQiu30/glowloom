@@ -43,6 +43,7 @@ import {
   type ServiceDocument,
 } from "@glowloom/canvas/service-document";
 import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { subjectSaveMatches } from "@/components/canvas-editor/subject/subject-save";
 import {
   getCreationScope,
   RequestError,
@@ -160,6 +161,139 @@ function setup(
   });
   return { client, sockets, state, actorID, nodeID };
 }
+it("only confirms the submitted subject fields in the authoritative snapshot", async () => {
+  const { client, nodeID, state } = setup(false, undefined, (document) => {
+    const node = document.nodes![0];
+    node.node_type = "subject";
+    node.title = "已确认的主体名称";
+    node.config = { subject: { version: 1 } };
+  });
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await expect(
+    client.waitForSavedSnapshot(
+      undefined,
+      undefined,
+      subjectSaveMatches(client, nodeID, { title: "已被覆盖的名称" }),
+    ),
+  ).rejects.toThrow("画布保存结果尚未确认");
+  await expect(
+    client.waitForSavedSnapshot(
+      undefined,
+      undefined,
+      subjectSaveMatches(client, nodeID, { title: "已确认的主体名称" }),
+    ),
+  ).resolves.toMatchObject({
+    document: { revision: "1" },
+    graphHash: state.graphHash,
+  });
+});
+
+it.each(["overwrite", "layout"])(
+  "subject confirmation sees a queued %s before the original receipt settles",
+  async (later) => {
+    const { client, sockets, state, actorID, nodeID } = setup(
+      false,
+      undefined,
+      (document) => {
+        const node = document.nodes![0];
+        node.node_type = "subject";
+        node.title = "原名称";
+        node.config = { subject: { version: 1 } };
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const socket = sockets[0];
+    const writes = () =>
+      socket.sent.filter((packet) => packet.type === "yjs_submit");
+    const first = structuredClone(client.getSnapshot().document!);
+    first.nodes[0].title = "本次保存的名称";
+    client.change(first, true);
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    const next = structuredClone(client.getSnapshot().document!);
+    if (later === "overwrite") next.nodes[0].title = "原名称";
+    else next.nodes[0].position.x += 25;
+    client.change(next, true);
+
+    const settled = vi.fn();
+    const rejected = vi.fn();
+    const awaiting = client
+      .waitForSavedSnapshot(
+        undefined,
+        undefined,
+        subjectSaveMatches(client, nodeID, { title: first.nodes[0].title }),
+      )
+      .then(settled, rejected);
+    const accepted = new Y.Doc();
+    try {
+      Y.applyUpdate(accepted, Buffer.from(state.state, "base64"));
+      function accept(index: number) {
+        const packet = writes()[index];
+        const { update, payloadHash } = packet.body as {
+          update: string;
+          payloadHash: string;
+        };
+        Y.applyUpdate(accepted, Buffer.from(update, "base64"));
+        const document = serviceProjection(
+          readCanvasDocument(accepted),
+          state.document as unknown as ServiceDocument,
+        );
+        const revision = String(index + 2);
+        const commitSeq = String(index + 1);
+        const graphHash = (index === 0 ? "b" : "c").repeat(64);
+        socket.receive({
+          type: "yjs_snapshot",
+          actor_id: actorID,
+          yjs_state: {
+            ...state,
+            commitSeq,
+            state: Buffer.from(Y.encodeStateAsUpdate(accepted)).toString(
+              "base64",
+            ),
+            document: { ...document, revision },
+            graphHash,
+          },
+        });
+        socket.receive({
+          type: "yjs_ack",
+          op_id: packet.op_id,
+          yjs_receipt: {
+            status: "accepted",
+            epoch: state.epoch,
+            updateId: packet.op_id,
+            payloadHash,
+            commitSeq,
+            contentRevision: revision,
+            graphHash,
+          },
+        });
+      }
+      accept(0);
+      await vi.waitFor(() => expect(writes()).toHaveLength(2));
+      if (later === "overwrite") {
+        expect(settled).not.toHaveBeenCalled();
+        expect(rejected).not.toHaveBeenCalled();
+      } else {
+        expect(settled).toHaveBeenCalledWith(
+          expect.objectContaining({
+            document: expect.objectContaining({ revision: "2" }),
+          }),
+        );
+      }
+      accept(1);
+      await awaiting;
+      if (later === "overwrite") {
+        expect(settled).not.toHaveBeenCalled();
+        expect(rejected).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "画布保存结果尚未确认" }),
+        );
+      }
+    } finally {
+      accepted.destroy();
+    }
+  },
+);
 it("uses memory only, sends completed edits on the unique socket and retains original bytes after lost acknowledgement", async () => {
   const writes = vi.spyOn(Storage.prototype, "setItem");
   const reads = vi.spyOn(Storage.prototype, "getItem");
