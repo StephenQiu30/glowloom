@@ -4,6 +4,7 @@ import { readCanvasMedia } from "@/components/canvas/runtime/api/canvas-media-bf
 import * as files from "@/components/canvas/runtime/api/file-bff";
 import { assetReviewRead } from "@/components/canvas/runtime/api/asset-review-bff";
 import { unwrap } from "@/components/canvas/runtime/lib/request";
+import { RequestError, type RequestOptions } from "@/lib/request";
 
 export type CanvasFilePreviewContext = {
   canvasId: string | number;
@@ -11,6 +12,23 @@ export type CanvasFilePreviewContext = {
   bindingRevision: string | number;
   snapshotId?: string | number;
 };
+
+export async function readCanvasProjectFilePreview(
+  projectID: string,
+  assetID: string,
+  signal?: RequestOptions["signal"],
+) {
+  const value = await getMediaPreview(
+    { pid: projectID, asset_id: assetID },
+    { signal },
+  );
+  if (value.asset?.project_id !== projectID)
+    throw new RequestError("invalid_receipt");
+  return {
+    url: requirePreview(value, assetID),
+    expiresAt: Date.parse(value.expires_at!),
+  };
+}
 
 /** Resolve a fresh read grant without changing the document's pinned version. */
 export async function readCanvasFilePreviewGrant(
@@ -23,16 +41,12 @@ export async function readCanvasFilePreviewGrant(
   context?: CanvasFilePreviewContext & { nodeId: string; referenceKey: string },
   signal?: AbortSignal,
 ) {
-  if (context?.projectId) {
-    const value = await getMediaPreview(
-      { pid: context.projectId, asset_id: reference.fileId },
-      { signal },
+  if (context?.projectId)
+    return readCanvasProjectFilePreview(
+      context.projectId,
+      reference.fileId,
+      signal,
     );
-    return {
-      url: requirePreview(value, reference.fileId),
-      expiresAt: Date.parse(value.expires_at!),
-    };
-  }
   if (context) {
     const grant = unwrap(
       await readCanvasMedia(

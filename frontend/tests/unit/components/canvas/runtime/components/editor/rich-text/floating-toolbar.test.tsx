@@ -130,6 +130,53 @@ it("keeps one document editor and its undo history across full screen and close"
   expect(original.getJSON().content?.[0].type).toBe("paragraph");
 });
 
+it("keeps an open reference preview during renewal and does not reopen after it becomes unavailable", async () => {
+  const change = vi.fn();
+  const draft = {
+    schemaVersion: 1 as const,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "reference", attrs: { referenceId: "ref" } }],
+        },
+      ],
+    },
+  };
+  function editor(previewUrl?: string) {
+    return (
+      <RichTextEditor
+        value="[引用]"
+        document={draft}
+        onChange={change}
+        references={[
+          {
+            id: "ref",
+            label: "图片1",
+            title: "图片1",
+            kind: "image",
+            previewUrl,
+          },
+        ]}
+      />
+    );
+  }
+  const view = render(editor("https://fixture.example/first"));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "预览引用：图片1" }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "图片1" });
+
+  view.rerender(editor("https://fixture.example/renewed"));
+  expect(screen.getByRole("dialog", { name: "图片1" })).toBe(dialog);
+  view.rerender(editor());
+  expect(screen.queryByRole("dialog", { name: "图片1" })).toBeNull();
+  view.rerender(editor("https://fixture.example/restored"));
+  expect(screen.getByRole("button", { name: "预览引用：图片1" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "图片1" })).toBeNull();
+});
+
 it("preserves prompt references and undo when expanding, rejects IME escape and restores trigger focus", async () => {
   const change = vi.fn();
   function Prompt() {

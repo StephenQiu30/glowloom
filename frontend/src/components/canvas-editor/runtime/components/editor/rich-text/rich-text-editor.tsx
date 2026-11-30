@@ -123,6 +123,8 @@ function ReferenceChip({ node }: NodeViewProps) {
   );
   const [preview, setPreview] = useState(false);
   const label = reference?.label ?? String(node.attrs.label ?? "素材引用");
+  if (preview && (reference?.kind !== "image" || !reference.previewUrl))
+    setPreview(false);
   return (
     <NodeViewWrapper
       as="span"
