@@ -43,7 +43,7 @@ import type * as Y from "yjs";
 import type { Transaction } from "@tiptap/pm/state";
 import { DOMParser as PromptDOMParser } from "@tiptap/pm/model";
 import type { ComposerSession } from "@/components/generation/composer-session";
-import { RequestError } from "@/lib/request";
+import { getRequestContext, RequestError } from "@/lib/request";
 import { canvasGraphFingerprint } from "@/components/canvas-editor/lib/canvas-json.ts";
 import { directorFingerprint } from "@/components/canvas-editor/director/director-model.ts";
 import { validateDirectorDocument } from "@/components/canvas-editor/director/director-workspaces.ts";
@@ -54,6 +54,9 @@ import {
 import { serviceDocumentFromEditor, serviceGraph } from "./service-graph";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import { publishCanvasMedia, type CanvasMediaReceipt } from "./publish-media";
+import { appendCanvasDerivedImages } from "@/components/canvas-editor/lib/canvas-image-derivation.ts";
+import { canvasContentReferenceIdentity } from "@/components/canvas-editor/lib/canvas-media-continuity.ts";
+import type { BeginCanvasImageDerivation } from "@/components/canvas-editor/types/canvas-document-integration.ts";
 import {
   validatePromptDraft,
   emptyPromptDraft,
@@ -224,6 +227,7 @@ const localSource = (node: CanvasEditorState["nodes"][number]) =>
 /** One page-memory Y.Doc queue and one socket. Heartbeats resolve immutable originals. */
 export class CanvasYjsLiveSession {
   clientID: string = crypto.randomUUID();
+  private readonly requestContext = getRequestContext();
   private journal: CanvasPendingJournal | null = null;
   private journalError: Error | null = null;
   private storedRecovery?: RecoveryRecord<ServiceGraph>;
@@ -1059,6 +1063,7 @@ export class CanvasYjsLiveSession {
   waitForSavedSnapshot = (
     check: () => void = () => {},
     signal?: AbortSignal,
+    matches?: (document: API.DocumentDTO) => boolean,
   ): Promise<{ document: API.DocumentDTO; graphHash: string }> => {
     const canceled = () =>
       Object.assign(new Error("画布保存确认已取消"), { name: "AbortError" });
@@ -1090,6 +1095,8 @@ export class CanvasYjsLiveSession {
           check();
           if (finished) return;
           const session = this.session;
+          if (matches && session?.status === "REJECTED")
+            throw problem("画布保存未获接受，请检查画布状态");
           if (
             this.disposed ||
             session !== originalSession ||
@@ -1098,22 +1105,34 @@ export class CanvasYjsLiveSession {
             this.socket?.readyState !== WebSocket.OPEN ||
             !this.view.writable ||
             !session ||
-            this.inputEditing() ||
-            this.hasUnsubmittedInput() ||
-            Object.keys(this.view.inputDrafts).length ||
             this.epochPending ||
             this.switchingEpoch ||
-            this.uploads.size ||
-            this.uploadErrors.size ||
-            Object.keys(session.textDrafts).length ||
-            session.status === "UNKNOWN"
+            (!matches &&
+              (this.inputEditing() ||
+                this.hasUnsubmittedInput() ||
+                Object.keys(this.view.inputDrafts).length ||
+                this.uploads.size ||
+                this.uploadErrors.size ||
+                Object.keys(session.textDrafts).length ||
+                session.status === "UNKNOWN"))
           )
-            throw problem("请先完成或恢复当前画布编辑，再开始生成");
-          if (session.status !== "CLEAN" || session.inFlight || this.draining)
+            throw problem(
+              matches
+                ? "画布连接尚未恢复，保存待确认"
+                : "请先完成或恢复当前画布编辑，再开始生成",
+            );
+          if (
+            session.inFlight ||
+            this.draining ||
+            (!matches && session.status !== "CLEAN")
+          )
             return;
           const { contentRevision, graphHash } = session.confirmed;
           if (this.dto && this.dto.revision === contentRevision) {
-            finish({ document: structuredClone(this.dto), graphHash });
+            if (!matches || matches(this.dto))
+              finish({ document: structuredClone(this.dto), graphHash });
+            else if (!session.pending.length)
+              throw problem("画布保存结果尚未确认");
           } else if (requestedRevision !== contentRevision) {
             requestedRevision = contentRevision;
             this.socket?.send(JSON.stringify({ type: "sync" }));
@@ -2091,6 +2110,159 @@ export class CanvasYjsLiveSession {
   ) => {
     this.applyEditorChange(state, stable, this.rendered, resizeNodeIds);
   };
+
+  /** Stage the whole operation outside the shared document until every image has a receipt. */
+  beginImageDerivation: BeginCanvasImageDerivation = (source, dialogSignal) => {
+    const session = this.session;
+    const epoch = this.getDocumentEpoch();
+    const identity = canvasContentReferenceIdentity(source);
+    const sourceURL = localSource(source);
+    const receipts = new Map<string, CanvasMediaReceipt>();
+    const { signal } = this.requestContext.withSignal(dialogSignal);
+    const requireCurrentSession = () => {
+      signal.throwIfAborted();
+      const graph = this.view.document;
+      if (
+        !epoch ||
+        this.session !== session ||
+        this.getDocumentEpoch() !== epoch ||
+        !graph
+      )
+        throw problem("画布权限或版本已变化，请重新打开图片工具");
+      return graph;
+    };
+    const currentGraph = () => {
+      const graph = requireCurrentSession();
+      if (!this.view.writable) throw problem("画布当前无法接收派生图片");
+      const node = graph.nodes.find((item) => item.id === source.id);
+      if (
+        node?.type !== "image" ||
+        !identity ||
+        canvasContentReferenceIdentity(node) !== identity ||
+        (sourceURL && sourceURL !== localSource(node))
+      )
+        throw problem("来源图片已变化，请重新打开图片工具");
+      this.connectionMediaNode(node);
+      return graph;
+    };
+    currentGraph();
+    const submit: ReturnType<BeginCanvasImageDerivation>["submit"] = async (
+      images,
+    ) => {
+      const before = currentGraph();
+      if (
+        !images.length ||
+        images.some((image) => image.type !== "image" || !localSource(image)) ||
+        new Set(images.map((image) => image.id)).size !== images.length
+      )
+        throw problem("派生图片批次无效");
+      const origin = new AbortController();
+      const uploadSignal = AbortSignal.any([signal, origin.signal]);
+      const unsubscribe = this.subscribe(() => {
+        try {
+          currentGraph();
+        } catch (error) {
+          origin.abort(error);
+        }
+      });
+      let uploaded: CanvasEditorState;
+      try {
+        uploaded = await publishCanvasMedia(
+          { ...before, nodes: images, connections: [] },
+          this.config.projectID,
+          receipts,
+          uploadSignal,
+        );
+        uploadSignal.throwIfAborted();
+      } catch (error) {
+        uploadSignal.throwIfAborted();
+        throw error;
+      } finally {
+        unsubscribe();
+      }
+      // Do not place a derived edit behind an older, independently accepted write.
+      if (session?.inFlight || session?.pending.length || this.draining)
+        await this.waitForSavedSnapshot(
+          currentGraph,
+          signal,
+          () =>
+            !session?.inFlight && !session?.pending.length && !this.draining,
+        );
+      currentGraph();
+      const base = this.rendered;
+      if (!base || this.gesture) throw problem("画布正在编辑，请稍后重试");
+      const current = serviceGraph(
+        base,
+        this.config.canvasID,
+        this.config.projectID,
+      );
+      const existingIDs = new Set(current.nodes.map((node) => node.id));
+      const candidate = appendCanvasDerivedImages(
+        current,
+        source.id,
+        uploaded.nodes.map((node) => {
+          if (
+            existingIDs.has(node.id) ||
+            !node.documentData?.fileReferences?.some(
+              (ref) => ref.purpose === "CONTENT",
+            )
+          )
+            throw problem("派生图片的素材身份无效");
+          const metadata = { ...node.metadata };
+          delete metadata.content;
+          return { ...node, metadata };
+        }),
+      );
+      if (!this.canAccept(candidate))
+        throw problem("画布当前无法接收派生图片，请稍后重试");
+      this.commitEditorChange(candidate, base);
+      this.render();
+      this.schedule();
+      const derivedIDs = new Set(images.map((image) => image.id));
+      const originEdgeIDs = candidate.connections
+        .filter(
+          (edge) =>
+            edge.fromNodeId === source.id && derivedIDs.has(edge.toNodeId),
+        )
+        .map((edge) => edge.id);
+      return async () => {
+        await this.waitForSavedSnapshot(
+          requireCurrentSession,
+          signal,
+          (saved) => {
+            const savedNodes = new Map(
+              saved.nodes?.map((node) => [node.id, node]),
+            );
+            const savedEdges = new Set(saved.edges?.map((edge) => edge.id));
+            return (
+              images.every(
+                (image) =>
+                  savedNodes.get(image.id)?.media_ref?.asset_id ===
+                  receipts.get(image.id)?.asset?.id,
+              ) && originEdgeIDs.every((id) => savedEdges.has(id))
+            );
+          },
+        );
+      };
+    };
+    return { signal, submit };
+  };
+
+  private commitEditorChange(state: CanvasEditorState, base: API.DocumentDTO) {
+    const session = this.session!;
+    const after = serviceDocumentFromEditor(base, state);
+    this.historyFrame = {
+      before: session.snapshot,
+      after: serviceSnapshot(asShared(after)),
+    };
+    try {
+      session.change(this.historyFrame.after, serviceSnapshot(asShared(base)));
+    } finally {
+      this.historyFrame = null;
+    }
+    return after;
+  }
+
   private retryDraft() {
     if (this.draft)
       this.applyEditorChange(
@@ -2249,19 +2421,7 @@ export class CanvasYjsLiveSession {
           (id) => !staleResizes.has(id),
         );
       }
-      const after = serviceDocumentFromEditor(base, ready);
-      this.historyFrame = {
-        before,
-        after: serviceSnapshot(asShared(after)),
-      };
-      try {
-        this.session.change(
-          this.historyFrame.after,
-          serviceSnapshot(asShared(base)),
-        );
-      } finally {
-        this.historyFrame = null;
-      }
+      const after = this.commitEditorChange(ready, base);
       // Later media completion replays only changes omitted from the submitted graph.
       this.draftBase = after;
       this.draftResizeNodeIds = this.draftResizeNodeIds.filter((id) =>

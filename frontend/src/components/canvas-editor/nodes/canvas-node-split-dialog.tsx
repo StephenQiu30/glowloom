@@ -39,9 +39,7 @@ import { useImageEditorViewport } from "../hooks/use-image-editor-viewport.ts";
 import type { ImageSplitParams } from "../lib/canvas-image-data.ts";
 import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
-export type CanvasImageSplitParams = ImageSplitParams;
-
-const defaultParams: CanvasImageSplitParams = {
+const defaultParams: ImageSplitParams = {
   rows: 2,
   columns: 2,
   horizontalLines: [0.5],
@@ -55,19 +53,23 @@ export function CanvasNodeSplitDialog({
   open,
   onClose,
   onConfirm,
+  pending,
+  awaitingSave,
 }: {
   dataUrl: string;
   open: boolean;
   onClose: () => void;
-  onConfirm: (params: CanvasImageSplitParams) => void;
+  pending?: boolean;
+  awaitingSave?: boolean;
+  onConfirm: (params: ImageSplitParams) => void;
 }) {
   const [params, setParams] = useState(defaultParams);
   const [image, setImage] = useState<{ width: number; height: number } | null>(
     null,
   );
   const [active, setActive] = useState<ActiveLine>(null);
-  const historyRef = useRef<CanvasImageSplitParams[]>([]);
-  const redoRef = useRef<CanvasImageSplitParams[]>([]);
+  const historyRef = useRef<ImageSplitParams[]>([]);
+  const redoRef = useRef<ImageSplitParams[]>([]);
   const dragAbortRef = useRef<AbortController | null>(null);
   const [historySize, setHistorySize] = useState(0);
   const [redoSize, setRedoSize] = useState(0);
@@ -497,13 +499,14 @@ export function CanvasNodeSplitDialog({
                 </Card>
                 <Button
                   onClick={() => onConfirm(confirmParams)}
+                  disabled={pending}
                   type={"button"}
                   variant={"default"}
                   size="lg"
                   className={"w-full"}
                 >
                   {<Grid2x2 data-icon="inline-start" />}
-                  {"生成子节点"}
+                  {awaitingSave ? "重试确认保存" : "生成子节点"}
                 </Button>
               </div>
             </div>
@@ -632,7 +635,7 @@ function clampGrid(value: string | number) {
   );
 }
 
-function cloneSplitParams(params: CanvasImageSplitParams) {
+function cloneSplitParams(params: ImageSplitParams) {
   return {
     ...params,
     horizontalLines: [...(params.horizontalLines || [])],
@@ -641,9 +644,9 @@ function cloneSplitParams(params: CanvasImageSplitParams) {
 }
 
 function pushHistory(
-  historyRef: { current: CanvasImageSplitParams[] },
-  redoRef: { current: CanvasImageSplitParams[] },
-  params: CanvasImageSplitParams,
+  historyRef: { current: ImageSplitParams[] },
+  redoRef: { current: ImageSplitParams[] },
+  params: ImageSplitParams,
   setHistorySize: (size: number) => void,
   setRedoSize: (size: number) => void,
 ) {

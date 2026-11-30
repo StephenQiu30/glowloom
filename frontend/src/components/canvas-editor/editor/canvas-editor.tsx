@@ -151,10 +151,11 @@ import {
   CanvasNodeAngleDialog,
   type CanvasImageAngleParams,
 } from "../nodes/canvas-node-angle-dialog.tsx";
+import { CanvasImageDerivation } from "../nodes/canvas-image-derivation.tsx";
 import {
-  CanvasNodeCropDialog,
-  type CanvasImageCropRect,
-} from "../nodes/canvas-node-crop-dialog.tsx";
+  appendCanvasDerivedImages,
+  type CanvasImageDerivationKind,
+} from "../lib/canvas-image-derivation.ts";
 import {
   buildNodeGenerationContext,
   buildNodeGenerationInputs,
@@ -174,14 +175,6 @@ import {
   CanvasNodePromptPanel,
   type CanvasNodeGenerationMode,
 } from "../nodes/canvas-node-prompt-panel.tsx";
-import {
-  CanvasNodeSplitDialog,
-  type CanvasImageSplitParams,
-} from "../nodes/canvas-node-split-dialog.tsx";
-import {
-  CanvasNodeUpscaleDialog,
-  type CanvasImageUpscaleParams,
-} from "../nodes/canvas-node-upscale-dialog.tsx";
 import { CanvasRefreshShell } from "./canvas-refresh-shell.tsx";
 import { CanvasSelectionToolbar } from "../controls/canvas-selection-toolbar.tsx";
 import {
@@ -233,11 +226,6 @@ import {
   resolveMetadataReferences,
   sourceNodeReferenceImages,
 } from "../lib/canvas-generation-helpers.ts";
-import {
-  cropDataUrl,
-  splitDataUrl,
-  upscaleDataUrl,
-} from "../lib/canvas-image-data.ts";
 import {
   applyNodeConfigPatch,
   audioMetadata,
@@ -716,10 +704,11 @@ function InfiniteCanvasPage({
   const [nodeImageSettingsOpen, setNodeImageSettingsOpen] = useState(false);
   const [dialogNodeId, setDialogNodeId] = useState<string | null>(null);
   const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
-  const [cropNodeId, setCropNodeId] = useState<string | null>(null);
+  const [imageDerivation, setImageDerivation] = useState<{
+    kind: CanvasImageDerivationKind;
+    nodeId: string;
+  } | null>(null);
   const [maskEditNodeId, setMaskEditNodeId] = useState<string | null>(null);
-  const [splitNodeId, setSplitNodeId] = useState<string | null>(null);
-  const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
   const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(
     null,
   );
@@ -2171,13 +2160,10 @@ function InfiniteCanvasPage({
     (toolbarNodeId ? nodeById.get(toolbarNodeId) || null : null) ||
     (singleSelectedNodeId ? nodeById.get(singleSelectedNodeId) || null : null);
   const infoNode = infoNodeId ? nodeById.get(infoNodeId) || null : null;
-  const cropNode = cropNodeId ? nodeById.get(cropNodeId) || null : null;
+  const derivationSource =
+    imageDerivation && nodeById.get(imageDerivation.nodeId);
   const maskEditNode = maskEditNodeId
     ? nodeById.get(maskEditNodeId) || null
-    : null;
-  const splitNode = splitNodeId ? nodeById.get(splitNodeId) || null : null;
-  const upscaleNode = upscaleNodeId
-    ? nodeById.get(upscaleNodeId) || null
     : null;
   const superResolveNode = superResolveNodeId
     ? nodeById.get(superResolveNodeId) || null
@@ -2415,8 +2401,8 @@ function InfiniteCanvasPage({
       setInfoNodeId((current) =>
         current && allIds.has(current) ? null : current,
       );
-      setCropNodeId((current) =>
-        current && allIds.has(current) ? null : current,
+      setImageDerivation((current) =>
+        current && allIds.has(current.nodeId) ? null : current,
       );
       setMaskEditNodeId((current) =>
         current && allIds.has(current) ? null : current,
@@ -2695,7 +2681,7 @@ function InfiniteCanvasPage({
     setNodes([]);
     setConnections([]);
     setInfoNodeId(null);
-    setCropNodeId(null);
+    setImageDerivation(null);
     setMaskEditNodeId(null);
     setAngleNodeId(null);
     setPreviewNodeId(null);
@@ -3883,7 +3869,7 @@ function InfiniteCanvasPage({
         setToolbarNodeId(null);
         setDialogNodeId(null);
         setInfoNodeId(null);
-        setCropNodeId(null);
+        setImageDerivation(null);
         setMaskEditNodeId(null);
         setPendingConnectionCreate(null);
       }
@@ -4415,85 +4401,6 @@ function InfiniteCanvasPage({
     ],
   );
 
-  const cropImageNode = useCallback(
-    async (node: CanvasNodeData, crop: CanvasImageCropRect) => {
-      if (!node.metadata?.content) return;
-      const cropped = await cropDataUrl(node.metadata.content, crop);
-      const image = await uploadImage(cropped);
-      const width = Math.min(node.width, Math.max(220, image.width));
-      const childId = nanoid();
-      const child: CanvasNodeData = {
-        id: childId,
-        type: CanvasNodeType.Image,
-        title: "Cropped Image",
-        position: { x: node.position.x + node.width + 96, y: node.position.y },
-        width,
-        height: width * (image.height / image.width),
-        metadata: {
-          ...imageMetadata(image),
-          prompt: node.metadata?.prompt,
-        },
-      };
-      setNodes((prev) => [...prev, child]);
-      setConnections((prev) => [
-        ...prev,
-        { id: nanoid(), fromNodeId: node.id, toNodeId: childId },
-      ]);
-      setSelectedNodeIds(new Set([childId]));
-      setDialogNodeId(childId);
-      setCropNodeId(null);
-    },
-    [setConnections, setNodes],
-  );
-
-  const splitImageNode = useCallback(
-    async (node: CanvasNodeData, params: CanvasImageSplitParams) => {
-      if (!node.metadata?.content) return;
-      setSplitNodeId(null);
-      const pieces = await splitDataUrl(node.metadata.content, params);
-      const gap = 16;
-      const cellWidth = node.width / params.columns;
-      const cellHeight = node.height / params.rows;
-      const startX = node.position.x + node.width + 96;
-      const startY = node.position.y;
-      const childNodes = await Promise.all(
-        pieces.map(async (piece) => {
-          const image = await uploadImage(piece.dataUrl);
-          const id = nanoid();
-          return {
-            id,
-            type: CanvasNodeType.Image,
-            title: `${node.title || "图片"} ${piece.row + 1}-${piece.column + 1}`,
-            position: {
-              x: startX + piece.column * (cellWidth + gap),
-              y: startY + piece.row * (cellHeight + gap),
-            },
-            width: cellWidth,
-            height: cellHeight,
-            metadata: {
-              ...imageMetadata(image),
-              prompt: node.metadata?.prompt,
-            },
-          } satisfies CanvasNodeData;
-        }),
-      );
-      setNodes((prev) => [...prev, ...childNodes]);
-      setConnections((prev) => [
-        ...prev,
-        ...childNodes.map((child) => ({
-          id: nanoid(),
-          fromNodeId: node.id,
-          toNodeId: child.id,
-        })),
-      ]);
-      setSelectedNodeIds(new Set(childNodes.map((child) => child.id)));
-      setSelectedConnectionId(null);
-      setDialogNodeId(null);
-      message.success(`已切分为 ${childNodes.length} 个子节点`);
-    },
-    [message, setConnections, setNodes],
-  );
-
   const maskEditImageNode = useCallback(
     async (node: CanvasNodeData, payload: CanvasImageMaskEditPayload) => {
       if (integrationRef.current) {
@@ -4644,37 +4551,6 @@ function InfiniteCanvasPage({
       setNodes,
       startGenerationRequest,
     ],
-  );
-
-  const upscaleImageNode = useCallback(
-    async (node: CanvasNodeData, params: CanvasImageUpscaleParams) => {
-      if (!node.metadata?.content) return;
-      setUpscaleNodeId(null);
-      const upscaled = await upscaleDataUrl(node.metadata.content, params);
-      const image = await uploadImage(upscaled);
-      const size = fitNodeSize(image.width, image.height);
-      const childId = nanoid();
-      const child: CanvasNodeData = {
-        id: childId,
-        type: CanvasNodeType.Image,
-        title: "Upscaled Image",
-        position: { x: node.position.x + node.width + 96, y: node.position.y },
-        width: size.width,
-        height: size.height,
-        metadata: {
-          ...imageMetadata(image),
-          prompt: node.metadata?.prompt,
-        },
-      };
-      setNodes((prev) => [...prev, child]);
-      setConnections((prev) => [
-        ...prev,
-        { id: nanoid(), fromNodeId: node.id, toNodeId: childId },
-      ]);
-      setSelectedNodeIds(new Set([childId]));
-      setDialogNodeId(childId);
-    },
-    [setConnections, setNodes],
   );
 
   const generateAngleNode = useCallback(
@@ -7429,9 +7305,15 @@ function InfiniteCanvasPage({
           onDownload={downloadNodeImage}
           onSaveAsset={(node) => void saveNodeAsset(node)}
           onMaskEdit={(node) => setMaskEditNodeId(node.id)}
-          onCrop={(node) => setCropNodeId(node.id)}
-          onSplit={(node) => setSplitNodeId(node.id)}
-          onUpscale={(node) => setUpscaleNodeId(node.id)}
+          onCrop={(node) =>
+            setImageDerivation({ kind: "crop", nodeId: node.id })
+          }
+          onSplit={(node) =>
+            setImageDerivation({ kind: "split", nodeId: node.id })
+          }
+          onUpscale={(node) =>
+            setImageDerivation({ kind: "upscale", nodeId: node.id })
+          }
           onSuperResolve={(node) => setSuperResolveNodeId(node.id)}
           onAngle={(node) => setAngleNodeId(node.id)}
           onViewImage={handleNodeViewImage}
@@ -7763,16 +7645,63 @@ function InfiniteCanvasPage({
           onClose={() => setInfoNodeId(null)}
         />
 
-        {cropNode?.metadata?.content ? (
-          <CanvasNodeCropDialog
-            dataUrl={cropNode.metadata.content}
-            open={Boolean(cropNode)}
-            onClose={() => setCropNodeId(null)}
-            onConfirm={(crop) =>
-              void cropImageNode(cropNode, crop).catch((error) =>
-                notifyError(error, "无法裁剪图片"),
+        {imageDerivation && derivationSource?.metadata?.content ? (
+          <CanvasImageDerivation
+            key={`${imageDerivation.kind}:${derivationSource.id}`}
+            kind={imageDerivation.kind}
+            source={{
+              ...derivationSource,
+              content: derivationSource.metadata.content,
+            }}
+            begin={documentIntegration?.beginImageDerivation}
+            readOnly={documentIntegration?.frozen}
+            onClose={() => setImageDerivation(null)}
+            onApplyLocal={async (images, signal) => {
+              const children = await Promise.all(
+                images.map(async (node) => {
+                  const image = await uploadImage(node.metadata!.content!, {
+                    signal,
+                  });
+                  return {
+                    ...node,
+                    metadata: { ...node.metadata, ...imageMetadata(image) },
+                  };
+                }),
+              );
+              signal.throwIfAborted();
+              const current = nodesStateRef.current.find(
+                (node) => node.id === derivationSource.id,
+              );
+              if (
+                current?.metadata?.content !==
+                derivationSource.metadata?.content
               )
-            }
+                throw new Error("来源图片已变化，请重新打开图片工具");
+              if (
+                !applyConnectionGraph(
+                  appendCanvasDerivedImages(
+                    {
+                      nodes: nodesStateRef.current,
+                      connections: connectionsStateRef.current,
+                    },
+                    derivationSource.id,
+                    children,
+                  ),
+                )
+              )
+                throw new Error("画布当前无法接收派生图片，请稍后重试");
+            }}
+            onApplied={(images) => {
+              setSelectedNodeIds(new Set(images.map((node) => node.id)));
+              if (imageDerivation.kind === "split") {
+                setSelectedConnectionId(null);
+                setDialogNodeId(null);
+                message.success(`已切分为 ${images.length} 个子节点`);
+              } else {
+                setDialogNodeId(images[0].id);
+              }
+              setImageDerivation(null);
+            }}
           />
         ) : null}
 
@@ -7783,32 +7712,6 @@ function InfiniteCanvasPage({
             onClose={() => setMaskEditNodeId(null)}
             onConfirm={(payload) =>
               void maskEditImageNode(maskEditNode!, payload)
-            }
-          />
-        ) : null}
-
-        {splitNode?.metadata?.content ? (
-          <CanvasNodeSplitDialog
-            dataUrl={splitNode.metadata.content}
-            open={Boolean(splitNode)}
-            onClose={() => setSplitNodeId(null)}
-            onConfirm={(params) =>
-              void splitImageNode(splitNode, params).catch((error) =>
-                notifyError(error, "无法拆分图片"),
-              )
-            }
-          />
-        ) : null}
-
-        {upscaleNode?.metadata?.content ? (
-          <CanvasNodeUpscaleDialog
-            dataUrl={upscaleNode.metadata.content}
-            open={Boolean(upscaleNode)}
-            onClose={() => setUpscaleNodeId(null)}
-            onConfirm={(params) =>
-              void upscaleImageNode(upscaleNode, params).catch((error) =>
-                notifyError(error, "无法调整图片像素"),
-              )
             }
           />
         ) : null}

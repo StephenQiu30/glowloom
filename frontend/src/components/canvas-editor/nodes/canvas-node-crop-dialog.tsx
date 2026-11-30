@@ -25,12 +25,7 @@ import {
 import { useImageEditorViewport } from "../hooks/use-image-editor-viewport.ts";
 import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
-export type CanvasImageCropRect = {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-};
+import type { ImageCropRect } from "../lib/canvas-image-data.ts";
 
 type DragMode = "move" | "resize";
 type ResizeHandle = "n" | "e" | "s" | "w" | "ne" | "nw" | "se" | "sw";
@@ -43,13 +38,17 @@ export function CanvasNodeCropDialog({
   open,
   onClose,
   onConfirm,
+  pending,
+  awaitingSave,
 }: {
   dataUrl: string;
   open: boolean;
   onClose: () => void;
-  onConfirm: (crop: CanvasImageCropRect) => void;
+  pending?: boolean;
+  awaitingSave?: boolean;
+  onConfirm: (crop: ImageCropRect) => void;
 }) {
-  const [crop, setCrop] = useState<CanvasImageCropRect>(defaultCrop);
+  const [crop, setCrop] = useState<ImageCropRect>(defaultCrop);
   const [ratioPreset, setRatioPreset] = useState("free");
   const [fixedRatio, setFixedRatio] = useState<number | null>(null);
   const [image, setImage] = useState<{ width: number; height: number } | null>(
@@ -335,12 +334,13 @@ export function CanvasNodeCropDialog({
               </Button>
               <Button
                 onClick={() => onConfirm(crop)}
+                disabled={pending}
                 type={"button"}
                 variant={"default"}
                 size="default"
               >
                 {<Check data-icon="inline-start" />}
-                {"确认裁剪"}
+                {awaitingSave ? "重试确认保存" : "确认裁剪"}
               </Button>
             </div>
           </div>
@@ -350,7 +350,7 @@ export function CanvasNodeCropDialog({
   );
 }
 
-function CropMask({ crop }: { crop: CanvasImageCropRect }) {
+function CropMask({ crop }: { crop: ImageCropRect }) {
   return (
     <>
       <div
@@ -383,11 +383,7 @@ function CropMask({ crop }: { crop: CanvasImageCropRect }) {
   );
 }
 
-function moveCrop(
-  crop: CanvasImageCropRect,
-  dx: number,
-  dy: number,
-): CanvasImageCropRect {
+function moveCrop(crop: ImageCropRect, dx: number, dy: number): ImageCropRect {
   return {
     ...crop,
     x: clamp(crop.x + dx, 0, 1 - crop.width),
@@ -396,13 +392,13 @@ function moveCrop(
 }
 
 function resizeCrop(
-  crop: CanvasImageCropRect,
+  crop: ImageCropRect,
   dx: number,
   dy: number,
   handle: ResizeHandle,
   aspectRatio: number | null,
   box: DOMRect,
-): CanvasImageCropRect {
+): ImageCropRect {
   const next = { ...crop };
   if (handle.includes("e")) next.width = crop.width + dx;
   if (handle.includes("s")) next.height = crop.height + dy;
@@ -470,10 +466,10 @@ function resolveRatio(
 }
 
 function fitCropToRatio(
-  crop: CanvasImageCropRect,
+  crop: ImageCropRect,
   ratio: number,
   image: { width: number; height: number },
-): CanvasImageCropRect {
+): ImageCropRect {
   const normalizedRatio = ratio * (image.height / image.width);
   let width = crop.width;
   let height = width / normalizedRatio;
@@ -497,7 +493,7 @@ function fitCropToRatio(
   };
 }
 
-function cropStyle(crop: CanvasImageCropRect) {
+function cropStyle(crop: ImageCropRect) {
   return {
     left: `${crop.x * 100}%`,
     top: `${crop.y * 100}%`,

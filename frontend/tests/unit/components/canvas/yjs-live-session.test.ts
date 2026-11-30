@@ -1,3 +1,4 @@
+import * as mediaAPI from "@/api/media";
 import * as publishMedia from "@/components/canvas/publish-media";
 import {
   openCanvasPendingJournal,
@@ -40,7 +41,11 @@ import {
   type ServiceDocument,
 } from "@glowloom/canvas/service-document";
 import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { RequestError } from "@/lib/request";
+import {
+  getCreationScope,
+  RequestError,
+  setCreationScope,
+} from "@/lib/request";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { webcrypto } from "node:crypto";
 import { changeCanvasColorTags } from "@/components/canvas-editor/lib/canvas-color-tags.ts";
@@ -2606,6 +2611,279 @@ it("a 15-second save confirmation timeout keeps in-flight connection admission c
   } finally {
     vi.useRealTimers();
   }
+});
+
+async function imageDerivationFixture() {
+  const f = setup(false, undefined, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: crypto.randomUUID() },
+    });
+  });
+  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(true));
+  const source = f.client.getSnapshot().document!.nodes[0];
+  const children = ["YQ==", "Yg=="].map((bytes) =>
+    createCanvasNode(
+      "image",
+      { x: 500, y: 20 },
+      {
+        content: `data:image/png;base64,${bytes}`,
+      },
+    ),
+  );
+  const assets = children.map(() => ({
+    asset: {
+      id: crypto.randomUUID(),
+      project_id: f.state.document.project_id,
+      kind: "image",
+      revision: 2,
+    },
+  }));
+  const upload = vi.spyOn(mediaAPI, "uploadMediaAsset");
+  const submissions = () =>
+    f.sockets[0].sent.filter((packet) => packet.type === "yjs_submit");
+  return { ...f, source, children, assets, upload, submissions };
+}
+
+it("publishes no partial derivation, reuses prepared receipts, and commits every node and source edge together", async () => {
+  const f = await imageDerivationFixture();
+  let rejectSecond!: (reason: Error) => void;
+  f.upload
+    .mockResolvedValueOnce(f.assets[0])
+    .mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (rejectSecond = reject)),
+    )
+    .mockResolvedValueOnce(f.assets[1]);
+  const publish = f.client.beginImageDerivation(
+    f.source,
+    new AbortController().signal,
+  );
+  const first = publish.submit(f.children);
+  const failure = expect(first).rejects.toThrow("second upload failed");
+  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(2));
+  expect(f.client.getSnapshot().document!.nodes.map((node) => node.id)).toEqual(
+    [f.source.id],
+  );
+  expect(f.submissions()).toEqual([]);
+  rejectSecond(new Error("second upload failed"));
+  await failure;
+  expect(f.submissions()).toEqual([]);
+  const confirm = await publish.submit(f.children);
+  const confirmed = vi.fn();
+  const waiting = confirm().then(confirmed);
+  const key = (index: number) =>
+    f.upload.mock.calls[index][3]?.headers?.["Idempotency-Key"];
+  expect(f.upload).toHaveBeenCalledTimes(3);
+  expect(key(1)).toBeTruthy();
+  expect(key(2)).toBe(key(1));
+  expect(key(0)).not.toBe(key(1));
+  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+  const packet = f.submissions()[0];
+  const wire = packet.body as { update: string; payloadHash: string };
+  expect(confirmed).not.toHaveBeenCalled();
+  const server = new Y.Doc();
+  try {
+    Y.applyUpdate(server, Buffer.from(f.state.state, "base64"));
+    Y.applyUpdate(server, Buffer.from(wire.update, "base64"));
+    const submitted = serviceProjection(
+      readCanvasDocument(server),
+      f.state.document as unknown as ServiceDocument,
+    ) as unknown as API.DocumentDTO;
+    expect(submitted.nodes?.map((node) => node.id).sort()).toEqual(
+      [f.source.id, ...f.children.map((node) => node.id)].sort(),
+    );
+    expect(
+      submitted.edges
+        ?.map((edge) => [edge.source_node_id, edge.target_node_id])
+        .sort(),
+    ).toEqual(f.children.map((node) => [f.source.id, node.id]).sort());
+    expect(
+      submitted.nodes
+        ?.filter((node) => node.id !== f.source.id)
+        .map((node) => node.media_ref?.asset_id)
+        .sort(),
+    ).toEqual(f.assets.map(({ asset }) => asset.id).sort());
+    expect(JSON.stringify(submitted)).not.toContain("data:image/");
+    f.upload.mockRejectedValueOnce(new Error("separate media failure"));
+    const visible = f.client.getSnapshot().document!;
+    f.client.change(
+      {
+        ...visible,
+        nodes: [
+          ...visible.nodes,
+          createCanvasNode(
+            "image",
+            { x: 800, y: 500 },
+            {
+              content: "data:image/png;base64,Yw==",
+            },
+          ),
+        ],
+      },
+      true,
+    );
+    await vi.waitFor(() =>
+      expect(f.client.getSnapshot().phase).toBe("素材待重试"),
+    );
+    expect(confirmed).not.toHaveBeenCalled();
+    const graphHash = "b".repeat(64);
+    f.sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(server)).toString("base64"),
+        document: { ...submitted, revision: "2" },
+        graphHash,
+      },
+    });
+    expect(confirmed).not.toHaveBeenCalled();
+    f.sockets[0].receive({
+      type: "yjs_ack",
+      op_id: packet.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: f.state.epoch,
+        updateId: packet.op_id,
+        payloadHash: wire.payloadHash,
+        commitSeq: "1",
+        contentRevision: "2",
+        graphHash,
+        effect: "VISIBLE_CHANGE",
+        update: wire.update,
+      },
+    });
+    await waiting;
+    expect(confirmed).toHaveBeenCalledOnce();
+  } finally {
+    server.destroy();
+  }
+});
+
+it.each(["close", "access_revoked", "source_replaced"] as const)(
+  "retires derived image uploads without committing a late receipt after %s",
+  async (reason) => {
+    const f = await imageDerivationFixture();
+    const controller = new AbortController();
+    let finish!: (receipt: (typeof f.assets)[number]) => void;
+    f.upload.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const publish = f.client.beginImageDerivation(f.source, controller.signal);
+    const result = publish.submit(f.children.slice(0, 1));
+    const rejects = expect(result).rejects.toThrow();
+    await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(1));
+    const uploadSignal = f.upload.mock.calls[0][3]!.signal!;
+    if (reason === "close") controller.abort();
+    else if (reason === "access_revoked") {
+      f.sockets[0].receive({
+        type: "error",
+        status: 403,
+        code: "access_revoked",
+      });
+    } else {
+      const latest = structuredClone(f.state.document);
+      latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+      const remote = new Y.Doc();
+      try {
+        Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+        applyCanvasChanges(
+          remote,
+          serviceSnapshot(f.state.document as unknown as ServiceDocument),
+          serviceSnapshot(latest as unknown as ServiceDocument),
+          "remote",
+        );
+        f.sockets[0].receive({
+          type: "yjs_snapshot",
+          actor_id: f.actorID,
+          yjs_state: {
+            ...f.state,
+            commitSeq: "1",
+            state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString(
+              "base64",
+            ),
+            document: { ...latest, revision: "2" },
+          },
+        });
+      } finally {
+        remote.destroy();
+      }
+    }
+    await vi.waitFor(() => expect(uploadSignal.aborted).toBe(true));
+    finish(f.assets[0]);
+    await rejects;
+    expect(f.submissions()).toEqual([]);
+    expect(f.upload).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("retires the original request context before any derivative upload after a space switch", async () => {
+  const previous = getCreationScope();
+  setCreationScope(crypto.randomUUID());
+  try {
+    const f = await imageDerivationFixture();
+    const operation = f.client.beginImageDerivation(
+      f.source,
+      new AbortController().signal,
+    );
+    setCreationScope(crypto.randomUUID());
+    expect(operation.signal.aborted).toBe(true);
+    await expect(operation.submit(f.children)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(f.upload).not.toHaveBeenCalled();
+    expect(f.submissions()).toEqual([]);
+  } finally {
+    setCreationScope(previous);
+  }
+});
+
+it("validates the source again after an earlier graph write occupies the submission queue", async () => {
+  const f = await imageDerivationFixture();
+  const before = f.client.getSnapshot().document!;
+  const moved = { ...f.source, position: { x: 120, y: f.source.position.y } };
+  f.client.change({ ...before, nodes: [moved] }, true);
+  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+
+  f.upload.mockResolvedValueOnce(f.assets[0]);
+  const operation = f.client.beginImageDerivation(
+    moved,
+    new AbortController().signal,
+  );
+  const result = operation.submit(f.children.slice(0, 1));
+  const rejects = expect(result).rejects.toThrow("来源图片已变化");
+  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  expect(f.client.getSnapshot().document!.nodes).toHaveLength(1);
+
+  const latest = structuredClone(f.state.document);
+  latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+  const remote = new Y.Doc();
+  try {
+    Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(f.state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    f.sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+  } finally {
+    remote.destroy();
+  }
+  await rejects;
+  expect(f.client.getSnapshot().document!.nodes).toHaveLength(1);
+  expect(f.submissions()).toHaveLength(1);
 });
 
 it("ordinary upload edits can publish a ready subset, so connection admission rejects that entire candidate", async () => {

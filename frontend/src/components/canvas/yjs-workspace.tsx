@@ -418,6 +418,7 @@ function CollaborativeEditor({
               admitConnectionGraph: client.canAcceptConnectionGraph,
               resolveConnectionMedia: client.connectionMediaNode,
               connectDomain: domainConnector.connect,
+              beginImageDerivation: client.beginImageDerivation,
               audioConnections,
               onChange: client.change,
               textBinding: client.textBinding,

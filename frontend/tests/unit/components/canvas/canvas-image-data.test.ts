@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
-  cropDataUrl,
+  cropCanvasImage,
   resolveUpscaleSize,
-  splitDataUrl,
-  upscaleDataUrl,
+  splitCanvasImage,
+  upscaleCanvasImage,
 } from "@/components/canvas-editor/lib/canvas-image-data.ts";
+
+const wholeImage = { x: 0, y: 0, width: 1, height: 1 };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,7 +30,9 @@ it("无法解码的图片明确失败", async () => {
       }
     },
   );
-  await expect(cropDataUrl("broken")).rejects.toThrow("图片无法解码");
+  await expect(cropCanvasImage("broken", wholeImage)).rejects.toThrow(
+    "图片无法解码",
+  );
 });
 
 it("缺少 Canvas 2D 时各入口拒绝输出", async () => {
@@ -44,11 +48,13 @@ it("缺少 Canvas 2D 时各入口拒绝输出", async () => {
     },
   );
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  await expect(cropDataUrl("fixture")).rejects.toThrow("浏览器无法处理图片");
+  await expect(cropCanvasImage("fixture", wholeImage)).rejects.toThrow(
+    "浏览器无法处理图片",
+  );
   await expect(
-    splitDataUrl("fixture", { columns: 2, rows: 1 }),
+    splitCanvasImage("fixture", { columns: 2, rows: 1 }),
   ).rejects.toThrow("浏览器无法处理图片");
   await expect(
-    upscaleDataUrl("fixture", { targetLongEdge: 2048, algorithm: "high" }),
+    upscaleCanvasImage("fixture", { targetLongEdge: 2048, algorithm: "high" }),
   ).rejects.toThrow("浏览器无法处理图片");
 });

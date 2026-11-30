@@ -3,6 +3,15 @@ import type { CanvasEditorState } from "../lib/canvas-document-adapter.ts";
 import type { CanvasGenerationProjection } from "../lib/canvas-generation-projection.ts";
 import type { CanvasPendingForms } from "./canvas-recovery.ts";
 import type { NodeTextBinding } from "@glowloom/canvas/model";
+import type { CanvasNodeData } from "./canvas.ts";
+
+export type BeginCanvasImageDerivation = (
+  source: CanvasNodeData,
+  signal: AbortSignal,
+) => {
+  signal: AbortSignal;
+  submit: (images: CanvasNodeData[]) => Promise<() => Promise<void>>;
+};
 
 export type CanvasDocumentIntegration = {
   presenceOverlay?: ReactNode;
@@ -49,6 +58,7 @@ export type CanvasDocumentIntegration = {
   connectDomain?: (
     request: import("@/components/canvas/lib/canvas-domain-connection").CanvasDomainConnectionRequest,
   ) => Promise<string>;
+  beginImageDerivation?: BeginCanvasImageDerivation;
   audioConnections?: {
     prepare?: (sources: CanvasEditorState["nodes"]) => void;
     preview: (

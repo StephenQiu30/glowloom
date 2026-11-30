@@ -1,6 +1,6 @@
 import type { CanvasNodeData } from "../types/canvas.ts";
 
-function contentIdentity(node: CanvasNodeData) {
+export function canvasContentReferenceIdentity(node: CanvasNodeData) {
   const ref = node.documentData?.fileReferences?.find(
     (value) => value.purpose === "CONTENT",
   );
@@ -30,12 +30,12 @@ export function retainCanvasMediaPreviews(
     )
       return node;
     const old = before.get(node.id);
-    const identity = contentIdentity(node);
+    const identity = canvasContentReferenceIdentity(node);
     if (
       !old ||
       old.type !== node.type ||
       !identity ||
-      identity !== contentIdentity(old) ||
+      identity !== canvasContentReferenceIdentity(old) ||
       !old.metadata?.content
     )
       return node;

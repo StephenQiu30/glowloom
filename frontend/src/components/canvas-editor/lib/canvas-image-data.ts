@@ -22,34 +22,38 @@ export type ImageSplitParams = {
   verticalLines?: number[];
 };
 
-export type ImageSplitPiece = {
-  row: number;
-  column: number;
+export type CanvasImagePixels = {
   dataUrl: string;
+  width: number;
+  height: number;
 };
 
-export async function cropDataUrl(dataUrl: string, crop?: ImageCropRect) {
-  const image = await loadImage(dataUrl);
-  if (crop) {
-    return drawCrop(
-      image,
-      Math.floor(crop.x * image.width),
-      Math.floor(crop.y * image.height),
-      Math.ceil(crop.width * image.width),
-      Math.ceil(crop.height * image.height),
-    );
-  }
-  const size = Math.min(image.width, image.height);
-  const sx = Math.max(0, Math.floor((image.width - size) / 2));
-  const sy = Math.max(0, Math.floor((image.height - size) / 2));
-  return drawCrop(image, sx, sy, size, size);
+type ImageSplitPiece = CanvasImagePixels & {
+  row: number;
+  column: number;
+};
+
+export async function cropCanvasImage(
+  dataUrl: string,
+  crop: ImageCropRect,
+  signal?: AbortSignal,
+) {
+  const image = await loadImage(dataUrl, signal);
+  return drawCrop(
+    image,
+    Math.floor(crop.x * image.width),
+    Math.floor(crop.y * image.height),
+    Math.ceil(crop.width * image.width),
+    Math.ceil(crop.height * image.height),
+  );
 }
 
-export async function splitDataUrl(
+export async function splitCanvasImage(
   dataUrl: string,
   params: ImageSplitParams,
+  signal?: AbortSignal,
 ): Promise<ImageSplitPiece[]> {
-  const image = await loadImage(dataUrl);
+  const image = await loadImage(dataUrl, signal);
   const xCuts = buildSplitCuts(
     params.verticalLines,
     image.width,
@@ -68,7 +72,7 @@ export async function splitDataUrl(
     for (let column = 0; column < xCuts.length - 1; column += 1) {
       const sx = xCuts[column];
       const sw = xCuts[column + 1] - sx;
-      pieces.push({ row, column, dataUrl: drawCrop(image, sx, sy, sw, sh) });
+      pieces.push({ row, column, ...drawCrop(image, sx, sy, sw, sh) });
     }
   }
 
@@ -94,11 +98,12 @@ function buildSplitCuts(
   ];
 }
 
-export async function upscaleDataUrl(
+export async function upscaleCanvasImage(
   dataUrl: string,
   params: ImageUpscaleParams,
+  signal?: AbortSignal,
 ) {
-  const image = await loadImage(dataUrl);
+  const image = await loadImage(dataUrl, signal);
   const { width, height } = resolveUpscaleSize(
     image.width,
     image.height,
@@ -146,7 +151,7 @@ function drawCrop(
   const context = canvas.getContext("2d");
   if (!context) throw new Error("浏览器无法处理图片");
   context.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/png");
+  return canvasPixels(canvas);
 }
 
 function drawStepUpscale(
@@ -185,14 +190,24 @@ function drawResize(
   height: number,
   algorithm: ImageUpscaleAlgorithm,
 ) {
-  return drawResizeCanvas(
-    source,
-    sourceWidth,
-    sourceHeight,
-    width,
-    height,
-    algorithm,
-  ).toDataURL("image/png");
+  return canvasPixels(
+    drawResizeCanvas(
+      source,
+      sourceWidth,
+      sourceHeight,
+      width,
+      height,
+      algorithm,
+    ),
+  );
+}
+
+function canvasPixels(canvas: HTMLCanvasElement): CanvasImagePixels {
+  return {
+    dataUrl: canvas.toDataURL("image/png"),
+    width: canvas.width,
+    height: canvas.height,
+  };
 }
 
 function drawResizeCanvas(
@@ -224,12 +239,30 @@ function drawResizeCanvas(
   return canvas;
 }
 
-function loadImage(dataUrl: string) {
+function loadImage(dataUrl: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
+    const cleanup = () => {
+      image.onload = null;
+      image.onerror = null;
+      signal?.removeEventListener("abort", abort);
+    };
+    const abort = () => {
+      cleanup();
+      image.removeAttribute("src");
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", abort, { once: true });
     image.crossOrigin = "anonymous";
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("图片无法解码"));
+    image.onload = () => {
+      cleanup();
+      resolve(image);
+    };
+    image.onerror = () => {
+      cleanup();
+      reject(new Error("图片无法解码"));
+    };
     image.src = dataUrl;
   });
 }

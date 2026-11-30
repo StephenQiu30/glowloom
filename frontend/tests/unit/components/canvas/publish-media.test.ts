@@ -75,11 +75,12 @@ it("部分上传失败及图提交重试复用原请求身份和成功素材", a
 
 it("拒绝跨项目回执，取消后的迟到成功仅保留回执", async () => {
   const { state, project, assets, receipts } = derivedImages();
+  const single = { ...state, nodes: state.nodes.slice(0, 1) };
   upload.mockResolvedValueOnce({
     asset: { ...assets[0], project_id: "other" },
   });
   await expect(
-    publishCanvasMedia(state, project, receipts, new AbortController().signal),
+    publishCanvasMedia(single, project, receipts, new AbortController().signal),
   ).rejects.toThrow("素材上传回执无效");
   expect(receipts.get("a")?.asset).toBeUndefined();
   const abort = new AbortController();
@@ -88,7 +89,7 @@ it("拒绝跨项目回执，取消后的迟到成功仅保留回执", async () =
     return { asset: assets[0] };
   });
   await expect(
-    publishCanvasMedia(state, project, receipts, abort.signal),
+    publishCanvasMedia(single, project, receipts, abort.signal),
   ).rejects.toMatchObject({
     name: "AbortError",
   });
