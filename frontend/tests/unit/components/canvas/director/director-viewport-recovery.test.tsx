@@ -1,19 +1,38 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+import {
+  directorTransform,
+  emptyDirectorConfig,
+  type DirectorObject,
+} from "@/components/canvas-editor/director/director-model.ts";
+import type { DirectorSceneCallbacks } from "@/components/canvas/director/director-scene";
+import { getRequestContext, setCreationScope } from "@/lib/request";
+
+type EngineCallbacks = Pick<
+  DirectorSceneCallbacks,
+  "onContextState" | "loadAsset"
+>;
+
 const state = vi.hoisted(() => ({
   engines: [] as Array<Record<string, ReturnType<typeof vi.fn>>>,
-  callbacks: [] as Array<{ onContextState: (value: boolean) => void }>,
+  callbacks: [] as EngineCallbacks[],
+  preview: vi.fn(),
+  glb: vi.fn(),
 }));
+vi.mock("@/api/media", () => ({ getMediaPreview: state.preview }));
 vi.mock("@/components/canvas/director/director-scene", () => ({
   disposeDirectorObject: vi.fn(),
-  loadDirectorGLB: vi.fn(),
+  loadDirectorGLB: state.glb,
   DirectorScene: class {
-    constructor(
-      _host: unknown,
-      callbacks: { onContextState: (value: boolean) => void },
-    ) {
+    constructor(_host: unknown, callbacks: EngineCallbacks) {
       const engine = Object.fromEntries(
         [
           "setViews",
@@ -43,10 +62,20 @@ vi.mock("@/components/canvas/director/director-scene", () => ({
     }
   },
 }));
-it("recreates a lost context, disposes the old runtime, and reapplies scene/view/target contracts", () => {
+beforeEach(() => setCreationScope("space-a"));
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+  state.engines.length = 0;
+  state.callbacks.length = 0;
+  state.preview.mockReset();
+  state.glb.mockReset();
+});
+
+function viewportProps() {
   const scene = emptyDirectorConfig(),
     camera = scene.cameras[0].id;
-  const props = {
+  return {
     scene,
     time: 0,
     selected: { kind: "camera" as const, id: camera },
@@ -54,6 +83,8 @@ it("recreates a lost context, disposes the old runtime, and reapplies scene/view
     tool: "translate" as const,
     writable: true,
     projectID: "project",
+    context: getRequestContext(),
+    documentEpoch: "epoch-a",
     compact: false,
     focus: 0,
     views: {
@@ -67,10 +98,17 @@ it("recreates a lost context, disposes the old runtime, and reapplies scene/view
     onGestureStart: vi.fn(),
     onTransform: vi.fn(),
     onError: vi.fn(),
+    onCaptureReady: vi.fn(),
   };
+}
+
+it("recreates a lost context, disposes the old runtime, and reapplies scene/view/target contracts", () => {
+  const props = viewportProps();
+  const scene = props.scene;
+  const camera = scene.cameras[0].id;
   const view = render(<DirectorViewport {...props} />);
   expect(state.engines).toHaveLength(1);
-  act(() => state.callbacks[0].onContextState(true));
+  act(() => state.callbacks[0].onContextState?.(true));
   expect(screen.getByRole("alert").textContent).toContain("场景数据已保留");
   fireEvent.click(screen.getByRole("button", { name: "恢复视口" }));
   expect(state.engines).toHaveLength(2);
@@ -99,4 +137,72 @@ it("recreates a lost context, disposes the old runtime, and reapplies scene/view
   expect(state.engines[1].standardView).toHaveBeenCalledWith("top");
   view.unmount();
   expect(state.engines[1].dispose).toHaveBeenCalledTimes(1);
+});
+
+const projectObject: DirectorObject = {
+  id: "object",
+  kind: "model",
+  asset_id: "asset",
+  name: "模型",
+  transform: directorTransform(),
+  color: "#ffffff",
+  visible: true,
+  cast_shadow: true,
+  receive_shadow: true,
+  keyframes: [],
+};
+
+it("同一视口授权退休时取消读取、撤下 GPU 与拍摄能力，旧实例不能重读", async () => {
+  const old = Promise.withResolvers<unknown>();
+  state.preview.mockReturnValue(old.promise);
+  const props = viewportProps();
+  const view = render(<DirectorViewport {...props} />);
+  const load = state.callbacks[0].loadAsset;
+  const signal = new AbortController().signal;
+  const oldResult = load(projectObject, signal).catch(
+    (error: unknown) => error,
+  );
+  await waitFor(() => expect(state.preview).toHaveBeenCalledOnce());
+  const readSignal = state.preview.mock.calls[0][1].signal as AbortSignal;
+  act(() => {
+    setCreationScope("space-b");
+    expect.soft(readSignal.aborted).toBe(true);
+  });
+  old.resolve({
+    asset: { id: "asset", project_id: "project", kind: "model" },
+    url: "https://example.test/old.glb",
+    expires_at: new Date(Date.now() + 60000).toISOString(),
+  });
+  await oldResult;
+  expect(state.engines[0].dispose).toHaveBeenCalledTimes(1);
+  expect(props.onCaptureReady).toHaveBeenLastCalledWith(null);
+  expect(state.glb).not.toHaveBeenCalled();
+  await expect(
+    load({ ...projectObject, asset_id: "other" }, signal),
+  ).rejects.toThrow();
+  expect(state.preview).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(state.engines[0].dispose).toHaveBeenCalledTimes(1);
+});
+
+it("画布代次变化时结束旧视口并向新运行实例重放当前场景", () => {
+  const props = viewportProps();
+  const view = render(<DirectorViewport {...props} />);
+  act(() => state.callbacks[0].onContextState?.(true));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  view.rerender(<DirectorViewport {...props} documentEpoch="epoch-b" />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(state.engines[0].dispose).toHaveBeenCalledOnce();
+  expect(state.engines[1].update).toHaveBeenCalledWith(
+    props.scene,
+    props.time,
+    props.selected,
+    props.tool,
+    props.writable,
+  );
+  expect(state.engines[1].restoreDirectorView).toHaveBeenCalledWith({
+    position: [3, 4, 5],
+    target: [0, 1, 0],
+    fov: 50,
+  });
 });

@@ -197,6 +197,25 @@ export async function loadDirectorGLB(
   model.scene.animations = model.animations;
   return model.scene;
 }
+
+export async function loadDirectorTexture(url: string, signal: AbortSignal) {
+  // eslint-disable-next-line no-restricted-syntax -- Read authorized object-store bytes, not a business API.
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("图片文件读取失败");
+  const bytes = await response.blob();
+  signal.throwIfAborted();
+  const localURL = URL.createObjectURL(bytes);
+  try {
+    const texture = await new THREE.TextureLoader().loadAsync(localURL);
+    if (signal.aborted) {
+      texture.dispose();
+      signal.throwIfAborted();
+    }
+    return texture;
+  } finally {
+    URL.revokeObjectURL(localURL);
+  }
+}
 export type DirectorSceneCallbacks = {
   onSelect: (selection: DirectorSelection | null) => void;
   onPlace?: (position: number[]) => void;

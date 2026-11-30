@@ -1,10 +1,18 @@
 import * as THREE from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { disposeDirectorObject } from "@/components/canvas/director/director-scene";
+type ResourceEntry = {
+  controller: AbortController;
+  pending: Promise<THREE.Object3D>;
+  template?: THREE.Object3D;
+  consumers: number;
+};
+
 /** A viewport-owned cache. Every display owns its geometry, material, texture and skeleton. */
 export class DirectorResources {
   private controller = new AbortController();
-  private entries = new Map<string, Promise<THREE.Object3D>>();
+  private entries = new Map<string, ResourceEntry>();
+
   async load(
     key: string,
     loader: (signal: AbortSignal) => Promise<THREE.Object3D>,
@@ -12,24 +20,56 @@ export class DirectorResources {
   ) {
     signal.throwIfAborted();
     this.controller.signal.throwIfAborted();
-    let pending = this.entries.get(key);
-    if (!pending) {
-      pending = loader(this.controller.signal).then((value) => {
-        if (this.controller.signal.aborted) {
-          disposeDirectorObject(value);
-          this.controller.signal.throwIfAborted();
-        }
-        return value;
-      });
-      this.entries.set(key, pending);
-      const current = pending;
-      void pending.catch(() => {
-        if (this.entries.get(key) === current) this.entries.delete(key);
-      });
+    const entry = this.entries.get(key) ?? this.read(key, loader);
+    entry.consumers++;
+    const lifetime = AbortSignal.any([signal, entry.controller.signal]);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      entry.consumers--;
+      if (!entry.consumers && !entry.template) this.drop(key, entry);
+      this.trim();
+    };
+    let cancel!: () => void;
+    const cancellation = new Promise<never>((_, reject) => {
+      cancel = () => {
+        release();
+        reject(lifetime.reason);
+      };
+      lifetime.addEventListener("abort", cancel, { once: true });
+    });
+    try {
+      const template = await Promise.race([entry.pending, cancellation]);
+      lifetime.throwIfAborted();
+      return this.copy(template);
+    } finally {
+      lifetime.removeEventListener("abort", cancel);
+      release();
     }
-    const template = await pending;
-    signal.throwIfAborted();
-    this.controller.signal.throwIfAborted();
+  }
+
+  private read(
+    key: string,
+    loader: (signal: AbortSignal) => Promise<THREE.Object3D>,
+  ) {
+    const controller = new AbortController();
+    const pending = Promise.resolve().then(async () => {
+      controller.signal.throwIfAborted();
+      const template = await loader(controller.signal);
+      if (controller.signal.aborted) {
+        disposeDirectorObject(template);
+        controller.signal.throwIfAborted();
+      }
+      entry.template = template;
+      return template;
+    });
+    const entry: ResourceEntry = { controller, pending, consumers: 0 };
+    this.entries.set(key, entry);
+    return entry;
+  }
+
+  private copy(template: THREE.Object3D) {
     const model = clone(template);
     const geometries = new Map<THREE.BufferGeometry, THREE.BufferGeometry>(),
       materials = new Map<THREE.Material, THREE.Material>(),
@@ -50,7 +90,12 @@ export class DirectorResources {
       return value;
     };
     model.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
+      if (
+        !(object instanceof THREE.Mesh) &&
+        !(object instanceof THREE.Line) &&
+        !(object instanceof THREE.Points)
+      )
+        return;
       if (!geometries.has(object.geometry))
         geometries.set(object.geometry, object.geometry.clone());
       object.geometry = geometries.get(object.geometry)!;
@@ -59,18 +104,26 @@ export class DirectorResources {
         : material(object.material);
     });
     model.animations = template.animations;
-    // Bound abandoned assets without sharing GPU ownership with live clones.
-    while (this.entries.size > 32) {
-      const oldest = this.entries.entries().next().value!;
-      this.entries.delete(oldest[0]);
-      void oldest[1].then(disposeDirectorObject, () => {});
-    }
     return model;
   }
+
+  private drop(key: string, entry: ResourceEntry) {
+    if (this.entries.get(key) !== entry) return;
+    this.entries.delete(key);
+    entry.controller.abort();
+    if (entry.template) disposeDirectorObject(entry.template);
+  }
+
+  private trim() {
+    if (this.entries.size <= 32) return;
+    for (const [key, entry] of this.entries) {
+      if (entry.template && !entry.consumers) this.drop(key, entry);
+      if (this.entries.size <= 32) break;
+    }
+  }
+
   dispose() {
     this.controller.abort();
-    for (const pending of this.entries.values())
-      void pending.then(disposeDirectorObject, () => {});
-    this.entries.clear();
+    for (const [key, entry] of this.entries) this.drop(key, entry);
   }
 }

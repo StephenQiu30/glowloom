@@ -1,14 +1,15 @@
 "use client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { DirectorNodePoses } from "./director-workspaces.ts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import * as THREE from "three";
-import { getMediaPreview } from "@/api/media";
-import { requirePreview } from "@/components/media/library";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import type { RequestContext } from "@/lib/request";
 import {
   DirectorScene,
   loadDirectorGLB,
+  loadDirectorTexture,
   disposeDirectorObject,
   type DirectorTool,
 } from "@/components/canvas/director/director-scene";
@@ -50,6 +51,8 @@ type Props = {
   tool: DirectorTool;
   writable: boolean;
   projectID: string;
+  context: RequestContext;
+  documentEpoch: string | null;
   compact: boolean;
   focus: number;
   onSelect: (v: DirectorSelection | null) => void;
@@ -69,27 +72,41 @@ type Props = {
   onCaptureReady?: (capture: (() => Promise<Blob>) | null) => void;
 };
 export function DirectorViewport(props: Props) {
-  const [contextLost, setContextLost] = useState(false);
+  const { context, documentEpoch, projectID, compact } = props;
+  const [lostViewport, setLostViewport] = useState<string | null>(null);
   const [recoveryEpoch, setRecoveryEpoch] = useState(0);
-  const savedView = useRef<ReturnType<DirectorScene["directorView"]> | null>(
-    null,
-  );
+  const viewportKey = JSON.stringify([
+    projectID,
+    context.key,
+    documentEpoch,
+    compact,
+    recoveryEpoch,
+  ]);
+  const savedView = useRef<{
+    projectID: string;
+    context: RequestContext;
+    view: ReturnType<DirectorScene["directorView"]>;
+  } | null>(null);
   const axisButtons = useRef<(HTMLButtonElement | null)[]>([]);
   const host = useRef<HTMLDivElement>(null),
     runtime = useRef<DirectorScene | null>(null),
     latest = useRef(props);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = props;
   }, [props]);
-  useEffect(() => {
-    if (!host.current) return;
+  useLayoutEffect(() => {
+    if (!host.current || !documentEpoch || !context.isCurrent()) return;
     let engine: DirectorScene;
+    let disposed = false;
     const resources = new DirectorResources();
     try {
       engine = new DirectorScene(
         host.current,
         {
-          onContextState: setContextLost,
+          onContextState: (lost) => {
+            if (!disposed && context.isCurrent())
+              setLostViewport(lost ? viewportKey : null);
+          },
           onOrientation: (rotation) => {
             const inverse = rotation.clone().invert();
             [
@@ -190,26 +207,21 @@ export function DirectorViewport(props: Props) {
             }
             if (!object.asset_id) throw new Error("缺少正式素材身份");
             const assetID = object.asset_id;
+            const kind = object.kind === "billboard" ? "image" : "model";
             const loaded = await resources.load(
               `${object.kind}:${assetID}`,
               async (lifetime) => {
-                const preview = await getMediaPreview(
-                  { pid: props.projectID, asset_id: assetID },
-                  { signal: lifetime },
+                const { asset, url } = await readProjectMediaPreview(
+                  projectID,
+                  assetID,
+                  lifetime,
+                  { expected: { kind } },
                 );
-                const kind = object.kind === "billboard" ? "image" : "model";
-                if (
-                  preview.asset?.project_id !== props.projectID ||
-                  preview.asset?.kind !== kind
-                )
-                  throw new Error("素材归属或类型不匹配");
-                const url = requirePreview(preview, assetID);
                 lifetime.throwIfAborted();
                 if (kind === "model") return loadDirectorGLB(url, lifetime);
-                const texture = await new THREE.TextureLoader().loadAsync(url);
+                const texture = await loadDirectorTexture(url, lifetime);
                 texture.colorSpace = THREE.SRGBColorSpace;
-                const aspect =
-                  (preview.asset.width ?? 1) / (preview.asset.height ?? 1);
+                const aspect = (asset.width ?? 1) / (asset.height ?? 1);
                 const mesh = new THREE.Mesh(
                   new THREE.PlaneGeometry(aspect * 2, 2),
                   new THREE.MeshStandardMaterial({
@@ -240,13 +252,13 @@ export function DirectorViewport(props: Props) {
             return loaded;
           },
         },
-        props.compact,
+        compact,
       );
       runtime.current = engine;
-      if (savedView.current) {
-        engine.restoreDirectorView(savedView.current);
-        savedView.current = null;
-      }
+      const previous = savedView.current;
+      savedView.current = null;
+      if (previous?.context === context && previous.projectID === projectID)
+        engine.restoreDirectorView(previous.view);
       latest.current.onGroundReady?.((selection) =>
         engine.groundSelection(selection),
       );
@@ -264,7 +276,15 @@ export function DirectorViewport(props: Props) {
       );
       return;
     }
-    return () => {
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
+      context.signal.removeEventListener("abort", dispose);
+      savedView.current = context.isCurrent()
+        ? { projectID, context, view: engine.directorView() }
+        : null;
+      if (!context.isCurrent()) setLostViewport(null);
+      runtime.current = null;
       latest.current.onGroundReady?.(null);
       latest.current.onCaptureReady?.(null);
       latest.current.onVideoReady?.(null);
@@ -273,9 +293,11 @@ export function DirectorViewport(props: Props) {
       latest.current.onNodePosesReady?.(null);
       engine.dispose();
       resources.dispose();
-      runtime.current = null;
     };
-  }, [props.projectID, props.compact, recoveryEpoch]);
+    context.signal.addEventListener("abort", dispose, { once: true });
+    if (!context.isCurrent()) dispose();
+    return dispose;
+  }, [context, projectID, compact, documentEpoch, viewportKey]);
   useEffect(() => {
     const view = props.views;
     if (view)
@@ -286,10 +308,17 @@ export function DirectorViewport(props: Props) {
         view.width,
         view,
       );
-  }, [props.views, recoveryEpoch]);
+  }, [props.views, context, projectID, compact, documentEpoch, recoveryEpoch]);
   useEffect(() => {
     runtime.current?.setPlacement(props.placement ?? null);
-  }, [props.placement, recoveryEpoch]);
+  }, [
+    props.placement,
+    context,
+    projectID,
+    compact,
+    documentEpoch,
+    recoveryEpoch,
+  ]);
   useEffect(() => {
     runtime.current?.setTargetCamera(props.targetCameraID ?? null);
     runtime.current?.setPreviewObject(props.previewObjectID ?? null);
@@ -308,6 +337,10 @@ export function DirectorViewport(props: Props) {
     props.writable,
     props.targetCameraID,
     props.previewObjectID,
+    context,
+    projectID,
+    compact,
+    documentEpoch,
     recoveryEpoch,
   ]);
   useEffect(() => {
@@ -364,14 +397,12 @@ export function DirectorViewport(props: Props) {
         </div>
       )}
 
-      {contextLost && (
+      {lostViewport === viewportKey && (
         <Alert role="alert">
           <AlertDescription>
             <p>三维视口暂时中断，场景数据已保留</p>
             <Button
               onClick={() => {
-                savedView.current = runtime.current?.directorView() ?? null;
-                setContextLost(false);
                 setRecoveryEpoch((value) => value + 1);
               }}
             >

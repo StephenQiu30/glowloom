@@ -50,10 +50,7 @@ export function useProjectPreview(
   useLayoutEffect(() => {
     if (!available || !context.isCurrent()) return;
     const lease = retainProjectPreview(context, projectID, assetID, {
-      expected:
-        revision === undefined || kind === undefined
-          ? undefined
-          : { revision, kind },
+      expected: kind === undefined ? undefined : { kind, revision },
       allowDevelopmentURL,
     });
     const controller = new AbortController();

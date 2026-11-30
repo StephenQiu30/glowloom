@@ -495,7 +495,39 @@ function DirectorWorkspace({
     projectID: string;
   } | null>(null);
   const backgroundRequest = useRef<AbortController | null>(null);
-  const backgroundEpoch = client.getDocumentEpoch();
+  const documentEpoch = client.getDocumentEpoch();
+  const [previewOwner, setPreviewOwner] = useState({
+    client,
+    epoch: documentEpoch,
+    generation: 0,
+  });
+  if (previewOwner.client !== client || previewOwner.epoch !== documentEpoch) {
+    setPreviewOwner({
+      client,
+      epoch: documentEpoch,
+      generation: previewOwner.generation + 1,
+    });
+    setPlacement(null);
+    setPath(null);
+    setPreviewScene(null);
+    setMotionPreview(null);
+    setModelInfo({});
+    setPlaying(false);
+  }
+  const committedPreviewOwner = useRef<typeof previewOwner | null>(null);
+  useLayoutEffect(() => {
+    committedPreviewOwner.current = previewOwner;
+    return () => {
+      committedPreviewOwner.current = null;
+    };
+  }, [previewOwner]);
+  function canPublishPreview() {
+    return (
+      committedPreviewOwner.current === previewOwner &&
+      assetContext.isCurrent() &&
+      documentEpoch === client.getDocumentEpoch()
+    );
+  }
   const cancelBackgroundRequest = useCallback(() => {
     backgroundRequest.current?.abort();
     backgroundRequest.current = null;
@@ -508,7 +540,7 @@ function DirectorWorkspace({
       client,
       nodeID,
       projectID,
-      backgroundEpoch,
+      documentEpoch,
       scene?.mode,
       readOnly,
     ],
@@ -1560,6 +1592,8 @@ function DirectorWorkspace({
             </div>
           )}
           <DirectorViewport
+            context={assetContext}
+            documentEpoch={documentEpoch}
             views={views}
             previewObjectID={motionPreview?.object.id ?? null}
             targetCameraID={
@@ -2066,7 +2100,11 @@ function DirectorWorkspace({
                         />
                       )}
                       <DirectorMotionLibrary
-                        key={`${object.id}:${scene.mode}`}
+                        key={JSON.stringify([
+                          previewOwner.generation,
+                          object.id,
+                          scene.mode,
+                        ])}
                         object={object}
                         info={modelInfo[object.id]}
                         dynamic={scene.mode === "dynamic"}
@@ -2074,10 +2112,13 @@ function DirectorWorkspace({
                         duration={duration}
                         disabled={readOnly || !!object.locked}
                         onChange={(patch) => {
+                          if (!canPublishPreview()) return;
                           setMotionPreview(null);
                           edit({ type: "entity", selection: selected, patch });
                         }}
-                        onPreview={setMotionPreview}
+                        onPreview={(preview) => {
+                          if (canPublishPreview()) setMotionPreview(preview);
+                        }}
                         onCapturePose={() => poses.current?.()[object.id] ?? {}}
                       />
                       <DirectorMotionEditor
@@ -2725,11 +2766,14 @@ function DirectorWorkspace({
           time={currentTime}
           disabled={readOnly}
           onPreview={(next, start) => {
+            if (!canPublishPreview() || path.epoch !== documentEpoch) return;
             setPreviewScene(next);
             setTime(start);
             setPlaying(true);
           }}
-          onApply={(next) => save(next, path.document, path.epoch)}
+          onApply={(next) =>
+            canPublishPreview() && save(next, path.document, path.epoch)
+          }
           onClose={() => {
             setPath(null);
             setPreviewScene(null);

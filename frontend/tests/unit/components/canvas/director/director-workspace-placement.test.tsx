@@ -10,7 +10,10 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { CanvasDirectorWorkspace } from "@/components/canvas-editor/director/canvas-director-workspace.tsx";
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+import {
+  directorTransform,
+  emptyDirectorConfig,
+} from "@/components/canvas-editor/director/director-model.ts";
 import {
   activeDirectorScene,
   migrateDirectorDocument,
@@ -392,7 +395,7 @@ it.each(["epoch", "mode", "readonly"] as const)(
   },
 );
 
-it.each(["epoch", "mode", "readonly", "conflict"] as const)(
+it.each(["mode", "readonly", "conflict"] as const)(
   "does not insert a staged model after %s changes",
   async (scope) => {
     const { scene, changeScope } = mount();
@@ -403,6 +406,20 @@ it.each(["epoch", "mode", "readonly", "conflict"] as const)(
     expect((await findFeedback()).textContent).toBeTruthy();
   },
 );
+
+it("换代后视口收到当前正式场景，不会重读旧待放置模型", async () => {
+  const { scene, changeScope, client } = mount();
+  fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
+  await act(async () => captured.picker!.onAdd([model]));
+  expect(captured.viewport!.scene.objects[0].asset_id).toBe(model.id);
+  expect(captured.viewport!.placement).toBeTruthy();
+  changeScope("epoch");
+  expect(captured.viewport!.documentEpoch).toBe("new-epoch");
+  expect(captured.viewport!.placement).toBeUndefined();
+  expect(captured.viewport!.scene).toEqual(scene());
+  expect(captured.viewport!.scene.objects).toEqual([]);
+  expect(client.changeDirector).not.toHaveBeenCalled();
+});
 
 it("queues project models as actors and preserves remaining assets when placement is cancelled", async () => {
   const { client, scene } = mount();
@@ -780,4 +797,61 @@ it("取消已有放置时终止后续在途的项目核验", async () => {
   await act(async () => pending.resolve({ asset }));
   expect(captured.viewport!.placement).toBeUndefined();
   expect(client.changeDirector).not.toHaveBeenCalled();
+});
+
+async function selectedModelWithMotion() {
+  const workspace = mount();
+  await importModel();
+  act(() => captured.viewport!.onPlace!([1, 0, 2]));
+  const object = workspace.scene().objects[0];
+  const pelvis = directorTransform();
+  act(() => {
+    captured.viewport!.onModelInfo?.({
+      objectID: object.id,
+      assetID: object.asset_id!,
+      animations: [{ name: "Walk_Loop", duration: 1 }],
+      bones: ["pelvis"],
+      rest: { pelvis },
+    });
+    captured.viewport!.onPosesReady?.(() => ({ [object.id]: { pelvis } }));
+  });
+  return { ...workspace, object };
+}
+
+it("换代后即使正式对象完全相同，旧动作帧也不能重新写入预演", async () => {
+  const { changeScope } = await selectedModelWithMotion();
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockReturnValue(801);
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "预览行走" }));
+    fireEvent.click(screen.getByRole("button", { name: "播放预览" }));
+    const tick = raf.mock.lastCall?.[0];
+    expect(tick).toBeDefined();
+    expect(captured.viewport!.previewObjectID).toBeTruthy();
+    changeScope("epoch");
+    expect.soft(cancel).toHaveBeenCalledWith(801);
+    act(() => tick!(20));
+    expect(captured.viewport!.previewObjectID).toBeNull();
+  } finally {
+    raf.mockRestore();
+    cancel.mockRestore();
+  }
+});
+
+it("保存姿势在动态读取期间换代时，不能把旧姿势交给新场景", async () => {
+  const { changeScope, client, scene } = await selectedModelWithMotion();
+  client.changeDirector.mockClear();
+  const save = screen.getByRole("button", { name: "保存姿势为片段" });
+  expect((save as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(save);
+  changeScope("epoch");
+  await act(async () => {
+    await import("@/components/canvas-editor/director/director-motion-library-runtime.ts");
+  });
+  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(scene().objects[0].motion_library ?? []).toEqual([]);
 });

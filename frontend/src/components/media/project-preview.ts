@@ -7,7 +7,7 @@ import {
 import { requirePreview } from "./library";
 
 export type ProjectPreviewSelection = {
-  expected?: { revision: number; kind: string };
+  expected?: { kind: string; revision?: number };
   allowDevelopmentURL?: boolean;
 };
 
@@ -25,7 +25,9 @@ export async function readProjectMediaPreview(
   if (
     asset?.project_id !== projectID ||
     (expected &&
-      (asset.revision !== expected.revision || asset.kind !== expected.kind))
+      (asset.kind !== expected.kind ||
+        (expected.revision !== undefined &&
+          asset.revision !== expected.revision)))
   )
     throw new RequestError("invalid_receipt");
   return {

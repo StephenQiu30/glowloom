@@ -58,9 +58,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each([true, false])(
-  "previews the entire extended path without saving and restores the original duration on cancel (loop=%s)",
-  async (loop) => {
+it.each([
+  { loop: true, restore: false },
+  { loop: false, restore: false },
+  { loop: true, restore: true },
+])(
+  "播放完整路径预演，取消或换代后还原正式场景（%j）",
+  async ({ loop, restore }) => {
     let frame: FrameRequestCallback | undefined;
     vi.spyOn(performance, "now").mockReturnValue(0);
     vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(
@@ -72,7 +76,7 @@ it.each([true, false])(
     vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
     const scene = { ...emptyDirectorConfig(), mode: "dynamic" as const };
     scene.shots[0].duration = 1;
-    const snapshot = {
+    let snapshot = {
       writable: true,
       migration: false,
       document: {
@@ -81,10 +85,15 @@ it.each([true, false])(
         ],
       },
     };
+    const listeners = new Set<() => void>();
+    let epoch = "epoch";
     const client = {
-      subscribe: () => () => {},
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
       getSnapshot: () => snapshot,
-      getDocumentEpoch: () => "epoch",
+      getDocumentEpoch: () => epoch,
       retainedDirector: () => null,
       changeDirector: vi.fn(),
     };
@@ -114,7 +123,16 @@ it.each([true, false])(
     act(() => frame!(3500));
     expect(captured.viewport!.time).toBeCloseTo(3.5);
     expect(client.changeDirector).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("取消", { selector: "button" }));
+    if (restore) {
+      act(() => {
+        epoch = "restored";
+        snapshot = { ...snapshot };
+        listeners.forEach((listener) => listener());
+      });
+      expect(captured.viewport!.documentEpoch).toBe("restored");
+    } else {
+      fireEvent.click(screen.getByText("取消", { selector: "button" }));
+    }
     expect(captured.viewport!.scene.shots[0].duration).toBe(1);
     expect(captured.viewport!.scene.cameras[0].keyframes).toEqual([]);
     expect(captured.viewport!.time).toBeLessThanOrEqual(1);
