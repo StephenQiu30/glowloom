@@ -450,6 +450,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     else setLocalExpanded(open);
   };
   const expandedRef = useRef(false);
+  const focusFrame = useRef<number | null>(null);
   const [menu, setMenu] = useState<MentionMenu | null>(null);
   const menuRef = useRef<MentionMenu | null>(null);
   const readProps = useCallback(() => latest.current, []);
@@ -459,6 +460,42 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     latest.current = { ...props };
     expandedRef.current = expanded;
   }, [props, expanded]);
+
+  const scheduleExpandedFocus = useCallback((open: boolean) => {
+    if (!editorInstance.current) {
+      // The owning toolbar can outlive a fullscreen editor that only mounts
+      // while open. Radix reports its close after that editor's layout cleanup.
+      if (!open) latest.current.expandedView?.onCloseAutoFocus?.();
+      return;
+    }
+    if (expandedRef.current !== open) return;
+    if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = requestAnimationFrame(() => {
+      focusFrame.current = null;
+      const activeEditor = editorInstance.current;
+      if (
+        expandedRef.current !== open ||
+        !activeEditor ||
+        activeEditor.isDestroyed
+      )
+        return;
+      const restoreTrigger = latest.current.expandedView?.onCloseAutoFocus;
+      if (!open && restoreTrigger) restoreTrigger();
+      else if (activeEditor.view.dom.isConnected) {
+        // The editor is already mounted in its destination. The Tiptap focus
+        // command queues another frame that can outlive the expansion.
+        activeEditor.view.focus();
+        activeEditor.commands.scrollIntoView();
+      }
+    });
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+      focusFrame.current = null;
+    },
+    [],
+  );
 
   const updateMenu = useCallback((next: MentionMenu | null) => {
     menuRef.current = next;
@@ -746,18 +783,11 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
               }}
               onOpenAutoFocus={(event) => {
                 event.preventDefault();
-                requestAnimationFrame(() => {
-                  if (editor && !editor.isDestroyed) editor.commands.focus();
-                });
+                scheduleExpandedFocus(true);
               }}
               onCloseAutoFocus={(event) => {
                 event.preventDefault();
-                requestAnimationFrame(() => {
-                  if (props.expandedView?.onCloseAutoFocus)
-                    props.expandedView.onCloseAutoFocus();
-                  else if (editor && !editor.isDestroyed)
-                    editor.commands.focus();
-                });
+                scheduleExpandedFocus(false);
               }}
             >
               <DialogHeader className="sr-only">

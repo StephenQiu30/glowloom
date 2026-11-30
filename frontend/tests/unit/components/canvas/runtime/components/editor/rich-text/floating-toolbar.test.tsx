@@ -229,6 +229,14 @@ it("preserves prompt references and undo when expanding, rejects IME escape and 
       screen.getByRole("button", { name: "放大编辑" }),
     ),
   );
+  await act(async () => {
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "放大编辑" }),
+  );
   expect(original.getJSON()).toEqual(before);
   act(() => {
     original.commands.undo();
