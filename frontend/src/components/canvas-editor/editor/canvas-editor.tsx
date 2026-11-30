@@ -80,6 +80,7 @@ import type {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -145,6 +146,7 @@ import {
   type PendingConnectionCreate,
 } from "../controls/canvas-create-menus.tsx";
 import { CanvasNode } from "../nodes/canvas-node.tsx";
+import type { CanvasConnectionActivation } from "../nodes/canvas-connection-handle.tsx";
 import {
   CanvasNodeAngleDialog,
   type CanvasImageAngleParams,
@@ -391,6 +393,10 @@ function applyGeneratedVideo(
 const subscribeToMount = () => () => {};
 
 type CanvasPointerCapture = { pointerID: number; target: Element };
+type CanvasConnectionDrag = CanvasPointerCapture & {
+  start: ConnectionGesture;
+  initialConnectionId: string | null;
+};
 type CanvasNodeResizeGesture = CanvasPointerCapture & {
   nodeId: string;
   nodeType: CanvasNodeTypeId;
@@ -405,6 +411,26 @@ type CanvasNodeResizeGesture = CanvasPointerCapture & {
 function releaseCanvasPointer({ pointerID, target }: CanvasPointerCapture) {
   if (target.hasPointerCapture?.(pointerID))
     target.releasePointerCapture(pointerID);
+}
+
+function isConnectionDropSurface(
+  viewport: HTMLDivElement | null,
+  x: number,
+  y: number,
+) {
+  if (!viewport) return false;
+  const { left, right, top, bottom } = viewport.getBoundingClientRect();
+  if (x < left || x > right || y < top || y > bottom) return false;
+  // Captured pointer events still report the originating port as their target.
+  const hit = viewport.ownerDocument.elementFromPoint?.(x, y);
+  return (
+    !hit ||
+    (viewport.contains(hit) &&
+      (!!hit.closest("[data-canvas-connection-handle]") ||
+        !hit.closest(
+          '[data-canvas-no-pan], button, input, textarea, select, a, [contenteditable="true"], [role="menu"], [role="dialog"]',
+        )))
+  );
 }
 
 function resolveNodeResize(
@@ -891,7 +917,7 @@ function InfiniteCanvasPage({
   const onViewportPointerOwnerChange = useCallback((active: boolean) => {
     viewportPointerOwner.current = active;
   }, []);
-  const connectionStartRef = useRef<ConnectionGesture | null>(null);
+  const connectionDragRef = useRef<CanvasConnectionDrag | null>(null);
   const [connectionDragging, setConnectionDragging] = useState(false);
   const connectionTargetNodeIdRef = useRef(connectionTargetNodeId);
   const selectionGestureRef = useRef<
@@ -902,14 +928,15 @@ function InfiniteCanvasPage({
       })
     | null
   >(null);
-  const hasActiveGraphEdit = useCallback(() => {
-    const connecting = connectingParamsRef.current;
-    return !!(
-      nodeDragRef.current ||
-      nodeResizeRef.current ||
-      (connecting && !connecting.tap && connectionStartRef.current)
-    );
-  }, []);
+  const hasActiveGraphEdit = useCallback(
+    () =>
+      !!(
+        nodeDragRef.current ||
+        nodeResizeRef.current ||
+        connectionDragRef.current
+      ),
+    [],
+  );
   const hasGraphGesture = useCallback(
     () => hasActiveGraphEdit() || !!selectionGestureRef.current,
     [hasActiveGraphEdit],
@@ -1380,7 +1407,12 @@ function InfiniteCanvasPage({
     setConnectingParams(next);
     setConnectionDragging(false);
     if (!next) {
-      connectionStartRef.current = null;
+      const drag = connectionDragRef.current;
+      if (drag) {
+        connectionDragRef.current = null;
+        releaseCanvasPointer(drag);
+        setSelectedConnectionId(drag.initialConnectionId);
+      }
       connectionSourceNodeIdsRef.current = [];
       setConnectionSourceNodeIds([]);
       connectionPreviewCacheRef.current = null;
@@ -1388,6 +1420,36 @@ function InfiniteCanvasPage({
       setConnectionTargetNodeId(null);
     }
   }, []);
+
+  const cancelConnectionDrag = useCallback(
+    (ignoreNativeClick = true) => {
+      const drag = connectionDragRef.current;
+      if (!drag) return false;
+      if (ignoreNativeClick) ignorePressClick(drag.pointerID, drag.target);
+      setConnecting(null);
+      return true;
+    },
+    [ignorePressClick, setConnecting],
+  );
+
+  useLayoutEffect(() => {
+    const drag = connectionDragRef.current;
+    if (
+      drag &&
+      (documentIntegration?.frozen ||
+        referencePickerNodeId ||
+        !drag.target.isConnected ||
+        connectionSourceNodeIdsRef.current.some(
+          (id) => !nodes.some((node) => node.id === id),
+        ))
+    )
+      cancelConnectionDrag();
+  }, [
+    cancelConnectionDrag,
+    documentIntegration?.frozen,
+    nodes,
+    referencePickerNodeId,
+  ]);
 
   const keepNodeToolbar = useCallback(
     (nodeId: string) => {
@@ -1691,6 +1753,23 @@ function InfiniteCanvasPage({
     setPendingConnectionCreate(null);
     setConnecting(null);
   }, [setConnecting]);
+
+  const openConnectionCreate = useCallback(
+    (
+      connection: ConnectionHandle,
+      position: Position,
+      placement?: PendingConnectionCreate["placement"],
+    ) => {
+      const sourceIds = connectionSourceNodeIdsRef.current;
+      setPendingConnectionCreate({
+        connection,
+        position,
+        placement,
+        sourceNodeIds: sourceIds.length > 1 ? [...sourceIds] : undefined,
+      });
+    },
+    [],
+  );
 
   const getConnectionDropTarget = useCallback(
     (
@@ -2065,9 +2144,11 @@ function InfiniteCanvasPage({
     () => () => {
       const drag = nodeDragRef.current;
       const resize = nodeResizeRef.current;
+      const connection = connectionDragRef.current;
       const selection = selectionGestureRef.current;
       nodeDragRef.current = null;
       nodeResizeRef.current = null;
+      connectionDragRef.current = null;
       selectionGestureRef.current = null;
       if (drag) {
         drag.session.cancel();
@@ -2078,6 +2159,7 @@ function InfiniteCanvasPage({
         releaseCanvasPointer(resize);
       }
       if (selection) releaseCanvasPointer(selection);
+      if (connection) releaseCanvasPointer(connection);
     },
     [],
   );
@@ -3302,37 +3384,29 @@ function InfiniteCanvasPage({
     referencePickerNodeId,
   ]);
 
-  const handleGlobalMouseMove = useCallback(
-    (event: MouseEvent) => {
-      if (nodeDragRef.current) return;
+  const moveConnectionDrag = useEffectEvent(
+    (event: PointerEvent, drag: CanvasConnectionDrag) => {
       const connection = connectingParamsRef.current;
-      if (
-        connection &&
-        !connection.tap &&
-        !pendingConnectionCreateRef.current
-      ) {
-        const start = connectionStartRef.current;
-        if (start) {
-          const next = updateConnectionGesture(start, {
-            x: event.clientX,
-            y: event.clientY,
-          });
-          connectionStartRef.current = next;
-          if (!next.dragged) return;
-          if (!start.dragged) setConnectionDragging(true);
-        }
-        const dropTarget = getConnectionDropTarget(
-          event.clientX,
-          event.clientY,
-          connection,
-        );
-        connectionTargetNodeIdRef.current = dropTarget.nodeId;
-        setConnectionTargetNodeId(dropTarget.nodeId);
-        setConnectionTargetAttraction(dropTarget.attraction ?? 1);
-        setMouseWorld(screenToCanvas(event.clientX, event.clientY));
-      }
+      if (!connection) return;
+      const next = updateConnectionGesture(drag.start, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+      if (!next.dragged) return;
+      if (!drag.start.dragged) setConnectionDragging(true);
+      drag.start = next;
+      const dropTarget = isConnectionDropSurface(
+        containerRef.current,
+        event.clientX,
+        event.clientY,
+      )
+        ? getConnectionDropTarget(event.clientX, event.clientY, connection)
+        : null;
+      connectionTargetNodeIdRef.current = dropTarget?.nodeId ?? null;
+      setConnectionTargetNodeId(dropTarget?.nodeId ?? null);
+      setConnectionTargetAttraction(dropTarget?.attraction ?? 1);
+      setMouseWorld(screenToCanvas(event.clientX, event.clientY));
     },
-    [getConnectionDropTarget, screenToCanvas],
   );
 
   const updateSelectionBox = useCallback(
@@ -3380,145 +3454,101 @@ function InfiniteCanvasPage({
     [screenToCanvas],
   );
 
-  const handleGlobalMouseUp = useCallback(
-    (event: MouseEvent) => {
-      if (
-        nodeDragRef.current ||
-        pendingConnectionCreateRef.current ||
-        connectingParamsRef.current?.tap
-      )
-        return;
-
-      const currentConnection = connectingParamsRef.current;
-      if (currentConnection) {
-        if (integrationRef.current?.frozen) {
-          setConnecting(null);
-          return;
-        }
-        const start = connectionStartRef.current;
-        connectionStartRef.current = null;
-        // A plus click opens creation even when another node lies behind the port.
-        if (
-          start &&
-          !updateConnectionGesture(start, {
-            x: event.clientX,
-            y: event.clientY,
-          }).dragged
-        ) {
-          setPendingConnectionCreate({
-            connection: currentConnection,
-            sourceNodeIds:
-              connectionSourceNodeIdsRef.current.length > 1
-                ? [...connectionSourceNodeIdsRef.current]
-                : undefined,
-            position: screenToCanvas(event.clientX, event.clientY),
-            placement: "adjacent",
-          });
-          return;
-        }
-        const dropTarget = getConnectionDropTarget(
-          event.clientX,
-          event.clientY,
-          currentConnection,
-        );
-        if (dropTarget.nodeId) {
-          const sourceIds = connectionSourceNodeIdsRef.current;
-          if (
-            sourceIds.length > 1 &&
-            integrationRef.current &&
-            (isCanvasDomainTarget(
-              nodesRef.current.find((node) => node.id === dropTarget.nodeId)
-                ?.type ?? "",
-            ) ||
-              (nodesRef.current.find((node) => node.id === dropTarget.nodeId)
-                ?.type === "audio" &&
-                !!integrationRef.current.audioConnections))
-          ) {
-            connectDomainNodes(sourceIds, dropTarget.nodeId);
-          } else if (sourceIds.length > 1 && integrationRef.current) {
-            try {
-              applyConnectionGraph(
-                connectCanvasDocumentSources(
-                  {
-                    nodes: nodesRef.current,
-                    connections: connectionsRef.current,
-                    backgroundMode,
-                    showImageInfo,
-                    viewport: viewportRef.current,
-                  },
-                  sourceIds,
-                  dropTarget.nodeId,
-                ),
-              );
-            } catch (error) {
-              notifyError(error, "无法关联选中节点");
-            }
-          } else connectNodes(currentConnection, dropTarget.nodeId);
-          setConnecting(null);
-        } else if (dropTarget.isNearNode) {
-          if (dropTarget.error)
-            notifyError(dropTarget.error, "无法关联选中节点");
-          setConnecting(null);
-        } else {
-          const bounds = containerRef.current?.getBoundingClientRect();
-          const blockedSurface =
-            event.target instanceof Element &&
-            event.target.closest(
-              '[data-canvas-no-pan], button, input, textarea, [role="menu"], [role="dialog"]',
-            );
-          if (
-            !bounds ||
-            event.clientX < bounds.left ||
-            event.clientX > bounds.right ||
-            event.clientY < bounds.top ||
-            event.clientY > bounds.bottom ||
-            blockedSurface
-          ) {
-            setConnecting(null);
-            return;
-          }
-          setMouseWorld(screenToCanvas(event.clientX, event.clientY));
-          setPendingConnectionCreate({
-            connection: currentConnection,
-            sourceNodeIds:
-              connectionSourceNodeIdsRef.current.length > 1
-                ? [...connectionSourceNodeIdsRef.current]
-                : undefined,
-            position: screenToCanvas(event.clientX, event.clientY),
-          });
-        }
-      }
-    },
-    [
-      applyConnectionGraph,
-      backgroundMode,
-      showImageInfo,
-      connectNodes,
-      connectDomainNodes,
-      getConnectionDropTarget,
-      screenToCanvas,
-      setConnecting,
-    ],
-  );
-
-  useEffect(() => {
-    window.addEventListener("mousemove", handleGlobalMouseMove);
-    window.addEventListener("mouseup", handleGlobalMouseUp);
-    return () => {
-      window.removeEventListener("mousemove", handleGlobalMouseMove);
-      window.removeEventListener("mouseup", handleGlobalMouseUp);
+  const finishConnectionDrag = useEffectEvent((event: PointerEvent) => {
+    const drag = connectionDragRef.current;
+    if (!drag || drag.pointerID !== event.pointerId) return;
+    const currentConnection = connectingParamsRef.current;
+    if (
+      !currentConnection ||
+      !drag.target.isConnected ||
+      integrationRef.current?.frozen ||
+      hasCanvasOverlay(drag.target.ownerDocument)
+    ) {
+      cancelConnectionDrag();
+      return;
+    }
+    connectionDragRef.current = null;
+    releaseCanvasPointer(drag);
+    const cancelDrop = () => {
+      setConnecting(null);
+      setSelectedConnectionId(drag.initialConnectionId);
     };
-  }, [handleGlobalMouseMove, handleGlobalMouseUp]);
+    const world = screenToCanvas(event.clientX, event.clientY);
+    // A plus click opens creation even when another node lies behind the port.
+    if (
+      !updateConnectionGesture(drag.start, {
+        x: event.clientX,
+        y: event.clientY,
+      }).dragged
+    ) {
+      openConnectionCreate(currentConnection, world, "adjacent");
+      return;
+    }
+    if (
+      !isConnectionDropSurface(
+        containerRef.current,
+        event.clientX,
+        event.clientY,
+      )
+    ) {
+      cancelDrop();
+      return;
+    }
+    const dropTarget = getConnectionDropTarget(
+      event.clientX,
+      event.clientY,
+      currentConnection,
+    );
+    if (dropTarget.nodeId) {
+      const sourceIds = connectionSourceNodeIdsRef.current;
+      const targetType = nodesRef.current.find(
+        (node) => node.id === dropTarget.nodeId,
+      )?.type;
+      if (
+        sourceIds.length > 1 &&
+        integrationRef.current &&
+        (isCanvasDomainTarget(targetType ?? "") ||
+          (targetType === "audio" && !!integrationRef.current.audioConnections))
+      ) {
+        connectDomainNodes(sourceIds, dropTarget.nodeId);
+      } else if (sourceIds.length > 1 && integrationRef.current) {
+        try {
+          applyConnectionGraph(
+            connectCanvasDocumentSources(
+              {
+                nodes: nodesRef.current,
+                connections: connectionsRef.current,
+                backgroundMode,
+                showImageInfo,
+                viewport: viewportRef.current,
+              },
+              sourceIds,
+              dropTarget.nodeId,
+            ),
+          );
+        } catch (error) {
+          notifyError(error, "无法关联选中节点");
+        }
+      } else connectNodes(currentConnection, dropTarget.nodeId);
+      setConnecting(null);
+    } else if (dropTarget.isNearNode) {
+      if (dropTarget.error) notifyError(dropTarget.error, "无法关联选中节点");
+      cancelDrop();
+    } else {
+      setMouseWorld(world);
+      openConnectionCreate(currentConnection, world);
+    }
+  });
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
-      if (event.buttons === 0) {
-        releasePressedPointer(event);
-        finishPressClick(event.pointerId);
-      }
       const drag = nodeDragRef.current;
       const resize = nodeResizeRef.current;
-      if (resize?.pointerID === event.pointerId) {
+      const connection = connectionDragRef.current;
+      if (connection?.pointerID === event.pointerId) {
+        if (event.buttons === 0) cancelConnectionDrag(false);
+        else moveConnectionDrag(event, connection);
+      } else if (resize?.pointerID === event.pointerId) {
         if (event.buttons === 0) cancelNodeResize(false);
         else {
           resize.preview = resolveNodeResize(
@@ -3547,15 +3577,20 @@ function InfiniteCanvasPage({
           cancelSelectionBox({ ignoreNativeClick: false });
         else updateSelectionBox(event);
       }
+      if (event.buttons === 0) {
+        releasePressedPointer(event);
+        finishPressClick(event.pointerId);
+      }
     };
     const handlePointerUp = (event: PointerEvent) => {
-      finishPressClick(event.pointerId);
+      finishConnectionDrag(event);
       finishNodeResize(event);
       finishNodeDrag(event);
       if (selectionGestureRef.current?.pointerID === event.pointerId) {
         updateSelectionBox(event);
         endSelectionBox();
       }
+      finishPressClick(event.pointerId);
       releasePressedPointer(event);
     };
     const cancelPointer = (event: PointerEvent) => {
@@ -3569,6 +3604,8 @@ function InfiniteCanvasPage({
           !owner.target.isConnected);
       if (ownsEvent(nodeDragRef.current)) cancelNodeDrag(!physicalCancel);
       if (ownsEvent(nodeResizeRef.current)) cancelNodeResize(!physicalCancel);
+      if (ownsEvent(connectionDragRef.current))
+        cancelConnectionDrag(!physicalCancel);
       if (ownsEvent(selectionGestureRef.current))
         cancelSelectionBox({ ignoreNativeClick: !physicalCancel });
       if (
@@ -3576,16 +3613,25 @@ function InfiniteCanvasPage({
         !nodeDragRef.current &&
         !nodeResizeRef.current &&
         !selectionGestureRef.current &&
+        connectingParamsRef.current?.tap &&
         !pendingConnectionCreateRef.current
       )
         setConnecting(null);
       if (physicalCancel) releasePressedPointer(event);
     };
-    const handleBlur = () => {
+    const cancelGraphGestures = () => {
       cancelNodeDrag();
       cancelNodeResize();
       cancelSelectionBox();
-      if (!pendingConnectionCreateRef.current) setConnecting(null);
+      cancelConnectionDrag();
+    };
+    const handleBlur = () => {
+      cancelGraphGestures();
+      if (
+        connectingParamsRef.current?.tap &&
+        !pendingConnectionCreateRef.current
+      )
+        setConnecting(null);
       pressedCanvasPointers.current.clear();
       setPointerActive(false);
     };
@@ -3595,15 +3641,25 @@ function InfiniteCanvasPage({
         containerRef.current?.contains(event.target)
       )
         return;
-      cancelNodeDrag();
-      cancelNodeResize();
-      cancelSelectionBox();
+      cancelGraphGestures();
+    };
+    const handleFocusOut = (event: FocusEvent) => {
+      const viewport = containerRef.current;
+      if (
+        viewport &&
+        event.target instanceof Node &&
+        viewport.contains(event.target) &&
+        (!(event.relatedTarget instanceof Node) ||
+          !viewport.contains(event.relatedTarget))
+      )
+        cancelGraphGestures();
     };
     window.addEventListener("pointerup", handlePointerUp, true);
     window.addEventListener("pointercancel", cancelPointer, true);
     window.addEventListener("lostpointercapture", cancelPointer, true);
     window.addEventListener("blur", handleBlur);
     window.addEventListener("focusin", handleFocusIn);
+    window.addEventListener("focusout", handleFocusOut, true);
     window.addEventListener("pointermove", handlePointerMove, true);
     return () => {
       window.removeEventListener("pointerup", handlePointerUp, true);
@@ -3611,9 +3667,11 @@ function InfiniteCanvasPage({
       window.removeEventListener("lostpointercapture", cancelPointer, true);
       window.removeEventListener("blur", handleBlur);
       window.removeEventListener("focusin", handleFocusIn);
+      window.removeEventListener("focusout", handleFocusOut, true);
       window.removeEventListener("pointermove", handlePointerMove, true);
     };
   }, [
+    cancelConnectionDrag,
     cancelNodeDrag,
     cancelNodeResize,
     cancelSelectionBox,
@@ -3676,7 +3734,10 @@ function InfiniteCanvasPage({
         !event.repeat &&
         !isImeComposing(event) &&
         !hasCanvasOverlay(document) &&
-        (cancelNodeDrag() || cancelNodeResize() || cancelSelectionBox())
+        (cancelNodeDrag() ||
+          cancelNodeResize() ||
+          cancelConnectionDrag() ||
+          cancelSelectionBox())
       ) {
         event.preventDefault();
         return;
@@ -3831,6 +3892,7 @@ function InfiniteCanvasPage({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    cancelConnectionDrag,
     cancelNodeDrag,
     cancelNodeResize,
     cancelSelectionBox,
@@ -3854,17 +3916,17 @@ function InfiniteCanvasPage({
 
   const handleConnectStart = useCallback(
     (
-      event: ReactMouseEvent,
+      event: CanvasConnectionActivation,
       nodeId: string,
       handleType: "source" | "target",
       sourceNodeIds: string[] = [],
     ) => {
-      event.stopPropagation();
       if (
         event.button !== 0 ||
         viewportPointerOwner.current ||
         hasGraphGesture() ||
-        integrationRef.current?.frozen
+        integrationRef.current?.frozen ||
+        hasCanvasOverlay(event.currentTarget.ownerDocument)
       )
         return;
       if (
@@ -3873,13 +3935,14 @@ function InfiniteCanvasPage({
           connections: connectionsRef.current,
         })
       ) {
-        message.warning("请先完成素材上传或恢复当前画布编辑");
+        warn("请先完成素材上传或恢复当前画布编辑");
         return;
       }
       event.preventDefault();
       containerRef.current?.focus({ preventScroll: true });
-      const keyboard = event.type === "click" && event.detail === 0;
-      const tap = isMobile && event.type === "click" && !keyboard;
+      const pressed = "pointerId" in event;
+      const keyboard = !pressed && event.detail === 0;
+      const tap = !pressed && !keyboard;
       const previous = connectingParamsRef.current;
       if (tap && previous?.tap) {
         connectNodes(previous, nodeId);
@@ -3893,22 +3956,22 @@ function InfiniteCanvasPage({
         : { x: event.clientX, y: event.clientY };
       const connection = { nodeId, handleType, tap };
       if (tap) setDialogNodeId(null);
-      connectionStartRef.current = { ...point, dragged: false };
-      setMouseWorld(screenToCanvas(point.x, point.y));
+      const world = screenToCanvas(point.x, point.y);
+      setMouseWorld(world);
       setConnecting(connection);
+      if (pressed) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        connectionDragRef.current = {
+          pointerID: event.pointerId,
+          target: event.currentTarget,
+          start: { ...point, dragged: false },
+          initialConnectionId: selectedConnectionId,
+        };
+      }
       connectionSourceNodeIdsRef.current = [...sourceNodeIds];
       setConnectionSourceNodeIds([...sourceNodeIds]);
       connectionPreviewCacheRef.current = null;
-      if (keyboard) {
-        connectionStartRef.current = null;
-        setPendingConnectionCreate({
-          connection,
-          sourceNodeIds:
-            sourceNodeIds.length > 1 ? [...sourceNodeIds] : undefined,
-          position: screenToCanvas(point.x, point.y),
-          placement: "adjacent",
-        });
-      }
+      if (keyboard) openConnectionCreate(connection, world, "adjacent");
       connectionTargetNodeIdRef.current = null;
       setConnectionTargetNodeId(null);
       setSelectedConnectionId(null);
@@ -3916,10 +3979,11 @@ function InfiniteCanvasPage({
     [
       connectNodes,
       hasGraphGesture,
-      isMobile,
+      openConnectionCreate,
       screenToCanvas,
+      selectedConnectionId,
       setConnecting,
-      message,
+      warn,
     ],
   );
 

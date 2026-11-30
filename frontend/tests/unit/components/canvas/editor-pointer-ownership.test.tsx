@@ -180,8 +180,18 @@ it("does not admit an external selection port while the minimap owns the viewpor
   expect(surface.contains(port)).toBe(false);
   fireEvent.pointerDown(map, mapTouch(95));
   flush();
-  fireEvent.mouseDown(port, { button: 0, clientX: 250, clientY: 80 });
-  fireEvent.mouseUp(window, { button: 0, clientX: 250, clientY: 80 });
+  fireEvent.pointerDown(port, {
+    pointerId: 96,
+    button: 0,
+    clientX: 250,
+    clientY: 80,
+  });
+  fireEvent.pointerUp(window, {
+    pointerId: 96,
+    button: 0,
+    clientX: 250,
+    clientY: 80,
+  });
   expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
   fireEvent.pointerUp(map, { ...mapTouch(95), buttons: 0 });
   fireEvent.click(port, { detail: 0 });
@@ -784,14 +794,167 @@ it.each([PointerEvent, MouseEvent])(
   },
 );
 
+function renderConnectionPort() {
+  const editor = renderDraggableNode();
+  const port = editor.element.querySelector<HTMLElement>(
+    '[data-canvas-connection-handle][data-side="right"]',
+  )!;
+  const press = {
+    pointerId: 105,
+    pointerType: "pen",
+    clientX: 140,
+    clientY: 80,
+    button: 0,
+    buttons: 1,
+  };
+  return { ...editor, port, press };
+}
+
+it("settles a port press only on its owning pointer's release", () => {
+  const { port, press } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.mouseDown(port, press);
+  fireEvent.pointerUp(port, { ...press, pointerId: 106, buttons: 0 });
+  fireEvent.mouseUp(port, { ...press, buttons: 0 });
+  fireEvent.pointerCancel(port, { ...press, pointerId: 107 });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it("accepts a pen port release without compatibility mouse events", () => {
+  const { port, press } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it("connects using the owner's release coordinates even while the port has capture", () => {
+  const { surface, onChange } = renderEditor([
+    {
+      id: "port-source",
+      title: "端口来源",
+      type: "text",
+      position: { x: 40, y: 50 },
+      width: 220,
+      height: 160,
+      metadata: { content: "连接参考" },
+    },
+    {
+      id: "preview-target",
+      title: "预览目标",
+      type: "video",
+      position: { x: 420, y: 50 },
+      width: 220,
+      height: 160,
+    },
+    {
+      id: "release-target",
+      title: "最终目标",
+      type: "video",
+      position: { x: 760, y: 240 },
+      width: 220,
+      height: 160,
+    },
+  ]);
+  surface.getBoundingClientRect = () => new DOMRect(0, 0, 1080, 720);
+  const port = surface.querySelector<HTMLElement>(
+    '[data-node-id="port-source"] [data-canvas-connection-handle][data-side="right"]',
+  )!;
+  port.setPointerCapture = vi.fn();
+  port.hasPointerCapture = vi.fn(() => true);
+  port.releasePointerCapture = vi.fn();
+  const owner = {
+    pointerId: 122,
+    pointerType: "pen",
+    clientX: 265,
+    clientY: 130,
+    button: 0,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(port, owner);
+  fireEvent.pointerMove(port, { ...owner, clientX: 520, clientY: 130 });
+  fireEvent.pointerUp(port, {
+    ...owner,
+    pointerId: 123,
+    clientX: 520,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].connections).toEqual([]);
+  expect(port.releasePointerCapture).not.toHaveBeenCalled();
+  fireEvent.pointerUp(port, {
+    ...owner,
+    clientX: 820,
+    clientY: 320,
+    buttons: 0,
+  });
+  expect(port.setPointerCapture).toHaveBeenCalledExactlyOnceWith(122);
+  expect(port.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(122);
+  expect(onChange.mock.lastCall?.[0].connections).toMatchObject([
+    { fromNodeId: "port-source", toNodeId: "release-target" },
+  ]);
+});
+
+it("keeps the previous node selection when Escape cancels a held port", () => {
+  const { port, press, surface, element } = renderConnectionPort();
+  fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+  expect(element.getAttribute("data-node-selected")).toBe("true");
+  fireEvent.pointerDown(port, press);
+  fireEvent.pointerMove(port, { ...press, clientX: 220, clientY: 160 });
+  fireEvent.keyDown(surface, { key: "Escape" });
+  fireEvent.pointerUp(port, {
+    ...press,
+    clientX: 220,
+    clientY: 160,
+    buttons: 0,
+  });
+  expect(element.getAttribute("data-node-selected")).toBe("true");
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+});
+
+it.each([
+  "lostpointercapture",
+  "focus leaves",
+  "focus leaves without a successor",
+])("retires a pressed port on %s without opening a creation menu", (reason) => {
+  const { port, press, surface } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.mouseDown(port, press);
+  if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else if (reason === "focus leaves without a successor")
+    fireEvent.focusOut(surface, { relatedTarget: null });
+  else fireEvent.lostPointerCapture(port, press);
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  fireEvent.mouseUp(port, { ...press, buttons: 0 });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+});
+
 it("keeps an active mouse port connection from handing the viewport to two touches", () => {
   vi.useFakeTimers();
   const { element, surface } = renderDraggableNode();
   const port = element.querySelector(
     '[data-canvas-connection-handle][data-side="right"]',
   )!;
-  fireEvent.mouseDown(port, { button: 0, clientX: 140, clientY: 80 });
-  fireEvent.mouseMove(window, { clientX: 170, clientY: 90 });
+  fireEvent.pointerDown(port, {
+    pointerId: 90,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 140,
+    clientY: 80,
+  });
+  fireEvent.pointerMove(window, {
+    pointerId: 90,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 170,
+    clientY: 90,
+  });
   const first = {
     pointerId: 93,
     pointerType: "touch",

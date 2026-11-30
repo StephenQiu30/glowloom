@@ -245,7 +245,7 @@ it("keeps selected ports usable while the composer opens and yields focus to a c
   expect(button.tabIndex).toBe(0);
   fireEvent.mouseLeave(group);
   expect(button.parentElement?.dataset.visible).toBe("true");
-  fireEvent.mouseDown(button, { button: 0 });
+  fireEvent.pointerDown(button, { button: 0 });
   expect(p.onConnectStart).toHaveBeenCalledOnce();
   const focus = vi.spyOn(group, "focus");
   view.rerender(

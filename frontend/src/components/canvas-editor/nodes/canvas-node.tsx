@@ -1,4 +1,7 @@
-import { CanvasConnectionHandle } from "./canvas-connection-handle.tsx";
+import {
+  CanvasConnectionHandle,
+  type CanvasConnectionActivation,
+} from "./canvas-connection-handle.tsx";
 import { containerKind } from "../lib/canvas-containers.ts";
 import { canvasTextBackgrounds } from "../lib/canvas-text-background.ts";
 import { canvasNodeAccessibility } from "../lib/canvas-node-accessibility.ts";
@@ -132,7 +135,7 @@ type CanvasNodeProps = {
   onHoverStart: (nodeId: string) => void;
   onHoverEnd: (nodeId: string) => void;
   onConnectStart: (
-    event: React.MouseEvent,
+    event: CanvasConnectionActivation,
     nodeId: string,
     handleType: "source" | "target",
   ) => void;
@@ -830,9 +833,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 scale={scale}
                 side="left"
                 visible={isSelected || (!isMobile && (hovered || isConnecting))}
-                onMouseDown={(event) =>
-                  onConnectStart(event, data.id, "target")
-                }
+                onActivate={(event) => onConnectStart(event, data.id, "target")}
               />
             ) : null}
             {!referenceSelectionState &&
@@ -845,9 +846,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 scale={scale}
                 side="right"
                 visible={isSelected || (!isMobile && (hovered || isConnecting))}
-                onMouseDown={(event) =>
-                  onConnectStart(event, data.id, "source")
-                }
+                onActivate={(event) => onConnectStart(event, data.id, "source")}
               />
             ) : null}
             {isMobile &&

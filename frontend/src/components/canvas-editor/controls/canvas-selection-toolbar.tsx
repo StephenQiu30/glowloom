@@ -15,8 +15,11 @@ import {
   LayoutDashboard,
   Download,
 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
-import { CanvasConnectionHandle } from "../nodes/canvas-connection-handle.tsx";
+import type { ReactNode } from "react";
+import {
+  CanvasConnectionHandle,
+  type CanvasConnectionActivation,
+} from "../nodes/canvas-connection-handle.tsx";
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -44,7 +47,6 @@ export function CanvasSelectionToolbar({
   readOnly = false,
   onLayout,
   onDownload,
-  onConnectAfter,
   onConnectStart,
   onColorTagChange,
 }: {
@@ -59,8 +61,7 @@ export function CanvasSelectionToolbar({
   readOnly?: boolean;
   onLayout?: (mode: "grid" | "smart") => void;
   onDownload?: () => void;
-  onConnectAfter?: () => void;
-  onConnectStart?: (event: MouseEvent) => void;
+  onConnectStart?: (event: CanvasConnectionActivation) => void;
   onColorTagChange?: (tag: CanvasColorTag | null) => void;
 }) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
@@ -210,7 +211,7 @@ export function CanvasSelectionToolbar({
           />
         </div>
       )}
-      {showActions && (onConnectStart || onConnectAfter) && (
+      {showActions && onConnectStart && (
         <div
           data-canvas-selection-connection
           className="absolute z-[70]"
@@ -226,11 +227,7 @@ export function CanvasSelectionToolbar({
             scale={viewport.k}
             side="right"
             visible
-            onMouseDown={(event) => {
-              event.stopPropagation();
-              if (onConnectStart) onConnectStart(event);
-              else onConnectAfter?.();
-            }}
+            onActivate={onConnectStart}
           />
         </div>
       )}

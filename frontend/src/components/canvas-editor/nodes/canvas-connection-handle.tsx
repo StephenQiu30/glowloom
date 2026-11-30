@@ -8,6 +8,7 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type PointerEvent,
 } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +21,9 @@ import {
   type HandlePoint,
 } from "./canvas-connection-handle-geometry.ts";
 
+export type CanvasConnectionActivation =
+  PointerEvent<HTMLDivElement> | MouseEvent<HTMLButtonElement>;
+
 type Props = {
   scale: number;
   variant?: "node" | "aggregate";
@@ -27,7 +31,7 @@ type Props = {
   visible: boolean;
   disabled?: boolean;
   tap?: boolean;
-  onMouseDown: (event: MouseEvent) => void;
+  onActivate: (event: CanvasConnectionActivation) => void;
 };
 
 export function CanvasConnectionHandle({
@@ -37,7 +41,7 @@ export function CanvasConnectionHandle({
   visible,
   disabled = false,
   tap = false,
-  onMouseDown,
+  onActivate,
 }: Props) {
   const field = useRef<HTMLDivElement>(null);
   const glyph = useRef<HTMLElement | null>(null);
@@ -146,6 +150,10 @@ export function CanvasConnectionHandle({
     };
     if (frame.current === null) frame.current = requestAnimationFrame(tick);
   };
+  const activate = (event: CanvasConnectionActivation) => {
+    event.stopPropagation();
+    onActivate(event);
+  };
 
   return (
     <div
@@ -157,7 +165,9 @@ export function CanvasConnectionHandle({
       data-visible={shown}
       data-disabled={disabled}
       data-tap={tap || undefined}
-      className="canvas-connection-handle"
+      className={
+        tap ? "canvas-connection-handle" : "canvas-connection-handle touch-none"
+      }
       style={
         {
           width: 60,
@@ -180,8 +190,8 @@ export function CanvasConnectionHandle({
         setHovered(false);
         reset();
       }}
-      onMouseDown={(event) => {
-        if (!tap && !disabled && event.button === 0) onMouseDown(event);
+      onPointerDown={(event) => {
+        if (!tap && !disabled && event.button === 0) activate(event);
       }}
     >
       {aggregate ? (
@@ -211,7 +221,7 @@ export function CanvasConnectionHandle({
             className="canvas-aggregate-connection-button"
             style={{ width: 36, height: 36 }}
             onClick={(event) => {
-              if (!disabled && event.detail === 0) onMouseDown(event);
+              if (!disabled && event.detail === 0) activate(event);
             }}
           />
         </>
@@ -234,7 +244,7 @@ export function CanvasConnectionHandle({
             transform: connectionHandleTransform(rest(), counterScale),
           }}
           onClick={(event) => {
-            if (!disabled && (tap || event.detail === 0)) onMouseDown(event);
+            if (!disabled && (tap || event.detail === 0)) activate(event);
           }}
         >
           <span aria-hidden="true" className="canvas-node-port-plus" />
