@@ -1,3 +1,4 @@
+// Attribution and source revisions are recorded in /licenses/canvas-sources.md.
 import {
   useState,
   useRef,

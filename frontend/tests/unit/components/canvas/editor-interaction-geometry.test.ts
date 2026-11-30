@@ -2,11 +2,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
-} from "@/components/canvas-editor/node-drag.ts";
-import { canvasConnectionGeometry } from "@/components/canvas-editor/connection-geometry.ts";
+} from "@/components/canvas-editor/lib/canvas-node-drag.ts";
+import { canvasConnectionGeometry } from "@/components/canvas-editor/lib/canvas-connection-geometry.ts";
 import { canvasWheelViewport } from "@/components/canvas-editor/lib/canvas-wheel.ts";
 import { canvasPoint } from "@/components/canvas-editor/lib/canvas-viewport.ts";
-import type { CanvasNodeData } from "@/components/canvas-editor/types.ts";
+import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
 afterEach(() => {
   vi.useRealTimers();

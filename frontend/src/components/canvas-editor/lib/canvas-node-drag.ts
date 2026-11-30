@@ -1,3 +1,4 @@
+// Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import {
   CANVAS_ALIGNMENT_DISTANCE,
   CANVAS_DRAG_GRID_SIZE,

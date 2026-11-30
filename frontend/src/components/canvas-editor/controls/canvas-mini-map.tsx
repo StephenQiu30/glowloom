@@ -1,3 +1,4 @@
+// Attribution and source revisions are recorded in /licenses/canvas-sources.md.
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";

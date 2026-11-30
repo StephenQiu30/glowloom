@@ -1,3 +1,4 @@
+// Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type {
   CanvasNodeData,
   Position,

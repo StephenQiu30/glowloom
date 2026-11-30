@@ -1,3 +1,4 @@
+// Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type { Position } from "../types/canvas.ts";
 
 /** Right-facing output to left-facing input, including backward connections. */
