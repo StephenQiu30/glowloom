@@ -79,7 +79,7 @@ func (c *PriceRuleCache) PutPriceRules(ctx context.Context, rules map[uuid.UUID]
 		if id == uuid.Nil || !validRuleJSON(raw) {
 			return errors.New("invalid catalog price cache value")
 		}
-		pipe.Set(ctx, priceRuleKey(id), raw, priceRuleTTL)
+		pipe.Set(ctx, priceRuleKey(id), []byte(raw), priceRuleTTL)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		return fmt.Errorf("write catalog price cache: %w", err)
