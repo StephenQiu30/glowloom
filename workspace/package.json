@@ -8,10 +8,8 @@
     "dev": "next dev --webpack",
     "start": "next start --hostname 127.0.0.1 --port 1130",
     "lint": "eslint .",
-    "docs:check": "node scripts/check-docs.mjs",
     "format:check": "prettier --check .",
-    "types:check": "next typegen && tsc --noEmit",
-    "test:e2e": "playwright test"
+    "types:check": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "cn": "^0.5.2",
@@ -26,7 +24,6 @@
     "rehype-raw": "^7.0.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.6",

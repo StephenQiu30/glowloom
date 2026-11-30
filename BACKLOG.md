@@ -6,12 +6,29 @@
 | --- | --- | --- |
 | 首条真实云模型接入：方舟 Seedance | 校准运行镜像与数据库目录，验证一个获授权的 720p 文生视频型号。交付可选择的模型、原任务回执、可播放视频及按实际 Token 核对的流水。 | [Plan29 首条真实线路](workspace/content/plan/29-模型与供应商接入扩展实施计划.md#first-live-seedance) |
 | 内置模型预设覆盖 | 按型号与账号验证真实渠道，核对图像用量回执和即梦两款视频的采购账单，确认供应商对非整秒时长的计费口径。 | [Plan36 预设与结算验收](workspace/content/plan/36-模型销售定价与结算执行计划.md#official-media-presets) |
-| Pi Agent 服务迁移与验收 | Pi 对话已接通单项和整批报价审批。补验关闭画布后的媒体绑定、可编辑图逐节点恢复及真实剧本盲评。 | [Plan43](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md) |
-| Agent AI 网关与 Go 钱包联通 | T-AGV2-11 先隔离验收 Seedance 单镜的预算、用量和一次扣费，再联验文本授权段及各公共调用入口。 | [Plan43 统一运行时网关](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#ai-runtime-gateway-rollout) |
 | 积分钱包发放与充值 | T-CREDIT-15 补齐来源批次、模型适用范围、有效期和冻结分摊。T-CREDIT-17 验收单一支付渠道、幂等到账和原单退款。 | [Plan32 统一钱包](workspace/content/plan/32-模型商业计费与积分系统实施计划.md#credit-service-foundation) |
 | 资产工作台两级导航与游标续载 | 完成来源和筛选行的桌面与窄屏验收，生成历史按日合组，资产列表按游标滚动续载并取消每页控件。 | [Plan22](workspace/content/plan/22-资产对齐即梦实施计划.md#两级导航按日历史与游标续载) |
-| 短剧 Skill 生产链路 | 接入隔离脚本执行、结构化项目成果写回、媒体审批与真实生成渲染，并验证中断后的续跑。 | [设计49](workspace/content/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [研究02](workspace/content/research/02-短剧开源Skill套件接入调研.md) |
-| 普通画布单镜端到端验收 | 完成 T-CONV-23 的双账号浏览器验收，核对 Agent 文本授权段账单和逐次媒体审批。真实 T-CONV-24 依赖首条 Seedance 线路、已验证文本模型和项目消费授权。 | [Plan31](workspace/content/plan/31-对话工作台与参考输入一致性实施计划.md) |
-| Agent 项目上下文与检索评测 | 在获准语料上验证上下文、项目记忆与 RAG 的联合质量、延迟、费用和撤权行为。 | [设计32](workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md) · [Plan43](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md) |
 | Go 域边界实施 | 分阶段验证跨域准入、结果归档和账务回执，通过对应 owner 的独立验收后再切换。 | [Plan42](workspace/content/plan/42-Go模块化单体架构改造执行计划.md) |
 | 模型销售定价与结算验收 | 按模型规格对照官方估算、审核售价、原线路采购实账和未知结果恢复。完成 Agent 文本授权段的精确合计与一次核销。 | [Plan36](workspace/content/plan/36-模型销售定价与结算执行计划.md) |
+
+## Agent 服务
+
+先交付「选择或推荐 Skill → 私有画布中的可编辑成果 → 创作者采用或按需发起媒体任务」。剧本解析、章节资产提取、分镜起草和交付核查可分别运行。短剧是首条验收场景；通用入口共用同一套 Run、Skill、权限和画布。Pi 执行 Agent，Vercel AI SDK 接模型网关，Temporal 恢复长任务，Go 管理业务状态和账本。
+
+P0 包含首条创作闭环及安全恢复门槛。P1 完成正式模型与媒体交付、市场发布等专项，仍在首版交付范围内。质量标注和评分准备可与 P0 并行。
+
+| 优先级与待办 | 需要做到 | 怎么验收及通过标准 | 当前状态与来源 |
+| --- | --- | --- | --- |
+| P0 · 私有画布和 Skill 入口 | 会话或选区支持手选、接受推荐和显示实际使用的 Skill。每次创作自动建立或使用私有画布。保存本次 Run 的 Skill 摘要、来源和选区。 | 双账号浏览器测试。从空会话解析剧本，从已有画布提取资产和核查一镜。刷新重开后仍能找到同一画布、产物和来源。另一账号在共享前无法读取，共享后仅能看到授权内容。 | 已有 Skill 固定版本回归，待产品联验。[Plan44 实施顺序](workspace/content/plan/44-AI短剧制作多Agent编排执行计划.md#agent-service-delivery) · [AC-AGV2-10](workspace/content/prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) |
+| P0 · 项目资产与画布写回 | 按章节展开角色、场景、道具候选，按场次和镜头顺序展开可编辑分镜。允许采用或合并候选、绑定已有三视图，并按需准备角色、场景和道具图。出处可打开，缺图标记在相应镜头。 | 用同一章分别做资产提取和文字分镜，确认一项候选，再保留一个待补素材。编辑一镜后重放回填。结果绑定原目标，手改保留，候选或角色版本只建立一次。准备草稿时图片、视频和声音零派发。 | 已有章节、分镜 Skill，候选确认、自动展开与归档绑定待联验。[AC-SDMA-05 至 07 / Plan44 PoC](workspace/content/plan/44-AI短剧制作多Agent编排执行计划.md#asset-first-poc) |
+| P0 · 可编辑流程图与 Temporal 恢复 | 创作者编辑、保存和运行流程图。冻结节点、连线、Skill 与输入修订，Pi 运行节点，Temporal 接手长等待。旧 Mastra 运行保留读取与收尾路径。 | 保存并运行同一流程的两次修订，非法连线在受理前被拦截。运行时修改模板，再分别于节点写入后、待审批和任务受理后重启 Worker。旧 Run 沿原图、原决定和原任务恢复，已完成写入和派发各发生一次。重开时进度与 Go 回执一致。 | 已有单项及批次审批恢复回归，可编辑图的逐节点持久执行待验。[AC-AGV2-13 / Plan43](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
+| P0 · 付费清单、回填与账本 | 提交前可改提示词、素材引用和参数。单次确认可批准明确列出的多个任务，Go 按冻结清单派发，结果归档到原角色或镜头。 | 在隔离环境批准含多项的清单，覆盖拒绝、双击、断线、修改报价和回执未知。未确认、被拒和旧报价零派发。获准项各派发一次，成功项各结算一次。未知状态查询原任务，新增或变更项另确认。关闭画布后重开仍能找到候选。 | 已有隔离审批与账本回归，普通画布双账号联验待做。[Plan43 批次审批](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#batch-approval-acceptance) · [T-CONV-23 / Plan31](workspace/content/plan/31-对话工作台与参考输入一致性实施计划.md#canvas-storyboard-plan) |
+| P0 · 项目知识库与跨集 Evals | 剧本解析后按项目沉淀集、场、镜头、角色、道具、关系与原文出处。保留未经人工修改的解析结果和资料版本，分别评估解析、检索和判断。 | 用授权的两集至少覆盖真实冲突、无冲突和证据不足。提交结构/事实 F1、有据事实 F1、Recall@6、MRR、无答案误报、审校混淆矩阵和建议盲评。比较标准证据与实际召回，引用可打开，越权及撤权后证据暴露为零。内容质量通过线按下列标注约定锁定。 | 已有离线评分器、Go 检索及隔离回归，真实剧本封存集待评。[设计50 评分口径](workspace/content/design/50-创作项目知识库设计.md#parse-content-evals) · [AC-AGV2-12](workspace/content/prd/34-Agent服务架构重构与技术选型.md#agent-contract-acceptance) |
+| P1 · 单镜交付核查和真实生成 | 镜头旁展示原任务、候选、依据和可编辑修改建议。多模态线路就绪后接实际画面与声音检查；验证 Vercel AI SDK、Go 模型网关和钱包下的真实用量。 | 先覆盖已归档、未知、失败和证据不足，查到原任务、旧候选和出处，局部修改不影响其他镜头。真实验收另做一镜，保存可播放候选、原任务、采用回执和实际账单。画面、动作和声音按授权样本分别验收，缺观察时显示待核看。 | 回执级 Skill 已接入。真实一镜依赖已验证文本模型、[第一条 Seedance 线路](workspace/content/plan/29-模型与供应商接入扩展实施计划.md#first-live-seedance)及项目消费授权。[AC-SDMA-08](workspace/content/prd/35-AI短剧制作多Agent编排.md#beeftv-对齐验收) · [T-CONV-24](workspace/content/plan/31-对话工作台与参考输入一致性实施计划.md#t-conv-24) · [AC-AGV2-11](workspace/content/prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) |
+| P1 · Skill 市场与接入 | 提供内置 Skill，允许第三方自助公开发布声明式 Skill 与静态附件。创作者可发现、选择和更新；Run 按已选版本执行，实际工具权限由平台和 Go 授权决定。 | 第三方作者发布，另一账号发现并运行。更新后，新 Run 读到选定新版本，进行中的 Run 恢复原摘要和附件。提交执行代码或越权工具调用时，验证接入拒绝或不可执行。涉及媒体的操作继续走正式确认。 | 已有内置 Skill 资源快照验证，发布到消费待联验。[AC-AGV2-10](workspace/content/prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [设计49 Skill 接入](workspace/content/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md#74-自有-skill-的组织与接入) |
+
+### 验收标注
+
+- **证据类型**用 `离线回归`、`隔离集成`、`双账号浏览器`、`真实模型/媒体` 或 `人工盲评`。按任务实际覆盖记录多类证据。隔离集成注明采用的 PostgreSQL、Temporal 和受控供应商。
+- **场景结果**标记 `通过`、`失败`、`阻塞` 或 `未运行`。在对应 Plan 记录验收编号、提交、环境、样本或复现步骤、预期和实际。按场景补 Run、原任务、回执或评测报告链接。阻塞写清依赖及解除条件。所有必需场景达标后关闭待办。
+- **质量样本**标注集/场/镜头、原文位置、涉及主体或道具、预期证据、判断和严重度。判断标签为 `冲突`、`未见冲突`、`证据不足`，建议另标 `可采用`、`需修改` 或 `不可采用` 并写原因。按作品切分开发集与封存集，两位标注者独立判断、复核分歧；根据开发集基线，在看封存结果前锁定各项质量通过线。耗时和费用随质量报告记录。[设计50 标注 SOP](workspace/content/design/50-创作项目知识库设计.md#parse-content-evals)

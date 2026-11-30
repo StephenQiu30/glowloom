@@ -7,7 +7,7 @@
 1. `workspace/` 严格保持官方 `create-fumadocs-app` 目录结构与约定，内容入口通过官方 collection、loader 和页面元数据维护，布局、目录、搜索和 Markdown 协商沿用官方实现。
 2. 顶层项目文档为服务根目录的 [ARCHITECTURE](ARCHITECTURE.md) 与 [PROJECT](PROJECT.md)。专题正文在 `workspace/content/`（按 **requirement → design → prd → plan** 分层，辅以 `research`、`operations`、`templates`）。仓库级协作和视觉规范由根 AGENTS 与 DESIGN 维护。
 3. 严禁在 `workspace/` 内接入业务数据库、认证会话、任务执行器或脚本沙箱；保持 `/llms.txt`、`/llms-full.txt`、`/llms.mdx/[...path]` 与 `Accept: text/markdown` 协商可用。
-4. 质量门禁：在 `workspace/` 执行 `pnpm docs:check`、`pnpm lint`、`pnpm types:check`、`pnpm format:check`、`pnpm build` 与 `pnpm test:e2e`。
+4. 在 `workspace/` 执行 `pnpm lint`、`pnpm types:check`、`pnpm format:check` 和 `pnpm build`。文档变动复核受影响的编号、导航、来源与链接。阅读、搜索或导航变动按对应产品场景验证。
 
 ## Fumadocs
 

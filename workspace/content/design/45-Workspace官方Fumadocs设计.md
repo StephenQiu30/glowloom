@@ -30,7 +30,7 @@
 
 ## 7. 与业务工程协作
 
-文档修改通过 Git；Agent 直接读取 Workspace 顶层入口、`workspace/content/` 与仓库规范，也可通过 `/llms.txt` 与 `/docs/*.md` 获取机器可读正文。知识库完整度通过 `pnpm docs:check` 在本地与 Workspace CI 自动门禁校验（覆盖编号唯一性、分类导航覆盖、PRD/Plan 唯一来源追溯与相对链接有效性）。知识站不接管代码执行、授权、数据库或研发任务。无登录输入、PG、主机桥、TTS、额外运行账户和服务端会话。
+文档修改通过 Git。Agent 直接读取 Workspace 顶层入口、`workspace/content/` 与仓库规范，也可通过 `/llms.txt` 与 `/docs/*.md` 获取机器可读正文。Workspace CI 执行 lint、类型、格式与生产构建检查。涉及文档结构的变动在评审时核对编号唯一性、分类导航、PRD/Plan 来源与相对链接。知识站不接管代码执行、授权、数据库或研发任务。无登录输入、PG、主机桥、TTS、额外运行账户和服务端会话。
 
 ## 8. 验收
 

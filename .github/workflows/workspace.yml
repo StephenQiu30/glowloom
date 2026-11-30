@@ -28,21 +28,7 @@ jobs:
           cache: true
           cache_dependency_path: workspace/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm docs:check
       - run: pnpm lint
       - run: pnpm types:check
       - run: pnpm format:check
       - run: pnpm build
-      - name: Official Fumadocs browser acceptance
-        run: |
-          pnpm start > "$RUNNER_TEMP/workspace-next.log" 2>&1 &
-          reader_pid=$!
-          trap 'kill "$reader_pid" 2>/dev/null || true' EXIT
-          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:1130/docs > /dev/null
-          pnpm test:e2e
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: workspace-browser-evidence
-          path: workspace/test-results

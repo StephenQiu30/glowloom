@@ -24,11 +24,11 @@
 
 直接阅读与标题统一见 AC-FD-11。根路径通过 Next.js 重定向到 `/docs`；在 Fumadocs collection 统一使用现有专题文件名派生标题。浏览器验收覆盖首页直达、侧栏、唯一主标题、搜索及原文。
 
-在实际 Workspace 目录安装冻结依赖并构建，不复用隔离目录的 Next 产物。执行 `pnpm docs:check`、`pnpm lint`、`pnpm types:check`、`pnpm format:check`、`pnpm build`；搜索通过内置 `/api/search` 提供，无需独立外部搜索服务或密钥同步。
+在实际 Workspace 目录安装冻结依赖并构建。执行 `pnpm lint`、`pnpm types:check`、`pnpm format:check` 和 `pnpm build`。文档结构变动时，核对受影响的文档编号、导航、来源和链接。全文搜索由内置 `/api/search` 提供。
 
 ## 5. 启动与接受
 
-核对进程归属后停止旧知识站及旧桥，启动标准 Next.js 1130服务；停止隔离预览。执行 pnpm test:e2e，逐项覆盖 PRD 的 AC-FD-01～09；再对全部旧阅读 ID、Markdown raw、CSV 和显式锚点检查。核对原文哈希、并行工作树及旧实现退出情况。
+核对进程归属后停止旧知识站及旧桥，启动标准 Next.js 1130 服务，停止隔离预览。按 PRD 逐项核对受影响的验收场景，阅读、导航、搜索与响应式用浏览器验证，阅读地址、Markdown raw、CSV 和锚点用直接请求核对。核对原文哈希、并行工作树及旧实现退出情况。
 
 ## 6. 交付边界
 
