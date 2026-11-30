@@ -52,6 +52,8 @@ export interface RunView {
     status: RunStatus;
     execution_revision: number;
     workflow_run_id?: string;
+    authorization_revision?: number;
+    proposal?: Record<string, unknown>;
     error_code?: string;
   };
   snapshot_cursor: string;

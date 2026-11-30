@@ -6,6 +6,7 @@ allowBuilds:
   es5-ext: false
   '@prisma/engines': false
   prisma: false
+  '@swc/core': false
 minimumReleaseAgeExclude:
   - '@ai-sdk/anthropic@4.0.108'
   - '@ai-sdk/google@4.0.126'

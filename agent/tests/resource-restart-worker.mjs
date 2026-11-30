@@ -1,12 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { Mastra } from '@mastra/core';
+import { createAgentTeam } from '../dist/src/pi/team.js';
 import { loadConfig } from '../dist/src/config.js';
 import { createDatabaseBundle } from '../dist/src/database/connection.js';
-import {
-  createDynamicPipelineWorkflow,
-  PipelineRegistry,
-} from '../dist/src/mastra/pipeline-engine.js';
+import { PipelineRegistry } from '../dist/src/mastra/pipeline-engine.js';
 import { PromptRegistry } from '../dist/src/observability/langfuse.js';
 import { createAgentLogger } from '../dist/src/observability/logger.js';
 import { SkillRegistry, skillWorkspace } from '../dist/src/skills/loader.js';
@@ -33,11 +30,17 @@ try {
   const pipelines = new PipelineRegistry(config.pipelineDirectories);
   await pipelines.reload(skills);
   const executions = [];
-  const workflow = createDynamicPipelineWorkflow({
+  const team = createAgentTeam({
+    storage: db.mastraStore,
+    gatewayConfig: {
+      businessOrigin: config.businessOrigin,
+      businessToken: config.businessToken,
+      defaultModel: config.defaultModel,
+    },
     pipelines,
     skills,
     prompts,
-    stageExecutor: async ({
+    pipelineStageExecutor: async ({
       stage,
       skill,
       rolePrompt,
@@ -60,11 +63,7 @@ try {
       return { reviewRounds: 0, summary: JSON.stringify(summary) };
     },
   });
-  const mastra = new Mastra({
-    storage: db.mastraStore,
-    workflows: { resources: workflow },
-  });
-  const runtime = mastra.getWorkflow('resources');
+  const runtime = team.mastra.getWorkflow('dynamicPipelineWorkflow');
   async function start(runId) {
     const run = await runtime.createRun({ runId });
     const output = await run.start({

@@ -24,11 +24,14 @@ type guardedWriteInput struct {
 }
 
 type guardedBillableInput struct {
-	DecisionID         string `json:"decision_id"`
-	ManualCanvasRedraw bool   `json:"manual_canvas_redraw"`
+	DecisionID  uuid.UUID `json:"decision_id"`
+	OperationID uuid.UUID `json:"operation_id"`
 }
 
-func wrapShortDramaGuard(effect string, handler ShortDramaToolHandler) ShortDramaToolHandler {
+// ShortDramaApproval verifies the frozen item and its parameters against the business ledger.
+type ShortDramaApproval func(context.Context, domain.Scope, string, uuid.UUID, uuid.UUID, json.RawMessage) error
+
+func wrapShortDramaGuard(name, effect string, handler ShortDramaToolHandler, verify ShortDramaApproval) ShortDramaToolHandler {
 	return func(ctx context.Context, scope domain.Scope, callID uuid.UUID, raw json.RawMessage) (domain.CallResult, error) {
 		if effect == "write" {
 			var guard guardedWriteInput
@@ -45,8 +48,11 @@ func wrapShortDramaGuard(effect string, handler ShortDramaToolHandler) ShortDram
 		}
 		if effect == "billable" {
 			var guard guardedBillableInput
-			if err := json.Unmarshal(raw, &guard); err != nil || (guard.DecisionID == "" && !guard.ManualCanvasRedraw) {
-				return domain.CallResult{Status: domain.CallStatusFailed}, errors.New("approval_required: billable tool requires decision_id or manual_canvas_redraw=true")
+			if err := json.Unmarshal(raw, &guard); err != nil || guard.DecisionID == uuid.Nil || guard.OperationID == uuid.Nil || callID != guard.OperationID || verify == nil {
+				return domain.CallResult{Status: domain.CallStatusFailed}, errors.New("approval_required: billable tool requires an approved operation")
+			}
+			if err := verify(ctx, scope, name, guard.DecisionID, guard.OperationID, raw); err != nil {
+				return domain.CallResult{Status: domain.CallStatusFailed}, err
 			}
 		}
 		if handler == nil {
@@ -57,7 +63,7 @@ func wrapShortDramaGuard(effect string, handler ShortDramaToolHandler) ShortDram
 }
 
 // ShortDramaMCPTools constructs the canonical 5-group AI short-drama MCP tool catalog for /internal/agent-mcp.
-func ShortDramaMCPTools(executors ShortDramaExecutors) []app.Tool {
+func ShortDramaMCPTools(executors ShortDramaExecutors, verify ShortDramaApproval) []app.Tool {
 	specs := []struct {
 		name        string
 		description string
@@ -158,28 +164,28 @@ func ShortDramaMCPTools(executors ShortDramaExecutors) []app.Tool {
 			description: "Submit approved turnaround sheet, 2x2 grid, or single-shot redraw image generation",
 			effect:      "billable",
 			roles:       []string{"asset_director", "production"},
-			schema:      `{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"},"subject_ids":{"type":"array"},"decision_id":{"type":"string"},"manual_canvas_redraw":{"type":"boolean"}}}`,
+			schema:      `{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"},"subject_ids":{"type":"array"},"decision_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string","format":"uuid"}}}`,
 		},
 		{
 			name:        "media_submit_video_i2v",
 			description: "Submit approved first/last-frame image-to-video generation for a shot",
 			effect:      "billable",
 			roles:       []string{"production"},
-			schema:      `{"type":"object","required":["shot_id","anchor_asset_id"],"properties":{"shot_id":{"type":"string"},"anchor_asset_id":{"type":"string"},"decision_id":{"type":"string"},"manual_canvas_redraw":{"type":"boolean"}}}`,
+			schema:      `{"type":"object","required":["shot_id","anchor_asset_id"],"properties":{"shot_id":{"type":"string"},"anchor_asset_id":{"type":"string"},"decision_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string","format":"uuid"}}}`,
 		},
 		{
 			name:        "media_submit_tts",
 			description: "Submit approved character voice_id TTS dialogue audio",
 			effect:      "billable",
 			roles:       []string{"production"},
-			schema:      `{"type":"object","required":["shot_id","voice_id","text"],"properties":{"shot_id":{"type":"string"},"voice_id":{"type":"string"},"text":{"type":"string"},"decision_id":{"type":"string"},"manual_canvas_redraw":{"type":"boolean"}}}`,
+			schema:      `{"type":"object","required":["shot_id","voice_id","text"],"properties":{"shot_id":{"type":"string"},"voice_id":{"type":"string"},"text":{"type":"string"},"decision_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string","format":"uuid"}}}`,
 		},
 		{
 			name:        "media_submit_lipsync",
 			description: "Submit approved selective LipSync for close-up dialogue shot",
 			effect:      "billable",
 			roles:       []string{"production"},
-			schema:      `{"type":"object","required":["shot_id","video_asset_id","audio_asset_id"],"properties":{"shot_id":{"type":"string"},"video_asset_id":{"type":"string"},"audio_asset_id":{"type":"string"},"decision_id":{"type":"string"},"manual_canvas_redraw":{"type":"boolean"}}}`,
+			schema:      `{"type":"object","required":["shot_id","video_asset_id","audio_asset_id"],"properties":{"shot_id":{"type":"string"},"video_asset_id":{"type":"string"},"audio_asset_id":{"type":"string"},"decision_id":{"type":"string","format":"uuid"},"operation_id":{"type":"string","format":"uuid"}}}`,
 		},
 		{
 			name:        "media_get_task",
@@ -225,7 +231,7 @@ func ShortDramaMCPTools(executors ShortDramaExecutors) []app.Tool {
 				ContractVersion: "v2",
 				Replay:          "idempotent",
 			},
-			Execute: wrapShortDramaGuard(spec.effect, handler),
+			Execute: wrapShortDramaGuard(spec.name, spec.effect, handler, verify),
 		})
 	}
 	return tools

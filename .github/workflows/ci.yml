@@ -206,6 +206,8 @@ jobs:
           --health-retries 10
     env:
       GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_agent_test?sslmode=disable
+      GLOWLOOM_TEST_APPROVAL_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_approval_ci_test?sslmode=disable
+      GLOWLOOM_TEST_TEMPORAL_ADDRESS: 127.0.0.1:7233
     defaults:
       run:
         working-directory: agent
@@ -231,8 +233,21 @@ jobs:
             -c 'CREATE ROLE glowloom_execution NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
             -c 'CREATE ROLE glowloom_agent LOGIN NOSUPERUSER'
           psql postgres://postgres@127.0.0.1:5432/glowloom_agent_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
+          createdb -h 127.0.0.1 -U postgres glowloom_approval_ci_test
+          psql postgres://postgres@127.0.0.1:5432/glowloom_approval_ci_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
       - run: pnpm install --frozen-lockfile
-      - name: Check the Mastra Agent
+      - name: Start the isolated Temporal server
+        run: |
+          docker run -d --name approval-temporal -p 127.0.0.1:7233:7233 \
+            temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e \
+            server start-dev --ip 0.0.0.0 --headless
+          for attempt in {1..30}; do
+            if docker exec approval-temporal temporal operator cluster health --address 127.0.0.1:7233; then exit 0; fi
+            sleep 1
+          done
+          docker logs approval-temporal
+          exit 1
+      - name: Check Pi, Temporal and the quality evals
         run: |
           pnpm typecheck
           pnpm lint

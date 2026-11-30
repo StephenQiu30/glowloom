@@ -9,15 +9,25 @@ import {
 } from '../business/mcp-client.js';
 import type { GatewayProtocol } from '../business/gateway-provider.js';
 import { canvasWorkflowSchema } from '../mastra/canvas-workflow.js';
+import {
+  ApprovalProposalError,
+  type BusinessApproval,
+} from '../business/approval.js';
+import {
+  temporalWorkflowId,
+  type DeclinedAction,
+  type TemporalDecision,
+  type TemporalRunGateway,
+} from '../temporal/contracts.js';
 import { AgentError } from './errors.js';
-import { CanvasNodeExecutionError, type AgentTeam } from '../mastra/runtime.js';
+import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
 import {
   filterToolsByAllowlist,
   skillWorkspace,
   type SkillRegistry,
 } from '../skills/loader.js';
 import type { RunEventBus } from './event-bus.js';
-import type { SessionStore } from './store.js';
+import type { SessionStore, TemporalDispatch } from './store.js';
 import type {
   AgentApplication,
   ApplyDecisionInput,
@@ -34,6 +44,11 @@ import type {
 export interface SessionServiceOptions {
   store: SessionStore;
   eventBus: RunEventBus;
+  temporal?: TemporalRunGateway;
+  approval?: Pick<
+    BusinessApproval,
+    'prepare' | 'confirm' | 'lookupConfirmation'
+  >;
   agentTeam: AgentTeam;
   mcpConfig: BusinessMcpConfig;
   skills: SkillRegistry;
@@ -49,6 +64,7 @@ export class SessionService implements AgentApplication {
   private readonly activeControllers = new Map<string, AbortController>();
   private recoveryTimer: NodeJS.Timeout | undefined;
   private stopping = false;
+  private recovering = false;
 
   constructor(private readonly options: SessionServiceOptions) {}
 
@@ -150,14 +166,18 @@ export class SessionService implements AgentApplication {
           prompts: await this.options.agentTeam.snapshotPrompts(),
         };
       },
+      Boolean(this.options.temporal && this.options.approval),
     );
 
-    if (!admitted.deduplicated) {
-      await this.emitDurableEvent(admitted.runId, 'run.accepted', {
+    if (admitted.acceptedEvent)
+      await this.publishEvents([admitted.acceptedEvent]);
+    if (admitted.workflowRunId === temporalWorkflowId(admitted.runId)) {
+      await this.dispatchTemporal({
+        kind: 'run',
         root_run_id: admitted.runId,
-        session_id: input.sessionId,
-        accepted_revision: admitted.acceptedRevision,
+        subject_id: admitted.runId,
       });
+    } else if (!admitted.deduplicated) {
       void this.executeRun(admitted.runId, input);
     }
 
@@ -166,7 +186,7 @@ export class SessionService implements AgentApplication {
       session_id: input.sessionId,
       submission_id: admitted.submissionId,
       accepted_revision: admitted.acceptedRevision,
-      status: 'running',
+      status: admitted.status,
     };
   }
 
@@ -229,6 +249,19 @@ export class SessionService implements AgentApplication {
     input: ApplyDecisionInput,
   ): Promise<Record<string, unknown>> {
     const recorded = await this.options.store.recordDecision(input);
+    if (recorded.workflowRunId === temporalWorkflowId(input.runId)) {
+      await this.dispatchTemporal({
+        kind: 'control',
+        root_run_id: input.runId,
+        subject_id: input.decisionId,
+      });
+      if (input.action === 'stop' || input.action === 'cancel')
+        await this.options.store.acknowledgeStoppedRun(
+          input.runId,
+          input.decisionId,
+        );
+      return this.options.store.temporalDecisionReceipt(input);
+    }
     if (recorded.deduplicated) {
       return {
         decision_id: input.decisionId,
@@ -268,11 +301,13 @@ export class SessionService implements AgentApplication {
           decisionId: input.decisionId,
         },
       });
-      const completed = resumed.status === 'success';
-      await this.options.store.updateRunStatus(
-        input.runId,
-        completed ? 'completed' : 'failed',
-      );
+      const status =
+        resumed.status !== 'success'
+          ? 'failed'
+          : resumed.result.status === 'rejected'
+            ? 'cancelled'
+            : 'completed';
+      await this.options.store.updateRunStatus(input.runId, status);
       await this.emitDurableEvent(input.runId, 'workflow.resumed', {
         root_run_id: input.runId,
         workflow_run_id: recorded.workflowRunId,
@@ -305,6 +340,7 @@ export class SessionService implements AgentApplication {
 
   startRecovery(): void {
     if (this.recoveryTimer) return;
+    void this.runRecoverySweep();
     this.recoveryTimer = setInterval(() => {
       void this.runRecoverySweep();
     }, this.options.recoveryPollMs);
@@ -324,24 +360,37 @@ export class SessionService implements AgentApplication {
   }
 
   private async runRecoverySweep(): Promise<void> {
-    if (this.stopping) return;
+    if (this.stopping || this.recovering) return;
+    this.recovering = true;
     try {
+      if (this.options.temporal) {
+        const tasks = await this.options.store.pendingTemporalDispatches(32);
+        await Promise.all(tasks.map((task) => this.dispatchTemporal(task)));
+      }
       const expired = await this.options.store.claimExpiredRuns(10);
       for (const run of expired) {
         if (run.workflow_run_id) {
-          await this.options.store.updateRunStatus(run.id, 'waiting_approval');
-          await this.emitDurableEvent(run.id, 'run.recovered_waiting', {
-            root_run_id: run.id,
-            workflow_run_id: run.workflow_run_id,
-          });
+          await this.publishEvents(
+            await this.options.store.transitionRun(
+              run.id,
+              ['queued', 'running'],
+              'waiting_approval',
+              'run.recovered_waiting',
+              { workflow_run_id: run.workflow_run_id },
+              { expired: true },
+            ),
+          );
         } else {
-          await this.options.store.updateRunStatus(run.id, 'failed', {
-            errorCode: 'lease_expired_recovered',
-          });
-          await this.emitDurableEvent(run.id, 'run.failed', {
-            root_run_id: run.id,
-            code: 'lease_expired_recovered',
-          });
+          await this.publishEvents(
+            await this.options.store.transitionRun(
+              run.id,
+              ['queued', 'running'],
+              'failed',
+              'run.failed',
+              { code: 'lease_expired_recovered' },
+              { expired: true, errorCode: 'lease_expired_recovered' },
+            ),
+          );
         }
       }
     } catch (error: unknown) {
@@ -349,7 +398,205 @@ export class SessionService implements AgentApplication {
         { err: error instanceof Error ? error.message : String(error) },
         'Recovery sweep failed',
       );
+    } finally {
+      this.recovering = false;
     }
+  }
+
+  private async dispatchTemporal(task: TemporalDispatch): Promise<void> {
+    const gateway = this.options.temporal;
+    if (!gateway || !(await this.options.store.needsTemporalDispatch(task)))
+      return;
+    try {
+      if (task.kind === 'run') await gateway.start(task.root_run_id);
+      else await gateway.signalDecision(task.root_run_id, task.subject_id);
+    } catch (error: unknown) {
+      this.options.logger.warn(
+        { err: error, runId: task.root_run_id, kind: task.kind },
+        'Temporal dispatch pending retry',
+      );
+      await this.options.store.recordTemporalDispatch(task, false);
+      return;
+    }
+    await this.options.store.recordTemporalDispatch(task, true);
+  }
+
+  private async publishEvents(events: RunEvent[]): Promise<void> {
+    for (const event of events) {
+      try {
+        await this.options.eventBus.publish(event);
+      } catch (err) {
+        this.options.logger.warn(
+          { err, runId: event.runId },
+          'Live event delivery failed; event is available for replay',
+        );
+      }
+    }
+  }
+
+  async markWaiting(runId: string): Promise<'ready' | 'closed'> {
+    const run = await this.options.store.temporalApproval(runId);
+    if (run.status !== 'queued')
+      return run.status === 'waiting_approval' ? 'ready' : 'closed';
+    if (!this.options.approval)
+      throw new Error('Missing business approval service');
+    try {
+      const proposal = await this.options.approval.prepare(
+        runId,
+        run.operationId,
+        run.canvasRevision,
+      );
+      await this.publishEvents(
+        await this.options.store.transitionRun(
+          runId,
+          ['queued'],
+          'waiting_approval',
+          'approval.required',
+          { workflow_run_id: temporalWorkflowId(runId), ...proposal },
+          { temporal: true },
+        ),
+      );
+      return 'ready';
+    } catch (error) {
+      if (!(error instanceof ApprovalProposalError)) throw error;
+      await this.publishEvents(
+        await this.options.store.transitionRun(
+          runId,
+          ['queued'],
+          'failed',
+          'run.failed',
+          { code: 'approval_proposal_declined', operation_id: run.operationId },
+          { temporal: true, errorCode: 'approval_proposal_declined' },
+        ),
+      );
+      return 'closed';
+    }
+  }
+
+  async resolveDecision(
+    runId: string,
+    decisionId: string,
+  ): Promise<TemporalDecision> {
+    const decision = await this.options.store.temporalDecision(
+      runId,
+      decisionId,
+    );
+    const action = decision?.action;
+    return action === 'approve' ||
+      action === 'reject' ||
+      action === 'stop' ||
+      action === 'cancel'
+      ? action
+      : 'ignore';
+  }
+
+  async finishDeclinedRun(
+    runId: string,
+    decisionId: string,
+    action: DeclinedAction,
+  ): Promise<void> {
+    if ((await this.resolveDecision(runId, decisionId)) !== action) return;
+    await this.publishEvents(
+      await this.options.store.transitionRun(
+        runId,
+        ['queued', 'waiting_approval', 'running'],
+        'cancelled',
+        'run.cancelled',
+        { decision_id: decisionId, action },
+        { temporal: true, appliedDecisionId: decisionId },
+      ),
+    );
+    if (action === 'stop' || action === 'cancel')
+      await this.options.store.acknowledgeStoppedRun(runId, decisionId);
+  }
+
+  async executeApprovedRun(
+    runId: string,
+    decisionId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    if (!this.options.approval)
+      throw new Error('Missing business approval service');
+    if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
+      throw new Error('Missing recorded approval');
+    signal?.throwIfAborted();
+    const { operationId, canvasRevision } =
+      await this.options.store.temporalApproval(runId);
+    const started = await this.options.store.transitionRun(
+      runId,
+      ['waiting_approval'],
+      'running',
+      'approval.accepted',
+      { decision_id: decisionId, operation_id: operationId },
+      { temporal: true },
+    );
+    if (!started.length) return;
+    await this.publishEvents(started);
+    signal?.throwIfAborted();
+    const confirmation = await this.options.approval.confirm(
+      runId,
+      operationId,
+      decisionId,
+      canvasRevision,
+    );
+    await this.publishConfirmation(runId, decisionId, confirmation);
+  }
+
+  private async publishConfirmation(
+    runId: string,
+    decisionId: string,
+    confirmation: { operation_id: string; reservation_id: string },
+  ): Promise<void> {
+    await this.publishEvents(
+      await this.options.store.transitionRun(
+        runId,
+        ['running'],
+        'completed',
+        'run.completed',
+        { decision_id: decisionId, ...confirmation },
+        {
+          temporal: true,
+          appliedDecisionId: decisionId,
+          assistantText: `已按确认的报价提交操作 ${confirmation.operation_id}，业务预留编号 ${confirmation.reservation_id}。可在任务中查看处理结果。`,
+        },
+      ),
+    );
+  }
+
+  async markExecutionUncertain(
+    runId: string,
+    decisionId: string,
+    finalAttempt = true,
+  ): Promise<'pending' | void> {
+    if (!this.options.approval)
+      throw new Error('Missing business approval service');
+    const run = await this.options.store.temporalApproval(runId);
+    if (run.status !== 'waiting_approval' && run.status !== 'running') return;
+    const confirmed = await this.options.approval.lookupConfirmation(
+      runId,
+      run.operationId,
+      decisionId,
+    );
+    if (confirmed) {
+      await this.publishConfirmation(runId, decisionId, confirmed);
+      return;
+    }
+    if (!finalAttempt) return 'pending';
+
+    await this.publishEvents(
+      await this.options.store.transitionRun(
+        runId,
+        ['waiting_approval', 'running'],
+        'failed',
+        'run.failed',
+        {
+          decision_id: decisionId,
+          operation_id: run.operationId,
+          code: 'execution_outcome_unknown',
+        },
+        { temporal: true, errorCode: 'execution_outcome_unknown' },
+      ),
+    );
   }
 
   private async executeRun(runId: string, input: StartRunInput): Promise<void> {
@@ -377,34 +624,6 @@ export class SessionService implements AgentApplication {
     });
 
     try {
-      const requiresApproval = Boolean(input.manifest.requires_approval);
-      if (requiresApproval) {
-        const workflow = this.options.agentTeam.mastra.getWorkflow(
-          'creativeDeliveryWorkflow',
-        );
-        const wfRun = await workflow.createRun();
-        const result = await wfRun.start({
-          inputData: {
-            runId,
-            projectId: input.identity.projectId,
-            goal: input.goal,
-            estimatedCostMicros: input.budgetMicros ?? 0,
-            requiresApproval: true,
-          },
-        });
-        if (result.status === 'suspended') {
-          await this.options.store.updateRunStatus(runId, 'waiting_approval', {
-            workflowRunId: wfRun.runId,
-          });
-          await this.emitDurableEvent(runId, 'approval.required', {
-            root_run_id: runId,
-            workflow_run_id: wfRun.runId,
-            suspended: result.suspended,
-          });
-          return;
-        }
-      }
-
       const [packages, prompts] = await Promise.all([
         this.options.store.skillsForRun(runId),
         this.options.store.promptsForRun(runId),
@@ -467,6 +686,72 @@ export class SessionService implements AgentApplication {
           });
         },
       });
+      const toolsFor = (allowlist?: string[]) => {
+        const allowed = allowlist
+          ? filterToolsByAllowlist(rawTools, allowlist)
+          : rawTools;
+        return Object.fromEntries(
+          Object.entries(allowed).flatMap(([name, tool]) => {
+            const canonical = name.replace(/^glowloom_/, '');
+            if (canonical === 'operation_confirm') return [];
+            if (canonical !== 'operation_propose') return [[name, tool]];
+            if (
+              !tool ||
+              typeof tool !== 'object' ||
+              !('execute' in tool) ||
+              typeof tool.execute !== 'function'
+            )
+              return [];
+            return [
+              [
+                name,
+                {
+                  ...tool,
+                  execute: async (args: unknown) => {
+                    if (!this.options.temporal || !this.options.approval)
+                      throw new AgentError(
+                        'internal_error',
+                        'Temporal is unavailable for approval workflows',
+                        503,
+                      );
+                    controller.signal.throwIfAborted();
+                    const proposal = z
+                      .object({
+                        operation_id: z.uuid(),
+                        expected_canvas_revision: z
+                          .int()
+                          .nonnegative()
+                          .optional(),
+                      })
+                      .parse(args);
+                    const budget =
+                      await this.options.store.reserveToolStep(runId);
+                    if (!budget.allowed)
+                      throw new Error('Tool step budget exhausted');
+                    const event = await this.options.store.handOffApproval(
+                      runId,
+                      this.ownerId,
+                      proposal.operation_id,
+                      proposal.expected_canvas_revision,
+                    );
+                    controller.abort();
+                    await this.publishEvents([event]);
+                    await this.dispatchTemporal({
+                      kind: 'run',
+                      subject_id: runId,
+                      root_run_id: runId,
+                    });
+                    return {
+                      status: 'queued',
+                      operation_id: proposal.operation_id,
+                    };
+                  },
+                },
+              ],
+            ];
+          }),
+        );
+      };
       const storyboardTargets = input.input?.storyboard_targets;
       const userGoal =
         Array.isArray(storyboardTargets) && storyboardTargets.length
@@ -490,10 +775,7 @@ export class SessionService implements AgentApplication {
                 await skillWorkspace([skill]),
                 true,
               );
-              const toolsets = filterToolsByAllowlist(
-                rawTools,
-                skill.allowedTools,
-              );
+              const toolsets = toolsFor(skill.allowedTools);
               const context = upstream.map((result) => ({
                 node: result.title,
                 content: result.text,
@@ -544,34 +826,31 @@ export class SessionService implements AgentApplication {
               )
             ).generate(userGoal, {
               maxSteps: 8,
+              history: await this.options.store.conversationHistory(runId),
               abortSignal: controller.signal,
               modelSettings: {
                 timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
               } as Record<string, unknown>,
               toolsets: {
-                glowloom: explicitlySelected
-                  ? filterToolsByAllowlist(
-                      rawTools,
-                      packages.flatMap((pkg) => pkg.allowedTools),
-                    )
-                  : rawTools,
+                glowloom: toolsFor(
+                  explicitlySelected
+                    ? packages.flatMap((pkg) => pkg.allowedTools)
+                    : undefined,
+                ),
               },
             })
           ).text ?? '');
 
-      const msg = await this.options.store.appendPublicMessage(
-        runId,
-        'assistant',
-        assistantText,
+      await this.publishEvents(
+        await this.options.store.transitionRun(
+          runId,
+          ['running'],
+          'completed',
+          'run.completed',
+          {},
+          { assistantText },
+        ),
       );
-      await this.emitDurableEvent(runId, 'message.completed', {
-        root_run_id: runId,
-        message_parts: [msg],
-      });
-      await this.options.store.updateRunStatus(runId, 'completed');
-      await this.emitDurableEvent(runId, 'run.completed', {
-        root_run_id: runId,
-      });
     } catch (error: unknown) {
       if (controller.signal.aborted) {
         return;
@@ -583,16 +862,21 @@ export class SessionService implements AgentApplication {
         },
         'Agent run execution failed',
       );
-      await this.options.store.updateRunStatus(runId, 'failed', {
-        errorCode: 'execution_failed',
-      });
-      await this.emitDurableEvent(runId, 'run.failed', {
-        root_run_id: runId,
-        code: 'execution_failed',
-        ...(error instanceof CanvasNodeExecutionError
-          ? { node_id: error.nodeId }
-          : {}),
-      });
+      await this.publishEvents(
+        await this.options.store.transitionRun(
+          runId,
+          ['running'],
+          'failed',
+          'run.failed',
+          {
+            code: 'execution_failed',
+            ...(error instanceof CanvasNodeExecutionError
+              ? { node_id: error.nodeId }
+              : {}),
+          },
+          { errorCode: 'execution_failed' },
+        ),
+      );
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);

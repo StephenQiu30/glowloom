@@ -2,7 +2,6 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import type { MastraModelConfig } from '@mastra/core/llm';
 import { wrapLanguageModel } from 'ai';
 import {
   createHarnessModelMiddleware,
@@ -69,7 +68,7 @@ export function createGatewayModel(
   config: GatewayProviderConfig,
   identity: RunIdentityHeaders,
   options: CreateGatewayModelOptions | string = {},
-): MastraModelConfig {
+): ReturnType<typeof wrapLanguageModel> {
   const normalized: CreateGatewayModelOptions =
     typeof options === 'string' ? { modelKey: options } : options;
   const modelId = normalized.modelKey ?? config.defaultModel;
@@ -127,5 +126,5 @@ export function createGatewayModel(
         ? { reserveModelRequest: normalized.reserveModelRequest }
         : {}),
     }),
-  }) as unknown as MastraModelConfig;
+  });
 }

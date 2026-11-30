@@ -107,6 +107,24 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 **已有离线对照（2026-11-30）。** 在 `agent/` 运行 `pnpm exec vitest run evals/short-drama.eval.test.ts evals/trajectory.eval.test.ts`，两份测试共五项通过。轨迹用例包含内存工作流，短剧评分使用固定样本。旧评分器把手动画布重抽标记也算作授权，迁移时须改为核验明确批准的任务清单，再用于付费验收。这次运行覆盖迁移前的评测样本，Temporal 故障恢复和真实创作质量分别按上面的 PoC 验证。
 
+### 3.7 已接通的运行路径与复验
+
+| 从哪里发起 | 执行与权威记录 | 可复验的结果 |
+| --- | --- | --- |
+| 对话或已有画布步骤 | 服务从 PostgreSQL 读取该 Run 固定的 Prompt、Skill 和工具范围。Pi 调用制作人及专家，Vercel AI SDK 向 Go 已授权线路发起单次非流式请求。专家工具取运行授权、Skill 和 Go 工具角色的交集 | Go HTTP、内部 gRPC、编译后的 Node 服务与 PostgreSQL 的边界测试实际经过两次模型调用和一次工具调用。模型响应与业务身份使用受控夹具 |
+| 创作者要求执行一个有正式报价的操作 | 普通对话中的 `operation_propose` 将原 Run 和报价操作交给 Temporal。直接受理也支持 `requires_approval` 与 `approval_operation_id`。Go 读取原报价并生成提案，Agent 将提案 ID、候选摘要、报价与授权修订投影到运行快照 | 审批面板从快照读取原候选。批准与拒绝均沿用现有 Go 控制接口。Go 核对决定、报价、画布修订和预算后才确认既定操作 |
+| 用户断开、替换 Worker 或上游已接受但回复丢失 | Temporal 使用稳定 Workflow ID。PostgreSQL 保存待投递记录；同一决定可重投。已开始的确认保留同一业务身份，恢复时读取原业务回执 | 隔离 PostgreSQL、真实 Temporal 和模拟业务回执验证单次确认。若限定时间内仍查不到回执，运行记录受理状态未知，留待核对。对话中的“已提交”对应 Go 接受操作，媒体交付需要后续任务回执 |
+
+本地 Compose 提供仅在容器网络可见的 Temporal 开发服务，用独立卷保存执行历史。独立启动 Agent 可设置 `GLOWLOOM_AGENT_TEMPORAL_ADDRESS`、`GLOWLOOM_AGENT_TEMPORAL_NAMESPACE` 和 `GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE`。生产环境需要已配置并具备恢复策略的 Temporal 集群。原 Mastra 工作流继续读取自己的检查点；MCP、Skill 读取、存储和离线评分仍有实际调用。生产镜像在构建阶段编译 Workflow bundle。
+
+**复验步骤**
+
+1. 在 `agent/` 安装锁定依赖，运行 `pnpm typecheck`、`pnpm lint`、`pnpm build`。使用独立 PostgreSQL 18，以仓库 SQL 初始化测试数据库，将受限账号连接串分别设为 `GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN` 和 `GLOWLOOM_TEST_APPROVAL_DB_DSN`。两个连接指向不同的本地测试库。设置 `GLOWLOOM_TEST_TEMPORAL_ADDRESS` 后运行 `pnpm test` 和 `pnpm eval`。
+2. 用 Go 的 `tests/agentboundary` 复验创作者 HTTP 入口、组织范围、gRPC、Pi 网关调用和事件重连。用 `tests/agentbusiness` 复验真实数据库中原提案、隔离屏障和决定回执。上述用例使用测试模型或业务响应。
+3. 解析质量用 `pnpm eval:parse <gold.json> <candidate.json>` 保存各项错误与出处。跨集分镜用 `pnpm eval:review <gold.json> <candidate.json>` 对同一镜头分别检查标准证据和检索证据下的判断。是否采纳修改由创作专家盲评。原创夹具用于校验评分规则，真实作品质量仍需已获授权的剧本与封存标注。
+
+已打开的可写画布会按原画布 ID 与来源节点查找异步任务，已完成的结果沿现有协作写入流程绑定；源节点已改时保留候选历史。仍需单独验收的链路包括多份独立报价的一次批准、关闭画布后的后台交付与绑镜、创作者新编流程图的逐节点 Temporal 恢复，以及真实剧集的盲评。项目知识权属和用户可采用的画布结果以[项目知识库设计](../design/50-创作项目知识库设计.md)为准。
+
 ## 4. 迁移与回退边界
 
 - 按业务入口和流程实例登记执行所有者。已运行的 Mastra 流程保留可用的工作流定义和运行依赖直至收尾。旧引擎的检查点仅在可验证映射及幂等回执俱全时移交。影子对照使用录制数据或模拟供应商。

@@ -11,7 +11,7 @@ import {
   vi,
 } from 'vitest';
 import { createDatabaseBundle } from '../src/database/connection.js';
-import { createMastraRuntime } from '../src/mastra/runtime.js';
+import { createAgentTeam } from '../src/pi/team.js';
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
@@ -142,13 +142,12 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
     const skills = new SkillRegistry();
     store = new SessionStore(db.db);
     const eventBus = new InMemoryEventBus();
-    const team = await createMastraRuntime({
+    const team = createAgentTeam({
       storage: db.mastraStore,
       gatewayConfig: gateway,
       prompts: new PromptRegistry(undefined, logger),
       skills,
       pipelines: new PipelineRegistry(),
-      logger,
     });
     service = new SessionService({
       store,

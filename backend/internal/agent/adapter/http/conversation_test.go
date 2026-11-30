@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	stdhttp "net/http"
 	"net/http/httptest"
@@ -149,5 +151,24 @@ func TestConversationHistoryUpdateRequiresProjectWriteAndVerifiesReceipt(t *test
 	mismatch = true
 	if out := send(rename); out.Code != 404 || calls != 2 {
 		t.Fatalf("unexpected session receipt exposed: %d %s", out.Code, out.Body)
+	}
+}
+
+func TestPauseChecksWorkflowOwnershipWithinTeamScope(t *testing.T) {
+	a := domain.Authority{Admission: domain.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), Scope: domain.Scope{ProjectID: uuid.New(), ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New()}}}
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequestWithContext(t.Context(), stdhttp.MethodGet, "/", nil)
+	for _, id := range []string{"temporal:" + a.RootRunID.String(), "legacy-workflow", ""} {
+		h := PublicHandler{runtime: historyRuntime(func(_ context.Context, op string, params map[string]string, query url.Values, _ any, _ string) (*stdhttp.Response, error) {
+			if op != "getAgentRun" || params["rid"] != a.RootRunID.String() || query.Get("org_id") != a.Scope.OrgID.String() || query.Get("scope_id") != a.Scope.ScopeID.String() {
+				t.Fatalf("unexpected runtime route or team scope: %s %v %v", op, params, query)
+			}
+			body := fmt.Sprintf(`{"root_run_id":%q,"state":{"workflow_run_id":%q}}`, a.RootRunID.String(), id)
+			return &stdhttp.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		err := h.checkPauseSupport(ctx, a)
+		if id == "temporal:"+a.RootRunID.String() && !errors.Is(err, domain.ErrBlocked) || !strings.HasPrefix(id, "temporal:") && err != nil {
+			t.Fatalf("owner %q: %v", id, err)
+		}
 	}
 }

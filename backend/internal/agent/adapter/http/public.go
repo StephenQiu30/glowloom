@@ -104,7 +104,10 @@ func (h *PublicHandler) scope(c *gin.Context, write bool) (domain.Scope, bool) {
 	return domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: pid}, true
 }
 func scopeQuery(s domain.Scope) url.Values {
-	return url.Values{"actor_id": {s.ActorID.String()}, "project_id": {s.ProjectID.String()}}
+	return url.Values{
+		"actor_id": {s.ActorID.String()}, "org_id": {s.OrgID.String()},
+		"scope_id": {s.ScopeID.String()}, "project_id": {s.ProjectID.String()},
+	}
 }
 func canvasString(id *uuid.UUID) *string {
 	if id == nil {
@@ -701,8 +704,43 @@ func (h *PublicHandler) Command(c *gin.Context) {
 	if !httpapi.Decode(c, &in) {
 		return
 	}
+	if (in.Action == "pause" || in.Action == "resume") && (a.Current == nil || a.Current.ContentHash != domain.ContentHash(in)) {
+		if err := h.checkPauseSupport(c, a); err != nil {
+			send(c, nil, err)
+			return
+		}
+	}
 	out, err := h.store.Decide(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID, in)
 	send(c, CommandReceipt{Decision: out, DeliveryStatus: "pending"}, err)
+}
+
+// An approval wait accepts a decision for the original quote. Check ownership
+// before persisting controls that this workflow cannot consume.
+func (h *PublicHandler) checkPauseSupport(c *gin.Context, a domain.Authority) error {
+	if h.runtime == nil {
+		return domain.ErrUnavailable
+	}
+	response, err := h.runtime.Request(c.Request.Context(), "getAgentRun", map[string]string{"rid": a.RootRunID.String()}, scopeQuery(a.Scope), nil, "")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != 200 {
+		return domain.ErrUnavailable
+	}
+	var view struct {
+		RunID uuid.UUID `json:"root_run_id"`
+		State struct {
+			WorkflowRunID string `json:"workflow_run_id"`
+		} `json:"state"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&view); err != nil || view.RunID != a.RootRunID {
+		return domain.ErrUnavailable
+	}
+	if view.State.WorkflowRunID == "temporal:"+a.RootRunID.String() {
+		return domain.ErrBlocked
+	}
+	return nil
 }
 
 // Events proxies durable SSE and rechecks permission before each event frame.

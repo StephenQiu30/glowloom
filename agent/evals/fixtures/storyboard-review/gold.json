@@ -1,0 +1,77 @@
+{
+  "project_id": "91b557b3-68ad-5dad-95cb-f55e012b8ef6",
+  "sources": {
+    "visible-ring": {
+      "project_id": "91b557b3-68ad-5dad-95cb-f55e012b8ef6",
+      "kind": "storyboard_shot",
+      "id": "e99ec0cf-6212-5d35-8a2b-dd545e3053df",
+      "revision": 7,
+      "part": 1,
+      "version": "92c48b44b6ea216f171d1bf68f30dd8836147efb876a206f8e475b30be9a0e36",
+      "episode": 4,
+      "excerpt": "第七镜。打捞工翻转铜戒，内圈的“渡北”占满画幅。"
+    },
+    "hidden-ring": {
+      "project_id": "91b557b3-68ad-5dad-95cb-f55e012b8ef6",
+      "kind": "storyboard_shot",
+      "id": "e99ec0cf-6212-5d35-8a2b-dd545e3053df",
+      "revision": 8,
+      "part": 1,
+      "version": "f42e7ec68cbd4a3c3df294c5c87f83fceaa9cd9485d18047d8b1689ab214dcbf",
+      "episode": 4,
+      "excerpt": "第七镜。打捞工握紧铜戒，拇指始终遮住内圈，镜头停在掌纹。"
+    },
+    "unspecified-ring": {
+      "project_id": "91b557b3-68ad-5dad-95cb-f55e012b8ef6",
+      "kind": "storyboard_shot",
+      "id": "e99ec0cf-6212-5d35-8a2b-dd545e3053df",
+      "revision": 9,
+      "part": 1,
+      "version": "eb6c330aaf6804bf8d0c45d5aa3005a25bebc50db020d1eb14080334db63a92e",
+      "episode": 4,
+      "excerpt": "第七镜。铜戒特写，船笛声里停一拍。"
+    },
+    "first-reveal": {
+      "project_id": "91b557b3-68ad-5dad-95cb-f55e012b8ef6",
+      "kind": "script_line",
+      "id": "7fa6ba55-a485-5b62-89ae-991badc846e1",
+      "revision": 3,
+      "part": 1,
+      "version": "6e9de15a713a291bcbb181a6b4d612ea4f12d4dfb21dc0c0dddaf9856afd623d",
+      "episode": 6,
+      "excerpt": "验物员将铜戒托到灯下。直到此刻，观众才第一次看清内圈刻的“渡北”。"
+    }
+  },
+  "cases": {
+    "inscription-visible": {
+      "question": "第四集第七镜是否提前向观众揭示铜戒内圈的刻字？",
+      "shot": "visible-ring",
+      "expected": "conflict",
+      "required": {
+        "visible-ring": "内圈的“渡北”占满画幅",
+        "first-reveal": "观众才第一次看清内圈刻的“渡北”"
+      },
+      "visible": ["visible-ring", "first-reveal"]
+    },
+    "inscription-hidden": {
+      "question": "第四集第七镜是否提前向观众揭示铜戒内圈的刻字？",
+      "shot": "hidden-ring",
+      "expected": "clear",
+      "required": {
+        "hidden-ring": "拇指始终遮住内圈",
+        "first-reveal": "观众才第一次看清内圈刻的“渡北”"
+      },
+      "visible": ["hidden-ring", "first-reveal"]
+    },
+    "ring-direction-unspecified": {
+      "question": "第四集第七镜是否提前向观众揭示铜戒内圈的刻字？",
+      "shot": "unspecified-ring",
+      "expected": "insufficient",
+      "required": {
+        "unspecified-ring": "铜戒特写，船笛声里停一拍",
+        "first-reveal": "观众才第一次看清内圈刻的“渡北”"
+      },
+      "visible": ["unspecified-ring", "first-reveal"]
+    }
+  }
+}

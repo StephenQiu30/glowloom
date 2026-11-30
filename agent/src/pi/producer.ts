@@ -1,0 +1,256 @@
+import { runAgentLoop, type AgentTool } from '@earendil-works/pi-agent-core';
+import {
+  createInitialSystemMessage,
+  type Message,
+} from '@earendil-works/pi-ai';
+import { createSkillTools, type Workspace } from '@mastra/core/workspace';
+import { asSchema } from 'ai';
+import { z } from 'zod';
+import {
+  promptByRole,
+  type PromptSnapshot,
+} from '../observability/langfuse.js';
+import {
+  assistantMessage,
+  gatewayStream,
+  piModel,
+  type GatewayModel,
+} from './gateway.js';
+
+interface ScopedPiOptions {
+  model: GatewayModel;
+  prompts: PromptSnapshot;
+  extraInstructions: string | undefined;
+  workspace: Workspace | undefined;
+  stageOnly: boolean | undefined;
+}
+
+interface GenerateOptions {
+  history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
+  maxSteps: number;
+  abortSignal: AbortSignal;
+  modelSettings?: Record<string, unknown>;
+  toolsets?: Record<string, Record<string, unknown>>;
+}
+
+export interface ScopedPiProducer {
+  generate(goal: string, options: GenerateOptions): Promise<{ text: string }>;
+}
+
+const settingsSchema = z.object({
+  timeout: z.object({ stepMs: z.number().int().positive() }).optional(),
+});
+const delegation = z.object({ task: z.string().trim().min(1) }).strict();
+
+type AgentRole = keyof typeof promptByRole;
+
+// Go publishes both department roles and the named short-drama roles in MCP tool metadata.
+const goRoles: Record<AgentRole, readonly string[]> = {
+  producer: ['producer'],
+  scriptwriter: ['scriptwriter', 'script'],
+  asset_director: ['asset_director', 'art'],
+  production: ['production', 'storyboard', 'shot', 'voice', 'edit'],
+  continuity_reviewer: ['continuity_reviewer', 'qa'],
+};
+const toolPolicy = z.object({
+  mcp: z.object({
+    _meta: z.object({
+      roles: z.array(z.string()).optional(),
+      effect: z.enum(['read', 'write', 'billable']),
+    }),
+  }),
+});
+
+function allowsRole(resource: unknown, role: AgentRole): boolean {
+  const parsed = toolPolicy.safeParse(resource);
+  if (!parsed.success) return false;
+  const { roles, effect } = parsed.data.mcp._meta;
+  // Go also exposes role-less read-only harness helpers to the supervising producer.
+  if (!roles?.length) return role === 'producer' && effect === 'read';
+  if (role === 'continuity_reviewer' && effect !== 'read') return false;
+  return roles.some((declared) => goRoles[role].includes(declared));
+}
+
+interface ExecutableTool {
+  description?: string;
+  inputSchema: Parameters<typeof asSchema>[0];
+  requireApproval?: boolean;
+  execute(
+    input: unknown,
+    context: { toolCallId: string; abortSignal?: AbortSignal },
+  ): Promise<unknown>;
+}
+
+async function piTools(toolset: Record<string, unknown>): Promise<AgentTool[]> {
+  const tools: AgentTool[] = [];
+  for (const [name, resource] of Object.entries(toolset)) {
+    if (
+      !resource ||
+      typeof resource !== 'object' ||
+      !('execute' in resource) ||
+      typeof resource.execute !== 'function'
+    )
+      continue;
+    if (!('inputSchema' in resource) || !resource.inputSchema)
+      throw new Error(`Missing schema for ${name}`);
+    const tool = resource as ExecutableTool;
+    const parameters = await asSchema(tool.inputSchema).jsonSchema;
+    tools.push({
+      name,
+      label: name,
+      description: tool.description ?? name,
+      parameters,
+      async execute(id, input, signal) {
+        signal?.throwIfAborted();
+        if (tool.requireApproval)
+          throw new Error('This tool requires a creator approval');
+        const result = await tool.execute(input, {
+          toolCallId: id,
+          ...(signal ? { abortSignal: signal } : {}),
+        });
+        const text =
+          typeof result === 'string' ? result : (JSON.stringify(result) ?? '');
+        const isError =
+          !!result &&
+          typeof result === 'object' &&
+          'isError' in result &&
+          result.isError === true;
+        return {
+          content: [{ type: 'text', text }],
+          details: undefined,
+          isError,
+        };
+      },
+    });
+  }
+  return tools;
+}
+
+export function createScopedPiProducer(
+  runtime: ScopedPiOptions,
+): ScopedPiProducer {
+  return {
+    async generate(goal, options) {
+      options.abortSignal.throwIfAborted();
+      const maxSteps = z.number().int().positive().parse(options.maxSteps);
+      let turns = 0;
+      const stepMs =
+        settingsSchema.parse(options.modelSettings ?? {}).timeout?.stepMs ??
+        120_000;
+      const descriptor = piModel(runtime.model);
+      const streamFn = gatewayStream(runtime.model, stepMs);
+      const workspaceSkills = runtime.workspace?.skills;
+      const skillList = (await workspaceSkills?.list()) ?? [];
+      const inventory = skillList
+        .map((skill) => `- ${skill.name}: ${skill.description}`)
+        .join('\n');
+      const businessTools = Object.values(options.toolsets ?? {}).flatMap(
+        (set) => Object.entries(set),
+      );
+      const resources =
+        workspaceSkills && skillList.length
+          ? await piTools(createSkillTools(workspaceSkills))
+          : [];
+      async function toolsForRole(role: AgentRole) {
+        const scoped = Object.fromEntries(
+          businessTools.filter(([, resource]) => allowsRole(resource, role)),
+        );
+        return [...(await piTools(scoped)), ...resources];
+      }
+      const history = (options.history ?? []).map((item): Message => {
+        if (item.role === 'user')
+          return { role: 'user', content: item.content, timestamp: 0 };
+        const message = assistantMessage(descriptor);
+        message.content.push({ type: 'text', text: item.content });
+        return message;
+      });
+
+      async function run(
+        instructions: string,
+        task: string,
+        available: AgentTool[],
+        signal: AbortSignal,
+        previous: Message[] = [],
+      ): Promise<string> {
+        const system = createInitialSystemMessage(
+          [
+            instructions,
+            runtime.extraInstructions,
+            inventory && `可用的固定版本 Skill\n${inventory}`,
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+          available,
+        );
+        const messages = await runAgentLoop(
+          [{ role: 'user', content: task, timestamp: Date.now() }],
+          {
+            messages: system ? [system, ...previous] : previous,
+            tools: available,
+          },
+          {
+            model: descriptor,
+            convertToLlm: (messages) => messages,
+            toolExecution: 'sequential',
+            prepareRequest() {
+              signal.throwIfAborted();
+              if (++turns > maxSteps)
+                throw new Error('Pi agent exhausted its turn limit');
+            },
+          },
+          () => {},
+          signal,
+          streamFn,
+        );
+        signal.throwIfAborted();
+        const last = messages.findLast(
+          (message) => message.role === 'assistant',
+        );
+        if (!last || last.stopReason !== 'stop')
+          throw new Error(
+            last?.errorMessage ??
+              `Incomplete Pi response: ${last?.stopReason ?? 'missing'}`,
+          );
+        const text = last.content
+          .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+          .join('');
+        if (!text.trim()) throw new Error('Pi agent produced no text');
+        return text;
+      }
+
+      const experts: AgentTool[] = runtime.stageOnly
+        ? []
+        : (Object.keys(goRoles) as AgentRole[])
+            .filter((role) => role !== 'producer')
+            .map((role) => ({
+              name: `delegate_${role}`,
+              label: role,
+              description: `将创作任务委派给 ${role} 专家，返回其审查或创作意见。`,
+              parameters: z.toJSONSchema(delegation),
+              async execute(_id, args, signal) {
+                const text = await run(
+                  runtime.prompts[promptByRole[role]].text,
+                  delegation.parse(args).task,
+                  await toolsForRole(role),
+                  signal
+                    ? AbortSignal.any([signal, options.abortSignal])
+                    : options.abortSignal,
+                  history,
+                );
+                return {
+                  content: [{ type: 'text', text }],
+                  details: undefined,
+                };
+              },
+            }));
+      const text = await run(
+        runtime.stageOnly ? '' : runtime.prompts.producer.text,
+        goal,
+        [...(await toolsForRole('producer')), ...experts],
+        options.abortSignal,
+        history,
+      );
+      return { text };
+    },
+  };
+}

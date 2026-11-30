@@ -1,5 +1,8 @@
+import { z } from 'zod';
+import { approvalProposalSchema } from '../business/approval.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
+import { temporalWorkflowId } from '../temporal/contracts.js';
 import type { AgentDatabase, RunStatus } from '../database/schema.js';
 import { runIdentifier } from '../skills/run-skills.js';
 import {
@@ -38,6 +41,82 @@ function cursorSequence(cursor: string): string {
   return sequence;
 }
 
+const operationIdSchema = z.uuid();
+type StoreTransaction = Transaction<AgentDatabase>;
+export interface TemporalDispatch {
+  kind: 'run' | 'control';
+  subject_id: string;
+  root_run_id: string;
+}
+
+async function enqueueTemporal(trx: StoreTransaction, task: TemporalDispatch) {
+  await trx
+    .insertInto('agent.recovery_backoff')
+    .values({ ...task, attempts: 0, code: 'temporal_dispatch' })
+    .execute();
+}
+
+async function insertEvent(
+  trx: StoreTransaction,
+  runId: string,
+  event: string,
+  data: Record<string, unknown>,
+): Promise<RunEvent> {
+  // The caller holds the run row lock, serializing event sequence allocation.
+  const last = await trx
+    .selectFrom('agent.service_run_events')
+    .select('seq')
+    .where('run_id', '=', runId)
+    .orderBy('seq', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+  const seq = Number(last?.seq ?? 0) + 1;
+  await trx
+    .insertInto('agent.service_run_events')
+    .values({ run_id: runId, seq, event_type: event, payload: data })
+    .execute();
+  return { id: `${seq}:0`, seq, runId, event, data };
+}
+
+async function insertMessage(
+  trx: StoreTransaction,
+  runId: string,
+  kind: string,
+  content: string,
+): Promise<PublicMessageView> {
+  const last = await trx
+    .selectFrom('agent.service_public_messages')
+    .select('seq')
+    .where('run_id', '=', runId)
+    .orderBy('seq', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+
+  const nextSeq = last ? Number(last.seq) + 1 : 1;
+  const messageId = randomUUID();
+  await trx
+    .insertInto('agent.service_public_messages')
+    .values({
+      run_id: runId,
+      seq: nextSeq,
+      part_index: 0,
+      message_id: messageId,
+      kind,
+      content,
+    })
+    .execute();
+
+  return {
+    message_id: messageId,
+    run_id: runId,
+    conversation_id: 1,
+    sequence: `${nextSeq}:0`,
+    part_index: 0,
+    kind,
+    content,
+  };
+}
+
 export class SessionStore {
   constructor(private readonly db: Kysely<AgentDatabase>) {}
 
@@ -59,6 +138,12 @@ export class SessionStore {
       .selectFrom('agent.service_sessions')
       .selectAll()
       .where('actor_id', '=', input.identity.actorId)
+      .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
+      .where(
+        'scope_id',
+        '=',
+        input.identity.scopeId ?? input.identity.projectId,
+      )
       .where('project_id', '=', input.identity.projectId)
       .where('request_id', '=', input.requestId)
       .executeTakeFirst();
@@ -103,6 +188,8 @@ export class SessionStore {
       .selectFrom('agent.service_sessions')
       .selectAll()
       .where('actor_id', '=', identity.actorId)
+      .where('org_id', '=', identity.orgId ?? identity.actorId)
+      .where('scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('project_id', '=', identity.projectId)
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
@@ -121,6 +208,8 @@ export class SessionStore {
       .selectAll()
       .where('id', '=', sessionId)
       .where('actor_id', '=', identity.actorId)
+      .where('org_id', '=', identity.orgId ?? identity.actorId)
+      .where('scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('project_id', '=', identity.projectId)
       .executeTakeFirst();
 
@@ -156,6 +245,12 @@ export class SessionStore {
       .set(updates)
       .where('id', '=', input.sessionId)
       .where('actor_id', '=', input.identity.actorId)
+      .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
+      .where(
+        'scope_id',
+        '=',
+        input.identity.scopeId ?? input.identity.projectId,
+      )
       .where('project_id', '=', input.identity.projectId)
       .returningAll()
       .executeTakeFirst();
@@ -174,7 +269,11 @@ export class SessionStore {
       runId: string,
       submissionId: string,
     ) => Promise<{ skills: PinnedSkill[]; prompts: PromptSnapshot }>,
+    temporalAvailable = false,
   ): Promise<{
+    workflowRunId: string | null;
+    status: RunStatus;
+    acceptedEvent?: RunEvent;
     runId: string;
     submissionId: string;
     acceptedRevision: number;
@@ -194,6 +293,12 @@ export class SessionStore {
         .selectAll()
         .where('id', '=', input.sessionId)
         .where('actor_id', '=', input.identity.actorId)
+        .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
+        .where(
+          'scope_id',
+          '=',
+          input.identity.scopeId ?? input.identity.projectId,
+        )
         .where('project_id', '=', input.identity.projectId)
         .forUpdate()
         .executeTakeFirst();
@@ -241,12 +346,37 @@ export class SessionStore {
         }
         return {
           runId: existing.id,
+          workflowRunId: existing.workflow_run_id,
+          status: existing.status,
           submissionId: existing.submission_id,
           acceptedRevision: Number(existing.accepted_revision),
           deduplicated: true,
         };
       }
 
+      const approval = z
+        .object({
+          requires_approval: z.boolean().optional(),
+          approval_operation_id: z.uuid().optional(),
+          expected_canvas_revision: z.int().nonnegative().optional(),
+        })
+        .safeParse(input.manifest);
+      if (
+        !approval.success ||
+        (approval.data.requires_approval &&
+          !approval.data.approval_operation_id)
+      )
+        throw new AgentError(
+          'invalid_request',
+          'An approval workflow requires a valid approval_operation_id and canvas revision',
+        );
+      const requiresApproval = approval.data.requires_approval === true;
+      if (requiresApproval && !temporalAvailable)
+        throw new AgentError(
+          'internal_error',
+          'Temporal is unavailable for approval workflows',
+          503,
+        );
       const currentRev = Number(session.execution_revision);
       if (
         input.expectedExecutionRevision >= 0 &&
@@ -262,7 +392,7 @@ export class SessionStore {
         .selectFrom('agent.service_runs')
         .select('id')
         .where('session_id', '=', input.sessionId)
-        .where('status', 'in', ['queued', 'running'])
+        .where('status', 'in', ['queued', 'running', 'waiting_approval'])
         .executeTakeFirst();
 
       if (active) {
@@ -278,6 +408,8 @@ export class SessionStore {
         `run:${input.requestId.toLowerCase()}`,
       );
       const submissionId = runIdentifier(runId, 'submission:initial');
+      const workflowRunId = requiresApproval ? temporalWorkflowId(runId) : null;
+      const status = requiresApproval ? 'queued' : 'running';
       let skillRevisions: string[];
       let promptRevisions: PromptSnapshot;
       if (input.retryOfRunId) {
@@ -333,18 +465,34 @@ export class SessionStore {
           >`CAST(${JSON.stringify(skillRevisions)} AS jsonb)`,
           submission_id: submissionId,
           accepted_revision: nextRev,
-          status: 'running',
-          lease_owner: ownerId,
-          lease_until: sql`clock_timestamp() + (${leaseMs} || ' milliseconds')::interval`,
-          workflow_run_id: null,
+          status,
+          lease_owner: requiresApproval ? null : ownerId,
+          lease_until: requiresApproval
+            ? null
+            : sql`clock_timestamp() + (${leaseMs} || ' milliseconds')::interval`,
+          workflow_run_id: workflowRunId,
           error_code: null,
           input: input.input ?? null,
           retry_of_run_id: input.retryOfRunId ?? null,
         })
         .execute();
 
+      if (workflowRunId)
+        await enqueueTemporal(trx, {
+          kind: 'run',
+          subject_id: runId,
+          root_run_id: runId,
+        });
+      const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
+        root_run_id: runId,
+        session_id: input.sessionId,
+        accepted_revision: nextRev,
+      });
       return {
         runId,
+        status,
+        workflowRunId,
+        acceptedEvent,
         submissionId,
         acceptedRevision: nextRev,
         deduplicated: false,
@@ -390,32 +538,13 @@ export class SessionStore {
     payload: Record<string, unknown>,
   ): Promise<RunEvent> {
     return this.db.transaction().execute(async (trx) => {
-      const last = await trx
-        .selectFrom('agent.service_run_events')
-        .select('seq')
-        .where('run_id', '=', runId)
-        .orderBy('seq', 'desc')
-        .limit(1)
-        .executeTakeFirst();
-
-      const nextSeq = last ? Number(last.seq) + 1 : 1;
       await trx
-        .insertInto('agent.service_run_events')
-        .values({
-          run_id: runId,
-          seq: nextSeq,
-          event_type: eventType,
-          payload,
-        })
-        .execute();
-
-      return {
-        id: `${nextSeq}:0`,
-        seq: nextSeq,
-        runId,
-        event: eventType,
-        data: payload,
-      };
+        .selectFrom('agent.service_runs')
+        .select('id')
+        .where('id', '=', runId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      return insertEvent(trx, runId, eventType, payload);
     });
   }
 
@@ -425,37 +554,13 @@ export class SessionStore {
     content: string,
   ): Promise<PublicMessageView> {
     return this.db.transaction().execute(async (trx) => {
-      const last = await trx
-        .selectFrom('agent.service_public_messages')
-        .select('seq')
-        .where('run_id', '=', runId)
-        .orderBy('seq', 'desc')
-        .limit(1)
-        .executeTakeFirst();
-
-      const nextSeq = last ? Number(last.seq) + 1 : 1;
-      const messageId = randomUUID();
       await trx
-        .insertInto('agent.service_public_messages')
-        .values({
-          run_id: runId,
-          seq: nextSeq,
-          part_index: 0,
-          message_id: messageId,
-          kind,
-          content,
-        })
-        .execute();
-
-      return {
-        message_id: messageId,
-        run_id: runId,
-        conversation_id: 1,
-        sequence: `${nextSeq}:0`,
-        part_index: 0,
-        kind,
-        content,
-      };
+        .selectFrom('agent.service_runs')
+        .select('id')
+        .where('id', '=', runId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      return insertMessage(trx, runId, kind, content);
     });
   }
 
@@ -511,6 +616,12 @@ export class SessionStore {
       .selectFrom('agent.service_runs')
       .select(['id', 'session_id', 'workflow_run_id', 'status'])
       .where('status', 'in', ['queued', 'running'])
+      .where((eb) =>
+        eb.or([
+          eb('workflow_run_id', 'is', null),
+          eb('workflow_run_id', 'not like', 'temporal:%'),
+        ]),
+      )
       .where('lease_until', '<', sql<Date>`clock_timestamp()`)
       .limit(limit)
       .execute();
@@ -519,29 +630,72 @@ export class SessionStore {
   async recordDecision(
     input: ApplyDecisionInput,
   ): Promise<{ deduplicated: boolean; workflowRunId: string | null }> {
+    if (
+      !z.uuid().safeParse(input.decisionId).success ||
+      !Number.isSafeInteger(input.authorizationRevision) ||
+      input.authorizationRevision < 1
+    )
+      throw new AgentError(
+        'invalid_request',
+        'Invalid decision identity or authorization revision',
+      );
     const contentHash = hashContent(input.payload);
     return this.db.transaction().execute(async (trx) => {
       const run = await trx
         .selectFrom('agent.service_runs as r')
         .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-        .select(['r.id', 'r.workflow_run_id'])
+        .select(['r.id', 'r.workflow_run_id', 'r.status'])
         .where('r.id', '=', input.runId)
         .where('s.actor_id', '=', input.identity.actorId)
+        .where('s.org_id', '=', input.identity.orgId ?? input.identity.actorId)
+        .where(
+          's.scope_id',
+          '=',
+          input.identity.scopeId ?? input.identity.projectId,
+        )
         .where('s.project_id', '=', input.identity.projectId)
+        .forUpdate('r')
         .executeTakeFirst();
 
       if (!run) {
         throw new AgentError('run_not_found', 'Run not found');
       }
 
+      if (
+        run.workflow_run_id === temporalWorkflowId(run.id) &&
+        !['approve', 'reject', 'stop', 'cancel'].includes(input.action)
+      )
+        throw new AgentError(
+          'invalid_request',
+          'Unsupported control for this approval workflow',
+        );
       const existing = await trx
         .selectFrom('agent.service_control_inbox')
         .selectAll()
-        .where('decision_id', '=', input.decisionId)
+        .where((eb) =>
+          eb.or([
+            eb('decision_id', '=', input.decisionId),
+            eb.and([
+              eb('root_run_id', '=', input.runId),
+              eb(
+                'authorization_revision',
+                '=',
+                String(input.authorizationRevision),
+              ),
+            ]),
+          ]),
+        )
         .executeTakeFirst();
 
       if (existing) {
-        if (existing.content_hash !== contentHash) {
+        if (
+          existing.decision_id !== input.decisionId ||
+          existing.root_run_id !== input.runId ||
+          existing.receipt?.action !== input.action ||
+          Number(existing.authorization_revision) !==
+            input.authorizationRevision ||
+          existing.content_hash !== contentHash
+        ) {
           throw new AgentError(
             'idempotency_conflict',
             'Decision ID reused with different payload',
@@ -549,6 +703,11 @@ export class SessionStore {
         }
         return { deduplicated: true, workflowRunId: run.workflow_run_id };
       }
+
+      const settledStop =
+        run.workflow_run_id === temporalWorkflowId(run.id) &&
+        isTerminalStatus(run.status) &&
+        (input.action === 'stop' || input.action === 'cancel');
 
       await trx
         .insertInto('agent.service_control_inbox')
@@ -558,12 +717,374 @@ export class SessionStore {
           authorization_revision: input.authorizationRevision,
           content_hash: contentHash,
           input: input.payload,
-          receipt: { accepted: true, action: input.action },
+          receipt: {
+            accepted: true,
+            action: input.action,
+            ...(settledStop ? { applied: true } : {}),
+          },
         })
         .execute();
 
+      if (
+        run.workflow_run_id === temporalWorkflowId(run.id) &&
+        !isTerminalStatus(run.status)
+      ) {
+        await enqueueTemporal(trx, {
+          kind: 'control',
+          subject_id: input.decisionId,
+          root_run_id: run.id,
+        });
+      }
       return { deduplicated: false, workflowRunId: run.workflow_run_id };
     });
+  }
+
+  async pendingTemporalDispatches(limit: number): Promise<TemporalDispatch[]> {
+    return this.db
+      .selectFrom('agent.recovery_backoff')
+      .select(['kind', 'subject_id', 'root_run_id'])
+      .where('code', '=', 'temporal_dispatch')
+      .where('parked_at', 'is', null)
+      .where('next_attempt_at', '<=', sql<Date>`clock_timestamp()`)
+      .orderBy('next_attempt_at')
+      .orderBy('subject_id')
+      .limit(limit)
+      .execute();
+  }
+
+  async needsTemporalDispatch(task: TemporalDispatch): Promise<boolean> {
+    const item = await this.db
+      .selectFrom('agent.recovery_backoff')
+      .select('subject_id')
+      .where('kind', '=', task.kind)
+      .where('subject_id', '=', task.subject_id)
+      .where('code', '=', 'temporal_dispatch')
+      .where('parked_at', 'is', null)
+      .executeTakeFirst();
+    return Boolean(item);
+  }
+
+  async recordTemporalDispatch(
+    task: TemporalDispatch,
+    success: boolean,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agent.recovery_backoff')
+      .set(
+        success
+          ? { parked_at: sql`clock_timestamp()` }
+          : {
+              attempts: sql`attempts + 1`,
+              next_attempt_at: sql`clock_timestamp() + least(60, 1 + attempts * 2) * interval '1 second'`,
+            },
+      )
+      .where('kind', '=', task.kind)
+      .where('subject_id', '=', task.subject_id)
+      .where('code', '=', 'temporal_dispatch')
+      .where('parked_at', 'is', null)
+      .execute();
+  }
+
+  async handOffApproval(
+    runId: string,
+    owner: string,
+    operationId: string,
+    canvasRevision?: number,
+  ): Promise<RunEvent> {
+    return this.db.transaction().execute(async (trx) => {
+      // Serialize the handoff with recordDecision before inspecting the inbox.
+      await trx
+        .selectFrom('agent.service_runs')
+        .select('id')
+        .where('id', '=', runId)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      const changed = await trx
+        .updateTable('agent.service_runs')
+        .set({
+          status: 'queued',
+          workflow_run_id: temporalWorkflowId(runId),
+          lease_owner: null,
+          lease_until: null,
+          updated_at: sql`clock_timestamp()`,
+        })
+        .where('id', '=', runId)
+        .where('status', '=', 'running')
+        .where('lease_owner', '=', owner)
+        .where('workflow_run_id', 'is', null)
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('agent.service_control_inbox')
+                .select('decision_id')
+                .where('root_run_id', '=', runId),
+            ),
+          ),
+        )
+        .returning('id')
+        .executeTakeFirst();
+      if (!changed)
+        throw new AgentError(
+          'revision_conflict',
+          'The run no longer owns the proposal step',
+        );
+      await enqueueTemporal(trx, {
+        kind: 'run',
+        subject_id: runId,
+        root_run_id: runId,
+      });
+      return insertEvent(trx, runId, 'approval.requested', {
+        root_run_id: runId,
+        operation_id: operationId,
+        ...(canvasRevision === undefined
+          ? {}
+          : { expected_canvas_revision: canvasRevision }),
+      });
+    });
+  }
+
+  async temporalApproval(runId: string) {
+    const row = await this.db
+      .selectFrom('agent.service_runs as r')
+      .leftJoin('agent.service_run_events as e', (join) =>
+        join
+          .onRef('e.run_id', '=', 'r.id')
+          .on('e.event_type', '=', 'approval.requested'),
+      )
+      .select(['r.status', 'r.manifest', 'e.payload'])
+      .where('r.id', '=', runId)
+      .where('r.workflow_run_id', '=', temporalWorkflowId(runId))
+      .executeTakeFirstOrThrow();
+    return {
+      status: row.status,
+      operationId: operationIdSchema.parse(
+        row.payload?.operation_id ?? row.manifest.approval_operation_id,
+      ),
+      canvasRevision: z
+        .int()
+        .nonnegative()
+        .optional()
+        .parse(
+          row.payload?.expected_canvas_revision ??
+            row.manifest.expected_canvas_revision,
+        ),
+    };
+  }
+
+  async temporalDecision(runId: string, decisionId: string) {
+    const row = await this.db
+      .selectFrom('agent.service_control_inbox as c')
+      .innerJoin('agent.service_runs as r', 'r.id', 'c.root_run_id')
+      .select(['c.receipt', 'c.input', 'c.authorization_revision'])
+      .where('c.decision_id', '=', decisionId)
+      .where('r.id', '=', runId)
+      .where('r.workflow_run_id', '=', temporalWorkflowId(runId))
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('agent.service_control_inbox as newer')
+              .select('newer.decision_id')
+              .whereRef('newer.root_run_id', '=', 'c.root_run_id')
+              .whereRef(
+                'newer.authorization_revision',
+                '>',
+                'c.authorization_revision',
+              ),
+          ),
+        ),
+      )
+      .executeTakeFirst();
+    return row
+      ? {
+          action: row.receipt?.action,
+          payload: row.input,
+          revision: Number(row.authorization_revision),
+        }
+      : undefined;
+  }
+
+  async acknowledgeStoppedRun(
+    runId: string,
+    decisionId: string,
+  ): Promise<void> {
+    await this.db
+      .updateTable('agent.service_control_inbox')
+      .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
+      .where('root_run_id', '=', runId)
+      .where('decision_id', '=', decisionId)
+      .where(
+        sql<boolean>`receipt->>'action' in ('stop', 'cancel') and receipt->>'applied' is distinct from 'true'`,
+      )
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('agent.service_runs')
+            .select('id')
+            .where('id', '=', runId)
+            .where('workflow_run_id', '=', temporalWorkflowId(runId))
+            .where('status', 'in', ['completed', 'failed', 'cancelled']),
+        ),
+      )
+      .execute();
+  }
+
+  async temporalDecisionReceipt(
+    input: ApplyDecisionInput,
+  ): Promise<Record<string, unknown>> {
+    const row = await this.db
+      .selectFrom('agent.service_control_inbox as d')
+      .innerJoin('agent.service_runs as r', 'r.id', 'd.root_run_id')
+      .select(['d.receipt', 'r.accepted_revision'])
+      .select((eb) =>
+        eb
+          .exists(
+            eb
+              .selectFrom('agent.service_control_inbox as newer')
+              .select('newer.decision_id')
+              .whereRef('newer.root_run_id', '=', 'd.root_run_id')
+              .whereRef(
+                'newer.authorization_revision',
+                '>',
+                'd.authorization_revision',
+              ),
+          )
+          .as('superseded'),
+      )
+      .where('d.decision_id', '=', input.decisionId)
+      .where('r.id', '=', input.runId)
+      .executeTakeFirstOrThrow();
+    if (!row.superseded && !row.receipt?.applied)
+      throw new AgentError(
+        'internal_error',
+        'Temporal decision awaits application',
+        503,
+      );
+    return {
+      receipt_id: runIdentifier(input.decisionId, 'applied-receipt'),
+      decision_id: input.decisionId,
+      authorization_revision: input.authorizationRevision,
+      execution_revision: Number(row.accepted_revision),
+      status: row.receipt?.applied ? 'applied' : 'superseded',
+    };
+  }
+
+  // A transition, its public events and any final message commit together. A retried
+  // Activity whose transition has already committed returns no events.
+  async transitionRun(
+    runId: string,
+    from: RunStatus[],
+    status: RunStatus,
+    event: string,
+    details: Record<string, unknown> = {},
+    options: {
+      temporal?: boolean;
+      expired?: boolean;
+      errorCode?: string;
+      assistantText?: string;
+      appliedDecisionId?: string;
+    } = {},
+  ): Promise<RunEvent[]> {
+    return this.db.transaction().execute(async (trx) => {
+      const changed = await trx
+        .updateTable('agent.service_runs')
+        .set({
+          status,
+          updated_at: sql`clock_timestamp()`,
+          ...(options.errorCode ? { error_code: options.errorCode } : {}),
+          ...(isTerminalStatus(status)
+            ? { completed_at: sql`clock_timestamp()`, lease_until: null }
+            : {}),
+        })
+        .where('id', '=', runId)
+        .where('status', 'in', from)
+        .$if(Boolean(options.temporal), (q) =>
+          q.where('workflow_run_id', '=', temporalWorkflowId(runId)),
+        )
+        .$if(!options.temporal, (q) =>
+          q.where((eb) =>
+            eb.or([
+              eb('workflow_run_id', 'is', null),
+              eb('workflow_run_id', 'not like', 'temporal:%'),
+            ]),
+          ),
+        )
+        .$if(Boolean(options.expired), (q) =>
+          q.where('lease_until', '<', sql<Date>`clock_timestamp()`),
+        )
+        .returning('id')
+        .executeTakeFirst();
+      if (!changed) return [];
+      if (options.appliedDecisionId)
+        await trx
+          .updateTable('agent.service_control_inbox')
+          .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
+          .where('root_run_id', '=', runId)
+          .where('decision_id', '=', options.appliedDecisionId)
+          .executeTakeFirstOrThrow();
+      const events = [];
+      if (options.assistantText !== undefined) {
+        const message = await insertMessage(
+          trx,
+          runId,
+          'assistant',
+          options.assistantText,
+        );
+        events.push(
+          await insertEvent(trx, runId, 'message.completed', {
+            root_run_id: runId,
+            message_parts: [message],
+          }),
+        );
+      }
+      events.push(
+        await insertEvent(trx, runId, event, {
+          root_run_id: runId,
+          ...details,
+        }),
+      );
+      if (options.temporal && isTerminalStatus(status)) {
+        await trx
+          .updateTable('agent.recovery_backoff')
+          .set({ parked_at: sql`clock_timestamp()` })
+          .where('root_run_id', '=', runId)
+          .where('code', '=', 'temporal_dispatch')
+          .where('parked_at', 'is', null)
+          .execute();
+      }
+      return events;
+    });
+  }
+
+  async conversationHistory(
+    runId: string,
+  ): Promise<Array<{ role: 'user' | 'assistant'; content: string }>> {
+    const rows = await this.db
+      .selectFrom('agent.service_runs as current')
+      .innerJoin(
+        'agent.service_runs as previous',
+        'previous.session_id',
+        'current.session_id',
+      )
+      .innerJoin(
+        'agent.service_public_messages as reply',
+        'reply.run_id',
+        'previous.id',
+      )
+      .select(['previous.goal', 'reply.content'])
+      .where('current.id', '=', runId)
+      .whereRef('previous.accepted_revision', '<', 'current.accepted_revision')
+      .where('previous.status', '=', 'completed')
+      .where('reply.kind', '=', 'assistant')
+      .orderBy('previous.accepted_revision', 'desc')
+      .orderBy('reply.seq', 'desc')
+      .limit(8)
+      .execute();
+    return rows.reverse().flatMap((row) => [
+      { role: 'user' as const, content: row.goal.slice(0, 2048) },
+      { role: 'assistant' as const, content: row.content.slice(0, 4096) },
+    ]);
   }
 
   async getRun(identity: Identity, runId: string): Promise<RunView> {
@@ -573,6 +1094,8 @@ export class SessionStore {
       .selectAll('r')
       .where('r.id', '=', runId)
       .where('s.actor_id', '=', identity.actorId)
+      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
+      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('s.project_id', '=', identity.projectId)
       .executeTakeFirst();
 
@@ -594,6 +1117,8 @@ export class SessionStore {
       .selectAll('r')
       .where('r.session_id', '=', sessionId)
       .where('s.actor_id', '=', identity.actorId)
+      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
+      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('s.project_id', '=', identity.projectId)
       .orderBy('r.accepted_revision', 'desc')
       .limit(safeLimit)
@@ -625,6 +1150,8 @@ export class SessionStore {
       .where('r.session_id', '=', sessionId)
       .where('r.request_id', '=', requestId)
       .where('s.actor_id', '=', identity.actorId)
+      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
+      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('s.project_id', '=', identity.projectId)
       .executeTakeFirst();
 
@@ -650,6 +1177,8 @@ export class SessionStore {
       .selectAll('r')
       .where('r.session_id', '=', sessionId)
       .where('s.actor_id', '=', identity.actorId)
+      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
+      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
       .where('s.project_id', '=', identity.projectId)
       .orderBy('r.accepted_revision', 'desc')
       .limit(1)
@@ -897,6 +1426,20 @@ export class SessionStore {
       .limit(100)
       .execute();
 
+    const pending =
+      row.status === 'waiting_approval' &&
+      row.workflow_run_id === temporalWorkflowId(row.id)
+        ? await this.db
+            .selectFrom('agent.service_run_events')
+            .select('payload')
+            .where('run_id', '=', row.id)
+            .where('event_type', '=', 'approval.required')
+            .orderBy('seq', 'desc')
+            .limit(1)
+            .executeTakeFirst()
+        : undefined;
+    const proposal = pending && approvalProposalSchema.parse(pending.payload);
+
     const messages = await this.db
       .selectFrom('agent.service_public_messages')
       .selectAll()
@@ -917,6 +1460,12 @@ export class SessionStore {
       execution_available: true,
       state: {
         status: row.status,
+        ...(proposal
+          ? {
+              proposal,
+              authorization_revision: proposal.authorization_revision,
+            }
+          : {}),
         execution_revision: Number(row.accepted_revision),
         ...(row.workflow_run_id
           ? { workflow_run_id: row.workflow_run_id }

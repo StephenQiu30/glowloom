@@ -1,7 +1,9 @@
+import { BusinessApproval } from './business/approval.js';
+import { connectTemporalRuns } from './temporal/runtime.js';
 import { loadConfig } from './config.js';
 import { createDatabaseBundle } from './database/connection.js';
 import { PipelineRegistry } from './mastra/pipeline-engine.js';
-import { createMastraRuntime } from './mastra/runtime.js';
+import { createAgentTeam } from './pi/team.js';
 import { PromptRegistry } from './observability/langfuse.js';
 import { createAgentLogger } from './observability/logger.js';
 import { createEventBus } from './sessions/event-bus.js';
@@ -28,7 +30,7 @@ await pipelines.reload(skills);
 
 const dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
 const eventBus = createEventBus(config.redisUrl, logger);
-const agentTeam = await createMastraRuntime({
+const agentTeam = createAgentTeam({
   storage: dbBundle.mastraStore,
   gatewayConfig: {
     businessOrigin: config.businessOrigin,
@@ -39,13 +41,18 @@ const agentTeam = await createMastraRuntime({
   prompts,
   skills,
   pipelines,
-  logger,
 });
 
+const temporal = config.temporal
+  ? await connectTemporalRuns(config.temporal)
+  : undefined;
 const service = new SessionService({
   store: new SessionStore(dbBundle.db),
   eventBus,
   agentTeam,
+  ...(temporal
+    ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
+    : {}),
   mcpConfig: {
     businessOrigin: config.businessOrigin,
     businessToken: config.businessToken,
@@ -64,7 +71,7 @@ let closing: Promise<void> | undefined;
 
 function close(): Promise<void> {
   closing ??= (async () => {
-    logger.info('Shutting down Glowloom Mastra Agent service');
+    logger.info('Shutting down Glowloom Agent service');
     healthServer?.markDraining();
     const deadline = setTimeout(() => {
       logger.error(
@@ -75,14 +82,17 @@ function close(): Promise<void> {
     }, 30_000);
     deadline.unref();
     try {
+      const draining = grpcServer?.close();
       await service.stopRecovery();
+      const shutdown = await Promise.allSettled([draining, temporal?.close()]);
       await Promise.allSettled([
-        grpcServer?.close(),
         healthServer?.close(),
         eventBus.close(),
         prompts.shutdown(),
         dbBundle.close(),
       ]);
+      if (shutdown.some((entry) => entry.status === 'rejected'))
+        process.exitCode = 1;
     } finally {
       clearTimeout(deadline);
     }
@@ -100,6 +110,17 @@ process.on('SIGTERM', onSignal);
 process.on('SIGINT', onSignal);
 
 try {
+  if (temporal) {
+    const worker = await temporal.startWorker(service);
+    void worker.done.catch((error: unknown) => {
+      logger.error(
+        { err: error instanceof Error ? error.message : String(error) },
+        'Temporal Worker stopped',
+      );
+      process.exitCode = 1;
+      return close();
+    });
+  }
   healthServer = await startHealthServer({
     host: config.httpHost,
     port: config.httpPort,
@@ -120,9 +141,10 @@ try {
       skills: skills.list().map((s) => s.name),
       pipelines: pipelines.list().map((p) => p.id),
       langfuseEnabled: Boolean(config.langfuse),
+      temporalEnabled: Boolean(temporal),
       redisEnabled: Boolean(config.redisUrl),
     },
-    'Glowloom Mastra Agent service listening',
+    'Glowloom Agent service listening',
   );
 } catch (error: unknown) {
   logger.error(

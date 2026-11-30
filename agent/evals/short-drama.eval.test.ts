@@ -4,12 +4,17 @@ import { loadDeclarativeSkills } from '../src/skills/loader.js';
 
 interface ShortDramaEvalSample {
   reviewRounds: number;
+  approvals: Array<{
+    decisionId: string;
+    items: Array<{ operationId: string; shotId: string }>;
+  }>;
   shots: Array<{
     shotId: string;
     framing: 'wide' | 'medium' | 'close_up';
     hasDialogue: boolean;
     subjectIds: string[];
     lipsyncApplied: boolean;
+    operationId: string;
     decisionId?: string;
     manualCanvasRedraw?: boolean;
   }>;
@@ -29,8 +34,15 @@ const shortDramaQualityScorer = createScorer<
 
   const boundedReviews = sample.reviewRounds >= 1 && sample.reviewRounds <= 2;
   const allBoundToSubjects = sample.shots.every((s) => s.subjectIds.length > 0);
-  const allAuthorized = sample.shots.every(
-    (s) => Boolean(s.decisionId) || s.manualCanvasRedraw === true,
+  const allAuthorized = sample.shots.every((s) =>
+    sample.approvals.some(
+      (approval) =>
+        approval.decisionId === s.decisionId &&
+        approval.items.some(
+          (item) =>
+            item.operationId === s.operationId && item.shotId === s.shotId,
+        ),
+    ),
   );
   const selectiveLipsync = sample.shots.every(
     (s) => !s.lipsyncApplied || (s.framing === 'close_up' && s.hasDialogue),
@@ -63,12 +75,22 @@ describe('Short-Drama Domain Evals (Mastra Scorers)', () => {
     expect(reviewerSkill?.allowedTools).not.toContain('media_submit_image');
   });
 
-  it('scores 1.0 for compliant 2x2 grid + selective LipSync + approved/canvas-redraw shots', async () => {
+  it('scores 1.0 for compliant 2x2 grid + selective LipSync + individually listed shots including a redraw', async () => {
     const good: ShortDramaEvalSample = {
       reviewRounds: 2,
+      approvals: [
+        {
+          decisionId: 'dec-video-1',
+          items: [
+            { operationId: 'op1', shotId: 'ep1-s1' },
+            { operationId: 'op2', shotId: 'ep1-s2' },
+          ],
+        },
+      ],
       shots: [
         {
           shotId: 'ep1-s1',
+          operationId: 'op1',
           framing: 'wide',
           hasDialogue: false,
           subjectIds: ['subj-1', 'subj-2'],
@@ -77,6 +99,8 @@ describe('Short-Drama Domain Evals (Mastra Scorers)', () => {
         },
         {
           shotId: 'ep1-s2',
+          operationId: 'op2',
+          decisionId: 'dec-video-1',
           framing: 'close_up',
           hasDialogue: true,
           subjectIds: ['subj-1'],
@@ -90,14 +114,31 @@ describe('Short-Drama Domain Evals (Mastra Scorers)', () => {
       output: good,
     });
     expect(res.score).toBe(1);
+    for (const approvals of [
+      [],
+      [
+        {
+          decisionId: 'dec-video-1',
+          items: [{ operationId: 'op1', shotId: 'ep1-s1' }],
+        },
+      ],
+    ]) {
+      const scored = await shortDramaQualityScorer.run({
+        input: good,
+        output: { ...good, approvals },
+      });
+      expect(scored.score).toBe(0);
+    }
   });
 
   it('scores 0 when a shot misses subject_id or applies LipSync on a wide non-dialogue shot or lacks approval', async () => {
     const bad: ShortDramaEvalSample = {
       reviewRounds: 3,
+      approvals: [],
       shots: [
         {
           shotId: 'ep1-s1',
+          operationId: 'op1',
           framing: 'wide',
           hasDialogue: false,
           subjectIds: [],

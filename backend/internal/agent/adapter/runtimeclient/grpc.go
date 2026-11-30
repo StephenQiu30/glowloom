@@ -299,6 +299,8 @@ func (g *grpcTransport) request(ctx context.Context, operation string, params ma
 		resp, callErr := client.ApplyDecision(outCtx, &agentpb.ApplyDecisionRequest{
 			Identity: &agentpb.Identity{
 				ActorId:   in.ActorId,
+				OrgId:     in.OrgId,
+				ScopeId:   in.ScopeId,
 				ProjectId: in.ProjectId,
 			},
 			RunId:                 params["rid"],

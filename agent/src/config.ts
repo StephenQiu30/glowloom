@@ -42,6 +42,17 @@ const envSchema = z.object({
   GLOWLOOM_AGENT_BUSINESS_TOKEN: z
     .string()
     .min(32, 'GLOWLOOM_AGENT_BUSINESS_TOKEN must be at least 32 chars'),
+  GLOWLOOM_AGENT_TEMPORAL_ADDRESS: z.string().trim().default(''),
+  GLOWLOOM_AGENT_TEMPORAL_NAMESPACE: z
+    .string()
+    .trim()
+    .min(1)
+    .default('default'),
+  GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE: z
+    .string()
+    .trim()
+    .min(1)
+    .default('glowloom-agent'),
   GLOWLOOM_AGENT_POOL_MAX: z.coerce.number().int().min(1).max(64).default(12),
   GLOWLOOM_AGENT_LEASE_MS: z.coerce
     .number()
@@ -112,6 +123,7 @@ export interface AgentConfig {
   serviceToken: string;
   businessOrigin: string;
   businessToken: string;
+  temporal?: { address: string; namespace: string; taskQueue: string };
   poolMax: number;
   leaseMs: number;
   recoveryPollMs: number;
@@ -168,6 +180,15 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
     businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
+    ...(parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS
+      ? {
+          temporal: {
+            address: parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS,
+            namespace: parsed.GLOWLOOM_AGENT_TEMPORAL_NAMESPACE,
+            taskQueue: parsed.GLOWLOOM_AGENT_TEMPORAL_TASK_QUEUE,
+          },
+        }
+      : {}),
     poolMax: parsed.GLOWLOOM_AGENT_POOL_MAX,
     leaseMs: parsed.GLOWLOOM_AGENT_LEASE_MS,
     recoveryPollMs: parsed.GLOWLOOM_AGENT_RECOVERY_POLL_MS,

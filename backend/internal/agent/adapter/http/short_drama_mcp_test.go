@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	stdhttp "net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,13 +20,25 @@ import (
 func TestShortDramaMCPToolsetGuards(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	token := strings.Repeat("d", 32)
+	decisionID, operationID := uuid.New(), uuid.New()
+	submissions := 0
 	tools := ShortDramaMCPTools(ShortDramaExecutors{
 		"script_upsert_event_graph": func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage) (domain.CallResult, error) {
 			return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, nil
 		},
 		"media_submit_video_i2v": func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage) (domain.CallResult, error) {
+			submissions++
 			return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, nil
 		},
+	}, func(_ context.Context, _ domain.Scope, name string, decision, operation uuid.UUID, raw json.RawMessage) error {
+		var item struct {
+			ShotID        string `json:"shot_id"`
+			AnchorAssetID string `json:"anchor_asset_id"`
+		}
+		if name != "media_submit_video_i2v" || decision != decisionID || operation != operationID || json.Unmarshal(raw, &item) != nil || item.ShotID != "s1" || item.AnchorAssetID != "a1" {
+			return domain.ErrBlocked
+		}
+		return nil
 	})
 
 	router := gin.New()
@@ -62,19 +75,23 @@ func TestShortDramaMCPToolsetGuards(t *testing.T) {
 		t.Fatalf("expected optimistic_lock_required error, got: %s", noLockRec.Body.String())
 	}
 
-	// 3. Billable I2V tool rejects unapproved call without decision_id or manual_canvas_redraw.
+	// Missing approval must leave the executor untouched.
 	unapprovedRec := callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"media_submit_video_i2v","arguments":{"shot_id":"s1","anchor_asset_id":"a1"}}}`)
 	if !strings.Contains(unapprovedRec.Body.String(), "approval_required") {
 		t.Fatalf("expected approval_required error, got: %s", unapprovedRec.Body.String())
 	}
 
-	// 4. Billable I2V tool succeeds with valid decision_id or manual_canvas_redraw=true.
-	approvedRec := callMCP(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"media_submit_video_i2v","arguments":{"shot_id":"s1","anchor_asset_id":"a1","decision_id":"dec-1"}}}`)
-	if strings.Contains(approvedRec.Body.String(), `"isError":true`) {
-		t.Fatalf("expected approved billable tool call to succeed, got: %s", approvedRec.Body.String())
+	redrawRec := callMCP(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"media_submit_video_i2v","arguments":{"shot_id":"s1","anchor_asset_id":"a1","manual_canvas_redraw":true}}}`)
+	if !strings.Contains(redrawRec.Body.String(), "approval_required") {
+		t.Fatalf("expected redraw to require approval: %s", redrawRec.Body.String())
 	}
-	redrawRec := callMCP(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"media_submit_video_i2v","arguments":{"shot_id":"s1","anchor_asset_id":"a1","manual_canvas_redraw":true}}}`)
-	if strings.Contains(redrawRec.Body.String(), `"isError":true`) {
-		t.Fatalf("expected manual canvas redraw call to succeed, got: %s", redrawRec.Body.String())
+	for _, shot := range []string{"s2", "s1"} {
+		rec := callMCP(fmt.Sprintf(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"media_submit_video_i2v","arguments":{"shot_id":%q,"anchor_asset_id":"a1","operation_id":%q,"decision_id":%q}}}`, shot, operationID.String(), decisionID.String()))
+		if failed := strings.Contains(rec.Body.String(), `"isError":true`); failed != (shot == "s2") {
+			t.Fatalf("unexpected receipt for shot %s: %s", shot, rec.Body.String())
+		}
+	}
+	if submissions != 1 {
+		t.Fatalf("got %d billable submissions, want 1", submissions)
 	}
 }
