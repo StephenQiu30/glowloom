@@ -8,7 +8,8 @@ The active connection renderer, minimap, drag constants, and helpers for
 connection paths, node dragging, and viewport geometry were first imported
 from the Lucky editor at commit `33b51b0e718918ada4239835e92a166a303cbafa`.
 
-The source record for connection paths and minimap code also includes the
+The source record for connection paths, minimap code, and the local image
+pixel-processing routines also includes the
 previously maintained variants adapted directly from
 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)
 at commit `9f2bd9f`. Copyright (c) 2026 basketikun. See the

@@ -7768,7 +7768,11 @@ function InfiniteCanvasPage({
             dataUrl={cropNode.metadata.content}
             open={Boolean(cropNode)}
             onClose={() => setCropNodeId(null)}
-            onConfirm={(crop) => void cropImageNode(cropNode!, crop)}
+            onConfirm={(crop) =>
+              void cropImageNode(cropNode, crop).catch((error) =>
+                notifyError(error, "无法裁剪图片"),
+              )
+            }
           />
         ) : null}
 
@@ -7788,7 +7792,11 @@ function InfiniteCanvasPage({
             dataUrl={splitNode.metadata.content}
             open={Boolean(splitNode)}
             onClose={() => setSplitNodeId(null)}
-            onConfirm={(params) => void splitImageNode(splitNode!, params)}
+            onConfirm={(params) =>
+              void splitImageNode(splitNode, params).catch((error) =>
+                notifyError(error, "无法拆分图片"),
+              )
+            }
           />
         ) : null}
 
@@ -7797,7 +7805,11 @@ function InfiniteCanvasPage({
             dataUrl={upscaleNode.metadata.content}
             open={Boolean(upscaleNode)}
             onClose={() => setUpscaleNodeId(null)}
-            onConfirm={(params) => void upscaleImageNode(upscaleNode!, params)}
+            onConfirm={(params) =>
+              void upscaleImageNode(upscaleNode, params).catch((error) =>
+                notifyError(error, "无法调整图片像素"),
+              )
+            }
           />
         ) : null}
 

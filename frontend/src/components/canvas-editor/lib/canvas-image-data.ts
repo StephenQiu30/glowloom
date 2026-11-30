@@ -1,3 +1,4 @@
+// Attribution and source revisions are recorded in /licenses/canvas-sources.md.
 export type ImageCropRect = {
   x: number;
   y: number;
@@ -143,7 +144,7 @@ function drawCrop(
   canvas.width = Math.max(1, sw);
   canvas.height = Math.max(1, sh);
   const context = canvas.getContext("2d");
-  if (!context) return image.src;
+  if (!context) throw new Error("浏览器无法处理图片");
   context.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/png");
 }
@@ -206,7 +207,7 @@ function drawResizeCanvas(
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) return canvas;
+  if (!context) throw new Error("浏览器无法处理图片");
   context.imageSmoothingEnabled = algorithm !== "nearest";
   context.imageSmoothingQuality = algorithm === "bilinear" ? "medium" : "high";
   context.drawImage(
@@ -224,9 +225,11 @@ function drawResizeCanvas(
 }
 
 function loadImage(dataUrl: string) {
-  return new Promise<HTMLImageElement>((resolve) => {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
+    image.crossOrigin = "anonymous";
     image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("图片无法解码"));
     image.src = dataUrl;
   });
 }

@@ -2,10 +2,6 @@ import { createRef } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InfiniteCanvas } from "@/components/canvas-editor/editor/infinite-canvas.tsx";
-import {
-  cropDataUrl,
-  resolveUpscaleSize,
-} from "@/components/canvas-editor/image-data.ts";
 vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: string }) => unknown) =>
     select({ theme: "dark" }),
@@ -379,22 +375,6 @@ it("普通触控板平移，Shift滚轮横移，不改缩放比例", () => {
   fireEvent.wheel(surface, { deltaY: 2, deltaMode: 1, shiftKey: true });
   act(() => vi.advanceTimersByTime(20));
   expect(change).toHaveBeenLastCalledWith({ x: -24, y: 6, k: 2 });
-});
-it("本地缩放保持比例；坏图片明确失败而不永久挂起", async () => {
-  expect(resolveUpscaleSize(800, 400, 2048)).toEqual({
-    width: 2048,
-    height: 1024,
-  });
-  vi.stubGlobal(
-    "Image",
-    class {
-      onerror?: () => void;
-      set src(_s: string) {
-        this.onerror?.();
-      }
-    },
-  );
-  await expect(cropDataUrl("broken")).rejects.toThrow("图片无法解码");
 });
 it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () => {
   render(

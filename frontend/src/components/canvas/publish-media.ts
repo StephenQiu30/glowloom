@@ -1,5 +1,6 @@
 import { uploadMediaAsset } from "@/api/media";
 import { validateUpload } from "@/components/media/library";
+import { isProjectID } from "@/components/projects/project";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 export type CanvasMediaReceipt = {
   source: string;
@@ -13,6 +14,7 @@ export async function publishCanvasMedia(
   signal: AbortSignal,
 ): Promise<CanvasEditorState> {
   const nodes = [];
+  signal.throwIfAborted();
   for (const node of state.nodes) {
     const source = node.metadata?.content;
     if (
@@ -38,6 +40,7 @@ export async function publishCanvasMedia(
       // eslint-disable-next-line no-restricted-syntax -- Read an already validated local data/blob URL, not a business API.
       const response = await fetch(source, { signal });
       const blob = await response.blob();
+      signal.throwIfAborted();
       const extension =
         blob.type === "image/png"
           ? "png"
@@ -56,13 +59,14 @@ export async function publishCanvasMedia(
         { signal, headers: { "Idempotency-Key": receipt.key } },
       );
       if (
-        !result.asset?.id ||
+        !isProjectID(result.asset?.id) ||
         result.asset.project_id !== projectID ||
         result.asset.kind !== node.type
       )
         throw new Error("素材上传回执无效");
       receipt.asset = result.asset;
     }
+    signal.throwIfAborted();
     const asset = receipt.asset;
     nodes.push({
       ...node,

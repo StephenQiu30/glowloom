@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import {
   revision,
-  fromServiceDocument,
   validateHistoricalSnapshot,
 } from "@/components/canvas/service-document";
+import { serviceGraph } from "@/components/canvas/service-graph";
+import { emptyPromptDraft } from "@/components/generation/prompt-document";
 const dto: API.DocumentDTO = {
   id: "10000000-0000-4000-8000-000000000001",
   project_id: "10000000-0000-4000-8000-000000000002",
@@ -20,15 +21,54 @@ it("preserves canonical 64-bit revisions", () => {
     expect(() => revision(bad)).toThrow();
 });
 it("checks document/project identity and readable schema", () => {
-  expect(fromServiceDocument(dto, dto.id!, dto.project_id!).nodes).toEqual([]);
-  expect(() => fromServiceDocument(dto, "wrong", dto.project_id!)).toThrow();
-  expect(() =>
-    fromServiceDocument(
-      { ...dto, schema_version: 99 },
-      dto.id!,
-      dto.project_id!,
-    ),
-  ).toThrow();
+  expect(serviceGraph(dto, dto.id!, dto.project_id!)).toMatchObject({
+    nodes: [],
+    connections: [],
+  });
+  expect(() => serviceGraph(dto, "wrong", dto.project_id!)).toThrow();
+  expect(() => serviceGraph(dto, dto.id!, "wrong")).toThrow();
+  for (const unsupported of [
+    { ...dto, schema_version: 99 },
+    { ...dto, permissions: { read: false, write: false } },
+  ]) {
+    expect(() => serviceGraph(unsupported, dto.id!, dto.project_id!)).toThrow();
+  }
+});
+it("opens stored text with its validated composer through the active document projection", () => {
+  const composer = emptyPromptDraft();
+  composer.document.content = [
+    { type: "paragraph", content: [{ type: "text", text: "已保存正文" }] },
+  ];
+  const stored: API.DocumentDTO = {
+    ...dto,
+    nodes: [
+      {
+        id: "10000000-0000-4000-8000-000000000003",
+        node_type: "text",
+        node_action: "resource",
+        x: 1,
+        y: 2,
+        width: 240,
+        height: 160,
+        config: {
+          format: "tiptap",
+          format_version: 1,
+          // The stored prompt contract uses explicit nulls for unset generation settings.
+          composer: composer as unknown as NonNullable<
+            API.CanvasDraft["composer"]
+          >,
+        },
+      },
+    ],
+  };
+  expect(serviceGraph(stored, dto.id!, dto.project_id!).nodes[0]).toMatchObject(
+    {
+      metadata: { content: "已保存正文" },
+    },
+  );
+  const broken = structuredClone(stored);
+  broken.nodes![0].config!.composer!.document = null!;
+  expect(() => serviceGraph(broken, dto.id!, dto.project_id!)).toThrow();
 });
 it("accepts an empty historical graph without mutating the input", () => {
   const before = JSON.stringify(dto);
