@@ -20,6 +20,7 @@ import {
 import {
   prepareQuickOnboarding,
   type AiServiceConfiguration,
+  type FirstModelDraft,
   type OnboardingReview,
 } from "@/lib/ai-service-admin";
 import { SetupSelectField, type RunMutation } from "./admin-fields";
@@ -31,7 +32,11 @@ import {
   type SetupModel,
 } from "./onboarding-catalog";
 
-export type ModelOnboarding = { existing?: boolean; modelID?: string };
+export type ModelOnboarding = {
+  existing?: boolean;
+  modelID?: string;
+  providerID?: string;
+};
 
 const customProvider = "__custom";
 
@@ -64,10 +69,13 @@ export function ModelOnboardingDialog({
 }) {
   const providers = setupProviders(configuration, scope);
   const [providerID, setProviderID] = useState(
-    providers[0]?.id ?? customProvider,
+    setup.providerID === "custom"
+      ? customProvider
+      : (setup.providerID ?? providers[0]?.id ?? customProvider),
   );
   const [existing, setExisting] = useState(Boolean(setup.existing));
   const [modelID, setModelID] = useState(setup.modelID);
+  const [firstModel, setFirstModel] = useState<FirstModelDraft>();
   const [selected, setSelected] = useState<SetupModel>();
   const [candidate, setCandidate] = useState<{
     id: string;
@@ -82,15 +90,17 @@ export function ModelOnboardingDialog({
   const modelHeading = useRef<HTMLHeadingElement>(null);
   const routeHeading = useRef<HTMLHeadingElement>(null);
   const verificationHeading = useRef<HTMLHeadingElement>(null);
-  const catalogLocked = busy || Boolean(modelID);
+  const catalogLocked = busy || Boolean(modelID || firstModel);
 
   function showCandidate(id: string, initial?: OnboardingReview) {
     onDirty(false);
+    setFirstModel(undefined);
     setCandidate({ id, initial });
     requestAnimationFrame(() => verificationHeading.current?.focus());
   }
 
   function resetSelection() {
+    setFirstModel(undefined);
     setSelected(undefined);
     setCandidate(undefined);
   }
@@ -158,7 +168,7 @@ export function ModelOnboardingDialog({
           {error}
         </p>
       )}
-      {needsModel && (
+      {needsModel && !candidate && (
         <section
           aria-labelledby="gateway-setup-model"
           className="flex flex-col gap-4"
@@ -172,11 +182,18 @@ export function ModelOnboardingDialog({
           >
             {selected ? "销售配置" : "自定义模型"}
           </h3>
-          {modelID ? (
-            <p role="status" className="text-sm text-muted-foreground">
-              {model ? "销售模型草稿已保存。" : "正在读取模型草稿…"}
-            </p>
-          ) : (
+          {firstModel && (
+            <Button
+              type="button"
+              variant="outline"
+              className="w-fit"
+              disabled={busy}
+              onClick={() => setFirstModel(undefined)}
+            >
+              返回价格配置
+            </Button>
+          )}
+          <div hidden={Boolean(firstModel)}>
             <ModelSettings
               key={selected?.id ?? customProvider}
               preset={selected?.preset}
@@ -185,16 +202,16 @@ export function ModelOnboardingDialog({
               )}
               busy={busy}
               run={run}
-              onPrepared={(id) => {
-                onDirty(false);
-                setModelID(id);
+              onPrepared={(draft) => {
+                onDirty(true);
+                setFirstModel(draft);
                 requestAnimationFrame(() => routeHeading.current?.focus());
               }}
             />
-          )}
+          </div>
         </section>
       )}
-      {!candidate && (existing || modelID) && (
+      {!candidate && (existing || firstModel || modelID) && (
         <section
           aria-labelledby="gateway-setup-route"
           className="flex flex-col gap-4"
@@ -211,13 +228,14 @@ export function ModelOnboardingDialog({
           {setup.existing && model && (
             <p className="text-sm text-muted-foreground">{model.name}</p>
           )}
-          {(existing || model) && (
+          {(existing || firstModel || model) && (
             <RouteForm
               configuration={configuration}
               busy={busy}
               run={run}
               initialModelID={modelID}
-              fixedModel={Boolean(modelID)}
+              firstModel={firstModel}
+              fixedModel={Boolean(modelID || firstModel)}
               defaultScope={scope}
               onPrepared={(review) => showCandidate(review.id, review)}
             />
@@ -280,23 +298,27 @@ export function ModelOnboardingDialog({
           <DialogDescription className="sr-only">
             选择供应商和型号，配置价格并验证接入。
           </DialogDescription>
-          {allowExistingModel && !setup.existing && !modelID && !candidate && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="mt-2 w-fit max-md:min-h-11"
-              disabled={busy}
-              onClick={() =>
-                onChangeRequest(() => {
-                  resetSelection();
-                  setExisting(!existing);
-                })
-              }
-            >
-              {existing ? "配置新模型" : "使用已有模型"}
-            </Button>
-          )}
+          {allowExistingModel &&
+            !setup.existing &&
+            !modelID &&
+            !firstModel &&
+            !candidate && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-2 w-fit max-md:min-h-11"
+                disabled={busy}
+                onClick={() =>
+                  onChangeRequest(() => {
+                    resetSelection();
+                    setExisting(!existing);
+                  })
+                }
+              >
+                {existing ? "配置新模型" : "使用已有模型"}
+              </Button>
+            )}
         </DialogHeader>
 
         {existing ? (

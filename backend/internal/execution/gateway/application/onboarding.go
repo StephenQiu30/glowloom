@@ -22,9 +22,20 @@ type Onboarding struct {
 	Project      uuid.UUID         `json:"project_id"`
 	Replacement  uuid.UUID         `json:"replaces_route_id"`
 	Verification string            `json:"verification,omitempty"`
-	MediaTests   []json.RawMessage `json:"media_tests,omitempty"`
+	MediaTests   []json.RawMessage `json:"media_tests,omitempty" swaggertype:"array,object"`
 	Concurrency  int               `json:"concurrency"`
 	RPM          int               `json:"rpm"`
+}
+
+// PrepareOnboardingInput selects one price basis for a new model and its first route.
+// Only a custom route supplies purchase rates. An optional sale override retains the same meter.
+type PrepareOnboardingInput struct {
+	Onboarding
+	Model            domain.Model  `json:"model"`
+	SaleOverride     *domain.Price `json:"sale_override,omitempty"`
+	Multiplier       string        `json:"multiplier,omitempty"`
+	Discount         string        `json:"discount,omitempty"`
+	ExpectedSnapshot string        `json:"expected_snapshot,omitempty"`
 }
 
 // Probe identifies one independently metered supplier invocation.
@@ -43,6 +54,14 @@ const (
 	// GenerationTrial prepares metered generation for separate approval.
 	GenerationTrial = "generation_trial"
 )
+
+// DefaultOnboardingVerification requires an actual vector before a retrieval space can be used.
+func DefaultOnboardingVerification(protocol string) string {
+	if protocol == domain.EmbeddingProtocol {
+		return GenerationTrial
+	}
+	return ReadOnlyKeyVerification
+}
 
 // OnboardingPlan is the plan shown to a payer before uploading a key.
 type OnboardingPlan struct {
@@ -105,16 +124,7 @@ func PlanOnboarding(in Onboarding, model domain.Model) (OnboardingPlan, error) {
 			raw, _ := json.Marshal(EmbeddingInput{Model: model.Name, Text: "项目镜头检索", Purpose: "query"})
 			plan.Probes = []Probe{{Name: "文本向量", Raw: raw}}
 		} else {
-			plan.Probes = []Probe{textProbe(model, false, false)}
-		}
-		if model.Stream {
-			plan.Probes = append(plan.Probes, textProbe(model, true, false))
-		}
-		if model.Tools {
-			plan.Probes = append(plan.Probes, textProbe(model, false, true))
-			if model.Stream {
-				plan.Probes = append(plan.Probes, textProbe(model, true, true))
-			}
+			plan.Probes = textProbes(model)
 		}
 	}
 	for i := range plan.Probes {
@@ -131,6 +141,37 @@ func PlanOnboarding(in Onboarding, model domain.Model) (OnboardingPlan, error) {
 	}
 	plan.PurchaseMicros = cost * int64(len(plan.Probes))
 	return plan, nil
+}
+
+// ValidateKeyOnlyModel checks local admission for every declared native text feature.
+// The credential check still sends no generation request and reserves no credits.
+func ValidateKeyOnlyModel(in Onboarding, model domain.Model) error {
+	switch model.Protocol {
+	case domain.EmbeddingProtocol:
+		return domain.ErrProviderKeyCheckUnsupported
+	case "media":
+		return nil
+	}
+	for i, probe := range textProbes(model) {
+		if _, err := OnboardingCall(in, model, uuid.Nil, probe, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func textProbes(model domain.Model) []Probe {
+	probes := []Probe{textProbe(model, false, false)}
+	if model.Stream {
+		probes = append(probes, textProbe(model, true, false))
+	}
+	if model.Tools {
+		probes = append(probes, textProbe(model, false, true))
+		if model.Stream {
+			probes = append(probes, textProbe(model, true, true))
+		}
+	}
+	return probes
 }
 
 func textProbe(m domain.Model, stream, tool bool) Probe {

@@ -18,7 +18,6 @@ import (
 	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
 
@@ -78,7 +77,7 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 			return nil, err
 		}
 		r.Keys = keys
-		r.Provider = provider.New(keys, httpclient.NewHTTPClient(httpclient.WithTimeout(180*time.Second))).WithMediaReferences(r.mediaReferences)
+		r.Provider = provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
 	}
 	if cfg.CredentialPublicKeyPEM != "" || cfg.CredentialPublicKeyFile != "" {
 		public, err := cfg.CredentialPublicBytes()

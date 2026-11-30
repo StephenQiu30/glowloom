@@ -24,6 +24,18 @@ import {
 } from "@/components/shared-ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
+const capabilityLabels: Record<string, string> = {
+  "image.generate": "图片生成",
+  "video.generate": "视频生成",
+  "audio.generate": "音频生成",
+  "text.embed": "文本向量",
+  "text.generate": "文本生成",
+};
+
+export function capabilityLabel(capability: string) {
+  return capabilityLabels[capability] ?? capability;
+}
+
 export type RunMutation = (
   action: () => Promise<unknown>,
   success: string,

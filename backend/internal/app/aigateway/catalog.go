@@ -17,7 +17,7 @@ import (
 )
 
 // Catalog projects the new immutable model contracts for existing presentation consumers.
-// It never reads the old catalog or confers new price/credential authority.
+// Pinned public presets supply input metadata. Access and pricing come from the gateway.
 type Catalog struct {
 	DB     *gorm.DB
 	Worker bool
@@ -37,34 +37,43 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 		} else if err := Authority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
 			return err
 		}
-		query := `SELECT document,capability,route_id,credential_id FROM ai.available_model WHERE true`
+		query := `SELECT a.document,a.capability,a.route_id,a.credential_id,
+			r.document->'driver_config'->>'adapter_key' AS adapter,r.document->>'upstream_model' AS upstream_model,
+			p.payload->'execution'->'limits'->'roles' AS reference_roles
+			FROM ai.available_model a JOIN ai.route r ON r.id=a.route_id
+			LEFT JOIN catalog.model_preset p ON a.document->>'protocol'='media'
+			 AND a.document->>'preset_key'=p.preset_version_id::text || '/' || p.model_key
+			 AND p.payload->>'capability'=a.capability
+			 AND p.payload->>'adapter_key'=r.document->'driver_config'->>'adapter_key'
+			 AND p.payload->>'provider_model_id'=r.document->>'upstream_model'
+			WHERE true`
 		args := []any{}
 		if in.Capability != "" {
-			query += " AND capability=?"
+			query += " AND a.capability=?"
 			args = append(args, in.Capability)
 		}
 		if in.Mode != "" {
-			query += " AND (capability='text.generate' AND ?='text_to_text' OR document->>'protocol'='media' AND document->'modes' @> jsonb_build_array(?::text))"
+			query += " AND (a.capability='text.generate' AND ?='text_to_text' OR a.document->>'protocol'='media' AND a.document->'modes' @> jsonb_build_array(?::text))"
 			args = append(args, in.Mode, in.Mode)
 		}
 		if in.ModelKey != "" {
-			query += " AND name=?"
+			query += " AND a.name=?"
 			args = append(args, in.ModelKey)
 		}
 		if in.After != nil {
-			query += " AND (name,id)>(?,?)"
+			query += " AND (a.name,a.id)>(?,?)"
 			args = append(args, in.After.Key, in.After.ID)
 		}
 		limit := in.Limit
 		if limit < 1 {
 			limit = 20
 		}
-		query += " ORDER BY name,id LIMIT ?"
+		query += " ORDER BY a.name,a.id LIMIT ?"
 		args = append(args, limit+1)
 		var rows []struct {
-			Document              []byte
-			Capability            string
-			RouteID, CredentialID uuid.UUID
+			Document, ReferenceRoles           []byte
+			Capability, Adapter, UpstreamModel string
+			RouteID, CredentialID              uuid.UUID
 		}
 		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
 			return err
@@ -82,9 +91,10 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 			capability := row.Capability
 			modes := []string{"text_to_text"}
 			roles := []string{"prompt"}
+			limits := json.RawMessage(`{"max_outputs":1}`)
 			if m.Protocol == "media" {
 				modes = m.Modes
-				roles = []string{"prompt", "reference_image", "first_frame", "last_frame", "reference_video", "reference_audio"}
+				roles, limits = catalogMediaReferences(m, row.Adapter, row.UpstreamModel, row.ReferenceRoles)
 			}
 			schema, _ := json.Marshal([]map[string]any{{"field": "max_tokens", "label": "最大输出", "type": "integer", "component": "input", "min": 1, "max": m.MaxOutput, "default": min(int64(8192), m.MaxOutput)}})
 			if m.Protocol == "media" {
@@ -130,19 +140,22 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 				}
 			}
 			region := catalogdomain.RegionOverseas
-			limits := json.RawMessage(`{"max_outputs":1}`)
 			window := m.MaxInput + m.MaxOutput
-			var availability catalog.ModelAvailability
 			if capability == domain.EmbeddingCapability {
 				region = catalogdomain.RegionDomestic
 				modes, roles = []string{}, []string{"text"}
 				schema = json.RawMessage("[]")
 				limits, _ = json.Marshal(map[string]int{"dimensions": domain.EmbeddingDimensions})
 				window = m.MaxInput
-				// Vector releases have a qualified route and no generation modes.
-				availability = catalog.ModelAvailability{Available: true, ReleaseID: m.ID, ModelVersionID: m.ID,
-					PriceVersionID: m.ID, ConfigVersionID: row.RouteID, CredentialID: row.CredentialID,
-					ModeAvailability: []catalog.ModeAvailability{}, UnavailableReasons: []string{}}
+			}
+			// The view requires a published model, an enabled route and an active credential.
+			// These modes are selectable under that contract. Supplier trial evidence is recorded separately.
+			availability := catalog.ModelAvailability{Available: true, ReleaseID: m.ID, ModelVersionID: m.ID,
+				PriceVersionID: m.ID, ConfigVersionID: row.RouteID, CredentialID: row.CredentialID,
+				ModeAvailability: make([]catalog.ModeAvailability, 0, len(modes)), UnavailableReasons: []string{}}
+			for _, mode := range modes {
+				availability.ModeAvailability = append(availability.ModeAvailability,
+					catalog.ModeAvailability{Mode: mode, Available: true, UnavailableReasons: []string{}})
 			}
 			item := catalog.ModelCatalogItem{ModelAvailability: availability, ID: m.ID, ReleaseID: m.ID, Key: m.Name, DisplayName: m.Name, Capability: capability, InputRoles: roles, Status: catalogdomain.ModelStatus("active"), ProviderID: m.ID, ProviderName: "AI网关", ProviderAdapterKey: m.Protocol, ProviderRegion: region, ProviderStatus: catalogdomain.ProviderStatus("active"), CredentialPresent: true,
 				CurrentVersion: &catalog.ModelCatalogVersion{ID: m.ID, VersionNo: 1, ContextWindow: int(window), Modes: modes, Limits: limits, ParamSchema: schema},

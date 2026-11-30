@@ -19,6 +19,47 @@ import (
 func nativeModel(protocol string) domain.Model {
 	return domain.Model{ID: uuid.New(), Name: "test", Protocol: protocol, Price: domain.Price{Input: 1000000, Output: 1000000, CacheRead: 1000000, CacheWrite: 1000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000, Tools: true, Stream: true}
 }
+
+func TestNativeEmbeddingChargesOnlyTextInput(t *testing.T) {
+	price := domain.Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Input: 700000}
+	model := domain.Model{ID: uuid.New(), Name: "retrieval", Capability: domain.EmbeddingCapability, Protocol: domain.EmbeddingProtocol, Price: price, MaxInput: 8192, MaxOutput: 1, PurchaseCap: 100000}
+	call, err := application.Prepare(model, uuid.New(), uuid.New(), uuid.New(), uuid.New(), "embedding", domain.EmbeddingOrigin, json.RawMessage(`{"model":"retrieval","text":"query","purpose":"query"}`))
+	require.NoError(t, err)
+	route := domain.Route{Protocol: model.Protocol, BaseURL: domain.EmbeddingBaseURL, UpstreamModel: domain.EmbeddingModel, Purchase: price}
+	vector := make([]float32, domain.EmbeddingDimensions)
+	vector[0] = 1
+	for _, tc := range []struct {
+		name    string
+		details map[string]int
+		valid   bool
+	}{
+		{"text-total", nil, true},
+		{"text-details", map[string]int{"text_tokens": 10, "image_tokens": 0}, true},
+		{"image-rate", map[string]int{"text_tokens": 6, "image_tokens": 4}, false},
+		{"missing-text-quantity", map[string]int{"image_tokens": 0}, false},
+		{"inconsistent-total", map[string]int{"text_tokens": 9, "image_tokens": 0}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := mediaClient(func(*http.Request) (*http.Response, error) {
+				usage := map[string]any{"prompt_tokens": 10, "total_tokens": 10}
+				if tc.details != nil {
+					usage["prompt_tokens_details"] = tc.details
+				}
+				body, err := json.Marshal(map[string]any{"id": "synthetic-vector", "model": domain.EmbeddingModel, "usage": usage, "data": map[string]any{"embedding": vector}})
+				require.NoError(t, err)
+				return mediaResponse(http.StatusOK, string(body)), nil
+			})
+			receipt, err := client.Send(t.Context(), application.Dispatch{Call: call, Route: route}, nil)
+			if !tc.valid {
+				require.ErrorIs(t, err, domain.ErrUnknown)
+				require.Zero(t, receipt.PurchaseMicros)
+				return
+			}
+			require.NoError(t, err)
+			require.EqualValues(t, 7, receipt.PurchaseMicros)
+		})
+	}
+}
 func TestNativeToolRoundTripsPreserveMatchingCalls(t *testing.T) {
 	for _, protocol := range []string{"chat", "responses", "messages"} {
 		t.Run(protocol, func(t *testing.T) {

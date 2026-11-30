@@ -2,7 +2,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { getGenerationOptions } from "@/components/canvas/runtime/api/generation-bff";
+import {
+  getGenerationOptions,
+  listImageGenerationModels,
+} from "@/components/canvas/runtime/api/generation-bff";
 import { unwrap } from "@/components/canvas/runtime/lib/request";
 
 const projectId = "deca74c9-403f-4fb2-afb3-ac3a58048bb8";
@@ -24,15 +27,55 @@ beforeAll(async () => {
     }
     response.end(
       JSON.stringify({
-        items: [
-          {
-            current_version: {
-              param_schema: [
-                { key: "count", type: "integer", enum: [1, 2], default: 1 },
+        ...(received.searchParams.has("cursor")
+          ? {
+              items: [
+                {
+                  id: "second",
+                  display_name: "第二页图片",
+                  available: true,
+                  current_version: {
+                    id: "release-two",
+                    param_schema: [
+                      {
+                        field: "size",
+                        type: "string",
+                        label: "图片尺寸",
+                        enum: ["2K"],
+                      },
+                    ],
+                  },
+                },
+                {
+                  id: "inactive",
+                  available: false,
+                  current_version: {
+                    id: "disabled",
+                    param_schema: [{ field: "hidden" }],
+                  },
+                },
               ],
-            },
-          },
-        ],
+            }
+          : {
+              next_cursor: "next-opaque",
+              items: [
+                {
+                  id: "first",
+                  available: true,
+                  current_version: {
+                    id: "release-one",
+                    param_schema: [
+                      {
+                        key: "count",
+                        type: "integer",
+                        enum: [1, 2],
+                        default: 1,
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
       }),
     );
   });
@@ -54,6 +97,7 @@ it("translates canvas option queries without overwriting the Go model scope", as
     ),
   );
   expect(received.searchParams.get("limit")).toBe("200");
+  expect(received.searchParams.get("cursor")).toBe("next-opaque");
   expect(result.parameters).toEqual([
     {
       key: "count",
@@ -62,5 +106,30 @@ it("translates canvas option queries without overwriting the Go model scope", as
       values: ["1", "2"],
       defaultValue: "1",
     },
+    { key: "size", label: "图片尺寸", numeric: false, values: ["2K"] },
   ]);
+});
+
+it("offers available canvas models from later project pages", async () => {
+  const models = unwrap(
+    await listImageGenerationModels({
+      baseURL,
+      params: { project_id: projectId },
+    }),
+  );
+  expect(models.map((item) => item.modelId)).toEqual([
+    "release-one",
+    "release-two",
+  ]);
+  expect(received.searchParams.get("cursor")).toBe("next-opaque");
+});
+
+it("reads only the selected release's parameter contract across project pages", async () => {
+  const options = unwrap(
+    await getGenerationOptions(
+      { modality: "image", release_id: "release-two" },
+      { baseURL, params: { project_id: projectId } },
+    ),
+  );
+  expect(options.parameters?.map(({ key }) => key)).toEqual(["size"]);
 });

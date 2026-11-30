@@ -29,7 +29,7 @@ func init() {
 
 // Submit sends generation input using this adapter's provider protocol.
 func (d *VolcengineSpeechDriver) Submit(ctx context.Context, c *Client, input application.GenerationRequest, key string) (application.GenerationResult, error) {
-	if input.ModelID == "seed-audio-1.0" {
+	if input.ModelID == catalogdomain.VolcengineOmniAudioModel {
 		return c.submitOmniAudio(ctx, input, key)
 	}
 	return c.submitSpeech(ctx, input, key)

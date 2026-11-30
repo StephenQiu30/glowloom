@@ -1,6 +1,7 @@
 import { getCSRFToken, type RequestOptions } from "@/lib/request";
 import { getSession } from "@/api/identity";
-import { listProjectModels } from "@/api/models";
+import { readProjectModelCatalog } from "@/lib/project-model-catalog";
+import { modelAvailableForMode } from "@/components/generation/model-availability";
 import { getMediaPreview } from "@/api/media";
 import { isProjectID } from "@/components/projects/project";
 
@@ -76,7 +77,7 @@ export async function request<T>(
     };
   } else if (/^\/generation\/models\/(image|text|video)$/.test(path)) {
     const capability = path.split("/").at(-1)!;
-    const page = await listProjectModels(
+    const models = await readProjectModelCatalog(
       {
         project_id: projectID(options),
         capability: `${capability}.generate`,
@@ -84,10 +85,15 @@ export async function request<T>(
       },
       transportOptions,
     );
-    data = (page.items ?? []).map(modelView);
+    data = models
+      .filter(
+        (model) => model.current_version?.id && modelAvailableForMode(model),
+      )
+      .map(modelView);
   } else if (path === "/generation/options") {
     const capability = String(options.params?.modality ?? "image");
-    const page = await listProjectModels(
+    const release = options.params?.release_id;
+    const models = await readProjectModelCatalog(
       {
         project_id: projectID(options),
         capability: `${capability}.generate`,
@@ -96,14 +102,21 @@ export async function request<T>(
       transportOptions,
     );
     const fields = new Map<string, CanvasContract.Parameter>();
-    for (const model of page.items ?? [])
+    for (const model of models) {
+      if (
+        !modelAvailableForMode(model) ||
+        (release && model.current_version?.id !== release)
+      )
+        continue;
       for (const field of model.current_version?.param_schema ?? []) {
         const key =
-          typeof field.key === "string"
-            ? field.key
-            : typeof field.name === "string"
-              ? field.name
-              : undefined;
+          typeof field.field === "string"
+            ? field.field
+            : typeof field.key === "string"
+              ? field.key
+              : typeof field.name === "string"
+                ? field.name
+                : undefined;
         if (!key || fields.has(key)) continue;
         fields.set(key, {
           key,
@@ -116,6 +129,7 @@ export async function request<T>(
             field.default == null ? undefined : String(field.default),
         });
       }
+    }
     data = { parameters: [...fields.values()] };
   } else if (
     path === "/files/transfer/get" ||

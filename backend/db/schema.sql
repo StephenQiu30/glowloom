@@ -8141,6 +8141,17 @@ CREATE TABLE catalog.model_price_preset (
 );
 GRANT SELECT ON catalog.model_price_preset TO glowloom_app;
 
+-- Dated public conversion references for seeding new CNY-denominated quotes.
+-- Each issued model price freezes its selected rate independently.
+CREATE TABLE catalog.currency_conversion_reference (
+    currency text NOT NULL CHECK (currency = 'USD'),
+    observed_on date NOT NULL,
+    rate_to_cny numeric(12,6) NOT NULL CHECK (rate_to_cny > 0),
+    source_url text NOT NULL CHECK (source_url LIKE 'https://%'),
+    PRIMARY KEY (currency, observed_on)
+);
+GRANT SELECT ON catalog.currency_conversion_reference TO glowloom_app;
+
 -- Public-source pricing snapshots are proposals; only reviewed price_rule_version rows bill.
 CREATE TABLE catalog.model_price_candidate (
     id uuid PRIMARY KEY,

@@ -45,15 +45,12 @@ func (d *VolcengineVisualDriver) ProbeModelDefaultParams(_ string) map[string]an
 	return nil
 }
 
-const avatarModel = "jimeng_realman_avatar_picture_omni_v15"
-const motionModel = "jimeng_dreamactor_m20_gen_video"
-
 func visualProtocol(adapter string) (model, submit, query string) {
 	if adapter == "volcengine_avatar" {
-		return avatarModel, "/api/common/v3/submit_task", "/api/common/v3/get_result"
+		return catalog.VolcengineAvatarModel, "/api/common/v3/submit_task", "/api/common/v3/get_result"
 	}
 	if adapter == "volcengine_motion" {
-		return motionModel, "/api/common/v3/submit_task_v2", "/api/common/v3/get_result_v2"
+		return catalog.VolcengineMotionModel, "/api/common/v3/submit_task_v2", "/api/common/v3/get_result_v2"
 	}
 	return "", "", ""
 }

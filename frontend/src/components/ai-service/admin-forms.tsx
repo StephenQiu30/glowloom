@@ -15,7 +15,8 @@ import {
   arkEmbedding,
   submitCreditGrant,
   modelPreset,
-  prepareModel,
+  validateModel,
+  type FirstModelDraft,
   prepareRoute,
   reconcileGateway,
   type AiServiceConfiguration,
@@ -87,8 +88,12 @@ function PriceFields({
   videoResolution,
   defaultFX,
   advanced,
+  lockBase = false,
+  initialPrice,
 }: {
-  kind: "销售" | "采购";
+  kind: "销售" | "采购" | "供应商";
+  lockBase?: boolean;
+  initialPrice?: GatewayPrice;
   preset?: GatewayPreset;
   media: boolean;
   embedding?: boolean;
@@ -97,12 +102,13 @@ function PriceFields({
   defaultFX?: string;
   advanced?: ReactNode;
 }) {
-  const [currency, setCurrency] = useState(preset?.currency ?? "CNY");
+  const [currency, setCurrency] = useState(
+    initialPrice?.currency ?? preset?.currency ?? "CNY",
+  );
   const sameCurrency = currency === preset?.currency;
   const textTariff = !media && !embedding && preset?.text_tariff;
   const mediaTariff = media && preset?.media_tariff;
-  const tokenPrice =
-    sameCurrency && !media && !embedding ? preset.token_price : undefined;
+  const tokenPrice = sameCurrency && !media ? preset.token_price : undefined;
   const requestPrice =
     sameCurrency && media && !videoTokens
       ? rateInCurrency(preset.request_micros)
@@ -124,22 +130,26 @@ function PriceFields({
     pattern: "[0-9]+([.][0-9]{1,6})?",
     maxLength: 18,
     value: "0",
+    readOnly: lockBase,
   };
   const fx =
     currency === "CNY"
       ? "1"
-      : sameCurrency
-        ? preset?.price_fx || defaultFX
-        : undefined;
+      : initialPrice && currency === initialPrice.currency
+        ? initialPrice.fx
+        : sameCurrency
+          ? preset?.price_fx || defaultFX
+          : undefined;
   const needsFX = Boolean(mediaTariff && currency === "USD" && !fx);
   const fxField = (
     <InputField
-      key={currency}
+      key={currency + String(lockBase)}
       name="fx"
       label={`${kind}汇率`}
       inputMode="decimal"
       value={fx}
-      description="1 美元折合的人民币金额"
+      readOnly={lockBase}
+      description={currency === "CNY" ? undefined : "1 美元折合的人民币金额"}
     />
   );
   return (
@@ -154,7 +164,13 @@ function PriceFields({
             : media
               ? "/ 次"
               : "/ 百万 Token"}
-        {hasDefault && " · 默认使用供应商费率"}
+        {hasDefault &&
+          preset?.price_observed_on &&
+          ` · 费率核对日期 ${preset.price_observed_on}`}
+        {hasDefault &&
+          (kind === "销售" && !lockBase
+            ? " · 自定义销售基准"
+            : " · 默认使用供应商费率")}
         {!hasDefault &&
           preset &&
           (!sameCurrency && preset.currency
@@ -203,11 +219,18 @@ function PriceFields({
           </dl>
         </>
       ) : (
-        <FieldGroup className="grid gap-3 md:grid-cols-2">
+        <FieldGroup
+          key={String(lockBase)}
+          className="grid gap-3 md:grid-cols-2"
+        >
           <SetupSelectField
             name="currency"
             label={`${kind}币种`}
-            options={currencyOptions}
+            options={
+              lockBase || (preset && kind === "销售") || initialPrice
+                ? currencyOptions.filter(([code]) => code === currency)
+                : currencyOptions
+            }
             value={currency}
             onValueChange={setCurrency}
           />
@@ -217,10 +240,22 @@ function PriceFields({
               label={`${kind}视频 Token 单价`}
               name="output"
               {...common}
-              value={videoPrice ?? common.value}
+              value={
+                videoPrice ??
+                rateInCurrency(initialPrice?.output) ??
+                common.value
+              }
             />
           ) : embedding ? (
-            <InputField label={`${kind}输入价`} name="input" {...common} />
+            <InputField
+              label={`${kind}输入价`}
+              name="input"
+              {...common}
+              value={
+                rateInCurrency(tokenPrice?.input ?? initialPrice?.input) ??
+                common.value
+              }
+            />
           ) : media ? (
             <InputField
               key={currency}
@@ -228,7 +263,7 @@ function PriceFields({
               name="request"
               placeholder={`填写${kind}价`}
               {...common}
-              value={requestPrice}
+              value={requestPrice ?? rateInCurrency(initialPrice?.request)}
             />
           ) : (
             <FieldGroup key={currency} className="grid sm:grid-cols-2">
@@ -236,13 +271,19 @@ function PriceFields({
                 label={`${kind}输入价`}
                 name="input"
                 {...common}
-                value={rateInCurrency(tokenPrice?.input) ?? common.value}
+                value={
+                  rateInCurrency(tokenPrice?.input ?? initialPrice?.input) ??
+                  common.value
+                }
               />
               <InputField
                 label={`${kind}输出价`}
                 name="output"
                 {...common}
-                value={rateInCurrency(tokenPrice?.output) ?? common.value}
+                value={
+                  rateInCurrency(tokenPrice?.output ?? initialPrice?.output) ??
+                  common.value
+                }
               />
             </FieldGroup>
           )}
@@ -264,7 +305,9 @@ function PriceFields({
             )}
             {preset?.price_source_url && (
               <a
-                href={preset.price_source_url}
+                href={
+                  preset.official_price_source_url ?? preset.price_source_url
+                }
                 target="_blank"
                 rel="noreferrer"
                 className="underline underline-offset-4"
@@ -287,12 +330,19 @@ function PriceFields({
         <FieldGroup>
           {advanced}
           {!textTariff && !media && !embedding && (
-            <FieldGroup key={currency} className="grid sm:grid-cols-3">
+            <FieldGroup
+              key={currency + String(lockBase)}
+              className="grid sm:grid-cols-3"
+            >
               <InputField
                 name="cache_read"
                 label={`${kind}缓存读取价`}
                 {...common}
-                value={rateInCurrency(tokenPrice?.cache_read) ?? common.value}
+                value={
+                  rateInCurrency(
+                    tokenPrice?.cache_read ?? initialPrice?.cache_read,
+                  ) ?? common.value
+                }
                 description={`${unit} / 百万 token`}
               />
               <InputField
@@ -301,7 +351,9 @@ function PriceFields({
                 {...common}
                 value={
                   rateInCurrency(
-                    tokenPrice?.cache_write ?? tokenPrice?.input,
+                    tokenPrice?.cache_write ??
+                      tokenPrice?.input ??
+                      initialPrice?.cache_write,
                   ) ?? common.value
                 }
                 description={`${unit} / 百万 token`}
@@ -310,6 +362,7 @@ function PriceFields({
                 name="request"
                 label={`${kind}按次附加费`}
                 {...common}
+                value={rateInCurrency(initialPrice?.request) ?? common.value}
                 description={`${unit} / 次`}
               />
             </FieldGroup>
@@ -318,15 +371,15 @@ function PriceFields({
             {!needsFX && fxField}
             <InputField
               name="multiplier"
-              label={`${kind}倍率`}
+              label={`${kind === "供应商" ? "销售" : kind}倍率`}
               inputMode="decimal"
-              value="1"
+              value={initialPrice?.multiplier ?? "1"}
             />
             <InputField
               name="discount"
-              label={`${kind}折扣`}
+              label={`${kind === "供应商" ? "销售" : kind}折扣`}
               inputMode="decimal"
-              value="1"
+              value={initialPrice?.discount ?? "1"}
               description="大于 0，最多为 1。"
             />
           </FieldGroup>
@@ -359,7 +412,7 @@ function readPrice(form: FormData, preset?: GatewayPreset): GatewayPrice {
 type ModelFormProps = {
   run: RunMutation;
   busy: boolean;
-  onPrepared: (id: string) => void;
+  onPrepared: (draft: FirstModelDraft) => void;
 };
 export function ModelSettings({
   run,
@@ -369,7 +422,8 @@ export function ModelSettings({
   driver,
 }: ModelFormProps & { preset?: GatewayPreset; driver?: MediaDriverOption }) {
   const [protocol, setProtocol] = useState(
-    preset && preset.capability !== "text.generate" ? "media" : "chat",
+    preset?.protocols?.[0] ??
+      (preset && preset.capability !== "text.generate" ? "media" : "chat"),
   );
   const [capability, setCapability] = useState(
     preset?.capability ?? "image.generate",
@@ -381,7 +435,17 @@ export function ModelSettings({
     preset?.video_estimate?.resolutions ?? {},
   );
   const [videoResolution, setVideoResolution] = useState("");
-  const attempt = useRef<{ payload: string; id: string } | null>(null);
+  const maxInput = Math.min(
+    1_048_576,
+    preset?.text_tariff?.max_input ?? 1_048_576,
+  );
+  const maxOutput = Math.min(
+    1_048_576,
+    preset?.fields.find((field) => field.field === "max_tokens")?.max ??
+      1_048_576,
+  );
+  const [overrideBase, setOverrideBase] = useState(false);
+  const modelID = useRef<string>(undefined);
   const media = protocol === "media";
   const embedding = protocol === arkEmbedding.protocol;
   const video = media && capability === "video.generate";
@@ -391,6 +455,9 @@ export function ModelSettings({
     preset?.media_tariff?.meter === "reported_image_amount_v1" ||
     preset?.media_tariff?.meter === "image_tokens_v1";
   const videoTokens = video && !videoSeconds && billingUnit === "video_tokens";
+  const expectedSnapshot = videoTokens
+    ? preset?.price_snapshots?.[videoResolution]
+    : preset?.price_snapshot;
   const mediaTariff = preset?.media_tariff;
   const presetPurchaseCap =
     videoSeconds && mediaTariff?.max_quantity
@@ -437,7 +504,7 @@ export function ModelSettings({
         <InputField
           label="销售模型名称"
           name="name"
-          value={preset?.name}
+          value={preset?.onboarding_name ?? preset?.name}
           placeholder="例如 doubao/seed"
           maxLength={160}
         />
@@ -447,9 +514,11 @@ export function ModelSettings({
           options={
             preset
               ? protocolOptions.filter(([id]) =>
-                  preset.capability === "text.generate"
-                    ? ["chat", "responses", "messages"].includes(id)
-                    : id === "media",
+                  preset.protocols
+                    ? preset.protocols.includes(id)
+                    : preset.capability === "text.generate"
+                      ? ["chat", "responses", "messages"].includes(id)
+                      : id === "media",
                 )
               : protocolOptions
           }
@@ -515,10 +584,15 @@ export function ModelSettings({
           <InputField
             label="最大输入 token"
             name="max_input"
+            description={
+              embedding
+                ? undefined
+                : "上限需容纳完整请求，包括提示词、协议字段以及启用的工具描述。"
+            }
             type="number"
             min={1}
-            max={1048576}
-            value={32768}
+            max={maxInput}
+            value={Math.min(32768, maxInput)}
           />
           {!embedding && (
             <InputField
@@ -526,18 +600,11 @@ export function ModelSettings({
               name="max_output"
               type="number"
               min={1}
-              max={1048576}
-              value={4096}
+              max={maxOutput}
+              value={Math.min(4096, maxOutput)}
             />
           )}
         </>
-      )}
-      {media && (
-        <CheckField
-          label="已审核供应商成功输出策略"
-          name="reviewed"
-          defaultChecked={videoSeconds}
-        />
       )}
     </FieldGroup>
   );
@@ -547,58 +614,64 @@ export function ModelSettings({
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
-        void run(async () => {
-          const draft = !media
-            ? undefined
-            : preset
-              ? {
-                  capability,
-                  modes: form.getAll("preset_mode").map(String),
-                  parameters: Object.fromEntries(
-                    fields.map(
-                      ({
-                        field,
-                        type,
-                        min,
-                        max,
-                        enum: options,
-                        default: value,
-                      }) => [
-                        field,
-                        { type, min, max, enum: options, default: value },
-                      ],
+        void run(
+          async () => {
+            const draft = !media
+              ? undefined
+              : preset
+                ? {
+                    capability,
+                    modes: form.getAll("preset_mode").map(String),
+                    parameters: Object.fromEntries(
+                      fields.map(
+                        ({
+                          field,
+                          type,
+                          min,
+                          max,
+                          enum: options,
+                          default: value,
+                        }) => [
+                          field,
+                          { type, min, max, enum: options, default: value },
+                        ],
+                      ),
                     ),
-                  ),
-                  output_policy:
-                    form.get("reviewed") === "on"
-                      ? "provider_success_v1"
-                      : undefined,
-                }
-              : readMediaModel(form);
-          const model = {
-            ...(draft && videoTokens ? readVideoMetering(form, draft) : draft),
-            preset_key: preset?.key,
-            name: text(form, "name"),
-            protocol,
-            price: readPrice(form, preset),
-            max_input: Number(text(form, "max_input") || "32768"),
-            max_output: embedding
-              ? 1
-              : videoTokens
-                ? num(form, "max_output")
-                : Number(text(form, "max_output") || "4096"),
-            purchase_cap: micros(form, "purchase_cap"),
-            tools: !embedding && !media && form.get("tools") === "on",
-            stream: !embedding && !media && form.get("stream") === "on",
-          };
-          const payload = JSON.stringify(model);
-          if (attempt.current?.payload !== payload)
-            attempt.current = { payload, id: crypto.randomUUID() };
-          const { id } = attempt.current;
-          await prepareModel(model, id);
-          attempt.current = null;
-          onPrepared(id);
-        }, "模型预设与销售价已保存。");
+                    output_policy:
+                      form.get("reviewed") === "on"
+                        ? "provider_success_v1"
+                        : undefined,
+                  }
+                : readMediaModel(form);
+            const model = {
+              ...(draft && videoTokens
+                ? readVideoMetering(form, draft)
+                : draft),
+              preset_key: preset?.key,
+              name: text(form, "name"),
+              protocol,
+              price: readPrice(form, preset),
+              max_input: Number(text(form, "max_input") || "32768"),
+              max_output: embedding
+                ? 1
+                : videoTokens
+                  ? num(form, "max_output")
+                  : Number(text(form, "max_output") || "4096"),
+              purchase_cap: micros(form, "purchase_cap"),
+              tools: !embedding && !media && form.get("tools") === "on",
+              stream: !embedding && !media && form.get("stream") === "on",
+            };
+            const spec = validateModel(model);
+            modelID.current ??= crypto.randomUUID();
+            onPrepared({
+              model: { ...spec, id: modelID.current },
+              overrideBase,
+              expectedSnapshot: expectedSnapshot ?? undefined,
+            });
+          },
+          "",
+          false,
+        );
       }}
     >
       <FieldGroup>
@@ -621,9 +694,32 @@ export function ModelSettings({
             onResolutionChange={setVideoResolution}
           />
         )}
+        {media && (
+          <FieldSet className="gap-2">
+            <FieldLegend variant="label">生成结果审核</FieldLegend>
+            <CheckField
+              label="已审核供应商成功输出策略"
+              name="reviewed"
+              required={videoSeconds || videoTokens}
+            />
+            <FieldDescription>
+              {videoSeconds || videoTokens
+                ? "此视频计费合同要求审核供应商成功输出策略。"
+                : "采用此策略时，供应商成功返回且归档完成的素材可直接使用。其余素材进入待审核状态。"}
+            </FieldDescription>
+          </FieldSet>
+        )}
         {!preset && <FormDetails label="能力与使用限制">{limits}</FormDetails>}
+        {preset && !preset.text_tariff && !preset.media_tariff && (
+          <CheckField
+            label="自定义销售基准"
+            checked={overrideBase}
+            onCheckedChange={(value) => setOverrideBase(value === true)}
+          />
+        )}
         <PriceFields
-          kind="销售"
+          kind={preset ? "销售" : "供应商"}
+          lockBase={Boolean(preset && !overrideBase)}
           advanced={
             preset && (
               <>
@@ -638,9 +734,22 @@ export function ModelSettings({
           videoTokens={videoTokens}
           videoResolution={videoResolution}
         />
+        {preset && !expectedSnapshot && (
+          <FieldDescription>
+            {videoTokens && !videoResolution
+              ? "请选择已核定费率的分辨率。"
+              : preset.currency === "USD" && !preset.price_fx
+                ? "缺少有效的人民币汇率。"
+                : "该规格暂无可执行的供应商价目。"}
+          </FieldDescription>
+        )}
         {(videoTokens || videoSeconds || imageBudget) && purchaseCap}
         <div className="flex justify-end">
-          <SubmitButton busy={busy} label="保存模型" />
+          <SubmitButton
+            busy={busy}
+            disabled={Boolean(preset && !expectedSnapshot)}
+            label="继续配置渠道"
+          />
         </div>
       </FieldGroup>
     </form>
@@ -655,12 +764,14 @@ export function RouteForm({
   initialModelID,
   fixedModel = false,
   defaultScope,
+  firstModel,
 }: {
   configuration: AiServiceConfiguration;
   run: RunMutation;
   busy: boolean;
   onPrepared: (review: OnboardingReview) => void;
   initialModelID?: string;
+  firstModel?: FirstModelDraft;
   fixedModel?: boolean;
   defaultScope?: string;
 }) {
@@ -669,6 +780,7 @@ export function RouteForm({
   );
   const [selected, setSelected] = useState(initialModelID ?? "");
   const model =
+    firstModel?.model ??
     models.find(({ model }) => model.id === selected)?.model ??
     (fixedModel ? undefined : models[0]?.model);
 
@@ -710,6 +822,7 @@ export function RouteForm({
       key={model.id}
       preset={preset}
       model={model}
+      firstModel={firstModel}
       models={models}
       chooseModel={fixedModel ? undefined : setSelected}
       configuration={configuration}
@@ -727,12 +840,14 @@ function PreparedRouteForm({
   models,
   chooseModel,
   configuration,
+  firstModel,
   run,
   busy,
   onPrepared,
   defaultScope,
 }: {
   model: GatewayModel;
+  firstModel?: FirstModelDraft;
   preset?: GatewayPreset;
   models: AiServiceConfiguration["models"];
   chooseModel?: (id: string) => void;
@@ -757,6 +872,7 @@ function PreparedRouteForm({
   const [supplier, setSupplier] = useState("");
   const [address, setAddress] = useState<{ source: string; value: string }>();
   const [wantsTrial, setWantsTrial] = useState(false);
+  const [customSale, setCustomSale] = useState(false);
   const [groupOverride, setGroupOverride] = useState<string>();
   const draftRoute = configuration.routes.find(
     ({ route }) => route.supplier === supplier,
@@ -788,14 +904,16 @@ function PreparedRouteForm({
   const baseAddress =
     address?.source === addressSource ? address.value : defaultAddress;
   const canReadKey =
-    configuration.key_endpoints?.some(
+    !embedding &&
+    (configuration.key_endpoints?.some(
       ({ provider, base_url, media_only }) =>
         (!media_only || media) &&
         base_url === baseAddress?.trim().replace(/\/$/, "") &&
         (!media || provider === driverKey) &&
         (provider === "anthropic") === (model.protocol === "messages"),
-    ) ?? false;
-  const autoGroup = canReadKey && preset && !supplier;
+    ) ??
+      false);
+  const autoGroup = preset && !supplier;
   const generationTrial = !canReadKey || wantsTrial;
   const noVerificationSlot = generationTrial && quotaFull;
   const replacements = configuration.routes.filter(
@@ -839,7 +957,10 @@ function PreparedRouteForm({
             readOnly={
               embedding ||
               Boolean(driver && !driver.custom_url) ||
-              Boolean(preset?.text_tariff || preset?.media_tariff)
+              Boolean(
+                preset &&
+                (firstModel || preset.text_tariff || preset.media_tariff),
+              )
             }
             value={defaultAddress}
             onChange={(event) =>
@@ -923,7 +1044,9 @@ function PreparedRouteForm({
             base_url: baseURL,
             upstream_model: text(data, "upstream_model"),
             protocol: model.protocol,
-            purchase: readPrice(data, preset),
+            purchase: firstModel
+              ? { ...model.price, multiplier: "1", discount: "1" }
+              : readPrice(data, preset),
             priority: num(data, "priority"),
             ...(driver
               ? {
@@ -950,12 +1073,21 @@ function PreparedRouteForm({
             concurrency,
             rpm,
           };
-          const payload = JSON.stringify({ route, options });
+          let draft = firstModel;
+          if (firstModel && !preset && customSale) {
+            draft = {
+              ...firstModel,
+              overrideBase: true,
+              model: { ...model, price: readPrice(data) },
+            };
+          }
+          const payload = JSON.stringify({ route, options, draft });
           if (attempt.current?.payload !== payload)
             attempt.current = { payload, id: crypto.randomUUID() };
           const review = await prepareRoute(
             { ...route, id: attempt.current.id },
             options,
+            draft,
           );
           attempt.current = null;
           onPrepared(review);
@@ -996,7 +1128,11 @@ function PreparedRouteForm({
             name="upstream_model"
             value={embedding ? arkEmbedding.model : preset?.upstream}
             readOnly={
-              embedding || Boolean(preset?.text_tariff || preset?.media_tariff)
+              embedding ||
+              Boolean(
+                preset &&
+                (firstModel || preset.text_tariff || preset.media_tariff),
+              )
             }
             placeholder="供应商返回的精确型号"
             maxLength={160}
@@ -1052,27 +1188,54 @@ function PreparedRouteForm({
         {!preset && (
           <FormDetails label="共享配额与超时">{quotaFields}</FormDetails>
         )}
-        <PriceFields
-          kind="采购"
-          advanced={
-            preset && (
-              <>
-                {hasConnectionDefaults && connectionFields}
-                {quotaFields}
-              </>
-            )
-          }
-          preset={preset}
-          embedding={embedding}
-          media={media}
-          videoTokens={Boolean(model.video_metering)}
-          videoResolution={model.video_metering?.resolution}
-          defaultFX={
-            preset?.media_tariff && model.price.currency === preset.currency
-              ? model.price.fx
-              : undefined
-          }
-        />
+        {firstModel && !preset && (
+          <>
+            <CheckField
+              label="自定义销售基准"
+              checked={customSale}
+              onCheckedChange={(value) => setCustomSale(value === true)}
+            />
+            {customSale && (
+              <PriceFields
+                kind="销售"
+                media={media}
+                embedding={embedding}
+                videoTokens={Boolean(model.video_metering)}
+                videoResolution={model.video_metering?.resolution}
+                initialPrice={model.price}
+              />
+            )}
+          </>
+        )}
+        {firstModel && preset && (
+          <FormDetails label="渠道与配额设置">
+            {hasConnectionDefaults && connectionFields}
+            {quotaFields}
+          </FormDetails>
+        )}
+        {!firstModel && (
+          <PriceFields
+            kind="采购"
+            advanced={
+              preset && (
+                <>
+                  {hasConnectionDefaults && connectionFields}
+                  {quotaFields}
+                </>
+              )
+            }
+            preset={preset}
+            embedding={embedding}
+            media={media}
+            videoTokens={Boolean(model.video_metering)}
+            videoResolution={model.video_metering?.resolution}
+            defaultFX={
+              preset?.media_tariff && model.price.currency === preset.currency
+                ? model.price.fx
+                : undefined
+            }
+          />
+        )}
         {canReadKey && (
           <SetupSelectField
             label="验证方式"
@@ -1084,10 +1247,17 @@ function PreparedRouteForm({
             ]}
           />
         )}
-        {!canReadKey && baseAddress && (
+        {embedding ? (
           <FieldDescription>
-            该地址无只读鉴权，生成试跑需确认费用。
+            验证会发送一次文本向量请求并核对返回维度，确认费用后执行。
           </FieldDescription>
+        ) : (
+          !canReadKey &&
+          baseAddress && (
+            <FieldDescription>
+              该地址无只读鉴权，生成试跑需确认费用。
+            </FieldDescription>
+          )
         )}
         {media && generationTrial && (
           <>

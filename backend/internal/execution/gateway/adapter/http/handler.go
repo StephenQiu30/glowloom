@@ -74,6 +74,7 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.POST("/ai/admin/routes", h.route)
 	session.PUT("/ai/admin/routes/:id/price", h.publishRoutePurchase)
 	session.POST("/ai/admin/routes/delete", h.deleteRoutes)
+	session.POST("/ai/admin/onboarding", h.prepareOnboarding)
 	session.POST("/ai/admin/onboarding/preset", h.quickOnboarding)
 	session.GET("/ai/admin/onboarding/:id", h.onboarding)
 	session.POST("/ai/admin/onboarding/:id/verify", h.verifyOnboarding)

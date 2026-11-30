@@ -23,6 +23,21 @@ it("将模型接入的配置、候选读取与验证请求交给 Go 网关", asy
     expect(upstream.mock.lastCall?.[0].pathname).toBe(`/api/${path}`);
   }
 
+  const preparation = "ai/admin/onboarding";
+  const prepared = await POST(
+    request(preparation, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ route: { id: candidate } }),
+    }),
+    context(preparation),
+  );
+  expect(prepared.status).toBe(200);
+  expect(upstream.mock.lastCall?.[0].pathname).toBe("/api/ai/admin/onboarding");
+  expect((await GET(request(preparation), context(preparation))).status).toBe(
+    405,
+  );
+
   const body = '{"key":"synthetic-fixture","credits":1,"purchase_micros":2000}';
   const response = await POST(
     request(verify, {

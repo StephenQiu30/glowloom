@@ -18,6 +18,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { AiServiceAction } from "./admin-action";
 import { InputField, SelectField } from "./admin-fields";
 
 type ArkPreset = GatewayPreset & { video_estimate: ArkVideoEstimateSpec };
@@ -39,10 +40,7 @@ export function ArkVideoEstimate({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button variant="outline" className="max-md:min-h-11">
-          <Calculator aria-hidden="true" />
-          方舟费用预估
-        </Button>
+        <AiServiceAction label="方舟费用预估" icon={Calculator} />
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>

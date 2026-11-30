@@ -16,6 +16,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  arkEmbedding,
   modelPreset,
   type AiServiceConfiguration,
   type GatewayPreset,
@@ -47,7 +48,16 @@ export function setupProviders(
   configuration: AiServiceConfiguration,
   scope?: string,
 ) {
-  const presets = configuration.model_presets ?? [];
+  const presets = (configuration.model_presets ?? []).filter(
+    (preset) =>
+      preset.capability === "text.generate" ||
+      (preset.capability === "text.embed" &&
+        preset.protocols?.includes(arkEmbedding.protocol)) ||
+      configuration.media_drivers.some(
+        (driver) =>
+          driver.key === preset.adapter && driver.parameters[preset.capability],
+      ),
+  );
   const providers = new Map<string, SetupProvider>();
   function add(adapter: string, name: string, model: SetupModel) {
     const provider = providers.get(adapter) ?? {

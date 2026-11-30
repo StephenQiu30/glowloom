@@ -106,6 +106,29 @@ beforeEach(() => {
   calls.events.mockImplementation(() => new Promise(() => {}));
 });
 afterEach(cleanup);
+it("finds an available text model on the next project catalog page", async () => {
+  calls.models
+    .mockResolvedValueOnce({
+      items: [{ ...model, available: false }],
+      next_cursor: "more",
+    })
+    .mockResolvedValueOnce({ items: [model] });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.model?.key).toBe("planner"));
+  expect(calls.models.mock.calls[1]?.[0]).toMatchObject({
+    project_id: pid,
+    capability: "text.generate",
+    mode: "text_to_text",
+    cursor: "more",
+  });
+});
 it("submits a frozen full draft once on double click and clears only after admission", async () => {
   const { result } = renderHook(() =>
     useConversation({

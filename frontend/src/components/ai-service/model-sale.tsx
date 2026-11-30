@@ -176,15 +176,21 @@ function usageFields(model: GatewayModel): {
 export function ModelPrice({
   model,
   route,
+  supplierSnapshot,
   busy,
   run,
 }: {
   model: GatewayModel;
   route?: GatewayRoute;
+  supplierSnapshot?: string;
   busy: boolean;
   run: RunMutation;
 }) {
-  const [pending, setPending] = useState<GatewayPrice>();
+  const [pending, setPending] = useState<{
+    price: GatewayPrice;
+    snapshot?: string;
+    credits?: number;
+  }>();
   const [credits, setCredits] = useState<number>();
   const price = route?.purchase ?? model.price;
   const label = route ? "采购价" : "售价";
@@ -215,6 +221,11 @@ export function ModelPrice({
         </h2>
         <p className="text-sm text-muted-foreground">
           现行 {priceSummary(price, model.protocol)}
+          {price.source?.mode === "supplier"
+            ? " · 供应商价"
+            : price.source?.mode === "custom"
+              ? " · 自定义价"
+              : ""}
         </p>
       </div>
       <form
@@ -226,7 +237,7 @@ export function ModelPrice({
           const form = new FormData(event.currentTarget);
           if (
             action instanceof HTMLButtonElement &&
-            action.value === "preview"
+            (action.value === "preview" || action.value === "restore")
           ) {
             void run(
               async () => {
@@ -238,12 +249,24 @@ export function ModelPrice({
                       : num(form, `usage.${key}`),
                   ]),
                 );
+                const restore = action.value === "restore";
+                const next = restore
+                  ? { ...price, multiplier: "1", discount: "1" }
+                  : readSale(form, price);
+                const snapshot = restore ? supplierSnapshot : undefined;
                 const result = await previewModelSale(
                   model,
-                  readSale(form, price),
+                  next,
                   sample,
+                  snapshot,
                 );
-                setCredits(result.credits);
+                if (restore)
+                  setPending({
+                    price: next,
+                    snapshot,
+                    credits: result.credits,
+                  });
+                else setCredits(result.credits);
               },
               "",
               false,
@@ -251,7 +274,7 @@ export function ModelPrice({
           } else {
             void run(
               async () => {
-                setPending(readSale(form, price));
+                setPending({ price: readSale(form, price) });
               },
               "",
               false,
@@ -358,6 +381,16 @@ export function ModelPrice({
                 预览积分
               </Button>
             )}
+            {!route && supplierSnapshot && (
+              <Button
+                type="submit"
+                value="restore"
+                variant="outline"
+                disabled={busy}
+              >
+                恢复默认定价
+              </Button>
+            )}
             <Button type="submit" disabled={busy}>
               发布{label}
             </Button>
@@ -374,9 +407,11 @@ export function ModelPrice({
           <AlertDialogHeader>
             <AlertDialogTitle>发布新{label}？</AlertDialogTitle>
             <AlertDialogDescription>
-              {route
-                ? "新的供应商调用采用新采购价，已记录的采购成本保持原口径。"
-                : "新报价立即使用新售价，已确认的任务仍按原价结算。"}
+              {pending?.snapshot
+                ? `恢复当前供应商基准、1 倍和 10 折，本次样例预计 ${pending.credits} 积分。`
+                : route
+                  ? "新的供应商调用采用新采购价，已记录的采购成本保持原口径。"
+                  : "新报价立即使用新售价，已确认的任务仍按原价结算。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -389,8 +424,12 @@ export function ModelPrice({
                 void run(
                   () =>
                     route
-                      ? publishRoutePurchase(route, pending)
-                      : publishModelSale(model, pending),
+                      ? publishRoutePurchase(route, pending.price)
+                      : publishModelSale(
+                          model,
+                          pending.price,
+                          pending.snapshot,
+                        ),
                   `${label}已发布。`,
                 ).then((saved) => {
                   if (saved) setPending(undefined);

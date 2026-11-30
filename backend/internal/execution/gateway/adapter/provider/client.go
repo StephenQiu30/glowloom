@@ -151,7 +151,8 @@ func (f fenced) Do(r *http.Request) (*http.Response, error) {
 			bounded.TLSClientConfig.NextProtos = []string{"http/1.1"}
 		}
 		bounded.TLSClientConfig.ServerName = base.Hostname()
-		c.Transport = bounded
+		// Instrument after configuring TLS for the supplier hostname on the pinned address.
+		c.Transport = httpclient.NewTransport(bounded)
 		defer bounded.CloseIdleConnections()
 	}
 	res, err := c.Do(clone)

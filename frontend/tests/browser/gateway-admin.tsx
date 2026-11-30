@@ -46,6 +46,7 @@ const arkPreset = {
   request_micros: null,
   concurrency: 1,
   rpm: 60,
+  price_snapshots: { "720p": "7".repeat(64), "1080p": "8".repeat(64) },
   video_estimate: {
     min_reference_seconds: 2,
     max_reference_seconds: 30,
@@ -148,7 +149,6 @@ const textProviderPresets = [
     "deepseek-v4-pro",
     "https://api.deepseek.com",
   ],
-  ["openai", "OpenAI", "GPT-5.4", "gpt-5.4", "https://api.openai.com/v1"],
   [
     "openrouter",
     "OpenRouter",
@@ -189,6 +189,7 @@ const arkTextPreset = {
   rates: ["每百万 Token：输入 ¥6、缓存命中 ¥1.20、输出 ¥30"],
   currency: "CNY",
   request_micros: null,
+  price_snapshot: "a".repeat(64),
   token_price: { input: 6_000_000, cache_read: 1_200_000, output: 30_000_000 },
   concurrency: 2,
   rpm: 30,
@@ -200,6 +201,7 @@ const tariffFixture = {
   name: "Doubao Seed Character · 251128",
   upstream: "doubao-seed-character-251128",
   token_price: undefined,
+  price_snapshot: "b".repeat(64),
   text_tariff: {
     max_input: 96000,
     tiers: [
@@ -221,6 +223,40 @@ const tariffFixture = {
   },
 } satisfies GatewayPreset;
 
+const embeddingFixture = {
+  ...arkTextPreset,
+  key: "fixture-ark/embedding",
+  name: "豆包文本向量",
+  upstream: "doubao-embedding-vision-251215",
+  capability: "text.embed",
+  protocols: ["ark_embedding"],
+  modes: [],
+  rates: ["文本输入 ¥0.70 / 百万 Token"],
+  token_price: { input: 700000, output: 0, cache_read: 0, cache_write: 0 },
+  price_snapshot: "9".repeat(64),
+} satisfies GatewayPreset;
+
+const responsesFixture = {
+  ...arkTextPreset,
+  key: "fixture-openai/responses",
+  adapter: "openai",
+  provider: "OpenAI",
+  name: "GPT-5.4",
+  upstream: "gpt-5.4",
+  base_url: "https://api.openai.com/v1",
+  protocols: ["responses"],
+  rates: [],
+  currency: "USD",
+  price_fx: "7",
+  token_price: {
+    input: 1000000,
+    output: 2000000,
+    cache_read: 50000,
+    cache_write: 0,
+  },
+  price_snapshot: "e".repeat(64),
+} satisfies GatewayPreset;
+
 const imageTariffFixture = {
   key: "fixture-image/sunburst",
   provider: "OpenAI",
@@ -234,6 +270,7 @@ const imageTariffFixture = {
   rates: ["文本输入 $5、图像输出 $30 / 百万 Token"],
   currency: "USD",
   price_fx: "7",
+  price_snapshot: "c".repeat(64),
   request_micros: null,
   media_tariff: {
     meter: "image_tokens_v1",
@@ -258,6 +295,7 @@ const videoTariffFixture = {
   rates: ["¥0.40 / 秒"],
   currency: "CNY",
   price_fx: "1",
+  price_snapshot: "d".repeat(64),
   media_tariff: {
     meter: "output_video_seconds_v1",
     adapter: "volcengine_motion",
@@ -311,6 +349,7 @@ const failedCandidate = {
   provider_key: "volcengine_ark",
 };
 let stagedTariffModel: GatewayModel | null = null;
+let stagedRoute: GatewayRoute | null = null;
 let quickCandidate: OnboardingReview | null = null;
 let quickSends = 0;
 
@@ -356,58 +395,112 @@ installDevelopmentTransport({
     }
     if (
       showQuick &&
-      url === "/api/ai/admin/models" &&
+      url === "/api/ai/admin/onboarding" &&
       options.method === "POST"
     ) {
-      const model = options.data as GatewayModel;
-      const validImage =
-        model.preset_key === imageTariffFixture.key &&
-        model.price.media_tariff?.output_token_price === "30";
-      const validText =
-        model.preset_key === tariffFixture.key &&
-        model.price.currency === "CNY" &&
-        model.price.input === 0 &&
-        model.price.text_tariff?.tiers[1]?.from_input === 32001;
-      if (!validImage && !validText) {
-        throw new Error("Expected a structured sale tariff");
-      }
-      stagedTariffModel = model;
-      return undefined;
-    }
-    if (
-      showQuick &&
-      url === "/api/ai/admin/routes" &&
-      options.method === "POST"
-    ) {
-      const { route, verification, media_tests } = options.data as {
-        route: GatewayRoute;
+      const input = options.data as {
+        model: Omit<GatewayModel, "price">;
+        route: Omit<GatewayRoute, "purchase"> & {
+          purchase?: GatewayModel["price"];
+        };
+        scope_id: string;
+        project_id?: string;
+        expected_snapshot?: string;
+        multiplier: string;
+        discount: string;
+        sale_override?: GatewayModel["price"];
         verification?: string;
         media_tests?: unknown[];
       };
-      const validTariff =
-        route.upstream_model === imageTariffFixture.upstream
-          ? route.purchase.media_tariff?.output_token_price === "30"
-          : route.upstream_model === tariffFixture.upstream &&
-            route.purchase.text_tariff?.tiers[1]?.output === "6";
       if (
-        route.model_id !== stagedTariffModel?.id ||
-        !validTariff ||
-        verification ||
-        media_tests
+        input.route.model_id !== input.model.id ||
+        "price" in input.model ||
+        input.sale_override ||
+        input.multiplier !== "1" ||
+        input.discount !== "1" ||
+        input.verification !==
+          (input.model.protocol === "ark_embedding"
+            ? "generation_trial"
+            : undefined) ||
+        input.media_tests
       ) {
         throw new Error(
-          "Expected a structured purchase tariff for the same model",
+          "Expected one keyless candidate with default sale pricing",
         );
       }
+      let price: GatewayModel["price"];
+      if (input.model.preset_key) {
+        const preset: GatewayPreset | undefined = [
+          tariffFixture,
+          imageTariffFixture,
+          embeddingFixture,
+          responsesFixture,
+        ].find((item) => item.key === input.model.preset_key);
+        if (
+          !preset ||
+          input.route.upstream_model !== preset.upstream ||
+          (preset === responsesFixture &&
+            (input.route.protocol !== "responses" ||
+              input.model.protocol !== "responses")) ||
+          input.expected_snapshot !== preset.price_snapshot ||
+          "purchase" in input.route
+        ) {
+          throw new Error("Expected the selected supplier price snapshot");
+        }
+        price = {
+          ...managementPrice,
+          input: preset.token_price?.input ?? 0,
+          output: preset.token_price?.output ?? 0,
+          cache_read: preset.token_price?.cache_read ?? 0,
+          currency: preset.currency!,
+          fx: preset.price_fx ?? "1",
+          media_tariff: preset.media_tariff ?? undefined,
+          text_tariff: preset.text_tariff ?? undefined,
+        };
+      } else {
+        if (
+          input.expected_snapshot ||
+          input.route.upstream_model !== "fixture-custom-chat" ||
+          input.route.base_url !== arkTextPreset.base_url ||
+          input.route.purchase?.input !== 2_000_000 ||
+          input.route.purchase.output !== 4_000_000 ||
+          input.route.purchase.currency !== "CNY"
+        ) {
+          throw new Error("Expected the reviewed custom supplier rate");
+        }
+        price = input.route.purchase;
+      }
+      stagedTariffModel = { ...input.model, price };
+      stagedRoute = {
+        ...input.route,
+        id: candidate.id,
+        credential: managementRoute.credential,
+        purchase: price,
+      };
       quickCandidate = {
         ...candidate,
-        model_id: route.model_id,
-        plan: {
-          method: "read_only_key",
-          credits: 0,
-          purchase_micros: 0,
-          probes: [],
-        },
+        model_id: input.model.id,
+        scope_id: input.scope_id,
+        project_id: input.project_id ?? "00000000-0000-0000-0000-000000000000",
+        upstream_model: input.route.upstream_model,
+        plan:
+          input.model.protocol === "ark_embedding"
+            ? {
+                credits: 1,
+                purchase_micros: 150,
+                probes: [
+                  {
+                    name: "文本向量",
+                    input: { text: "项目镜头检索", purpose: "query" },
+                  },
+                ],
+              }
+            : {
+                method: "read_only_key",
+                credits: 0,
+                purchase_micros: 0,
+                probes: [],
+              },
       };
       return quickCandidate;
     }
@@ -496,12 +589,15 @@ installDevelopmentTransport({
         confirm_trial?: boolean;
       };
       const expectedKey =
-        stagedTariffModel?.preset_key === imageTariffFixture.key
+        stagedTariffModel?.preset_key === imageTariffFixture.key ||
+        stagedTariffModel?.preset_key === responsesFixture.key
           ? "fixture-openai-key"
           : "fixture-ark-key";
       if (
         input.key !== expectedKey ||
-        Boolean(input.confirm_trial) !== insufficientCredits ||
+        Boolean(input.confirm_trial) !==
+          (insufficientCredits ||
+            stagedTariffModel?.protocol === "ark_embedding") ||
         input.credits !== quickCandidate.plan.credits ||
         input.purchase_micros !== quickCandidate.plan.purchase_micros ||
         quickSends !== 0
@@ -511,7 +607,10 @@ installDevelopmentTransport({
         throw new RequestError("insufficient_credits", 402);
       }
       quickSends++;
-      quickCandidate = { ...quickCandidate, state: "active", available: true };
+      quickCandidate =
+        stagedTariffModel?.protocol === "ark_embedding"
+          ? { ...quickCandidate, state: "verifying", available: false }
+          : { ...quickCandidate, state: "active", available: true };
       return quickCandidate;
     }
     if (
@@ -519,6 +618,13 @@ installDevelopmentTransport({
       quickCandidate &&
       url === `/api/ai/admin/onboarding/${candidate.id}`
     ) {
+      if (quickCandidate.state === "verifying")
+        quickCandidate = {
+          ...quickCandidate,
+          state: "active",
+          available: true,
+          progress: [{ request_id: candidate.project_id, state: "settled" }],
+        };
       return quickCandidate;
     }
     if (options.method && options.method.toUpperCase() !== "GET")
@@ -527,12 +633,23 @@ installDevelopmentTransport({
       return candidate;
     if (url !== "/api/ai/admin/configuration")
       throw new Error("Unexpected fixture endpoint");
+    const available = quickCandidate?.state === "active";
     return {
       models: stagedTariffModel
-        ? [{ model: stagedTariffModel, enabled: false, draft: true }]
+        ? [{ model: stagedTariffModel, enabled: available, draft: !available }]
         : [],
-      routes: [],
-      credentials: [],
+      routes:
+        stagedRoute && available ? [{ route: stagedRoute, enabled: true }] : [],
+      credentials:
+        stagedRoute && available
+          ? [
+              {
+                id: stagedRoute.credential,
+                supplier_id: stagedRoute.supplier,
+                state: "active",
+              },
+            ]
+          : [],
       quotas: [],
       unknown: [],
       key_endpoints: [arkTextPreset, imageTariffFixture].map(
@@ -553,6 +670,8 @@ installDevelopmentTransport({
               ? [
                   ...quickPresets,
                   arkTextPreset,
+                  embeddingFixture,
+                  responsesFixture,
                   tariffFixture,
                   ...textProviderPresets,
                   imageTariffFixture,

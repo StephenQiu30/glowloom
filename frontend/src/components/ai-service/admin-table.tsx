@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
+import { cn } from "cn";
 import { Filters, type FilterField } from "@/components/insights/shared";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
@@ -21,6 +22,7 @@ import { ListPagination } from "@/components/canvas/runtime/components/layout/wo
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { AiServiceAction } from "./admin-action";
 import { Toolbar } from "@/components/ui/toolbar";
+import { TabsContent } from "@/components/ui/tabs";
 
 export type AiServiceTableRow = {
   id: string;
@@ -37,7 +39,8 @@ export function AiServiceTable({
   rows,
   empty,
   onDelete,
-  externalFilterKey,
+  tabFilter,
+  externalFilterKey = tabFilter?.value,
   toolbarActions,
   filters,
   summary,
@@ -48,6 +51,7 @@ export function AiServiceTable({
   empty: string;
   onDelete?: (ids: string[]) => Promise<void>;
   externalFilterKey?: string;
+  tabFilter?: { value: string; list: ReactNode };
   toolbarActions?: ReactNode;
   filters?: ReactNode;
   summary?: ReactNode;
@@ -184,31 +188,8 @@ export function AiServiceTable({
       </SelectionBar>
     ) : null;
 
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <Toolbar
-        role="group"
-        aria-label={`${label}工具栏`}
-        className="admin-toolbar"
-      >
-        {externalFilterKey === undefined ? (
-          <Filters
-            fields={fields}
-            onApply={(next) => {
-              setFilter(next);
-              setCurrent(1);
-              setSelectedIds(new Set());
-            }}
-          />
-        ) : (
-          filters
-        )}
-        {(actions || toolbarActions) && (
-          <div className="ml-auto flex flex-wrap items-center gap-1">
-            {actions || toolbarActions}
-          </div>
-        )}
-      </Toolbar>
+  const listing = (
+    <>
       {summary}
       <DataTable<AiServiceTableRow>
         label={label}
@@ -297,6 +278,49 @@ export function AiServiceTable({
           setCurrent(1);
         }}
       />
+    </>
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <Toolbar
+        role="group"
+        aria-label={`${label}工具栏`}
+        className={tabFilter ? undefined : "admin-toolbar"}
+      >
+        {externalFilterKey === undefined ? (
+          <Filters
+            fields={fields}
+            onApply={(next) => {
+              setFilter(next);
+              setCurrent(1);
+              setSelectedIds(new Set());
+            }}
+          />
+        ) : (
+          (tabFilter?.list ?? filters)
+        )}
+        {(actions || toolbarActions) && (
+          <div
+            className={cn(
+              "ml-auto flex items-center gap-1",
+              tabFilter ? "shrink-0" : "flex-wrap",
+            )}
+          >
+            {actions || toolbarActions}
+          </div>
+        )}
+      </Toolbar>
+      {tabFilter ? (
+        <TabsContent
+          value={tabFilter.value}
+          className="flex min-w-0 flex-col gap-3"
+        >
+          {listing}
+        </TabsContent>
+      ) : (
+        listing
+      )}
     </div>
   );
 }

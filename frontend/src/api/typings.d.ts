@@ -3982,6 +3982,7 @@ declare namespace API {
     plan?: OnboardingPlan;
     progress?: OnboardingProgress[];
     project_id?: string;
+    sale_example?: SaleExample;
     scope_id?: string;
     state?: string;
     upstream_model?: string;
@@ -4382,6 +4383,22 @@ declare namespace API {
     theme: string;
   };
 
+  type PrepareOnboardingInput = {
+    concurrency?: number;
+    discount?: string;
+    expected_snapshot?: string;
+    media_tests?: Record<string, any>[];
+    model?: Model;
+    multiplier?: string;
+    project_id?: string;
+    replaces_route_id?: string;
+    route?: Route;
+    rpm?: number;
+    sale_override?: Price;
+    scope_id?: string;
+    verification?: string;
+  };
+
   type Preview = {
     asset?: AssetSummary;
     expires_at?: string;
@@ -4433,7 +4450,24 @@ declare namespace API {
     multiplier?: string;
     output?: number;
     request?: number;
+    source?: PriceSource;
     text_tariff?: TextTariff;
+  };
+
+  type PriceSource = {
+    adapter?: string;
+    base_url?: string;
+    fx_observed_on?: string;
+    fx_source_url?: string;
+    mode?: string;
+    observed_on?: string;
+    preset_key?: string;
+    resolution?: string;
+    revision?: string;
+    snapshot?: string;
+    source_url?: string;
+    unit?: string;
+    upstream?: string;
   };
 
   type PricingPreview = {
@@ -5394,7 +5428,7 @@ declare namespace API {
   type Route = {
     base_url?: string;
     credential?: string;
-    driver_config?: number[];
+    driver_config?: Record<string, any>;
     group?: string;
     id?: string;
     key_id?: string;
@@ -5441,8 +5475,15 @@ declare namespace API {
   };
 
   type SaleChange = {
+    expected_snapshot?: string;
     price?: Price;
+    pricing_mode?: string;
     version?: number;
+  };
+
+  type SaleExample = {
+    credits?: number;
+    label?: string;
   };
 
   type salePreview = {
@@ -5450,7 +5491,9 @@ declare namespace API {
   };
 
   type salePreviewInput = {
+    expected_snapshot?: string;
     price?: Price;
+    pricing_mode?: string;
     usage?: Usage;
     version?: number;
   };

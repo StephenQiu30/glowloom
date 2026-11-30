@@ -73,6 +73,9 @@ func (s *Store) ConfirmProviderKey(ctx context.Context, id uuid.UUID, credits, p
 			active = true
 			return requireConfirmedKey(tx, id, checked.fingerprint)
 		}
+		if err := application.ValidateKeyOnlyModel(work.Input, work.Model); err != nil {
+			return err
+		}
 		if row.State != "prepared" {
 			return domain.ErrConflict
 		}

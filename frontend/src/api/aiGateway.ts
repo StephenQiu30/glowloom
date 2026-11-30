@@ -153,6 +153,21 @@ export async function previewAiModelSale(
   );
 }
 
+/** 按供应商或自定义费率一次准备模型及渠道 POST /api/ai/admin/onboarding */
+export async function prepareAiOnboarding(
+  body: API.PrepareOnboardingInput,
+  options?: RequestOptions,
+) {
+  return request<API.OnboardingReview>("/api/ai/admin/onboarding", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 读取候选的验证计划或回执 GET /api/ai/admin/onboarding/${param0} */
 export async function getAiOnboarding(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

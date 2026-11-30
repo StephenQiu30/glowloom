@@ -2,6 +2,7 @@
 import { request } from "@/lib/request";
 
 import {
+  prepareAiOnboarding,
   prepareAiOnboardingPreset,
   previewAiModelSale,
   publishAiModelSale,
@@ -45,6 +46,7 @@ export type GatewayMediaTariff = {
   observed_on?: string;
 };
 export type GatewayPrice = {
+  source?: API.PriceSource;
   media_tariff?: GatewayMediaTariff;
   text_tariff?: GatewayTextTariff;
   explicit_free?: boolean;
@@ -132,6 +134,8 @@ export type GatewayPreset = {
   provider: string;
   adapter: string;
   name: string;
+  onboarding_name?: string;
+  protocols?: string[];
   upstream: string;
   base_url: string;
   capability: string;
@@ -141,8 +145,12 @@ export type GatewayPreset = {
   currency: string | null;
   request_micros: number | null;
   price_unit?: string | null;
+  price_snapshot?: string | null;
+  price_snapshots?: Record<string, string>;
   price_fx?: string | null;
   official_price_observed_on?: string | null;
+  official_price_source_url?: string | null;
+  price_observed_on?: string | null;
   token_price?:
     | (Pick<GatewayPrice, "input" | "cache_read" | "output"> & {
         cache_write?: number;
@@ -166,7 +174,12 @@ export type AiServiceConfiguration = {
   credit_grants?: API.CreditGrantOrder[];
   models: { model: GatewayModel; enabled: boolean; draft?: boolean }[];
   onboarding: OnboardingSummary[];
-  routes: { route: GatewayRoute; enabled: boolean; provider_key?: string }[];
+  routes: {
+    route: GatewayRoute;
+    enabled: boolean;
+    provider_key?: string;
+    pending_onboarding?: boolean;
+  }[];
   credentials: { id: string; supplier_id: string; state: CredentialState }[];
   quotas: { name: string; concurrency: number; rpm: number }[];
   media_drivers: MediaDriverOption[];
@@ -211,6 +224,7 @@ export type OnboardingReview = OnboardingSummary & {
   scope_id: string;
   project_id: string;
   available?: boolean;
+  sale_example?: { label: string; credits: number };
   plan: {
     method?: "ark_models" | "read_only_key";
     credits: number;
@@ -229,14 +243,26 @@ export async function prepareQuickOnboarding(
   input: API.QuickOnboardingInput,
 ): Promise<OnboardingReview> {
   const result = await prepareAiOnboardingPreset(input);
-  const validStates = ["prepared", "verifying", "active"];
+  return preparedReview(result, input.scope_id, input.project_id);
+}
+
+function preparedReview(
+  result: API.OnboardingReview,
+  scope: string | undefined,
+  project?: string,
+  modelID?: string,
+): OnboardingReview {
+  const validStates = modelID
+    ? ["prepared", "verifying", "active", "failed", "stale", "rolled_back"]
+    : ["prepared", "verifying", "active"];
   const plan = result.plan as OnboardingReview["plan"] | undefined;
   requireValue(
     uuid.test(result.id ?? "") &&
       uuid.test(result.model_id ?? "") &&
-      (result.state !== "prepared" ||
-        (result.scope_id === input.scope_id &&
-          result.project_id === input.project_id)) &&
+      (!modelID || result.model_id === modelID) &&
+      ((!modelID && result.state !== "prepared") ||
+        (result.scope_id === scope &&
+          (!project || result.project_id === project))) &&
       Boolean(result.upstream_model) &&
       validStates.includes(result.state ?? "") &&
       plan !== undefined &&
@@ -535,6 +561,8 @@ export async function loadAiServiceConfiguration(
       (row) =>
         row?.route &&
         typeof row.enabled === "boolean" &&
+        (row.pending_onboarding === undefined ||
+          typeof row.pending_onboarding === "boolean") &&
         typeof row.route.model_id === "string" &&
         typeof row.route.upstream_model === "string" &&
         typeof row.route.group === "string" &&
@@ -610,15 +638,7 @@ export async function loadAiServiceConfiguration(
     "积分发放单无效",
   );
   return {
-    model_presets: (result.model_presets ?? []).filter(
-      (preset) =>
-        preset.capability === "text.generate" ||
-        result.media_drivers?.some(
-          (driver) =>
-            driver.key === preset.adapter &&
-            driver.parameters[preset.capability],
-        ),
-    ),
+    model_presets: result.model_presets ?? [],
     key_endpoints: result.key_endpoints ?? [],
     models: result.models ?? [],
     credit_grants: result.credit_grants ?? [],
@@ -642,17 +662,24 @@ export async function prepareModel(
     data: { ...model, id: modelID },
   });
 }
+export type FirstModelDraft = {
+  model: GatewayModel;
+  overrideBase: boolean;
+  expectedSnapshot?: string;
+};
+
 export async function prepareRoute(
   value: Omit<GatewayRoute, "credential">,
   options: {
     scope: string;
     project?: string;
     replacement?: string;
-    mediaTests?: unknown[];
+    mediaTests?: Record<string, unknown>[];
     generationTrial?: boolean;
     concurrency: number;
     rpm: number;
   },
+  firstModel?: FirstModelDraft,
 ) {
   const {
     scope,
@@ -781,19 +808,41 @@ export async function prepareRoute(
     priority,
     ...(driver_config ? { driver_config } : {}),
   };
-  return request<OnboardingReview>(`${prefix}/routes`, {
-    method: "POST",
-    data: {
-      route,
-      scope_id: scope,
-      ...(project ? { project_id: project } : {}),
-      ...(replacement ? { replaces_route_id: replacement } : {}),
-      ...(generationTrial ? { verification: "generation_trial" } : {}),
-      ...(mediaTests ? { media_tests: mediaTests } : {}),
-      concurrency,
-      rpm,
-    },
+  const body = {
+    route,
+    scope_id: scope,
+    ...(project ? { project_id: project } : {}),
+    ...(replacement ? { replaces_route_id: replacement } : {}),
+    ...(generationTrial ? { verification: "generation_trial" } : {}),
+    ...(mediaTests ? { media_tests: mediaTests } : {}),
+    concurrency,
+    rpm,
+  };
+  if (!firstModel) {
+    return request<OnboardingReview>(`${prefix}/routes`, {
+      method: "POST",
+      data: body,
+    });
+  }
+  const { model, expectedSnapshot, overrideBase } = firstModel;
+  requireValue(model.id === route.model_id, "渠道与模型版本不一致");
+  const { price, ...spec } = validateModel(model);
+  const { purchase, ...connection } = route;
+  if (model.preset_key)
+    requireValue(
+      Boolean(expectedSnapshot),
+      "当前规格缺少有效的供应商价目，请刷新并核对。",
+    );
+  const result = await prepareAiOnboarding({
+    ...body,
+    model: { ...spec, id: model.id },
+    route: model.preset_key ? connection : { ...connection, purchase },
+    ...(expectedSnapshot && { expected_snapshot: expectedSnapshot }),
+    ...(overrideBase && { sale_override: price }),
+    multiplier: price.multiplier,
+    discount: price.discount,
   });
+  return preparedReview(result, scope, project, model.id);
 }
 
 export function loadOnboarding(candidate: string, signal?: AbortSignal) {
@@ -917,18 +966,38 @@ export async function previewModelSale(
   model: GatewayModel,
   price: GatewayPrice,
   usage: SaleUsage,
+  supplierSnapshot?: string,
 ) {
   const result = await previewAiModelSale(
     { id: id(model.id) },
-    { version: model.sale_version ?? 0, price: validatePrice(price), usage },
+    {
+      version: model.sale_version ?? 0,
+      price: validatePrice(price),
+      usage,
+      ...(supplierSnapshot && {
+        pricing_mode: "supplier",
+        expected_snapshot: supplierSnapshot,
+      }),
+    },
   );
   return { credits: result.credits };
 }
 
-export function publishModelSale(model: GatewayModel, price: GatewayPrice) {
+export function publishModelSale(
+  model: GatewayModel,
+  price: GatewayPrice,
+  supplierSnapshot?: string,
+) {
   return publishAiModelSale(
     { id: id(model.id) },
-    { version: model.sale_version ?? 0, price: validatePrice(price) },
+    {
+      version: model.sale_version ?? 0,
+      price: validatePrice(price),
+      ...(supplierSnapshot && {
+        pricing_mode: "supplier",
+        expected_snapshot: supplierSnapshot,
+      }),
+    },
   );
 }
 

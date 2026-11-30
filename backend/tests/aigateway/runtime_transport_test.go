@@ -1,0 +1,67 @@
+package aigateway_test
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
+)
+
+func TestComposedWorkerVerifiesTLSForSupplierHost(t *testing.T) {
+	const host = "ark.cn-beijing.volces.com"
+	cert, roots := mediaTLSCertificate(t)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS.ServerName != host || r.Host != host || r.URL.Path != "/api/v3/models" {
+			http.Error(w, "unexpected destination", http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"object":"list","data":[]}`)
+	}))
+	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	// Route the verified public IP to the fixture while retaining the production
+	// constructor, certificate validation and HTTP client configuration.
+	original := http.DefaultTransport
+	transport := original.(*http.Transport).Clone()
+	transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	transport.Proxy = nil
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address != "8.8.8.8:443" {
+			return nil, fmt.Errorf("unexpected test address %s", address)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		http.DefaultTransport = original
+		transport.CloseIdleConnections()
+	})
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+	worker, err := aigateway.New(nil, config.Config{CredentialKeyID: "fixture", CredentialPrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))})
+	require.NoError(t, err)
+	client := worker.Provider.(*provider.Client).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+	})
+	require.NoError(t, client.VerifyProviderKey(t.Context(), domain.Route{Protocol: "chat", BaseURL: "https://" + host + "/api/v3"}, "fixture"))
+}

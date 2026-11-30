@@ -17,7 +17,7 @@ func prepareMedia(c domain.Call, raw json.RawMessage) (domain.Call, error) {
 	var in domain.MediaInput
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Model != c.Model.Name || in.Capability != c.Model.Capability || !slices.Contains(c.Model.Modes, in.Mode) || in.OutputCount != 1 || !c.Model.UsesOutputVideoDuration() && strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 65536 || len(in.References) > 16 {
+	if dec.Decode(&in) != nil || dec.Decode(new(any)) != io.EOF || in.Model != c.Model.Name || in.Capability != c.Model.Capability || !slices.Contains(c.Model.Modes, in.Mode) || in.OutputCount != 1 || !c.Model.UsesOutputVideoDuration() && strings.TrimSpace(in.Prompt) == "" || len(in.Prompt) > 65536 || len(in.References) > domain.MaxMediaReferences {
 		return c, domain.ErrInvalid
 	}
 	if in.Params == nil {

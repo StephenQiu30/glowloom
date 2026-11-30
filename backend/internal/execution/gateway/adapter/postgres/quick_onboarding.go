@@ -76,21 +76,51 @@ func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardin
 		}
 		group := quickOnboardingGroup(req.ScopeID)
 		bound := New(tx, s.actor, s.authorize)
-		var existing struct{ ID uuid.UUID }
-		result = tx.Raw(`SELECT o.id FROM ai.onboarding o
-		 WHERE o.model_id=? AND o.deleted_at IS NULL AND o.document->'route'->>'group' LIKE ?
+		var existing []struct {
+			ID           uuid.UUID
+			Scope        uuid.UUID
+			Model, Route []byte
+		}
+		result = tx.Raw(`SELECT o.id,m.document AS model,o.document->'route' AS route,(o.document->>'scope_id')::uuid AS scope
+		 FROM ai.onboarding o JOIN ai.model m ON m.id=o.model_id
+		 WHERE m.name=? AND m.document->>'preset_key'=? AND o.deleted_at IS NULL AND o.document->'route'->>'group' LIKE ?
+		  AND (m.document - ARRAY['id','price','purchase_cap'])=(?::jsonb - ARRAY['id','price','purchase_cap'])
+		  AND o.document->'route'->>'upstream_model'=? AND o.document->'route'->>'base_url'=?
 		  AND (o.state='verifying' OR (o.state='active' AND `+activeOnboardingRoute+`)
 		   OR (o.state='prepared' AND o.document->>'scope_id'=? AND o.document->>'project_id'=?
                AND o.document->'plan'->>'method' IN (?,?)))
 		 ORDER BY CASE o.state WHEN 'active' THEN 0 WHEN 'verifying' THEN 1 ELSE 2 END,
-		  o.created_at,o.id LIMIT 1`, model.ID, quickOnboardingPrefix+"%", req.ScopeID.String(), req.ProjectID.String(), application.ArkKeyVerification, application.ReadOnlyKeyVerification).Scan(&existing)
+		  o.created_at,o.id`, model.Name, req.PresetKey, quickOnboardingPrefix+"%", string(mustJSON(model)), row.Upstream, config.BaseURL, req.ScopeID.String(), req.ProjectID.String(), application.ArkKeyVerification, application.ReadOnlyKeyVerification).Scan(&existing)
 		if result.Error != nil {
 			return result.Error
 		}
-		if result.RowsAffected == 1 {
-			candidate = existing.ID
-			return nil
+		for _, saved := range existing {
+			var prior domain.Model
+			var route domain.Route
+			if json.Unmarshal(saved.Model, &prior) != nil || json.Unmarshal(saved.Route, &route) != nil {
+				return domain.ErrInvalid
+			}
+			if quickModelID(prior) == prior.ID && quickArkRoute(application.Onboarding{Scope: saved.Scope, Route: route}, prior) {
+				candidate = saved.ID
+				return nil
+			}
 		}
+		// Keep the original immutable candidate on replay, including older rows without source metadata.
+		// A fresh release captures the effective supplier evidence and a distinct model identity.
+		official, err := resolvePresetPrice(tx, req.PresetKey, preset.Resolution)
+		if err != nil {
+			return err
+		}
+		if official.Output != purchase.Output {
+			return domain.ErrConflict
+		}
+		purchase = official
+		if preset.SaleMicrosPerMillion > 0 {
+			model.Price = domain.CustomPrice(model.Price)
+		} else {
+			model.Price = official
+		}
+		model.ID = quickModelID(model)
 		if err := bound.StageModel(ctx, model); err != nil {
 			return err
 		}
@@ -110,6 +140,12 @@ func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardin
 		return OnboardingReview{}, err
 	}
 	return s.ReviewOnboarding(ctx, candidate)
+}
+
+// Quick releases have content-addressed model IDs across both legacy and source-aware contracts.
+func quickModelID(model domain.Model) uuid.UUID {
+	model.ID = uuid.Nil
+	return uuid.NewSHA1(uuid.NameSpaceURL, mustJSON(model))
 }
 
 func quickArkRoute(in application.Onboarding, model domain.Model) bool {

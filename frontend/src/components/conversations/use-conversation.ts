@@ -22,7 +22,7 @@ import {
   listAgentMessages,
   getAgentMessage,
 } from "@/api/agent";
-import { listProjectModels } from "@/api/models";
+import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import { RequestError, type ServerEvent } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import { canonical } from "@/components/generation/draft-save";
@@ -357,7 +357,7 @@ export function useConversation({
     }
     const options = { signal: controller.signal };
     void Promise.allSettled([
-      listProjectModels(
+      readProjectModelCatalog(
         {
           project_id: projectID,
           capability: "text.generate",
@@ -384,7 +384,7 @@ export function useConversation({
           ...old,
           models:
             catalog.status === "fulfilled"
-              ? (catalog.value.items ?? []).filter(
+              ? catalog.value.filter(
                   (item) =>
                     item.capability === "text.generate" &&
                     modelAvailableForMode(item, "text_to_text"),

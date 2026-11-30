@@ -50,12 +50,31 @@ func (c *Client) sendEmbedding(ctx context.Context, d application.Dispatch, key 
 			Embedding json.RawMessage `json:"embedding"`
 		} `json:"data"`
 		Usage struct {
-			PromptTokens int64 `json:"prompt_tokens"`
-			TotalTokens  int64 `json:"total_tokens"`
+			PromptTokens int64           `json:"prompt_tokens"`
+			TotalTokens  int64           `json:"total_tokens"`
+			Buckets      json.RawMessage `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
 	if err != nil || len(data) > limit || json.Unmarshal(data, &reply) != nil || reply.Model != domain.EmbeddingModel || reply.ID == "" || len(reply.ID) > 256 || reply.Usage.PromptTokens <= 0 || reply.Usage.PromptTokens != reply.Usage.TotalTokens || reply.Usage.PromptTokens > d.Call.Model.MaxInput {
 		return out, domain.ErrUnknown
+	}
+	if reply.Usage.Buckets != nil {
+		var details map[string]json.RawMessage
+		if json.Unmarshal(reply.Usage.Buckets, &details) != nil {
+			return out, domain.ErrUnknown
+		}
+		text, err := count(details, "text_tokens", true)
+		if err != nil || text != reply.Usage.PromptTokens {
+			return out, domain.ErrUnknown
+		}
+		// A text-only purchase cannot settle non-text input at the text rate.
+		delete(details, "text_tokens")
+		for bucket := range details {
+			n, err := count(details, bucket, true)
+			if err != nil || n != 0 {
+				return out, domain.ErrUnknown
+			}
+		}
 	}
 	vector, err := domain.EmbeddingVector(reply.Data.Embedding)
 	if err != nil {

@@ -147,7 +147,8 @@ func mediaModel(t *testing.T, store *pg.Store, capability, policy string) domain
 	m := domain.Model{ID: uuid.New(), Name: "media-" + uuid.NewString(), Protocol: "media", Capability: capability, Modes: []string{"text2image"}, OutputPolicy: policy, Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000}
 	if capability == "audio.generate" {
 		m.Modes = []string{"text2audio"}
-		m.Parameters = map[string]domain.Parameter{"speaker": {Type: "string", Enum: []json.RawMessage{json.RawMessage(`"fixture-speaker"`)}, Default: json.RawMessage(`"fixture-speaker"`)}}
+		// The published speech preset defines a default speaker without a voice catalogue.
+		m.Parameters = map[string]domain.Parameter{"speaker": {Type: "string", Default: json.RawMessage(`"fixture-speaker"`)}}
 	}
 	require.NoError(t, store.PublishModel(t.Context(), m))
 	adapter := "volcengine_ark"

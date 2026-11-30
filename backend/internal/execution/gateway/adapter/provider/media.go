@@ -155,7 +155,7 @@ func (c *Client) mediaRequest(ctx context.Context, d application.Dispatch, confi
 	var in domain.MediaInput
 	decoder := json.NewDecoder(bytes.NewReader(d.Call.Raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || in.OutputCount != 1 || len(in.References) > 16 {
+	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || in.Model != d.Call.Model.Name || in.Capability != d.Call.Model.Capability || !slices.Contains(d.Call.Model.Modes, in.Mode) || in.OutputCount != 1 || len(in.References) > domain.MaxMediaReferences {
 		return operation.GenerationRequest{}, application.ErrNotSent
 	}
 	// The installed Ark driver forces adaptive for this native model/mode.

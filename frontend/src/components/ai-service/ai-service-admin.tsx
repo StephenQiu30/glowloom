@@ -10,6 +10,7 @@ import { RequestError } from "@/lib/request";
 import { AiServiceAction } from "./admin-action";
 import { ArkVideoEstimate } from "./ark-video-estimate";
 import { ModelCatalog } from "./model-catalog";
+import { SupplierCatalog } from "./supplier-catalog";
 import { CreditGrants } from "./credit-grants";
 import { deleteAiRoutes } from "@/api/aiGateway";
 import { AiServiceTable } from "./admin-table";
@@ -88,6 +89,7 @@ import { modeLabel } from "./media-fields";
 
 const operationErrors = new Map([
   ["invalid_request_error", "请检查配置"],
+  ["ai_invalid", "请核对模型协议、输入输出上限、计量规格和渠道配置。"],
   ["permission_error", "当前账号无权执行此操作"],
   ["idempotency_conflict", "数据已更新，请刷新后重试"],
   ["insufficient_credits", "验证空间积分不足"],
@@ -105,11 +107,12 @@ const billingTabs = [
   ["credit-grants", "赠送单"],
   ["credits", "对账"],
 ] as const;
-type Entry = "models" | "providers" | "billing";
+type Entry = "models" | "providers" | "suppliers" | "billing";
 type BillingTab = (typeof billingTabs)[number][0];
 const serviceLinks = [
-  ["models", "/models", "模型"],
-  ["providers", "/providers", "渠道"],
+  ["models", "/models", "已接入模型"],
+  ["providers", "/providers", "接入渠道"],
+  ["suppliers", "/models/suppliers", "供应商与服务"],
 ] as const;
 
 export function AiServiceAdmin({
@@ -268,7 +271,7 @@ function AiServiceConfigurationPage({
   }
 
   function startModel() {
-    openSetup({});
+    openSetup({ providerID: initialProvider });
   }
 
   function startRoute(id?: string) {
@@ -438,6 +441,11 @@ function AiServiceConfigurationPage({
               onDelete={deleteChannels}
               busy={busy}
               run={run}
+            />
+          ) : entry === "suppliers" ? (
+            <SupplierCatalog
+              presets={configuration.model_presets ?? []}
+              toolbarActions={toolbarActions}
             />
           ) : billingAction === "fund" || billingAction === "reconcile" ? (
             <Card>
@@ -622,8 +630,11 @@ function Channels({
   busy: boolean;
   run: RunMutation;
 }) {
-  const { routes, onboarding, models, quotas, credentials } = configuration;
-  const providerOf = (key?: string) => key ?? "custom";
+  const { onboarding, models, quotas, credentials } = configuration;
+  const routes = configuration.routes.filter(
+    ({ pending_onboarding }) => !pending_onboarding,
+  );
+  const providerOf = (key?: string) => key || "custom";
   const nameOf = (key: string) =>
     configuration.model_presets?.find(({ adapter }) => adapter === key)
       ?.provider ?? providerLabel(key);
@@ -702,7 +713,7 @@ function Channels({
       <div className="flex flex-col gap-6">
         <AiServiceTable
           label="供应商"
-          columns={["供应商", "绑定渠道", "待处理", "操作"]}
+          columns={["供应商", "渠道账号", "待处理", "操作"]}
           empty="暂无供应商"
           toolbarActions={toolbarActions}
           rows={providers.map((key) => ({
@@ -716,9 +727,13 @@ function Channels({
                 <ProviderLogo adapterKey={key} iconOnly />
                 {nameOf(key)}
               </span>,
-              routes.filter(
-                ({ provider_key }) => providerOf(provider_key) === key,
-              ).length,
+              new Set(
+                routes
+                  .filter(
+                    ({ provider_key }) => providerOf(provider_key) === key,
+                  )
+                  .map(({ route }) => route.supplier),
+              ).size,
               onboarding.filter(
                 ({ provider_key, state }) =>
                   providerOf(provider_key) === key &&
@@ -790,6 +805,7 @@ function Channels({
         return (
           <section
             key={account}
+            id={`channel-${account}`}
             aria-label={`账号 ${accountName}`}
             className="flex min-w-0 flex-col gap-3"
           >
@@ -865,7 +881,7 @@ function RoutesList({
     <AiServiceTable
       label="供应商路由"
       onDelete={onDelete}
-      columns={["渠道 / 上游型号", "配额组", "采购价", "状态", "操作"]}
+      columns={["模型 / 上游型号", "配额组", "采购价", "状态", "操作"]}
       empty="暂无渠道"
       rows={routes.map(({ route, enabled }) => {
         const modelName = configuration.models.find(
@@ -938,6 +954,19 @@ function EntityDetail({
   const candidate = configuration.onboarding.find((item) => item.id === id);
   const model = modelRow?.model;
   const route = routeRow?.route;
+  const preset = model?.preset_key
+    ? configuration.model_presets?.find(({ key }) => key === model.preset_key)
+    : undefined;
+  const modelAvailable =
+    modelRow?.enabled &&
+    configuration.routes.some(
+      ({ route, enabled }) =>
+        enabled &&
+        route.model_id === modelRow.model.id &&
+        configuration.credentials.some(
+          ({ id, state }) => id === route.credential && state === "active",
+        ),
+    );
   const linkedModel =
     model ??
     configuration.models.find((row) => row.model.id === route?.model_id)?.model;
@@ -949,8 +978,8 @@ function EntityDetail({
         href={
           entry === "models"
             ? "/models"
-            : routeRow?.provider_key
-              ? `/providers?provider=${encodeURIComponent(routeRow.provider_key)}`
+            : routeRow
+              ? `/providers?provider=${encodeURIComponent(routeRow.provider_key || "custom")}#channel-${routeRow.route.supplier}`
               : "/providers"
         }
       />
@@ -967,10 +996,12 @@ function EntityDetail({
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Badge variant="secondary" className="w-fit">
-              {modelRow?.enabled || routeRow?.enabled
-                ? "已启用"
-                : modelRow?.draft
-                  ? "待验证"
+              {model
+                ? modelAvailable
+                  ? "可用"
+                  : "不可用"
+                : routeRow?.enabled
+                  ? "已启用"
                   : "未启用"}
             </Badge>
             {linkedModel?.modes?.length ? (
@@ -979,24 +1010,19 @@ function EntityDetail({
                 value={linkedModel.modes.map(modeLabel).join("、")}
               />
             ) : null}
-            {model &&
-              modelRow?.enabled &&
-              configuration.routes.some(
-                ({ route, enabled }) =>
-                  enabled &&
-                  route.model_id === model.id &&
-                  configuration.credentials.some(
-                    ({ id, state }) =>
-                      id === route.credential && state === "active",
-                  ),
-              ) && (
-                <ModelPrice
-                  key={JSON.stringify([model.id, model.sale_version])}
-                  model={model}
-                  run={run}
-                  busy={busy}
-                />
-              )}
+            {model && modelAvailable && (
+              <ModelPrice
+                key={JSON.stringify([model.id, model.sale_version])}
+                model={model}
+                supplierSnapshot={
+                  model.video_metering
+                    ? preset?.price_snapshots?.[model.video_metering.resolution]
+                    : (preset?.price_snapshot ?? undefined)
+                }
+                run={run}
+                busy={busy}
+              />
+            )}
             {route && (
               <>
                 <Detail label="供应商地址" value={route.base_url} />

@@ -39,7 +39,7 @@ func ValidateModel(config domain.ProviderConfig, capability string, version doma
 	if strategy == domain.PricingCharacterCountV1 && (config.AdapterKey != "volcengine_speech" || capability != "audio.generate" || version.ProviderModelID != "seed-tts-2.0" || !slices.Equal(version.Modes, []string{"text2audio"})) {
 		return ErrInvalidConfiguration
 	}
-	if strategy == domain.PricingOriginalDurationV1 && (config.AdapterKey != "volcengine_speech" || capability != "audio.generate" || version.ProviderModelID != "seed-audio-1.0" || !slices.Equal(version.Modes, []string{"omni_audio"})) {
+	if strategy == domain.PricingOriginalDurationV1 && (config.AdapterKey != "volcengine_speech" || capability != "audio.generate" || version.ProviderModelID != domain.VolcengineOmniAudioModel || !slices.Equal(version.Modes, []string{"omni_audio"})) {
 		return ErrInvalidConfiguration
 	}
 	if capability == "video.generate" && price.Unit == domain.PricePer1KTokens {

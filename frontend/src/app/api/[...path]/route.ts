@@ -1033,7 +1033,7 @@ async function proxy(
     },
     {
       pattern:
-        "ai/admin/(models|routes|routes/delete|credits|reconciliations|ark-video-estimate|onboarding/preset)",
+        "ai/admin/(models|routes|routes/delete|credits|reconciliations|ark-video-estimate|onboarding|onboarding/preset)",
       methods: ["POST"],
       query: [],
     },

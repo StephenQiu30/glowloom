@@ -2,6 +2,7 @@ package aigateway_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
@@ -322,4 +323,56 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 	require.Zero(t, rows)
 	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.budget WHERE scope_id=?`, actor.ScopeID).Row().Scan(&rows))
 	require.Zero(t, rows)
+}
+
+func TestReadOnlyOnboardingRequiresCallableTextContract(t *testing.T) {
+	db, store, model, actor := fixture(t)
+	ctx := t.Context()
+	model.ID, model.Name = uuid.New(), "small-"+uuid.NewString()
+	model.Tools, model.Stream = true, true
+	model.MaxInput = 1024
+	in := application.Onboarding{Scope: actor.ScopeID, Concurrency: 1, RPM: 10, Verification: application.ReadOnlyKeyVerification,
+		Route: domain.Route{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Group: uuid.NewString(), BaseURL: "https://api.openai.com/v1", UpstreamModel: "fixture", Protocol: "chat", Purchase: model.Price}}
+	t.Run("new candidate", func(t *testing.T) {
+		require.NoError(t, store.StageModel(ctx, model))
+		require.ErrorIs(t, store.PrepareOnboarding(ctx, in), domain.ErrInvalid)
+		var candidates int
+		require.NoError(t, db.Raw("SELECT count(*) FROM ai.onboarding WHERE id=?", in.Route.ID).Row().Scan(&candidates))
+		require.Zero(t, candidates)
+	})
+	t.Run("window must carry the advertised tool request", func(t *testing.T) {
+		narrow := model
+		narrow.MaxInput = 1250
+		narrow.Tools = false
+		require.NoError(t, application.ValidateKeyOnlyModel(in, narrow))
+		narrow.Tools = true
+		require.ErrorIs(t, application.ValidateKeyOnlyModel(in, narrow), domain.ErrInvalid)
+	})
+	t.Run("previously prepared candidate", func(t *testing.T) {
+		model.ID, model.Name = uuid.New(), "stored-"+uuid.NewString()
+		in.Route.ModelID, in.Route.ID = model.ID, uuid.New()
+		in.Route.Credential = uuid.NewSHA1(in.Route.ID, []byte("credential"))
+		require.NoError(t, store.StageModel(ctx, model))
+		contract, err := json.Marshal(struct {
+			application.Onboarding
+			Plan application.OnboardingPlan `json:"plan"`
+		}{in, application.OnboardingPlan{Method: application.ReadOnlyKeyVerification, Probes: []application.Probe{}}})
+		require.NoError(t, err)
+		require.NoError(t, db.Exec("INSERT INTO ai.onboarding(id,model_id,document) VALUES(?,?,?::jsonb)", in.Route.ID, model.ID, string(contract)).Error)
+		checked, sealed := 0, 0
+		_, err = store.ConfirmProviderKey(ctx, in.Route.ID, 0, 0, testProviderKeyMAC(t), "test-key",
+			func(context.Context, domain.Route, string) error { checked++; return nil },
+			func(uuid.UUID, uuid.UUID) ([]byte, string, error) { sealed++; return []byte("test"), "fixture", nil })
+		require.ErrorIs(t, err, domain.ErrInvalid)
+		require.Zero(t, checked)
+		require.Zero(t, sealed)
+		review, err := store.ReviewOnboarding(ctx, in.Route.ID)
+		require.NoError(t, err)
+		require.Equal(t, "prepared", review.State)
+		require.False(t, review.Available)
+		require.Zero(t, review.Plan.Credits)
+		var requests int
+		require.NoError(t, db.Raw("SELECT count(*) FROM ai.request WHERE run_id=?", in.Route.ID).Row().Scan(&requests))
+		require.Zero(t, requests)
+	})
 }

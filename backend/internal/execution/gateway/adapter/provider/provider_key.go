@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
@@ -36,9 +37,9 @@ func (c *Client) VerifyProviderKey(ctx context.Context, route domain.Route, key 
 		method = http.MethodPost
 		// Zero is reserved for this read-only lookup, never a real task ID.
 		// The provider must acknowledge the lookup with its normal receipt.
-		model := "jimeng_dreamactor_m20_gen_video"
+		model := catalog.VolcengineMotionModel
 		if endpoint.Provider == "volcengine_avatar" {
-			model = "jimeng_realman_avatar_picture_omni_v15"
+			model = catalog.VolcengineAvatarModel
 		}
 		if route.UpstreamModel != model {
 			return domain.ErrProviderKeyCheckUnsupported

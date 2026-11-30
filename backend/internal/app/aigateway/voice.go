@@ -75,10 +75,14 @@ func voiceModelOption(m domain.Model) (subject.VoiceModelOption, bool) {
 		return out, false
 	}
 	p, ok := m.Parameters["speaker"]
-	if !ok || p.Type != "string" || len(p.Enum) == 0 {
+	if !ok || p.Type != "string" {
 		return out, false
 	}
-	for _, raw := range p.Enum {
+	choices := p.Enum
+	if len(choices) == 0 {
+		choices = []json.RawMessage{p.Default}
+	}
+	for _, raw := range choices {
 		var key string
 		if json.Unmarshal(raw, &key) != nil || key == "" || len(key) > 128 || strings.ContainsAny(key, "\x00\r\n") {
 			return out, false
@@ -86,12 +90,14 @@ func voiceModelOption(m domain.Model) (subject.VoiceModelOption, bool) {
 		out.Voices = append(out.Voices, subject.VoiceOption{Key: key, Name: key})
 	}
 	if len(p.Default) > 0 {
-		_ = json.Unmarshal(p.Default, &out.DefaultVoiceKey)
+		if json.Unmarshal(p.Default, &out.DefaultVoiceKey) != nil || !slices.ContainsFunc(out.Voices, func(v subject.VoiceOption) bool { return v.Key == out.DefaultVoiceKey }) {
+			return out, false
+		}
 	}
 	return out, true
 }
 
-// Options exposes only configured audio products with explicit speaker enums.
+// Options exposes the configured voices, or the single published default speaker.
 func (v *VoiceJobs) Options(ctx context.Context, a identity.Principal) (subject.VoiceOptions, error) {
 	out := subject.VoiceOptions{CurrentActorID: a.ID, CurrentScopeID: a.ScopeID, Models: []subject.VoiceModelOption{}, Reason: "speech_release_unavailable"}
 	err := v.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -107,7 +113,7 @@ func (v *VoiceJobs) Options(ctx context.Context, a identity.Principal) (subject.
 			return nil
 		}
 		var rows []struct{ Document []byte }
-		if err := tx.Raw(`SELECT document FROM ai.model_current m WHERE enabled AND document->>'protocol'='media' AND document->>'capability'='audio.generate' AND EXISTS(SELECT 1 FROM ai.route r JOIN ai.credential k ON k.id=r.credential_id WHERE r.model_id=m.id AND r.enabled AND k.state='active') ORDER BY name,id`).Scan(&rows).Error; err != nil {
+		if err := tx.Raw(`SELECT document FROM ai.available_model WHERE capability='audio.generate' ORDER BY name,id`).Scan(&rows).Error; err != nil {
 			return err
 		}
 		for _, row := range rows {

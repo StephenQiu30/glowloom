@@ -41,6 +41,7 @@ var (
 // Price holds immutable micro-currency rates per million tokens and per request.
 // Input includes both cache buckets. Output includes reasoning tokens.
 type Price struct {
+	Source       *PriceSource `json:"source,omitempty"`
 	ExplicitFree bool         `json:"explicit_free,omitempty"`
 	Input        int64        `json:"input"`
 	CacheRead    int64        `json:"cache_read"`
@@ -233,7 +234,7 @@ func Protocol(s string) bool {
 // Route references its own purchase version and encrypted credential identity.
 type Route struct {
 	KeyVerification string          `json:"key_verification,omitempty"`
-	DriverConfig    json.RawMessage `json:"driver_config,omitempty"`
+	DriverConfig    json.RawMessage `json:"driver_config,omitempty" swaggertype:"object"`
 	ID              uuid.UUID       `json:"id"`
 	ModelID         uuid.UUID       `json:"model_id"`
 	Supplier        uuid.UUID       `json:"supplier"`
@@ -317,6 +318,9 @@ type Reference struct {
 	Version   string    `json:"version,omitempty"`
 	Role      string    `json:"role"`
 }
+
+// MaxMediaReferences bounds the number of assets the gateway can resolve for one invocation.
+const MaxMediaReferences = 16
 
 // MediaInput is the gateway's immutable single-output media intent.
 type MediaInput struct {

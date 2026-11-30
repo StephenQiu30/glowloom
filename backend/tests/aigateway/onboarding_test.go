@@ -23,6 +23,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	cataloghttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/http"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
+	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
@@ -456,12 +457,24 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 	project := entrypointProject(t, db, actor)
 	entrypointSession(t, db, actor)
 	store := pg.New(db, actor, aigateway.Authority)
-	price := domain.Price{Input: 1000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
-	m := domain.Model{ID: uuid.New(), Name: "rag-" + uuid.NewString(), Protocol: domain.EmbeddingProtocol, Capability: "text.embed", MaxInput: 8192, MaxOutput: 1, PurchaseCap: 10000, Price: price}
-	require.NoError(t, store.StageModel(ctx, m))
+	selected := readPricePreset(t, store, "volcengine_ark", domain.EmbeddingModel)
+	require.Equal(t, []string{domain.EmbeddingProtocol}, selected.Protocols)
+	require.Len(t, selected.Snapshot, 64)
+	m := domain.Model{ID: uuid.New(), PresetKey: selected.Key, Name: "rag-" + uuid.NewString(), Protocol: domain.EmbeddingProtocol, Capability: domain.EmbeddingCapability, MaxInput: 8192, MaxOutput: 1, PurchaseCap: 10000}
 	engine := gin.New()
-	session := engine.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
+	api := engine.Group("/api")
+	session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })
+	gatewayhttp.New(db, aigateway.Authority, nil, onboardingSealer{}).Register(api, session)
 	cataloghttp.NewHandler(catalog.NewListModelsQuery(aigateway.Catalog{DB: db})).Register(session)
+	post := func(path string, input any) *httptest.ResponseRecorder {
+		t.Helper()
+		body, err := json.Marshal(input)
+		require.NoError(t, err)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, req)
+		return rec
+	}
 	projectSeesModel := func() bool {
 		t.Helper()
 		cursor := ""
@@ -488,20 +501,51 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 		}
 	}
 	require.False(t, projectSeesModel())
-	in := application.Onboarding{Scope: actor.ScopeID, Concurrency: 2, RPM: 1000, Route: domain.Route{ID: uuid.New(), ModelID: m.ID, Supplier: uuid.New(), Group: uuid.NewString(), Protocol: m.Protocol, BaseURL: domain.EmbeddingBaseURL, UpstreamModel: domain.EmbeddingModel, Purchase: price}}
-	require.NoError(t, store.PrepareOnboarding(ctx, in))
-	review, err := store.ReviewOnboarding(ctx, in.Route.ID)
+	in := application.Onboarding{Scope: actor.ScopeID, Concurrency: 2, RPM: 1000, Route: domain.Route{ID: uuid.New(), ModelID: m.ID, Supplier: uuid.New(), Group: uuid.NewString(), Protocol: m.Protocol, BaseURL: domain.EmbeddingBaseURL, UpstreamModel: domain.EmbeddingModel}}
+	command := application.PrepareOnboardingInput{Model: m, Onboarding: in, ExpectedSnapshot: selected.Snapshot}
+	command.Verification = application.ReadOnlyKeyVerification
+	_, err := store.PrepareModelOnboarding(ctx, command)
+	require.ErrorIs(t, err, domain.ErrProviderKeyCheckUnsupported)
+	command.Verification = ""
+	prepared := post("/api/ai/admin/onboarding", command)
+	require.Equal(t, http.StatusCreated, prepared.Code, prepared.Body.String())
+	var review pg.OnboardingReview
+	require.NoError(t, json.Unmarshal(prepared.Body.Bytes(), &review))
+	work, err := store.OnboardingWork(ctx, review.ID)
 	require.NoError(t, err)
+	require.Equal(t, work.Model.Price, work.Input.Route.Purchase)
+	require.NotNil(t, work.Model.Price.Source)
+	require.Equal(t, selected.Snapshot, work.Model.Price.Source.Snapshot)
+	require.Equal(t, "per_million_embedding_input_tokens", work.Model.Price.Source.Unit)
+	require.EqualValues(t, 700000, work.Model.Price.Input)
+	require.Zero(t, work.Model.Price.Output+work.Model.Price.CacheRead+work.Model.Price.CacheWrite)
 	require.Len(t, review.Plan.Probes, 1)
-	_, err = store.ConfirmOnboarding(ctx, in.Route.ID, review.Plan.Credits, review.Plan.PurchaseMicros, func(uuid.UUID, uuid.UUID) ([]byte, string, error) { return []byte("sealed-test-value"), "fixture", nil })
-	require.NoError(t, err)
+	require.False(t, review.Plan.ReadOnlyKey())
+	require.Positive(t, review.Plan.Credits)
+	confirmation := map[string]any{"key": "fixture-secret", "credits": review.Plan.Credits, "purchase_micros": review.Plan.PurchaseMicros}
+	verify := "/api/ai/admin/onboarding/" + in.Route.ID.String() + "/verify"
+	require.Equal(t, http.StatusUnprocessableEntity, post(verify, confirmation).Code)
+	confirmation["confirm_trial"] = true
+	confirmed := post(verify, confirmation)
+	require.Equal(t, http.StatusAccepted, confirmed.Code, confirmed.Body.String())
 	sends := 0
 	upstream := provider.New(keyFixture{}, &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/api/v3/embeddings/multimodal", req.URL.Path)
 		sends++
+		var input struct {
+			Model      string                        `json:"model"`
+			Dimensions int                           `json:"dimensions"`
+			Input      []struct{ Type, Text string } `json:"input"`
+		}
+		require.NoError(t, json.NewDecoder(req.Body).Decode(&input))
+		require.Equal(t, domain.EmbeddingModel, input.Model)
+		require.Equal(t, domain.EmbeddingDimensions, input.Dimensions)
+		require.Len(t, input.Input, 1)
+		require.Equal(t, "text", input.Input[0].Type)
+		require.NotEmpty(t, input.Input[0].Text)
 		v := make([]float32, domain.EmbeddingDimensions)
 		v[1] = 1
-		raw, err := json.Marshal(map[string]any{"id": "probe", "model": domain.EmbeddingModel, "data": map[string]any{"embedding": v}, "usage": map[string]int{"total_tokens": 10, "prompt_tokens": 10}})
+		raw, err := json.Marshal(map[string]any{"id": "probe", "model": domain.EmbeddingModel, "data": map[string]any{"embedding": v}, "usage": map[string]any{"total_tokens": 10, "prompt_tokens": 10, "prompt_tokens_details": map[string]int{"text_tokens": 10, "image_tokens": 0}}})
 		require.NoError(t, err)
 		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(raw))}, nil
 	})}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
@@ -572,6 +616,12 @@ func TestOnboardingConfigurationShowsActualProviderMetadata(t *testing.T) {
 		Scope: actor.ScopeID, Concurrency: 2, RPM: 10000,
 	}
 	require.NoError(t, store.PrepareOnboarding(ctx, in))
+	review, err := store.ReviewOnboarding(ctx, in.Route.ID)
+	require.NoError(t, err)
+	_, err = store.ConfirmOnboarding(ctx, in.Route.ID, review.Plan.Credits, review.Plan.PurchaseMicros, func(uuid.UUID, uuid.UUID) ([]byte, string, error) {
+		return []byte("sealed-test-value"), "fixture", nil
+	})
+	require.NoError(t, err)
 	configuration, err := store.Configuration(ctx)
 	require.NoError(t, err)
 	data, err := json.Marshal(configuration)
@@ -583,23 +633,62 @@ func TestOnboardingConfigurationShowsActualProviderMetadata(t *testing.T) {
 	}
 	var result struct {
 		Onboarding []listing `json:"onboarding"`
+		Routes     []struct {
+			Route             domain.Route `json:"route"`
+			PendingOnboarding bool         `json:"pending_onboarding"`
+		} `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
 	require.True(t, slices.ContainsFunc(result.Onboarding, func(row listing) bool {
 		return row.ID == in.Route.ID && row.ProviderKey == "deepseek" && row.Upstream == in.Route.UpstreamModel
 	}))
+	var pending, bound int
+	for _, row := range result.Routes {
+		if row.Route.ModelID != model.ID {
+			continue
+		}
+		if row.Route.ID == in.Route.ID {
+			require.True(t, row.PendingOnboarding)
+			pending++
+		} else {
+			require.False(t, row.PendingOnboarding)
+			bound++
+		}
+	}
+	require.Equal(t, 1, pending)
+	require.Equal(t, 2, bound)
 }
 
 func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
-	db, store, _, _ := fixture(t)
+	db, _, _, actor := fixture(t)
+	// This test enables every global supplier alias. Keep those releases inside the
+	// fixture transaction so other onboarding tests start with their own catalogue.
+	db = db.Begin()
+	require.NoError(t, db.Error)
+	t.Cleanup(func() { require.NoError(t, db.Rollback().Error) })
+	store := pg.New(db, actor, fixtureAuthority)
+	ctx := t.Context()
 	configuration, err := store.Configuration(t.Context())
 	require.NoError(t, err)
 	data, err := json.Marshal(configuration)
 	require.NoError(t, err)
 	type preset struct {
+		Key    string   `json:"key"`
+		Name   string   `json:"onboarding_name"`
+		Modes  []string `json:"modes"`
+		Fields []struct {
+			domain.Parameter
+			Field string `json:"field"`
+		} `json:"fields"`
+		Quick       *struct{}           `json:"quick_onboarding"`
 		Adapter     string              `json:"adapter"`
 		Upstream    string              `json:"upstream"`
 		Currency    string              `json:"currency"`
+		BaseURL     string              `json:"base_url"`
+		Capability  string              `json:"capability"`
+		Source      string              `json:"price_source_url"`
+		FX          string              `json:"price_fx"`
+		RawRate     json.RawMessage     `json:"official_price"`
 		TokenPrice  map[string]int64    `json:"token_price"`
 		FlatPrice   *int64              `json:"request_micros"`
 		VideoQuote  json.RawMessage     `json:"video_estimate"`
@@ -611,10 +700,38 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 		Presets []preset `json:"model_presets"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
-	require.Len(t, result.Presets, 81)
+	require.Len(t, result.Presets, 82)
+	var generationPresets []preset
 	supplierRates := map[string]preset{}
 	for _, row := range result.Presets {
 		supplierRates[row.Adapter+"/"+row.Upstream] = row
+		var official map[string]any
+		require.NoError(t, json.Unmarshal(row.RawRate, &official), row.Upstream)
+		require.NotEmpty(t, official, row.Upstream)
+		require.NotEmpty(t, row.Observed, row.Upstream)
+		require.True(t, strings.HasPrefix(row.Source, "https://"), row.Upstream)
+		if row.Currency == "USD" {
+			require.Equal(t, "6.7075", row.FX, row.Upstream)
+		}
+		if row.Capability == domain.EmbeddingCapability {
+			require.Equal(t, domain.EmbeddingModel, row.Upstream)
+			require.EqualValues(t, 700000, row.TokenPrice["input"])
+			require.Zero(t, row.TokenPrice["output"])
+			continue
+		}
+		generationPresets = append(generationPresets, row)
+		protocol := "chat"
+		if row.Capability != "text.generate" {
+			protocol = "media"
+			require.True(t, slices.ContainsFunc(provider.MediaDriverOptions(), func(driver provider.MediaDriverOption) bool {
+				_, supported := driver.Parameters[row.Capability]
+				return supported && driver.Key == row.Adapter && driver.BaseURL == row.BaseURL
+			}), row.Upstream)
+		}
+		require.True(t, slices.ContainsFunc(application.KeyEndpoints(), func(endpoint application.KeyEndpoint) bool {
+			return endpoint.Provider == row.Adapter && endpoint.BaseURL == row.BaseURL &&
+				(!endpoint.MediaOnly || protocol == "media")
+		}), row.Upstream)
 		require.True(t, row.FlatPrice != nil || row.TokenPrice != nil || row.TextTariff != nil || row.MediaTariff != nil ||
 			len(row.VideoQuote) > 0 && string(row.VideoQuote) != "null", "%s/%s has no executable billing contract", row.Adapter, row.Upstream)
 		if row.TextTariff != nil || row.MediaTariff != nil {
@@ -681,6 +798,107 @@ func TestOnboardingConfigurationProjectsFlatSupplierTokenRates(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT jsonb_exists(official_price,'input_tiers') AND official_price_observed_on IS NOT NULL
 FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id='openai/gpt-6.1-sol'`).Row().Scan(&tiers))
 	require.True(t, tiers)
+
+	// Exercise the saved catalogue through the same storage operations used by
+	// onboarding. The verifier records calls without reaching a supplier.
+	mac := testProviderKeyMAC(t)
+	checks := make(map[string]int)
+	require.Len(t, generationPresets, 81)
+	for _, row := range generationPresets {
+		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
+			var routeID uuid.UUID
+			if row.Quick != nil {
+				review, err := store.PrepareFromPreset(ctx, domain.QuickOnboardingInput{
+					PresetKey: row.Key, ScopeID: actor.ScopeID, ProjectID: uuid.New(),
+				})
+				require.NoError(t, err)
+				routeID = review.ID
+				require.True(t, review.Plan.ReadOnlyKey())
+			} else {
+				price := domain.Price{
+					Currency: row.Currency, FX: row.FX, Multiplier: "1", Discount: "1",
+					TextTariff: row.TextTariff, MediaTariff: row.MediaTariff,
+				}
+				if price.TextTariff == nil && price.MediaTariff == nil {
+					price.Input, price.Output, price.CacheRead = row.TokenPrice["input"], row.TokenPrice["output"], row.TokenPrice["cache_read"]
+					price.CacheWrite = price.Input
+					if rate, ok := row.TokenPrice["cache_write"]; ok {
+						price.CacheWrite = rate
+					}
+					if row.FlatPrice != nil {
+						price.Request = *row.FlatPrice
+					}
+				}
+				model := domain.Model{
+					ID: uuid.New(), PresetKey: row.Key, Name: row.Name, Protocol: "chat",
+					Price: price, MaxInput: 32768, MaxOutput: 4096, PurchaseCap: 10_000_000,
+				}
+				if price.TextTariff != nil && price.TextTariff.MaxInput > 0 {
+					model.MaxInput = min(model.MaxInput, price.TextTariff.MaxInput)
+				}
+				supplier := uuid.NewSHA1(actor.ScopeID, []byte(row.Adapter))
+				route := domain.Route{
+					ID: uuid.New(), ModelID: model.ID, Supplier: supplier, Group: row.Adapter + "/" + supplier.String(),
+					BaseURL: row.BaseURL, UpstreamModel: row.Upstream, Protocol: model.Protocol, Purchase: price,
+				}
+				if row.Capability != "text.generate" {
+					model.Protocol, route.Protocol = "media", "media"
+					model.Capability, model.Modes, model.OutputPolicy = row.Capability, row.Modes, "provider_success_v1"
+					spec, ok := catalogdomain.GetAdapterSpec(row.Adapter)
+					require.True(t, ok)
+					driver := catalogdomain.ProviderConfig{
+						AdapterKey: row.Adapter, BaseURL: row.BaseURL, Region: spec.AllowedRegion,
+						Capabilities:   []string{strings.TrimSuffix(row.Capability, ".generate")},
+						TimeoutSeconds: 60, ConcurrencyLimit: 2, RateLimitPerMin: 30,
+					}
+					route.DriverConfig, err = json.Marshal(driver)
+					require.NoError(t, err)
+					model.Parameters = make(map[string]domain.Parameter)
+					for _, field := range row.Fields {
+						if slices.Contains(driver.ParameterFields(row.Capability), field.Field) {
+							model.Parameters[field.Field] = field.Parameter
+						}
+					}
+				}
+				require.NoError(t, store.StageModel(ctx, model))
+				require.NoError(t, store.PrepareOnboarding(ctx, application.Onboarding{
+					Scope: actor.ScopeID, Route: route, Concurrency: 2, RPM: 30, Verification: application.ReadOnlyKeyVerification,
+				}))
+				routeID = route.ID
+			}
+			_, err := store.ConfirmProviderKey(ctx, routeID, 0, 0, mac, actor.ScopeID.String(),
+				func(_ context.Context, route domain.Route, _ string) error {
+					endpoint, ok := application.KeyEndpointFor(route)
+					require.True(t, ok)
+					require.Equal(t, row.Adapter, endpoint.Provider)
+					checks[endpoint.Provider]++
+					return nil
+				},
+				func(uuid.UUID, uuid.UUID) ([]byte, string, error) {
+					return []byte("catalog-test-value"), "fixture", nil
+				},
+			)
+			require.NoError(t, err)
+			review, err := store.ReviewOnboarding(ctx, routeID)
+			require.NoError(t, err)
+			require.True(t, review.Available)
+			require.Zero(t, review.Plan.Credits)
+			require.Empty(t, review.Plan.Probes)
+		})
+	}
+	require.Len(t, checks, 8)
+	for adapter, count := range checks {
+		require.Equal(t, 1, count, adapter)
+	}
+	var published, usingSupplierPrice int64
+	require.NoError(t, db.Raw(`SELECT count(*),
+ count(*) FILTER (WHERE m.document->'price'=r.document->'purchase')
+FROM ai.available_model m
+JOIN ai.route_current r ON r.id=m.route_id
+JOIN ai.onboarding o ON o.id=m.route_id
+WHERE o.document->>'scope_id'=?`, actor.ScopeID.String()).Row().Scan(&published, &usingSupplierPrice))
+	require.EqualValues(t, 81, published, "same-name models from different suppliers must coexist")
+	require.EqualValues(t, published, usingSupplierPrice, "default sale terms must match procurement")
 }
 
 func TestOnboardingConfigurationExcludesHistoricalLocalSpeech(t *testing.T) {

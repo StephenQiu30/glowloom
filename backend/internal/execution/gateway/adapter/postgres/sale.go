@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"reflect"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -13,8 +15,61 @@ import (
 
 // SaleChange changes the price of an existing release without replacing its routes.
 type SaleChange struct {
-	Version int64        `json:"version"`
-	Price   domain.Price `json:"price"`
+	Version          int64        `json:"version"`
+	PricingMode      string       `json:"pricing_mode,omitempty"`
+	ExpectedSnapshot string       `json:"expected_snapshot,omitempty"`
+	Price            domain.Price `json:"price"`
+}
+
+// proposedPrice treats the caller's source metadata as display-only. Explicit
+// supplier pricing resolves the server-owned version the administrator saw.
+func proposedPrice(tx *gorm.DB, model domain.Model, current domain.Price, change SaleChange, route *domain.Route) (domain.Price, error) {
+	next := change.Price
+	next.Source = nil
+	switch change.PricingMode {
+	case "supplier":
+		key := model.PresetKey
+		resolution := ""
+		if model.VideoMetering != nil {
+			resolution = model.VideoMetering.Resolution
+		}
+		if current.Source != nil && current.Source.Mode == "supplier" {
+			key = current.Source.PresetKey
+			resolution = current.Source.Resolution
+		}
+		base, err := resolvePresetPrice(tx, key, resolution)
+		if err != nil {
+			return domain.Price{}, err
+		}
+		if base.Source.Snapshot != change.ExpectedSnapshot {
+			return domain.Price{}, domain.ErrConflict
+		}
+		if route != nil && (route.UpstreamModel != base.Source.Upstream || strings.TrimRight(route.BaseURL, "/") != strings.TrimRight(base.Source.BaseURL, "/")) {
+			return domain.Price{}, domain.ErrInvalid
+		}
+		if next.Multiplier != "" {
+			base.Multiplier = next.Multiplier
+		}
+		if next.Discount != "" {
+			base.Discount = next.Discount
+		}
+		return base, nil
+	case "custom":
+		return domain.CustomPrice(next), nil
+	case "":
+		// Older clients submit a full price without a source policy. Preserve
+		// the stored base when they only edit factors, including legacy prices.
+		prior := current
+		prior.Source = nil
+		prior.Multiplier, prior.Discount = next.Multiplier, next.Discount
+		if reflect.DeepEqual(prior, next) {
+			next.Source = current.Source
+			return next, nil
+		}
+		return domain.CustomPrice(next), nil
+	default:
+		return domain.Price{}, domain.ErrInvalid
+	}
 }
 
 // ModelSale validates a proposed price against the currently available release.
@@ -40,11 +95,15 @@ func (s *Store) ModelSale(ctx context.Context, id uuid.UUID, change SaleChange, 
 		if model.SaleVersion != change.Version {
 			return domain.ErrConflict
 		}
-		if !model.Price.SameSaleMeter(change.Price) {
+		next, err := proposedPrice(tx, model, model.Price, change, nil)
+		if err != nil {
+			return err
+		}
+		if !model.Price.SameSaleMeter(next) {
 			return domain.ErrInvalid
 		}
-		unchanged := string(mustJSON(model.Price)) == string(mustJSON(change.Price))
-		model.Price = change.Price
+		unchanged := string(mustJSON(model.Price)) == string(mustJSON(next))
+		model.Price = next
 		if err := model.Validate(); err != nil {
 			return err
 		}
@@ -53,7 +112,7 @@ func (s *Store) ModelSale(ctx context.Context, id uuid.UUID, change SaleChange, 
 		}
 		model.SaleVersion++
 		return tx.Exec("INSERT INTO ai.model_sale(model_id,version,price,actor_id) VALUES(?,?,?::jsonb,?)",
-			id, model.SaleVersion, string(mustJSON(change.Price)), s.actor.ID).Error
+			id, model.SaleVersion, string(mustJSON(next)), s.actor.ID).Error
 	})
 	return model, err
 }
@@ -126,13 +185,17 @@ func (s *Store) PublishRoutePurchase(ctx context.Context, id uuid.UUID, change S
 		if route.PurchaseVersion != change.Version {
 			return domain.ErrConflict
 		}
-		if change.Price.ExplicitFree || change.Price.Validate() != nil || !route.Purchase.SameSaleMeter(change.Price) {
+		next, err := proposedPrice(tx, model, route.Purchase, change, &route)
+		if err != nil {
+			return err
+		}
+		if next.ExplicitFree || next.Validate() != nil || !route.Purchase.SameSaleMeter(next) {
 			return domain.ErrInvalid
 		}
-		if string(mustJSON(route.Purchase)) == string(mustJSON(change.Price)) {
+		if string(mustJSON(route.Purchase)) == string(mustJSON(next)) {
 			return nil
 		}
-		route.Purchase = change.Price
+		route.Purchase = next
 		bound, err := application.PurchaseBound(model, route.Purchase)
 		if err != nil || bound > model.PurchaseCap {
 			return domain.ErrBudget

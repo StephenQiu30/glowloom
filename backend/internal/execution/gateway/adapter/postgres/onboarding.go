@@ -38,10 +38,11 @@ type OnboardingSummary struct {
 // OnboardingReview is the persisted verification plan and its current progress.
 type OnboardingReview struct {
 	OnboardingSummary
-	Plan      application.OnboardingPlan `json:"plan"`
-	Project   uuid.UUID                  `json:"project_id"`
-	Probes    []OnboardingProgress       `json:"progress"`
-	Available bool                       `json:"available"`
+	SaleExample *application.SaleExample   `json:"sale_example,omitempty"`
+	Plan        application.OnboardingPlan `json:"plan"`
+	Project     uuid.UUID                  `json:"project_id"`
+	Probes      []OnboardingProgress       `json:"progress"`
+	Available   bool                       `json:"available"`
 }
 
 // OnboardingProgress identifies a probe and its original ledger state.
@@ -59,7 +60,8 @@ type onboardingRow struct {
 
 type onboardingContract struct {
 	application.Onboarding
-	Plan application.OnboardingPlan `json:"plan"`
+	Plan            application.OnboardingPlan `json:"plan"`
+	PreparationHash string                     `json:"preparation_hash,omitempty"`
 }
 
 // OnboardingWork carries the immutable candidate and confirmed actor to the worker.
@@ -90,6 +92,10 @@ func activeModel(tx *gorm.DB, model domain.Model) (domain.Model, error) {
 
 // StageModel saves the reviewed preset and sale without changing public availability.
 func (s *Store) StageModel(ctx context.Context, m domain.Model) error {
+	return s.stageModel(ctx, m, true)
+}
+
+func (s *Store) stageModel(ctx context.Context, m domain.Model, validateSalePreset bool) error {
 	if m.SaleVersion != 0 || m.Validate() != nil || strings.TrimSpace(m.Name) != m.Name || len(m.Name) > 160 {
 		return domain.ErrInvalid
 	}
@@ -98,7 +104,7 @@ func (s *Store) StageModel(ctx context.Context, m domain.Model) error {
 			return err
 		}
 		raw := string(mustJSON(m))
-		if m.PresetKey != "" && (m.Price.TextTariff != nil || m.Price.MediaTariff != nil) {
+		if validateSalePreset && m.PresetKey != "" && (m.Price.TextTariff != nil || m.Price.MediaTariff != nil) {
 			var alreadyStaged bool
 			if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.model WHERE id=? AND document=?::jsonb)", m.ID, raw).Row().Scan(&alreadyStaged); err != nil {
 				return err
@@ -125,6 +131,10 @@ func (s *Store) StageModel(ctx context.Context, m domain.Model) error {
 
 // PrepareOnboarding freezes a route, procurement price and tests without a key or a send.
 func (s *Store) PrepareOnboarding(ctx context.Context, in application.Onboarding) error {
+	return s.prepareRouteOnboarding(ctx, in, "")
+}
+
+func (s *Store) prepareRouteOnboarding(ctx context.Context, in application.Onboarding, preparationHash string) error {
 	if in.Route.ID == uuid.Nil {
 		return domain.ErrInvalid
 	}
@@ -162,6 +172,9 @@ func (s *Store) PrepareOnboarding(ctx context.Context, in application.Onboarding
 		var err error
 		switch in.Verification {
 		case application.ReadOnlyKeyVerification:
+			if err := application.ValidateKeyOnlyModel(in, model); err != nil {
+				return err
+			}
 			if _, ok := application.KeyEndpointFor(in.Route); !ok {
 				return domain.ErrProviderKeyCheckUnsupported
 			}
@@ -201,7 +214,7 @@ func (s *Store) PrepareOnboarding(ctx context.Context, in application.Onboarding
 				return domain.ErrConflict
 			}
 		}
-		doc := string(mustJSON(onboardingContract{Onboarding: in, Plan: plan}))
+		doc := string(mustJSON(onboardingContract{Onboarding: in, Plan: plan, PreparationHash: preparationHash}))
 		if err := tx.Exec("INSERT INTO ai.onboarding(id,model_id,previous_model_id,replaces_route_id,document) SELECT ?,?,?,?,?::jsonb WHERE NOT EXISTS (SELECT 1 FROM ai.route WHERE id=?) ON CONFLICT DO NOTHING", in.Route.ID, model.ID, nullable(live.ID), nullable(in.Replacement), doc, in.Route.ID).Error; err != nil {
 			return err
 		}
@@ -291,7 +304,8 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 		result = OnboardingReview{
 			OnboardingSummary: OnboardingSummary{ID: id, ModelID: row.ModelID, State: row.State, Upstream: work.Input.Route.UpstreamModel, ScopeID: work.Input.Scope},
 			Plan:              work.Plan, Project: work.Input.Project,
-			Probes: make([]OnboardingProgress, 0, len(work.Plan.Probes)),
+			SaleExample: application.OnboardingSaleExample(work.Model),
+			Probes:      make([]OnboardingProgress, 0, len(work.Plan.Probes)),
 		}
 		if row.State == "active" {
 			if err := tx.Raw("SELECT "+activeOnboardingRoute+" FROM ai.onboarding o WHERE o.id=?", id).Row().Scan(&result.Available); err != nil {
@@ -382,6 +396,9 @@ func (s *Store) confirmOnboarding(ctx context.Context, id uuid.UUID, credits, pu
 		if keyCheck {
 			if checked == nil || string(mustJSON(checked.route)) != string(mustJSON(work.Input.Route)) {
 				return domain.ErrForbidden
+			}
+			if err := application.ValidateKeyOnlyModel(work.Input, work.Model); err != nil {
+				return err
 			}
 		} else {
 			var available int64

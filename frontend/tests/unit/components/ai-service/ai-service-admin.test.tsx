@@ -91,6 +91,55 @@ const mediaRoute = {
   priority: 0,
   driver_config: mediaDriver,
 };
+type PreparedBody = {
+  scope_id: string;
+  project_id?: string;
+  model: { id: string; protocol: string };
+  route: { id: string; upstream_model: string };
+};
+
+const emptyProject = "00000000-0000-0000-0000-000000000000";
+function reviewPreparedModel(data: PreparedBody) {
+  return {
+    ...review,
+    id: data.route.id,
+    model_id: data.model.id,
+    upstream_model: data.route.upstream_model,
+    scope_id: data.scope_id,
+    project_id: data.project_id ?? emptyProject,
+    sale_example: { label: "样例用量", credits: 7 },
+    plan:
+      data.model.protocol === arkEmbedding.protocol
+        ? {
+            credits: 1,
+            purchase_micros: 150,
+            probes: [{ name: "文本向量", input: { text: "测试向量" } }],
+          }
+        : {
+            method: "read_only_key",
+            credits: 0,
+            purchase_micros: 0,
+            probes: [],
+          },
+  };
+}
+
+function serveOnboardingConfiguration(configuration: object) {
+  let prepared: ReturnType<typeof reviewPreparedModel> | undefined;
+  send.mockImplementation(
+    async (path: string, options?: { data: PreparedBody }) => {
+      if (path.endsWith("/configuration")) return configuration;
+      if (path === "/api/ai/admin/onboarding" && options) {
+        prepared = reviewPreparedModel(options.data);
+        return prepared;
+      }
+      if (prepared && path.endsWith(prepared.id)) return prepared;
+      if (path === "/api/projects") return [];
+      throw new Error("Unexpected request: " + path);
+    },
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   actor.role = "platform_admin";
@@ -110,7 +159,9 @@ beforeEach(() => {
           quotas: [],
           unknown: [],
         }
-      : path.endsWith("/routes") || path.endsWith(verificationID)
+      : path.endsWith("/routes") ||
+          path.endsWith("/onboarding") ||
+          path.endsWith(verificationID)
         ? review
         : undefined,
   );
@@ -122,6 +173,26 @@ async function chooseOption(label: string, name: string | RegExp) {
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const option = await screen.findByRole("option", { name });
   fireEvent.keyDown(option, { key: "Enter" });
+}
+
+async function submitPresetChannel() {
+  fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
+  const scope = await screen.findByLabelText("创作空间 ID");
+  fireEvent.change(scope, { target: { value: supplier } });
+  expect(screen.queryByLabelText("采购输入价")).toBeNull();
+  expect(
+    send.mock.calls.some(([, options]) => options?.method === "POST"),
+  ).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "准备接入" }));
+  await waitFor(() =>
+    expect(
+      send.mock.calls.filter(([path]) => path === "/api/ai/admin/onboarding"),
+    ).toHaveLength(1),
+  );
+  expect(await screen.findByLabelText("API Key")).toBeTruthy();
+  return send.mock.calls.find(
+    ([path]) => path === "/api/ai/admin/onboarding",
+  )![1].data;
 }
 
 it("keeps a first-load retry in the content state and uses Sonner for a failed refresh", async () => {
@@ -272,7 +343,7 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
     within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent),
-  ).toEqual(["模型", "渠道"]);
+  ).toEqual(["已接入模型", "接入渠道", "供应商与服务"]);
   expect(screen.queryByRole("tab", { name: "对账" })).toBeNull();
 
   entry.rerender(
@@ -332,7 +403,7 @@ it("starts the provider entry on procurement and asks before discarding an edite
       <AiServiceAdmin entry="providers" />
     </SpaceContext.Provider>,
   );
-  const procurement = await screen.findByRole("link", { name: "渠道" });
+  const procurement = await screen.findByRole("link", { name: "接入渠道" });
   expect(procurement.getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: "新增接入" }));
   fireEvent.click(screen.getByRole("button", { name: "使用已有模型" }));
@@ -700,54 +771,123 @@ it("prepares a supported media driver with an explicit probe and no key", async 
   ).not.toHaveProperty("key");
 });
 
-it("saves a media model with typed modes, parameters and exact prices after collapsing advanced fields", async () => {
-  render(<AiServiceAdmin entry="providers" />);
-  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
-  fireEvent.change(screen.getByLabelText("销售模型名称"), {
-    target: { value: "image/preset" },
-  });
-  await chooseOption("模型协议", "媒体生成");
-  fireEvent.click(screen.getByRole("button", { name: "添加模式" }));
-  fireEvent.change(screen.getByLabelText("生成模式 2", { exact: true }), {
-    target: { value: "image2image" },
-  });
-  const advanced = screen.getByRole("button", { name: "生成参数与默认值" });
-  fireEvent.click(advanced);
-  fireEvent.click(screen.getByRole("button", { name: "添加参数" }));
-  fireEvent.change(screen.getByLabelText("参数名称"), {
-    target: { value: "watermark" },
-  });
-  fireEvent.change(screen.getByLabelText("参数类型"), {
-    target: { value: "boolean" },
-  });
-  fireEvent.change(screen.getByLabelText("默认值", { exact: true }), {
-    target: { value: "false" },
-  });
-  fireEvent.click(advanced);
-  fireEvent.change(screen.getByLabelText("销售按次价"), {
-    target: { value: "0.001895" },
-  });
-  expect(screen.queryByLabelText("API Key")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "保存模型" }));
-  await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      "/api/ai/admin/models",
-      expect.objectContaining({
-        data: expect.objectContaining({
-          protocol: "media",
-          capability: "image.generate",
-          modes: ["text2image", "image2image"],
-          parameters: { watermark: { type: "boolean", default: false } },
-          price: expect.objectContaining({
-            request: 1895,
-            input: 0,
-            output: 0,
+it.each([false, true])(
+  "keeps a custom media channel’s purchase rate when a separate sale rate is selected (%s)",
+  async (customSale) => {
+    serveOnboardingConfiguration({
+      models: [],
+      key_endpoints: [{ provider: "openai", base_url: mediaDriver.base_url }],
+      media_drivers: [
+        {
+          key: "openai",
+          name: "OpenAI",
+          base_url: mediaDriver.base_url,
+          region: "overseas",
+          parameters: { "image.generate": ["watermark"] },
+          custom_url: true,
+        },
+      ],
+    });
+    render(<AiServiceAdmin entry="providers" />);
+    fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+    fireEvent.change(screen.getByLabelText("销售模型名称"), {
+      target: { value: "image/preset" },
+    });
+    await chooseOption("模型协议", "媒体生成");
+    fireEvent.click(screen.getByRole("button", { name: "添加模式" }));
+    fireEvent.change(screen.getByLabelText("生成模式 2", { exact: true }), {
+      target: { value: "image2image" },
+    });
+    const advanced = screen.getByRole("button", { name: "生成参数与默认值" });
+    fireEvent.click(advanced);
+    fireEvent.click(screen.getByRole("button", { name: "添加参数" }));
+    fireEvent.change(screen.getByLabelText("参数名称"), {
+      target: { value: "watermark" },
+    });
+    fireEvent.change(screen.getByLabelText("参数类型"), {
+      target: { value: "boolean" },
+    });
+    fireEvent.change(screen.getByLabelText("默认值", { exact: true }), {
+      target: { value: "false" },
+    });
+    fireEvent.click(advanced);
+    fireEvent.change(screen.getByLabelText("供应商按次价"), {
+      target: { value: "0.001895" },
+    });
+    expect(screen.queryByLabelText("API Key")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
+    await screen.findByLabelText("媒体驱动");
+    expect(
+      send.mock.calls.some(([, options]) => options?.method === "POST"),
+    ).toBe(false);
+    await chooseOption("媒体驱动", /OpenAI/);
+    for (const [label, value] of [
+      ["共享配额组", "custom-image-account"],
+      ["供应商模型号", "custom-image"],
+      ["创作空间 ID", supplier],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(screen.queryByLabelText("采购按次价")).toBeNull();
+    const routeForm = screen.getByRole("form", {
+      name: "准备供应商路由与采购价",
+    });
+    expect(within(routeForm).queryByLabelText("销售按次价")).toBeNull();
+    if (customSale) {
+      fireEvent.click(
+        within(routeForm).getByRole("checkbox", { name: "自定义销售基准" }),
+      );
+      const sale =
+        within(routeForm).getByLabelText<HTMLInputElement>("销售按次价");
+      expect(sale.value).toBe("0.001895");
+      fireEvent.change(sale, { target: { value: "0.00321" } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "准备接入" }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        "/api/ai/admin/onboarding",
+        expect.objectContaining({
+          data: expect.objectContaining({
+            model: expect.objectContaining({
+              protocol: "media",
+              capability: "image.generate",
+              modes: ["text2image", "image2image"],
+              parameters: { watermark: { type: "boolean", default: false } },
+            }),
+            route: expect.objectContaining({
+              purchase: expect.objectContaining({
+                request: 1895,
+                input: 0,
+                output: 0,
+              }),
+            }),
+            multiplier: "1",
+            discount: "1",
           }),
         }),
-      }),
-    ),
-  );
-});
+      ),
+    );
+    const body = send.mock.calls.find(
+      ([path]) => path === "/api/ai/admin/onboarding",
+    )![1].data;
+    if (customSale) {
+      expect(body.sale_override).toMatchObject({
+        request: 3210,
+        currency: "CNY",
+        multiplier: "1",
+        discount: "1",
+      });
+    } else {
+      expect(body).not.toHaveProperty("sale_override");
+    }
+    const confirmation = screen.getByRole("dialog", { name: "新增接入" });
+    expect(
+      await within(confirmation).findByText("售价示例 · 样例用量 · 7 积分"),
+    ).toBeTruthy();
+    expect(within(confirmation).getByText("只读鉴权 · 0 积分")).toBeTruthy();
+    expect(body.model).not.toHaveProperty("price");
+  },
+);
 
 it.each([
   "apiKey",
@@ -867,7 +1007,110 @@ it("prepares an input-priced Ark embedding release and enforces its fixed suppli
   });
 });
 
-it("lists only models with an active channel and filters by capability", async () => {
+it("uses the native Responses protocol supplied by the direct OpenAI preset", async () => {
+  const preset = {
+    key: "openai-version/gpt-example",
+    adapter: "openai",
+    provider: "OpenAI",
+    name: "GPT example",
+    upstream: "gpt-example",
+    base_url: "https://api.openai.com/v1",
+    capability: "text.generate",
+    protocols: ["responses"],
+    modes: ["text_to_text"],
+    fields: [],
+    rates: [],
+    currency: "USD",
+    price_fx: "7",
+    request_micros: null,
+    price_snapshot: "e".repeat(64),
+    token_price: { input: 1000000, cache_read: 50000, output: 2000000 },
+    concurrency: 2,
+    rpm: 60,
+  };
+  serveOnboardingConfiguration({
+    model_presets: [preset],
+    key_endpoints: [{ provider: preset.adapter, base_url: preset.base_url }],
+  });
+  render(<AiServiceAdmin entry="providers" />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+  fireEvent.click(screen.getByRole("option", { name: /^GPT example/ }));
+  fireEvent.click(screen.getByRole("button", { name: "更多设置" }));
+  const protocol = screen.getByRole("combobox", { name: "模型协议" });
+  expect(protocol.textContent).toContain("Responses");
+  fireEvent.keyDown(protocol, { key: "ArrowDown" });
+  expect(screen.queryByRole("option", { name: "Chat Completions" })).toBeNull();
+  fireEvent.keyDown(await screen.findByRole("option", { name: "Responses" }), {
+    key: "Enter",
+  });
+  expect(await submitPresetChannel()).toMatchObject({
+    model: { protocol: "responses" },
+    route: { protocol: "responses" },
+    expected_snapshot: preset.price_snapshot,
+  });
+});
+
+it("reads the reviewed vector input rate and prepares the native embedding trial", async () => {
+  const preset = {
+    key: "ark-version/embedding",
+    adapter: "volcengine_ark",
+    provider: "火山方舟",
+    name: "豆包文本向量",
+    upstream: arkEmbedding.model,
+    base_url: arkEmbedding.baseURL,
+    capability: "text.embed",
+    protocols: [arkEmbedding.protocol],
+    modes: [],
+    fields: [],
+    rates: [],
+    currency: "CNY",
+    token_price: { input: 700000, output: 0, cache_read: 0, cache_write: 0 },
+    price_snapshot: "7".repeat(64),
+    concurrency: 2,
+    rpm: 60,
+  };
+  serveOnboardingConfiguration({
+    model_presets: [preset],
+    key_endpoints: [{ provider: preset.adapter, base_url: preset.base_url }],
+  });
+  render(<AiServiceAdmin entry="providers" />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+  fireEvent.click(screen.getByRole("option", { name: /^豆包文本向量/ }));
+  expect(screen.getByLabelText<HTMLInputElement>("销售输入价").value).toBe(
+    "0.7",
+  );
+  expect(screen.queryByLabelText("销售输出价")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
+  expect(screen.queryByRole("combobox", { name: "验证方式" })).toBeNull();
+  fireEvent.change(await screen.findByLabelText("验证付款空间 ID"), {
+    target: { value: supplier },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "准备验证" }));
+  await waitFor(() =>
+    expect(
+      send.mock.calls.find(([url]) => url === "/api/ai/admin/onboarding")?.[1]
+        .data,
+    ).toMatchObject({
+      verification: "generation_trial",
+      expected_snapshot: preset.price_snapshot,
+      model: {
+        capability: "text.embed",
+        protocol: arkEmbedding.protocol,
+        max_output: 1,
+      },
+      route: {
+        upstream_model: arkEmbedding.model,
+        protocol: arkEmbedding.protocol,
+      },
+    }),
+  );
+  expect(await screen.findByText("文本向量")).toBeTruthy();
+  expect(
+    screen.getByRole("checkbox", { name: /确认生成试跑，最多使用 1 积分/ }),
+  ).toBeTruthy();
+});
+
+it("retains unavailable bindings, excludes unfinished ones, and filters by capability", async () => {
   const draftID = "88888888-8888-4888-8888-888888888888";
   const videoID = "55555555-5555-4555-8555-555555555555";
   const routeID = "66666666-6666-4666-8666-666666666666";
@@ -921,6 +1164,15 @@ it("lists only models with an active channel and filters by capability", async (
         },
         enabled: true,
       },
+      {
+        route: {
+          ...mediaRoute,
+          id: "99999999-9999-4999-8999-999999999999",
+          upstream_model: "unfinished-upstream",
+        },
+        enabled: false,
+        pending_onboarding: true,
+      },
     ],
     credentials: [
       { id: credential, supplier_id: supplier, state: "active" },
@@ -931,7 +1183,14 @@ it("lists only models with an active channel and filters by capability", async (
     unknown: [],
   });
   render(<AiServiceAdmin />);
-  const table = await screen.findByRole("table", { name: "可用模型" });
+  const table = await screen.findByRole("table", { name: "已接入模型" });
+  const toolbar = screen.getByRole("group", { name: "已接入模型工具栏" });
+  const abilityTabs = within(toolbar).getByRole("tablist", {
+    name: "模型能力",
+  });
+  expect(
+    within(toolbar).getByRole("button", { name: "刷新配置" }),
+  ).toBeTruthy();
   const imageRow = within(table).getByRole("row", { name: /Image model/ });
   expect(
     within(imageRow)
@@ -944,15 +1203,26 @@ it("lists only models with an active channel and filters by capability", async (
       .querySelector("img")
       ?.getAttribute("src"),
   ).toBe("/brand/providers/volcengine.svg");
-  expect(within(table).queryByText("Video model")).toBeNull();
+  const videoRow = within(table).getByRole("row", { name: /Video model/ });
+  expect(within(videoRow).getByText("不可用")).toBeTruthy();
+  expect(within(imageRow).getByText("可用")).toBeTruthy();
+  expect(
+    within(imageRow)
+      .getByRole("link", { name: "火山方舟" })
+      .getAttribute("href"),
+  ).toBe(`/providers?provider=volcengine_ark#channel-${supplier}`);
+  expect(within(table).queryByText("unfinished-upstream")).toBeNull();
   expect(within(table).queryByText("Pending model")).toBeNull();
   expect(screen.queryByRole("button", { name: "新增接入" })).toBeNull();
-  fireEvent.change(screen.getByRole("combobox", { name: "模型能力" }), {
-    target: { value: "video" },
+  fireEvent.mouseDown(within(abilityTabs).getByRole("tab", { name: "视频" }), {
+    button: 0,
+    ctrlKey: false,
   });
-  expect(await screen.findByText("暂无可用模型")).toBeTruthy();
-  fireEvent.change(screen.getByRole("combobox", { name: "模型能力" }), {
-    target: { value: "image" },
+  expect(await screen.findByText("Video model")).toBeTruthy();
+  expect(within(table).queryByText("Image model")).toBeNull();
+  fireEvent.mouseDown(within(abilityTabs).getByRole("tab", { name: "图片" }), {
+    button: 0,
+    ctrlKey: false,
   });
   expect(await screen.findByText("Image model")).toBeTruthy();
 });
@@ -971,6 +1241,7 @@ it("defaults text model sale rates to the supplier tariff and saves an override"
     rates: ["缓存存储 ¥0.017 / 百万 Token / 小时"],
     currency: "CNY",
     request_micros: null,
+    price_snapshot: "b".repeat(64),
     token_price: {
       input: 6_000_000,
       cache_read: 1_200_000,
@@ -979,9 +1250,10 @@ it("defaults text model sale rates to the supplier tariff and saves an override"
     concurrency: 2,
     rpm: 30,
   };
-  send.mockImplementation(async (path: string) =>
-    path.endsWith("/configuration") ? { model_presets: [preset] } : undefined,
-  );
+  serveOnboardingConfiguration({
+    model_presets: [preset],
+    key_endpoints: [{ provider: preset.adapter, base_url: preset.base_url }],
+  });
   render(<AiServiceAdmin entry="providers" />);
   fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
   const dialog = screen.getByRole("dialog", { name: "新增接入" });
@@ -991,6 +1263,12 @@ it("defaults text model sale rates to the supplier tariff and saves an override"
   expect(
     within(dialog).getByLabelText<HTMLInputElement>("销售输入价").value,
   ).toBe("6");
+  expect(
+    within(dialog).getByLabelText<HTMLInputElement>("销售输出价").readOnly,
+  ).toBe(true);
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: "自定义销售基准" }),
+  );
   const output = within(dialog).getByLabelText<HTMLInputElement>("销售输出价");
   expect(output.value).toBe("30");
   fireEvent.click(within(dialog).getByRole("button", { name: "更多设置" }));
@@ -998,23 +1276,116 @@ it("defaults text model sale rates to the supplier tariff and saves an override"
     within(dialog).getByLabelText<HTMLInputElement>("销售缓存读取价").value,
   ).toBe("1.2");
   fireEvent.change(output, { target: { value: "31" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "保存模型" }));
-  await waitFor(() =>
-    expect(send).toHaveBeenCalledWith(
-      "/api/ai/admin/models",
-      expect.objectContaining({
-        data: expect.objectContaining({
-          price: expect.objectContaining({
-            input: 6_000_000,
-            output: 31_000_000,
-            cache_read: 1_200_000,
-            currency: "CNY",
-          }),
-        }),
-      }),
-    ),
-  );
+  const body = await submitPresetChannel();
+  expect(body).toMatchObject({
+    expected_snapshot: preset.price_snapshot,
+    sale_override: {
+      input: 6_000_000,
+      output: 31_000_000,
+      cache_read: 1_200_000,
+      currency: "CNY",
+    },
+  });
+  expect(body.route).not.toHaveProperty("purchase");
 });
+
+it.each(["1", "1.5"])(
+  "keeps the USD supplier snapshot as the sale basis at %s times its rate",
+  async (multiplier) => {
+    const preset = {
+      key: "version/gpt",
+      provider: "OpenRouter",
+      adapter: "openrouter",
+      name: "GPT example",
+      onboarding_name: "GPT example · OpenRouter",
+      upstream: "openai/gpt-example",
+      base_url: "https://openrouter.ai/api/v1",
+      capability: "text.generate",
+      fields: [],
+      rates: [],
+      currency: "USD",
+      price_fx: "6.7075",
+      request_micros: null,
+      price_snapshot: "b".repeat(64),
+      token_price: { input: 1_000_000, cache_read: 100_000, output: 2_000_000 },
+    };
+    serveOnboardingConfiguration({
+      model_presets: [preset],
+      key_endpoints: [{ provider: preset.adapter, base_url: preset.base_url }],
+    });
+    render(<AiServiceAdmin entry="providers" />);
+    fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+    const dialog = screen.getByRole("dialog", { name: "新增接入" });
+    fireEvent.click(
+      within(dialog).getByRole("option", { name: /^GPT example/ }),
+    );
+    expect(
+      within(dialog).getByLabelText<HTMLInputElement>("销售输入价").value,
+    ).toBe("1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "更多设置" }));
+    expect(
+      within(dialog).getByLabelText<HTMLInputElement>("销售汇率").value,
+    ).toBe("6.7075");
+    if (multiplier !== "1") {
+      fireEvent.change(within(dialog).getByLabelText("销售倍率"), {
+        target: { value: multiplier },
+      });
+    }
+    const body = await submitPresetChannel();
+    expect(body).toMatchObject({
+      model: { name: preset.onboarding_name, preset_key: preset.key },
+      expected_snapshot: preset.price_snapshot,
+      multiplier,
+      discount: "1",
+    });
+    expect(body).not.toHaveProperty("sale_override");
+    expect(body.route).not.toHaveProperty("purchase");
+    expect(body.model).not.toHaveProperty("price");
+  },
+);
+
+it.each([
+  { currency: "CNY", fx: "1", message: "该规格暂无可执行的供应商价目。" },
+  { currency: "USD", fx: null, message: "缺少有效的人民币汇率。" },
+])(
+  "keeps the channel and wallet untouched when the $currency supplier price is unavailable",
+  async ({ currency, fx, message }) => {
+    serveOnboardingConfiguration({
+      model_presets: [
+        {
+          key: "version/pending",
+          provider: "示例供应商",
+          adapter: "openai",
+          name: "待核价型号",
+          upstream: "pending-price",
+          base_url: mediaDriver.base_url,
+          capability: "text.generate",
+          fields: [],
+          rates: ["参考费率尚待核定"],
+          currency,
+          price_fx: fx,
+          token_price: null,
+        },
+      ],
+    });
+    render(<AiServiceAdmin entry="providers" />);
+    fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+    const dialog = screen.getByRole("dialog", { name: "新增接入" });
+    fireEvent.click(
+      within(dialog).getByRole("option", { name: /^待核价型号/ }),
+    );
+    expect(within(dialog).getByText(message)).toBeTruthy();
+    const next = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "继续配置渠道",
+    });
+    expect(next.disabled).toBe(true);
+    fireEvent.click(next);
+    expect(within(dialog).queryByLabelText("API Key")).toBeNull();
+    expect(send.mock.calls.map(([path]) => path)).toEqual([
+      "/api/ai/admin/configuration",
+    ]);
+  },
+);
 
 it("uses the supplier video price for the selected output resolution", async () => {
   const preset = {
@@ -1030,6 +1401,7 @@ it("uses the supplier video price for the selected output resolution", async () 
     rates: [],
     currency: "CNY",
     request_micros: null,
+    price_snapshots: { "720p": "7".repeat(64), "1080p": "8".repeat(64) },
     video_estimate: {
       resolutions: {
         "720p": { cny_per_million_without_video: 70, geometries: {} },
@@ -1094,28 +1466,22 @@ it("carries a selected supplier preset through draft and procurement without a k
     rates: ["¥0.123456 / 次"],
     currency: "CNY",
     request_micros: 123456,
+    price_snapshot: "f".repeat(64),
     price_source_url: "https://pricing.example.test/speech",
   };
-  const models: { model: typeof model; enabled: boolean; draft: boolean }[] =
-    [];
-  send.mockImplementation(async (path, options) => {
-    if (path.endsWith("/configuration"))
-      return {
-        models,
-        model_presets: [preset],
-        media_drivers: [
-          {
-            key: preset.adapter,
-            name: preset.provider,
-            base_url: preset.base_url,
-            region: "domestic",
-            parameters: { "audio.generate": ["speaker"] },
-            custom_url: false,
-          },
-        ],
-      };
-    if (path.endsWith("/models"))
-      models.push({ model: options.data, enabled: false, draft: true });
+  serveOnboardingConfiguration({
+    key_endpoints: [{ provider: preset.adapter, base_url: preset.base_url }],
+    model_presets: [preset],
+    media_drivers: [
+      {
+        key: preset.adapter,
+        name: preset.provider,
+        base_url: preset.base_url,
+        region: "domestic",
+        parameters: { "audio.generate": ["speaker"] },
+        custom_url: false,
+      },
+    ],
   });
   render(<AiServiceAdmin entry="providers" />);
   fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
@@ -1134,6 +1500,11 @@ it("carries a selected supplier preset through draft and procurement without a k
   expect(screen.getByLabelText<HTMLInputElement>("销售按次价").value).toBe(
     "0.123456",
   );
+  const policy = screen.getByRole("checkbox", {
+    name: "已审核供应商成功输出策略",
+  });
+  expect(policy.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(policy);
   const settings = screen.getByRole("button", { name: "更多设置" });
   expect(settings.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(settings);
@@ -1142,25 +1513,22 @@ it("carries a selected supplier preset through draft and procurement without a k
     preset.name,
   );
   fireEvent.click(settings);
-  fireEvent.change(screen.getByLabelText("销售按次价"), {
-    target: { value: "1" },
+  const body = await submitPresetChannel();
+  expect(body).toMatchObject({
+    expected_snapshot: preset.price_snapshot,
+    model: {
+      preset_key: preset.key,
+      modes: ["text2audio"],
+      output_policy: "provider_success_v1",
+      parameters: { speaker: { type: "string", default: "demo-voice" } },
+    },
+    route: { upstream_model: preset.upstream, base_url: preset.base_url },
+    multiplier: "1",
+    discount: "1",
   });
-  fireEvent.click(screen.getByRole("button", { name: "保存模型" }));
-  expect(await within(dialog).findByDisplayValue(preset.upstream)).toBeTruthy();
-  expect(screen.getByDisplayValue(preset.base_url)).toBeTruthy();
-  expect(screen.getByLabelText<HTMLInputElement>("采购按次价").value).toBe(
-    "0.123456",
-  );
-  expect(models[0].model).toMatchObject({
-    preset_key: preset.key,
-    modes: ["text2audio"],
-    parameters: { speaker: { type: "string", default: "demo-voice" } },
-  });
-  expect(
-    send.mock.calls.some(
-      ([path]) => path.includes("/verify") || path.endsWith("/routes"),
-    ),
-  ).toBe(false);
+  expect(body).not.toHaveProperty("key");
+  expect(body).not.toHaveProperty("sale_override");
+  expect(body.route).not.toHaveProperty("purchase");
 });
 
 it("shows insufficient verification credits in one centered toast and keeps the unsaved key for retry", async () => {
@@ -1226,9 +1594,20 @@ it("enables a Seedance channel after a zero-credit credential check", async () =
     if (path.endsWith("configuration")) {
       return {
         models: [{ model, enabled: live, draft: !live }],
-        onboarding: [draft],
-        routes: [],
-        credentials: [],
+        onboarding: [
+          live ? { ...draft, state: "active", available: true } : draft,
+        ],
+        routes: live
+          ? [
+              {
+                route: { ...mediaRoute, id: verificationID, model_id: modelID },
+                enabled: true,
+              },
+            ]
+          : [],
+        credentials: live
+          ? [{ id: credential, supplier_id: supplier, state: "active" }]
+          : [],
         quotas: [],
         unknown: [],
       };
@@ -1255,6 +1634,80 @@ it("enables a Seedance channel after a zero-credit credential check", async () =
     }),
   );
   expect(within(dialog).getByRole("status").textContent).toBe("可用");
+  expect(
+    within(dialog).getByText("已通过只读鉴权，接入时未执行生成试跑。"),
+  ).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "更换型号" }));
+  fireEvent.click(
+    await within(dialog).findByRole("option", { name: /^text\/default.*可用/ }),
+  );
+  expect(await within(dialog).findByText("可用")).toBeTruthy();
+  expect(within(dialog).queryByLabelText("API Key")).toBeNull();
+  expect(
+    send.mock.calls.filter(([path]) => path.endsWith("/verify")),
+  ).toHaveLength(1);
+});
+
+it("follows the original paid verification to completion without another confirmation", async () => {
+  let submitted = false;
+  const path = `/api/ai/admin/onboarding/${verificationID}`;
+  send.mockImplementation(async (url: string) => {
+    if (url.endsWith("/configuration"))
+      return {
+        models: [{ model, enabled: submitted, draft: !submitted }],
+        onboarding: [review],
+      };
+    if (url === path + "/verify") {
+      submitted = true;
+      return { ...review, state: "verifying" };
+    }
+    if (url === path)
+      return submitted
+        ? {
+            ...review,
+            state: "active",
+            available: true,
+            progress: [{ request_id: credential, state: "settled" }],
+          }
+        : review;
+    throw new Error("Unexpected request " + url);
+  });
+  render(<AiServiceAdmin entry="providers" />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+  const dialog = screen.getByRole("dialog", { name: "新增接入" });
+  fireEvent.click(
+    within(dialog).getByRole("option", { name: /^text\/default/ }),
+  );
+  fireEvent.change(await within(dialog).findByLabelText("API Key"), {
+    target: { value: "fixture-key" },
+  });
+  fireEvent.click(
+    within(dialog).getByRole("checkbox", { name: /确认生成试跑/ }),
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认并试跑" }));
+  expect(await within(dialog).findByText("可用")).toBeTruthy();
+  expect(
+    within(dialog).getByText("生成试跑已完成，已结算 1 次。"),
+  ).toBeTruthy();
+  expect(
+    send.mock.calls.filter(([url]) => url === path + "/verify"),
+  ).toHaveLength(1);
+});
+
+it("requires a positive availability receipt before declaring a saved connection usable", async () => {
+  send.mockImplementation(async (url: string) =>
+    url.endsWith("/configuration")
+      ? { models: [{ model, enabled: true }], onboarding: [review] }
+      : { ...review, state: "active" },
+  );
+  render(<AiServiceAdmin entry="providers" />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+  const dialog = screen.getByRole("dialog", { name: "新增接入" });
+  fireEvent.click(
+    within(dialog).getByRole("option", { name: /^text\/default/ }),
+  );
+  expect(await within(dialog).findByText("可用状态待核实")).toBeTruthy();
+  expect(within(dialog).queryByText("可用")).toBeNull();
 });
 
 it("previews whole credits and publishes only the edited sale price", async () => {
@@ -1314,5 +1767,139 @@ it("previews whole credits and publishes only the edited sale price", async () =
       method: "PUT",
       data: { version: 3, price: editedPrice },
     }),
+  ]);
+});
+
+it("previews the current supplier snapshot at 1× with no discount and waits for explicit publication", async () => {
+  const preset = {
+    key: "version/source",
+    provider: "火山方舟",
+    adapter: "volcengine_ark",
+    name: "供应商模型",
+    upstream: "supplier-sku",
+    base_url: "https://ark.cn-beijing.volces.com/api/v3",
+    capability: "text.generate",
+    fields: [],
+    rates: [],
+    currency: "CNY",
+    price_snapshot: "3".repeat(64),
+  };
+  const current = {
+    ...model,
+    preset_key: preset.key,
+    sale_version: 4,
+    price: { ...price, multiplier: "1.5", discount: "0.8" },
+  };
+  const saleURL = `/api/ai/admin/models/${modelID}/price`;
+  const route = {
+    ...mediaRoute,
+    id: verificationID,
+    protocol: "chat",
+    base_url: preset.base_url,
+    upstream_model: preset.upstream,
+  };
+  send.mockImplementation(async (path: string) => {
+    if (path.endsWith("/configuration"))
+      return {
+        models: [{ model: current, enabled: true }],
+        model_presets: [preset],
+        routes: [{ route, provider_key: preset.adapter, enabled: true }],
+        credentials: [
+          { id: credential, supplier_id: supplier, state: "active" },
+        ],
+      };
+    if (path === `${saleURL}/preview`) return { credits: 9 };
+    if (path === saleURL) return { ...current, sale_version: 5, price };
+    throw new Error("Unexpected request: " + path);
+  });
+  render(<AiServiceAdmin entityID={modelID} />);
+  const restore = await screen.findByRole("button", { name: "恢复默认定价" });
+  expect(screen.getByLabelText<HTMLInputElement>("倍率").value).toBe("1.5");
+  expect(screen.getByLabelText<HTMLInputElement>("折扣").value).toBe("0.8");
+  fireEvent.click(restore);
+  const prompt = await screen.findByRole("alertdialog");
+  expect(
+    within(prompt).getByText(/1 倍和 10 折，本次样例预计 9 积分/),
+  ).toBeTruthy();
+  const policy = {
+    version: 4,
+    pricing_mode: "supplier",
+    expected_snapshot: preset.price_snapshot,
+    price: expect.objectContaining({ multiplier: "1", discount: "1" }),
+  };
+  expect(send).toHaveBeenCalledWith(
+    `${saleURL}/preview`,
+    expect.objectContaining({
+      data: expect.objectContaining({
+        ...policy,
+        usage: { input: 1000, output: 1000 },
+      }),
+    }),
+  );
+  expect(send.mock.calls.filter(([path]) => path === saleURL)).toHaveLength(0);
+  const publish = within(prompt).getByRole<HTMLButtonElement>("button", {
+    name: "确认发布",
+  });
+  await waitFor(() => expect(publish.disabled).toBe(false));
+  fireEvent.click(publish);
+  await findFeedback("售价已发布。");
+  expect(send.mock.calls.filter(([path]) => path === saleURL)).toEqual([
+    [
+      saleURL,
+      expect.objectContaining({
+        method: "PUT",
+        data: expect.objectContaining(policy),
+      }),
+    ],
+  ]);
+});
+
+it("reads official service pricing and links to the supplier channel without making a change", async () => {
+  send.mockResolvedValueOnce({
+    model_presets: [
+      {
+        key: "version/seed",
+        provider: "火山方舟",
+        adapter: "volcengine_ark",
+        name: "Seed",
+        upstream: "doubao-seed",
+        capability: "text.generate",
+        rates: ["输入 ¥6、输出 ¥30 / 百万 Token"],
+        price_source_url: "https://www.volcengine.com/docs/82379",
+      },
+      {
+        key: "version/gpt",
+        provider: "OpenAI",
+        adapter: "openai",
+        name: "GPT Image",
+        upstream: "gpt-image",
+        capability: "image.generate",
+        rates: ["按图像 Token 计费"],
+      },
+    ],
+  });
+  render(<AiServiceAdmin entry="suppliers" />);
+  const table = await screen.findByRole("table", { name: "供应商服务" });
+  expect(within(table).getByText("GPT Image")).toBeTruthy();
+  await chooseOption("供应商", "火山方舟");
+  expect(within(table).queryByText("GPT Image")).toBeNull();
+
+  fireEvent.click(within(table).getByRole("button", { name: "查看 Seed" }));
+  const dialog = screen.getByRole("dialog", { name: "Seed" });
+  expect(
+    within(dialog).getByText("输入 ¥6、输出 ¥30 / 百万 Token"),
+  ).toBeTruthy();
+  expect(
+    within(dialog)
+      .getByRole("link", { name: "供应商价目" })
+      .getAttribute("href"),
+  ).toBe("https://www.volcengine.com/docs/82379");
+  expect(
+    within(dialog)
+      .getByRole("link", { name: "前往接入渠道" })
+      .getAttribute("href"),
+  ).toBe("/providers?provider=volcengine_ark");
+  expect(send.mock.calls.map(([path]) => path)).toEqual([
+    "/api/ai/admin/configuration",
   ]);
 });

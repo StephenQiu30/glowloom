@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import {
   ArrowLeft,
   RefreshCw,
@@ -27,6 +27,7 @@ import { FieldGroup } from "@/components/ui/field";
 import { AiServiceAction } from "./admin-action";
 import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import {
+  arkEmbedding,
   isReadOnlyKeyCheck,
   loadOnboarding,
   rollbackOnboarding,
@@ -92,12 +93,12 @@ export function OnboardingPanel({
   const [readError, setReadError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [keyEntered, setKeyEntered] = useState(false);
+  const trackingTrial = useRef(false);
   const readID = review?.id ?? id;
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let verifying = false;
     async function read() {
       try {
         const next = await loadOnboarding(readID, controller.signal);
@@ -105,9 +106,10 @@ export function OnboardingPanel({
         setReview(next);
         setReadError(false);
         if (next.state === "verifying") {
-          verifying = true;
+          trackingTrial.current = true;
           timer = setTimeout(read, 5000);
-        } else if (verifying) {
+        } else if (trackingTrial.current) {
+          trackingTrial.current = false;
           refreshConfiguration();
         }
       } catch {
@@ -126,9 +128,11 @@ export function OnboardingPanel({
   const unknown = review?.progress.some((record) => record.state === "unknown");
   const availability =
     review?.state === "active"
-      ? review.available === false
-        ? "不可用"
-        : "可用"
+      ? review.available === true
+        ? "可用"
+        : review.available === false
+          ? "不可用"
+          : "可用状态待核实"
       : review?.state === "verifying" && !unknown
         ? "验证中"
         : review?.state === "prepared"
@@ -137,6 +141,8 @@ export function OnboardingPanel({
   const model = models.find(
     ({ model }) => model.id === review?.model_id,
   )?.model;
+  const trialLabel =
+    model?.protocol === arkEmbedding.protocol ? "向量试跑" : "生成试跑";
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {(back || readError) && (
@@ -182,6 +188,26 @@ export function OnboardingPanel({
       )}
       {review && (
         <>
+          {review.state === "active" && keyCheck && (
+            <p className="text-sm text-muted-foreground">
+              已通过只读鉴权，接入时未执行生成试跑。
+            </p>
+          )}
+          {review.state === "active" &&
+            !keyCheck &&
+            review.plan.probes.length > 0 &&
+            review.progress.length === review.plan.probes.length &&
+            review.progress.every(({ state }) => state === "settled") && (
+              <p className="text-sm text-muted-foreground">
+                {trialLabel}已完成，已结算 {review.progress.length} 次。
+              </p>
+            )}
+          {review.sale_example && (
+            <p className="text-sm text-muted-foreground">
+              售价示例 · {review.sale_example.label} ·{" "}
+              {review.sale_example.credits} 积分
+            </p>
+          )}
           {back && (
             <>
               <div className="flex flex-col gap-1">
@@ -215,29 +241,29 @@ export function OnboardingPanel({
                   />
                 </dl>
               )}
-              {!keyCheck && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-sm font-medium">
-                    验证请求{" "}
-                    <span className="tabular-nums">
-                      {review.plan.probes.length} 次
-                    </span>
-                  </p>
-                  <ul
-                    aria-label="验证用例"
-                    className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground"
-                  >
-                    {review.plan.probes.map((probe) => (
-                      <li key={probe.name}>{probeLabel(probe)}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
             </>
+          )}
+          {!keyCheck && (back || review.state === "prepared") && (
+            <div className="flex flex-col gap-1">
+              <p className="text-sm font-medium">
+                验证请求{" "}
+                <span className="tabular-nums">
+                  {review.plan.probes.length} 次
+                </span>
+              </p>
+              <ul
+                aria-label="验证用例"
+                className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground"
+              >
+                {review.plan.probes.map((probe) => (
+                  <li key={probe.name}>{probeLabel(probe)}</li>
+                ))}
+              </ul>
+            </div>
           )}
           {review.state === "prepared" && !readError && (
             <form
-              aria-label={keyCheck ? "保存接入" : "确认生成试跑"}
+              aria-label={keyCheck ? "保存接入" : `确认${trialLabel}`}
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = event.currentTarget;
@@ -253,13 +279,14 @@ export function OnboardingPanel({
                 void run(
                   async () => {
                     try {
-                      setReview(
-                        await verifyOnboarding(
-                          review,
-                          key,
-                          !keyCheck && trialApproved,
-                        ),
+                      const next = await verifyOnboarding(
+                        review,
+                        key,
+                        !keyCheck && trialApproved,
                       );
+                      setReview(next);
+                      trackingTrial.current = next.state === "verifying";
+                      setRevision((value) => value + 1);
                       clearKey();
                     } catch (cause) {
                       if (
@@ -316,7 +343,7 @@ export function OnboardingPanel({
                       setTrialApproved(checked === true)
                     }
                     disabled={busy}
-                    label={`确认生成试跑，最多使用 ${review.plan.credits} 积分`}
+                    label={`确认${trialLabel}，最多使用 ${review.plan.credits} 积分`}
                   />
                 )}
                 <div>
@@ -374,7 +401,7 @@ export function OnboardingPanel({
               )}
             </Alert>
           )}
-          {back && review.state === "active" && review.available !== false && (
+          {back && review.state === "active" && review.available === true && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <AiServiceAction label="回退该候选" icon={Undo2} />

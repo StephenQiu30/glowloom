@@ -30,17 +30,21 @@ type Selection = NonNullable<
 /** Directory reads only affect the choices; saved bindings remain editable offline. */
 export function CanvasModelSelect({
   type,
+  projectId,
   selected,
   onSelect,
 }: {
   type: string;
+  projectId?: string;
   selected?: Selection;
   onSelect: (selection: Selection) => void;
 }) {
   const statusId = useId();
   const { account, ready, signingOut, refresh } = useAccount();
   const [refreshing, setRefreshing] = useState(false);
-  const scope = accountScope(account);
+  const accountKey = accountScope(account);
+  const scope = projectId ? `${accountKey}/${projectId}` : accountKey;
+  const options = projectId ? { params: { project_id: projectId } } : undefined;
   const identity = useRef<string | null>(scope);
   useEffect(() => {
     identity.current = scope;
@@ -54,10 +58,10 @@ export function CanvasModelSelect({
     async () =>
       unwrap(
         await (type === "image"
-          ? models.listImageGenerationModels()
+          ? models.listImageGenerationModels(options)
           : type === "video"
-            ? models.listVideoGenerationModels()
-            : models.listTextGenerationModels()),
+            ? models.listVideoGenerationModels(options)
+            : models.listTextGenerationModels(options)),
       ),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
@@ -93,7 +97,7 @@ export function CanvasModelSelect({
         const session = await refresh();
         if (!session) throw new Error("暂时无法读取权限，请稍后重试");
         // The new account scope owns its own request; never revalidate the old one.
-        if (accountScope(session.account ?? null) !== scope) return;
+        if (accountScope(session.account ?? null) !== accountKey) return;
       }
       if (identity.current === scope)
         await catalog.mutate(undefined, {

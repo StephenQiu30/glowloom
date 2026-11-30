@@ -36,40 +36,56 @@ import { seedanceReferenceHint } from "@/components/canvas/runtime/components/ge
 /** Parameter choices reuse the existing generation service, with native typed values. */
 export function CanvasGenerationParameters({
   type,
+  projectId,
   parameters,
   onChange,
   hasReferences = false,
 }: {
   type: string;
+  projectId?: string;
   parameters?: CanvasContract.CanvasNodeParametersDTO;
   onChange: (parameters: CanvasContract.CanvasNodeParametersDTO) => void;
   hasReferences?: boolean;
 }) {
   const prefix = useId();
   const { account, ready, signingOut } = useAccount();
+  const accountKey = accountScope(account);
+  const scope = projectId ? `${accountKey}/${projectId}` : accountKey;
+  const projectOptions = projectId
+    ? { params: { project_id: projectId } }
+    : undefined;
   const options = useSWR(
     ready && account && !signingOut && ["image", "video"].includes(type)
       ? [
           "canvas-generation-options",
-          accountScope(account),
+          scope,
           type,
           parameters?.modelSelection?.connectionId,
           parameters?.modelSelection?.modelId,
         ]
       : null,
-    async () => unwrap(await api.getGenerationOptions({ modality: type })),
+    async () =>
+      unwrap(
+        await api.getGenerationOptions(
+          {
+            modality: type,
+            release_id: parameters?.modelSelection?.modelId,
+          },
+          projectOptions,
+        ),
+      ),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );
   useErrorNotification(options.error, "生成参数读取失败");
   const catalog = useSWR(
     ready && account && !signingOut && ["image", "video"].includes(type)
-      ? ["canvas-node-models", accountScope(account), type]
+      ? ["canvas-node-models", scope, type]
       : null,
     async () =>
       unwrap(
         type === "image"
-          ? await api.listImageGenerationModels()
-          : await api.listVideoGenerationModels(),
+          ? await api.listImageGenerationModels(projectOptions)
+          : await api.listVideoGenerationModels(projectOptions),
       ),
     { shouldRetryOnError: false, revalidateOnFocus: false },
   );

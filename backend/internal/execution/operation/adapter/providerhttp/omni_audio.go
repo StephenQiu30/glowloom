@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
@@ -21,7 +22,7 @@ var audioMention = regexp.MustCompile(`@音频([0-9]+)`)
 
 func (c *Client) submitOmniAudio(ctx context.Context, in application.GenerationRequest, key string) (application.GenerationResult, error) {
 	invalid := application.GenerationResult{Outcome: application.ProviderOutcomeNotSubmitted, ErrorCode: "invalid_provider_request"}
-	if in.Config.Validate() != nil || !validKey(key) || in.ModelID != "seed-audio-1.0" || in.Mode != "omni_audio" || in.Capability != "audio.generate" || in.OutputCount != 1 || in.EndpointTag != "" || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > 3000 || len(in.References) > 3 {
+	if in.Config.Validate() != nil || !validKey(key) || in.ModelID != catalog.VolcengineOmniAudioModel || in.Mode != "omni_audio" || in.Capability != "audio.generate" || in.OutputCount != 1 || in.EndpointTag != "" || strings.TrimSpace(in.Prompt) == "" || utf8.RuneCountInString(in.Prompt) > 3000 || len(in.References) > 3 {
 		return invalid, nil
 	}
 	refs := []map[string]string{}

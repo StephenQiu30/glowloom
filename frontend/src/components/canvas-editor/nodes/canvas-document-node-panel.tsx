@@ -22,6 +22,7 @@ import type { CanvasPendingForms } from "../types/canvas-recovery.ts";
 
 export function CanvasDocumentNodePanel({
   node,
+  projectId,
   onChange,
   onClose,
   nodes = [],
@@ -115,6 +116,7 @@ export function CanvasDocumentNodePanel({
         {supported && !processing && (
           <CanvasModelSelect
             key={node.id}
+            projectId={projectId}
             type={node.type}
             selected={selected}
             onSelect={(modelSelection) =>
@@ -130,6 +132,7 @@ export function CanvasDocumentNodePanel({
         )}
         {["image", "video"].includes(node.type) && selected && (
           <CanvasGenerationParameters
+            projectId={projectId}
             type={node.type}
             parameters={parameters}
             hasReferences={

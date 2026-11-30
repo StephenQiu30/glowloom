@@ -35,37 +35,71 @@ it("相同媒体类型的语音和音乐、视频和数字人不会混入对方�
     "motion",
   ]);
 });
-it("必填素材未添加时保留动作模式，并显示素材问题而不是要求提示词", () => {
+it.each([
+  ["motion", "driving_video", "video", "动作视频"],
+  ["avatar", "driving_audio", "audio", "讲话音频"],
+] as const)("%s 模式校验角色图片和 %s 素材", (mode, role, kind, label) => {
   const draft = {
     ...emptyPromptDraft(),
-    modelVersion: "motion",
-    mode: "motion",
+    modelVersion: mode,
+    mode,
   };
   const model: API.ModelResponse = {
     available: true,
-    mode_availability: [{ mode: "motion", available: true }],
+    mode_availability: [{ mode, available: true }],
     status: "active",
     provider_status: "active",
     credential_present: true,
-    input_roles: ["character_image", "driving_video"],
+    input_roles: ["prompt", "character_image", role],
     current_version: {
-      id: "motion",
-      modes: ["motion"],
+      id: mode,
+      modes: [mode],
       param_schema: [],
       limits: {
         max_outputs: 1,
         roles: {
           character_image: { types: ["image"], min_count: 1, max_count: 1 },
-          driving_video: { types: ["video"], min_count: 1, max_count: 1 },
+          [role]: { types: [kind], min_count: 1, max_count: 1 },
         },
       },
     },
   };
-  expect(referenceMode(draft, model)).toBe("motion");
+  expect(referenceMode(draft, model)).toBe(mode);
   expect(editorIssues(draft, model)).toEqual([
     "请添加角色图片。",
-    "请添加动作视频。",
+    `请添加${label}。`,
   ]);
+  const referenced = {
+    ...draft,
+    references: (
+      [
+        ["character_image", "image"],
+        [role, kind],
+      ] as const
+    ).map(([role, mediaKind], order) => ({
+      id: role,
+      role,
+      mediaKind,
+      order,
+      bindingGeneration: 1,
+      source: { kind: "media" as const, sourceId: role, sourceVersion: "3" },
+    })),
+  };
+  expect(referenceMode(referenced, model)).toBe(mode);
+  expect(editorIssues(referenced, model)).toEqual([]);
+  const textOnly: API.ModelResponse = {
+    ...model,
+    input_roles: ["prompt"],
+    mode_availability: [{ mode: "text2video", available: true }],
+    current_version: {
+      ...model.current_version,
+      modes: ["text2video"],
+      limits: { max_outputs: 1 },
+    },
+  };
+  expect(
+    referenceMode({ ...referenced, mode: "text2video" }, textOnly),
+  ).toBeNull();
 });
 it("纯音乐模式不会被无素材模式推断重置为歌曲", () => {
   const draft = {

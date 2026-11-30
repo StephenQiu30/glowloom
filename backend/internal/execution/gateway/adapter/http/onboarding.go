@@ -39,6 +39,10 @@ func (h *Handler) model(c *gin.Context) {
 		problem(c, err)
 		return
 	}
+	if in.Price.Source != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
 	if err := h.store(identityhttp.Principal(c)).StageModel(c.Request.Context(), in); err != nil {
 		problem(c, err)
 		return
@@ -61,8 +65,12 @@ func (h *Handler) route(c *gin.Context) {
 		problem(c, err)
 		return
 	}
+	if in.Route.Purchase.Source != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
 	if in.Verification == "" {
-		in.Verification = application.ReadOnlyKeyVerification
+		in.Verification = application.DefaultOnboardingVerification(in.Route.Protocol)
 	}
 	store := h.store(identityhttp.Principal(c))
 	if err := store.PrepareOnboarding(c.Request.Context(), in); err != nil {
@@ -70,6 +78,29 @@ func (h *Handler) route(c *gin.Context) {
 		return
 	}
 	writeOnboardingReview(c, store, in.Route.ID, http.StatusCreated)
+}
+
+// prepareOnboarding freezes the model, effective prices and candidate in one transaction.
+// @Summary 按供应商或自定义费率一次准备模型及渠道
+// @ID prepareAiOnboarding
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param input body application.PrepareOnboardingInput true "模型、渠道、定价与验证范围，不含密钥"
+// @Success 201 {object} pg.OnboardingReview
+// @Router /api/ai/admin/onboarding [post]
+func (h *Handler) prepareOnboarding(c *gin.Context) {
+	var input application.PrepareOnboardingInput
+	if err := bindOnboarding(c, 1<<20, &input); err != nil {
+		problem(c, err)
+		return
+	}
+	review, err := h.store(identityhttp.Principal(c)).PrepareModelOnboarding(c.Request.Context(), input)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, review)
 }
 
 // quickOnboarding 依审核预设准备无密钥验证候选.

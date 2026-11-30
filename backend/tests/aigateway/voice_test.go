@@ -78,11 +78,19 @@ func TestGatewayVoiceQueuePrivateRecoveryActualPersonalMedia(t *testing.T) {
 	require.True(t, options.Available)
 	found := false
 	for _, option := range options.Models {
-		found = found || option.ReleaseID == m.ID
+		if option.ReleaseID == m.ID {
+			found = true
+			require.Equal(t, "fixture-speaker", option.DefaultVoiceKey)
+			require.Equal(t, []subject.VoiceOption{{Key: "fixture-speaker", Name: "fixture-speaker"}}, option.Voices)
+		}
 	}
 	require.True(t, found)
 	key := uuid.New()
 	in := subject.CreateVoiceJobInput{DraftIntentID: uuid.New(), ReleaseID: m.ID, VoiceKey: "fixture-speaker", Name: "示例配音", Text: "hello audio"}
+	other := in
+	other.VoiceKey = "not-in-model-contract"
+	_, err = voice.Create(t.Context(), a, key, other)
+	require.ErrorIs(t, err, subject.ErrInvalidVoiceJob)
 	job, err := voice.Create(t.Context(), a, key, in)
 	require.NoError(t, err)
 	require.Equal(t, "queued", job.Status)

@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+// Fixed upstream IDs identify the native media protocols accepted by these drivers.
+const (
+	VolcengineAvatarModel    = "jimeng_realman_avatar_picture_omni_v15"
+	VolcengineMotionModel    = "jimeng_dreamactor_m20_gen_video"
+	VolcengineOmniAudioModel = "seed-audio-1.0"
+)
+
 // AdapterSpecification declares the protocol invariants, endpoint rules,
 // allowed generation parameters, and candidate model loaders for a provider adapter.
 type AdapterSpecification struct {

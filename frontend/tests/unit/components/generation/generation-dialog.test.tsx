@@ -261,6 +261,79 @@ it("动作模仿通过统一参考入口添加内容且没有可见正文", asyn
   expect(api.quote).not.toHaveBeenCalled();
 });
 
+it("动作模仿用已发布模型的角色图片和驱动视频检查费用", async () => {
+  const composer = {
+    ...emptyPromptDraft(),
+    mode: "motion",
+    modelVersion: version,
+  };
+  const inputs = [
+    mediaBinding({ id, kind: "image", revision: 3 }, "character_image"),
+    mediaBinding(
+      { id: project.canvas_id, kind: "video", revision: 2 },
+      "driving_video",
+    ),
+  ];
+  for (const input of inputs) {
+    input.order = composer.references.length;
+    composer.references.push(input);
+    composer.labelState.allocations[input.id] = {
+      labelKind: input.mediaKind,
+      ordinal: 1,
+    };
+    composer.labelState.highWater[input.mediaKind] = 1;
+  }
+  api.models.mockResolvedValue({
+    items: [
+      {
+        id: version,
+        display_name: "动作模仿",
+        key: "motion",
+        capability: "video.generate",
+        available: true,
+        mode_availability: [{ mode: "motion", available: true }],
+        input_roles: ["prompt", "character_image", "driving_video"],
+        current_version: {
+          id: version,
+          modes: ["motion"],
+          param_schema: [],
+          limits: {
+            max_outputs: 1,
+            roles: {
+              character_image: { types: ["image"], min_count: 1, max_count: 1 },
+              driving_video: { types: ["video"], min_count: 1, max_count: 1 },
+            },
+          },
+        },
+      },
+    ],
+  });
+  render(
+    <RichGeneration
+      projectID={project.id}
+      presentation="home"
+      seed={{
+        project,
+        prompt: "",
+        capability: "video",
+        creationType: "motion",
+        composer,
+      }}
+    />,
+  );
+  await screen.findByLabelText("动作模仿创作编辑器");
+  const quoteAction = screen.getByRole("button", { name: "检查费用" });
+  await waitFor(() => expect(quoteAction.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(quoteAction);
+  await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
+  expect(api.create.mock.calls[0][1].draft).toMatchObject({
+    modelVersion: version,
+    mode: "motion",
+    references: inputs,
+  });
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
 it("首页内联富文本保存正文并保留草稿找回入口，不触发报价", async () => {
   const onDraftReady = vi.fn();
   api.drafts.mockResolvedValue({ items: [] });
@@ -301,7 +374,7 @@ it("首页内联富文本保存正文并保留草稿找回入口，不触发报�
   expect(api.quote).not.toHaveBeenCalled();
   expect(api.confirm).not.toHaveBeenCalled();
 });
-async function open(reference = false) {
+async function open(reference = false, firstModeLabel = "text_to_image") {
   render(
     <GenerationDialog
       seed={{
@@ -328,7 +401,7 @@ async function open(reference = false) {
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "生成模式" }).textContent,
-    ).toContain("text_to_image"),
+    ).toContain(firstModeLabel),
   );
 }
 
@@ -987,45 +1060,55 @@ it("更新费用时释放旧报价失败，不创建另一报价或执行确认"
   expect(screen.queryByRole("button", { name: "确认生成" })).toBeNull();
 });
 
-it("画布参考保留版本与模型角色，选择图生图模式后先保存草稿再报价", async () => {
-  const models = await api.models();
-  models.items[0].input_roles = ["reference_image"];
-  models.items[0].current_version.modes = ["text_to_image", "image_to_image"];
-  models.items[0].mode_availability = [
-    { mode: "text_to_image", available: true },
-    { mode: "image_to_image", available: true },
-  ];
-  models.items[0].current_version.limits.roles = {
-    reference_image: { types: ["image"], for_modes: ["image_to_image"] },
-  };
-  await open(true);
-  expect(
-    screen.getByRole("button", { name: "检查费用" }).hasAttribute("disabled"),
-  ).toBe(true);
-  fireEvent.keyDown(screen.getByRole("combobox", { name: "生成模式" }), {
-    key: "ArrowDown",
-  });
-  fireEvent.click(
-    await screen.findByRole("option", { name: "image_to_image" }),
-  );
-  await waitFor(() =>
+it.each([
+  ["text_to_image", "image_to_image", "text_to_image", "image_to_image"],
+  ["text2image", "image2image", "文生图", "图生图"],
+])(
+  "画布在 %s / %s 下按模型角色和素材版本保存图生图草稿再报价",
+  async (textMode, imageMode, textLabel, imageLabel) => {
+    const models = await api.models();
+    models.items[0].input_roles = ["reference_image"];
+    models.items[0].current_version.modes = [textMode, imageMode];
+    models.items[0].mode_availability = [
+      { mode: textMode, available: true },
+      { mode: imageMode, available: true },
+    ];
+    models.items[0].current_version.limits.roles = {
+      reference_image: {
+        types: ["image"],
+        min_count: 1,
+        for_modes: [imageMode],
+      },
+    };
+    await open(true, textLabel);
     expect(
       screen.getByRole("button", { name: "检查费用" }).hasAttribute("disabled"),
-    ).toBe(false),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
-  await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
-  const draft = api.save.mock.calls[0][1].draft;
-  expect(draft.mode).toBe("image_to_image");
-  expect(draft.references).toEqual([
-    expect.objectContaining({
-      role: "reference_image",
-      source: { kind: "media", sourceId: id, sourceVersion: "3" },
-    }),
-  ]);
-  expect(api.quote.mock.calls[0][1].input_source.revision).toBe(2);
-  expect(api.confirm).not.toHaveBeenCalled();
-});
+    ).toBe(true);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "生成模式" }), {
+      key: "ArrowDown",
+    });
+    fireEvent.click(await screen.findByRole("option", { name: imageLabel }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "检查费用" })
+          .hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
+    await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
+    const draft = api.save.mock.calls[0][1].draft;
+    expect(draft.mode).toBe(imageMode);
+    expect(draft.references).toEqual([
+      expect.objectContaining({
+        role: "reference_image",
+        source: { kind: "media", sourceId: id, sourceVersion: "3" },
+      }),
+    ]);
+    expect(api.quote.mock.calls[0][1].input_source.revision).toBe(2);
+    expect(api.confirm).not.toHaveBeenCalled();
+  },
+);
 
 it("模型不支持参考时必须明确移除参考和标签，不能静默丢弃", async () => {
   await open(true);

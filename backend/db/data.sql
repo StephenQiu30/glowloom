@@ -201,6 +201,13 @@ JOIN catalog.provider_preset_version version ON version.preset_id=preset.id AND 
 ON CONFLICT (preset_version_id,model_key) DO UPDATE
 SET ordinal=EXCLUDED.ordinal,payload=EXCLUDED.payload,content_hash=EXCLUDED.content_hash;
 
+-- CFETS CNY central parity, 2026-11-27. Freeze this reference in newly issued
+-- prices and preserve the supplier's original USD rate separately.
+INSERT INTO catalog.currency_conversion_reference(currency, observed_on, rate_to_cny, source_url)
+VALUES ('USD', DATE '2026-11-27', 6.7075, 'https://www.chinamoney.org.cn/english/bmkcpr/index.html?tab=2')
+ON CONFLICT (currency, observed_on) DO UPDATE
+SET rate_to_cny=EXCLUDED.rate_to_cny,source_url=EXCLUDED.source_url;
+
 -- Built-in public pricing references. Apply after schema.sql as the schema owner.
 -- This seed contains no connection, credential, account pricing, or release data.
 WITH sources AS (
@@ -593,21 +600,22 @@ SET video_estimate = profiles.estimate,
 FROM profiles
 WHERE price.adapter_key = 'volcengine_ark' AND price.provider_model_id = profiles.model_id;
 
--- Reviewed initial sale tiers are independent snapshots of the public purchase reference.
--- media probes have no assets and enable only the text-to-video release contract.
+-- Quick onboarding freezes the official text-to-video rate as both the initial
+-- sale price and procurement price for the selected output contract.
 UPDATE catalog.model_price_preset p
 SET quick_onboarding = jsonb_build_object(
     'resolution','720p','ratio','16:9','test_duration_seconds',5,
     'test_prompt','固定机位，窗边的白色陶瓷杯冒着蒸汽，背景虚化，自然日光。',
-    'sale_micros_per_million', seed.sale_micros_per_million,
     'concurrency',2,'rpm',30
 )
-FROM (VALUES ('doubao-seedance-2-0-mini-260615',23000000),
-             ('doubao-seedance-2-0-fast-260128',37000000),
-             ('doubao-seedance-2-0-260128',46000000),
-             ('doubao-seedance-2-5-flash-261115',46000000),
-             ('doubao-seedance-2-5-260628',70000000)) seed(model_id,sale_micros_per_million)
-WHERE p.provider_model_id=seed.model_id AND p.adapter_key='volcengine_ark';
+WHERE p.adapter_key = 'volcengine_ark'
+  AND p.provider_model_id IN (
+      'doubao-seedance-2-0-mini-260615',
+      'doubao-seedance-2-0-fast-260128',
+      'doubao-seedance-2-0-260128',
+      'doubao-seedance-2-5-flash-261115',
+      'doubao-seedance-2-5-260628'
+  );
 
 -- https://www.volcengine.com/docs/82379/1330310 (2026-11-13), images/minute.
 INSERT INTO catalog.model_image_limit(adapter_key,provider_model_id,images_per_minute) VALUES
@@ -619,3 +627,18 @@ INSERT INTO catalog.model_image_limit(adapter_key,provider_model_id,images_per_m
  ('volcengine_ark','doubao-seedream-4-5-251128',500),
  ('volcengine_ark','doubao-seedream-4-0-250828',500)
 ON CONFLICT(adapter_key,provider_model_id) DO UPDATE SET images_per_minute=excluded.images_per_minute;
+
+-- Native text-only retrieval uses the exact Ark model documented at
+-- https://docs.volcengine.com/docs/ark/vectorization?lang=zh .
+-- The official image-input rate is a reference only for this text contract.
+INSERT INTO catalog.model_price_preset
+    (adapter_key,provider_model_id,currency,source_url,reference_lines,official_price,official_price_observed_on,unit,rule)
+VALUES ('volcengine_ark','doubao-embedding-vision-251215','CNY',
+        'https://docs.volcengine.com/docs/ark/model-pricing?lang=zh',
+        '["文本输入 ¥0.70 / 百万 Token"]'::jsonb,
+        '{"unit":"per_million_tokens","text_input":"0.70","image_input":"1.80","display_name":"豆包文本向量"}'::jsonb,
+        DATE '2026-11-30','per_1k_tokens','{"input_micros_per_1k":700}'::jsonb)
+ON CONFLICT (adapter_key,provider_model_id) DO UPDATE SET
+    currency=EXCLUDED.currency,source_url=EXCLUDED.source_url,reference_lines=EXCLUDED.reference_lines,
+    official_price=EXCLUDED.official_price,official_price_observed_on=EXCLUDED.official_price_observed_on,
+    unit=EXCLUDED.unit,rule=EXCLUDED.rule;

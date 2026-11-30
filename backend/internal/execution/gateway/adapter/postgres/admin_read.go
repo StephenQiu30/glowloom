@@ -73,10 +73,15 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 		}
 		out["onboarding"] = candidates
 		var routes []struct {
-			Document []byte
-			Enabled  bool
+			Document          []byte
+			Enabled           bool
+			PendingOnboarding bool
 		}
-		if err := tx.Raw("SELECT document,enabled FROM ai.route_current WHERE deleted_at IS NULL AND document->>'protocol'<>'local' ORDER BY model_id,priority,id LIMIT 1000").Scan(&routes).Error; err != nil {
+		if err := tx.Raw(`SELECT r.document,r.enabled,
+ COALESCE(o.state IN ('prepared','verifying','failed','stale'),false) AS pending_onboarding
+ FROM ai.route_current r LEFT JOIN ai.onboarding o ON o.id=r.id
+ WHERE r.deleted_at IS NULL AND r.document->>'protocol'<>'local'
+ ORDER BY r.model_id,r.priority,r.id LIMIT 1000`).Scan(&routes).Error; err != nil {
 			return err
 		}
 		supplies := []map[string]any{}
@@ -85,7 +90,10 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 			if json.Unmarshal(row.Document, &route) != nil {
 				return domain.ErrInvalid
 			}
-			supplies = append(supplies, map[string]any{"route": route, "enabled": row.Enabled, "provider_key": routeProviderKey(route)})
+			supplies = append(supplies, map[string]any{
+				"route": route, "enabled": row.Enabled, "provider_key": routeProviderKey(route),
+				"pending_onboarding": row.PendingOnboarding,
+			})
 		}
 		out["routes"] = supplies
 		var credentials []struct {

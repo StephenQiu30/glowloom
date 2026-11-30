@@ -26,14 +26,14 @@ type ArkQuickOnboarding struct {
 	RPM                  int    `json:"rpm"`
 }
 
-// SeedanceDraft compiles the fixed video release from its own sale tier and the current
-// reviewed public purchase tariff. The resulting version freezes both inputs.
+// SeedanceDraft freezes the reviewed public tariff for a fixed video release.
+// An explicitly reviewed sale rate can override the initial procurement rate.
 func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEstimateProfile) (Model, Price, MediaInput, error) {
 	rates := profile.Resolutions[p.Resolution]
 	size, ok := rates.Geometries[p.Ratio]
 	if !ok || size.Width <= 0 || size.Height <= 0 || profile.FramesPerSecond <= 0 || profile.PixelsPerToken <= 0 ||
 		profile.MinOutputSeconds <= 0 || p.TestDurationSeconds < profile.MinOutputSeconds || p.TestDurationSeconds > profile.MaxOutputSeconds ||
-		p.SaleMicrosPerMillion <= 0 || rates.CNYPerMillionWithoutVideo <= 0 || rates.CNYPerMillionWithoutVideo > math.MaxInt64/1_000_000 ||
+		p.SaleMicrosPerMillion < 0 || rates.CNYPerMillionWithoutVideo <= 0 || rates.CNYPerMillionWithoutVideo > math.MaxInt64/1_000_000 ||
 		strings.TrimSpace(p.TestPrompt) == "" {
 		return Model{}, Price{}, MediaInput{}, ErrInvalid
 	}
@@ -41,9 +41,11 @@ func (p ArkQuickOnboarding) SeedanceDraft(key, name string, profile ArkVideoEsti
 	if err != nil {
 		return Model{}, Price{}, MediaInput{}, err
 	}
-	sale := Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Output: p.SaleMicrosPerMillion}
-	purchase := sale
-	purchase.Output = rates.CNYPerMillionWithoutVideo * 1_000_000
+	purchase := Price{Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1", Output: rates.CNYPerMillionWithoutVideo * 1_000_000}
+	sale := purchase
+	if p.SaleMicrosPerMillion > 0 {
+		sale.Output = p.SaleMicrosPerMillion
+	}
 	purchaseCap, err := purchase.Cost(Usage{Output: limit})
 	if err != nil {
 		return Model{}, Price{}, MediaInput{}, err

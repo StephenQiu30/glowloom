@@ -53,6 +53,7 @@ import {
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { getSession, getMyPreferences } from "@/api/identity";
 import { listProjectModels } from "@/api/models";
+import { readProjectModelCatalog } from "@/lib/project-model-catalog";
 import { getMediaPreview } from "@/api/media";
 import {
   createPromptDraft,
@@ -202,33 +203,6 @@ function errorText(error: unknown) {
     );
   return error instanceof Error ? error.message : "请求失败，请重试。";
 }
-async function readModelCatalog(
-  projectID: string,
-  capability: string,
-  signal?: AbortSignal,
-) {
-  const models: API.ModelResponse[] = [];
-  const cursors = new Set<string>();
-  let cursor: string | undefined;
-  do {
-    const page = await listProjectModels(
-      {
-        project_id: projectID,
-        capability,
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      },
-      { signal },
-    );
-    models.push(...(page.items ?? []));
-    cursor = page.next_cursor ?? undefined;
-    if (cursor) {
-      if (cursors.has(cursor)) throw new RequestError("invalid_receipt");
-      cursors.add(cursor);
-    }
-  } while (cursor);
-  return models;
-}
 export function RichGeneration(props: Props) {
   const [bootKey] = useState(() => crypto.randomUUID()),
     [retry, setRetry] = useState(0),
@@ -249,10 +223,15 @@ export function RichGeneration(props: Props) {
       try {
         const [identity, catalog, preferences] = await Promise.all([
           getSession({ signal: controller.signal }),
-          readModelCatalog(
-            props.projectID,
-            props.seed.reuse?.capability ?? props.seed.capability + ".generate",
-            controller.signal,
+          readProjectModelCatalog(
+            {
+              project_id: props.projectID,
+              capability:
+                props.seed.reuse?.capability ??
+                props.seed.capability + ".generate",
+              limit: 100,
+            },
+            { signal: controller.signal },
           )
             .then((models) => ({ models, error: "" }))
             .catch((error) => ({
@@ -534,10 +513,13 @@ function EditorWorkspace({
     modelRequest.current = controller;
     setReloadingModels(true);
     try {
-      const result = await readModelCatalog(
-        projectID,
-        seed.reuse?.capability ?? seed.capability + ".generate",
-        controller.signal,
+      const result = await readProjectModelCatalog(
+        {
+          project_id: projectID,
+          capability: seed.reuse?.capability ?? seed.capability + ".generate",
+          limit: 100,
+        },
+        { signal: controller.signal },
       );
       if (!controller.signal.aborted) {
         const available = modelsForCreation(result, seed.creationType);
