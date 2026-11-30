@@ -98,6 +98,45 @@ it.each(["selection", "request"] as const)(
     expect(mock.select).toHaveBeenCalledTimes(1);
   },
 );
+it.each([false, true])(
+  "retries an occupied selection after refreshing the space list (pending published=%s)",
+  async (published) => {
+    const view = render(content());
+    await waitFor(() => expect(mock.select).toHaveBeenCalledOnce());
+    if (published) {
+      mock.pending = true;
+      view.rerender(content());
+      expect(mock.select).toHaveBeenCalledOnce();
+    }
+    mock.pending = false;
+    if (!published) mock.spaces = [...mock.spaces];
+    view.rerender(content());
+    await waitFor(() => expect(mock.select).toHaveBeenCalledTimes(2));
+    expect(mock.select).toHaveBeenLastCalledWith(team);
+    expect(screen.queryByTestId("editor")).toBeNull();
+    mock.selected = team;
+    act(() => setCreationScope(team));
+    view.rerender(content());
+    expect(screen.getByTestId("editor").textContent).toBe(team);
+  },
+);
+it("keeps the current selection after the preceding attempt rejects", async () => {
+  const preceding = Promise.withResolvers<void>();
+  mock.select.mockReturnValueOnce(preceding.promise);
+  const view = render(content());
+  await waitFor(() => expect(mock.select).toHaveBeenCalledOnce());
+  mock.spaces = [...mock.spaces];
+  view.rerender(content());
+  await waitFor(() => expect(mock.select).toHaveBeenCalledTimes(2));
+  await act(async () =>
+    preceding.reject(new RequestError("request_unconfirmed")),
+  );
+  expect(screen.queryByText("无法打开画布")).toBeNull();
+  mock.selected = team;
+  act(() => setCreationScope(team));
+  view.rerender(content());
+  expect(screen.getByTestId("editor").textContent).toBe(team);
+});
 it("removes the workspace as soon as its request scope retires", async () => {
   mock.selected = team;
   setCreationScope(team);

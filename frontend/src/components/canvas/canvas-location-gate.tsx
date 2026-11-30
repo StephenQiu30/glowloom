@@ -52,7 +52,10 @@ export function CanvasLocationGate({
     kind: "loading",
   });
   const [attempt, setAttempt] = useState(0);
-  const switching = useRef<string | null>(null);
+  const selectionAttempt = useRef<{
+    scopeID: string;
+    spaceList: API.SpaceView[];
+  } | null>(null);
   const locating = destination.kind === "loading";
 
   useEffect(() => {
@@ -105,22 +108,36 @@ export function CanvasLocationGate({
     !space.spaces.some((item) => item.id === target.scope_id);
   const selectSpace = useEffectEvent((id: string) => space.select(id));
   useEffect(() => {
+    if (space.pending) {
+      selectionAttempt.current = null;
+      return;
+    }
     if (
       !target ||
+      !context?.scopeID ||
+      !context.isCurrent() ||
       unavailableSpace ||
-      space.pending ||
       space.error ||
       space.selected?.id === target.scope_id ||
-      switching.current === target.scope_id
+      (selectionAttempt.current?.scopeID === target.scope_id &&
+        selectionAttempt.current.spaceList === space.spaces)
     )
       return;
-    switching.current = target.scope_id;
-    void selectSpace(target.scope_id).catch(() =>
-      setDestination({ kind: "error", unavailable: false }),
-    );
+    const selection = { scopeID: target.scope_id, spaceList: space.spaces };
+    selectionAttempt.current = selection;
+    let active = true;
+    void selectSpace(selection.scopeID).catch(() => {
+      if (active && context.isCurrent())
+        setDestination({ kind: "error", unavailable: false });
+    });
+    return () => {
+      active = false;
+    };
   }, [
     target,
+    context,
     space.selected?.id,
+    space.spaces,
     space.pending,
     space.error,
     unavailableSpace,
@@ -164,7 +181,7 @@ export function CanvasLocationGate({
           ) : (
             <Button
               onClick={() => {
-                switching.current = null;
+                selectionAttempt.current = null;
                 setDestination({ kind: "loading" });
                 setAttempt((value) => value + 1);
                 if (space.error) void space.refresh();
