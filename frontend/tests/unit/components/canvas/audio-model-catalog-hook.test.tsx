@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { SWRConfig } from "swr";
+import { SWRConfig, type Cache } from "swr";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setCreationScope } from "@/lib/request";
@@ -124,3 +124,68 @@ it("reentering a project loads a new catalog even while its retired request is s
     models: [],
   });
 });
+
+it("keeps the current catalog request through StrictMode effect replay", async () => {
+  mocks.read.mockResolvedValue({ ...identity, status: "ready", models: [] });
+  const { result } = renderHook(() => useCanvasAudioModelCatalog(identity), {
+    wrapper,
+    reactStrictMode: true,
+  });
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledOnce());
+  expect(mocks.read.mock.calls[0][1].aborted).toBe(false);
+  await waitFor(() => expect(result.current.catalog.status).toBe("ready"));
+});
+
+it.each(["project change", "unmount", "unmount with a queued result"] as const)(
+  "keeps the retired SWR entry deleted after %s and late settlement",
+  async (retirement) => {
+    const previous = Promise.withResolvers<unknown>();
+    const cache: Cache = new Map();
+    const writeCache = vi.spyOn(cache, "set");
+    const oldCatalog = { ...identity, status: "ready", models: [] };
+    mocks.read.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({
+      ...identity,
+      projectID: "next",
+      status: "ready",
+      models: [],
+    });
+    const { result, rerender, unmount } = renderHook(
+      ({ projectID }) => useCanvasAudioModelCatalog({ ...identity, projectID }),
+      {
+        wrapper: ({ children }) => (
+          <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+            {children}
+          </SWRConfig>
+        ),
+        initialProps: { projectID: "p" },
+      },
+    );
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledOnce());
+    const signal: AbortSignal = mocks.read.mock.calls[0][1];
+    const original = [...cache.keys()].find((key) =>
+      key.includes("canvas-audio-model-catalog"),
+    )!;
+    expect(cache.get(original)).toBeDefined();
+    if (retirement === "project change") {
+      rerender({ projectID: "next" });
+      await waitFor(() => expect(result.current.catalog.status).toBe("ready"));
+    } else {
+      if (retirement === "unmount with a queued result")
+        previous.resolve(oldCatalog);
+      unmount();
+    }
+    expect(cache.get(original)).toBeUndefined();
+    await act(async () => previous.resolve(oldCatalog));
+    expect(signal.aborted).toBe(true);
+    expect(cache.get(original)).toBeUndefined();
+    expect(writeCache).not.toHaveBeenCalledWith(
+      original,
+      expect.objectContaining({ data: oldCatalog }),
+    );
+    if (retirement === "project change")
+      expect(result.current.catalog).toMatchObject({
+        projectID: "next",
+        status: "ready",
+      });
+  },
+);
