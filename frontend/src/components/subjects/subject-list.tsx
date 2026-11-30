@@ -2,17 +2,9 @@
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Search, UserRound, MapPin, Box } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
-import { PageHeader } from "@/components/layout/page-header";
 import {
   DataPagination,
   type PageSize,
@@ -48,25 +40,13 @@ import { SubjectDetail } from "./subject-detail";
 export function SubjectList({
   projectID,
   kind = "character",
-  onSelect,
-  selectedID,
-  onGenerate,
-  filters,
-  searchQuery,
-  pageTitle,
 }: {
   projectID: string;
   kind?: API.Kind;
-  onSelect?: (s: Subject) => void;
-  selectedID?: string;
-  onGenerate?: (s: Subject) => void;
-  filters?: ReactNode;
-  searchQuery?: string;
-  pageTitle?: string;
 }) {
   const [items, setItems] = useState<Subject[]>([]),
     [cursor, setCursor] = useState<string | undefined>(),
-    [localQuery, setQuery] = useState(""),
+    [query, setQuery] = useState(""),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [retry, setRetry] = useState(0),
@@ -79,7 +59,6 @@ export function SubjectList({
     undefined,
   ]);
   const pageCursor = cursorHistory.at(-1);
-  const query = searchQuery ?? localQuery;
   const read = useCallback(
     async (next?: string, signal?: AbortSignal) => {
       const p = await listBibleEntries(
@@ -153,30 +132,19 @@ export function SubjectList({
     kind === "character" ? UserRound : kind === "location" ? MapPin : Box;
   return (
     <>
-      {pageTitle ? (
-        <PageHeader title={pageTitle} className="mb-(--layout-gap)">
-          <Button onClick={() => setCreate(true)}>新建主体</Button>
-        </PageHeader>
-      ) : null}
       <div className="subject-toolbar">
-        {searchQuery === undefined ? (
-          <InputGroup className="subject-search">
-            <InputGroupAddon>
-              <Search />
-            </InputGroupAddon>
-            <InputGroupInput
-              aria-label="搜索主体"
-              placeholder="搜索本页主体"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              maxLength={100}
-            />
-          </InputGroup>
-        ) : null}
-        {filters ? <div className="subject-filter-group">{filters}</div> : null}
-        {filters ? (
-          <Separator orientation="vertical" className="toolbar-separator" />
-        ) : null}
+        <InputGroup className="subject-search">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label="搜索主体"
+            placeholder="搜索本页主体"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            maxLength={100}
+          />
+        </InputGroup>
         <div className="toolbar-filter-group">
           <Button
             variant={deleted ? "outline" : "secondary"}
@@ -192,29 +160,25 @@ export function SubjectList({
           >
             可用主体
           </Button>
-          {!onSelect && (
-            <Button
-              variant={deleted ? "secondary" : "outline"}
-              disabled={deleted}
-              onClick={() => {
-                pageRequest.current?.abort();
-                setLoading(true);
-                setItems([]);
-                setCursor(undefined);
-                setCursorHistory([undefined]);
-                setDeleted(true);
-              }}
-            >
-              已删除
-            </Button>
-          )}
-        </div>
-        {!pageTitle ? (
-          <Button className="ml-auto" onClick={() => setCreate(true)}>
-            <Plus />
-            创建{kinds[kind]}
+          <Button
+            variant={deleted ? "secondary" : "outline"}
+            disabled={deleted}
+            onClick={() => {
+              pageRequest.current?.abort();
+              setLoading(true);
+              setItems([]);
+              setCursor(undefined);
+              setCursorHistory([undefined]);
+              setDeleted(true);
+            }}
+          >
+            已删除
           </Button>
-        ) : null}
+        </div>
+        <Button className="ml-auto" onClick={() => setCreate(true)}>
+          <Plus />
+          创建{kinds[kind]}
+        </Button>
       </div>
       {error && (
         <ContentState
@@ -268,7 +232,7 @@ export function SubjectList({
         />
       ) : error && shown.length === 0 ? null : (
         <div className="subject-grid">
-          {!pageTitle && !deleted && !query && (
+          {!deleted && !query && (
             <Button
               variant="tile"
               className="subject-create"
@@ -286,8 +250,7 @@ export function SubjectList({
                 variant="ghost"
                 className="subject-card h-auto p-0 whitespace-normal"
                 key={s.head.id}
-                aria-pressed={onSelect ? selectedID === s.head.id : undefined}
-                onClick={() => (onSelect ? onSelect(s) : setSelected(s))}
+                onClick={() => setSelected(s)}
               >
                 <Card variant="media" className="w-full">
                   <CardContent>
@@ -389,15 +352,6 @@ export function SubjectList({
               }
             }
           }}
-          onUse={
-            onSelect ??
-            (onGenerate
-              ? (s) => {
-                  setSelected(null);
-                  onGenerate(s);
-                }
-              : undefined)
-          }
         />
       )}
     </>

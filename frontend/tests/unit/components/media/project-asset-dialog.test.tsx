@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   preview: vi.fn(),
   upload: vi.fn(),
   detail: vi.fn(),
+  legacySubjectList: vi.fn(),
 }));
 vi.mock("@/api/media", () => ({
   listMediaLibrary: api.list,
@@ -31,7 +32,10 @@ vi.mock("@/components/media/upload-dialog", () => ({
   },
 }));
 vi.mock("@/components/subjects/subject-list", () => ({
-  SubjectList: () => null,
+  SubjectList: () => {
+    api.legacySubjectList();
+    return null;
+  },
 }));
 const pid = "00000000-0000-4000-8000-000000000001";
 const a = {
@@ -181,14 +185,7 @@ it("多选、搜索与分页保留已选资源身份，确认前不写入画布"
     .mockResolvedValueOnce(library([b], 2, 41))
     .mockResolvedValue(library([a, b]));
   const add = vi.fn();
-  render(
-    <ProjectAssetDialog
-      projectID={pid}
-      onClose={vi.fn()}
-      onAdd={add}
-      onSubject={vi.fn()}
-    />,
-  );
+  render(<ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={add} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "选择素材 海边香氛.png" }),
   );
@@ -219,12 +216,7 @@ it("跨项目回执不进入可选素材，重新读取可恢复", async () => {
     .mockResolvedValueOnce(library([{ ...a, project_id: a.id }]))
     .mockResolvedValueOnce(library([a]));
   render(
-    <ProjectAssetDialog
-      projectID={pid}
-      onClose={vi.fn()}
-      onAdd={vi.fn()}
-      onSubject={vi.fn()}
-    />,
+    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
   );
   expect(await screen.findByRole("alert")).toHaveProperty(
     "textContent",
@@ -245,12 +237,7 @@ it("关闭弹窗中止读取，迟到回执不能继续更新弹窗", async () =
       }),
   );
   const view = render(
-    <ProjectAssetDialog
-      projectID={pid}
-      onClose={vi.fn()}
-      onAdd={vi.fn()}
-      onSubject={vi.fn()}
-    />,
+    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
   );
   await waitFor(() => expect(api.list).toHaveBeenCalledOnce());
   const signal = api.list.mock.calls[0][1].signal as AbortSignal;
@@ -264,12 +251,7 @@ it("真实空列表和已加载素材搜索无结果具有不同提示", async (
     Promise.resolve(library(search ? [] : [a])),
   );
   render(
-    <ProjectAssetDialog
-      projectID={pid}
-      onClose={vi.fn()}
-      onAdd={vi.fn()}
-      onSubject={vi.fn()}
-    />,
+    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
   );
   await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
   fireEvent.change(screen.getByLabelText("搜索项目素材"), {
@@ -284,15 +266,28 @@ it("真实空列表和已加载素材搜索无结果具有不同提示", async (
 it("真实空分页显示空态而非回执错误", async () => {
   api.list.mockResolvedValue(library([]));
   render(
-    <ProjectAssetDialog
-      projectID={pid}
-      onClose={vi.fn()}
-      onAdd={vi.fn()}
-      onSubject={vi.fn()}
-    />,
+    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
   );
   expect(await screen.findByText("当前项目暂无此类素材")).toBeTruthy();
   expect(screen.queryByText(/连接中断|结果未确认/)).toBeNull();
+});
+
+it("仅提供项目资产时，主体初始页回到可用的资产标签", async () => {
+  api.list.mockResolvedValue(library([a]));
+  render(
+    <ProjectAssetDialog
+      projectID={pid}
+      initialTab="subjects"
+      onClose={vi.fn()}
+      onAdd={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("tab", { name: "主体" })).toBeNull();
+  expect(
+    screen.getByRole("tab", { name: "资产" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
+  expect(api.legacySubjectList).not.toHaveBeenCalled();
 });
 
 it("搜索交给完整服务端分页，不遍历或客户端过滤，选中项保留", async () => {

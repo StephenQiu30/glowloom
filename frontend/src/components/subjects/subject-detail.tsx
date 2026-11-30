@@ -45,12 +45,10 @@ export function SubjectDetail({
   subject,
   onClose,
   onChanged,
-  onUse,
 }: {
   subject: Subject;
   onClose: () => void;
   onChanged: (s: Subject) => void;
-  onUse?: (s: Subject) => void;
 }) {
   const [value, setValue] = useState(subject),
     [edit, setEdit] = useState(false),
@@ -281,14 +279,6 @@ export function SubjectDetail({
                 >
                   编辑主体
                 </Button>
-                {onUse && (
-                  <Button
-                    disabled={!!value.head.deleted || uncertain}
-                    onClick={() => onUse(value)}
-                  >
-                    用于生成
-                  </Button>
-                )}
                 <Button
                   variant="outline"
                   disabled={pending || uncertain}

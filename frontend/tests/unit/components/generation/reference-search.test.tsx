@@ -9,11 +9,15 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ReferenceSearch } from "@/components/generation/reference-search";
 import { getRequestContext, setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({ media: vi.fn() }));
+const api = vi.hoisted(() => ({
+  media: vi.fn(),
+  listSubjects: vi.fn(),
+  getSubject: vi.fn(),
+}));
 vi.mock("@/api/media", () => ({ listMediaAssets: api.media }));
 vi.mock("@/api/bible", () => ({
-  listBibleEntries: vi.fn(),
-  getBibleEntry: vi.fn(),
+  listBibleEntries: api.listSubjects,
+  getBibleEntry: api.getSubject,
 }));
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
@@ -147,6 +151,55 @@ it("rejects a response from a different project", async () => {
   );
   await findFeedback();
   expect(screen.queryByText("私有图片")).toBeNull();
+});
+
+it("项目引用仍可用原场景主体的固定版本", async () => {
+  const project = "11111111-1111-4111-8111-111111111111";
+  const id = "22222222-2222-4222-8222-222222222222";
+  const version = "33333333-3333-4333-8333-333333333333";
+  const head = {
+    id,
+    project_id: project,
+    kind: "location",
+    revision: 1,
+    current_version_id: version,
+  };
+  const subject = {
+    head,
+    current: {
+      id: version,
+      entry_id: id,
+      project_id: project,
+      location: { name: "雨巷" },
+    },
+  };
+  api.media.mockResolvedValue({ items: [] });
+  api.listSubjects.mockResolvedValue({ entries: [{ head }] });
+  api.getSubject.mockResolvedValue(subject);
+  const insert = vi.fn();
+  render(
+    <ReferenceSearch
+      context={getRequestContext()}
+      projectID={project}
+      initialQuery="雨巷"
+      onSelect={insert}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "引用检索类型" }), {
+    key: "ArrowDown",
+  });
+  fireEvent.click(await screen.findByRole("option", { name: "场景主体" }));
+  fireEvent.click(await screen.findByRole("option", { name: /雨巷/ }));
+  expect(api.listSubjects).toHaveBeenCalledWith(
+    expect.objectContaining({ pid: project, kind: "location" }),
+    expect.anything(),
+  );
+  expect(api.getSubject).toHaveBeenCalledWith(
+    { pid: project, kind: "location", id },
+    expect.anything(),
+  );
+  expect(insert).toHaveBeenCalledWith([expect.objectContaining({ subject })]);
 });
 
 it("uses command keyboard selection without submitting the separate batch checkboxes", async () => {

@@ -2405,13 +2405,6 @@ button:not(:disabled),
   flex-wrap: wrap;
   margin-bottom: 24px;
 }
-.subject-filter-group {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 24px;
-  min-width: 0;
-}
 .subject-search {
   display: flex;
   align-items: center;
@@ -3052,10 +3045,6 @@ button:not(:disabled),
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
-}
-.toolbar-separator[data-slot="separator"] {
-  height: 16px;
-  align-self: center;
 }
 .library-secondary-actions {
   margin-left: auto;

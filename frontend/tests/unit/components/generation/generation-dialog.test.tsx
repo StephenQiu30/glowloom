@@ -84,9 +84,6 @@ vi.mock("@/components/generation/draft-save", async (importOriginal) => ({
 vi.mock("@/components/projects/project-picker", () => ({
   ProjectPicker: () => null,
 }));
-vi.mock("@/components/subjects/subject-list", () => ({
-  SubjectList: () => null,
-}));
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
   ProjectMediaPicker: () => null,

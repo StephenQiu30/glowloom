@@ -59,8 +59,6 @@ import {
 } from "@/api/media";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
-import { SubjectList } from "@/components/subjects/subject-list";
-import { subjectText, type Subject } from "@/components/subjects/contracts";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import "./project-asset-dialog.css";
 import {
@@ -87,7 +85,6 @@ export function ProjectAssetDialog({
   initialKind = "image",
   onClose,
   onAdd,
-  onSubject,
   onUnifiedSubject,
   browseSources = false,
   reference = false,
@@ -112,7 +109,6 @@ export function ProjectAssetDialog({
   canvasPresentation?: boolean;
   initialUpload?: boolean;
   dialogTitle?: string;
-  onSubject?: (subject: Subject) => void;
   onUnifiedSubject?: (subject: UnifiedSubject) => void | Promise<void>;
   browseSources?: boolean;
 }) {
@@ -131,13 +127,17 @@ export function ProjectAssetDialog({
   const confirmLock = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
   useEffect(() => () => confirmRequest.current?.abort(), [projectID]);
-  const [tab, setTab] = useState<"assets" | "subjects" | "canvases">(
+  const showSubjects = !!onUnifiedSubject || browseSources;
+  const [selectedTab, setTab] = useState<"assets" | "subjects" | "canvases">(
     initialTab,
   );
+  const tab =
+    (selectedTab === "subjects" && !showSubjects) ||
+    (selectedTab === "canvases" && !browseSources)
+      ? "assets"
+      : selectedTab;
   const [kind, setKind] = useState(initialKind);
-  const [subjectKind, setSubjectKind] = useState<API.Kind>("character");
   const [selected, setSelected] = useState<ProjectPickerAsset[]>([]);
-  const [subject, setSubject] = useState<Subject | null>(null);
   const [upload, setUpload] = useState(false);
   useEffect(() => {
     if (!initialUpload) return;
@@ -186,15 +186,20 @@ export function ProjectAssetDialog({
           </DialogHeader>
           <Tabs
             value={tab}
-            onValueChange={(value) => setTab(value as typeof tab)}
+            onValueChange={(value) => {
+              if (
+                value === "assets" ||
+                value === "subjects" ||
+                value === "canvases"
+              )
+                setTab(value);
+            }}
             className="min-h-0 min-w-0 flex-1"
             inert={confirming}
           >
             <TabsList>
               <TabsTrigger value="assets">资产</TabsTrigger>
-              {(onSubject || onUnifiedSubject || browseSources) && (
-                <TabsTrigger value="subjects">主体</TabsTrigger>
-              )}
+              {showSubjects && <TabsTrigger value="subjects">主体</TabsTrigger>}
               {browseSources && (
                 <TabsTrigger value="canvases">画布</TabsTrigger>
               )}
@@ -302,13 +307,13 @@ export function ProjectAssetDialog({
                 }
               />
             </TabsContent>
-            <TabsContent
-              value="subjects"
-              className="min-h-0 overflow-auto"
-              data-canvas-wheel-scroll
-            >
-              {onUnifiedSubject || browseSources ? (
-                sessionIdentity && space.selected?.id ? (
+            {showSubjects && (
+              <TabsContent
+                value="subjects"
+                className="min-h-0 overflow-auto"
+                data-canvas-wheel-scroll
+              >
+                {sessionIdentity && space.selected?.id ? (
                   <ProjectPickerSubjects
                     key={`${sessionIdentity.actor.id}/${space.selected.id}`}
                     actorID={sessionIdentity.actor.id}
@@ -318,34 +323,9 @@ export function ProjectAssetDialog({
                   />
                 ) : (
                   <ContentState state="empty" title="请选择创作空间" />
-                )
-              ) : (
-                <>
-                  <ToggleGroup
-                    type="single"
-                    value={subjectKind}
-                    onValueChange={(v) => {
-                      if (v) {
-                        setSubjectKind(v as API.Kind);
-                        setSubject(null);
-                      }
-                    }}
-                    aria-label="主体类型"
-                  >
-                    <ToggleGroupItem value="character">角色</ToggleGroupItem>
-                    <ToggleGroupItem value="scene">场景</ToggleGroupItem>
-                    <ToggleGroupItem value="prop">物品</ToggleGroupItem>
-                  </ToggleGroup>
-                  <SubjectList
-                    key={projectID + subjectKind}
-                    projectID={projectID}
-                    kind={subjectKind}
-                    onSelect={setSubject}
-                    selectedID={subject?.head.id}
-                  />
-                </>
-              )}
-            </TabsContent>
+                )}
+              </TabsContent>
+            )}
             {browseSources && (
               <TabsContent
                 value="canvases"
@@ -365,13 +345,9 @@ export function ProjectAssetDialog({
                 ? `已选择 ${selected.length} 个素材（最多 ${limit} 个）`
                 : tab === "canvases"
                   ? "整张画布暂不可添加"
-                  : onUnifiedSubject || browseSources
-                    ? unifiedSubject
-                      ? `已选择：${unifiedSubject.name}`
-                      : "请选择一个主体"
-                    : subject
-                      ? `已选择：${subjectText(subject).name ?? "未命名主体"}`
-                      : "请选择一个主体"}
+                  : unifiedSubject
+                    ? `已选择：${unifiedSubject.name}`
+                    : "请选择一个主体"}
             </p>
             {tab === "assets" && selected.length > 0 && (
               <Button
@@ -392,11 +368,9 @@ export function ProjectAssetDialog({
                   ? !selected.length
                   : tab === "canvases"
                     ? true
-                    : onUnifiedSubject || browseSources
-                      ? !onUnifiedSubject ||
-                        !unifiedSubject ||
-                        unifiedSubject.owner_scope_id !== space.selected?.id
-                      : !subject)
+                    : !onUnifiedSubject ||
+                      !unifiedSubject ||
+                      unifiedSubject.owner_scope_id !== space.selected?.id)
               }
               onClick={async () => {
                 if (confirmLock.current || !dialogContext.isCurrent()) return;
@@ -472,6 +446,7 @@ export function ProjectAssetDialog({
                     if (!isCurrent()) return;
                     await onAdd(verified);
                   } else if (
+                    tab === "subjects" &&
                     unifiedSubject &&
                     onUnifiedSubject &&
                     space.selected?.id
@@ -492,7 +467,7 @@ export function ProjectAssetDialog({
                     );
                     if (!isCurrent()) return;
                     await onUnifiedSubject(verified);
-                  } else if (subject) onSubject?.(subject);
+                  }
                 } catch (error) {
                   if (isCurrent())
                     setConfirmError(
@@ -516,9 +491,7 @@ export function ProjectAssetDialog({
                     : (confirmLabel ?? "添加到画布")
                   : tab === "canvases"
                     ? "暂不可添加"
-                    : onUnifiedSubject
-                      ? "添加主体"
-                      : "用主体创作"}
+                    : "添加主体"}
             </Button>
           </DialogFooter>
         </DialogContent>
