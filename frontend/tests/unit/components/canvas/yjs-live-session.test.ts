@@ -2624,7 +2624,7 @@ async function durableSessionFixture(twoNodes = false) {
     },
   };
   const scopeID = crypto.randomUUID();
-  const open = async (
+  const create = (
     actorID = seed.actorID,
     epoch = seed.state.epoch,
     renew: () => Promise<void> = async () => {},
@@ -2656,24 +2656,30 @@ async function durableSessionFixture(twoNodes = false) {
     });
     instances.push(client);
     client.start();
-    await vi.waitFor(() => expect(sockets).toHaveLength(1));
-    sockets[0].onopen?.();
-    sockets[0].receive({
-      type: "yjs_snapshot",
-      actor_id: actorID,
-      yjs_state: { ...seed.state, epoch },
-    });
-    await vi.waitFor(() =>
-      expect(client.getSnapshot().document).not.toBeNull(),
-    );
-    return { client, sockets };
+    const connected = async () => {
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].onopen?.();
+      sockets[0].receive({
+        type: "yjs_snapshot",
+        actor_id: actorID,
+        yjs_state: { ...seed.state, epoch },
+      });
+      await vi.waitFor(() =>
+        expect(client.getSnapshot().document).not.toBeNull(),
+      );
+      return { client, sockets };
+    };
+    return { client, sockets, connected };
   };
+  const open = (...args: Parameters<typeof create>) =>
+    create(...args).connected();
   const close = async (client: CanvasYjsLiveSession) => {
     client.stop();
     await vi.waitFor(() => expect(locks.size).toBe(0));
   };
   return {
     ...seed,
+    create,
     open,
     close,
     records,
@@ -2695,6 +2701,67 @@ async function durableSessionFixture(twoNodes = false) {
     },
   };
 }
+it.each([false, true])(
+  "reuses a same-page retiring session (abandoned intermediate=%s)",
+  async (abandonedIntermediate) => {
+    const f = await durableSessionFixture();
+    const first = await f.open();
+    const next = structuredClone(first.client.getSnapshot().document!);
+    next.nodes[0].position.x = 777;
+    first.client.change(next, true);
+    await vi.waitFor(() =>
+      expect(
+        first.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
+      ).toBe(true),
+    );
+    const original = first.sockets[0].sent.find(
+      (packet) => packet.type === "yjs_submit",
+    )!;
+    const blocked = f.pauseWrites();
+    let reopened: Awaited<ReturnType<typeof f.open>> | undefined;
+    try {
+      first.client.stop();
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      const abandoned = abandonedIntermediate ? f.create() : undefined;
+      abandoned?.client.stop();
+      const opening = f.open();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const activeWhileClosing = f.activeLeases();
+      blocked.release();
+      reopened = await opening;
+      expect(activeWhileClosing).toBe(1);
+      expect(abandoned?.sockets ?? []).toHaveLength(0);
+      const socket = reopened.sockets[0];
+      await vi.waitFor(() =>
+        expect(
+          socket.sent.find((packet) => packet.type === "yjs_resolve")?.body,
+        ).toEqual(original.body),
+      );
+    } finally {
+      blocked.release();
+      if (reopened) await f.close(reopened.client);
+    }
+  },
+);
+it("does not block another actor while a local journal is retiring", async () => {
+  const f = await durableSessionFixture();
+  const first = await f.open();
+  const blocked = f.pauseWrites(f.state.epoch);
+  try {
+    first.client.stop();
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    const other = await f.open(crypto.randomUUID(), crypto.randomUUID());
+    expect(other.client.getSnapshot().document).not.toBeNull();
+    expect(
+      other.sockets[0].sent.some((packet) => packet.type === "yjs_resolve"),
+    ).toBe(false);
+    other.client.stop();
+    await vi.waitFor(() => expect(f.activeLeases()).toBe(1));
+  } finally {
+    blocked.release();
+    await f.close(first.client);
+  }
+});
 it("reopening after a lost acknowledgement queries and resubmits the same original if absent", async () => {
   const f = await durableSessionFixture(),
     first = await f.open();

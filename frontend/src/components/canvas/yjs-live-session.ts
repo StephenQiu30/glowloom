@@ -2,6 +2,7 @@ import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts"
 import {
   hasCanvasPendingIntent,
   openCanvasPendingJournal,
+  prepareCanvasPendingJournal,
   type CanvasPendingJournal,
   type CanvasPendingJournalFactory,
 } from "@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts";
@@ -1269,29 +1270,33 @@ export class CanvasYjsLiveSession {
   }
   private async prepareJournal() {
     const lifecycle = ++this.journalLifecycle;
+    const isCurrent = () =>
+      !this.disposed && lifecycle === this.journalLifecycle;
     try {
-      const journal = await (
-        this.config.recoveryJournal || openCanvasPendingJournal
-      )({
-        origin: location.origin,
-        actorID: this.config.actorID,
-        scopeID: this.config.scopeID,
-        projectID: this.config.projectID,
-        canvasID: this.config.canvasID,
-      });
-      if (this.disposed || lifecycle !== this.journalLifecycle) {
-        await journal.close();
-        return;
-      }
-      this.journal = journal;
-      this.clientID = journal.sessionId;
-      this.storedRecovery = journal.record;
-      this.journalError = null;
+      await prepareCanvasPendingJournal(
+        {
+          origin: location.origin,
+          actorID: this.config.actorID,
+          scopeID: this.config.scopeID,
+          projectID: this.config.projectID,
+          canvasID: this.config.canvasID,
+        },
+        this.config.recoveryJournal || openCanvasPendingJournal,
+        (journal) => {
+          if (!isCurrent()) return false;
+          this.journal = journal;
+          this.clientID = journal.sessionId;
+          this.storedRecovery = journal.record;
+          this.journalError = null;
+          return true;
+        },
+      );
     } catch (error) {
-      if (this.disposed || lifecycle !== this.journalLifecycle) return;
+      if (!isCurrent()) return;
       this.journalError =
         error instanceof Error ? error : problem("本机草稿存储不可用");
     }
+    if (!isCurrent()) return;
     this.journalReady = true;
     this.connect();
   }
@@ -2456,9 +2461,9 @@ export class CanvasYjsLiveSession {
     };
     if (journal)
       void (async () => {
-        const saved = (await session?.protect()) === true;
-        await journal.close();
-        return saved;
+        const protection = session?.protect();
+        await journal.close(protection);
+        return (await protection) === true;
       })().then(completeProtection, () => completeProtection(false));
     this.journal = null;
     this.journalReady = false;

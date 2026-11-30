@@ -128,6 +128,23 @@ it("does not steal a live session lease or silently lose an older epoch record",
   expect(reopened.record?.scope.epoch).toBe(original.scope.epoch);
   await reopened.close();
 });
+it("releases and reopens the prior record when the final write rejects", async () => {
+  const f = fixture();
+  const id = identity();
+  const handle = await openCanvasPendingJournal(id, f);
+  const original = record(id, handle.sessionId);
+  await handle.put(original);
+  const finalWrite = Promise.withResolvers<void>();
+  const closed = handle.close(finalWrite.promise);
+  expect(handle.close()).toBe(closed);
+  const reopening = openCanvasPendingJournal(id, f);
+  const failed = expect(closed).rejects.toThrow("final write failed");
+  finalWrite.reject(new Error("final write failed"));
+  await failed;
+  const reopened = await reopening;
+  expect(reopened.record).toEqual(original);
+  await reopened.close();
+});
 it.each([false, true])(
   "keeps the latest journal generation after a delayed write (epoch changed=%s)",
   async (epochChanged) => {
