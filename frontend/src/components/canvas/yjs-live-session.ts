@@ -1309,13 +1309,13 @@ export class CanvasYjsLiveSession {
   private restored = (event: PageTransitionEvent) => {
     if (event.persisted) this.renewAccess();
   };
-  private setWritePermission(permitted: boolean) {
-    this.permitted = permitted;
-    if (!permitted && this.view.writable) this.emit();
+  private suspendWrites() {
+    this.permitted = false;
+    if (this.view.writable || this.view.connected !== this.online) this.emit();
   }
   private renewAccess() {
     this.online = false;
-    this.setWritePermission(false);
+    this.suspendWrites();
     void this.reconnect(true);
   }
   private connect() {
@@ -1368,11 +1368,13 @@ export class CanvasYjsLiveSession {
       !this.disposed &&
       socket.readyState === WebSocket.OPEN;
     let restoreReply: Packet | undefined;
+    let latestWriteRestriction: symbol | undefined;
     socket.onmessage = (event) => {
       if (!isOpen()) return;
       this.lastFrameAt = performance.now();
       this.armDeadline();
       let packet: Packet;
+      let writePermission: boolean | undefined;
       try {
         packet = readPacket(event.data);
         if (
@@ -1392,6 +1394,11 @@ export class CanvasYjsLiveSession {
           this.receiveError(packet);
           return;
         }
+        writePermission = this.packetWritePermission(packet);
+        if (writePermission === false) {
+          latestWriteRestriction = Symbol();
+          this.suspendWrites();
+        }
         if (
           packet.op_id &&
           packet.op_id === this.restoreCommand?.op_id &&
@@ -1404,6 +1411,7 @@ export class CanvasYjsLiveSession {
         rejectFrame(cause);
         return;
       }
+      const writeRestrictionAtArrival = latestWriteRestriction;
       this.incoming = this.incoming
         .then(async () => {
           if (this.socket !== socket || this.disposed) return;
@@ -1417,7 +1425,12 @@ export class CanvasYjsLiveSession {
             ].includes(packet.type)
           )
             return;
-          await this.receive(packet);
+          await this.receive(
+            packet,
+            isOpen() && writeRestrictionAtArrival === latestWriteRestriction
+              ? writePermission
+              : undefined,
+          );
         })
         .catch(rejectFrame);
     };
@@ -1604,8 +1617,6 @@ export class CanvasYjsLiveSession {
     return true;
   }
   private receiveError(packet: Packet) {
-    if (packet.status === 409 && packet.code === "canvas_read_only")
-      this.permitted = false;
     const control = packet.op_id && this.controls.has(packet.op_id);
     const message = packet.code ?? "协作暂不可用";
     if (control && (packet.status ?? 503) >= 500) {
@@ -1632,7 +1643,33 @@ export class CanvasYjsLiveSession {
       this.emit({ message });
     }
   }
-  private async receive(packet: Packet) {
+  private packetWritePermission(packet: Packet): boolean | undefined {
+    if (packet.type === "error") {
+      if (
+        packet.status === 401 ||
+        (packet.status === 409 && packet.code === "canvas_read_only")
+      )
+        return false;
+      return;
+    }
+    if (packet.type === "heartbeat") return packet.permissions?.write === true;
+    if (
+      packet.type !== "yjs_snapshot" &&
+      packet.type !== "yjs_migration_required"
+    )
+      return;
+    const state = packet.yjs_state;
+    if (
+      state?.documentId !== this.config.canvasID ||
+      state.document?.id !== this.config.canvasID ||
+      state.document.project_id !== this.config.projectID ||
+      typeof state.commitSeq !== "string" ||
+      !/^(0|[1-9]\d*)$/.test(state.commitSeq)
+    )
+      throw problem("画布协作身份无效");
+    return state.document.permissions?.write === true;
+  }
+  private async receive(packet: Packet, writePermission: boolean | undefined) {
     if (packet.type === "error") {
       this.receiveError(packet);
       return;
@@ -1652,7 +1689,7 @@ export class CanvasYjsLiveSession {
       const state = packet.yjs_state!;
       this.dto = state.document;
       this.online = true;
-      this.permitted = !!state.document.permissions?.write;
+      this.permitted = writePermission === true;
       this.emit({
         migration: true,
         dto: state.document,
@@ -1668,16 +1705,9 @@ export class CanvasYjsLiveSession {
     }
     if (packet.type === "yjs_snapshot") {
       const state = packet.yjs_state!;
-      if (
-        state.documentId !== this.config.canvasID ||
-        state.document.id !== this.config.canvasID ||
-        state.document.project_id !== this.config.projectID ||
-        !/^(0|[1-9]\d*)$/.test(state.commitSeq)
-      )
-        throw problem("画布协作身份无效");
       this.dto = state.document;
       this.online = true;
-      this.setWritePermission(!!state.document.permissions?.write);
+      this.permitted = writePermission === true;
       this.failures = 0;
       this.interruptedAt = undefined;
       this.closeReason = "peer_close";
@@ -1739,10 +1769,14 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "heartbeat") {
-      if (this.restoreCommand && this.socket?.readyState === WebSocket.OPEN)
-        this.socket.send(JSON.stringify(this.restoreCommand));
       this.online = true;
-      this.permitted = !!packet.permissions?.write;
+      this.permitted = writePermission === true;
+      if (
+        writePermission !== undefined &&
+        this.restoreCommand &&
+        this.socket?.readyState === WebSocket.OPEN
+      )
+        this.socket.send(JSON.stringify(this.restoreCommand));
       this.emit();
       this.schedule();
       return;

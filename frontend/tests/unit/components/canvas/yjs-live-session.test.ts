@@ -3165,6 +3165,206 @@ it("ordinary disconnect keeps arrived control results without reopening queued v
   expect(client.getSnapshot().connected).toBe(false);
   await f.close(client);
 });
+it.each(["snapshot", "heartbeat", "command"] as const)(
+  "publishes a %s write restriction during persistence without applying older grants",
+  async (kind) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    const socket = sockets[0];
+    const snapshot = {
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    };
+    const grant = {
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    };
+    const permissions = { read: true, write: false };
+    const restrictions = {
+      heartbeat: { ...grant, permissions },
+      command: { type: "error", status: 409, code: "canvas_read_only" },
+      snapshot: {
+        ...snapshot,
+        yjs_state: {
+          ...f.state,
+          document: { ...f.state.document, permissions },
+        },
+      },
+    };
+    const blocked = f.pauseWrites();
+    const writes: boolean[] = [];
+    const unsubscribe = client.subscribe(() =>
+      writes.push(client.getSnapshot().writable),
+    );
+    try {
+      socket.receive(snapshot);
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      socket.receive(grant);
+      socket.receive(snapshot);
+      socket.receive(restrictions[kind]);
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getSnapshot().document).not.toBeNull();
+
+      const settled = client.versions();
+      const history = socket.sent.find(
+        (packet) => packet.type === "yjs_history",
+      )!;
+      socket.receive({
+        type: "yjs_history",
+        op_id: history.op_id,
+        yjs_versions: [],
+      });
+      blocked.release();
+      await settled;
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes).not.toContain(true);
+
+      socket.receive(grant);
+      await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    } finally {
+      blocked.release();
+      unsubscribe();
+      await f.close(client);
+    }
+  },
+);
+it("disables writes on an arrived 401 and restores them only on the renewed connection", async () => {
+  const f = await durableSessionFixture();
+  const renewal = Promise.withResolvers<void>();
+  const renew = vi.fn(() => renewal.promise);
+  const { client, sockets } = await f.open(undefined, undefined, renew);
+  const snapshot = {
+    type: "yjs_snapshot",
+    actor_id: f.actorID,
+    yjs_state: f.state,
+  };
+  const grant = { type: "heartbeat", permissions: { read: true, write: true } };
+  const blocked = f.pauseWrites();
+  const writes: boolean[] = [];
+  const unsubscribe = client.subscribe(() =>
+    writes.push(client.getSnapshot().writable),
+  );
+  try {
+    sockets[0].receive(snapshot);
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive(grant);
+    sockets[0].receive({ type: "error", status: 401, code: "access_expired" });
+    expect(client.getSnapshot().writable).toBe(false);
+    sockets[0].receive(grant);
+    blocked.release();
+    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+    expect(writes).not.toContain(true);
+    expect(client.getSnapshot().writable).toBe(false);
+    expect(client.getSnapshot().connected).toBe(false);
+
+    renewal.resolve();
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1].onopen?.();
+    sockets[1].receive(snapshot);
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  } finally {
+    blocked.release();
+    renewal.resolve();
+    unsubscribe();
+    await f.close(client);
+  }
+});
+it("keeps a newer write grant queued behind a snapshot still being persisted", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const socket = sockets[0];
+  const permission = { read: true, write: false };
+  const blocked = f.pauseWrites();
+  try {
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        document: { ...f.state.document, permissions: permission },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    });
+    expect(client.getSnapshot().writable).toBe(false);
+    blocked.release();
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  } finally {
+    blocked.release();
+    await f.close(client);
+  }
+});
+it("checks the original restore result on a current read-only heartbeat, skipping older grants", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const socket = sockets[0];
+  const completed = vi.fn();
+  void client
+    .restoreVersion(crypto.randomUUID(), "0")
+    .then(completed, completed);
+  const original = socket.sent.find((packet) => packet.type === "yjs_restore")!;
+  const blocked = f.pauseWrites();
+  const restores = () =>
+    socket.sent.filter((packet) => packet.type === "yjs_restore");
+  try {
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    });
+    socket.receive({ type: "error", status: 409, code: "canvas_read_only" });
+    const history = client.versions();
+    const read = socket.sent.find((packet) => packet.type === "yjs_history")!;
+    socket.receive({
+      type: "yjs_history",
+      op_id: read.op_id,
+      yjs_versions: [],
+    });
+    blocked.release();
+    await history;
+    expect(restores()).toEqual([original]);
+
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: false },
+    });
+    await vi.waitFor(() => expect(restores()).toEqual([original, original]));
+    socket.receive({ type: "yjs_restore_ack", op_id: original.op_id });
+    await vi.waitFor(() => expect(completed).toHaveBeenCalledWith(undefined));
+    expect(client.getSnapshot().writable).toBe(false);
+  } finally {
+    blocked.release();
+    await f.close(client);
+  }
+});
+it("rejects a non-string commit sequence before publishing a write restriction", async () => {
+  const { client, sockets, state, actorID } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  sockets[0].receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      commitSeq: 0,
+      document: {
+        ...state.document,
+        permissions: { read: true, write: false },
+      },
+    },
+  });
+  expect(client.getSnapshot().message).toBe("画布协作身份无效");
+  expect(client.getSnapshot().writable).toBe(true);
+  expect(client.getSnapshot().connected).toBe(false);
+});
 it("a same-epoch snapshot received before denied renewal cannot clear revocation", async () => {
   const f = await durableSessionFixture();
   const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
