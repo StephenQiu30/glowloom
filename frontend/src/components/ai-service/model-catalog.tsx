@@ -6,11 +6,15 @@ import { Eye } from "lucide-react";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
 import { Badge } from "@/components/ui/badge";
-import { TabsTrigger } from "@/components/ui/tabs";
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   modelPreset,
   type AiServiceConfiguration,
@@ -20,7 +24,7 @@ import { capabilityLabel, priceSummary } from "./admin-fields";
 import { AiServiceTable } from "./admin-table";
 
 const categories = [
-  ["all", "全部"],
+  ["all", "全部能力"],
   ["image", "图片"],
   ["video", "视频"],
   ["audio", "音频"],
@@ -129,38 +133,38 @@ export function ModelCatalog({
   });
 
   return (
-    <Tabs value={category} onValueChange={setCategory} className="min-w-0">
-      <AiServiceTable
-        tabFilter={{
-          value: category,
-          list: (
-            <TabsList
-              variant="line"
-              aria-label="模型能力"
-              className="min-w-0 group-data-horizontal/tabs:data-[variant=line]:h-auto"
-            >
+    <AiServiceTable
+      externalFilterKey={category}
+      filters={
+        <Select value={category} onValueChange={setCategory}>
+          <SelectTrigger aria-label="模型能力">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectLabel>模型能力</SelectLabel>
               {categories.map(([value, label]) => (
-                <TabsTrigger key={value} value={value} className="shrink-0">
+                <SelectItem key={value} value={value}>
                   {label}
-                </TabsTrigger>
+                </SelectItem>
               ))}
-            </TabsList>
-          ),
-        }}
-        toolbarActions={toolbarActions}
-        label="已接入模型"
-        columns={[
-          "模型",
-          "供应商模型 ID",
-          "能力",
-          "API Key 渠道",
-          "销售价",
-          "状态",
-          "操作",
-        ]}
-        empty="暂无已接入模型"
-        rows={rows}
-      />
-    </Tabs>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      }
+      toolbarActions={toolbarActions}
+      label="已接入模型"
+      columns={[
+        "模型",
+        "供应商模型 ID",
+        "能力",
+        "API Key 渠道",
+        "销售价",
+        "状态",
+        "操作",
+      ]}
+      empty="暂无已接入模型"
+      rows={rows}
+    />
   );
 }

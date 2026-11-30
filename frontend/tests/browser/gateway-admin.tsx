@@ -390,6 +390,7 @@ installDevelopmentTransport({
           ],
           quotas: [{ name: managementRoute.group, concurrency: 2, rpm: 60 }],
           onboarding: [failedCandidate],
+          model_presets: [arkTextPreset],
           unknown: [],
         };
     }
@@ -715,9 +716,11 @@ createRoot(document.getElementById("root")!).render(
     {showManagement ? (
       <AiServiceAdmin
         entry={
-          section === "channels" || section === "supplier"
-            ? "providers"
-            : "models"
+          section === "catalog"
+            ? "suppliers"
+            : section === "channels" || section === "supplier"
+              ? "providers"
+              : "models"
         }
         initialProvider={section === "supplier" ? "volcengine_ark" : undefined}
         entityID={section === "sale" ? managementModel.id : undefined}

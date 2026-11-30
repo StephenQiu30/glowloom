@@ -59,9 +59,9 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 		}
 		type candidateListing struct {
 			OnboardingSummary
-			ProviderKey string    `json:"provider_key,omitempty"`
-			SupplierID  uuid.UUID `json:"supplier_id"`
-			Group       string    `json:"group"`
+			ProviderKey string     `json:"provider_key,omitempty"`
+			SupplierID  *uuid.UUID `json:"supplier_id,omitempty"`
+			Group       string     `json:"group"`
 		}
 		candidates := make([]candidateListing, 0, len(candidateRows))
 		for _, row := range candidateRows {
@@ -69,7 +69,11 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 			if json.Unmarshal(row.RouteDocument, &route) != nil {
 				return domain.ErrInvalid
 			}
-			candidates = append(candidates, candidateListing{row.OnboardingSummary, routeProviderKey(route), route.Supplier, route.Group})
+			listing := candidateListing{OnboardingSummary: row.OnboardingSummary, ProviderKey: routeProviderKey(route), Group: route.Group}
+			if route.Supplier != uuid.Nil {
+				listing.SupplierID = &route.Supplier
+			}
+			candidates = append(candidates, listing)
 		}
 		out["onboarding"] = candidates
 		var routes []struct {

@@ -36,9 +36,17 @@ export type ModelOnboarding = {
   existing?: boolean;
   modelID?: string;
   providerID?: string;
+  presetKey?: string;
 };
 
 const customProvider = "__custom";
+
+function reusableCandidate(choice: SetupModel | undefined) {
+  return choice?.preset?.quick_onboarding &&
+    choice.candidateState === "prepared"
+    ? undefined
+    : choice?.candidateID;
+}
 
 export function ModelOnboardingDialog({
   setup,
@@ -76,11 +84,20 @@ export function ModelOnboardingDialog({
   const [existing, setExisting] = useState(Boolean(setup.existing));
   const [modelID, setModelID] = useState(setup.modelID);
   const [firstModel, setFirstModel] = useState<FirstModelDraft>();
-  const [selected, setSelected] = useState<SetupModel>();
-  const [candidate, setCandidate] = useState<{
-    id: string;
-    initial?: OnboardingReview;
-  }>();
+  const [selected, setSelected] = useState(() =>
+    providers
+      .find(({ id }) => id === setup.providerID)
+      ?.models.find(
+        ({ preset }) =>
+          preset?.key === setup.presetKey && setup.presetKey !== undefined,
+      ),
+  );
+  const [candidate, setCandidate] = useState<
+    { id: string; initial?: OnboardingReview } | undefined
+  >(() => {
+    const id = reusableCandidate(selected);
+    return id ? { id } : undefined;
+  });
   const provider = providers.find(({ id }) => id === providerID);
   const activeProvider = provider?.id ?? customProvider;
   const model = configuration.models.find(
@@ -134,12 +151,9 @@ export function ModelOnboardingDialog({
     onChangeRequest(() => {
       setSelected(choice);
       setCandidate(undefined);
-      if (
-        choice.candidateID &&
-        (!choice.preset?.quick_onboarding ||
-          choice.candidateState !== "prepared")
-      ) {
-        showCandidate(choice.candidateID);
+      const existingCandidate = reusableCandidate(choice);
+      if (existingCandidate) {
+        showCandidate(existingCandidate);
       } else if (choice.preset?.quick_onboarding) {
         preparePreset(choice);
       } else {
@@ -255,7 +269,7 @@ export function ModelOnboardingDialog({
             className="w-fit"
             onClick={() => preparePreset(selected)}
           >
-            重新读取验证预算
+            读取验证预算
           </Button>
         ))}
       {candidate && (

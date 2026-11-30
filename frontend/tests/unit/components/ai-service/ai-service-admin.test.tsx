@@ -317,6 +317,13 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
         supplier_id: supplier,
         group: "image-account",
       },
+      {
+        ...review,
+        id: "unassigned",
+        state: "stale",
+        upstream_model: "unassigned-model",
+        supplier_id: "00000000-0000-0000-0000-000000000000",
+      },
     ],
     quotas: [{ name: "image-account", concurrency: 2, rpm: 60 }],
     credentials: [],
@@ -337,7 +344,7 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
       .getByRole("link", { name: "查看 火山方舟" })
       .getAttribute("href"),
   ).toBe("/providers?provider=volcengine_ark");
-  expect(screen.queryByText("pending-model")).toBeNull();
+  expect(within(table).getAllByRole("row")).toHaveLength(2);
   const nav = screen.getByRole("navigation", { name: "AI 服务管理" });
   expect(
     within(nav)
@@ -345,6 +352,12 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
       .map((link) => link.textContent),
   ).toEqual(["已接入模型", "接入渠道", "供应商与服务"]);
   expect(screen.queryByRole("tab", { name: "对账" })).toBeNull();
+  const pending = await screen.findByRole("table", { name: "接入记录" });
+  expect(within(pending).getByText("pending-model")).toBeTruthy();
+  expect(within(pending).getByText("unassigned-model")).toBeTruthy();
+  expect(within(pending).getByText("线上版本已更新")).toBeTruthy();
+  expect(screen.getByRole("table", { name: "供应商" })).toBeTruthy();
+  expect(screen.queryByRole("tablist", { name: "渠道工作台" })).toBeNull();
 
   entry.rerender(
     <AiServiceAdmin entry="providers" initialProvider="volcengine_ark" />,
@@ -1185,9 +1198,10 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   render(<AiServiceAdmin />);
   const table = await screen.findByRole("table", { name: "已接入模型" });
   const toolbar = screen.getByRole("group", { name: "已接入模型工具栏" });
-  const abilityTabs = within(toolbar).getByRole("tablist", {
+  const abilitySelect = within(toolbar).getByRole("combobox", {
     name: "模型能力",
   });
+  expect(abilitySelect.textContent).toBe("全部能力");
   expect(
     within(toolbar).getByRole("button", { name: "刷新配置" }),
   ).toBeTruthy();
@@ -1214,17 +1228,16 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   expect(within(table).queryByText("unfinished-upstream")).toBeNull();
   expect(within(table).queryByText("Pending model")).toBeNull();
   expect(screen.queryByRole("button", { name: "新增接入" })).toBeNull();
-  fireEvent.mouseDown(within(abilityTabs).getByRole("tab", { name: "视频" }), {
-    button: 0,
-    ctrlKey: false,
-  });
+  await chooseOption("模型能力", "视频");
+  expect(abilitySelect.textContent).toBe("视频");
   expect(await screen.findByText("Video model")).toBeTruthy();
   expect(within(table).queryByText("Image model")).toBeNull();
-  fireEvent.mouseDown(within(abilityTabs).getByRole("tab", { name: "图片" }), {
-    button: 0,
-    ctrlKey: false,
-  });
+  await chooseOption("模型能力", "图片");
   expect(await screen.findByText("Image model")).toBeTruthy();
+  expect(within(table).queryByText("Video model")).toBeNull();
+  await chooseOption("模型能力", "全部能力");
+  expect(await screen.findByText("Video model")).toBeTruthy();
+  expect(within(table).getByText("Image model")).toBeTruthy();
 });
 
 it("defaults text model sale rates to the supplier tariff and saves an override", async () => {
@@ -1854,7 +1867,7 @@ it("previews the current supplier snapshot at 1× with no discount and waits for
   ]);
 });
 
-it("reads official service pricing and links to the supplier channel without making a change", async () => {
+it("opens the exact supplier preset with its original rates before preparing a channel", async () => {
   send.mockResolvedValueOnce({
     model_presets: [
       {
@@ -1865,6 +1878,17 @@ it("reads official service pricing and links to the supplier channel without mak
         upstream: "doubao-seed",
         capability: "text.generate",
         rates: ["输入 ¥6、输出 ¥30 / 百万 Token"],
+        fields: [],
+        modes: ["text_to_text"],
+        currency: "CNY",
+        request_micros: null,
+        price_snapshot: "b".repeat(64),
+        token_price: {
+          input: 6_000_000,
+          cache_read: 1_200_000,
+          output: 30_000_000,
+        },
+        base_url: "https://ark.cn-beijing.volces.com/api/v3",
         price_source_url: "https://www.volcengine.com/docs/82379",
       },
       {
@@ -1894,11 +1918,13 @@ it("reads official service pricing and links to the supplier channel without mak
       .getByRole("link", { name: "供应商价目" })
       .getAttribute("href"),
   ).toBe("https://www.volcengine.com/docs/82379");
-  expect(
-    within(dialog)
-      .getByRole("link", { name: "前往接入渠道" })
-      .getAttribute("href"),
-  ).toBe("/providers?provider=volcengine_ark");
+  fireEvent.click(within(dialog).getByRole("button", { name: "接入此预设" }));
+  const setup = await screen.findByRole("dialog", { name: "新增接入" });
+  expect(within(setup).getByRole("heading", { name: "Seed" })).toBeTruthy();
+  expect(within(setup).getByText("doubao-seed")).toBeTruthy();
+  const sale = within(setup).getByLabelText<HTMLInputElement>("销售输入价");
+  expect(sale.value).toBe("6");
+  expect(sale.readOnly).toBe(true);
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     "/api/ai/admin/configuration",
   ]);

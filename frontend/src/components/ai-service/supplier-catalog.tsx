@@ -1,20 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Eye } from "lucide-react";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import type { GatewayPreset } from "@/lib/ai-service-admin";
 import {
-  capabilityLabel,
-  mediaTariffSummary,
-  money,
-  SetupSelectField,
-} from "./admin-fields";
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type {
+  AiServiceConfiguration,
+  GatewayPreset,
+} from "@/lib/ai-service-admin";
+import { capabilityLabel, mediaTariffSummary, money } from "./admin-fields";
 import { AiServiceTable } from "./admin-table";
+import { setupProviders } from "./onboarding-catalog";
 
 function officialRates(preset: GatewayPreset) {
   if (preset.rates.length) return preset.rates;
@@ -35,13 +49,24 @@ function officialRates(preset: GatewayPreset) {
 }
 
 export function SupplierCatalog({
-  presets,
+  configuration,
+  scope,
   toolbarActions,
+  onOnboard,
 }: {
-  presets: GatewayPreset[];
+  configuration: AiServiceConfiguration;
+  scope?: string;
   toolbarActions: ReactNode;
+  onOnboard: (preset: GatewayPreset) => void;
 }) {
   const [provider, setProvider] = useState("all");
+  const presetToOpen = useRef<string | undefined>(undefined);
+  const presets = configuration.model_presets ?? [];
+  const onboardable = new Set(
+    setupProviders(configuration, scope).flatMap(({ models }) =>
+      models.flatMap(({ preset }) => (preset ? [preset.key] : [])),
+    ),
+  );
   const names = new Map(
     presets.map(({ adapter, provider }) => [adapter, provider]),
   );
@@ -53,12 +78,21 @@ export function SupplierCatalog({
       empty="暂无供应商服务"
       externalFilterKey={provider}
       filters={
-        <SetupSelectField
-          label="供应商"
-          options={[["all", "全部供应商"], ...names]}
-          value={provider}
-          onValueChange={setProvider}
-        />
+        <Select value={provider} onValueChange={setProvider}>
+          <SelectTrigger aria-label="供应商">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="all">全部供应商</SelectItem>
+              {[...names].map(([key, name]) => (
+                <SelectItem value={key} key={key}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       }
       toolbarActions={toolbarActions}
       rows={presets
@@ -95,7 +129,14 @@ export function SupplierCatalog({
                     <Eye />
                   </Button>
                 </DialogTrigger>
-                <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+                <DialogContent
+                  className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+                  onCloseAutoFocus={() => {
+                    if (presetToOpen.current !== preset.key) return;
+                    presetToOpen.current = undefined;
+                    queueMicrotask(() => onOnboard(preset));
+                  }}
+                >
                   <DialogHeader>
                     <DialogTitle>{preset.name}</DialogTitle>
                     <DialogDescription className="wrap-anywhere">
@@ -127,13 +168,27 @@ export function SupplierCatalog({
                       </Button>
                     )}
                   </div>
-                  <Button asChild variant="secondary" className="w-fit">
-                    <Link
-                      href={`/providers?provider=${encodeURIComponent(preset.adapter)}`}
-                    >
-                      前往接入渠道
-                    </Link>
-                  </Button>
+                  {onboardable.has(preset.key) ? (
+                    <DialogClose asChild>
+                      <Button
+                        variant="secondary"
+                        className="w-fit"
+                        onClick={() => {
+                          presetToOpen.current = preset.key;
+                        }}
+                      >
+                        接入此预设
+                      </Button>
+                    </DialogClose>
+                  ) : (
+                    <Button asChild variant="secondary" className="w-fit">
+                      <Link
+                        href={`/providers?provider=${encodeURIComponent(preset.adapter)}`}
+                      >
+                        前往接入渠道
+                      </Link>
+                    </Button>
+                  )}
                 </DialogContent>
               </Dialog>,
             ],
