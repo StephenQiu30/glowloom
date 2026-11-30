@@ -241,6 +241,7 @@ function Fixture() {
                     value={{
                       canvasId: canvasID,
                       projectId: projectID,
+                      scopeId: scopeID,
                       bindingRevision: "1",
                     }}
                   >

@@ -355,6 +355,7 @@ function CollaborativeEditor({
       value={{
         canvasId: canvasID,
         projectId: projectID,
+        scopeId: scopeID,
         bindingRevision: dto.revision!,
       }}
     >

@@ -13,13 +13,16 @@ import { applyCanvasOperationResult } from "@/components/canvas/lib/canvas-opera
 import { serviceGraph } from "@/components/canvas/service-graph";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { installDevelopmentTransport } from "@/lib/development-transport";
+import { setCreationScope } from "@/lib/request";
 import "../../src/app/globals.css";
 
 const pid = "11111111-1111-4111-8111-111111111111",
   cid = "22222222-2222-4222-8222-222222222222",
   nid = "33333333-3333-4333-8333-333333333333",
   aid = "44444444-4444-4444-8444-444444444444",
-  oid = "55555555-5555-4555-8555-555555555555";
+  oid = "55555555-5555-4555-8555-555555555555",
+  scopeId = "66666666-6666-4666-8666-666666666666";
+setCreationScope(scopeId);
 const params = new URLSearchParams(location.search);
 const kind =
   params.get("kind") === "video"
@@ -147,7 +150,12 @@ function Fixture() {
           <Toaster />
           <CanvasProviders>
             <CanvasMediaContext.Provider
-              value={{ projectId: pid, canvasId: cid, bindingRevision: "1" }}
+              value={{
+                projectId: pid,
+                canvasId: cid,
+                scopeId,
+                bindingRevision: "1",
+              }}
             >
               <div className="canvas-workspace h-dvh">
                 <CanvasPage
