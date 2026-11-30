@@ -1433,7 +1433,11 @@ it("音频草稿保存后按来源指针报价，正文引用为空且不自动�
     />,
   );
   await screen.findByRole("textbox", { name: "创作提示词" });
-  fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
+  const quoteButton = screen.getByRole<HTMLButtonElement>("button", {
+    name: "检查费用",
+  });
+  await waitFor(() => expect(quoteButton.disabled).toBe(false));
+  fireEvent.click(quoteButton);
   await screen.findByRole("button", { name: "确认生成" });
   expect(api.quote.mock.calls[0][1]).toMatchObject({
     input_source: { kind: "prompt_draft", draft_id: id },

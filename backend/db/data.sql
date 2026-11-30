@@ -173,17 +173,25 @@ $model_presets$
 {"slug":"vercel","ordinal":22,"model":{"adapter_key":"vercel","capability":"image.generate","display_name":"Nano Banana 2","execution":{"expected_max_ms":120000,"limits":{"max_outputs":1},"param_schema":[{"field":"size","label":"图像尺寸","component":"select","type":"string","enum":["1024x1024","1536x1024","1024x1536"],"default":"1024x1024"},{"field":"quality","label":"画质","component":"select","type":"string","enum":["low","medium","high"],"default":"medium"}],"supports_query":false},"key":"vercel-gemini-image","lifecycle":"active","max_outputs":1,"modes":["text2image"],"provider_model_id":"google/gemini-3.1-flash-image","requires_model_selection":false,"reviewed_at":"2026-11-02","source_url":"https://vercel.com/docs/ai/ai-gateway","metering_strategy":"image_token_buckets_v1"},"preset_version_id":"6da07a11-0000-4000-8000-00000000000a"}
 ]
 $model_presets$::jsonb)
+), version_copies AS (
+    SELECT value AS copy FROM jsonb_array_elements(
+$model_preset_version_copies$
+[
+  {"slug":"vercel","source_preset_version_id":"6da07a11-0000-4000-8000-00000000000a","preset_version_id":"6da07a12-0000-4000-8000-00000000000a","param_schemas":{"vercel-gemini-image":[]}}
+]
+$model_preset_version_copies$::jsonb)
 ), versioned_models AS (
     SELECT entry FROM models
     UNION ALL
     -- Publish Vercel's updated image parameters without rewriting version 1.
     SELECT jsonb_set(
-               CASE WHEN entry->'model'->>'key'='vercel-gemini-image'
-                    THEN jsonb_set(entry,'{model,execution,param_schema}','[]'::jsonb)
+               CASE WHEN (copy->'param_schemas') ? (entry->'model'->>'key')
+                    THEN jsonb_set(entry,'{model,execution,param_schema}',copy->'param_schemas'->(entry->'model'->>'key'))
                     ELSE entry END,
-               '{preset_version_id}',to_jsonb('6da07a12-0000-4000-8000-00000000000a'::text)
+               '{preset_version_id}',copy->'preset_version_id'
            )
-    FROM models WHERE entry->>'slug'='vercel'
+    FROM version_copies JOIN models ON entry->>'slug'=copy->>'slug'
+                                   AND entry->>'preset_version_id'=copy->>'source_preset_version_id'
 )
 INSERT INTO catalog.model_preset(preset_version_id,model_key,ordinal,payload,content_hash)
 SELECT version.id, entry->'model'->>'key',(entry->>'ordinal')::integer,entry->'model',encode(sha256(convert_to((entry->'model')::text,'UTF8')),'hex')

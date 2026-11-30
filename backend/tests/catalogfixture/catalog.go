@@ -70,9 +70,36 @@ func source(adapter string) (domain.PresetDocument, domain.ModelCandidateCatalog
 		Model           domain.ModelCandidatePreset `json:"model"`
 	}
 	seed("model_presets", &entries)
+	var copies []struct {
+		Slug                  string                     `json:"slug"`
+		SourcePresetVersionID string                     `json:"source_preset_version_id"`
+		PresetVersionID       string                     `json:"preset_version_id"`
+		ParamSchemas          map[string]json.RawMessage `json:"param_schemas"`
+	}
+	seed("model_preset_version_copies", &copies)
 	for _, entry := range entries {
 		if entry.Slug == slug && entry.PresetVersionID == catalog.Version {
 			catalog.Models = append(catalog.Models, entry.Model)
+		}
+	}
+	for _, copy := range copies {
+		if copy.Slug != slug || copy.PresetVersionID != catalog.Version {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.Slug != slug || entry.PresetVersionID != copy.SourcePresetVersionID {
+				continue
+			}
+			model := entry.Model
+			if params, ok := copy.ParamSchemas[model.Key]; ok {
+				if model.Execution == nil {
+					panic("parameter override requires model execution: " + model.Key)
+				}
+				execution := *model.Execution
+				execution.ParamSchema = params
+				model.Execution = &execution
+			}
+			catalog.Models = append(catalog.Models, model)
 		}
 	}
 	return document, catalog
