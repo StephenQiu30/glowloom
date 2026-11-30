@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,6 +31,23 @@ import (
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 )
+
+type interruptMockQueryStore struct {
+	operationflow.OperationStore
+	queryStarted chan<- struct{}
+}
+
+func (s interruptMockQueryStore) BeginProviderCall(ctx context.Context, in operationapp.BeginProviderCallInput) error {
+	if err := s.OperationStore.BeginProviderCall(ctx, in); err != nil || in.Action != "query" {
+		return err
+	}
+	select {
+	case s.queryStarted <- struct{}{}:
+		<-ctx.Done()
+	case <-ctx.Done():
+	}
+	return ctx.Err()
+}
 
 func TestOperationTaskResumesAfterWorkerRestartOnLocalServices(t *testing.T) {
 	if os.Getenv("GLOWLOOM_TEST_OPERATION_STORE_DB_DSN") == "" || os.Getenv("GLOWLOOM_OBJECT_STORAGE_CONFIG") == "" {
@@ -85,8 +103,23 @@ func TestOperationTaskResumesAfterWorkerRestartOnLocalServices(t *testing.T) {
 				}
 			}
 			require.NoError(t, taskruntime.Enqueue(ctx, database, "operation.run", id.String(), time.Now()))
-			stop := operationTestWorker(t, database, id, h)
-			waitForOperationStatus(ctx, t, database, id, "submitted")
+			firstHandlers := h
+			var queryStarted chan struct{}
+			if outcome == "accepted" {
+				queryStarted = make(chan struct{})
+				firstHandlers = maps.Clone(h)
+				operationflow.RegisterProvider(firstHandlers, interruptMockQueryStore{OperationStore: s, queryStarted: queryStarted}, nil)
+			}
+			stop := operationTestWorker(t, database, id, firstHandlers)
+			if queryStarted == nil {
+				waitForOperationStatus(ctx, t, database, id, "submitted")
+			} else {
+				select {
+				case <-queryStarted:
+				case <-ctx.Done():
+					t.Fatalf("wait for persisted mock query: %v", ctx.Err())
+				}
+			}
 			stop()
 			var foreignEpoch int64
 			require.NoError(t, database.Raw(`SELECT epoch FROM infra.task_work WHERE kind='operation.run' AND business_id=?`, unrelated.String()).Scan(&foreignEpoch).Error)

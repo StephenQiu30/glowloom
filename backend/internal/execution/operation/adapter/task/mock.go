@@ -47,6 +47,10 @@ func mockStep(ctx context.Context, s OperationStore, l app.WorkflowOperation, e 
 			return soon, change(ctx, s, l, domain.StatusCancelling, "cancel_requested", nil)
 		}
 		attempt := l.LastQueryAttempt + 1
+		if l.LastQueryAttempt > 0 && e.QueryState == app.ProviderCallStateUnset {
+			// Finish the interrupted mock read on its original durable attempt.
+			attempt = l.LastQueryAttempt
+		}
 		if err := s.BeginProviderCall(ctx, app.BeginProviderCallInput{OperationID: op.ID, Action: "query", Attempt: attempt, ProviderTaskID: l.ProviderTaskID}); err != nil {
 			return soon, err
 		}
