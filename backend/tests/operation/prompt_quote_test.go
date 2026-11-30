@@ -13,6 +13,7 @@ import (
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -25,7 +26,7 @@ func (r *quotePreferenceReader) ReadCustomizations(context.Context, promptapp.Ac
 	return nil, nil
 }
 
-func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFreeQuoteInput, operationapp.FreeQuoteCatalog, promptapp.Preparation) {
+func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFreeQuoteInput, catalogapp.QuoteModelSnapshot, promptapp.Preparation) {
 	t.Helper()
 	definition, _ := promptdomain.DefinitionFor(operation)
 	revision := int64(0)
@@ -47,7 +48,7 @@ func templateQuoteFixture(t *testing.T, operation string) (operationapp.CreateFr
 	if operation == "storyboard_video" && reader.calls != 0 {
 		t.Fatal("video quote read personal preferences")
 	}
-	catalog := operationapp.FreeQuoteCatalog{
+	catalog := catalogapp.QuoteModelSnapshot{
 		ModelVersionID: uuid.New(), ProviderModelID: "template-test-v1", Region: "domestic", Modes: []string{input.Mode},
 		Limits: json.RawMessage(`{"max_outputs":1}`), ParamSchema: json.RawMessage(`[]`),
 		Price: catalogdomain.PriceRuleVersion{ID: uuid.New(), ModelID: uuid.New(), VersionNo: 1, Unit: catalogdomain.PricePer1KChars, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: time.Now().Add(-time.Minute)},
@@ -162,6 +163,55 @@ func TestFrozenPromptPreparationRejectsIncompleteEvidence(t *testing.T) {
 			test.change(&altered)
 			if err := altered.Validate(); !errors.Is(err, operationdomain.ErrInvalidPromptPreparation) {
 				t.Fatal("incomplete frozen prompt evidence accepted", err)
+			}
+		})
+	}
+}
+
+func TestFrozenPromptPreparationV1Compatibility(t *testing.T) {
+	// A synthetic older template ID must remain readable without a live lookup.
+	const compiledReceipt = `{
+		"version":1,"operation":"skill_draft","policy":"compiled",
+		"template_id":"d1c53583-c03b-4ed8-b140-8056e084b3f2","template_version":1,
+		"request_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"user_prompt_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"content_sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	}`
+	const bypassReceipt = `{
+		"version":1,"operation":"storyboard_video","policy":"bypass_video",
+		"request_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"user_prompt_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"content_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	}`
+	capabilities := map[string]string{
+		"chapter_assets_extract": "text.structured", "character_extract": "text.structured",
+		"storyboard_plan": "text.structured", "storyboard_repair": "text.structured",
+		"skill_draft": "text.structured", "short_drama_outline": "text.structured",
+		"character_turnaround": "image.generate", "storyboard_first_frame": "image.generate",
+		"storyboard_video": "video.generate",
+	}
+	for operation, capability := range capabilities {
+		t.Run(operation, func(t *testing.T) {
+			var stored, wrongPolicy operationdomain.PromptPreparation
+			validJSON, invalidJSON := compiledReceipt, bypassReceipt
+			if operation == "storyboard_video" {
+				validJSON, invalidJSON = bypassReceipt, compiledReceipt
+			}
+			if err := json.Unmarshal([]byte(validJSON), &stored); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(invalidJSON), &wrongPolicy); err != nil {
+				t.Fatal(err)
+			}
+			stored.Operation = operation
+			wrongPolicy.Operation = operation
+			if err := wrongPolicy.ValidateFor(capability); !errors.Is(err, operationdomain.ErrInvalidPromptPreparation) {
+				t.Fatalf("accepted mismatched policy: %v", err)
+			}
+			for _, candidate := range []string{"text.structured", "image.generate", "video.generate"} {
+				if err := stored.ValidateFor(candidate); (err == nil) != (candidate == capability) {
+					t.Errorf("validation for %q = %v, want %q", candidate, err, capability)
+				}
 			}
 		})
 	}

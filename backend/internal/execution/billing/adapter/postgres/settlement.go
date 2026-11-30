@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	settledTopic               = "glowloom.billing.settled.v1"
-	lowBalanceTopic            = "glowloom.billing.budget_low.v1"
 	overrunTopic               = "glowloom.billing.budget_overrun.v1"
 	settlementLedgerNotePrefix = "glowloom.billing.settlement.v1:"
 )
@@ -112,15 +110,11 @@ func (s *Store) SettleInTransaction(ctx context.Context, tx *gorm.DB, input appl
 			return application.SettleResult{}, fmt.Errorf("settle wallet: %w", err)
 		}
 	} else if creditFreeze.Status == "succeeded" {
-		if creditFreeze.HoldID == nil || *creditFreeze.HoldID == uuid.Nil {
-			return application.SettleResult{}, application.ErrCreditOutcomeConflict
+		held, err := operationCreditHoldIsHeld(tx, creditFreeze)
+		if err != nil {
+			return application.SettleResult{}, err
 		}
-		var holdStatus string
-		hold := tx.Raw(`SELECT status FROM billing.credit_hold WHERE id=?::uuid AND scope_id=?::uuid`, *creditFreeze.HoldID, creditFreeze.ScopeID).Scan(&holdStatus)
-		if hold.Error != nil {
-			return application.SettleResult{}, fmt.Errorf("read operation credit hold: %w", hold.Error)
-		}
-		if hold.RowsAffected != 1 || holdStatus != "held" {
+		if !held {
 			return application.SettleResult{}, ErrSettlementConflict
 		}
 	}
@@ -290,11 +284,11 @@ func insertSettlementEvent(tx *gorm.DB, input application.SettleInput, result ap
 		EpisodeID: input.EpisodeID, ShotID: input.ShotID,
 		ModelKey: input.ModelKey, Region: input.Region,
 	}
-	if err := writeBillingEvent(tx, settledTopic, project.OrgID, input.ProjectID, "operation", input.OperationID, input.OccurredAt, data, nil); err != nil {
+	if err := writeBillingEvent(tx, domain.SettledTopic, project.OrgID, input.ProjectID, "operation", input.OperationID, input.OccurredAt, data, nil); err != nil {
 		return err
 	}
 	if becameLow {
-		if err := writeBillingEvent(tx, lowBalanceTopic, project.OrgID, input.ProjectID, "budget", budget.ID, input.OccurredAt, map[string]any{
+		if err := writeBillingEvent(tx, domain.BudgetLowTopic, project.OrgID, input.ProjectID, "budget", budget.ID, input.OccurredAt, map[string]any{
 			"limit_micros": budget.LimitMicros, "available_micros": availableMicros,
 			"is_overrun": budget.IsOverrun,
 		}, &budget.Revision); err != nil {

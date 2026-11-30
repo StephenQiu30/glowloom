@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { temporalWorkflowId } from '../temporal/contracts.js';
 import type { AgentDatabase, RunStatus } from '../database/schema.js';
-import { runIdentifier } from '../skills/run-skills.js';
+import { runIdentifier } from '../business/run-identity.js';
 import {
   promptSnapshotSchema,
   type PromptSnapshot,

@@ -22,7 +22,7 @@ type LibraryWorkGuardFactory func(*gorm.DB) application.LibraryWorkGuards
 
 // TransferStore holds permanent admission, per-item results and private intents.
 type TransferStore struct {
-	routed bool
+	cleanupRoutes StorageCleanupFactory
 	scopeAuthority
 	db      *gorm.DB
 	project LibraryProjectAccessFactory
@@ -383,8 +383,8 @@ func (s *TransferStore) transferActors(tx *gorm.DB, actor application.Actor, sou
 }
 
 // WithRoutedStorage pins targets and requires exact saved physical source facts.
-func (s *TransferStore) WithRoutedStorage() *TransferStore {
+func (s *TransferStore) WithRoutedStorage(cleanup StorageCleanupFactory) *TransferStore {
 	clone := *s
-	clone.routed = true
+	clone.cleanupRoutes = cleanup
 	return &clone
 }

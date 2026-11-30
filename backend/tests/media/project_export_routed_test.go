@@ -7,6 +7,7 @@ import (
 	"time"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -36,8 +37,8 @@ func TestProjectArtifactRoutedPostgresAndNativeCOS(t *testing.T) {
 	if e := owner.Exec(`INSERT INTO media.storage_work_intent(id,kind,owner_id,work_id,profile_id,bucket,config_revision) VALUES(?,'operation',?,?,'cos-frozen','controlled-fixture-1250000000','controlled-v1')`, uuid.New(), project, op).Error; e != nil {
 		t.Fatal(e)
 	}
-	rr := pgmedia.NewStorageRoutes(runtime)
-	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess)
+	rr := mediawire.NewStorageCleanupRoutes(runtime)
+	repo := pgmedia.NewScopedIngestRepository(runtime, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 	ingest := media.NewRoutedIngestService(repo, newRoutedIngestFixture(), flow.FFProber{}, flow.FFRenderer{}, objects.NewGeneratedObjects(registry, rr), rr)
 	output, e := ingest.Ingest(t.Context(), media.IngestInput{OperationID: op.String(), SeqNo: 1, URL: "synthetic image"})
 	if e != nil {
@@ -46,7 +47,7 @@ func TestProjectArtifactRoutedPostgresAndNativeCOS(t *testing.T) {
 	if e = repo.RecordModeration(t.Context(), op, uuid.MustParse(output.OutputID), domain.ModerationPassed, ""); e != nil {
 		t.Fatal(e)
 	}
-	if e = repo.CompleteGeneratedWork(t.Context(), op, 1); e != nil {
+	if e = repo.CompleteGeneratedWork(t.Context(), op, []media.ArtifactContent{{SizeBytes: output.ByteSize, MIMEType: output.MIMEType, SHA256: output.SHA256}}); e != nil {
 		t.Fatal(e)
 	}
 	// The controlled TLS fixture uses the same validated environment projection.

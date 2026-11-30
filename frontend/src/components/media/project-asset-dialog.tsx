@@ -14,7 +14,14 @@ import {
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import {
   AudioLines,
   Box,
@@ -62,13 +69,7 @@ import {
 } from "@/api/media";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
-import { SubjectList } from "@/components/subjects/subject-list";
-import { subjectText, type Subject } from "@/components/subjects/contracts";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  RequestError,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import "./project-asset-dialog.css";
 import {
   defaultProjectPickerFilter,
@@ -94,7 +95,7 @@ export function ProjectAssetDialog({
   initialKind = "image",
   onClose,
   onAdd,
-  onSubject,
+  ownerSignal,
   onUnifiedSubject,
   browseSources = false,
   reference = false,
@@ -111,6 +112,7 @@ export function ProjectAssetDialog({
   initialKind?: string;
   onClose: () => void;
   onAdd: (assets: API.AssetSummary[]) => void | Promise<void>;
+  ownerSignal?: AbortSignal;
   reference?: boolean;
   allowDocumentSelection?: boolean;
   allowedKinds?: readonly string[];
@@ -119,12 +121,13 @@ export function ProjectAssetDialog({
   canvasPresentation?: boolean;
   initialUpload?: boolean;
   dialogTitle?: string;
-  onSubject?: (subject: Subject) => void;
   onUnifiedSubject?: (subject: UnifiedSubject) => void | Promise<void>;
   browseSources?: boolean;
 }) {
   const sessionIdentity = useOptionalSession();
   const space = useSpace();
+  const { context: dialogContext, current: dialogCurrent } =
+    useRequestDialogContext(onClose);
   const [unifiedSubject, setUnifiedSubject] = useState<UnifiedSubject | null>(
     null,
   );
@@ -135,21 +138,27 @@ export function ProjectAssetDialog({
   const [confirmError, setConfirmError] = useState("");
   const confirmLock = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => confirmRequest.current?.abort(), [projectID]);
-  const [tab, setTab] = useState<"assets" | "subjects" | "canvases">(
+  useLayoutEffect(() => () => confirmRequest.current?.abort(), [projectID]);
+  const showSubjects = !!onUnifiedSubject || browseSources;
+  const [selectedTab, setTab] = useState<"assets" | "subjects" | "canvases">(
     initialTab,
   );
+  const tab =
+    (selectedTab === "subjects" && !showSubjects) ||
+    (selectedTab === "canvases" && !browseSources)
+      ? "assets"
+      : selectedTab;
   const [kind, setKind] = useState(initialKind);
-  const [subjectKind, setSubjectKind] = useState<API.Kind>("character");
   const [selected, setSelected] = useState<ProjectPickerAsset[]>([]);
-  const [subject, setSubject] = useState<Subject | null>(null);
   const [upload, setUpload] = useState(false);
   useEffect(() => {
     if (!initialUpload) return;
     // Mount the picker modal first so Radix keeps the upload modal accessible.
-    const frame = requestAnimationFrame(() => setUpload(true));
+    const frame = requestAnimationFrame(() => {
+      if (dialogContext.isCurrent()) setUpload(true);
+    });
     return () => cancelAnimationFrame(frame);
-  }, [initialUpload]);
+  }, [dialogContext, initialUpload]);
   const [revision, setRevision] = useState(0);
   const allowDocuments = reference && allowDocumentSelection;
   function toggle(asset: ProjectPickerAsset) {
@@ -164,6 +173,7 @@ export function ProjectAssetDialog({
             : items,
     );
   }
+  if (!dialogCurrent) return null;
   return (
     <>
       <Dialog
@@ -188,15 +198,20 @@ export function ProjectAssetDialog({
           </DialogHeader>
           <Tabs
             value={tab}
-            onValueChange={(value) => setTab(value as typeof tab)}
+            onValueChange={(value) => {
+              if (
+                value === "assets" ||
+                value === "subjects" ||
+                value === "canvases"
+              )
+                setTab(value);
+            }}
             className="min-h-0 min-w-0 flex-1"
             inert={confirming}
           >
             <TabsList>
               <TabsTrigger value="assets">资产</TabsTrigger>
-              {(onSubject || onUnifiedSubject || browseSources) && (
-                <TabsTrigger value="subjects">主体</TabsTrigger>
-              )}
+              {showSubjects && <TabsTrigger value="subjects">主体</TabsTrigger>}
               {browseSources && (
                 <TabsTrigger value="canvases">画布</TabsTrigger>
               )}
@@ -236,7 +251,9 @@ export function ProjectAssetDialog({
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => setUpload(true)}
+                    onClick={() => {
+                      if (dialogContext.isCurrent()) setUpload(true);
+                    }}
                   >
                     <Upload data-icon="inline-start" />
                     上传素材
@@ -281,6 +298,7 @@ export function ProjectAssetDialog({
                   filter,
                 ])}
                 projectID={projectID}
+                dialogContext={dialogContext}
                 actorID={sessionIdentity?.actor.id}
                 kind={kind}
                 selected={selected}
@@ -301,13 +319,13 @@ export function ProjectAssetDialog({
                 }
               />
             </TabsContent>
-            <TabsContent
-              value="subjects"
-              className="min-h-0 overflow-auto"
-              data-canvas-wheel-scroll
-            >
-              {onUnifiedSubject || browseSources ? (
-                sessionIdentity && space.selected?.id ? (
+            {showSubjects && (
+              <TabsContent
+                value="subjects"
+                className="min-h-0 overflow-auto"
+                data-canvas-wheel-scroll
+              >
+                {sessionIdentity && space.selected?.id ? (
                   <ProjectPickerSubjects
                     key={`${sessionIdentity.actor.id}/${space.selected.id}`}
                     actorID={sessionIdentity.actor.id}
@@ -317,40 +335,15 @@ export function ProjectAssetDialog({
                   />
                 ) : (
                   <ContentState state="empty" title="请选择创作空间" />
-                )
-              ) : (
-                <>
-                  <ToggleGroup
-                    type="single"
-                    value={subjectKind}
-                    onValueChange={(v) => {
-                      if (v) {
-                        setSubjectKind(v as API.Kind);
-                        setSubject(null);
-                      }
-                    }}
-                    aria-label="主体类型"
-                  >
-                    <ToggleGroupItem value="character">角色</ToggleGroupItem>
-                    <ToggleGroupItem value="scene">场景</ToggleGroupItem>
-                    <ToggleGroupItem value="prop">物品</ToggleGroupItem>
-                  </ToggleGroup>
-                  <SubjectList
-                    key={projectID + subjectKind}
-                    projectID={projectID}
-                    kind={subjectKind}
-                    onSelect={setSubject}
-                    selectedID={subject?.head.id}
-                  />
-                </>
-              )}
-            </TabsContent>
+                )}
+              </TabsContent>
+            )}
             {browseSources && (
               <TabsContent
                 value="canvases"
                 className="flex min-h-0 flex-1 flex-col"
               >
-                <ProjectPickerCanvases />
+                <ProjectPickerCanvases dialogContext={dialogContext} />
               </TabsContent>
             )}
           </Tabs>
@@ -364,13 +357,9 @@ export function ProjectAssetDialog({
                 ? `已选择 ${selected.length} 个素材（最多 ${limit} 个）`
                 : tab === "canvases"
                   ? "整张画布暂不可添加"
-                  : onUnifiedSubject || browseSources
-                    ? unifiedSubject
-                      ? `已选择：${unifiedSubject.name}`
-                      : "请选择一个主体"
-                    : subject
-                      ? `已选择：${subjectText(subject).name ?? "未命名主体"}`
-                      : "请选择一个主体"}
+                  : unifiedSubject
+                    ? `已选择：${unifiedSubject.name}`
+                    : "请选择一个主体"}
             </p>
             {tab === "assets" && selected.length > 0 && (
               <Button
@@ -391,21 +380,27 @@ export function ProjectAssetDialog({
                   ? !selected.length
                   : tab === "canvases"
                     ? true
-                    : onUnifiedSubject || browseSources
-                      ? !onUnifiedSubject ||
-                        !unifiedSubject ||
-                        unifiedSubject.owner_scope_id !== space.selected?.id
-                      : !subject)
+                    : !onUnifiedSubject ||
+                      !unifiedSubject ||
+                      unifiedSubject.owner_scope_id !== space.selected?.id)
               }
               onClick={async () => {
-                if (confirmLock.current) return;
+                if (
+                  confirmLock.current ||
+                  ownerSignal?.aborted ||
+                  !dialogContext.isCurrent()
+                )
+                  return;
                 confirmLock.current = true;
                 setConfirming(true);
                 setConfirmError("");
                 const controller = new AbortController();
                 confirmRequest.current = controller;
-                const scope = getScopeGeneration(),
-                  session = getSessionGeneration();
+                const { signal, isCurrent } = dialogContext.withSignal(
+                  ownerSignal
+                    ? AbortSignal.any([ownerSignal, controller.signal])
+                    : controller.signal,
+                );
                 try {
                   if (tab === "assets") {
                     if (
@@ -424,7 +419,7 @@ export function ProjectAssetDialog({
                               project_id: projectID,
                               item_id: asset.libraryItemID,
                             },
-                            { signal: controller.signal },
+                            { signal },
                           );
                           const current = detail.media;
                           if (
@@ -452,7 +447,7 @@ export function ProjectAssetDialog({
                         }
                         const result = await getMediaPreview(
                           { pid: projectID, asset_id: asset.id! },
-                          { signal: controller.signal },
+                          { signal },
                         );
                         if (
                           !result.asset ||
@@ -467,14 +462,10 @@ export function ProjectAssetDialog({
                         return result.asset;
                       }),
                     );
-                    if (
-                      controller.signal.aborted ||
-                      scope !== getScopeGeneration() ||
-                      session !== getSessionGeneration()
-                    )
-                      return;
+                    if (!isCurrent()) return;
                     await onAdd(verified);
                   } else if (
+                    tab === "subjects" &&
                     unifiedSubject &&
                     onUnifiedSubject &&
                     space.selected?.id
@@ -485,7 +476,7 @@ export function ProjectAssetDialog({
                           id: unifiedSubject.id,
                           version: unifiedSubject.version_id,
                         },
-                        { signal: controller.signal },
+                        { signal },
                       ),
                       space.selected.id,
                       {
@@ -493,16 +484,11 @@ export function ProjectAssetDialog({
                         version_id: unifiedSubject.version_id,
                       },
                     );
-                    if (
-                      controller.signal.aborted ||
-                      scope !== getScopeGeneration() ||
-                      session !== getSessionGeneration()
-                    )
-                      return;
+                    if (!isCurrent()) return;
                     await onUnifiedSubject(verified);
-                  } else if (subject) onSubject?.(subject);
+                  }
                 } catch (error) {
-                  if (!controller.signal.aborted)
+                  if (isCurrent())
                     setConfirmError(
                       error instanceof RequestError
                         ? readErrorMessage(error)
@@ -512,7 +498,7 @@ export function ProjectAssetDialog({
                     );
                 } finally {
                   confirmLock.current = false;
-                  if (!controller.signal.aborted) setConfirming(false);
+                  if (isCurrent()) setConfirming(false);
                 }
               }}
             >
@@ -524,9 +510,7 @@ export function ProjectAssetDialog({
                     : (confirmLabel ?? "添加到画布")
                   : tab === "canvases"
                     ? "暂不可添加"
-                    : onUnifiedSubject
-                      ? "添加主体"
-                      : "用主体创作"}
+                    : "添加主体"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -537,6 +521,7 @@ export function ProjectAssetDialog({
           onClose={() => setUpload(false)}
           onUploaded={(asset) => {
             setUpload(false);
+            if (!dialogContext.isCurrent()) return;
             setRevision((v) => v + 1);
             if (
               asset &&
@@ -586,6 +571,7 @@ export function ProjectAssetDialog({
 
 function MaterialList({
   projectID,
+  dialogContext,
   actorID,
   kind,
   selected,
@@ -598,6 +584,7 @@ function MaterialList({
   allowDocuments,
 }: {
   projectID: string;
+  dialogContext: ReturnType<typeof captureRequestContext>;
   actorID?: string;
   kind: string;
   selected: ProjectPickerAsset[];
@@ -619,34 +606,32 @@ function MaterialList({
   const [retry, setRetry] = useState(0);
   const request = useRef<AbortController | null>(null);
   const busy = useRef(false);
-  async function read(index: number, controller: AbortController) {
-    return requireProjectPickerPage(
-      await listMediaLibrary(
-        projectPickerQuery(projectID, kind, query, index, filter, pageSize),
-        { signal: controller.signal },
+  const read = useCallback(
+    async (index: number, signal: AbortSignal) =>
+      requireProjectPickerPage(
+        await listMediaLibrary(
+          projectPickerQuery(projectID, kind, query, index, filter, pageSize),
+          { signal },
+        ),
+        projectID,
+        kind,
+        index,
+        actorID,
+        pageSize,
       ),
-      projectID,
-      kind,
-      index,
-      actorID,
-      pageSize,
-    );
-  }
+    [projectID, kind, query, filter, pageSize, actorID],
+  );
   useEffect(() => {
+    if (!dialogContext.isCurrent()) return;
     const controller = new AbortController();
     request.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const timer = setTimeout(
       () => {
-        void read(1, controller)
+        if (!isCurrent()) return;
+        void read(1, signal)
           .then((page) => {
-            if (
-              controller.signal.aborted ||
-              scope !== getScopeGeneration() ||
-              session !== getSessionGeneration()
-            )
-              return;
+            if (!isCurrent()) return;
             setItems(page.items);
             setPageIndex(page.page);
             setTotal(page.total);
@@ -654,7 +639,7 @@ function MaterialList({
             setError("");
           })
           .catch((e) => {
-            if (!controller.signal.aborted) setError(readErrorMessage(e));
+            if (isCurrent()) setError(readErrorMessage(e));
           })
           .finally(() => {
             if (!controller.signal.aborted) setLoading(false);
@@ -667,24 +652,19 @@ function MaterialList({
       controller.abort();
       request.current?.abort();
     };
-  }, [projectID, actorID, kind, retry, query, filter, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dialogContext, query, read, retry]);
   async function more() {
-    if (busy.current || loading || !hasMore) return;
+    if (busy.current || loading || !hasMore || !dialogContext.isCurrent())
+      return;
     busy.current = true;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
     setError("");
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     try {
-      const scope = getScopeGeneration(),
-        session = getSessionGeneration();
-      const page = await read(pageIndex + 1, controller);
-      if (
-        controller.signal.aborted ||
-        scope !== getScopeGeneration() ||
-        session !== getSessionGeneration()
-      )
-        return;
+      const page = await read(pageIndex + 1, signal);
+      if (!isCurrent()) return;
       setItems((previous) => [
         ...new Map(
           [...previous, ...page.items!].map((a) => [a.id, a]),
@@ -694,7 +674,7 @@ function MaterialList({
       setTotal(page.total);
       setHasMore(page.hasMore);
     } catch (e) {
-      if (!controller.signal.aborted) setError(readErrorMessage(e));
+      if (isCurrent()) setError(readErrorMessage(e));
     } finally {
       busy.current = false;
       if (!controller.signal.aborted) setLoading(false);
@@ -744,6 +724,7 @@ function MaterialList({
             actions={
               <Button
                 onClick={() => {
+                  if (!dialogContext.isCurrent()) return;
                   setError("");
                   setLoading(true);
                   setRetry((v) => v + 1);

@@ -23,7 +23,11 @@ import {
   getAgentMessage,
 } from "@/api/agent";
 import { readProjectModelCatalog } from "@/lib/project-model-catalog";
-import { RequestError, type ServerEvent } from "@/lib/request";
+import {
+  captureRequestContext,
+  RequestError,
+  type ServerEvent,
+} from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import { canonical } from "@/components/generation/draft-save";
 import {
@@ -48,6 +52,14 @@ import {
   type ConversationRun,
 } from "./conversation-state";
 import { useConversationEvents } from "./use-conversation-events";
+import {
+  confirmsControlCommand,
+  controlDeliverySettled,
+  controlRevision,
+  mergeConversationControl,
+  sameControlIntent,
+  type ControlCommand,
+} from "./conversation-control";
 export interface ConversationOptions {
   ownerKey: string;
   projectID: string;
@@ -64,6 +76,17 @@ export interface ConversationOptions {
 export type ConversationController = ReturnType<typeof useConversation>;
 type Summary = API.RunPage["items"][number];
 type Phase = "idle" | "submitting" | "unknown";
+type ControlRoute = API.getAgentControlStatusParams;
+type ControlFeedback = {
+  text: string;
+  decisionID?: string;
+  requestAction?: API.DecisionInput["action"];
+};
+type ControlRequest = {
+  body: ControlCommand;
+  awaitingReceipt: boolean;
+  decision?: API.Decision;
+};
 interface View {
   identity: string;
   session: API.SessionView | null;
@@ -71,11 +94,15 @@ interface View {
   summaries: Summary[];
   runs: Record<string, ConversationRun>;
   models: API.ModelResponse[];
+  modelCatalogLoading: boolean;
   modelCatalogError: string;
   skills: API.SkillVersion[];
+  skillsLoading: boolean;
   activeRunID: string | null;
   control: API.ControlStatus | null;
-  loading: boolean;
+  controlFeedback: ControlFeedback | null;
+  historyStatus: "loading" | "ready" | "unavailable";
+  checkingSubmission: boolean;
   error: string;
   phase: Phase;
   canRetrySubmission: boolean;
@@ -107,11 +134,15 @@ function initialView(identity: string, sessionID?: string): View {
     summaries: [],
     runs: {},
     models: [],
+    modelCatalogLoading: true,
     modelCatalogError: "",
     skills: [],
+    skillsLoading: true,
     activeRunID: null,
     control: null,
-    loading: true,
+    controlFeedback: null,
+    historyStatus: sessionID ? "loading" : "ready",
+    checkingSubmission: false,
     error: "",
     phase: "idle",
     canRetrySubmission: false,
@@ -210,24 +241,14 @@ export function useConversation({
     text: string;
   } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [modelRefreshKey, setModelRefreshKey] = useState(0);
   const signal = useRef<AbortSignal | null>(null),
     activeIdentity = useRef(identity),
     sid = useRef<string | null>(sessionID ?? null);
   const pending = useRef<PendingInput | null>(null),
     flight = useRef(false);
   const runRequests = useRef(new Map<string, Promise<API.RunSnapshot>>());
-  const commandKeys = useRef(
-    new Map<
-      string,
-      {
-        request_id: string;
-        action: API.DecisionInput["action"];
-        expected_authorization_revision: number;
-        proposal_id?: string;
-        candidate_hash?: string;
-      }
-    >(),
-  );
+  const controlRequests = useRef(new Map<string, ControlRequest>());
   const model = settings.modelKey
     ? state.models.find((item) => item.key === settings.modelKey)
     : state.models[0];
@@ -237,21 +258,28 @@ export function useConversation({
   const stopping =
     state.control?.current_decision?.root_run_id === state.activeRunID &&
     state.control.current_decision.action === "stop" &&
-    state.control.delivery_status !== "applied";
+    state.control.delivery_status === "pending";
   const active =
     (!!state.activeRunID &&
       (!activeRun || !terminalStatuses.has(activeRun.snapshot.state.status))) ||
     stopping;
+  const authorized = enabled && writable && !!projectID && !state.denied;
+  const submissionBusy =
+    state.historyStatus !== "ready" ||
+    state.modelCatalogLoading ||
+    !!state.modelCatalogError ||
+    state.skillsLoading ||
+    state.checkingSubmission ||
+    state.phase !== "idle" ||
+    state.unresolved.length > 0 ||
+    (!!state.sessionID && !state.session);
+  const canStartSubmission = authorized && !submissionBusy && !active;
   const allowed = canSubmitConversation({
     draft,
     planningModel: model,
-    authorized: enabled && writable && !!projectID && !state.denied,
+    authorized,
     budget: settings.budget,
-    busy:
-      state.loading ||
-      state.phase !== "idle" ||
-      state.unresolved.length > 0 ||
-      (!!state.sessionID && !state.session),
+    busy: submissionBusy,
     active,
   });
   const current = () =>
@@ -260,6 +288,56 @@ export function useConversation({
     (change: (old: View) => View) =>
       setView((old) => (old.identity === identity ? change(old) : old)),
     [identity],
+  );
+  const publishControl = useCallback(
+    (route: ControlRoute, status: API.ControlStatus) => {
+      patch((old) => {
+        const decision = status.current_decision;
+        if (
+          old.denied ||
+          old.sessionID !== route.sid ||
+          old.activeRunID !== route.rid ||
+          (decision?.root_run_id && decision.root_run_id !== route.rid) ||
+          (decision?.session_id && decision.session_id !== route.sid)
+        )
+          return old;
+        const control = mergeConversationControl(old.control, status);
+        if (control === old.control) return old;
+        const feedback = old.controlFeedback;
+        return {
+          ...old,
+          control,
+          controlFeedback:
+            feedback?.decisionID &&
+            control.current_decision?.decision_id &&
+            (feedback.decisionID !== control.current_decision.decision_id ||
+              controlDeliverySettled(control.delivery_status))
+              ? null
+              : feedback,
+        };
+      });
+    },
+    [patch],
+  );
+  const readControl = useCallback(
+    async (route: ControlRoute, requestSignal?: AbortSignal) => {
+      const { isCurrent: inContext } = captureRequestContext();
+      const status = await getAgentControlStatus(route, {
+        signal: requestSignal,
+      });
+      if (requestSignal?.aborted || !inContext())
+        throw new RequestError("identity_or_scope_changed");
+      if (
+        (status.current_decision?.root_run_id &&
+          status.current_decision.root_run_id !== route.rid) ||
+        (status.current_decision?.session_id &&
+          status.current_decision.session_id !== route.sid)
+      )
+        throw new RequestError("invalid_receipt");
+      publishControl(route, status);
+      return status;
+    },
+    [publishControl],
   );
   function changeDraft(value: PromptDraft) {
     latestDraft.current = value;
@@ -275,6 +353,7 @@ export function useConversation({
     (value: API.RunSnapshot, resetHistory = false) => {
       const run = requireRun(value, sid.current ?? "");
       patch((old) => {
+        if (old.denied) return old;
         const found = old.summaries.find(
           (item) => item.root_run_id === run.root_run_id,
         );
@@ -338,138 +417,135 @@ export function useConversation({
     sid.current = lookupSession;
     if (!sameScope) {
       pending.current = null;
-      commandKeys.current.clear();
+      controlRequests.current.clear();
       flight.current = false;
     }
     setView((old) =>
       old.identity === identity
         ? {
             ...old,
-            loading: true,
+            historyStatus: lookupSession ? "loading" : "ready",
             error: "",
+            controlFeedback:
+              old.controlFeedback?.decisionID ||
+              old.controlFeedback?.requestAction
+                ? old.controlFeedback
+                : null,
             phase: pending.current ? "unknown" : old.phase,
           }
         : initialView(identity, sessionID),
     );
     if (!enabled || !projectID) {
-      setView({ ...initialView(identity, sessionID), loading: false });
+      setView({
+        ...initialView(identity, sessionID),
+        historyStatus: "unavailable",
+        modelCatalogLoading: false,
+        skillsLoading: false,
+      });
       return () => controller.abort();
     }
+    if (!lookupSession) return () => controller.abort();
     const options = { signal: controller.signal };
-    void Promise.allSettled([
-      readProjectModelCatalog(
-        {
-          project_id: projectID,
-          capability: "text.generate",
-          mode: "text_to_text",
-          limit: 200,
-        },
-        options,
-      ),
-      listAgentSkills({ pid: projectID }, options),
-      lookupSession
-        ? Promise.all([
-            getAgentSession({ pid: projectID, sid: lookupSession }, options),
-            listAgentRuns({ pid: projectID, sid: lookupSession }, options),
-            getCurrentAgentSubmission(
-              { pid: projectID, sid: lookupSession },
-              options,
-            ),
-          ])
-        : Promise.resolve(null),
+    const { isCurrent: inContext } = captureRequestContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    function watchAccess<T>(read: Promise<T>): Promise<T> {
+      return read.catch((error: unknown) => {
+        if (isCurrent() && denied(error)) {
+          setQuote(null);
+          patch((old) => ({
+            ...old,
+            historyStatus: "unavailable",
+            error: message(error),
+            denied: true,
+            summaries: [],
+            runs: {},
+            session: null,
+            control: null,
+            controlFeedback: null,
+            activeRunID: null,
+            olderRuns: undefined,
+            unresolved: [],
+          }));
+          controller.abort();
+        }
+        throw error;
+      });
+    }
+    const route = { pid: projectID, sid: lookupSession };
+    void Promise.all([
+      watchAccess(getAgentSession(route, options)),
+      watchAccess(listAgentRuns(route, options)),
+      watchAccess(getCurrentAgentSubmission(route, options)),
     ])
-      .then(async ([catalog, skills, history]) => {
-        if (controller.signal.aborted) return;
-        patch((old) => ({
-          ...old,
-          models:
-            catalog.status === "fulfilled"
-              ? catalog.value.filter(
-                  (item) =>
-                    item.capability === "text.generate" &&
-                    modelAvailableForMode(item, "text_to_text"),
-                )
-              : [],
-          skills: skills.status === "fulfilled" ? skills.value : [],
-          modelCatalogError:
-            catalog.status === "rejected" ? message(catalog.reason) : "",
-          loading: false,
-        }));
-        if (history.status === "rejected") {
-          const inaccessible = denied(history.reason);
-          if (inaccessible) setQuote(null);
-          patch((old) =>
-            inaccessible
-              ? {
-                  ...old,
-                  error: message(history.reason),
-                  denied: true,
-                  summaries: [],
-                  runs: {},
-                  session: null,
-                  control: null,
-                  activeRunID: null,
-                }
-              : {
-                  ...old,
-                  error: message(history.reason),
-                  connection: "offline",
+      .then(
+        async ([session, page, submission]) => {
+          if (!isCurrent()) return;
+          if (
+            session.id !== lookupSession ||
+            session.project_id !== projectID ||
+            (canvasID && session.canvas_id !== canvasID)
+          )
+            throw new Error("session_scope_mismatch");
+          sid.current = session.id;
+          const activeRunID =
+            session.run?.root_run_id ??
+            submission.active_run?.root_run_id ??
+            null;
+          patch((old) => ({
+            ...old,
+            historyStatus: "ready",
+            denied: false,
+            session,
+            sessionID: session.id,
+            summaries: page.items,
+            olderRuns: page.next_cursor,
+            activeRunID,
+            control: activeRunID === old.activeRunID ? old.control : null,
+            controlFeedback:
+              activeRunID === old.activeRunID ? old.controlFeedback : null,
+            unresolved: submission.unresolved_run_ids ?? [],
+          }));
+          if (session.run) {
+            applyRun(session.run);
+            try {
+              await readControl(
+                {
+                  pid: projectID,
+                  sid: session.id,
+                  rid: session.run.root_run_id,
                 },
-          );
+                controller.signal,
+              );
+            } catch {
+              /* Agent read remains usable when the business receipt is still synchronizing. */
+            }
+          }
+        },
+        async (error: unknown) => {
+          if (!isCurrent()) return;
+          patch((old) => ({
+            ...old,
+            historyStatus: "unavailable",
+            error: message(error),
+          }));
           // Go decisions remain independently readable when execution is offline.
           const knownRun = currentRunForRecovery();
-          if (!inaccessible && sameScope && lookupSession && knownRun) {
+          if (sameScope && knownRun) {
             try {
-              const control = await getAgentControlStatus(
-                { pid: projectID, sid: lookupSession, rid: knownRun },
-                options,
-              );
-              if (!controller.signal.aborted)
-                patch((old) => ({ ...old, control }));
+              await readControl({ ...route, rid: knownRun }, controller.signal);
             } catch {
               /* Keep the last acknowledged business facts. */
             }
           }
-          return;
-        }
-        if (!history.value) return;
-        const [session, page, submission] = history.value;
-        if (
-          session.id !== lookupSession ||
-          session.project_id !== projectID ||
-          (canvasID && session.canvas_id !== canvasID)
-        )
-          throw new Error("session_scope_mismatch");
-        sid.current = session.id;
-        patch((old) => ({
-          ...old,
-          session,
-          sessionID: session.id,
-          summaries: page.items,
-          olderRuns: page.next_cursor,
-          activeRunID:
-            session.run?.root_run_id ??
-            submission.active_run?.root_run_id ??
-            null,
-          unresolved: submission.unresolved_run_ids ?? [],
-        }));
-        if (session.run) {
-          applyRun(session.run);
-          try {
-            const control = await getAgentControlStatus(
-              { pid: projectID, sid: session.id, rid: session.run.root_run_id },
-              options,
-            );
-            if (!controller.signal.aborted)
-              patch((old) => ({ ...old, control }));
-          } catch {
-            /* Agent read remains usable when the business receipt is still synchronizing. */
-          }
-        }
-      })
+        },
+      )
       .catch((error) => {
-        if (!controller.signal.aborted)
-          patch((old) => ({ ...old, error: message(error), loading: false }));
+        if (isCurrent())
+          patch((old) => ({
+            ...old,
+            error: message(error),
+            historyStatus: "unavailable",
+          }));
       });
     return () => controller.abort();
   }, [
@@ -481,7 +557,70 @@ export function useConversation({
     refreshKey,
     patch,
     applyRun,
+    readControl,
   ]);
+
+  useEffect(() => {
+    if (!enabled || !projectID) return;
+    const controller = new AbortController();
+    const { isCurrent: inContext } = captureRequestContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    patch((old) => ({ ...old, modelCatalogLoading: true }));
+    void readProjectModelCatalog(
+      {
+        project_id: projectID,
+        capability: "text.generate",
+        mode: "text_to_text",
+        limit: 200,
+      },
+      { signal: controller.signal },
+    )
+      .then((models) => {
+        if (!isCurrent()) return;
+        patch((old) => ({
+          ...old,
+          models: models.filter(
+            (item) =>
+              item.capability === "text.generate" &&
+              modelAvailableForMode(item, "text_to_text"),
+          ),
+          modelCatalogLoading: false,
+          modelCatalogError: "",
+        }));
+      })
+      .catch((error) => {
+        if (isCurrent())
+          patch((old) => ({
+            ...old,
+            models: [],
+            modelCatalogLoading: false,
+            modelCatalogError: message(error),
+          }));
+      });
+    return () => controller.abort();
+  }, [enabled, projectID, refreshKey, modelRefreshKey, patch]);
+
+  useEffect(() => {
+    if (!enabled || !projectID) return;
+    const controller = new AbortController();
+    const { isCurrent: inContext } = captureRequestContext();
+    const isCurrent = () => !controller.signal.aborted && inContext();
+    patch((old) => ({ ...old, skillsLoading: true }));
+    void listAgentSkills(
+      { pid: projectID },
+      { signal: controller.signal },
+    ).then(
+      (skills) => {
+        if (isCurrent())
+          patch((old) => ({ ...old, skills, skillsLoading: false }));
+      },
+      () => {
+        if (isCurrent())
+          patch((old) => ({ ...old, skills: [], skillsLoading: false }));
+      },
+    );
+    return () => controller.abort();
+  }, [enabled, projectID, refreshKey, patch]);
 
   const receiveEvent = useCallback(
     (event: ServerEvent) => {
@@ -564,7 +703,9 @@ export function useConversation({
       sessionID: command.sessionID!,
       activeRunID: receipt.root_run_id,
       error: "",
-      control: null,
+      control: receipt.root_run_id === old.activeRunID ? old.control : null,
+      controlFeedback:
+        receipt.root_run_id === old.activeRunID ? old.controlFeedback : null,
     }));
     if (!command.body.retry_of_run_id) {
       if (canonical(latestDraft.current) === canonical(command.draft))
@@ -843,20 +984,58 @@ export function useConversation({
       if (current()) patch((old) => ({ ...old, error: message(error) }));
     }
   }
-  async function command(action: API.DecisionInput["action"]) {
+  async function command(
+    action: API.DecisionInput["action"],
+    readOnly = false,
+  ) {
     const runID = state.activeRunID,
       session = sid.current;
-    if (!runID || !session || flight.current || !writable || !current()) return;
-    const deciding = action === "approve" || action === "reject";
-    const proposal = deciding ? activeRun?.snapshot.state.proposal : undefined;
     if (
-      deciding &&
-      (!proposal || activeRun?.snapshot.state.status !== "waiting_approval")
+      !action ||
+      !runID ||
+      !session ||
+      flight.current ||
+      (!writable && !readOnly) ||
+      !current()
     )
       return;
-    const refreshProposal = async () => {
-      const next = await loadRun(runID);
-      if (!current()) return;
+    const route = { pid: projectID, sid: session, rid: runID };
+    const requestSignal = signal.current ?? undefined;
+    const { isCurrent: inContext } = captureRequestContext();
+    const isCurrent = () =>
+      requestSignal === (signal.current ?? undefined) &&
+      inContext() &&
+      current();
+    const deciding = action === "approve" || action === "reject";
+    const proposal = deciding ? activeRun?.snapshot.state.proposal : undefined;
+    const key = `${runID}/${action}`;
+    let record = controlRequests.current.get(key);
+    const replaying = Boolean(record?.awaitingReceipt);
+    let admittedDecisionID: string | undefined;
+    function report(feedback: ControlFeedback | null) {
+      if (!isCurrent()) return;
+      patch((old) => {
+        if (
+          old.denied ||
+          old.activeRunID !== runID ||
+          (feedback?.decisionID &&
+            (feedback.decisionID !==
+              old.control?.current_decision?.decision_id ||
+              controlDeliverySettled(old.control?.delivery_status)))
+        )
+          return old;
+        return { ...old, controlFeedback: feedback };
+      });
+    }
+    function reportUnknown() {
+      report({
+        text: "控制回执暂未确认，请核对原任务。",
+        requestAction: action,
+      });
+    }
+    async function refreshProposal() {
+      const next = await loadRun(route.rid);
+      if (!isCurrent()) return;
       const replacement = next.state.proposal;
       const updated =
         replacement &&
@@ -864,120 +1043,176 @@ export function useConversation({
           replacement.candidate_hash !== proposal?.candidate_hash ||
           replacement.authorization_revision !==
             proposal?.authorization_revision);
-      patch((old) => ({
-        ...old,
-        error:
-          next.state.status !== "waiting_approval"
-            ? ""
-            : updated
-              ? "创作方案已更新，请核对后重新确认。"
-              : "方案或报价已失效，请驳回后重新生成。",
-      }));
-    };
-    flight.current = true;
-    let requested: API.DecisionInput | undefined;
-    try {
-      const status = await getAgentControlStatus(
-        { pid: projectID, sid: session, rid: runID },
-        { signal: signal.current ?? undefined },
-      );
-      if (!current()) return;
-      if (action === "stop" && status.current_decision?.action === "stop") {
-        patch((old) => ({ ...old, control: status, error: "" }));
-        await loadRun(runID);
-        return;
-      }
-      const revision =
-        status.authorization_revision ??
-        status.current_decision?.authorization_revision ??
-        activeRun?.snapshot.state.authorization_revision ??
-        1;
-      if (proposal && proposal.authorization_revision !== revision) {
-        await refreshProposal();
-        return;
-      }
-      const key = JSON.stringify([
-        runID,
-        action,
-        revision,
-        proposal?.proposal_id,
-        proposal?.candidate_hash,
-      ]);
-      let body = commandKeys.current.get(key);
-      if (!body) {
-        body = {
-          request_id: crypto.randomUUID(),
-          action,
-          expected_authorization_revision: revision,
-          ...(proposal
-            ? {
-                proposal_id: proposal.proposal_id,
-                candidate_hash: proposal.candidate_hash,
-              }
-            : {}),
-        };
-        commandKeys.current.set(key, body);
-      }
-      requested = body;
-      await commandAgentRun(
-        { pid: projectID, sid: session, rid: runID },
-        body,
-        { signal: signal.current ?? undefined },
-      );
-      const control = await getAgentControlStatus(
-        {
-          pid: projectID,
-          sid: session,
-          rid: runID,
-          request_id: body.request_id,
-        },
-        { signal: signal.current ?? undefined },
-      );
-      if (current()) patch((old) => ({ ...old, control, error: "" }));
-      await loadRun(runID);
-    } catch (error) {
-      if (
-        proposal &&
-        error instanceof RequestError &&
-        error.code === "agent_revision_conflict" &&
-        current()
-      ) {
-        try {
-          await refreshProposal();
-        } catch (refreshError) {
-          if (current())
-            patch((old) => ({ ...old, error: message(refreshError) }));
-        }
-        return;
-      }
-      if (requested && !definiteRejection(error) && current()) {
-        try {
-          const control = await getAgentControlStatus(
-            {
-              pid: projectID,
-              sid: session,
-              rid: runID,
-              request_id: requested.request_id,
+      report(
+        next.state.status !== "waiting_approval"
+          ? null
+          : {
+              text: updated
+                ? "创作方案已更新，请核对后重新确认。"
+                : "方案或报价已失效，请驳回后重新生成。",
             },
-            { signal: signal.current ?? undefined },
+      );
+    }
+    async function readOriginal(original: ControlRequest) {
+      const control = await readControl(
+        { ...route, request_id: original.body.request_id },
+        requestSignal,
+      );
+      if (
+        !isCurrent() ||
+        !confirmsControlCommand(control.request_decision, route, original.body)
+      )
+        return false;
+      original.awaitingReceipt = false;
+      original.decision =
+        control.request_delivery_status === "superseded"
+          ? undefined
+          : control.request_decision;
+      report(null);
+      try {
+        await loadRun(route.rid);
+      } catch {
+        // The Go receipt remains confirmed when the execution read is unavailable.
+      }
+      return true;
+    }
+    flight.current = true;
+    try {
+      if (record?.awaitingReceipt) {
+        try {
+          if (!(await readOriginal(record))) reportUnknown();
+          return;
+        } catch (error) {
+          if (!isCurrent()) return;
+          if (
+            readOnly ||
+            !(error instanceof RequestError && error.status === 404)
+          ) {
+            reportUnknown();
+            return;
+          }
+          // A keyed 404 can also hide a run the actor cannot read.
+          try {
+            await readControl(route, requestSignal);
+          } catch {
+            reportUnknown();
+            return;
+          }
+        }
+      } else {
+        if (readOnly) return;
+        const fresh = await readControl(route, requestSignal);
+        if (!isCurrent()) return;
+        const status = mergeConversationControl(state.control, fresh);
+        const superseded = status.delivery_status === "superseded";
+        const knownProposal =
+          !!proposal &&
+          !!record?.decision &&
+          record.body.proposal_id === proposal.proposal_id &&
+          record.body.candidate_hash === proposal.candidate_hash &&
+          !(
+            superseded &&
+            record.decision.decision_id === status.current_decision?.decision_id
           );
-          if (current())
-            patch((old) => ({
-              ...old,
-              control,
-              error: control.current_decision
-                ? ""
-                : "控制回执暂未确认，请核对原任务。",
-            }));
+        if (
+          (!superseded &&
+            sameControlIntent(status.current_decision, action, proposal)) ||
+          knownProposal
+        ) {
+          report(null);
           await loadRun(runID);
           return;
-        } catch {
-          /* Keep the same command identity for an explicit retry. */
+        }
+        if (
+          deciding &&
+          (!proposal || activeRun?.snapshot.state.status !== "waiting_approval")
+        )
+          return;
+        const revision =
+          controlRevision(status) ??
+          activeRun?.snapshot.state.authorization_revision ??
+          1;
+        if (proposal && proposal.authorization_revision !== revision) {
+          await refreshProposal();
+          return;
+        }
+        if (
+          record?.body.expected_authorization_revision !== revision ||
+          record.body.proposal_id !== proposal?.proposal_id ||
+          record.body.candidate_hash !== proposal?.candidate_hash
+        ) {
+          record = {
+            awaitingReceipt: false,
+            body: {
+              request_id: crypto.randomUUID(),
+              action,
+              expected_authorization_revision: revision,
+              ...(proposal
+                ? {
+                    proposal_id: proposal.proposal_id,
+                    candidate_hash: proposal.candidate_hash,
+                  }
+                : {}),
+            },
+          };
+          controlRequests.current.set(key, record);
         }
       }
-      if (current()) patch((old) => ({ ...old, error: message(error) }));
+      if (!record || !isCurrent()) return;
+      record.awaitingReceipt = true;
+      try {
+        const receipt = await commandAgentRun(route, record.body, {
+          signal: requestSignal,
+        });
+        if (!isCurrent()) return;
+        if (
+          receipt?.delivery_status === "pending" &&
+          confirmsControlCommand(receipt.decision, route, record.body)
+        ) {
+          record.awaitingReceipt = false;
+          record.decision = receipt.decision;
+          admittedDecisionID = receipt.decision?.decision_id;
+          publishControl(route, {
+            current_decision: receipt.decision,
+            delivery_status: receipt.delivery_status,
+          });
+        }
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (definiteRejection(error)) {
+          if (replaying) reportUnknown();
+          else {
+            record.awaitingReceipt = false;
+            if (
+              proposal &&
+              error instanceof RequestError &&
+              error.code === "agent_revision_conflict"
+            ) {
+              await refreshProposal();
+            } else {
+              report({ text: message(error) });
+            }
+          }
+          return;
+        }
+      }
+      try {
+        if (await readOriginal(record)) return;
+      } catch {
+        // The original request remains available for the next verification.
+      }
+      if (admittedDecisionID) {
+        report({
+          text: "操作已提交，结果待确认。",
+          decisionID: admittedDecisionID,
+        });
+      } else {
+        reportUnknown();
+      }
+    } catch (error) {
+      report({ text: message(error) });
     } finally {
-      flight.current = false;
+      if (activeIdentity.current === identity) flight.current = false;
     }
   }
   useEffect(() => {
@@ -996,16 +1231,17 @@ export function useConversation({
       attempts = 0;
     const poll = async () => {
       try {
-        const status = await getAgentControlStatus(
+        const status = await readControl(
           { pid: projectID, sid: session, rid: runID },
-          { signal: controller.signal },
+          controller.signal,
         );
         if (controller.signal.aborted) return;
-        patch((old) => ({ ...old, control: status }));
         await loadRun(runID);
         if (
-          status.delivery_status === "applied" ||
-          status.delivery_status === "superseded"
+          controller.signal.aborted ||
+          (status.current_decision?.decision_id ===
+            control.current_decision?.decision_id &&
+            controlDeliverySettled(status.delivery_status))
         )
           return;
       } catch {
@@ -1013,10 +1249,21 @@ export function useConversation({
       }
       if (++attempts < 30) timer = setTimeout(() => void poll(), 1000);
       else
-        patch((old) => ({
-          ...old,
-          error: "操作已提交，结果待确认。",
-        }));
+        patch((old) =>
+          old.denied ||
+          old.activeRunID !== runID ||
+          old.control?.current_decision?.decision_id !==
+            control.current_decision?.decision_id ||
+          controlDeliverySettled(old.control?.delivery_status)
+            ? old
+            : {
+                ...old,
+                controlFeedback: {
+                  text: "操作已提交，结果待确认。",
+                  decisionID: control.current_decision?.decision_id,
+                },
+              },
+        );
     };
     timer = setTimeout(() => void poll(), 1000);
     return () => {
@@ -1033,25 +1280,28 @@ export function useConversation({
     state.control?.current_decision?.decision_id,
     state.control?.delivery_status,
     patch,
+    readControl,
   ]);
   async function retry(runID: string) {
     const previous = state.runs[runID]?.snapshot;
     if (
       !previous?.input ||
       !canRegenerateConversationRun(previous) ||
-      active ||
+      !previous.execution_available ||
+      !canStartSubmission ||
       flight.current ||
-      !writable ||
+      !current() ||
       !sid.current
     )
       return;
+    const historySignal = signal.current;
     flight.current = true;
     try {
       const currentState = await getCurrentAgentSubmission(
         { pid: projectID, sid: sid.current },
-        { signal: signal.current ?? undefined },
+        { signal: historySignal ?? undefined },
       );
-      if (!current()) return;
+      if (historySignal !== signal.current || !current()) return;
       if (currentState.unresolved_run_ids?.length) {
         patch((old) => ({
           ...old,
@@ -1124,9 +1374,12 @@ export function useConversation({
     settings,
     changeSettings,
     models: state.models,
+    modelCatalogLoading: state.modelCatalogLoading,
     modelCatalogError: state.modelCatalogError,
+    retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
     skills: state.skills,
+    skillsLoading: state.skillsLoading,
     session: state.session,
     sessionID: state.sessionID,
     summaries: state.summaries,
@@ -1140,11 +1393,13 @@ export function useConversation({
     control: state.control,
     phase: state.phase,
     canRetrySubmission: state.canRetrySubmission,
-    loading: state.loading,
-    error: state.error,
+    historyLoading: state.historyStatus === "loading",
+    checkingSubmission: state.checkingSubmission,
+    error: state.controlFeedback?.text ?? state.error,
     connection: state.connection,
     unresolved: state.unresolved,
     denied: state.denied,
+    canStartSubmission,
     canSend: allowed.allowed,
     sendReason: allowed.reason,
     hasOlderRuns: !!state.olderRuns,
@@ -1154,41 +1409,53 @@ export function useConversation({
     retry,
     loadRun: async (runID: string) => {
       const previous = state.runs[runID]?.snapshot;
+      const requestSignal = signal.current ?? undefined;
+      const { isCurrent: inContext } = captureRequestContext();
+      const isCurrent = () =>
+        requestSignal === (signal.current ?? undefined) &&
+        inContext() &&
+        current();
       try {
         const next = await loadRun(runID);
         if (
-          current() &&
+          isCurrent() &&
           previous &&
           isApprovalOutcomeUnknown(previous.state) &&
           !isApprovalOutcomeUnknown(next.state)
         ) {
           const submission = await getCurrentAgentSubmission(
             { pid: projectID, sid: next.session_id },
-            { signal: signal.current ?? undefined },
+            { signal: requestSignal },
           );
-          if (current())
+          if (isCurrent())
             patch((old) => ({
               ...old,
               unresolved: submission.unresolved_run_ids ?? [],
             }));
         }
       } catch (error) {
-        if (current()) patch((old) => ({ ...old, error: message(error) }));
+        if (isCurrent()) patch((old) => ({ ...old, error: message(error) }));
       }
     },
     loadOlderRuns,
     loadOlderMessages,
     quoteMessage,
     refresh: () => {
-      const command = pending.current;
-      if (!command) {
-        setRefreshKey((n) => n + 1);
+      const pendingInput = pending.current;
+      if (!pendingInput) {
+        if (state.controlFeedback?.requestAction)
+          void command(state.controlFeedback.requestAction, true);
+        else setRefreshKey((n) => n + 1);
         return;
       }
       if (flight.current) return;
       flight.current = true;
-      patch((old) => ({ ...old, loading: true, canRetrySubmission: false }));
-      void submitPending(command, false)
+      patch((old) => ({
+        ...old,
+        checkingSubmission: true,
+        canRetrySubmission: false,
+      }));
+      void submitPending(pendingInput, false)
         .catch(() => {
           if (current())
             patch((old) => ({
@@ -1200,7 +1467,7 @@ export function useConversation({
         .finally(() => {
           if (!current()) return;
           flight.current = false;
-          patch((old) => ({ ...old, loading: false }));
+          patch((old) => ({ ...old, checkingSubmission: false }));
         });
     },
   };

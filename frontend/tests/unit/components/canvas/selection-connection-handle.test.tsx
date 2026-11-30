@@ -75,46 +75,26 @@ it.each([0.25, 0.71, 1, 1.36])(
     expect(button.style.height).toBe("36px");
   },
 );
-it("dispatches mouse once, supports keyboard, and prefers start over legacy click", () => {
+it("dispatches the primary pointer once and preserves keyboard activation", () => {
   const start = vi.fn(),
-    legacy = vi.fn(),
     canvasDown = vi.fn();
   const { container } = render(
-    <div onMouseDown={canvasDown}>
-      <CanvasSelectionToolbar
-        {...props}
-        onConnectStart={start}
-        onConnectAfter={legacy}
-      />
+    <div onPointerDown={canvasDown}>
+      <CanvasSelectionToolbar {...props} onConnectStart={start} />
     </div>,
   );
   const field = container.querySelector<HTMLElement>(
     "[data-variant=aggregate]",
   )!;
   const button = screen.getByRole("button", { name: "为选中节点创建后接节点" });
-  fireEvent.mouseDown(field, { button: 2 });
+  fireEvent.pointerDown(field, { button: 2 });
   expect(start).not.toHaveBeenCalled();
-  fireEvent.mouseDown(field, { button: 0, clientX: 420, clientY: 180 });
+  fireEvent.pointerDown(field, { button: 0, clientX: 420, clientY: 180 });
   fireEvent.click(button, { detail: 1 });
   expect(start).toHaveBeenCalledTimes(1);
   expect(canvasDown).toHaveBeenCalledTimes(1);
   fireEvent.click(button, { detail: 0 });
   expect(start).toHaveBeenCalledTimes(2);
-  expect(legacy).not.toHaveBeenCalled();
-});
-it("retains legacy activation without a second mouse click callback", () => {
-  const legacy = vi.fn();
-  const { container } = render(
-    <CanvasSelectionToolbar {...props} onConnectAfter={legacy} />,
-  );
-  fireEvent.mouseDown(container.querySelector("[data-variant=aggregate]")!, {
-    button: 0,
-  });
-  fireEvent.click(
-    screen.getByRole("button", { name: "为选中节点创建后接节点" }),
-    { detail: 1 },
-  );
-  expect(legacy).toHaveBeenCalledTimes(1);
 });
 it.each([{ readOnly: true }, { showToolbar: false }])(
   "hides aggregate when unavailable %j",

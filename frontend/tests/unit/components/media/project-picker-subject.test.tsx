@@ -56,9 +56,6 @@ vi.mock("@/components/media/project-picker-sources", () => ({
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
-vi.mock("@/components/subjects/subject-list", () => ({
-  SubjectList: () => null,
-}));
 vi.mock("@/components/media/upload-dialog", () => ({
   UploadDialog: () => null,
 }));

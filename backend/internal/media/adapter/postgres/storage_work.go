@@ -291,6 +291,10 @@ func (s *StorageRoutes) BeginWorkRemoval(ctx context.Context, id uuid.UUID, loca
 	}
 	removable := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		copyPrivate, err := s.lockPrivateCopyRemoval(tx, id, application.StorageWorkCancelled)
+		if err != nil {
+			return err
+		}
 		intent, err := readStorageWorkByID(tx, id, "UPDATE")
 		if err != nil {
 			return err
@@ -321,18 +325,9 @@ func (s *StorageRoutes) BeginWorkRemoval(ctx context.Context, id uuid.UUID, loca
 			return nil
 		}
 		for _, column := range storageOwnerColumns {
-			live, err := hasLiveStorageReference(tx, column, location.ID)
-			if err != nil {
+			blocked, err := s.hasBlockingWorkReference(tx, column, location, intent, copyPrivate)
+			if err != nil || blocked {
 				return err
-			}
-			if live {
-				private, err := privateWorkReference(tx, column, location, intent)
-				if err != nil {
-					return err
-				}
-				if !private {
-					return nil
-				}
 			}
 		}
 		row.State = domain.ObjectLocationDeletePending

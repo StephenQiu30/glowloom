@@ -1,11 +1,19 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FileText, ImageIcon, RotateCw } from "lucide-react";
-import { getMediaPreview, downloadDocumentAsset } from "@/api/media";
+import { downloadDocumentAsset } from "@/api/media";
 import { DownloadButton } from "./download-button";
-import { RequestError } from "@/lib/request";
-import { developmentMediaURL } from "@/lib/development-transport";
+import { useSpace } from "@/components/spaces/space-context";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
+import { hasDevelopmentTransport } from "@/lib/development-transport";
+import {
+  getRequestContext,
+  getScopeGeneration,
+  getSessionGeneration,
+  type RequestContext,
+} from "@/lib/request";
+import { useProjectPreview } from "./use-project-preview";
 import { Button } from "@/components/ui/button";
 import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import dynamic from "next/dynamic";
@@ -22,12 +30,77 @@ type PreviewProps = {
 export function ProjectMediaPreview(props: PreviewProps) {
   return (
     <MediaPreview
-      key={props.projectID + ":" + props.id + ":" + props.kind}
+      key={JSON.stringify([props.projectID, props.id, props.kind])}
       {...props}
     />
   );
 }
-function MediaPreview({
+function MediaPreview(props: PreviewProps) {
+  const { selected } = useSpace();
+  const [initial] = useState(() => ({
+    scopeID: selected?.id ?? getRequestContext().scopeID,
+    unbound: getRequestContext().scopeID === null,
+    nextScopeGeneration: getScopeGeneration() + 1,
+    sessionGeneration: getSessionGeneration(),
+  }));
+  const [scopeID, setScopeID] = useState(initial.scopeID);
+  // A view waiting for the first space may bind only on that initial transition.
+  const firstScope =
+    initial.unbound &&
+    getScopeGeneration() === initial.nextScopeGeneration &&
+    getSessionGeneration() === initial.sessionGeneration;
+  if (
+    !scopeID &&
+    firstScope &&
+    selected?.id &&
+    selected.id === getRequestContext().scopeID
+  )
+    setScopeID(selected.id);
+  const { context, current } = useRequestContextOwner(
+    undefined,
+    firstScope ? (scopeID ?? undefined) : undefined,
+  );
+  if (!current || (scopeID && context.scopeID !== scopeID)) return null;
+  const canRead = context.scopeID !== null || hasDevelopmentTransport();
+  if (props.kind === "document")
+    return (
+      <div className="flex size-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+        <FileText className="size-5" />
+        <span>小说文档</span>
+        {props.large && canRead && (
+          <DownloadButton
+            key={context.key}
+            load={() =>
+              downloadDocumentAsset(
+                { pid: props.projectID, asset_id: props.id },
+                { signal: context.signal, responseType: "blob" },
+              )
+            }
+            signal={context.signal}
+            filename="参考文档"
+          >
+            下载原件
+          </DownloadButton>
+        )}
+      </div>
+    );
+  return canRead ? (
+    <PlayableProjectPreview key={context.key} context={context} {...props} />
+  ) : (
+    <PreviewSkeleton />
+  );
+}
+
+function PreviewSkeleton() {
+  return (
+    <Skeleton className="size-full" role="status">
+      <span className="sr-only">正在读取预览…</span>
+    </Skeleton>
+  );
+}
+
+function PlayableProjectPreview({
+  context,
   projectID,
   id,
   kind = "image",
@@ -36,51 +109,18 @@ function MediaPreview({
   interactive = large,
   compact = false,
   playOnOpen = false,
-}: PreviewProps) {
-  const [url, setURL] = useState(""),
-    [failed, setFailed] = useState(false),
-    [retry, setRetry] = useState(0),
-    [decoded, setDecoded] = useState(false);
-  useEffect(() => {
-    if (kind === "document") return;
-    const c = new AbortController();
-    getMediaPreview({ pid: projectID, asset_id: id }, { signal: c.signal })
-      .then((r) => {
-        if (
-          r.asset?.id !== id ||
-          r.asset?.project_id !== projectID ||
-          !r.url ||
-          (!/^https?:\/\//.test(r.url) && !developmentMediaURL(r.url)) ||
-          !Number.isFinite(Date.parse(r.expires_at ?? "")) ||
-          Date.parse(r.expires_at ?? "") <= Date.now()
-        )
-          throw new RequestError("invalid_receipt");
-        if (!c.signal.aborted) {
-          setURL(r.url);
-          setFailed(false);
-        }
-      })
-      .catch(() => {
-        if (!c.signal.aborted) setFailed(true);
-      });
-    return () => c.abort();
-  }, [projectID, id, kind, retry]);
-  if (kind === "document")
-    return (
-      <div className="flex size-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-        <FileText className="size-5" />
-        <span>小说文档</span>
-        {large && (
-          <DownloadButton
-            load={() => downloadDocumentAsset({ pid: projectID, asset_id: id })}
-            filename="参考文档"
-          >
-            下载原件
-          </DownloadButton>
-        )}
-      </div>
-    );
-  if (failed)
+}: PreviewProps & { context: RequestContext }) {
+  const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
+    context,
+    true,
+    projectID,
+    id,
+    {
+      allowDevelopmentURL: true,
+    },
+  );
+  const [decoded, setDecoded] = useState(false);
+  if (error)
     return (
       <span
         className="media-unavailable flex h-full items-center justify-center gap-2 text-xs text-muted-foreground"
@@ -92,10 +132,8 @@ function MediaPreview({
           <Button
             variant="ghost"
             onClick={() => {
-              setURL("");
               setDecoded(false);
-              setFailed(false);
-              setRetry((n) => n + 1);
+              retry();
             }}
           >
             <RotateCw />
@@ -104,16 +142,11 @@ function MediaPreview({
         )}
       </span>
     );
-  if (!url)
-    return (
-      <Skeleton className="size-full" role="status">
-        <span className="sr-only">正在读取预览…</span>
-      </Skeleton>
-    );
+  if (!url) return <PreviewSkeleton />;
   if (kind === "video")
     return (
       <video
-        src={url}
+        {...playback}
         aria-label="视频素材"
         controls={interactive}
         autoPlay={playOnOpen}
@@ -128,25 +161,24 @@ function MediaPreview({
           if (interactive) event.stopPropagation();
         }}
         onKeyDown={(event) => event.stopPropagation()}
-        onError={() => setFailed(true)}
       />
     );
   if (kind === "audio")
     return (
       <audio
-        src={url}
+        {...playback}
         aria-label="音频素材"
         controls
         preload="metadata"
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => event.stopPropagation()}
-        onError={() => setFailed(true)}
       />
     );
   return (
     <>
       {!decoded && <Skeleton className="absolute inset-0" aria-hidden />}
       <Image
+        ref={bindSource}
         src={url}
         onLoad={() => setDecoded(true)}
         alt="素材预览"
@@ -154,7 +186,7 @@ function MediaPreview({
         sizes={large ? "80vw" : "280px"}
         unoptimized
         className={fit === "contain" ? "object-contain" : "object-cover"}
-        onError={() => setFailed(true)}
+        onError={fail}
       />
     </>
   );

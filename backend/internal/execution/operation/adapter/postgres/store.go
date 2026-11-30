@@ -26,6 +26,10 @@ var (
 // Store keeps the database handle injected by the composition root.
 type Store struct {
 	executionAvailability      func(*gorm.DB) application.ExecutionAvailability
+	quoteModels                func(*gorm.DB) application.QuoteCatalog
+	workflowModels             func(*gorm.DB) application.WorkflowCatalog
+	workflowBilling            func(*gorm.DB) application.WorkflowBilling
+	deliveryAssets             func(*gorm.DB) application.DeliveryMedia
 	projectMedia               func(*gorm.DB) application.ProjectMediaSigner
 	storageAdmission           OperationStorageFactory
 	db                         *gorm.DB
@@ -33,10 +37,61 @@ type Store struct {
 	workerAccess               ProjectAccessFactory
 	localWorkerAuthority       func(context.Context, *gorm.DB, uuid.UUID, bool) error
 	platformAccess             PlatformAccessFactory
-	editorSnapshots            func(*gorm.DB) application.EditorSnapshots
+	editorInputs               func(*gorm.DB) application.EditorInputs
 	promptCompiler             func(*gorm.DB) application.QuotePromptCompiler
+	quoteSources               func(*gorm.DB) application.QuoteSourceReader
 	subjectMedia               func(*gorm.DB) application.SubjectMediaAccess
 	creditOperationSagaEnabled bool
+}
+
+// WithQuoteCatalog injects Catalog's transaction-bound model selection.
+func (s *Store) WithQuoteCatalog(factory func(*gorm.DB) application.QuoteCatalog) *Store {
+	s.quoteModels = factory
+	return s
+}
+
+func (s *Store) quoteCatalog(tx *gorm.DB) (application.QuoteCatalog, error) {
+	if s.quoteModels != nil {
+		if reader := s.quoteModels(tx); reader != nil {
+			return reader, nil
+		}
+	}
+	return nil, ErrUnavailable
+}
+
+// WithWorkflowReaders binds frozen model and funding reads to the worker transaction.
+func (s *Store) WithWorkflowReaders(models func(*gorm.DB) application.WorkflowCatalog, billing func(*gorm.DB) application.WorkflowBilling) *Store {
+	s.workflowModels = models
+	s.workflowBilling = billing
+	return s
+}
+
+// WithDeliveryMedia binds delivery and reuse reads to the operation transaction.
+func (s *Store) WithDeliveryMedia(factory func(*gorm.DB) application.DeliveryMedia) *Store {
+	s.deliveryAssets = factory
+	return s
+}
+
+func (s *Store) deliveryMedia(tx *gorm.DB) (application.DeliveryMedia, error) {
+	if s.deliveryAssets != nil {
+		if reader := s.deliveryAssets(tx); reader != nil {
+			return reader, nil
+		}
+	}
+	return nil, ErrUnavailable
+}
+
+// WithQuoteSourceReader injects the transaction-bound Canvas reader for saved input.
+func (s *Store) WithQuoteSourceReader(factory func(*gorm.DB) application.QuoteSourceReader) *Store {
+	s.quoteSources = factory
+	return s
+}
+
+func (s *Store) quoteSource(tx *gorm.DB) application.QuoteSourceReader {
+	if s.quoteSources == nil {
+		return nil
+	}
+	return s.quoteSources(tx)
 }
 
 // WithExecutionAvailability injects the catalog's transaction-bound execution gate.
@@ -92,11 +147,6 @@ func (s *Store) subjects(tx *gorm.DB) application.SubjectMediaAccess {
 
 // NewStore injects the caller's database handle.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
-
-// NewStoreWithPromptCompiler injects a compiler that reads through the quote transaction.
-func NewStoreWithPromptCompiler(db *gorm.DB, factory func(*gorm.DB) application.QuotePromptCompiler) *Store {
-	return &Store{db: db, promptCompiler: factory}
-}
 
 // FindBatch checks the actor and project before returning a batch.
 func (s *Store) FindBatch(ctx context.Context, actor identityapp.Principal, projectID, batchID uuid.UUID) (domain.Batch, error) {
@@ -334,16 +384,11 @@ func (r operationInputRow) domain() domain.OperationInput {
 	}
 }
 
-// NewStoreWithEditor binds snapshot reads to the same quote/confirmation transaction.
-func NewStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, snapshots func(*gorm.DB) application.EditorSnapshots) *Store {
-	return &Store{db: db, promptCompiler: compiler, editorSnapshots: snapshots}
-}
-
 // NewScopedStoreWithEditor preserves quote composition and explicit authority.
-func NewScopedStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, snapshots func(*gorm.DB) application.EditorSnapshots, request, worker ProjectAccessFactory, platform ...PlatformAccessFactory) *Store {
+func NewScopedStoreWithEditor(db *gorm.DB, compiler func(*gorm.DB) application.QuotePromptCompiler, inputs func(*gorm.DB) application.EditorInputs, request, worker ProjectAccessFactory, platform ...PlatformAccessFactory) *Store {
 	s := NewScopedStore(db, request, worker, platform...)
 	s.promptCompiler = compiler
-	s.editorSnapshots = snapshots
+	s.editorInputs = inputs
 	return s
 }
 

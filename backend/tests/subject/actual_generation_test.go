@@ -58,11 +58,15 @@ type actualSubjectGeneration struct {
 }
 
 func actualSubjectDraftStore(db *gorm.DB) *pgprompt.DraftStore {
-	return pgprompt.NewDraftStore(db, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	return promptwire.ProvideDraftStore(db, subjectwire.NewPromptSources)
 }
 
 func actualSubjectOperationStore(db *gorm.DB, objects subjectwire.Objects) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, operationwire.ProvidePromptCompiler, operationwire.ProvidePromptEditor, operationwire.ProvideOperationProjectAccess, operationwire.ProvideOperationWorkerAccess, operationwire.ProvideOperationPlatformAccess).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
+	return pgoperation.NewScopedStoreWithEditor(db, func(tx *gorm.DB) operation.QuotePromptCompiler {
+		return promptwire.ProvideQuoteCompiler(tx)
+	}, func(tx *gorm.DB) operation.EditorInputs {
+		return promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources)
+	}, operationwire.ProvideOperationProjectAccess, operationwire.ProvideOperationWorkerAccess, operationwire.ProvideOperationPlatformAccess).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
 		return subjectwire.NewGenerationAccess(tx, objects)
 	})
 }
@@ -131,7 +135,7 @@ func newActualSubjectGeneration(t *testing.T) actualSubjectGeneration {
 	teamUploader, actor := subjectTeam(t, owner, uploader, consumer)
 	project := subjectProject(t, owner, actor)
 	version, release := seedActualSubjectCatalog(t, owner, project)
-	saved, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects), time.Now).Save(t.Context(), teamUploader, uuid.Nil, uuid.New(), subject.SaveInput{Name: "真实绑定主体", Description: "跨个人来源的团队正式主体", Primary: subject.MediaSelection{AssetID: asset}})
+	saved, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects, nil), time.Now).Save(t.Context(), teamUploader, uuid.Nil, uuid.New(), subject.SaveInput{Name: "真实绑定主体", Description: "跨个人来源的团队正式主体", Primary: subject.MediaSelection{AssetID: asset}})
 	if err != nil {
 		t.Fatal("save actual global subject", err)
 	}
@@ -255,7 +259,7 @@ func TestActualSubjectConfirmationRejectsMissingTamperedAndRevokedBindings(t *te
 		want   error
 	}{
 		{"deleted subject", func(t *testing.T, f actualSubjectGeneration) {
-			_, err := subject.NewService(subjectwire.NewStore(f.runtime, f.storage.objects), time.Now).Delete(t.Context(), f.uploader, f.subject.ID, uuid.New(), subject.RevisionInput{ExpectedRevision: f.subject.Revision})
+			_, err := subject.NewService(subjectwire.NewStore(f.runtime, f.storage.objects, nil), time.Now).Delete(t.Context(), f.uploader, f.subject.ID, uuid.New(), subject.RevisionInput{ExpectedRevision: f.subject.Revision})
 			if err != nil {
 				t.Fatal(err)
 			}

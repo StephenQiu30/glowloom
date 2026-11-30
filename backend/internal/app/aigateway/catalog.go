@@ -31,7 +31,7 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 			if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, a.ScopeID, false); err != nil {
 				return err
 			}
-			if err := projectScope(tx, a.ScopeID, in.ProjectID); err != nil {
+			if err := projectScope(ctx, tx, a.ScopeID, in.ProjectID); err != nil {
 				return err
 			}
 		} else if err := Authority(ctx, tx, a, a.ScopeID, in.ProjectID, false); err != nil {
@@ -166,6 +166,22 @@ func (c Catalog) ListModelsForProject(ctx context.Context, a identity.Principal,
 		return nil
 	})
 	return result, err
+}
+
+// readAvailableModel resolves a saved name only when its capability has one selectable version.
+func readAvailableModel(tx *gorm.DB, name, capability string) (domain.Model, error) {
+	var model domain.Model
+	var rows []struct{ Document []byte }
+	if err := tx.Raw("SELECT document FROM ai.available_model WHERE name=? AND capability=? LIMIT 2", name, capability).Scan(&rows).Error; err != nil {
+		return model, err
+	}
+	if len(rows) != 1 || json.Unmarshal(rows[0].Document, &model) != nil {
+		return model, domain.ErrUnavailable
+	}
+	if err := model.Validate(); err != nil {
+		return model, err
+	}
+	return model, nil
 }
 
 var _ catalog.ListModelsStore = Catalog{}

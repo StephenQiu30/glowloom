@@ -58,7 +58,7 @@ export function trackSessionRenewal(pending: Promise<unknown> | null) {
   void pending
     .then(
       () => {
-        ++recoveryRevision;
+        if (pendingRenewal === pending) ++recoveryRevision;
       },
       () => {},
     )
@@ -72,15 +72,17 @@ export function setSessionRecovery(handler: typeof recoveryHandler) {
 }
 function recoverSession() {
   if (!recoveryFlight && recoveryHandler) {
-    const pending = recoveryHandler(new AbortController().signal).then(() => {
-      ++recoveryRevision;
+    const signal = contextController.signal;
+    const pending = recoveryHandler(signal).then(() => {
+      if (recoveryFlight === pending) ++recoveryRevision;
     });
-    recoveryFlight = pending;
+    if (!signal.aborted) recoveryFlight = pending;
     void pending
       .finally(() => {
         if (recoveryFlight === pending) recoveryFlight = null;
       })
       .catch(() => {});
+    return pending;
   }
   return recoveryFlight;
 }
@@ -133,10 +135,34 @@ let scopeGeneration = 0;
 export function getScopeGeneration() {
   return scopeGeneration;
 }
+function requestAttempt(signal: AbortSignal) {
+  return { signal, isCurrent: () => !signal.aborted };
+}
+function requestContext(signal: AbortSignal) {
+  return {
+    ...requestAttempt(signal),
+    key: `${sessionGeneration}/${scopeGeneration}`,
+    scopeID: creationScope,
+    withSignal: (local: AbortSignal) =>
+      requestAttempt(AbortSignal.any([signal, local])),
+  };
+}
+export type RequestContext = ReturnType<typeof requestContext>;
+let contextController = new AbortController();
+let currentContext = requestContext(contextController.signal);
+/** Provides the stable snapshot published on private identity or scope changes. */
+export function getRequestContext() {
+  return currentContext;
+}
+/** Creates an operation handle for work that publishes after awaiting. */
+export function captureRequestContext(callerSignal?: AbortSignal) {
+  return callerSignal
+    ? currentContext.withSignal(callerSignal)
+    : requestAttempt(currentContext.signal);
+}
 export function sessionCancellation() {
   return new axios.CanceledError("identity_or_scope_changed");
 }
-let scopeController = new AbortController();
 let scopeSwitching = false;
 const scopeDeniedListeners = new Set<() => void>();
 export function setScopeSwitching(value: boolean) {
@@ -151,25 +177,33 @@ export function subscribeScopeDenied(listener: () => void) {
 export function getCreationScope() {
   return creationScope;
 }
+function publishContextChange() {
+  const retired = contextController;
+  contextController = new AbortController();
+  currentContext = requestContext(contextController.signal);
+  pendingRenewal = null;
+  recoveryFlight = null;
+  retired.abort();
+  releaseContextMemory();
+}
 export function setCreationScope(scope: string | null) {
-  if (creationScope !== scope) {
-    ++scopeGeneration;
-    releaseContextMemory();
-    scopeController.abort();
-    scopeController = new AbortController();
-  }
+  if (creationScope === scope) return;
   creationScope = scope;
+  scopeGeneration++;
+  publishContextChange();
 }
 /** Session-bound proof stays in memory and is cleared on identity loss. */
 export function setCSRFToken(token: string | null) {
-  if (csrfToken !== token) {
-    pendingSessionRevocations.clear();
-    setCreationScope(null);
-    scopeSwitching = false;
-    sessionGeneration++;
-    releaseContextMemory();
-  }
+  if (csrfToken === token) return;
   csrfToken = token;
+  sessionGeneration++;
+  if (creationScope !== null) {
+    creationScope = null;
+    scopeGeneration++;
+  }
+  scopeSwitching = false;
+  pendingSessionRevocations.clear();
+  publishContextChange();
 }
 
 const client = axios.create({
@@ -273,33 +307,27 @@ export async function request<T>(
     ) ||
     (url === "/api/sessions" && method === "POST");
   const canRecover = sessionRecovery === "auto" && !publicAuth;
-  const scopeSignal = scopeController.signal;
-  const signal = config.signal
-    ? AbortSignal.any([config.signal as AbortSignal, scopeSignal])
-    : scopeSignal;
+  const { signal } = captureRequestContext(
+    config.signal as AbortSignal | undefined,
+  );
   const generation = sessionGeneration;
   const proof = csrfToken;
+  const scope = creationScope;
   const observedRecovery = recoveryRevision;
   try {
     const waiting = pendingRenewal ?? recoveryFlight;
     if (canRecover && waiting) {
       await waitForSession(waiting, signal);
-      if (signal.aborted || generation !== sessionGeneration)
-        throw new axios.CanceledError("identity_or_scope_changed");
+      if (signal.aborted) throw sessionCancellation();
     }
     const outgoing = {
       ...config,
       url,
       signal,
-      identityProof: { csrf: proof, scope: creationScope, generation },
+      identityProof: { csrf: proof, scope, generation },
     };
     const response = await client.request<T>(outgoing);
-    if (
-      signal.aborted ||
-      scopeSignal.aborted ||
-      generation !== sessionGeneration
-    )
-      throw new axios.CanceledError("identity_or_scope_changed");
+    if (signal.aborted) throw sessionCancellation();
     const pendingKey = sessionRevocationKey(
       method,
       url,
@@ -316,16 +344,9 @@ export async function request<T>(
     }
     return response.status === 204 ? (undefined as T) : response.data;
   } catch (error) {
+    if (signal.aborted) throw sessionCancellation();
     if (
-      signal.aborted ||
-      scopeSignal.aborted ||
-      generation !== sessionGeneration
-    )
-      throw new axios.CanceledError("identity_or_scope_changed");
-    if (
-      creationScope &&
-      !scopeSignal.aborted &&
-      generation === sessionGeneration &&
+      scope &&
       url !== "/api/me/spaces" &&
       error instanceof RequestError &&
       error.status === 403 &&
@@ -348,12 +369,7 @@ export async function request<T>(
     ) {
       if (observedRecovery === recoveryRevision)
         await waitForSession(recoverSession()!, signal);
-      if (
-        signal.aborted ||
-        scopeSignal.aborted ||
-        generation !== sessionGeneration
-      )
-        throw new axios.CanceledError("identity_or_scope_changed");
+      if (signal.aborted) throw sessionCancellation();
       if (["GET", "HEAD"].includes(method))
         return request<T>(url, { ...options, sessionRecovery: "never" });
       throw error;

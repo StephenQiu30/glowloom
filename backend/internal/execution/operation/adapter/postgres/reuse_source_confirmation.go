@@ -66,7 +66,7 @@ func (s *Store) ReadReuseSourceAvailable(ctx context.Context, actor identityapp.
 			return nil
 		}
 		var err error
-		_, available, err = lockReusableSourceOutputs(tx, reuseSourceIdentity{
+		_, available, err = s.lockReusableSourceOutputs(tx, reuseSourceIdentity{
 			ID: quoted.ID, ProjectID: quoted.ProjectID,
 			SourceID: *quoted.ReusedFromID, InputHash: quoted.InputHash,
 			OutputCount: quoted.OutputCount,
@@ -84,7 +84,7 @@ func reusableModeration(status string) bool { return status == "passed" || statu
 // lockReusableSourceOutputs holds the source, every output, and linked media
 // until the caller's transaction ends. A source row UPDATE lock also blocks
 // concurrent output inserts through its foreign key.
-func lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdentity) ([]reusableOutput, bool, error) {
+func (s *Store) lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdentity) ([]reusableOutput, bool, error) {
 	if identity.ID == uuid.Nil || identity.ProjectID == uuid.Nil ||
 		identity.SourceID == uuid.Nil || identity.SourceID == identity.ID ||
 		identity.InputHash == "" || identity.OutputCount < 1 {
@@ -118,6 +118,7 @@ func lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdentity) ([]reu
 	if len(outputs) != int(identity.OutputCount) {
 		return nil, false, nil
 	}
+	var assetIDs []uuid.UUID
 	for index, output := range outputs {
 		if output.IsDelete || output.SeqNo != int32(index) ||
 			!reusableModeration(output.ModerationStatus) {
@@ -132,29 +133,24 @@ func lockReusableSourceOutputs(tx *gorm.DB, identity reuseSourceIdentity) ([]reu
 			if output.MediaAssetID == nil || len(output.JSONPayload) != 0 {
 				return nil, false, nil
 			}
-			var asset struct {
-				Status             string
-				ModerationStatus   string
-				ContainsRealPerson bool
-				ConsentRecordID    *uuid.UUID
-				IsDelete           bool
-			}
-			result = tx.Raw(`
-				SELECT status, moderation_status, contains_real_person,
-				       consent_record_id, is_delete
-				FROM media.media_asset
-				WHERE id = ?::uuid AND project_id = ?::uuid
-				FOR SHARE
-			`, output.MediaAssetID.String(), identity.ProjectID.String()).Scan(&asset)
-			if result.Error != nil {
-				return nil, false, fmt.Errorf("lock reuse media asset: %w", result.Error)
-			}
-			if result.RowsAffected != 1 || asset.IsDelete || asset.Status != "ready" ||
-				!reusableModeration(asset.ModerationStatus) || asset.ContainsRealPerson ||
-				asset.ConsentRecordID != nil {
-				return nil, false, nil
-			}
+			assetIDs = append(assetIDs, *output.MediaAssetID)
 		default:
+			return nil, false, nil
+		}
+	}
+	if len(assetIDs) == 0 {
+		return outputs, true, nil
+	}
+	reader, err := s.deliveryMedia(tx)
+	if err != nil {
+		return nil, false, err
+	}
+	assets, err := reader.LockDeliveryAssets(tx.Statement.Context, identity.ProjectID, assetIDs)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, id := range assetIDs {
+		if !assets[id].Reusable {
 			return nil, false, nil
 		}
 	}

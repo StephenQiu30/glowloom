@@ -355,6 +355,7 @@ function CollaborativeEditor({
       value={{
         canvasId: canvasID,
         projectId: projectID,
+        scopeId: scopeID,
         bindingRevision: dto.revision!,
       }}
     >
@@ -417,6 +418,7 @@ function CollaborativeEditor({
               admitConnectionGraph: client.canAcceptConnectionGraph,
               resolveConnectionMedia: client.connectionMediaNode,
               connectDomain: domainConnector.connect,
+              beginImageDerivation: client.beginImageDerivation,
               audioConnections,
               onChange: client.change,
               textBinding: client.textBinding,
@@ -534,7 +536,7 @@ function CollaborativeEditor({
                         view.recoveryRemaining > 0) && (
                         <CanvasLocalDrafts
                           sources={view.recovery}
-                          otherSessions={view.recoveryRemaining}
+                          remainingDrafts={view.recoveryRemaining}
                           writable={
                             view.writable && view.connected && !view.dirty
                           }

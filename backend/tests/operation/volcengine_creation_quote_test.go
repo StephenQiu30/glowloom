@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/google/uuid"
@@ -29,7 +30,7 @@ func TestVisualQuoteUsesFrozenDrivingDurationWithoutPrompt(t *testing.T) {
 				t.Fatal(err)
 			}
 			now := time.Now().UTC()
-			contract := operation.FreeQuoteCatalog{ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, InputRoles: []string{"prompt", "character_image", tc.role}, Price: catalog.PriceRuleVersion{ID: uuid.New(), ModelID: version.ModelID, VersionNo: 1, Unit: catalog.PricePerSecond, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: now.Add(-time.Minute)}}
+			contract := catalogapp.QuoteModelSnapshot{ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, InputRoles: []string{"prompt", "character_image", tc.role}, Price: catalog.PriceRuleVersion{ID: uuid.New(), ModelID: version.ModelID, VersionNo: 1, Unit: catalog.PricePerSecond, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: now.Add(-time.Minute)}}
 			image, drive := uuid.New(), uuid.New()
 			input := operation.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: operation.FreeQuoteItemInput{ModelKey: candidate.Key, Capability: "video.generate", Mode: tc.mode, Params: json.RawMessage(`{}`), OutputCount: 1, MediaInputs: []operation.FreeQuoteMediaInput{{Role: "character_image", MediaAssetID: image}, {Role: tc.role, MediaAssetID: drive}}}}
 			size := int32(720)

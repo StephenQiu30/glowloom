@@ -3,21 +3,14 @@ package providerhttp
 import (
 	"context"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-// ModelProbeResult records only safe access evidence. An accepted video task is
-// explicitly distinct from a completed generation; no generated content is kept.
-type ModelProbeResult struct {
-	Result    string
-	ErrorCode string
-	TaskID    string
-}
-
 // ProbeModel sends exactly one bounded real request. Callers must durably claim
 // dispatch before calling, and must never retry an unknown result automatically.
-func (c *Client) ProbeModel(ctx context.Context, config catalogdomain.ProviderConfig, model, capability, key string) ModelProbeResult {
+func (c *Client) ProbeModel(ctx context.Context, config catalogdomain.ProviderConfig, model, capability, key string) catalogapp.ModelProbeResult {
 	input := application.GenerationRequest{
 		Config:      config,
 		ModelID:     model,
@@ -47,22 +40,41 @@ func (c *Client) ProbeModel(ctx context.Context, config catalogdomain.ProviderCo
 	}
 	generated, err := c.Submit(ctx, input, key)
 	if err != nil {
-		return ModelProbeResult{Result: "unknown", ErrorCode: "unreachable"}
+		return catalogapp.ModelProbeResult{Result: "unknown", ErrorCode: "unreachable"}
 	}
 	switch generated.Outcome {
 	case application.ProviderOutcomeCompleted:
-		return ModelProbeResult{Result: "completed"}
+		return catalogapp.ModelProbeResult{Result: "completed"}
 	case application.ProviderOutcomeAccepted:
-		return ModelProbeResult{Result: "accepted", TaskID: generated.TaskID}
+		return catalogapp.ModelProbeResult{Result: "accepted", TaskID: generated.TaskID}
 	case application.ProviderOutcomeRejected, application.ProviderOutcomeNotSubmitted:
-		return ModelProbeResult{Result: "rejected", ErrorCode: generated.ErrorCode}
+		return catalogapp.ModelProbeResult{Result: "rejected", ErrorCode: generated.ErrorCode}
 	default:
 		// This is the onboarding diagnostic only. A recognized rejection of
 		// the probe does not change the generation driver's unknown cost.
 		switch generated.ErrorCode {
 		case "auth_failed", "permission_denied", "payment_required", "request_limited", "rate_limited", "insufficient_balance", "insufficient_quota", "invalid_parameters", "not_found", "ip_restricted", "region_restricted", "project_limit_exceeded", "organization_limit_exceeded", "content_rejected":
-			return ModelProbeResult{Result: "rejected", ErrorCode: generated.ErrorCode}
+			return catalogapp.ModelProbeResult{Result: "rejected", ErrorCode: generated.ErrorCode}
 		}
-		return ModelProbeResult{Result: "unknown", ErrorCode: "unreachable"}
+		return catalogapp.ModelProbeResult{Result: "unknown", ErrorCode: "unreachable"}
 	}
+}
+
+// ProbeModelTask reads evidence for a previously accepted task using its original key.
+func (c *Client) ProbeModelTask(ctx context.Context, config catalogdomain.ProviderConfig, taskID, key string) catalogapp.ModelProbeResult {
+	result := catalogapp.ModelProbeResult{Result: "unknown", TaskID: taskID}
+	generation, err := c.Query(ctx, config, taskID, key)
+	if err != nil {
+		return result
+	}
+	switch generation.State {
+	case application.ProviderTaskSucceeded:
+		result.Result = "completed"
+	case application.ProviderTaskQueued, application.ProviderTaskRunning:
+		result.Result = "accepted"
+	case application.ProviderTaskFailed, application.ProviderTaskCancelled, application.ProviderTaskExpired:
+		result.Result = "rejected"
+		result.ErrorCode = "upstream_unavailable"
+	}
+	return result
 }

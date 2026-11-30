@@ -1,5 +1,7 @@
 import type * as Y from "yjs";
 
+export const reviewedCanvasOrigin: unique symbol;
+
 export type CanvasGraphShape = {
   schemaVersion: number;
   nodes: { id: string }[];

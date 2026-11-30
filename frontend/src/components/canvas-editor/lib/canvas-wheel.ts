@@ -1,3 +1,5 @@
+// Attribution and source revision are recorded in /licenses/canvas-sources.md.
+// Upstream notices: /licenses/canvas-sources.md.
 import { zoomAt } from "./canvas-viewport.ts";
 import type { ViewportTransform } from "../types/canvas.ts";
 

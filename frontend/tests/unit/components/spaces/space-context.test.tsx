@@ -1,13 +1,21 @@
 import { render } from "../../../feedback";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  SpaceContext,
   SpaceProvider,
   SpaceSwitcher,
   useSpace,
 } from "@/components/spaces/space-context";
-import { request, setCreationScope } from "@/lib/request";
+import { CanvasLocationGate } from "@/components/canvas/canvas-location-gate";
+import { getCreationScope, request, setCreationScope } from "@/lib/request";
 vi.mock("@/lib/request", async (original) => ({
   ...(await original<typeof import("@/lib/request")>()),
   request: vi.fn(),
@@ -19,6 +27,12 @@ vi.mock("@/lib/request", async (original) => ({
 const mocks = vi.hoisted(() => ({
   clear: vi.fn().mockResolvedValue(undefined),
   denied: () => {},
+  replace: vi.fn(),
+  query: "",
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mocks.replace }),
+  useSearchParams: () => new URLSearchParams(mocks.query),
 }));
 vi.mock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "actor" } }),
@@ -176,4 +190,71 @@ it("business viewer403 revalidates once and retains readable team and draft", as
   expect(screen.getByLabelText("私有草稿")).toBe(draft);
   expect(draft).toHaveProperty("value", "viewer idea");
   expect(mocks.clear).toHaveBeenCalledTimes(clears);
+});
+
+it("retries canvas location after the space provider drops selection during a refresh", async () => {
+  const canvas = "d0485d98-a222-4d57-917b-4297b43144ee";
+  const project = "a5a402d7-fb34-40c7-b5b9-47473cafc3d2";
+  const personalID = "8b3b7436-743e-45b8-af80-55d504a6eaf0";
+  const teamID = "f4144ca8-22e1-4f1d-a88a-ba862f43ee78";
+  const spaces = [
+    { ...personal, id: personalID },
+    { ...team, id: teamID },
+  ];
+  const refresh = Promise.withResolvers<{ items: typeof spaces }>();
+  const select = vi.fn();
+  let reads = 0;
+  mocks.query = `canvas_id=${canvas}`;
+  vi.mocked(request).mockImplementation(async (url) => {
+    if (url === `/api/canvas-locations/${canvas}`)
+      return { canvas_id: canvas, project_id: project, scope_id: teamID };
+    if (url !== "/api/me/spaces") throw new Error(`Unexpected request ${url}`);
+    if (++reads === 2) return refresh.promise;
+    return { items: [...spaces] };
+  });
+  function LocateDuringRefresh() {
+    const space = useSpace();
+    return (
+      <SpaceContext.Provider
+        value={{
+          ...space,
+          select: (id) => {
+            select(id);
+            if (select.mock.calls.length === 1) void space.refresh();
+            return space.select(id);
+          },
+        }}
+      >
+        <CanvasLocationGate canvasID={canvas}>
+          {(location) => (
+            <span data-testid="workspace">{location.scope_id}</span>
+          )}
+        </CanvasLocationGate>
+      </SpaceContext.Provider>
+    );
+  }
+  render(
+    <SpaceProvider>
+      <LocateDuringRefresh />
+    </SpaceProvider>,
+  );
+  try {
+    await waitFor(() => expect(reads).toBe(2));
+    expect(select).toHaveBeenCalledExactlyOnceWith(teamID);
+    expect(getCreationScope()).toBe(personalID);
+    expect(screen.queryByTestId("workspace")).toBeNull();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    await act(async () => refresh.resolve({ items: [...spaces] }));
+    expect((await screen.findByTestId("workspace")).textContent).toBe(teamID);
+    expect(getCreationScope()).toBe(teamID);
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(reads).toBe(3);
+    expect(mocks.replace).toHaveBeenCalledWith(
+      `/canvas?canvas_id=${canvas}&scope_id=${teamID}&project_id=${project}`,
+      { scroll: false },
+    );
+  } finally {
+    refresh.resolve({ items: [...spaces] });
+    mocks.query = "";
+  }
 });

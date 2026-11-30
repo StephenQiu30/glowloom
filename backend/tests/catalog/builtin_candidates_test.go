@@ -13,29 +13,35 @@ import (
 )
 
 func TestCommonCandidatesAreNotPublishableTemplates(t *testing.T) {
-	for _, adapter := range []string{"volcengine_ark", "openrouter", "byteplus", "deepseek", "codex", "volcengine_speech", "vercel"} {
+	for _, adapter := range []string{"volcengine_ark", "openrouter", "byteplus", "deepseek", "codex", "volcengine_speech"} {
 		t.Run(adapter, func(t *testing.T) {
 			catalog := catalogfixture.BuiltinModelCatalog(adapter)
-			require.NotEmpty(t, catalog.Version)
-			require.NotEmpty(t, catalog.Models)
-			for _, model := range catalog.Models {
-				require.NotEmpty(t, model.Key)
-				require.NotEmpty(t, model.SourceURL)
-				require.NotEmpty(t, model.ReviewedAt)
-				require.Equal(t, adapter, model.AdapterKey)
-				require.Equal(t, model.ProviderModelID == "", model.RequiresModelSelection)
-				data, err := json.Marshal(model)
-				require.NoError(t, err)
-				require.NotContains(t, string(data), `"price":`)
-				require.NotContains(t, string(data), "api_key")
-				_, err = domain.ParsePreset(data)
-				require.Error(t, err, "a public candidate must not be accepted as a complete preset")
-			}
+			assertPublicCandidates(t, adapter, catalog)
 			catalog.Models[0].Modes[0] = "tampered"
 			require.NotEqual(t, "tampered", catalogfixture.BuiltinModelCatalog(adapter).Models[0].Modes[0])
 		})
 	}
 	require.Empty(t, catalogfixture.BuiltinModelCatalog("unregistered").Models)
+}
+
+// Versioned candidates expanded by data.sql are verified against the seeded store.
+func assertPublicCandidates(t *testing.T, adapter string, catalog domain.ModelCandidateCatalog) {
+	t.Helper()
+	require.NotEmpty(t, catalog.Version)
+	require.NotEmpty(t, catalog.Models)
+	for _, model := range catalog.Models {
+		require.NotEmpty(t, model.Key)
+		require.NotEmpty(t, model.SourceURL)
+		require.NotEmpty(t, model.ReviewedAt)
+		require.Equal(t, adapter, model.AdapterKey)
+		require.Equal(t, model.ProviderModelID == "", model.RequiresModelSelection)
+		data, err := json.Marshal(model)
+		require.NoError(t, err)
+		require.NotContains(t, string(data), `"price":`)
+		require.NotContains(t, string(data), "api_key")
+		_, err = domain.ParsePreset(data)
+		require.Error(t, err, "a public candidate must not be accepted as a complete preset")
+	}
 }
 
 func TestCloudRegistryRejectsCrossProviderHostsAndCapabilities(t *testing.T) {

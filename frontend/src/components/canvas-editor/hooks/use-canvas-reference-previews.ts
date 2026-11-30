@@ -1,51 +1,62 @@
 "use client";
-import { useContext, useEffect, useId } from "react";
-import useSWR, { useSWRConfig, unstable_serialize } from "swr";
+import { useContext } from "react";
 import { useErrorNotification } from "@/components/canvas/runtime/components/feedback/error-notification";
+import { useCanvasPrivateQuery } from "@/components/canvas/hooks/use-canvas-private-query";
+import { sessionCancellation } from "@/lib/request";
 import { CanvasMediaContext } from "../lib/canvas-media-context.ts";
 import { readCanvasFilePreviewGrant } from "@/components/canvas/lib/canvas-file-preview";
 import type { CanvasResourceReference } from "../lib/canvas-resource-references.ts";
 import { CANVAS_FILE_PREVIEW_CONCURRENCY } from "../constants/canvas-file-previews.ts";
 
+function previewKey(
+  file: CanvasContract.CanvasFileReferenceDTO,
+  nodeId: string,
+  projectId?: string,
+) {
+  // The project preview API authorizes an asset within the project.
+  return JSON.stringify(
+    projectId
+      ? [file.fileId, file.version]
+      : [
+          file.fileId,
+          file.version,
+          nodeId,
+          file.referenceKey,
+          file.publicAssetId,
+          file.publicRevision,
+        ],
+  );
+}
+
 /** Grants belong to this mounted consumer, never to persisted nodes or another account. */
 export function useCanvasReferencePreviews(
   references: CanvasResourceReference[],
 ) {
-  const scope = useId();
   const context = useContext(CanvasMediaContext);
-  const { cache } = useSWRConfig();
+  const bindings = references.flatMap(({ file, nodeId }) =>
+    file ? [{ ...file, nodeId }] : [],
+  );
   const files = [
     ...new Map(
-      references.flatMap((ref) =>
-        ref.file
-          ? [
-              [
-                `${ref.file.fileId}:${ref.file.version}`,
-                { ...ref.file, nodeId: ref.nodeId },
-              ] as const,
-            ]
-          : [],
+      bindings.map(
+        (file) =>
+          [previewKey(file, file.nodeId, context?.projectId), file] as const,
       ),
-    ).values(),
+    ),
   ];
   const key = files.length
     ? [
         "canvas-reference-previews",
-        scope,
+        context?.projectId,
         context?.canvasId,
         context?.bindingRevision,
         context?.snapshotId,
-        files.map((file) => [
-          file.fileId,
-          file.version,
-          file.nodeId,
-          file.referenceKey,
-        ]),
+        bindings.map((file) => previewKey(file, file.nodeId)),
       ]
     : null;
-  const query = useSWR(
+  const query = useCanvasPrivateQuery(
     key,
-    async () => {
+    async ({ signal, isCurrent }) => {
       const urls: Record<string, string> = {};
       let error: unknown;
       // Grants are small control requests; do not fan out the entire graph at once.
@@ -54,21 +65,26 @@ export function useCanvasReferencePreviews(
         start < files.length;
         start += CANVAS_FILE_PREVIEW_CONCURRENCY
       ) {
+        if (!isCurrent()) throw sessionCancellation();
         await Promise.all(
           files
             .slice(start, start + CANVAS_FILE_PREVIEW_CONCURRENCY)
-            .map(async (file) => {
+            .map(async ([id, file]) => {
               try {
-                urls[`${file.fileId}:${file.version}`] = (
+                urls[id] = (
                   await readCanvasFilePreviewGrant(
                     file,
                     context
                       ? {
-                          ...context,
+                          projectId: context.projectId,
+                          canvasId: context.canvasId,
+                          bindingRevision: context.bindingRevision,
+                          snapshotId: context.snapshotId,
                           nodeId: file.nodeId,
                           referenceKey: file.referenceKey,
                         }
                       : undefined,
+                    signal,
                   )
                 ).url;
               } catch (cause) {
@@ -79,27 +95,15 @@ export function useCanvasReferencePreviews(
       }
       return { urls, error };
     },
-    {
-      revalidateOnMount: true,
-      revalidateOnFocus: false,
-      shouldRetryOnError: false,
-      keepPreviousData: false,
-    },
+    { scopeID: context?.scopeId, revalidateOnFocus: false },
   );
   const { mutate } = query;
-  const cacheKey = unstable_serialize(key);
-  useEffect(
-    () => () => {
-      cache.delete(cacheKey);
-    },
-    [cache, cacheKey],
-  );
   useErrorNotification(query.error ?? query.data?.error, "参考素材预览失败");
   return {
     references: references.map((ref) => ({
       ...ref,
       previewUrl: ref.file
-        ? query.data?.urls[`${ref.file.fileId}:${ref.file.version}`]
+        ? query.data?.urls[previewKey(ref.file, ref.nodeId, context?.projectId)]
         : ref.previewUrl,
     })),
     refresh: () => {

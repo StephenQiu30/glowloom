@@ -164,7 +164,7 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 		var total int64
 		var lastReserve billingapp.ReserveResult
 		for _, quoted := range selected {
-			if err := checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
+			if err := s.checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
 				return err
 			}
 			if quoted.QuoteMicros == nil || *quoted.QuoteMicros < 0 ||
@@ -182,7 +182,7 @@ func (s *Store) confirmBatchQuote(ctx context.Context, actor identityapp.Princip
 			if read.RowsAffected != 1 || model.ModelKey == "" {
 				return application.ErrQuoteStale
 			}
-			commercial, err := commercialPriceReady(tx, quoted.PriceRuleVersionID)
+			commercial, err := s.commercialPriceReady(ctx, tx, quoted.PriceRuleVersionID)
 			if err != nil {
 				return err
 			}
@@ -378,6 +378,12 @@ func (s *Store) lockBatchQuotes(tx *gorm.DB, actor identityapp.Principal, input 
 	}
 	if batch.Status != string(domain.BatchStatusQuoted) {
 		return nil, domain.ErrQuoteNotConfirmable
+	}
+	// Quote creation holds admission before its reuse foreign key takes a
+	// source row lock. Take admission before locking children and sources,
+	// after ruling out active batches whose workers can lock their children.
+	if err := lockBillingAdmission(tx, input.ProjectID); err != nil {
+		return nil, fmt.Errorf("lock batch billing admission: %w", err)
 	}
 	var rows []operationRow
 	read = tx.Raw(`SELECT id, project_id, batch_id, target_type, target_id,

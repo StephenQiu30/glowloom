@@ -6,20 +6,23 @@ type LocalTransport = {
   request: (url: string, options: RequestOptions) => Promise<unknown>;
 };
 let active: LocalTransport | null = null;
-export function developmentJournal(): object | null {
+function matchingDevelopmentTransport() {
   return process.env.NODE_ENV !== "production" &&
     active &&
     typeof window !== "undefined" &&
     active.matches(window.location.pathname)
-    ? (active.journal ?? null)
+    ? active
     : null;
+}
+export function hasDevelopmentTransport() {
+  return matchingDevelopmentTransport() !== null;
+}
+export function developmentJournal(): object | null {
+  return matchingDevelopmentTransport()?.journal ?? null;
 }
 export function developmentMediaURL(url: string): boolean {
   return (
-    process.env.NODE_ENV !== "production" &&
-    !!active &&
-    typeof window !== "undefined" &&
-    active.matches(window.location.pathname) &&
+    hasDevelopmentTransport() &&
     url.startsWith(`blob:${window.location.origin}/`)
   );
 }
@@ -38,18 +41,13 @@ export function developmentResponse(
   url: string,
   options: RequestOptions,
 ): Promise<unknown> | null {
-  if (
-    process.env.NODE_ENV === "production" ||
-    !active ||
-    typeof window === "undefined" ||
-    !active.matches(window.location.pathname)
-  )
-    return null;
+  const transport = matchingDevelopmentTransport();
+  if (!transport) return null;
   if (options.signal?.aborted)
     return Promise.reject(
       new DOMException("Preview request cancelled", "AbortError"),
     );
-  return active.request(url, options).then((value) => {
+  return transport.request(url, options).then((value) => {
     if (options.signal?.aborted)
       throw new DOMException("Preview request cancelled", "AbortError");
     return value;

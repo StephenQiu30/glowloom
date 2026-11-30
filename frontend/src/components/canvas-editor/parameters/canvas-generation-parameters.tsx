@@ -12,15 +12,8 @@ import {
 import useSWR from "swr";
 import * as api from "@/components/canvas/runtime/api/generation-bff";
 import { unwrap } from "@/components/canvas/runtime/lib/request";
-import {
-  Field,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
 import { accountScope } from "@/components/canvas/runtime/store/account-slice";
 import { useErrorNotification } from "@/components/canvas/runtime/components/feedback/error-notification";

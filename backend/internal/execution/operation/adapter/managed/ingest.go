@@ -19,11 +19,13 @@ type IngestStore interface {
 	ReadManagedResult(context.Context, application.ProviderDispatchIdentity) (*application.ManagedResult, error)
 	IngestManagedText(context.Context, application.ProviderDispatchIdentity) error
 	AuthorizeWorker(context.Context, uuid.UUID, bool) error
+	OriginalDeliveryIdentity(context.Context, application.WorkflowControlDelivery) (application.ProviderDispatchIdentity, error)
+	IngestOriginalText(context.Context, application.ProviderDispatchIdentity, application.WorkflowControlDelivery) error
 }
 
 // ArtifactIngest consumes immutable supplier evidence without exposing Media storage.
 type ArtifactIngest interface {
-	IngestArtifacts(context.Context, application.ProviderDispatchIdentity, application.ManagedResult, *application.WorkflowControlDelivery) error
+	IngestArtifacts(context.Context, application.ManagedResult, *application.WorkflowControlDelivery) error
 }
 
 // IngestActivities retains worker and original-result checks before owner delegation.
@@ -62,19 +64,13 @@ func (a *IngestActivities) Ingest(ctx context.Context, operationID uuid.UUID) (r
 	return a.ingestResult(ctx, identity, nil)
 }
 
-type originalDeliveryStore interface {
-	OriginalDeliveryIdentity(context.Context, application.WorkflowControlDelivery) (application.ProviderDispatchIdentity, error)
-	IngestOriginalText(context.Context, application.ProviderDispatchIdentity, application.WorkflowControlDelivery) error
-}
-
 // IngestOriginal archives an already paid result under its exact accepted requester.
 // It never enters a new provider dispatch or settlement workflow.
 func (a *IngestActivities) IngestOriginal(ctx context.Context, d application.WorkflowControlDelivery) error {
-	store, ok := a.store.(originalDeliveryStore)
-	if !ok {
+	if a.store == nil {
 		return application.ErrInvalidProviderCall
 	}
-	identity, err := store.OriginalDeliveryIdentity(ctx, d)
+	identity, err := a.store.OriginalDeliveryIdentity(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -103,12 +99,12 @@ func (a *IngestActivities) ingestResult(ctx context.Context, identity applicatio
 	}
 	if result.Text != "" {
 		if d != nil {
-			return a.store.(originalDeliveryStore).IngestOriginalText(ctx, identity, *d)
+			return a.store.IngestOriginalText(ctx, identity, *d)
 		}
 		return a.store.IngestManagedText(ctx, identity)
 	}
 	if a.media == nil {
 		return errors.New("media ingest unavailable")
 	}
-	return a.media.IngestArtifacts(ctx, identity, *result, d)
+	return a.media.IngestArtifacts(ctx, *result, d)
 }

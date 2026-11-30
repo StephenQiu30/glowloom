@@ -77,9 +77,7 @@ func DefinitionFor(operation string) (Definition, bool) {
 // ValidateFrozen checks a self-contained baseline without looking up today's
 // content. The accepted compiler recognizes only the original operation contract.
 func (d Definition) ValidateFrozen() error {
-	switch d.Operation {
-	case "chapter_assets_extract", "character_extract", "character_turnaround", "storyboard_plan", "storyboard_repair", "storyboard_first_frame", "storyboard_video", "short_drama_outline", "skill_draft":
-	default:
+	if _, ok := TemplateContractV1(d.Operation); !ok {
 		return ErrInvalidCustomization
 	}
 	if d.TemplateVersion != 1 || d.Variables == nil || len(d.Variables) > 64 || strings.TrimSpace(d.DefaultContent) == "" || strings.TrimSpace(d.OutputContract) == "" {
@@ -168,7 +166,14 @@ func (c Customization) Validate() error {
 
 // ValidateAgainst checks a stored creative layer using its frozen baseline.
 func (c Customization) ValidateAgainst(definition Definition) error {
-	if definition.ValidateFrozen() != nil || c.Operation != definition.Operation || c.ID == uuid.Nil || c.BaseTemplateID == uuid.Nil || c.Revision < 1 || c.UpdateTime.IsZero() {
+	if err := definition.ValidateFrozen(); err != nil {
+		return err
+	}
+	return c.validateAgainst(definition)
+}
+
+func (c Customization) validateAgainst(definition Definition) error {
+	if c.Operation != definition.Operation || c.ID == uuid.Nil || c.BaseTemplateID == uuid.Nil || c.Revision < 1 || c.UpdateTime.IsZero() {
 		return ErrInvalidCustomization
 	}
 	return validateFrozenContent(definition, c.Mode, c.Content)
@@ -214,7 +219,7 @@ func CompileDefinition(definition Definition, customization *Customization, valu
 	creative := definition.DefaultContent
 	compiled := Compiled{TemplateID: definition.TemplateID}
 	if customization != nil {
-		if customization.Operation != operation || customization.ValidateAgainst(definition) != nil {
+		if customization.validateAgainst(definition) != nil {
 			return Compiled{}, ErrInvalidCustomization
 		}
 		compiled.CustomizationID, compiled.CustomizationRevision = customization.ID, customization.Revision

@@ -2,12 +2,14 @@ package subject_test
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	biblewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/bible"
@@ -53,7 +55,7 @@ func TestLegacyBibleLocationPreservesLongNameHashAndDraftReference(t *testing.T)
 		return rows
 	}
 	before := readRows()
-	newStore := subjectwire.NewStore(runtime, subjectwire.Objects{})
+	newStore := subjectwire.NewStore(runtime, subjectwire.Objects{}, nil)
 	assertLegacy := func(stage string) {
 		t.Helper()
 		if _, known, err := newStore.ReadVersionIfKnown(t.Context(), actor, entry, version); err != nil || known {
@@ -83,9 +85,33 @@ func TestLegacyBibleLocationPreservesLongNameHashAndDraftReference(t *testing.T)
 	if err != nil {
 		t.Fatal("real new-wired draft store rejected no-image legacy source", err)
 	}
+	checkReferenceLock := func(fragment promptdomain.Draft, query string, id uuid.UUID) {
+		t.Helper()
+		err := runtime.Transaction(func(tx *gorm.DB) error {
+			if err := actualSubjectDraftStore(tx).ValidateFragment(t.Context(), subjectPromptActor(actor), project, fragment); err != nil {
+				return err
+			}
+			var locked uuid.UUID
+			lockErr := owner.WithContext(t.Context()).Raw(query, id).Scan(&locked).Error
+			var conflict *pgconn.PgError
+			if !errors.As(lockErr, &conflict) || conflict.Code != "55P03" {
+				t.Errorf("reference row was not locked until outer commit: %v", lockErr)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal("read reference in transaction", err)
+		}
+	}
+	checkReferenceLock(draft, `SELECT id FROM bible.location WHERE id=? FOR UPDATE NOWAIT`, entry)
+	projectAsset := subjectFixtureMedia(t, owner, actor, project, "image").AssetID
+	mediaDraft := draft
+	mediaDraft.References = []promptdomain.Reference{{ID: "legacy-location", BindingGeneration: 1, MediaKind: "image", Role: "reference_image", Source: promptdomain.ReferenceSource{Kind: "media", SourceID: projectAsset.String(), SourceVersion: "1"}}}
+	mediaDraft.LabelState = promptdomain.LabelState{HighWater: map[string]int64{"image": 1, "video": 0, "audio": 0, "subject": 0}, Allocations: map[string]promptdomain.LabelAllocation{"legacy-location": {LabelKind: "image", Ordinal: 1}}}
+	checkReferenceLock(mediaDraft, `SELECT id FROM media.media_asset WHERE id=? FOR UPDATE NOWAIT`, projectAsset)
 	storage := subjectStorage(t)
 	asset, _, _ := subjectStoredPNG(t, owner, actor, storage)
-	createdSubject, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects), time.Now).Save(t.Context(), actor, uuid.Nil, uuid.New(), subject.SaveInput{Name: "合法新主体", Primary: subject.MediaSelection{AssetID: asset}})
+	createdSubject, err := subject.NewService(subjectwire.NewStore(runtime, storage.objects, nil), time.Now).Save(t.Context(), actor, uuid.Nil, uuid.New(), subject.SaveInput{Name: "合法新主体", Primary: subject.MediaSelection{AssetID: asset}})
 	if err != nil || createdSubject.ID == entry || createdSubject.VersionID == version {
 		t.Fatal("create distinct legal new Subject", err)
 	}

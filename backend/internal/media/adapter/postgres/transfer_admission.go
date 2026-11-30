@@ -212,7 +212,7 @@ func (s *TransferStore) CreateTransfer(ctx context.Context, actor application.Ac
 			if err != nil {
 				return err
 			}
-			if len(prepared.Objects) > 0 && !s.routed {
+			if len(prepared.Objects) > 0 && s.cleanupRoutes == nil {
 				return application.ErrStorageNotReady
 			}
 			work, err := bindTransferAttempt(ctx, tx, jobID, target.ID, len(frozen), 1, nil, &prepared)

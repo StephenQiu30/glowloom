@@ -58,7 +58,7 @@ func (s canvasCopySources) resolvePromptSubject(ctx context.Context, actor ident
 	if e1 != nil || e2 != nil {
 		return out, true, promptdomain.ErrReferenceUnavailable
 	}
-	store := NewStore(s.tx, Objects{})
+	store := NewStore(s.tx, Objects{}, nil)
 	if actor.SessionID == uuid.Nil {
 		store = workerStore(s.tx)
 	}

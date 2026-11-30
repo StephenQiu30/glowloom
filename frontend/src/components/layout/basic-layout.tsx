@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { AccountLogoutDialog } from "@/components/account/account-logout-dialog";
 import {
   createContext,
@@ -24,7 +25,11 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { ProductSidebarProvider as SidebarProvider } from "@/components/layout/product-sidebar";
 import { ProductNavigation } from "./product-navigation";
 import { PageOptionsContext, type PageOptions } from "./page-layout";
-import { resolveAdminSection, type Screen } from "./routes";
+import {
+  requiresPlatformAdmin,
+  resolveAdminSection,
+  type Screen,
+} from "./routes";
 import { AdminWorkspace } from "@/components/governance/admin-layout";
 import {
   PageToolbarContext,
@@ -35,17 +40,6 @@ import type { PageSearch } from "./product-search";
 import { ApplicationLoading } from "./application-state";
 import { loadingLayoutForScreen } from "./loading-state";
 import { ScreenLoading } from "./route-loading";
-const adminScreens = [
-  "users",
-  "models",
-  "providers",
-  "audit",
-  "health",
-  "platform/teams",
-  "platform/billing",
-  "platform/settings",
-  "platform/notifications",
-];
 const LoginContext = createContext<() => void>(() => {});
 export function useLoginDialog() {
   return useContext(LoginContext);
@@ -98,7 +92,7 @@ function Shell({
   const session = useOptionalSession();
   const adminSection = resolveAdminSection(
     screen,
-    session?.actor.platform_role === "platform_admin",
+    isPlatformAdmin(session?.actor.platform_role),
   );
   const page = (
     <SpaceGate
@@ -217,7 +211,7 @@ export function BasicLayout({
   );
   return (
     <SessionGate
-      admin={adminScreens.includes(screen)}
+      admin={requiresPlatformAdmin(screen)}
       loading={
         <ApplicationLoading
           message="正在验证登录状态…"

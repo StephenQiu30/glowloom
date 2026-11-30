@@ -2,9 +2,11 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
 import { ToolbarGroup } from "@/components/ui/toolbar";
+import { getRequestContext } from "@/lib/request";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -94,6 +96,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getMediaPreview } from "@/api/media";
 import { DirectorAssetLibrary } from "./director-asset-library.tsx";
+import type { DirectorAssetObjectKind } from "./director-project-assets.tsx";
 import { saveAs } from "file-saver";
 import {
   useDirectorRecovery,
@@ -141,6 +144,15 @@ type Props = {
   compact?: boolean;
   onExpand?: () => void;
   onClose?: () => void;
+};
+type DirectorPlacementScope = {
+  epoch: string | null;
+  mode: DirectorMode;
+  projectID: string;
+};
+type ProjectAssetScope = DirectorPlacementScope & {
+  kind: "model" | "image";
+  objectKind: DirectorAssetObjectKind;
 };
 function NumberField({
   label,
@@ -327,6 +339,7 @@ function DirectorWorkspace({
   onExpand,
   onClose,
 }: Props) {
+  const [assetContext] = useState(getRequestContext);
   const view = useSyncExternalStore(
       client.subscribe,
       client.getSnapshot,
@@ -390,12 +403,16 @@ function DirectorWorkspace({
     [focus, setFocus] = useState(0),
     [tab, setTab] = useState("actors"),
     [picker, setPicker] = useState<{
-      kind: "model" | "image";
-      objectKind: "actor" | "model" | "billboard" | "panorama";
-      epoch: string | null;
-      mode: DirectorMode;
-      projectID: string;
+      id: string;
+      client: CanvasYjsLiveSession;
+      scope: ProjectAssetScope;
+      controller: AbortController;
     } | null>(null);
+  if (picker && picker.client !== client) setPicker(null);
+  const pendingProjectSelection = useRef<AbortController | null>(null);
+  function retireProjectSelection() {
+    pendingProjectSelection.current?.abort();
+  }
   const [modelInfo, setModelInfo] = useState<Record<string, DirectorModelInfo>>(
     {},
   );
@@ -408,6 +425,10 @@ function DirectorWorkspace({
     projectID: string;
     remaining?: DirectorObject[];
   } | null>(null);
+  function cancelPlacement() {
+    retireProjectSelection();
+    setPlacement(null);
+  }
   const placedObjectIDs = useRef(new Set<string>());
   const [path, setPath] = useState<{
     scene: Director;
@@ -418,6 +439,17 @@ function DirectorWorkspace({
   const [previewScene, setPreviewScene] = useState<Director | null>(null);
   const [motionPreview, setMotionPreview] =
     useState<DirectorMotionPreview>(null);
+  useLayoutEffect(() => {
+    if (readOnly || motionPreview) pendingProjectSelection.current?.abort();
+  }, [readOnly, motionPreview]);
+  useLayoutEffect(
+    () => () => {
+      const pending = pendingProjectSelection.current;
+      pendingProjectSelection.current = null;
+      pending?.abort();
+    },
+    [client],
+  );
   const [assetRefresh, setAssetRefresh] = useState(0);
   const previewObject = motionPreview?.object;
   const motionPreviewScene = useMemo(
@@ -461,7 +493,39 @@ function DirectorWorkspace({
     projectID: string;
   } | null>(null);
   const backgroundRequest = useRef<AbortController | null>(null);
-  const backgroundEpoch = client.getDocumentEpoch();
+  const documentEpoch = client.getDocumentEpoch();
+  const [previewOwner, setPreviewOwner] = useState({
+    client,
+    epoch: documentEpoch,
+    generation: 0,
+  });
+  if (previewOwner.client !== client || previewOwner.epoch !== documentEpoch) {
+    setPreviewOwner({
+      client,
+      epoch: documentEpoch,
+      generation: previewOwner.generation + 1,
+    });
+    setPlacement(null);
+    setPath(null);
+    setPreviewScene(null);
+    setMotionPreview(null);
+    setModelInfo({});
+    setPlaying(false);
+  }
+  const committedPreviewOwner = useRef<typeof previewOwner | null>(null);
+  useLayoutEffect(() => {
+    committedPreviewOwner.current = previewOwner;
+    return () => {
+      committedPreviewOwner.current = null;
+    };
+  }, [previewOwner]);
+  function canPublishPreview() {
+    return (
+      committedPreviewOwner.current === previewOwner &&
+      assetContext.isCurrent() &&
+      documentEpoch === client.getDocumentEpoch()
+    );
+  }
   const cancelBackgroundRequest = useCallback(() => {
     backgroundRequest.current?.abort();
     backgroundRequest.current = null;
@@ -474,7 +538,7 @@ function DirectorWorkspace({
       client,
       nodeID,
       projectID,
-      backgroundEpoch,
+      documentEpoch,
       scene?.mode,
       readOnly,
     ],
@@ -617,11 +681,7 @@ function DirectorWorkspace({
       return false;
     }
   }
-  function importBaseline(scope: {
-    epoch: string | null;
-    mode: DirectorMode;
-    projectID: string;
-  }) {
+  function importBaseline(scope: DirectorPlacementScope) {
     const current = client.getSnapshot();
     const config = current.document?.nodes.find((node) => node.id === nodeID)
       ?.serviceData?.config?.director;
@@ -795,18 +855,23 @@ function DirectorWorkspace({
     setTargetCameraID(null);
     setPlaying(false);
   };
+  const stagePresetPlacement = (object: DirectorObject) => {
+    if (!raw) return;
+    retireProjectSelection();
+    setPlacement({
+      object,
+      document: raw,
+      epoch: client.getDocumentEpoch(),
+      scene,
+      projectID,
+    });
+    setPlaying(false);
+  };
   const create = (action: DirectorEdit) => {
     try {
       const next = editDirector(scene, action);
       if (action.type === "add-object" && raw) {
-        setPlacement({
-          object: next.objects.at(-1)!,
-          document: raw,
-          epoch: client.getDocumentEpoch(),
-          scene,
-          projectID,
-        });
-        setPlaying(false);
+        stagePresetPlacement(next.objects.at(-1)!);
         return;
       }
       save(next);
@@ -822,7 +887,7 @@ function DirectorWorkspace({
   };
   function placeProjectAssets(
     assets: API.AssetSummary[],
-    scope: NonNullable<typeof picker>,
+    scope: ProjectAssetScope,
   ) {
     const baseline = importBaseline(scope);
     const next = activeDirectorScene(migrateDirectorDocument(baseline));
@@ -870,18 +935,90 @@ function DirectorWorkspace({
       setPlaying(false);
     }
   }
-  const openAssetPicker = (
+  function projectAssetScope(
     kind: "model" | "image",
-    objectKind: "actor" | "model" | "billboard" | "panorama",
-  ) => {
-    setPicker({
+    objectKind: DirectorAssetObjectKind,
+  ): ProjectAssetScope {
+    return {
       kind,
       objectKind,
       epoch: client.getDocumentEpoch(),
-      mode: scene.mode ?? "static",
+      mode: scene?.mode ?? "static",
       projectID,
+    };
+  }
+  function ownProjectSelection(
+    scope: ProjectAssetScope,
+    controller: AbortController,
+    onRetire?: () => void,
+  ) {
+    assetContext.signal.throwIfAborted();
+    let baseline = importBaseline(scope);
+    retireProjectSelection();
+    pendingProjectSelection.current = controller;
+    const retire = () => controller.abort();
+    const unsubscribe = client.subscribe(() => {
+      const current = client.getSnapshot();
+      if (
+        client.getDocumentEpoch() !== scope.epoch ||
+        !current.writable ||
+        current.migration
+      ) {
+        retire();
+        return;
+      }
+      const config = current.document?.nodes.find((node) => node.id === nodeID)
+        ?.serviceData?.config?.director;
+      if (config === baseline) return;
+      try {
+        baseline = importBaseline(scope);
+      } catch {
+        retire();
+      }
     });
-  };
+    assetContext.signal.addEventListener("abort", retire, { once: true });
+    controller.signal.addEventListener(
+      "abort",
+      () => {
+        unsubscribe();
+        assetContext.signal.removeEventListener("abort", retire);
+        if (pendingProjectSelection.current === controller) {
+          pendingProjectSelection.current = null;
+          onRetire?.();
+        }
+      },
+      { once: true },
+    );
+  }
+  function beginProjectSelection(
+    kind: "model" | "image",
+    objectKind: DirectorAssetObjectKind,
+    controller: AbortController,
+  ) {
+    const scope = projectAssetScope(kind, objectKind);
+    ownProjectSelection(scope, controller);
+    return (asset: API.AssetSummary) => {
+      controller.signal.throwIfAborted();
+      placeProjectAssets([asset], scope);
+    };
+  }
+  function openProjectPicker(
+    kind: "model" | "image",
+    objectKind: DirectorAssetObjectKind,
+  ) {
+    const scope = projectAssetScope(kind, objectKind);
+    const controller = new AbortController();
+    try {
+      ownProjectSelection(scope, controller, () => {
+        setPicker((current) =>
+          current?.controller === controller ? null : current,
+        );
+      });
+      setPicker({ id: crypto.randomUUID(), client, scope, controller });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "素材库无法打开");
+    }
+  }
   return (
     <section
       className={`canvas-director ${compact ? "director-compact" : ""}`}
@@ -898,7 +1035,7 @@ function DirectorWorkspace({
         )
           return;
         if (event.key === "Escape" && placement) {
-          setPlacement(null);
+          cancelPlacement();
           event.preventDefault();
           event.stopPropagation();
           return;
@@ -1251,77 +1388,43 @@ function DirectorWorkspace({
             {tab !== "cameras" && (
               <DirectorAssetLibrary
                 projectID={projectID}
+                context={assetContext}
+                previewsVisible={showAssets}
                 refreshKey={assetRefresh}
                 tab={tab as "actors" | "objects" | "backgrounds"}
                 disabled={readOnly || !!motionPreview}
-                guard={() => {
-                  importBaseline({
-                    epoch: client.getDocumentEpoch(),
-                    mode: scene.mode ?? "static",
-                    projectID,
-                  });
-                }}
-                onActor={(id) => {
-                  if (raw) {
-                    setPlacement({
-                      object: createDirectorActor(id),
-                      document: raw,
-                      epoch: client.getDocumentEpoch(),
-                      scene,
-                      projectID,
-                    });
-                    setPlaying(false);
-                  }
-                }}
+                beginProjectSelection={beginProjectSelection}
+                onActor={(id) => stagePresetPlacement(createDirectorActor(id))}
                 onPrimitive={(primitive) =>
                   create({ type: "add-object", primitive })
                 }
-                onBuiltinModel={(preset) => {
-                  if (raw) {
-                    setPlacement({
-                      object: {
-                        id: crypto.randomUUID(),
-                        name: preset.name,
-                        kind: "model",
-                        builtin_model: preset.id,
-                        transform: directorTransform(),
-                        color: DIRECTOR_COLORS.white,
-                        visible: true,
-                        cast_shadow: true,
-                        receive_shadow: true,
-                        keyframes: [],
-                      },
-                      document: raw,
-                      epoch: client.getDocumentEpoch(),
-                      scene,
-                      projectID,
-                    });
-                    setPlaying(false);
-                  }
-                }}
-                onLocalImport={(kind) =>
+                onBuiltinModel={(preset) =>
+                  stagePresetPlacement({
+                    id: crypto.randomUUID(),
+                    name: preset.name,
+                    kind: "model",
+                    builtin_model: preset.id,
+                    transform: directorTransform(),
+                    color: DIRECTOR_COLORS.white,
+                    visible: true,
+                    cast_shadow: true,
+                    receive_shadow: true,
+                    keyframes: [],
+                  })
+                }
+                onLocalImport={(kind) => {
+                  retireProjectSelection();
                   setLocalImport({
                     epoch: client.getDocumentEpoch(),
                     mode: scene.mode ?? "static",
                     kind,
                     objectID: crypto.randomUUID(),
                     projectID,
-                  })
-                }
-                onProjectPicker={openAssetPicker}
-                onProjectAssets={(assets, objectKind) =>
-                  placeProjectAssets(assets, {
-                    kind:
-                      objectKind === "panorama" || objectKind === "billboard"
-                        ? "image"
-                        : "model",
-                    objectKind,
-                    epoch: client.getDocumentEpoch(),
-                    mode: scene.mode ?? "static",
-                    projectID,
-                  })
-                }
+                  });
+                }}
+                onProjectPicker={openProjectPicker}
                 onCanvasPicker={(kind) => {
+                  retireProjectSelection();
                   cancelBackgroundRequest();
                   setCanvasBackground({
                     kind,
@@ -1481,16 +1584,14 @@ function DirectorWorkspace({
               点击地面放置 {placement.object.name}
               {!!placement.remaining?.length &&
                 `（另有 ${placement.remaining.length} 个待放置）`}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setPlacement(null)}
-              >
+              <Button variant="ghost" size="sm" onClick={cancelPlacement}>
                 取消
               </Button>
             </div>
           )}
           <DirectorViewport
+            context={assetContext}
+            documentEpoch={documentEpoch}
             views={views}
             previewObjectID={motionPreview?.object.id ?? null}
             targetCameraID={
@@ -1560,6 +1661,7 @@ function DirectorWorkspace({
                 ...placement.object,
                 transform: { ...placement.object.transform, position },
               };
+              retireProjectSelection();
               if (
                 save(
                   {
@@ -1996,7 +2098,11 @@ function DirectorWorkspace({
                         />
                       )}
                       <DirectorMotionLibrary
-                        key={`${object.id}:${scene.mode}`}
+                        key={JSON.stringify([
+                          previewOwner.generation,
+                          object.id,
+                          scene.mode,
+                        ])}
                         object={object}
                         info={modelInfo[object.id]}
                         dynamic={scene.mode === "dynamic"}
@@ -2004,10 +2110,13 @@ function DirectorWorkspace({
                         duration={duration}
                         disabled={readOnly || !!object.locked}
                         onChange={(patch) => {
+                          if (!canPublishPreview()) return;
                           setMotionPreview(null);
                           edit({ type: "entity", selection: selected, patch });
                         }}
-                        onPreview={setMotionPreview}
+                        onPreview={(preview) => {
+                          if (canPublishPreview()) setMotionPreview(preview);
+                        }}
                         onCapturePose={() => poses.current?.()[object.id] ?? {}}
                       />
                       <DirectorMotionEditor
@@ -2655,11 +2764,14 @@ function DirectorWorkspace({
           time={currentTime}
           disabled={readOnly}
           onPreview={(next, start) => {
+            if (!canPublishPreview() || path.epoch !== documentEpoch) return;
             setPreviewScene(next);
             setTime(start);
             setPlaying(true);
           }}
-          onApply={(next) => save(next, path.document, path.epoch)}
+          onApply={(next) =>
+            canPublishPreview() && save(next, path.document, path.epoch)
+          }
           onClose={() => {
             setPath(null);
             setPreviewScene(null);
@@ -2789,17 +2901,22 @@ function DirectorWorkspace({
       )}
       {picker && (
         <ProjectAssetDialog
+          key={picker.id}
           projectID={projectID}
-          allowedKinds={[picker.kind]}
-          initialKind={picker.kind}
+          ownerSignal={picker.controller.signal}
+          allowedKinds={[picker.scope.kind]}
+          initialKind={picker.scope.kind}
           canvasPresentation
           confirmLabel={
-            picker.objectKind === "panorama" ? "设为全景背景" : "选择并放置"
+            picker.scope.objectKind === "panorama"
+              ? "设为全景背景"
+              : "选择并放置"
           }
-          onClose={() => setPicker(null)}
+          onClose={() => picker.controller.abort()}
           onAdd={async (assets) => {
-            placeProjectAssets(assets, picker);
-            setPicker(null);
+            picker.controller.signal.throwIfAborted();
+            placeProjectAssets(assets, picker.scope);
+            picker.controller.abort();
           }}
         />
       )}

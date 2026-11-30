@@ -204,6 +204,7 @@ export function CanvasTimelineWorkspace(props: Props) {
             key={key}
             {...props}
             compact={false}
+            suspended={!expanded}
             initialAssetSource={expandedSource}
             onPlayerFullscreenChange={onPlayerFullscreenChange}
             onClose={() => setExpanded(false)}
@@ -406,7 +407,7 @@ function TimelineWorkspace({
       ),
     ].sort(),
   );
-  const previewMedia = useTimelineMedia(projectID, scope, clipIDs);
+  const previewMedia = useTimelineMedia(projectID, scope, clipIDs, !suspended);
   const media: Record<string, TimelineMedia> = { ...previewMedia.media };
   for (const clip of timeline?.clips ?? []) {
     if (clip.asset_id || !clip.node_id) continue;
@@ -424,13 +425,6 @@ function TimelineWorkspace({
     }),
     [previewMedia.errors, previewMedia.media, playbackFailures],
   );
-  const previouslySuspended = useRef(suspended);
-  useEffect(() => {
-    const resumed = previouslySuspended.current && !suspended;
-    previouslySuspended.current = suspended;
-    if (!resumed) return;
-    for (const id of Object.keys(mediaFailures)) previewMedia.retry(id);
-  }, [suspended, mediaFailures, previewMedia]);
   useEffect(() => {
     const activeRequests = requests.current;
     return () => {

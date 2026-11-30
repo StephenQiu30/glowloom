@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
@@ -79,7 +80,7 @@ func TestEditorSavedReferencesReachManagedWireOnce(t *testing.T) {
 		require.NoError(t, db.Exec(`UPDATE media.object_location l SET sha256=a.sha256,byte_size=a.byte_size,mime_type=a.mime_type FROM media.media_asset a WHERE a.object_location_id=l.id AND a.id=?`, asset).Error)
 		draft.References = append(draft.References, promptdomain.Reference{ID: ref, BindingGeneration: 1, MediaKind: "image", Role: "reference_image", Order: index, Source: promptdomain.ReferenceSource{Kind: "media", SourceID: asset.String(), SourceVersion: "1"}})
 	}
-	saved, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	saved, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
 	store := editorOperationStore(db).WithProjectMedia(func(*gorm.DB) operationapp.ProjectMediaSigner { return editorMediaSigner{} })
 	epoch := int64(0)
@@ -87,9 +88,12 @@ func TestEditorSavedReferencesReachManagedWireOnce(t *testing.T) {
 	require.NoError(t, db.Exec(`UPDATE billing.budget SET limit_micros=? WHERE project_id=?`, 100*billingdomain.MicrosPerCredit, project).Error)
 	seedFixtureProcurement(t, db, f.identity.PriceRuleVersionID, f.identity.ModelProfileVersionID)
 	seedEditorReleaseAvailability(t, db, f)
-	quote, err := store.CreateFreeQuote(t.Context(), actor, operationapp.CreateFreeQuoteInput{ProjectID: project, RequestID: uuid.NewString(), FreeQuoteItemInput: operationapp.FreeQuoteItemInput{InputSource: &promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}, ExpectedSubmissionEpoch: &epoch}})
+	source := promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}
+	input := operationapp.CreateFreeQuoteInput{ProjectID: project, RequestID: uuid.NewString(), FreeQuoteItemInput: operationapp.FreeQuoteItemInput{InputSource: &source, ExpectedSubmissionEpoch: &epoch}}
+	quote, err := store.CreateFreeQuote(t.Context(), actor, input)
 	require.NoError(t, err)
 	require.Equal(t, "使用[图片2][图片1][图片2]", quote.FinalPrompt)
+	require.Equal(t, promptdomain.CompilerVersion, quote.CompilerVersion)
 	require.Equal(t, []promptdomain.ReferenceMapping{
 		{ReferenceID: "b", Label: "图片2", Role: "reference_image", MediaSeqNos: []int{1}},
 		{ReferenceID: "a", Label: "图片1", Role: "reference_image", MediaSeqNos: []int{2}},
@@ -102,8 +106,14 @@ func TestEditorSavedReferencesReachManagedWireOnce(t *testing.T) {
 	draft.Mode = &nextMode
 	draft.References[0], draft.References[1] = draft.References[1], draft.References[0]
 	draft.References[0].Order, draft.References[1].Order = 0, 1
-	_, err = editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, DraftID: saved.DraftID, ExpectedRevision: saved.Revision, Key: uuid.New(), Draft: draft})
+	_, err = editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, DraftID: saved.DraftID, ExpectedRevision: saved.Revision, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
+	replayedQuote, err := store.CreateFreeQuote(t.Context(), actor, input)
+	require.NoError(t, err)
+	require.Equal(t, quote.OperationID, replayedQuote.OperationID)
+	require.Equal(t, quote.FinalPrompt, replayedQuote.FinalPrompt)
+	require.Equal(t, quote.CompilerVersion, replayedQuote.CompilerVersion)
+	require.Equal(t, quote.ReferenceMapping, replayedQuote.ReferenceMapping)
 	requestKey := "lv-" + quote.OperationID.String()
 	_, err = store.TransitionWorkflowOperation(t.Context(), operationapp.TransitionInput{OperationID: quote.OperationID, From: []operationdomain.Status{operationdomain.StatusConfirmed}, To: operationdomain.StatusSubmitting, ProviderRequestKey: &requestKey})
 	require.NoError(t, err)
@@ -157,7 +167,7 @@ func TestOpenAIEditorKeepsActiveReleaseAndRejectsUnpublishedDraft(t *testing.T) 
 	require.NoError(t, err)
 	draft.ModelVersion = &version
 	draft.Mode = &mode
-	saved, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	saved, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
 	source := promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: saved.Revision}
 	epoch := int64(0)
@@ -176,7 +186,7 @@ func TestOpenAIEditorKeepsActiveReleaseAndRejectsUnpublishedDraft(t *testing.T) 
 	require.NoError(t, db.Exec(`UPDATE catalog.model_profile SET current_version_id=? WHERE active_release_id=?`, draftVersion, f.release).Error)
 	newVersion := draftVersion.String()
 	draft.ModelVersion = &newVersion
-	unpublished, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
+	unpublished, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: project, Key: uuid.New(), Draft: draft})
 	require.NoError(t, err)
 	unpublishedSource := promptdomain.InputSource{Kind: "prompt_draft", DraftID: unpublished.DraftID, Revision: unpublished.Revision}
 	_, unavailable := store.CreateFreeQuote(t.Context(), actor, operationapp.CreateFreeQuoteInput{ProjectID: project, RequestID: uuid.NewString(), FreeQuoteItemInput: operationapp.FreeQuoteItemInput{InputSource: &unpublishedSource, ExpectedSubmissionEpoch: &epoch}})

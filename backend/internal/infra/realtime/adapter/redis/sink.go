@@ -88,5 +88,3 @@ func encodeEventData(event application.Event) ([]byte, error) {
 		return nil, fmt.Errorf("unsupported realtime event type %q", event.Type)
 	}
 }
-
-var _ application.Sink = (*Sink)(nil)

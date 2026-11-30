@@ -7,10 +7,12 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
@@ -50,8 +52,8 @@ type mediaTransferStores struct {
 
 func mediaTransferStore(db *gorm.DB, project pgmedia.LibraryProjectAccessFactory, guards pgmedia.LibraryWorkGuardFactory, clock func() time.Time) *mediaTransferStores {
 	return &mediaTransferStores{
-		TransferStore: pgmedia.NewScopedTransferStore(db, project, guards, clock, app.NewMediaScopeAccess).WithRoutedStorage(),
-		Worker:        pgmedia.NewScopedTransferStore(db, app.NewMediaLibraryWorkerProjectAccess, guards, clock, app.NewMediaWorkerScopeAccess).WithRoutedStorage(),
+		TransferStore: pgmedia.NewScopedTransferStore(db, project, guards, clock, app.NewMediaScopeAccess).WithRoutedStorage(mediawire.NewStorageCleanupRoutes),
+		Worker:        pgmedia.NewScopedTransferStore(db, app.NewMediaLibraryWorkerProjectAccess, guards, clock, app.NewMediaWorkerScopeAccess).WithRoutedStorage(mediawire.NewStorageCleanupRoutes),
 	}
 }
 
@@ -68,7 +70,7 @@ func mediaPurgeStore(db *gorm.DB, project pgmedia.LibraryProjectAccessFactory, g
 }
 
 func mediaCopyStore(db *gorm.DB) *copyMediaTransactions {
-	return &copyMediaTransactions{ProjectCopyStore: pgmedia.NewScopedProjectCopyStore(db, app.NewMediaWorkerScopeAccess).WithRoutedStorage(), db: db}
+	return &copyMediaTransactions{ProjectCopyStore: mediawire.NewRoutedProjectCopyStore(db, app.NewMediaWorkerScopeAccess), db: db}
 }
 
 func mediaDocumentStore(db *gorm.DB) *pgmedia.DocumentSourceStore {
@@ -85,5 +87,5 @@ func mediaCanvasStoreWithScope(db *gorm.DB, media pgcanvas.MediaReaderFactory, s
 
 func mediaScopedIngestActivities(t *testing.T, db *gorm.DB, _ *objectstorage.Client, policy mediaflow.DownloadPolicy) (*mediaflow.Activities, error) {
 	registry, _ := mediaFixtureRegistry(t)
-	return mediaflow.NewRoutedScopedActivitiesWithStaging(db, registry, policy, unavailableStagedFixture{}, app.NewMediaWorkerScopeAccess)
+	return mediaflow.NewRoutedScopedActivitiesWithStaging(db, registry, policy, unavailableStagedFixture{}, app.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 }

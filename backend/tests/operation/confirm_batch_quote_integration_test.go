@@ -1,6 +1,7 @@
 package operation_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
@@ -220,6 +222,136 @@ func TestConfirmBatchQuoteIncludesPreviouslyExpiredSibling(t *testing.T) {
 	if err != nil || result.ConfirmedCount != 1 || len(result.Items) != 2 {
 		t.Fatalf("previously expired sibling = %+v, %v", result, err)
 	}
+}
+
+func TestConfirmBatchQuoteWaitsForBillingAdmissionBeforeLockingReuseSource(t *testing.T) {
+	database := operationStoreDB(t)
+	actor, projectID, batchID, items := seedConfirmableBatch(t, database, 0)
+	hash := uuid.NewString()
+	sourceID := seedCompletedOutput(t, database, projectID, hash, "passed", "ready", "passed")
+	canvas := domain.CanvasSource{CanvasID: uuid.New(), NodeID: uuid.New(), Revision: 1}
+	encoded, err := json.Marshal(canvas)
+	require.NoError(t, err)
+	require.NoError(t, database.Exec(`UPDATE operation.operation SET input_hash=?,reused_from_id=?,source_context=?::jsonb WHERE id=?`,
+		hash, sourceID, string(encoded), items[0].Operation.ID).Error)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	admission := database.WithContext(ctx).Begin()
+	require.NoError(t, admission.Error)
+	defer admission.Rollback()
+	require.NoError(t, admission.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+projectID.String()).Error)
+	var admissionPID int
+	require.NoError(t, admission.Raw("SELECT pg_backend_pid()").Row().Scan(&admissionPID))
+	pids := make(chan int, 1)
+	done := make(chan struct{})
+	var result operationapp.ConfirmBatchQuoteResult
+	var confirmErr error
+	go func() {
+		defer close(done)
+		confirmErr = database.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+			var pid int
+			if err := conn.Raw("SELECT pg_backend_pid()").Row().Scan(&pid); err != nil {
+				return err
+			}
+			pids <- pid
+			var err error
+			result, err = operationStore(conn).ConfirmBatchQuote(ctx, actor, operationapp.ConfirmBatchQuoteInput{
+				ProjectID: projectID, BatchID: batchID, RequestID: uuid.NewString(),
+			})
+			return err
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	var confirmPID int
+	select {
+	case confirmPID = <-pids:
+	case <-done:
+		t.Fatalf("confirm batch exited before opening a connection: %v", confirmErr)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Eventually(t, func() bool {
+		var blocked bool
+		err := database.WithContext(ctx).Raw("SELECT ? = ANY(pg_blocking_pids(?))", admissionPID, confirmPID).Row().Scan(&blocked)
+		return err == nil && blocked
+	}, 5*time.Second, 10*time.Millisecond, "batch confirmation never waited for project admission")
+	// Creating a reuse quote while holding admission takes exactly this row
+	// lock through its foreign key to the previously completed operation.
+	var locked uuid.UUID
+	require.NoError(t, admission.Raw("SELECT id FROM operation.operation WHERE id=? FOR KEY SHARE NOWAIT", sourceID).Row().Scan(&locked))
+	require.Equal(t, sourceID, locked)
+	require.NoError(t, admission.Commit().Error)
+	<-done
+	require.NoError(t, confirmErr)
+	require.EqualValues(t, 1, result.ConfirmedCount)
+}
+
+func TestConfirmBatchQuoteHandlesSharedReuseSourcesInReverseOrder(t *testing.T) {
+	database := operationStoreDB(t)
+	actor, projectID, firstBatch, firstItems := seedConfirmableBatch(t, database, 0, 0)
+	secondBatch, secondItems := seedProjectBatch(t, database, actor, projectID, 0, 0)
+	firstHash, secondHash := uuid.NewString(), uuid.NewString()
+	firstSource := seedCompletedOutput(t, database, projectID, firstHash, "passed", "ready", "passed")
+	secondSource := seedCompletedOutput(t, database, projectID, secondHash, "passed", "ready", "passed")
+	for index, items := range [][]pgoperation.QuoteItem{firstItems, secondItems} {
+		first, second := items[0].Operation.ID, items[1].Operation.ID
+		if first.String() > second.String() {
+			first, second = second, first
+		}
+		if index == 1 {
+			first, second = second, first
+		}
+		require.NoError(t, database.Exec(`UPDATE operation.operation SET input_hash=?,reused_from_id=? WHERE id=?`, firstHash, firstSource, first).Error)
+		require.NoError(t, database.Exec(`UPDATE operation.operation SET input_hash=?,reused_from_id=? WHERE id=?`, secondHash, secondSource, second).Error)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	start := make(chan struct{})
+	type confirmation struct {
+		result operationapp.ConfirmBatchQuoteResult
+		err    error
+	}
+	done := make(chan confirmation, 2)
+	for _, batch := range []uuid.UUID{firstBatch, secondBatch} {
+		go func() {
+			<-start
+			result, err := operationStore(database).ConfirmBatchQuote(ctx, actor, operationapp.ConfirmBatchQuoteInput{
+				ProjectID: projectID, BatchID: batch, RequestID: uuid.NewString(),
+			})
+			done <- confirmation{result, err}
+		}()
+	}
+	close(start)
+	for _, confirmed := range []confirmation{<-done, <-done} {
+		require.NoError(t, confirmed.err)
+		require.EqualValues(t, 2, confirmed.result.ConfirmedCount)
+	}
+}
+
+func TestConfirmBatchQuoteRejectsRunningBatchWithoutWaitingForBillingAdmission(t *testing.T) {
+	database := operationStoreDB(t)
+	actor, projectID, batchID, _ := seedConfirmableBatch(t, database, 20)
+	request := operationapp.ConfirmBatchQuoteInput{ProjectID: projectID, BatchID: batchID, RequestID: uuid.NewString()}
+	store := operationStore(database)
+	_, err := store.ConfirmBatchQuote(t.Context(), actor, request)
+	require.NoError(t, err)
+	require.NoError(t, database.Exec(`UPDATE operation.batch SET status='running' WHERE id=?`, batchID).Error)
+
+	admission := database.WithContext(t.Context()).Begin()
+	require.NoError(t, admission.Error)
+	defer admission.Rollback()
+	require.NoError(t, admission.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+projectID.String()).Error)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	request.RequestID = uuid.NewString()
+	_, err = store.ConfirmBatchQuote(ctx, actor, request)
+	require.ErrorIs(t, err, domain.ErrQuoteNotConfirmable)
 }
 
 func seedConfirmableBatch(t *testing.T, database *gorm.DB, amounts ...int64) (identityapp.Principal, uuid.UUID, uuid.UUID, []pgoperation.QuoteItem) {

@@ -96,24 +96,24 @@ flowchart LR
   BE <-->|缓存 / 限流 / 短期状态| RD[(Redis)]
   BE <-->|对象读写| COS[(对象存储 COS)]
 
-  BE <-->|gRPC + Protobuf| Canvas[Canvas Runtime<br/>Node.js / NestJS / Yjs :4400]
-  BE <-->|双向 gRPC + Server Stream| Agent[Agent Runtime<br/>Node.js / Pi :4402]
+  BE <-->|gRPC + Protobuf| Canvas[Canvas Runtime<br/>Node.js / Fastify / Yjs · gRPC :4402]
+  BE <-->|双向 gRPC + Server Stream| Agent[Agent Runtime<br/>Node.js / Pi · gRPC :4402]
   Agent <-->|独立 agent schema| PG
 ```
 
 | 服务        | 技术栈                 | 唯一职责                                                     | 通信方式                           |
 | ----------- | ---------------------- | ------------------------------------------------------------ | ---------------------------------- |
-| `frontend`  | Next.js / React / TS   | 界面呈现、同站代理、消费 `@glowloom/canvas/editor`           | 对外 HTTP/WS/SSE；对内直连 `backend` |
+| `frontend`  | Next.js / React / TS   | 界面呈现、同站代理、消费 `@glowloom/canvas` 公开协作内核子路径           | 对外 HTTP/WS/SSE；对内直连 `backend` |
 | `backend`   | Go 模块化单体          | 全部核心业务权威、认证授权、计费、媒体/文档处理、后台任务    | 对外 HTTP/SSE/WS；对 `canvas`/`agent` 走 gRPC |
-| `canvas`    | Node.js / NestJS / Yjs | 无状态 Yjs 候选合并与投影计算（无 DB 访问）                  | gRPC Server（`:4400`）             |
-| `agent`     | Node.js / Pi（目标） | Agent 会话、规划、子 Agent 与恢复执行（独立 `agent` schema） | gRPC Server（`:4402`）+ gRPC Client 调 Go |
+| `canvas`    | Node.js / Fastify / Yjs | 无状态 Yjs 候选合并与投影计算（无 DB 访问） | gRPC `:4402`，探针与内部兼容 HTTP `:4400` |
+| `agent`     | Node.js / Pi / Temporal | Agent 会话、规划与恢复执行（独立 `agent` schema），旧 Mastra 运行沿原路径收尾 | gRPC `:4402`、内部 MCP 与模型网关，HTTP 探针 `:4401` |
 | `workspace` | Next.js / Fumadocs     | 项目知识库阅读与搜索（`:1130`）                              | 独立静态/预渲染站点                |
 
 ### 7.2 清理的微服务冗余清单
 
 实施改造时，以下微服务过渡产物将按阶段有序移除（不保留兼容双轨或空壳目录）：
 
-1. **独立网关层**：移除 `backend/gateway/`（`main.go`、`app/`、`proxy/`、`Dockerfile`）及 Compose 中的 `gateway` 服务；`backend` 直接监听公开端口 `1123`（容器内 `8080`），前端 `GLOWLOOM_BACKEND_ORIGIN` 直指 `http://backend:8080`。
+1. **独立网关层**：移除 `backend/gateway/`（`main.go`、`app/`、`proxy/`、`Dockerfile`）及 Compose 中的 `gateway` 服务；`backend` 直接监听公开端口 `1123`（容器内 `8080`），前端 `GLOWLOOM_BACKEND_ORIGIN` 直指 `http://backend:18080`。
 2. **独立 Go 计算微服务**：
    - 移除 `backend/creation/main.go`、`creation/app/`、`creation/Dockerfile` 及 Compose `creation` 服务；TXT/DOCX 提取直接由进程内 `creation/document` 包调用，配 `semaphore.Weighted` 控制并发上限。
    - 移除 `backend/media/main.go`、`media/app/`、`media/Dockerfile` 及 Compose `media` 服务；WebM→H264 MP4 规范化由进程内 `media/processing` 调用本地 FFmpeg，配 `semaphore.Weighted` 与受控临时目录。
@@ -175,10 +175,60 @@ backend/
 Google Go 关键工程落地点：
 
 1. **目录私有性由工具链强制**：所有业务包迁入 `backend/internal/`（保留集中 `backend/tests/` 处于 `backend/` 子树内，因此 Go 工具链天然允许 `backend/tests` 导入 `backend/internal/...`，同时杜绝仓外误依赖）。
-2. **严格单向依赖**：业务模块内部维持 `adapter → application → domain`，`domain` 零外部框架依赖（不导入 Gin、GORM、Protobuf 生成物）；跨模块协作只通过**消费方定义的小接口**并在 `internal/app` 组合根注入，或在同一事务中通过明确端口协作，禁止循环导入。
+2. **严格单向依赖**：业务模块内部维持 `adapter → application → domain`，`domain` 零外部框架依赖（不导入 Gin、GORM、Protobuf 生成物）。跨模块的服务调用和状态访问通过消费方的小接口在 `internal/app` 装配，事务内调用通过明确端口协作。纯领域类型和不可变的版本化规则可以单向引用，禁止循环导入。
 3. **显式装配替代 Wire**：`github.com/google/wire` 已于 2025-08-25 官方归档，单体组合根改为清晰的纯 Go 构造函数装配，按领域拆分为 `wireIdentity`、`wireCreation`、`wireMedia`、`wireExecution`、`wireAgent` 等模块装配函数，可读性更高且零代码生成负担。
 4. **并发与生命周期收敛**：进程内 HTTP Server、内部 gRPC Server、后台 Worker 全部由 `golang.org/x/sync/errgroup` + `signal.NotifyContext` 统一管理所有权、取消信号与优雅停机超时，禁止失控野 goroutine。
 5. **错误与上下文**：错误显式包装（`fmt.Errorf("...: %w", err)`）保留 `errors.Is`/`errors.As` 判定链；`context.Context` 贯穿 HTTP/gRPC/DB/Worker 全链路，不存入结构体字段。
+
+Operation 写入报价快照时，在同一事务内通过 Workspace 校验项目状态和当前范围。授权成功后，Workspace 取得的项目写锁保持到事务结束，覆盖报价批次、操作和冻结输入的写入。
+
+Media Tool 通过 Media 授权端口取得同一类项目写锁，覆盖导出和深度任务的创建、重试、项目并发配额检查及入队。源画布和原件仍由各自领域验证。
+
+Canvas 持有保存的报价来源读取、文档共享锁、节点解码和批量引用解析。旧版 Operation 的生成、批量及分镜报价以及 AI 网关的分镜报价通过装配取得来源事实。报价要求精确文档版本，分镜确认允许其它镜头引起文档版本更新，所选镜头的身份和内容版本须匹配。模型、报价输入比对和计费规则由消费方负责。
+
+编辑器的生成输入快照包含 Canvas 从锁定节点读取的内容版本。Operation 将该版本写入提交回执，用作结果目标。AI 网关确认继续比较冻结草稿。常规报价使用请求输入，Canvas 在语句快照内校验项目、画布、节点与修订的来源关系。
+
+Prompt 维护 v1 模板允许的操作、生成能力、纲要选项和编译策略。选择检查、冻结模板和 Operation 的报价回执共用该规则。编译进程在一次报价内使用同一份模板基线核对身份、定制内容与最终提示词。Operation 绑定报价请求和回执摘要，历史回执继续按 v1 规则校验其原模板 ID。AI 网关在原授权事务中只提交模板编译实际消费的事实。
+
+Catalog 在调用方的报价事务中读取模型和价格。旧版目录、编辑器选模、普通报价与确认共用生效版本规则。托管模型采用启用发布绑定的模型版本和销售价，旧适配器采用当前模型版本和生效时点的价格。各入口继续按自己的条件检查区域、模式和凭据。项目默认优先于平台默认。管理试用读取指定的草稿或活动发布，在锁定该发布时一并取得模型身份和价格。Operation 持有项目授权、冻结报价、确认结果及存量路由事实。
+
+存量 Operation 的新报价由 Catalog 在原事务中锁定模型和供应商，匹配当前发布的模型与售价版本。Catalog 根据是否指定上游端点决定能否使用路由池。Operation 先写发布绑定，外键取得发布行锁后，再通过 Catalog 读取最新已提交的池版本。Catalog 与管理查询共用最新版本的读取规则。Agent 报价固定发布。发布绑定和池版本随报价一同提交。
+
+存量 Operation 确认读取历史发布与路由池版本，再由 Catalog 按绑定事实判断是否还可执行。已绑定路由池的报价使用原池版本。仅调整售价后退役的发布仍需匹配原采购合同及当前验证凭据。试用在原事务中由 Identity 锁定活动管理员，再由 Catalog 读取指定发布、试用采购上限和凭据。Operation 保持冻结绑定、计费和确认回执。
+
+存量执行快照先由 Operation 在事务内核对当前 worker 权限。对非终态操作，Billing 使用与结算共用的冻结命令和锁款读法判断能否继续。Catalog 按快照保存的模型和售价版本读取供应商规格与计价单位，归档或较新草稿不改变历史版本。Operation 保留操作、输入输出及回执身份。上传和复用继续按各自的模型读取规则处理。
+
+Workspace 向 Canvas 提供主画布 ID、项目名称、所有者名称和归档事实。Canvas 结合当前写权限和图的可写性选择只读原因。请求与 Agent 分别沿各自的身份和空间授权读取此投影。
+
+Operation 解析并校验旧版私有图片回执，绑定持久操作、输出序号、项目、类型、长度和摘要。Media 从注入接口取得这些事实，首次导入按固定存储路由读取暂存图片，重放核对已入库的原件和派生件。
+
+Operation 持有生成素材所用的确认人、操作状态及输出记录。普通入库要求确认人仍拥有项目权限。终态补交复核原请求、原调度和结算，并与输出写入共用可补交状态规则。Media 使用同一事务调用 Operation 的读取和写入，先锁源操作，再锁审核涉及的输出和素材。素材、派生件、对象位置与输出一并提交，重放仍优先返回已有且一致的结果。普通链接与私有回执共用固定存储路由。
+
+终态补交开始时，Operation 从锁定的源操作取得原派发身份。Media 的每个读写事务重新调用已绑定的补交校验，取得已授权且锁定的项目事实。写入、审核及完成复用此事实，普通入库继续由当前确认人权限和 `ingesting` 状态决定。
+
+托管产物从一次读取的成功回执取得序号、大小、媒体类型和摘要。终态补交先对照私有清单验证该回执。下载按这些固定事实核对暂存对象和字节。Media 的暂存入库、候选重放和最终归档均核对同一份产物事实。归档完成同时要求序号完整、原件位置已接受、审核通过及必要的派生件可用。
+
+Operation 持有交付序列、供应商清单与原始复用关系，通过事务绑定的 Media 读取器批量取得资产事实。Media 判定审核和物理位置可读性，保留历史未绑定位置及跳过审核的复用合同。报价按历史顺序查找最新可复用结果。确认和复制时锁定资产及已绑定位置，直到外层事务结束。
+
+Operation 的 Canvas 报价在写入复用外键前持有项目计费准入锁。批量确认的准备、写入和回滚后过期处理先校验项目权限及批次报价状态，再持项目准入锁检查子项与复用来源。确认仍锁定来源操作，防止确认期间通过外键追加来源输出。
+
+公开任务详情、恢复请求和控制派送各读取一次账务及交付证据。终态原件资格使用该次付款结论，并核对原派发及输出审核。恢复写入仍在各自事务中核验申请权限，锁定源操作并重新检查原派发和账务。恢复已可交付任务只记请求回执。
+
+公开任务详情在同一授权快照读取输出序列及 Media 素材事实，供候选展示、交付校验与字幕准入共用。候选保留本项目素材类型和输出审核状态，素材下载仍由 Media 按可读性授权。
+
+AI 网关的正式产物详情、作品发布和公开签名都由 Media 校验固定项目、原请求、资产类型、摘要及绑定位置。发布在提交前锁定正式输出及 Media 事实。作品读取在签名前后分别取得公开作品和 Media 的快照。
+
+AI 网关报价冻结及供应商派发从 Media 取得同事务锁定的输入原件。普通引用限定当前项目，主体素材先由主体模块核验固定绑定。Media 要求原件位置已接受且键、摘要和大小与资产一致，并核对资产状态、审核和真实人物限制。网关保留引用版本、模型计量与签名合同。
+
+Workspace 维护项目默认模型的持久映射及修订。设置读取和报价从同一查询取得映射，设置写入沿用 Workspace 的项目权限和修订条件。AI 网关在写事务校验可用模型，保存命令回执和审计，并继续读取历史回执。
+
+Workspace 持有创作空间的活跃项目和历史可读项目判定。网关校验会话或 Worker 凭证后，在原事务锁定项目。归档项目保留历史只读访问。个人历史列表沿用 Workspace 的同一可读项目条件，在排序和分页前筛选。
+
+Evidence 在现有事务中读取与配置语义策略，管理索引的清理、版本启用和扫描游标。操作员停用与项目归档清理共用项目向量删除。项目归档保留策略代次、预算和下次扫描，恢复后可按原回执重建。运维状态读取与运行时共用可用模型关联和索引就绪判定。AI 网关负责操作员准入、预算核验、供应商调用和任务编排。
+
+每次证据扫描在任务围栏内一次锁定项目和有效策略代次，据此选择活跃索引或归档清理。项目恢复与清理通过项目锁协调，失效代次结束扫描，归档的有效代次保留下次扫描。
+
+Media Tool 提供[深度引用的清理判定](08-文件上传服务调研与架构设计.md#720-与现有对象的关系)，Media 负责存储锁、位置状态和清理流程。Go 域依赖门禁禁止任何环路。
 
 ### 7.4 Go 单体与 Canvas / Agent 的 RPC 集成设计
 
@@ -187,45 +237,24 @@ Google Go 关键工程落地点：
 已由 [SRC-GO-MONO-02](../requirement/32-Go模块化单体架构改造需求.md#src-go-mono-02) 确认采用 **方案 A（标准 gRPC + Protobuf + Buf）**：
 
 - **Go 侧**：复用仓库已有的 `google.golang.org/grpc` + `google.golang.org/protobuf` + 官方 `otelgrpc` 拦截器。
-- **Node.js / NestJS 侧**：采用 NestJS 官方 `@nestjs/microservices`（gRPC 传输层）+ `@grpc/grpc-js` + `ts-proto`，与现有 NestJS 依赖注入与生命周期无缝集成。
+- **Node.js 侧**使用 `@grpc/grpc-js` 与 `@grpc/proto-loader` 读取同一份 Protobuf 定义，服务入口以显式构造函数装配。
 - **原生优势**：原生 HTTP/2 服务端流式（`StreamRunEvents`）、Protobuf 原生 `bytes` 传输 Yjs 二进制、内置 deadline 与取消传播，配套 `grpcurl` 与 Buf 工具链。
 
-**统一契约生成链（Buf）**：
-- 在 `backend/`（或仓库根目录）维护唯一 `buf.yaml` + `buf.gen.yaml`。
-- 一条 `buf generate` 命令同时生成：
-  - Go 服务端/客户端桩代码 → `backend/internal/gen/`
-  - Canvas TypeScript 类型与服务端接口 → `canvas/src/rpc/generated/`
-  - Agent TypeScript 类型与服务端/客户端接口 → `agent/src/rpc/generated/`
-- CI 通过 `buf lint`、`buf breaking` 和生成物一致性检查，彻底替代现有 `agent/` 与 `backend/` 之间脆弱的双向 OpenAPI（`oapi-codegen` + `@umijs/openapi`）内部胶水；**对外前端仍保留 `swag` → `@umijs/openapi` 链不变**。
+**统一契约生成链（Buf）**
+
+- 唯一的 `buf.yaml` 与 `buf.gen.yaml` 位于 `backend/`。`buf generate` 生成 Go 服务端和客户端桩代码至 `backend/internal/gen/`。
+- Node 服务读取部署包内的 `runtime.proto`。修改协议时核对 `buf lint`、兼容性和 Go 生成物。
+- 对外前端保留 `swag` → `@umijs/openapi` 生成链。
 
 #### 7.4.2 Go ↔ Canvas RPC 合同（`glowloom.canvas.CanvasRuntime`）
 
-将当前 `canvas/src/http/app.ts` 的 4 个内部 HTTP POST 接口升级为 gRPC Unary RPC：
+通过 `backend/api/proto/glowloom/canvas/runtime.proto` 维护 `Initialize`、`Prepare`、`Rename`、`Commands` 与 `CheckHealth`。计算请求的 `payload_json` 承载候选参数，`Prepare` 支持单独的 `update_bytes`。计算响应由 `payload_json`、错误代码和确定性标志组成。请求和响应字段以 Protobuf 定义为准。
 
-| RPC 方法     | 请求核心字段                                                | 响应核心字段                                    | 优势                                             |
-| ------------ | ----------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------ |
-| `Initialize` | `document_id`, `epoch`, `snapshot_json`                     | `state_bytes`, `projection_json`                | Yjs 初始状态直接走 Protobuf `bytes`，无 Base64 膨胀 |
-| `Prepare`    | `document_id`, `epoch`, `writer_term`, `commit_seq`, `base_state_bytes`, `update_bytes`, `update_id`, `update_hash` | `merged_update_bytes`, `derived_update_bytes`, `projection_json`, `definitive_error` | 强类型字段校验 + 16MiB 有界消息 + 自动超时取消   |
-| `Rename`     | `document_id`, `epoch`, `base_state_bytes`, `title`         | `update_bytes`, `projection_json`               | 统一错误处理与并发上限控制                       |
-| `Commands`   | `document_id`, `epoch`, `base_state_bytes`, `commands_json` | `update_bytes`, `projection_json`               | 保持无状态纯计算边界，不引入 DB 依赖             |
-
-- 健康检查采用标准 `grpc.health.v1.Health`（配合 `grpc-health-probe` 或轻量 HTTP `/healthz`）。
-- 认证采用 gRPC Metadata `authorization: Bearer <GLOWLOOM_COLLAB_RUNTIME_TOKEN>`，通过统一 Interceptor/Guard 在请求解码前校验。
+Compose 使用 Canvas gRPC `:4402`。Fastify 通过 `:4400` 提供 HTTP 健康检查及已使用的内部 JSON 兼容路由。计算调用共享 Bearer 校验和并发门禁。兼容接口停用以调用方和部署核验为前置条件。画布运行实现见[协作编辑设计](17-画布Yjs协作编辑设计.md)。
 
 #### 7.4.3 Go ↔ Agent 双向 RPC 合同
 
-1. **Go → Agent（`glowloom.agent.AgentRuntime`，Agent 作为 gRPC Server，端口 `4402`）**：
-   - 会话管理：`CreateSession`、`ListSessions`、`GetSession`、`UpdateSession`
-   - 运行与控制：`CreateRun`、`ListRuns`、`GetRun`、`SubmitControl`、`GetSubmission`、`ListMessages`
-   - **事件流（Server Streaming）**：`StreamRunEvents(StreamRunEventsRequest { session_id, run_id, last_event_id }) returns (stream RunEvent)`
-     - 替代内部 HTTP SSE；客户端断开或 Go 上游取消时，HTTP/2 Stream RST 自动通知 Agent 停止订阅，天然具备流控背压。
-     - Go 单体对外（浏览器）仍将 gRPC Stream 转为标准 HTTP SSE，前端协议零变化。
-
-2. **Agent → Go（`glowloom.agent.AgentBusiness`，Go 单体暴露内部 gRPC Server，如内网端口 `9090`，不对外映射宿主端口）**：
-   - 鉴权与 Grant 校验：`VerifyRunGrant`、`AuthorizeToolCall`
-   - 模型网关出站：`InvokeModel` / `StreamModel`（流式输出直接走 Server Streaming）
-   - 业务工具与只读上下文：`ReadProjectContext`、`ExecuteCreationTool`、`QueryMediaReference`、`ReportUsage`
-   - 认证与隔离：继续分离 `GLOWLOOM_AGENT_SERVICE_TOKEN`（Go→Agent）与 `GLOWLOOM_AGENT_BUSINESS_TOKEN`（Agent→Go），非 local 环境启用 TLS/mTLS；W3C Trace Context 通过 `otelgrpc` 自动透传。
+Go 调 Agent 的 gRPC 入口和 `StreamRunEvents` 契约，以及 Agent 调 Go 使用的 gRPC、MCP 和模型网关，由 [Agent 运行设计](48-Agent服务Pi架构与技术选型设计.md#73-跨服务协议设计已确认方向字段细化为设计建议)维护。浏览器继续使用对外 HTTP 与 SSE。
 
 ### 7.5 不重复造轮子：开源稳定组件库与工具集选型
 
@@ -236,7 +265,7 @@ Google Go 关键工程落地点：
 | **依赖注入**     | `github.com/google/wire`（已于 2025-08-25 归档）      | **纯 Go 显式构造函数装配**                                                 | 符合 Google Go 规范，零生成代码、编译期类型安全、无归档维护风险         |
 | **异步事件解耦** | 独立 Kafka `relay` 容器 + 跨服务四域 Outbox 表                                 | **已确认保留 Kafka（`twmb/franz-go`）**，收归单体进程内 `errgroup` 后台协程投递与消费 | 保留高吞吐异步解耦与削峰能力，同时去除独立 `relay` 容器与跨服务多角色 Outbox 复杂度 |
 | **后台任务队列** | 自研 `taskruntime`（PG 租约/心跳/抢占/重试）                                   | **建议：River**（`github.com/riverqueue/river`, Apache-2.0, 基于 `pgx/v5`）            | 与业务共享同一 PostgreSQL 事务 `InsertTx`，开箱提供幂等唯一键、退避重试、并发控制与优雅停机，替代自研调度轮子（与 Kafka 分工互补：River 管可靠后台作业，Kafka 管领域事件解耦） |
-| **跨服务 RPC**   | 17 份内部微服务 proto + Agent 双向 OpenAPI + Canvas JSON HTTP | **Buf CLI** + **gRPC-Go** + **NestJS `@nestjs/microservices` (`@grpc/grpc-js`)** + **`ts-proto`** | 单一 `.proto` 源驱动 Go/TS 双端生成，内置 `lint`/`breaking` 门禁，支持流式与二进制 |
+| **跨服务 RPC**   | 17 份内部微服务 proto + Agent 双向 OpenAPI + Canvas JSON HTTP | **Buf CLI** + **gRPC-Go** + **`@grpc/grpc-js`** + **`@grpc/proto-loader`** | 单一 `.proto` 生成 Go 桩代码，Node 直接加载协议，支持流式与二进制 |
 | **HTTP 框架**    | `gin` + 自研独立 `gateway` 反向代理                   | 保留 **`gin`** + 标准 **`net/http.Server`** + **`swag`**（移除 `gateway`） | 保留现有 Handler 与前端 `openapi2ts` 生成链，零前端破坏                 |
 | **数据库访问**   | `gorm` + `pgx/v5`（四角色 RLS + 分布式围栏表）        | 保留 **`gorm` / `pgx/v5`** + 唯一 **`schema.sql`**                         | 回归单库本地事务，不引入自动迁移框架，避免全量重写数据访问层           |
 | **并发与限流**   | 手写 goroutine / WaitGroup / 简单通道控制             | **`golang.org/x/sync/errgroup`**、**`semaphore`**、**`golang.org/x/time/rate`** | Go 官方扩展库，彻底收敛 goroutine 生命周期与 FFmpeg/文档解析并发上限   |
@@ -253,10 +282,10 @@ Google Go 关键工程落地点：
 ### 7.6 精简后的部署与开发拓扑
 
 - `docker-compose.yml` 应用服务收敛为 5 个：
-  1. `frontend`（Next.js，宿主 `127.0.0.1:1122`，直连 `http://backend:8080`）
-  2. `backend`（Go 单体，公开 HTTP 宿主 `127.0.0.1:1123 -> 8080`，内网 gRPC `9090` 仅暴露给 `agent`）
-  3. `canvas`（Node.js Yjs 运行时，内网 gRPC `4400`）
-  4. `agent`（Node.js Agent 服务，目标内核 Pi，内网 gRPC `4402`）
+  1. `frontend`（Next.js，宿主 `127.0.0.1:1122`，直连 `http://backend:18080`）
+  2. `backend`（Go 单体，公开 HTTP 宿主 `127.0.0.1:1123 -> 18080`，Agent 内部协议按设计48部署）
+  3. `canvas`（Node.js Yjs 运行时，内网 gRPC `4402`，HTTP `4400`）
+  4. `agent`（Node.js Pi 运行时与 Temporal 客户端，内网 gRPC `4402`，HTTP 探针 `4401`）
   5. `workspace`（Fumadocs 知识库，宿主 `127.0.0.1:1130`）
 - 移除 `gateway`、`creation`、`media`、`worker`、`relay` 五个冗余容器及其专属环境变量（`GLOWLOOM_GATEWAY_*`、`GLOWLOOM_CREATION_EXTRACTION_*`、`GLOWLOOM_MEDIA_NORMALIZATION_*`）。
 

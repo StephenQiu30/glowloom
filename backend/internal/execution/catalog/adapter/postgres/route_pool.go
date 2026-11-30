@@ -24,13 +24,21 @@ func (s *Store) ReadRoutePool(ctx context.Context, actor identity.Principal, id 
 	return
 }
 
+type routePoolVersion struct {
+	ID       uuid.UUID
+	Revision int
+}
+
+func readLatestRoutePool(tx *gorm.DB, releaseID uuid.UUID) (routePoolVersion, error) {
+	var version routePoolVersion
+	err := tx.Raw("SELECT id,revision FROM catalog.route_pool_version WHERE primary_release_id=? ORDER BY revision DESC LIMIT 1", releaseID).Scan(&version).Error
+	return version, err
+}
+
 func routePool(tx *gorm.DB, id uuid.UUID) (application.RoutePool, error) {
 	out := application.RoutePool{Backups: []uuid.UUID{}}
-	var version struct {
-		ID       uuid.UUID
-		Revision int
-	}
-	if err := tx.Raw("SELECT id,revision FROM catalog.route_pool_version WHERE primary_release_id=? ORDER BY revision DESC LIMIT 1", id).Scan(&version).Error; err != nil {
+	version, err := readLatestRoutePool(tx, id)
+	if err != nil {
 		return out, err
 	}
 	out.Revision = version.Revision

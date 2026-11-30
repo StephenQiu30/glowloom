@@ -111,7 +111,7 @@ it("wakes from an invisible outer field, follows both axes on one RAF, and reset
       scale={1}
       side="right"
       visible={false}
-      onMouseDown={vi.fn()}
+      onActivate={vi.fn()}
     />,
   );
   const { button, field } = handle();
@@ -139,20 +139,20 @@ it("wakes from an invisible outer field, follows both axes on one RAF, and reset
   expect(field.dataset.visible).toBe("false");
   expect(frames.size).toBe(0);
 });
-it("retains selected visibility across leave and routes mouse and keyboard without double click dispatch", () => {
+it("retains selected visibility across leave and routes pointer and keyboard without double click dispatch", () => {
   const start = vi.fn();
   render(
     <CanvasConnectionHandle
       scale={1}
       side="right"
       visible
-      onMouseDown={start}
+      onActivate={start}
     />,
   );
   const { button, field } = handle();
-  fireEvent.mouseDown(field, { button: 2 });
+  fireEvent.pointerDown(field, { button: 2 });
   expect(start).not.toHaveBeenCalled();
-  fireEvent.mouseDown(field, { button: 0 });
+  fireEvent.pointerDown(field, { button: 0 });
   fireEvent.click(button, { detail: 1 });
   expect(start).toHaveBeenCalledTimes(1);
   fireEvent.click(button, { detail: 0 });
@@ -168,7 +168,7 @@ it("snaps immediately for reduced motion and responds to a live preference chang
       scale={1}
       side="right"
       visible
-      onMouseDown={vi.fn()}
+      onActivate={vi.fn()}
     />,
   );
   const { button, field } = handle();
@@ -199,7 +199,7 @@ it("cancels work on zoom, disable and unmount; disabled handles cannot activate"
       scale={1}
       side="right"
       visible
-      onMouseDown={start}
+      onActivate={start}
     />,
   );
   const { button, field } = handle();
@@ -209,7 +209,7 @@ it("cancels work on zoom, disable and unmount; disabled handles cannot activate"
       scale={0.25}
       side="right"
       visible
-      onMouseDown={start}
+      onActivate={start}
     />,
   );
   expect(frames.size).toBe(0);
@@ -223,10 +223,10 @@ it("cancels work on zoom, disable and unmount; disabled handles cannot activate"
       side="right"
       visible
       disabled
-      onMouseDown={start}
+      onActivate={start}
     />,
   );
-  fireEvent.mouseDown(field, { button: 0 });
+  fireEvent.pointerDown(field, { button: 0 });
   fireEvent.click(button, { detail: 0 });
   expect(start).not.toHaveBeenCalled();
   expect(frames.size).toBe(0);
@@ -236,7 +236,7 @@ it("cancels work on zoom, disable and unmount; disabled handles cannot activate"
       scale={1}
       side="right"
       visible
-      onMouseDown={start}
+      onActivate={start}
     />,
   );
   fireEvent.pointerMove(field, { clientX: 180, clientY: 300 });
@@ -251,7 +251,7 @@ it("moves the aggregate glyph from its centered rest point and preserves fixed c
       scale={0.71}
       side="right"
       visible
-      onMouseDown={vi.fn()}
+      onActivate={vi.fn()}
     />,
   );
   const button = screen.getByRole("button", { name: "为选中节点创建后接节点" });
@@ -284,7 +284,7 @@ it("moves the aggregate glyph from its centered rest point and preserves fixed c
       scale={0.25}
       side="right"
       visible
-      onMouseDown={vi.fn()}
+      onActivate={vi.fn()}
     />,
   );
   expect(glyph.style.transform).toBe(

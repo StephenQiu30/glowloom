@@ -206,7 +206,7 @@ func TestSubjectPostgresAtomicVersionsReplayAndAuthority(t *testing.T) {
 	if saved.Revision != 1 || len(saved.References) != 1 || saved.Voice == nil || saved.Primary.BindingID == uuid.Nil {
 		t.Fatal("incomplete saved settings", saved)
 	}
-	public, err := subjectwire.NewStore(runtime, subjectwire.Objects{}).Get(t.Context(), actor, saved.ID)
+	public, err := subjectwire.NewStore(runtime, subjectwire.Objects{}, nil).Get(t.Context(), actor, saved.ID)
 	if err != nil || !equalSubjectDetail(public, saved) {
 		savedJSON, _ := json.Marshal(saved)
 		publicJSON, _ := json.Marshal(public)
@@ -442,7 +442,7 @@ func TestSubjectPostgresQueryPaginationSortDatesAndTeamFavorites(t *testing.T) {
 	if _, err := service.Favorite(t.Context(), teamActor, shared.ID, uuid.New(), subject.FavoriteInput{ExpectedRevision: 1, Favorite: true}); err != nil {
 		t.Fatal(err)
 	}
-	detail, err := subjectwire.NewStore(runtime, subjectwire.Objects{}).Get(t.Context(), teamOther, shared.ID)
+	detail, err := subjectwire.NewStore(runtime, subjectwire.Objects{}, nil).Get(t.Context(), teamOther, shared.ID)
 	if err != nil || detail.Favorite {
 		t.Fatal("favorite leaked to another authorized team member", err)
 	}

@@ -495,27 +495,6 @@ declare namespace CanvasContract {
     requestId?: string;
   };
 
-  type BaseResponseCanvasSnapshotPageVO = {
-    code?: number;
-    data?: CanvasSnapshotPageVO;
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseCanvasSnapshotSliceVO = {
-    code?: number;
-    data?: CanvasSnapshotSliceVO;
-    message?: string;
-    requestId?: string;
-  };
-
-  type BaseResponseCanvasSnapshotVO = {
-    code?: number;
-    data?: CanvasSnapshotVO;
-    message?: string;
-    requestId?: string;
-  };
-
   type BaseResponseCanvasTemplatePageVO = {
     code?: number;
     data?: CanvasTemplatePageVO;
@@ -1064,15 +1043,6 @@ declare namespace CanvasContract {
     selection?: CanvasOutputSelectionDTO;
   };
 
-  type CanvasCheckpointRequest = {
-    commandId: string;
-    canvasId: number | string;
-    expectedRevision: number | string;
-    expectedProjectBindingRevision: number | string;
-    expectedEpoch: string;
-    expectedCommitSeq: string;
-  };
-
   type CanvasCommandResultVO = {
     resultVersion: number;
     commandId: string;
@@ -1267,98 +1237,9 @@ declare namespace CanvasContract {
     sortOrder?: string;
   };
 
-  type CanvasRestoreRequest = {
-    commandId: string;
-    canvasId: number | string;
-    expectedRevision: number | string;
-    expectedProjectBindingRevision: number | string;
-    expectedEpoch: string;
-    expectedCommitSeq: string;
-    snapshotId: number | string;
-  };
-
   type CanvasSearchStatusRequest = {
     canvasId?: number | string;
     projectId?: number | string;
-  };
-
-  type CanvasSnapshotPageVO = {
-    records: CanvasSnapshotSummaryVO[];
-    total: number | string;
-    current: number | string;
-    size: number | string;
-  };
-
-  type CanvasSnapshotQueryRequest = {
-    canvasId: number | string;
-    current?: number;
-    pageSize?: number;
-  };
-
-  type CanvasSnapshotScanCloseRequest = {
-    cursor: string;
-  };
-
-  type CanvasSnapshotScanRequest = {
-    canvasId?: number | string;
-    pageSize?: number;
-    includeTotal?: boolean;
-    cursor?: string;
-  };
-
-  type CanvasSnapshotSliceVO = {
-    records: CanvasSnapshotSummaryVO[];
-    startCursor: string;
-    nextCursor?: string;
-    closeCursor: string;
-    hasMore: boolean;
-    total?: number | string;
-    totalRelation: string;
-    indexGeneration: string;
-    expiresAt: string;
-    size: number;
-  };
-
-  type CanvasSnapshotSummaryVO = {
-    snapshotId: number | string;
-    canvasId: number | string;
-    sourceRevision: number | string;
-    projectBindingRevision: number | string;
-    title: string;
-    graphHash: string;
-    reason:
-      | "INITIAL"
-      | "AUTO_SAVE"
-      | "BEFORE_CHANGE"
-      | "CHECKPOINT"
-      | "BEFORE_RESTORE"
-      | "RESTORE_RESULT"
-      | "ATTACH_BASELINE"
-      | "MIGRATION_BASELINE";
-    restoredFromSnapshotId?: number | string;
-    createdAt: string;
-  };
-
-  type CanvasSnapshotVO = {
-    snapshotId: number | string;
-    canvasId: number | string;
-    sourceRevision: number | string;
-    projectBindingRevision: number | string;
-    title: string;
-    schemaVersion: number;
-    graphHash: string;
-    reason:
-      | "INITIAL"
-      | "AUTO_SAVE"
-      | "BEFORE_CHANGE"
-      | "CHECKPOINT"
-      | "BEFORE_RESTORE"
-      | "RESTORE_RESULT"
-      | "ATTACH_BASELINE"
-      | "MIGRATION_BASELINE";
-    restoredFromSnapshotId?: number | string;
-    createdAt: string;
-    graph: CanvasDocumentGraphDTO;
   };
 
   type CanvasSummaryVO = {
@@ -1966,11 +1847,6 @@ declare namespace CanvasContract {
     projectId: number | string;
   };
 
-  type getCanvasSnapshotParams = {
-    canvasId: number | string;
-    snapshotId: number | string;
-  };
-
   type getCreditConsumptionParams = {
     days?: number;
     page?: number;
@@ -2150,15 +2026,6 @@ declare namespace CanvasContract {
 
   type localGetCanvasCommandParams = {
     commandId: string;
-  };
-
-  type localGetCanvasParams = {
-    canvasId: number | string;
-  };
-
-  type localGetCanvasSnapshotParams = {
-    canvasId: number | string;
-    snapshotId: number | string;
   };
 
   type LogCenterQuery = {

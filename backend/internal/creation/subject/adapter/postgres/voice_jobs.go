@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	task "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/adapter/task"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
@@ -16,7 +14,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -117,52 +114,14 @@ func readVoiceRow(tx *gorm.DB, id uuid.UUID, lock bool) (voiceJobRow, error) {
 	return row, nil
 }
 
-func validVoiceInput(in application.CreateVoiceJobInput) bool {
-	return in.DraftIntentID != uuid.Nil && in.ReleaseID != uuid.Nil && in.Name != "" && strings.TrimSpace(in.Name) == in.Name && utf8.ValidString(in.Name) && domain.UTF16Length(in.Name) <= 20 && !strings.ContainsRune(in.Name, 0) && strings.TrimSpace(in.Text) != "" && utf8.ValidString(in.Text) && utf8.RuneCountInString(in.Text) <= 500 && !strings.ContainsRune(in.Text, 0) && in.VoiceKey != "" && len(in.VoiceKey) <= 128 && !strings.ContainsAny(in.VoiceKey, "\x00\r\n") && (in.SpeechRate == nil || *in.SpeechRate >= -50 && *in.SpeechRate <= 100)
-}
-
-// Options never turns saving a connection into validation or activation.
-func (s *VoiceStore) Options(ctx context.Context, a identity.Principal) (application.VoiceOptions, error) {
-	out := application.VoiceOptions{CurrentActorID: a.ID, CurrentScopeID: a.ScopeID, Models: []application.VoiceModelOption{}, Reason: "speech_release_unavailable"}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if _, err := s.request(ctx, tx, a, false); err != nil {
-			return err
-		}
-		if s.factories.Storage == nil || s.factories.Storage(tx) == nil {
-			return application.ErrVoiceUnavailable
-		}
-		ready, err := s.factories.Storage(tx).Ready(ctx)
-		if err != nil {
-			return err
-		}
-		if !ready {
-			out.Reason = "voice_storage_unavailable"
-			return nil
-		}
-		if s.factories.Catalog == nil || s.factories.Catalog(tx) == nil {
-			return application.ErrVoiceUnavailable
-		}
-		releases, err := s.factories.Catalog(tx).List(ctx)
-		if err != nil {
-			return err
-		}
-		for _, release := range releases {
-			out.Models = append(out.Models, release.VoiceModelOption)
-		}
-		out.Available = len(out.Models) > 0
-		if out.Available {
-			out.Reason = ""
-		}
-		return nil
-	})
-	return out, err
-}
-
 // Create atomically admits a permanent intent and a proven outbox delivery.
 // An existing key can schedule recovery of the same job, never a second send.
 func (s *VoiceStore) Create(ctx context.Context, a identity.Principal, key uuid.UUID, in application.CreateVoiceJobInput) (application.VoiceJob, error) {
-	if key == uuid.Nil || !validVoiceInput(in) {
+	if key == uuid.Nil {
 		return application.VoiceJob{}, application.ErrInvalidVoiceJob
+	}
+	if err := in.Validate(); err != nil {
+		return application.VoiceJob{}, err
 	}
 	raw, err := json.Marshal(in)
 	if err != nil {
@@ -312,5 +271,3 @@ func enqueueVoice(tx *gorm.DB, work application.VoiceWork, eventID uuid.UUID, re
 	}
 	return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, eventID, application.VoiceTopic, work.Job.ID.String(), string(body)).Error
 }
-
-var _ application.VoiceJobs = (*VoiceStore)(nil)

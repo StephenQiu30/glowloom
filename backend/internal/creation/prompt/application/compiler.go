@@ -40,39 +40,34 @@ type TemplateRequest struct {
 
 // ValidateFor rejects unsupported operations, capabilities, and source option values.
 func (r TemplateRequest) ValidateFor(capability string) error {
-	if _, ok := domain.DefinitionFor(r.Operation); !ok || r.ExpectedTemplateID == uuid.Nil ||
-		r.ExpectedCustomizationRevision == nil || *r.ExpectedCustomizationRevision < 0 || *r.ExpectedCustomizationRevision > math.MaxInt32 {
-		return ErrTemplateInvalid
-	}
-	if r.Operation == "short_drama_outline" {
-		if r.Outline == nil || !r.Outline.Valid() {
-			return ErrTemplateInvalid
-		}
-	} else if r.Outline != nil {
-		return ErrTemplateInvalid
-	}
-	if capability != templateCapability(r.Operation) {
+	contract, err := r.contract()
+	if err != nil || contract.Capability != capability {
 		return ErrTemplateInvalid
 	}
 	return nil
 }
 
-func templateCapability(operation string) string {
-	switch operation {
-	case "storyboard_first_frame", "character_turnaround":
-		return "image.generate"
-	case "storyboard_video":
-		return "video.generate"
-	default:
-		return "text.structured"
+func (r TemplateRequest) contract() (domain.TemplateContract, error) {
+	contract, ok := domain.TemplateContractV1(r.Operation)
+	if !ok || r.ExpectedTemplateID == uuid.Nil || r.ExpectedCustomizationRevision == nil ||
+		*r.ExpectedCustomizationRevision < 0 || *r.ExpectedCustomizationRevision > math.MaxInt32 {
+		return domain.TemplateContract{}, ErrTemplateInvalid
 	}
+	if contract.RequiresOutline != (r.Outline != nil) || (r.Outline != nil && !r.Outline.Valid()) {
+		return domain.TemplateContract{}, ErrTemplateInvalid
+	}
+	return contract, nil
 }
 
 // Fingerprint is the canonical explicit selection used to bind a prepared prompt.
 func (r TemplateRequest) Fingerprint() (string, error) {
-	if err := r.ValidateFor(templateCapability(r.Operation)); err != nil {
+	if _, err := r.contract(); err != nil {
 		return "", err
 	}
+	return r.fingerprint()
+}
+
+func (r TemplateRequest) fingerprint() (string, error) {
 	body, err := json.Marshal(r)
 	if err != nil {
 		return "", fmt.Errorf("encode template selection: %w", err)
@@ -125,24 +120,29 @@ func (c *Compiler) Prepare(ctx context.Context, actor Actor, request TemplateReq
 	if !canCustomize(actor) {
 		return Preparation{}, ErrForbidden
 	}
-	if err := request.ValidateFor(runtime.Capability); err != nil {
-		return Preparation{}, err
-	}
-	if runtime.ProjectID == uuid.Nil || strings.TrimSpace(runtime.Mode) == "" || !validQuotePrompt(runtime.UserPrompt) {
-		return Preparation{}, ErrTemplateInvalid
-	}
-	definition, _ := domain.DefinitionFor(request.Operation)
-	if definition.TemplateID != request.ExpectedTemplateID {
-		return Preparation{}, ErrTemplateChanged
-	}
-	requestHash, err := request.Fingerprint()
+	contract, err := request.contract()
 	if err != nil {
 		return Preparation{}, err
 	}
-	prepared := Preparation{ProjectID: runtime.ProjectID, OriginalPrompt: runtime.UserPrompt, Operation: request.Operation,
+	if contract.Capability != runtime.Capability || runtime.ProjectID == uuid.Nil ||
+		strings.TrimSpace(runtime.Mode) == "" || !validQuotePrompt(runtime.UserPrompt) {
+		return Preparation{}, ErrTemplateInvalid
+	}
+	definition, ok := domain.DefinitionFor(request.Operation)
+	if !ok {
+		return Preparation{}, ErrTemplateInvalid
+	}
+	if definition.TemplateID != request.ExpectedTemplateID {
+		return Preparation{}, ErrTemplateChanged
+	}
+	requestHash, err := request.fingerprint()
+	if err != nil {
+		return Preparation{}, err
+	}
+	prepared := Preparation{ProjectID: runtime.ProjectID, OriginalPrompt: runtime.UserPrompt, Operation: request.Operation, Policy: contract.Policy,
 		RequestSHA256: requestHash, UserPromptSHA256: contentHash(runtime.UserPrompt)}
-	if request.Operation == "storyboard_video" {
-		prepared.FinalPrompt, prepared.Policy = runtime.UserPrompt, "bypass_video"
+	if contract.Policy == domain.TemplateBypassVideo {
+		prepared.FinalPrompt = runtime.UserPrompt
 		prepared.ContentSHA256 = prepared.UserPromptSHA256
 		return prepared, nil
 	}
@@ -165,7 +165,7 @@ func (c *Compiler) Prepare(ctx context.Context, actor Actor, request TemplateReq
 		if customization.Operation != request.Operation {
 			continue
 		}
-		if selected != nil || customization.Validate() != nil {
+		if selected != nil || customization.ValidateAgainst(definition) != nil {
 			return Preparation{}, ErrTemplateInvalid
 		}
 		selected = &customization
@@ -180,11 +180,11 @@ func (c *Compiler) Prepare(ctx context.Context, actor Actor, request TemplateReq
 	if revision != *request.ExpectedCustomizationRevision {
 		return Preparation{}, ErrTemplateChanged
 	}
-	compiled, err := domain.Compile(request.Operation, selected, values)
+	compiled, err := domain.CompileDefinition(definition, selected, values)
 	if err != nil || !validQuotePrompt(compiled.Content) {
 		return Preparation{}, ErrTemplateInvalid
 	}
-	prepared.FinalPrompt, prepared.Policy = compiled.Content, "compiled"
+	prepared.FinalPrompt = compiled.Content
 	prepared.TemplateID, prepared.TemplateVersion = definition.TemplateID, definition.TemplateVersion
 	prepared.CustomizationID, prepared.CustomizationRevision = compiled.CustomizationID, compiled.CustomizationRevision
 	prepared.ContentSHA256 = contentHash(prepared.FinalPrompt)

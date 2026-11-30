@@ -2,25 +2,14 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import { useCanvasAudioSubjectCapabilities } from "@/components/canvas/hooks/use-canvas-audio-subject-capabilities";
+import { setCreationScope } from "@/lib/request";
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   require: vi.fn((value: unknown) => value),
-  generation: 0,
-  scope: "scope",
-  listeners: new Set<() => void>(),
 }));
 vi.mock("@/api/subjects", () => ({ getSubjectVersion: mocks.read }));
 vi.mock("@/components/canvas/lib/canvas-subject-source", () => ({
   requireCanvasSubjectVersion: mocks.require,
-}));
-vi.mock("@/lib/request", () => ({
-  getCreationScope: () => mocks.scope,
-  getSessionGeneration: () => mocks.generation,
-  getScopeGeneration: () => 0,
-  subscribeContextChange: (listener: () => void) => {
-    mocks.listeners.add(listener);
-    return () => mocks.listeners.delete(listener);
-  },
 }));
 const identity = { projectID: "project", scopeID: "scope" };
 const subject = {
@@ -41,10 +30,12 @@ beforeEach(() => {
   mocks.read.mockReset();
   mocks.require.mockClear();
   mocks.require.mockImplementation((value) => value);
-  mocks.generation = 0;
-  mocks.scope = "scope";
+  setCreationScope("scope");
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 it("fetches only prepare-selected pinned sources, deduplicates their exact pin and publishes both node mappings", async () => {
   mocks.read.mockResolvedValue(subject);
   const first = source(),
@@ -111,6 +102,9 @@ it("separates project/scope contexts, clears old mappings and cancels unmounted 
   await waitFor(() => expect(result.current.pinnedSubjects.size).toBe(1));
   rerender({ projectID: "other" });
   expect(result.current.pinnedSubjects.size).toBe(0);
+  rerender({ projectID: "project" });
+  expect(result.current.pinnedSubjects.size).toBe(0);
+  rerender({ projectID: "other" });
   act(() => result.current.prepare([node]));
   const signal = mocks.read.mock.calls[1][1].signal as AbortSignal;
   unmount();
@@ -138,15 +132,26 @@ it("replaces changed pins and clears a completed private cache on identity inval
   const changed = structuredClone(node);
   changed.serviceData!.config!.subject!.version_id =
     "c1111111-1111-4111-8111-111111111111";
+  const pending = Promise.withResolvers<unknown>();
+  mocks.read.mockReturnValueOnce(pending.promise);
   act(() => result.current.prepare([changed]));
   await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2));
   expect(mocks.read.mock.calls[1][0]).toEqual({
     id: "a1111111-1111-4111-8111-111111111111",
     version: "c1111111-1111-4111-8111-111111111111",
   });
-  act(() => {
-    mocks.generation++;
-    mocks.listeners.forEach((listener) => listener());
+  const oldPrepare = result.current.prepare;
+  const signal = mocks.read.mock.calls[1][1].signal as AbortSignal;
+  await act(async () => {
+    setCreationScope(null);
+    expect(signal.aborted).toBe(true);
+    setCreationScope("scope");
+    oldPrepare([node]);
+    pending.resolve(subject);
   });
   expect(result.current.pinnedSubjects.size).toBe(0);
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+  act(() => result.current.prepare([node]));
+  await waitFor(() => expect(result.current.pinnedSubjects.size).toBe(1));
+  expect(mocks.read).toHaveBeenCalledTimes(3);
 });

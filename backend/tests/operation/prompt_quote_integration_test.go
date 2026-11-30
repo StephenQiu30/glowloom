@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	"github.com/google/uuid"
@@ -29,7 +30,7 @@ import (
 )
 
 func templateQuoteStore(database *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(database, operationwire.ProvidePromptCompiler, nil, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithExecutionAvailability(fixtureExecutionAvailability)
+	return pgoperation.NewScopedStoreWithEditor(database, func(tx *gorm.DB) operationapp.QuotePromptCompiler { return promptwire.ProvideQuoteCompiler(tx) }, nil, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(fixtureExecutionAvailability)
 }
 
 func seedTemplateQuoteCatalog(t *testing.T, database *gorm.DB, projectID uuid.UUID) string {
@@ -66,7 +67,7 @@ func templateQuoteInput(projectID uuid.UUID, modelKey string) operationapp.Creat
 func saveQuoteCustomization(t *testing.T, database *gorm.DB, actor identityapp.Principal, revision int64, content string) {
 	t.Helper()
 	definition, _ := promptdomain.DefinitionFor("skill_draft")
-	_, err := promptapp.NewPreferences(operationPromptStore(database), time.Now).Save(t.Context(), operationPromptActor(actor), promptapp.SaveInput{
+	_, err := promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now).Save(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.SaveInput{
 		Operation: definition.Operation, Mode: promptdomain.Append, Content: content, BaseTemplateID: definition.TemplateID,
 		ExpectedRevision: revision, IdempotencyKey: uuid.New(), RequestID: uuid.NewString(),
 	})

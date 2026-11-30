@@ -11,12 +11,17 @@ import type {
   SessionTransport,
   JournalWriter,
 } from "../../types/session.js";
-import type { CanvasRestoration, CanvasTextDraft } from "../../types/model.js";
+import type {
+  CanvasRestoration,
+  CanvasSnapshot,
+  CanvasTextDraft,
+} from "../../types/model.js";
 import * as Y from "yjs";
 import {
   applyCanvasChanges,
   applyRecoveredCanvasChanges,
   readCanvasDocument,
+  reviewedCanvasOrigin,
 } from "../document/model.js";
 import {
   archiveRecovery,
@@ -161,9 +166,23 @@ export class CollaborationSession {
         after = this.snapshot;
       this.observedSnapshot = after;
       if (origin === REMOTE) return;
-      this.pending.push(new Uint8Array(update));
       this.generation++;
-      this.intents = trackIntents(this.intents, before, after, this.generation);
+      if (origin === reviewedCanvasOrigin) {
+        this.inFlightIntents = trackIntents(
+          [],
+          before,
+          after,
+          this.generation,
+        ).map((intent) => ({ ...intent, originalOnly: true }));
+      } else {
+        this.pending.push(new Uint8Array(update));
+        this.intents = trackIntents(
+          this.intents,
+          before,
+          after,
+          this.generation,
+        );
+      }
       this.protected = false;
       if (this.status === "CLEAN") this.status = "DIRTY";
       this.changed(this);
@@ -181,6 +200,45 @@ export class CollaborationSession {
     if (this.closed || this.sealed || this.status === "REJECTED")
       throw problem("RECOVERY_REQUIRED");
     applyCanvasChanges(this.doc, before, after);
+  }
+
+  /** Prepare an isolated delta so the journal first sees it with its final hash and fence. */
+  async prepareReviewedChange(after: CanvasSnapshot, before = this.snapshot) {
+    const { generation } = this;
+    const { epoch, commitSeq } = this.confirmed;
+    const requireBaseline = () => {
+      if (
+        this.closed ||
+        this.sealed ||
+        this.status !== "CLEAN" ||
+        this.inFlight ||
+        this.pending.length ||
+        this.generation !== generation ||
+        this.confirmed.epoch !== epoch ||
+        this.confirmed.commitSeq !== commitSeq
+      )
+        throw problem("REVIEW_STALE");
+    };
+    requireBaseline();
+    const preview = this.freshDocument();
+    const updates: Uint8Array[] = [];
+    try {
+      preview.once("update", (update: Uint8Array) => updates.push(update));
+      applyCanvasChanges(preview, before, after);
+    } finally {
+      preview.destroy();
+    }
+    const [update] = updates;
+    if (!update) throw problem("REVIEW_CHANGE_EMPTY");
+    const request = this.freezeUpdate(update, commitSeq);
+    request.payloadHash = await hash(update);
+    return () => {
+      requireBaseline();
+      this.inFlight = request;
+      this.acceptedReceipt = null;
+      this.automaticReplayAttempts = 0;
+      Y.applyUpdate(this.doc, update, reviewedCanvasOrigin);
+    };
   }
 
   record(): RecoveryRecord {
@@ -311,7 +369,9 @@ export class CollaborationSession {
     ) {
       throw problem("RECOVERY_REQUIRED");
     }
-    const source = this.recoverySources.find((value: any) => value.id === sourceId);
+    const source = this.recoverySources.find(
+      (value: any) => value.id === sourceId,
+    );
     if (!source) throw problem("RECOVERY_SOURCE_MISSING");
     const before = this.snapshot,
       allocations: Record<string, string> = {};
@@ -378,7 +438,13 @@ export class CollaborationSession {
     this.changed(this);
   }
 
-  retainSourceText(scope: any, nodeId: string, document: any, sourceNode?: any, sourceId?: string) {
+  retainSourceText(
+    scope: any,
+    nodeId: string,
+    document: any,
+    sourceNode?: any,
+    sourceId?: string,
+  ) {
     if (this.closed || !document) return false;
     const source = this.recoverySources.find(
       (value: any) =>
@@ -394,7 +460,9 @@ export class CollaborationSession {
     source.textGenerations ??= {};
     source.textGenerations[nodeId] = ++this.generation;
     if (
-      !source.sealed.snapshot.graph.nodes.some((node: any) => node.id === nodeId) &&
+      !source.sealed.snapshot.graph.nodes.some(
+        (node: any) => node.id === nodeId,
+      ) &&
       sourceNode
     ) {
       source.sealed.snapshot.graph.nodes.push(structuredClone(sourceNode));
@@ -404,7 +472,12 @@ export class CollaborationSession {
     return true;
   }
 
-  retainDetachedText(record: any, nodeId: string, document: any, sourceNode?: any) {
+  retainDetachedText(
+    record: any,
+    nodeId: string,
+    document: any,
+    sourceNode?: any,
+  ) {
     if (
       this.closed ||
       !document ||
@@ -453,7 +526,9 @@ export class CollaborationSession {
     if (this.closed || this.recoverySelection?.sourceId === sourceId)
       throw problem("ORIGINAL_UNCONFIRMED");
     const previous = this.recoverySources;
-    this.recoverySources = previous.filter((value: any) => value.id !== sourceId);
+    this.recoverySources = previous.filter(
+      (value: any) => value.id !== sourceId,
+    );
     this.generation++;
     try {
       await this.persist();
@@ -502,6 +577,17 @@ export class CollaborationSession {
     }
   }
 
+  private freezeUpdate(update: Uint8Array, reviewSeq?: string): FrozenUpdate {
+    return {
+      epoch: this.confirmed.epoch,
+      sessionId: this.scope.sessionId,
+      updateId: crypto.randomUUID(),
+      update: binary(update),
+      payloadHash: "",
+      ...(reviewSeq === undefined ? {} : { reviewSeq }),
+    };
+  }
+
   async send({ automatic = false, queryOnly = false } = {}) {
     if (this.closed || this.status === "REJECTED")
       throw problem("RECOVERY_REQUIRED");
@@ -517,16 +603,10 @@ export class CollaborationSession {
       this.automaticReplayAttempts = 0;
       const update = Y.mergeUpdates(pending);
       // Install the frozen batch before awaiting hashing; subsequent edits stay pending.
-      this.inFlight = {
-        epoch: this.confirmed.epoch,
-        sessionId: this.scope.sessionId,
-        updateId: crypto.randomUUID(),
-        update: binary(update),
-        payloadHash: "",
-        ...(this.recoverySelection
-          ? { reviewSeq: this.confirmed.commitSeq }
-          : {}),
-      };
+      this.inFlight = this.freezeUpdate(
+        update,
+        this.recoverySelection ? this.confirmed.commitSeq : undefined,
+      );
       if (this.recoverySelection && !this.recoverySelection.updateId) {
         this.recoverySelection.updateId = this.inFlight.updateId;
       }
@@ -755,7 +835,9 @@ export class CollaborationSession {
     } else this.confirmed = { ...this.confirmed, update: committedUpdate };
     this.generation++;
     const alive = new Set(
-      readCanvasDocument(this.committed).graph.nodes.map((node: any) => node.id),
+      readCanvasDocument(this.committed).graph.nodes.map(
+        (node: any) => node.id,
+      ),
     );
     const previousNodes = new Map(
       previous.graph.nodes.map((node: any) => [node.id, node]),

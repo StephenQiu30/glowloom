@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -39,7 +40,7 @@ export function filterDescription(filter: API.DirectoryExportFilter) {
     );
   if (filter.platform_role)
     parts.push(
-      `平台角色 ${filter.platform_role === "platform_admin" ? "平台管理员" : "创作者"}`,
+      `平台角色 ${isPlatformAdmin(filter.platform_role) ? "平台管理员" : "创作者"}`,
     );
   if (filter.verified !== undefined)
     parts.push(filter.verified ? "邮箱已验证" : "邮箱未验证");

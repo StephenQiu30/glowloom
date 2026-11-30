@@ -5,7 +5,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useState } from "react";
 import "./information.css";
 import { getCanvasInformation } from "@/api/canvases";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import { captureRequestContext } from "@/lib/request";
+import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import { flowError } from "@/components/generation/contracts";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,8 @@ export function CanvasInformationDialog({
   onClose: () => void;
 }) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { context: dialogContext, current: dialogCurrent } =
+    useRequestDialogContext(onClose);
   const [tab, setTab] = useState("basic"),
     [page, setPage] = useState(1),
     [retry, setRetry] = useState(0),
@@ -92,42 +95,28 @@ export function CanvasInformationDialog({
     error = current?.error,
     loading = !current;
   useEffect(() => {
-    const controller = new AbortController(),
-      scope = getScopeGeneration(),
-      session = getSessionGeneration();
-    let active = true;
+    if (!dialogContext.isCurrent()) return;
+    const controller = new AbortController();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     getCanvasInformation(
       { id: canvasID, page, page_size: pageSize },
-      { signal: controller.signal },
+      { signal },
     )
       .then((value) => {
-        if (
-          !active ||
-          controller.signal.aborted ||
-          scope !== getScopeGeneration() ||
-          session !== getSessionGeneration()
-        )
-          return;
+        if (!isCurrent()) return;
         setCompletion({
           key: requestKey,
           data: requiredInformation(value, canvasID, projectID),
         });
       })
       .catch((reason: unknown) => {
-        if (
-          active &&
-          !controller.signal.aborted &&
-          scope === getScopeGeneration() &&
-          session === getSessionGeneration()
-        ) {
+        if (isCurrent()) {
           setCompletion({ key: requestKey, error: flowError(reason) });
         }
       });
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [canvasID, projectID, page, requestKey, pageSize]);
+    return () => controller.abort();
+  }, [canvasID, projectID, page, requestKey, pageSize, dialogContext]);
+  if (!dialogCurrent) return null;
   const all = canvasNodeStatistics(nodes);
   const distribution = [
     ...all.slice(0, 6),
@@ -174,7 +163,9 @@ export function CanvasInformationDialog({
                 <p>{error}</p>
                 <Button
                   variant="outline"
-                  onClick={() => setRetry((v) => v + 1)}
+                  onClick={() => {
+                    if (dialogContext.isCurrent()) setRetry((v) => v + 1);
+                  }}
                 >
                   重试
                 </Button>
@@ -274,6 +265,7 @@ export function CanvasInformationDialog({
                           label="费用明细每页数量"
                           value={pageSize}
                           onChange={(size) => {
+                            if (!dialogContext.isCurrent()) return;
                             setPageSize(size);
                             setPage(1);
                           }}
@@ -281,7 +273,10 @@ export function CanvasInformationDialog({
                         <Button
                           variant="ghost"
                           disabled={page === 1}
-                          onClick={() => setPage((v) => v - 1)}
+                          onClick={() => {
+                            if (dialogContext.isCurrent())
+                              setPage((v) => v - 1);
+                          }}
                         >
                           上一页
                         </Button>
@@ -289,7 +284,10 @@ export function CanvasInformationDialog({
                         <Button
                           variant="ghost"
                           disabled={!data.usage.next_page}
-                          onClick={() => setPage(data.usage.next_page!)}
+                          onClick={() => {
+                            if (dialogContext.isCurrent())
+                              setPage(data.usage.next_page!);
+                          }}
                         >
                           下一页
                         </Button>

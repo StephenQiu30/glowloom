@@ -9,12 +9,14 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
+	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"gorm.io/gorm"
 
-	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
@@ -79,7 +81,7 @@ func assertOperationNotificationKafka(t *testing.T, database *gorm.DB, actor ide
 	}
 	defer producer.Close()
 	create := kmsg.NewPtrCreateTopicsRequest()
-	create.Topics = []kmsg.CreateTopicsRequestTopic{{Topic: realtime.OperationStatusTopic, NumPartitions: 1, ReplicationFactor: 1}}
+	create.Topics = []kmsg.CreateTopicsRequestTopic{{Topic: operationdomain.StatusChangedTopic, NumPartitions: 1, ReplicationFactor: 1}}
 	create.TimeoutMillis = 10000
 	response, err := producer.Request(ctx, create)
 	if err != nil {
@@ -92,15 +94,15 @@ func assertOperationNotificationKafka(t *testing.T, database *gorm.DB, actor ide
 	}
 	sink := &notificationSourceSink{event: event.EventID.String()}
 	svc := identity.NewNotifications(pgidentity.NewNotificationStore(database), time.Now)
-	handler := &notificationSourceConsumer{next: identityevent.WithOperationNotifications(realtime.NewHandler(pginbox.NewStore(database), sink), svc), event: event.EventID}
-	consumer, err := kafkainbox.NewConsumer(brokers, "notification-realtime-test-"+uuid.NewString(), []string{realtime.OperationStatusTopic}, handler)
+	handler := &notificationSourceConsumer{next: realtimewire.WithOperationNotifications(realtimewire.NewHandler(pginbox.NewStore(database), sink), svc), event: event.EventID}
+	consumer, err := kafkainbox.NewConsumer(brokers, "notification-realtime-test-"+uuid.NewString(), []string{operationdomain.StatusChangedTopic}, handler)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer consumer.Close()
 	publisher := kafkaoutbox.NewPublisher(producer)
 	for i := 0; i < 2; i++ {
-		if err = publisher.Publish(ctx, outbox.Event{ID: event.EventID.String(), Topic: realtime.OperationStatusTopic, PartitionKey: project.String(), Payload: payload}); err != nil {
+		if err = publisher.Publish(ctx, outbox.Event{ID: event.EventID.String(), Topic: operationdomain.StatusChangedTopic, PartitionKey: project.String(), Payload: payload}); err != nil {
 			t.Fatal("publish actual committed source envelope", err)
 		}
 	}

@@ -26,6 +26,7 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
 
 func realCanvasBoundary(t *testing.T, runtimes ...canvas.YjsCommandRuntime) (*gorm.DB, *agentwire.Boundary, *gin.Engine, identity.Principal, domain.Grant) {
@@ -48,7 +49,7 @@ func realCanvasBoundary(t *testing.T, runtimes ...canvas.YjsCommandRuntime) (*go
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 	actor, project := agentfixture.CreationProject(t, db)
-	var runtime canvas.YjsCommandRuntime = commandRuntime(t)
+	var runtime canvas.YjsCommandRuntime = canvasfixture.RuntimeClient(t)
 	if len(runtimes) > 0 {
 		runtime = runtimes[0]
 	}
@@ -223,7 +224,7 @@ func (r pausedCommandRuntime) Commands(ctx context.Context, s canvas.YjsState, i
 	}
 }
 func TestStopDuringRealYjsPreparationPreventsAllCanvasAndReceiptEffects(t *testing.T) {
-	paused := pausedCommandRuntime{YjsCommandRuntime: commandRuntime(t), entered: make(chan struct{}), release: make(chan struct{})}
+	paused := pausedCommandRuntime{YjsCommandRuntime: canvasfixture.RuntimeClient(t), entered: make(chan struct{}), release: make(chan struct{})}
 	db, b, router, actor, g := realCanvasBoundary(t, paused)
 	status, created, message := businessToolRequest(t, router, g, "canvas_create", "create", map[string]any{"name": "Stop preparation fixture"})
 	if status != 200 {

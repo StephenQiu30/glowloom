@@ -1,8 +1,19 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { RichTextEditor } from "@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx";
 import { documentText } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts";
+import type {
+  RichTextDocument,
+  RichTextInputProps,
+} from "@/components/canvas-editor/runtime/components/editor/types/rich-text.ts";
 const state = vi.hoisted(() => ({ editor: null as Editor | null }));
 vi.mock("@tiptap/react", async (original) => {
   const tiptap = await original<typeof import("@tiptap/react")>();
@@ -14,6 +25,10 @@ vi.mock("@tiptap/react", async (original) => {
       return editor;
     },
   };
+});
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
 });
 afterEach(() => {
   cleanup();
@@ -105,4 +120,98 @@ it("对齐改变通过原正文回调保存，撤销与重开保留格式", asyn
   expect(
     screen.getByRole("button", { name: "段落对齐" }).hasAttribute("disabled"),
   ).toBe(true);
+});
+
+it("expands the same text editor without losing the selection or references and ignores Escape during composition", async () => {
+  const mention = {
+    type: "reference",
+    attrs: { referenceId: "saved-reference" },
+  };
+  const document: RichTextDocument = {
+    schemaVersion: 1,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "中文😀" }, mention, mention],
+        },
+      ],
+    },
+  };
+  const change = vi.fn();
+  render(
+    <RichTextEditor
+      aria-label="文本节点内容"
+      value={documentText(document.content)}
+      document={document}
+      documentMode
+      onChange={change}
+    />,
+  );
+  await waitFor(() => expect(state.editor).not.toBeNull());
+  const editor = state.editor!;
+  act(() => {
+    editor.commands.setTextSelection(2);
+  });
+  const selected = editor.state.selection.toJSON();
+  fireEvent.click(screen.getByRole("button", { name: "展开文档编辑" }));
+  const expanded = await screen.findByRole("dialog", { name: "编辑文档" });
+  const textbox = screen.getByRole("textbox", { name: "文本节点内容" });
+  expect(state.editor).toBe(editor);
+  expect(editor.state.selection.toJSON()).toEqual(selected);
+  fireEvent.compositionStart(textbox);
+  fireEvent.keyDown(textbox, {
+    key: "Escape",
+    isComposing: true,
+    keyCode: 229,
+  });
+  expect(screen.getByRole("dialog", { name: "编辑文档" })).toBe(expanded);
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(textbox);
+  await waitFor(() => expect(editor.view.composing).toBe(false));
+  fireEvent.keyDown(textbox, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "编辑文档" })).toBeNull();
+  expect(state.editor).toBe(editor);
+  expect(editor.state.selection.toJSON()).toEqual(selected);
+  expect(editor.getJSON().content?.[0].content?.slice(1)).toEqual([
+    mention,
+    mention,
+  ]);
+});
+
+it("imports a structured text document through the existing editor", async () => {
+  const change = vi.fn<RichTextInputProps["onChange"]>();
+  render(<RichTextEditor value="导入前" documentMode onChange={change} />);
+  await waitFor(() => expect(state.editor).not.toBeNull());
+  const document: RichTextDocument = {
+    schemaVersion: 1,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "导入后" },
+            { type: "reference", attrs: { referenceId: "imported-reference" } },
+          ],
+        },
+      ],
+    },
+  };
+  const input = screen.getByLabelText("选择结构化文档");
+  const file = new File([JSON.stringify(document)], "document.json", {
+    type: "application/json",
+  });
+  Object.defineProperty(file, "text", {
+    value: async () => JSON.stringify(document),
+  });
+  fireEvent.change(input, { target: { files: [file] } });
+  await waitFor(() =>
+    expect(change).toHaveBeenCalledWith("导入后[引用]", expect.anything()),
+  );
+  const result = change.mock.calls.at(-1)![1];
+  expect(result.content.content?.[0].content).toEqual(
+    document.content.content?.[0].content,
+  );
 });

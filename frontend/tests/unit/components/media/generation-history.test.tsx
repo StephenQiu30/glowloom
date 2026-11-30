@@ -23,7 +23,7 @@ vi.mock("@/components/projects/project-picker", () => ({
     </button>
   ),
 }));
-vi.mock("@/components/generation/generation-dialog", () => ({
+vi.mock("@/components/generation/task-detail", () => ({
   TaskDetail: ({ id }: { id: string }) => <p>任务详情 {id}</p>,
 }));
 beforeEach(() => {

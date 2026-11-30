@@ -22,7 +22,8 @@ vi.mock("@/api/media", () => ({ previewLibraryMediaAsset: api.library }));
 const makeURL = vi.fn(() => "blob:subject-preview"),
   revokeURL = vi.fn();
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  setCreationScope("space-a");
   vi.stubGlobal(
     "URL",
     class extends URL {
@@ -33,6 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -46,7 +48,9 @@ it("已绑定预览通过主体版本授权接口读取，并释放本地ObjectU
     mime_type: "image/png",
     bound: { subjectID: "subject", versionID: "version", bindingID: "binding" },
   };
-  const view = render(<UnifiedSubjectMedia media={media} label="主参考图" />);
+  const view = render(
+    <UnifiedSubjectMedia scopeID="space-a" media={media} label="主参考图" />,
+  );
   await screen.findByRole("img", { name: "主参考图" });
   expect(api.bound).toHaveBeenCalledWith(
     { id: "subject", version: "version", binding: "binding" },
@@ -66,6 +70,7 @@ it("卸载后到达的响应不创建遗留的ObjectURL", async () => {
   );
   const view = render(
     <UnifiedSubjectMedia
+      scopeID="space-a"
       media={{
         asset_id: "asset",
         asset_revision: 1,
@@ -88,12 +93,12 @@ it("卸载后到达的响应不创建遗留的ObjectURL", async () => {
   expect(makeURL).not.toHaveBeenCalled();
 });
 
-it("切换空间后立即隐藏旧私有预览并重新授权，不沿用上一空间的blob", async () => {
+it("空间失效立刻释放预览，复用组件时新授权不借用旧地址", async () => {
   setCreationScope("space-a");
+  const next = Promise.withResolvers<Blob>();
   api.bound
-    .mockReset()
     .mockResolvedValueOnce(new Blob(["bytes"]))
-    .mockRejectedValueOnce(new Error("forbidden"));
+    .mockReturnValueOnce(next.promise);
   const media = {
     asset_id: "asset",
     asset_revision: 1,
@@ -101,16 +106,37 @@ it("切换空间后立即隐藏旧私有预览并重新授权，不沿用上一�
     bound: { subjectID: "subject", versionID: "version", bindingID: "binding" },
   };
   const view = render(
-    <UnifiedSubjectMedia media={media} label="空间私有参考" />,
+    <UnifiedSubjectMedia
+      scopeID="space-a"
+      media={media}
+      label="空间私有参考"
+    />,
   );
   await screen.findByRole("img", { name: "空间私有参考" });
-  setCreationScope("space-b");
-  view.rerender(<UnifiedSubjectMedia media={media} label="空间私有参考" />);
+  act(() => {
+    setCreationScope(null);
+    expect(api.bound.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(revokeURL).toHaveBeenCalledExactlyOnceWith("blob:subject-preview");
+  });
   expect(screen.queryByRole("img", { name: "空间私有参考" })).toBeNull();
+  expect(api.bound).toHaveBeenCalledTimes(1);
+  act(() => setCreationScope("space-b"));
+  render(
+    <UnifiedSubjectMedia scopeID="space-a" media={media} label="旧空间参考" />,
+  );
+  expect(api.bound).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <UnifiedSubjectMedia
+      scopeID="space-b"
+      media={media}
+      label="空间私有参考"
+    />,
+  );
+  expect(screen.queryByRole("img", { name: "空间私有参考" })).toBeNull();
+  await act(async () => next.reject(new Error("forbidden")));
   await screen.findByText("预览暂不可用");
   expect(api.bound).toHaveBeenCalledTimes(2);
-  expect(revokeURL).toHaveBeenCalledWith("blob:subject-preview");
-  setCreationScope(null);
+  expect(revokeURL).toHaveBeenCalledTimes(1);
 });
 
 it("待保存来源使用主体来源预览接口，不调用受个人空间限制的旧预览", async () => {
@@ -121,6 +147,7 @@ it("待保存来源使用主体来源预览接口，不调用受个人空间限�
   });
   render(
     <UnifiedSubjectMedia
+      scopeID="space-a"
       media={{
         asset_id: "asset",
         asset_revision: 7,
@@ -160,6 +187,7 @@ it("音色以真实播放/暂停按钮呈现，并跟随播放结束恢复", asy
     });
   const view = render(
     <UnifiedSubjectMedia
+      scopeID="space-a"
       media={{
         asset_id: "asset",
         asset_revision: 1,

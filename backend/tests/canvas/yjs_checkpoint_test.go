@@ -29,7 +29,7 @@ func TestYjsSharedCheckpointsPreserveHistoryAndBoundCausalGrowth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)

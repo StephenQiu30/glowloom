@@ -4,7 +4,13 @@ import { AppButton as Button } from "@/components/shared-ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { useSubjectVoiceJob } from "./unified-voice-job";
 type Owner = ReturnType<typeof useSubjectVoiceJob>;
-export function UnifiedSubjectVoiceControls({ owner }: { owner: Owner }) {
+export function UnifiedSubjectVoiceControls({
+  owner,
+  disabled = false,
+}: {
+  owner: Owner;
+  disabled?: boolean;
+}) {
   if (owner.phase === "idle" || owner.phase === "ready") return null;
   const recovering = ["unknown", "read_error", "unrecorded"].includes(
     owner.phase,
@@ -52,6 +58,7 @@ export function UnifiedSubjectVoiceControls({ owner }: { owner: Owner }) {
                   type="button"
                   variant="outline"
                   size="feedback"
+                  disabled={disabled}
                   onClick={() => void owner.recover()}
                 >
                   查看状态
@@ -62,6 +69,7 @@ export function UnifiedSubjectVoiceControls({ owner }: { owner: Owner }) {
                   type="button"
                   variant="outline"
                   size="feedback"
+                  disabled={disabled}
                   onClick={() => void owner.retryOriginal()}
                 >
                   重试生成
@@ -72,6 +80,7 @@ export function UnifiedSubjectVoiceControls({ owner }: { owner: Owner }) {
                   type="button"
                   variant="outline"
                   size="feedback"
+                  disabled={disabled}
                   onClick={() => void owner.retryOriginal()}
                 >
                   重试保存
@@ -82,6 +91,7 @@ export function UnifiedSubjectVoiceControls({ owner }: { owner: Owner }) {
                   type="button"
                   variant="outline"
                   size="feedback"
+                  disabled={disabled}
                   onClick={() => void owner.begin()}
                 >
                   {owner.phase === "failed" ? "重新生成" : "重试"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import type { ComponentProps, ReactNode } from "react";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { resolveAdminSection, type Screen } from "./routes";
@@ -26,7 +27,7 @@ export function ProductNavigation({
 }) {
   const adminSection = resolveAdminSection(
     screen,
-    header.actor?.platform_role === "platform_admin",
+    isPlatformAdmin(header.actor?.platform_role),
   );
   return (
     <>

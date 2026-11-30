@@ -1,5 +1,6 @@
 "use client";
 
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import {
@@ -186,7 +187,7 @@ export function AccountMenu({
   }
   const name = actor.display_name.trim() || "创作者";
   const accountName = actor.email.trim();
-  const isAdmin = actor.platform_role === "platform_admin";
+  const isAdmin = isPlatformAdmin(actor.platform_role);
 
   return (
     <DropdownMenu onOpenChange={() => setSection(null)}>

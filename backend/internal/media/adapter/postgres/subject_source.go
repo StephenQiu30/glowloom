@@ -42,7 +42,7 @@ func (s *SubjectSourceStore) FindSubjectSource(ctx context.Context, actor applic
 	// metadata row. Keep the owning transaction and active-library authorization.
 	bound := *s.library
 	bound.db = s.db
-	return NewSubjectCatalogueStore(s.db, &bound, nil).FindLibraryMedia(ctx, actor, scope, id)
+	return bound.findSubjectLibraryMedia(ctx, actor, scope, id)
 }
 
 // ReadBoundSubjectSource accepts one server-selected pin, never client authority.

@@ -21,6 +21,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
@@ -193,7 +194,7 @@ func (r *routedProviderRecords) ProviderReceipt(context.Context, operationapp.Pr
 func TestProviderStagingOfficialSDKAndPersistentIntentKeepAdmittedTarget(t *testing.T) {
 	database := storageRouteDB(t).Begin()
 	t.Cleanup(func() { _ = database.Rollback().Error })
-	routes := pgmedia.NewStorageRoutes(database)
+	routes := mediawire.NewStorageCleanupRoutes(database)
 	oldFixture, first := newCOSStageFixture(t)
 	newFixture, second := newCOSStageFixture(t)
 	cfg := stageConfiguration(t, first.URL, second.URL)

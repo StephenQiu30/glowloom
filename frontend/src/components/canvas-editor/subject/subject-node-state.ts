@@ -41,22 +41,31 @@ export function setSubjectConfig(
     },
   };
 }
+export const MAX_SUBJECTS_PER_IMPORT = 32;
+
+export type ImportedSubjectPin = {
+  nodeID: string;
+  subjectID: string;
+  versionID: string;
+};
+
 /** All selected immutable versions enter one canvas transaction. */
 export function importCanvasSubjects(
   graph: CanvasEditorState,
   nodeID: string,
   subjects: UnifiedSubject[],
-): CanvasEditorState {
+): { graph: CanvasEditorState; pins: ImportedSubjectPin[] } {
   const target = graph.nodes.find((node) => node.id === nodeID);
   if (!target || target.type !== "subject") throw new Error("导入目标已不存在");
   const previous = subjectConfig(target);
   if (
     !subjects.length ||
-    subjects.length > 32 ||
+    subjects.length > MAX_SUBJECTS_PER_IMPORT ||
     new Set(subjects.map((subject) => subject.id)).size !== subjects.length
   )
-    throw new Error("请选择1至32个不同主体");
+    throw new Error(`请选择1至${MAX_SUBJECTS_PER_IMPORT}个不同主体`);
   const nodes = [...graph.nodes];
+  const pins: ImportedSubjectPin[] = [];
   subjects.forEach((subject, index) => {
     if (!isProjectID(subject.id) || !isProjectID(subject.version_id))
       throw new Error("主体版本无效");
@@ -81,6 +90,11 @@ export function importCanvasSubjects(
     );
     if (index === 0) nodes[nodes.indexOf(target)] = next;
     else nodes.push(next);
+    pins.push({
+      nodeID: next.id,
+      subjectID: subject.id,
+      versionID: subject.version_id,
+    });
   });
   const previousSources = new Set(
     previous.local
@@ -90,19 +104,22 @@ export function importCanvasSubjects(
       : [],
   );
   return {
-    ...graph,
-    nodes,
-    connections: previousSources.size
-      ? graph.connections.filter(
-          (edge) =>
-            edge.toNodeId !== target.id ||
-            !previousSources.has(edge.fromNodeId) ||
-            !!edge.documentData ||
-            edge.serviceData?.edge_type !== "annotation" ||
-            !!edge.serviceData.binding ||
-            !!edge.serviceData.role,
-        )
-      : graph.connections,
+    pins,
+    graph: {
+      ...graph,
+      nodes,
+      connections: previousSources.size
+        ? graph.connections.filter(
+            (edge) =>
+              edge.toNodeId !== target.id ||
+              !previousSources.has(edge.fromNodeId) ||
+              !!edge.documentData ||
+              edge.serviceData?.edge_type !== "annotation" ||
+              !!edge.serviceData.binding ||
+              !!edge.serviceData.role,
+          )
+        : graph.connections,
+    },
   };
 }
 
@@ -119,6 +136,8 @@ export type CanvasSubjectLocal = {
   references: CanvasSubjectMedia[];
   voice?: { name: string; media: CanvasSubjectMedia };
 };
+export const MAX_SUBJECT_VOICE_NAME_LENGTH = 512;
+
 export function subjectLocalMedia(local: CanvasSubjectLocal) {
   return [
     ...(local.primary ? [local.primary] : []),
@@ -129,6 +148,7 @@ export function subjectLocalMedia(local: CanvasSubjectLocal) {
 export function requireSubjectLocal(
   value: unknown,
   pinned: boolean,
+  mode: "draft" | "persisted" = "persisted",
 ): CanvasSubjectLocal {
   const local = value as CanvasSubjectLocal;
   if (
@@ -152,12 +172,17 @@ export function requireSubjectLocal(
         (key) => !["name", "media"].includes(key),
       ) ||
         typeof local.voice.name !== "string" ||
-        !local.voice.name.trim() ||
-        Array.from(local.voice.name).length > 512 ||
-        local.voice.name.includes("\0") ||
         local.voice.media?.kind !== "audio"))
   )
     throw new Error("主体媒体角色无效");
+  if (
+    mode === "persisted" &&
+    local.voice &&
+    (!local.voice.name.trim() ||
+      Array.from(local.voice.name).length > MAX_SUBJECT_VOICE_NAME_LENGTH ||
+      local.voice.name.includes("\0"))
+  )
+    throw new Error("请填写有效的音色名称");
   const ids = new Set<string>();
   for (const media of subjectLocalMedia(local)) {
     if (

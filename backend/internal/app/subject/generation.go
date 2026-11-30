@@ -52,7 +52,7 @@ func (g generationAccess) binding(ctx context.Context, a identity.Principal, pro
 		if _, err := scopewire.ProvideProjectContentAccess(g.tx).Authorize(ctx, a, projectID, false); err != nil {
 			return subject.BoundMedia{}, err
 		}
-		binding, err := NewStore(g.tx, Objects{}).BoundMedia(ctx, a, bindingID)
+		binding, err := NewStore(g.tx, Objects{}, nil).BoundMedia(ctx, a, bindingID)
 		if err != nil {
 			return binding, err
 		}
@@ -139,7 +139,7 @@ func (g generationAccess) resolvePromptSubject(ctx context.Context, a identity.P
 	if e1 != nil || e2 != nil {
 		return out, true, promptdomain.ErrReferenceUnavailable
 	}
-	v, known, err := NewStore(g.tx, Objects{}).ReadVersionIfKnown(ctx, a, subjectID, versionID)
+	v, known, err := NewStore(g.tx, Objects{}, nil).ReadVersionIfKnown(ctx, a, subjectID, versionID)
 	if err != nil || !known {
 		return out, known, err
 	}

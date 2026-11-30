@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { subscribeContextChange, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TabsTrigger } from "@/components/ui/tabs";
@@ -25,15 +26,18 @@ import { DirectorAssetPreview } from "./director-asset-preview.tsx";
 import {
   DirectorProjectAssets,
   type DirectorAssetObjectKind,
+  type DirectorProjectAssetsProps,
 } from "./director-project-assets.tsx";
 import "./director-asset-library.css";
 
 export type DirectorAssetLibraryProps = {
   projectID: string;
+  context: RequestContext;
+  previewsVisible: boolean;
   tab: "actors" | "objects" | "backgrounds";
   disabled?: boolean;
   refreshKey?: number;
-  guard: () => void;
+  beginProjectSelection: DirectorProjectAssetsProps["beginSelection"];
   onActor: (id: string) => void;
   onPrimitive: (primitive: string) => void;
   onBuiltinModel: (model: DirectorBuiltinModel) => void;
@@ -42,17 +46,19 @@ export type DirectorAssetLibraryProps = {
     kind: "model" | "image",
     objectKind: DirectorAssetObjectKind,
   ) => void;
-  onProjectAssets: (
-    assets: API.AssetSummary[],
-    kind: DirectorAssetObjectKind,
-  ) => Promise<void> | void;
   onCanvasPicker: (kind: "billboard" | "panorama") => void;
 };
 export function DirectorAssetLibrary(props: DirectorAssetLibraryProps) {
+  const current = useSyncExternalStore(
+    subscribeContextChange,
+    props.context.isCurrent,
+    () => true,
+  );
+  if (!current) return null;
   return <AssetLibrary key={`${props.projectID}/${props.tab}`} {...props} />;
 }
 function AssetLibrary(props: DirectorAssetLibraryProps) {
-  const { tab, disabled, projectID } = props;
+  const { tab, disabled, projectID, context } = props;
   const [search, setSearch] = useState(""),
     [filter, setFilter] = useState("all"),
     [category, setCategory] = useState("all"),
@@ -140,12 +146,13 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
         <DirectorProjectAssets
           key={props.refreshKey ?? 0}
           projectID={projectID}
+          context={context}
+          previewsVisible={props.previewsVisible}
           kind={tab === "backgrounds" ? "image" : "model"}
           objectKind={objectKind}
           search={search}
           disabled={disabled}
-          guard={props.guard}
-          onSelect={props.onProjectAssets}
+          beginSelection={props.beginProjectSelection}
         />
       )}
       {tab === "actors" && filter === "all" && (

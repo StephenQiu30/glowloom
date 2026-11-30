@@ -196,7 +196,7 @@ func TestLocatedProjectCopyFreezesTargetAcceptsExactReceiptAndReplays(t *testing
 	var snapshot media.ProjectCopySnapshot
 	if err := f.runtime.Transaction(func(tx *gorm.DB) error {
 		var err error
-		snapshot, err = pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage().Freeze(t.Context(), mediaBoundaryActor(f.actor), binding, time.Now())
+		snapshot, err = mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).Freeze(t.Context(), mediaBoundaryActor(f.actor), binding, time.Now())
 		if err != nil {
 			return err
 		}
@@ -204,7 +204,7 @@ func TestLocatedProjectCopyFreezesTargetAcceptsExactReceiptAndReplays(t *testing
 	}); err != nil {
 		t.Fatal("freeze routed copy", err)
 	}
-	repo := &locatedCopyTransactions{ProjectCopyStore: pgmedia.NewScopedProjectCopyStore(f.runtime, app.NewMediaWorkerScopeAccess).WithRoutedStorage(), db: f.runtime}
+	repo := &locatedCopyTransactions{ProjectCopyStore: mediawire.NewRoutedProjectCopyStore(f.runtime, app.NewMediaWorkerScopeAccess), db: f.runtime}
 	objects, err := repo.Objects(t.Context(), mediaBoundaryActor(f.actor), binding, snapshot)
 	if err != nil || len(objects) != 2 || objects[0].SourceLocation == nil || objects[0].TargetLocation == nil || objects[0].TargetLocation.Ref.ProfileID != f.targetProfile || objects[0].SourceLocation.Ref.ProfileID != f.sourceProfile {
 		t.Fatal("frozen physical copy identities missing", err)

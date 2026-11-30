@@ -5,7 +5,8 @@ import type {
 } from "../../types/session.js";
 
 export type JournalAccount = Pick<CollaborationScope, "origin" | "actorKey">;
-export type JournalCanvas = JournalAccount & Pick<CollaborationScope, "canvasId">;
+export type JournalCanvas = JournalAccount &
+  Pick<CollaborationScope, "canvasId">;
 
 interface JournalTx {
   meta: (id: string) => Promise<any>;
@@ -126,7 +127,8 @@ class MemoryJournalDatabase {
             [...meta.values()].filter((row: any) => row.owner === owner),
           read: async (id: string) => data.get(id),
           writeMeta: (row: any) => meta.set(row.id, structuredClone(row)),
-          write: (id: string, record: any) => data.set(id, structuredClone(record)),
+          write: (id: string, record: any) =>
+            data.set(id, structuredClone(record)),
           remove: (id: string) => data.delete(id),
           removeMeta: (id: string) => meta.delete(id),
         });
@@ -234,7 +236,8 @@ export class CollaborationJournal {
       );
       if (
         others.length >= 16 ||
-        others.reduce((sum: number, row: any) => sum + row.bytes, size) > 64 * 1024 * 1024
+        others.reduce((sum: number, row: any) => sum + row.bytes, size) >
+          64 * 1024 * 1024
       )
         throw fail("JOURNAL_BUDGET");
       const actor = await tx.meta("actor:" + account);
@@ -330,7 +333,9 @@ export class CollaborationJournal {
       const rows = (await tx.rows(owner(scope))).filter(
         (row: any) => row.present && row.canvasId === scope.canvasId,
       );
-      const records = await Promise.all(rows.map((row: any) => tx.read(row.id)));
+      const records = await Promise.all(
+        rows.map((row: any) => tx.read(row.id)),
+      );
       records.forEach(validate);
       return structuredClone(records);
     });

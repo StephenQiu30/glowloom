@@ -190,7 +190,7 @@ func canonicalOfflineMetadata(t *testing.T, rows []offlineBinaryRow) {
 func seedOfflineUpgrade(t *testing.T, database *gorm.DB) offlineManifest {
 	t.Helper()
 	store := canvasStore(database)
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	actor, project := seedCanvasActor(t, database)
 	manifest := offlineManifest{}
 	for _, scenario := range []struct {
@@ -370,7 +370,7 @@ func verifyOfflineReferences(t *testing.T, database *gorm.DB, snapshot offlineSn
 
 func verifyOfflineBehavior(t *testing.T, database *gorm.DB, manifest offlineManifest) {
 	t.Helper()
-	service := canvas.NewYjsService(canvasStore(database), yjsRuntime(t))
+	service := canvas.NewYjsService(canvasStore(database), canvasfixture.RuntimeClient(t))
 	for _, item := range manifest.Documents {
 		t.Run(item.Kind, func(t *testing.T) {
 			loaded, err := service.Load(t.Context(), item.Actor, item.ID)
@@ -458,7 +458,7 @@ func verifyOfflineBehavior(t *testing.T, database *gorm.DB, manifest offlineMani
 				t.Fatal("new restore lost idempotency", err)
 			}
 			// A fresh runtime instance must reopen only the durable restored state.
-			reopened, err := canvas.NewYjsService(canvasStore(database), yjsRuntime(t)).Load(t.Context(), item.Actor, item.ID)
+			reopened, err := canvas.NewYjsService(canvasStore(database), canvasfixture.RuntimeClient(t)).Load(t.Context(), item.Actor, item.ID)
 			if err != nil || reopened.Epoch != restored.Epoch || reopened.Document.Revision != restored.Revision || len(reopened.Document.Nodes) != len(item.Views[len(item.Views)-1].Nodes) {
 				t.Fatal("restarted runtime lost restored content", err)
 			}

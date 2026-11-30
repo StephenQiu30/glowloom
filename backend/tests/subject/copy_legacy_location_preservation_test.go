@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	mediaobjects "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/objectstorage"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -23,7 +24,7 @@ func TestCompletedCopyKeepsImmutableReceiptAfterRouteSwitch(t *testing.T) {
 	var snapshot media.ProjectCopySnapshot
 	if err := f.runtime.Transaction(func(tx *gorm.DB) error {
 		var err error
-		snapshot, err = pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage().Freeze(t.Context(), mediaBoundaryActor(f.actor), binding, time.Now())
+		snapshot, err = mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).Freeze(t.Context(), mediaBoundaryActor(f.actor), binding, time.Now())
 		if err != nil {
 			return err
 		}
@@ -31,7 +32,7 @@ func TestCompletedCopyKeepsImmutableReceiptAfterRouteSwitch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	repo := &locatedCopyTransactions{ProjectCopyStore: pgmedia.NewScopedProjectCopyStore(f.runtime, app.NewMediaWorkerScopeAccess).WithRoutedStorage(), db: f.runtime}
+	repo := &locatedCopyTransactions{ProjectCopyStore: mediawire.NewRoutedProjectCopyStore(f.runtime, app.NewMediaWorkerScopeAccess), db: f.runtime}
 	transfer := media.NewRoutedProjectCopyTransfer(repo, mediaobjects.NewRoutedCopyObjects(f.registry, pgmedia.NewStorageRoutes(f.runtime)), t.TempDir())
 	if err := transfer.Transfer(t.Context(), mediaBoundaryActor(f.actor), binding, snapshot); err != nil {
 		t.Fatal(err)

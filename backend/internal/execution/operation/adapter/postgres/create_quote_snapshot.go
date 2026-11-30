@@ -12,7 +12,8 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -41,28 +42,11 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 		return err
 	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := s.requireProject(tx, actor, items[0].Operation.ProjectID, true); err != nil {
+		if err := s.requireProject(tx, actor, projectID, true); err != nil {
 			return err
 		}
-		var project struct {
-			Status   string
-			IsDelete bool
-		}
-		result := tx.Raw(`
-			SELECT status, is_delete FROM workspace.project
-			WHERE id = ?::uuid AND org_id = ?::uuid FOR SHARE
-		`, projectID.String(), actor.OrgID.String()).Scan(&project)
-		if result.Error != nil {
-			return fmt.Errorf("lock quote project: %w", result.Error)
-		}
-		if result.RowsAffected != 1 {
-			return ErrNotFound
-		}
-		if project.IsDelete || project.Status != "active" {
-			return workspacedomain.ErrProjectStateConflict
-		}
 		if batch != nil {
-			result = tx.Exec(`
+			result := tx.Exec(`
 				INSERT INTO operation.batch
 				  (id, project_id, kind, scope, status, total_count, quote_total_micros)
 				VALUES (?::uuid, ?::uuid, ?, ?::jsonb, ?, ?, ?)
@@ -89,14 +73,14 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 				}
 			}
 			if item.trial != nil {
-				if err := freezeTrialRelease(tx, actor, item.Operation, *item.trial); err != nil {
+				if err := s.freezeTrialRelease(ctx, tx, actor, item.Operation, *item.trial); err != nil {
 					return err
 				}
-			} else if err := freezeManagedRelease(tx, item.Operation); err != nil {
+			} else if err := s.freezeManagedRelease(ctx, tx, item.Operation); err != nil {
 				return err
 			}
 			for _, input := range item.Inputs {
-				result = tx.Exec(`
+				result := tx.Exec(`
 					INSERT INTO operation.operation_input
 					  (id, operation_id, seq_no, role, ref_type, ref_id,
 					   ref_version, text_value, media_asset_id, mask_asset_id)
@@ -116,6 +100,46 @@ func (s *Store) CreateQuoteSnapshot(ctx context.Context, actor identityapp.Princ
 	})
 	if err != nil {
 		return fmt.Errorf("create quote snapshot transaction: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) freezeManagedRelease(ctx context.Context, tx *gorm.DB, op domain.Operation) error {
+	if op.ModelProfileVersionID == nil {
+		return nil
+	}
+	selection, err := s.quoteCatalog(tx)
+	if err != nil {
+		return err
+	}
+	release, err := selection.LockManagedQuoteRelease(ctx, *op.ModelProfileVersionID, op.PriceRuleVersionID)
+	if errors.Is(err, catalogapp.ErrModelSourceUnavailable) {
+		return application.ErrWorkflowModelUnavailable
+	}
+	if err != nil {
+		return fmt.Errorf("read quote release: %w", err)
+	}
+	if release == nil {
+		return nil
+	}
+	// The binding's foreign key locks the release before the next statement
+	// reads the pool, so a publication already holding that lock commits first.
+	if err := tx.Exec(`INSERT INTO operation.provider_binding(operation_id,release_id) VALUES(?,?)`, op.ID, release.ID).Error; err != nil {
+		return fmt.Errorf("freeze quote release: %w", err)
+	}
+	// An Agent authorization remains pinned to its quoted release.
+	if !release.AllowsPool || op.Origin == string(domain.OriginAgent) {
+		return nil
+	}
+	pool, err := selection.QuotePoolVersion(ctx, release.ID)
+	if err != nil {
+		return fmt.Errorf("read quote route pool: %w", err)
+	}
+	if pool == uuid.Nil {
+		return nil
+	}
+	if err := tx.Exec(`INSERT INTO operation.route_pool_binding(operation_id,version_id) VALUES(?,?)`, op.ID, pool).Error; err != nil {
+		return fmt.Errorf("freeze quote route pool: %w", err)
 	}
 	return nil
 }

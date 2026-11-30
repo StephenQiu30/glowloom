@@ -10,6 +10,7 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
@@ -33,18 +34,17 @@ func Authority(ctx context.Context, tx *gorm.DB, actor identity.Principal, scope
 	if _, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, scope, true); err != nil {
 		return domain.ErrForbidden
 	}
-	return projectScope(tx, scope, project)
+	return projectScope(ctx, tx, scope, project)
 }
-func projectScope(tx *gorm.DB, scope, project uuid.UUID) error {
+func projectScope(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID) error {
 	if project == uuid.Nil {
 		return nil
 	}
-	var row struct{ ID uuid.UUID }
-	r := tx.Raw("SELECT id FROM workspace.project WHERE id=? AND owner_scope_id=? AND NOT is_delete AND status='active' FOR SHARE", project, scope).Scan(&row)
-	if r.Error != nil {
-		return r.Error
+	found, err := pgworkspace.LockActiveProjectForScope(ctx, tx, scope, project)
+	if err != nil {
+		return err
 	}
-	if r.RowsAffected != 1 {
+	if !found {
 		return domain.ErrForbidden
 	}
 	return nil

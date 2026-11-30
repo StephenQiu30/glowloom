@@ -5,13 +5,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { CanvasTextActions } from "@/components/canvas-editor/nodes/canvas-text-actions.tsx";
 import type { ComponentProps } from "react";
 
 vi.mock("@/components/canvas/hooks/use-bound-references", () => ({
   useBoundReferences: () => [],
 }));
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 afterEach(cleanup);
 function props(): ComponentProps<typeof CanvasTextActions> {
   return {
@@ -71,4 +75,15 @@ it("does not write after permission becomes read-only while the palette is open"
   expect(
     screen.getByRole("button", { name: "下载文本" }).hasAttribute("disabled"),
   ).toBe(false);
+});
+
+it("returns focus to the fullscreen trigger when closing unmounts the editor", async () => {
+  render(<CanvasTextActions {...props()} />);
+  const trigger = screen.getByRole("button", { name: "全屏" });
+  fireEvent.click(trigger);
+  const textbox = await screen.findByRole("textbox", { name: "文本节点内容" });
+  await waitFor(() => expect(document.activeElement).toBe(textbox));
+  fireEvent.click(screen.getByRole("button", { name: "关闭文档编辑" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(screen.queryByRole("textbox", { name: "文本节点内容" })).toBeNull();
 });

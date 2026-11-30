@@ -37,7 +37,15 @@ export class CollaborationHub {
   declare private sessions: Set<HubSession>;
   declare private gate: AdmissionGate;
 
-  constructor({ store, maxConnections = 128, maxAdmissions = 4 }: { store: any; maxConnections?: number; maxAdmissions?: number }) {
+  constructor({
+    store,
+    maxConnections = 128,
+    maxAdmissions = 4,
+  }: {
+    store: any;
+    maxConnections?: number;
+    maxAdmissions?: number;
+  }) {
     this.store = store;
     this.maxConnections = maxConnections;
     this.maxAdmissions = maxAdmissions;

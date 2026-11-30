@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -13,6 +14,7 @@ import {
   formatCanvasCharge,
 } from "@/components/canvas-editor/information/node-statistics.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+import { setCreationScope } from "@/lib/request";
 const query = vi.hoisted(() => vi.fn());
 vi.mock("@/api/canvases", () => ({ getCanvasInformation: query }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
@@ -42,6 +44,7 @@ const fixture = () => ({
 });
 afterEach(async () => {
   cleanup();
+  setCreationScope(null);
   await new Promise((resolve) => setTimeout(resolve, 5));
 });
 beforeEach(() => {
@@ -182,4 +185,50 @@ it("paginates through authoritative ledger entries", async () => {
   await waitFor(() =>
     expect(query.mock.calls[1][0]).toEqual({ id, page: 2, page_size: 20 }),
   );
+});
+
+it("cancels canvas information on a scope change without publishing old metadata", async () => {
+  setCreationScope(id);
+  const response = Promise.withResolvers<unknown>();
+  query.mockReturnValueOnce(response.promise);
+  render(
+    <CanvasInformationDialog
+      canvasID={id}
+      projectID={project}
+      nodes={[]}
+      onClose={vi.fn()}
+    />,
+  );
+  const signal = query.mock.calls[0][1].signal;
+  await act(async () => {
+    setCreationScope(project);
+    response.resolve(fixture());
+  });
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByText("项目所有者")).toBeNull();
+});
+
+it("a retired information dialog cannot queue another ledger page", async () => {
+  setCreationScope(id);
+  query.mockResolvedValue({
+    ...fixture(),
+    usage: { ...fixture().usage, next_page: 2 },
+  });
+  const close = vi.fn();
+  render(
+    <CanvasInformationDialog
+      canvasID={id}
+      projectID={project}
+      nodes={[]}
+      onClose={close}
+    />,
+  );
+  await screen.findByText("项目所有者");
+  fireEvent.click(screen.getByRole("button", { name: "查看积分明细" }));
+  const next = screen.getByRole("button", { name: "下一页" });
+  await act(async () => setCreationScope(project));
+  fireEvent.click(next);
+  expect(query).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(close).toHaveBeenCalledOnce();
 });

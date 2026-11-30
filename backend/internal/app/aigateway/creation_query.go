@@ -8,13 +8,17 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
+	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	pggateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func submission(row creationRow) (operation.Submission, error) {
@@ -28,20 +32,20 @@ func submission(row creationRow) (operation.Submission, error) {
 }
 
 // CurrentSubmission recovers editor intent from the rebuilt source slot.
-func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p uuid.UUID, source promptdomain.InputSource) (operation.SubmissionCurrent, error) {
+func (c Creation) CurrentSubmission(ctx context.Context, a identity.Principal, p uuid.UUID, owner promptdomain.InputOwner) (operation.SubmissionCurrent, error) {
 	var out operation.SubmissionCurrent
 	err := c.Runtime.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 			return err
 		}
-		if err := operationwire.ProvidePromptEditor(tx).AuthorizeOwner(ctx, a, p, source); err != nil {
+		if err := promptwire.ProvideEditorInputs(tx, subjectwire.NewPromptSources).AuthorizeInputOwner(ctx, a, p, owner); err != nil {
 			return err
 		}
 		var slot struct {
 			Epoch      int64
 			CreationID *uuid.UUID
 		}
-		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=?", a.ID, p, source.OwnerKey()).Scan(&slot).Error; err != nil {
+		if err := tx.Raw("SELECT epoch,creation_id FROM ai.creation_slot WHERE actor_id=? AND project_id=? AND owner_key=?", a.ID, p, owner.Key()).Scan(&slot).Error; err != nil {
 			return err
 		}
 		out.Epoch = slot.Epoch
@@ -297,10 +301,12 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 		out.Status = "failed"
 	}
 	var artifact struct {
-		State   string
-		Summary []byte
+		AssetID       uuid.UUID
+		State, SHA256 string
+		Kind          mediadomain.Kind
+		Summary       []byte
 	}
-	if err := tx.Raw("SELECT state,summary FROM ai.output WHERE request_id=?", id).Scan(&artifact).Error; err != nil {
+	if err := tx.Raw("SELECT asset_id,state,kind,sha256,summary FROM ai.output WHERE request_id=?", id).Scan(&artifact).Error; err != nil {
 		return err
 	}
 	if len(artifact.Summary) > 0 {
@@ -313,17 +319,18 @@ func projectMediaDelivery(tx *gorm.DB, project, id uuid.UUID, record domain.Reco
 			out.Status = "completed"
 			out.BillingOutcome.DeliveryState = "ready"
 			status = "passed"
+			read := media.GatewayDeliveryIdentity{ProjectID: project, RequestID: id, AssetID: artifact.AssetID, Kind: artifact.Kind, SHA256: artifact.SHA256}
+			_, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(tx.Statement.Context, read)
+			if err != nil {
+				return err
+			}
+			if !readable || summary.AssetID != read.AssetID || summary.SHA256 != read.SHA256 || summary.Kind != string(read.Kind) {
+				out.BillingOutcome.DeliveryState = "unrecoverable"
+				out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, ModerationStatus: "unavailable", CreateTime: record.Created})
+				return nil
+			}
 		}
 		aid := summary.AssetID
-		var present int
-		if err := tx.Raw("SELECT 1 FROM media.media_asset WHERE id=? AND project_id=? AND source_ai_request_id=? AND sha256=? AND NOT is_delete AND status='ready' AND moderation_status='passed'", aid, project, id, summary.SHA256).Scan(&present).Error; err != nil {
-			return err
-		}
-		if artifact.State == "ready" && present != 1 {
-			out.BillingOutcome.DeliveryState = "unrecoverable"
-			out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, ModerationStatus: "unavailable", CreateTime: record.Created})
-			return nil
-		}
 		out.Outputs = append(out.Outputs, operation.TaskOutput{ID: uuid.NewSHA1(id, []byte("output/0")), Sequence: 0, Kind: summary.Kind, MediaAssetID: &aid, ModerationStatus: status, CreateTime: record.Created})
 		out.CanvasResults = []operation.CanvasHistoryResult{{AssetID: aid, Kind: summary.Kind}}
 	}

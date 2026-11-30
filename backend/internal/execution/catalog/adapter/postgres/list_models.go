@@ -55,8 +55,8 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 		query := fmt.Sprintf(`
 			SELECT m.id, published.id AS release_id, m.model_key, m.display_name, m.capability, m.status,
 			       to_jsonb(cap.input_roles)::text AS input_roles,
-			       p.logo_asset_id AS provider_logo_asset_id,p.id AS provider_id, p.name AS provider_name, p.adapter_key AS provider_adapter_key,
-			       p.region AS provider_region, p.status AS provider_status,
+			       provider.logo_asset_id AS provider_logo_asset_id,provider.id AS provider_id, provider.name AS provider_name, provider.adapter_key AS provider_adapter_key,
+			       provider.region AS provider_region, provider.status AS provider_status,
 			       (c.id IS NOT NULL) AS credential_present,
 			       c.last_test_result AS credential_test_result,
 			       v.id AS version_id, v.version_no AS version_no,
@@ -69,26 +69,19 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 			       pr.fx_rate_to_cny::text AS price_fx_rate_to_cny,
 			       pr.effective_from AS price_effective_from
 			FROM catalog.model_profile AS m
-			JOIN catalog.provider AS p ON p.id = m.provider_id AND NOT p.is_delete
-			LEFT JOIN catalog.model_release AS published ON published.id=m.active_release_id AND published.status='active'
+			JOIN catalog.provider AS provider ON provider.id = m.provider_id AND NOT provider.is_delete
+			`+activeReleaseJoin+`
 			JOIN catalog.capability AS cap ON cap.key = m.capability AND NOT cap.is_delete
 			LEFT JOIN catalog.model_profile_version AS v
-			  ON v.id = CASE WHEN p.adapter_key IN (%[1]s) THEN published.model_version_id ELSE m.current_version_id END AND v.model_profile_id = m.id AND NOT v.is_delete
+			  ON v.id = `+publishedVersion+` AND v.model_profile_id = m.id AND NOT v.is_delete
 			LEFT JOIN catalog.provider_credential AS c
-			  ON c.provider_id = p.id AND c.status = 'active' AND NOT c.is_delete
-			LEFT JOIN LATERAL (
-			  SELECT id, version_no, unit, rule, currency, fx_rate_to_cny, source_url, reviewed_at, effective_from
-			  FROM catalog.price_rule_version
-			  WHERE (p.adapter_key NOT IN (%[1]s) OR id=published.price_version_id) AND model_profile_id = m.id AND effective_from <= transaction_timestamp()
-			    AND NOT is_delete
-			  ORDER BY effective_from DESC, version_no DESC
-			  LIMIT 1
-			) AS pr ON true
-			WHERE NOT m.is_delete AND m.status <> 'archived' AND p.status <> 'archived' AND (p.adapter_key NOT IN (%[1]s) OR EXISTS (SELECT 1 FROM catalog.provider_config_version pc JOIN catalog.provider_preset_version pv ON pv.id=pc.preset_version_id JOIN catalog.provider_preset preset ON preset.id=pv.preset_id WHERE pc.id=published.config_version_id AND NOT preset.emergency_disabled)) AND (? OR p.region = 'domestic')
+			  ON c.provider_id = provider.id AND c.status = 'active' AND NOT c.is_delete
+			LEFT JOIN `+currentSaleJoin+` AS pr ON true
+			WHERE NOT m.is_delete AND m.status <> 'archived' AND provider.status <> 'archived' AND `+publishedPresetEnabled+` AND (? OR provider.region = 'domestic')
 			  AND (? = '' OR m.model_key = ?)
 			  AND (? = '' OR m.capability = ?)
 			  AND (? = '' OR ? = ANY(v.modes))
-		`, domain.ManagedCloudSQLInList())
+		`, domain.ManagedCloudSQLInList(), "transaction_timestamp()")
 		args := []any{project.AllowOverseasModels, input.ModelKey, input.ModelKey, input.Capability, input.Capability, input.Mode, input.Mode}
 		if input.After != nil {
 			query += ` AND (m.model_key, m.id) > (?, ?::uuid)`
@@ -122,7 +115,7 @@ func (s *Store) ListModelsForProject(ctx context.Context, actor identityapp.Prin
 					availableRows = append(availableRows, row)
 				}
 			}
-			if err := s.loadModelCatalogPriceRules(ctx, tx, availableRows); err != nil {
+			if err := loadModelCatalogPriceRules(ctx, tx, availableRows); err != nil {
 				return err
 			}
 			for _, row := range availableRows {

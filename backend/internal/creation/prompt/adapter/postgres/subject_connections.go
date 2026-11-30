@@ -6,19 +6,14 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
 // resolveGraphSubjectPins expands only references derived from the locked graph.
 // Ordinary user-authored references continue to require complete exact source facts.
-func (s *DraftStore) resolveGraphSubjectPins(ctx context.Context, tx *gorm.DB, actor application.Actor, project uuid.UUID, graph canvas.Document, node canvas.Node, draft *domain.Draft) error {
-	refs, err := canvas.SubjectConnectionReferences(graph, node)
-	if err != nil {
-		return err
-	}
-	owner := s.sources(tx)
+func (s *DraftStore) resolveGraphSubjectPins(ctx context.Context, tx *gorm.DB, actor application.Actor, project uuid.UUID, refs []domain.Reference, draft *domain.Draft) error {
+	owner := s.sources(tx).Subjects
 	for _, ref := range refs {
 		if ref.Source.Kind != "subject" {
 			continue

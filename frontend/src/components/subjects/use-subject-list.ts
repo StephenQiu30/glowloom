@@ -5,6 +5,7 @@ import {
 } from "@/lib/pagination";
 import { useEffect, useState } from "react";
 import { listSubjects } from "@/api/subjects";
+import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { RequestError } from "@/lib/request";
 import {
   requireUnifiedSubjectCursorPage,
@@ -28,6 +29,11 @@ export function useSubjectList(
   filter: SubjectFilter,
   limit = DEFAULT_PAGE_SIZE,
 ) {
+  const { context, current: active } = useRequestContextOwner(
+    JSON.stringify([actorID, scopeID]),
+    scopeID,
+  );
+  const available = active && context.scopeID === scopeID;
   const [revision, setRevision] = useState(0);
   const key = JSON.stringify([
     actorID,
@@ -45,12 +51,14 @@ export function useSubjectList(
   }
   const cursor = position.key === key ? position.cursor : undefined;
   const attempt = position.key === key ? position.attempt : 0;
-  const current = result?.key === key ? result : null;
+  const current = available && result?.key === key ? result : null;
   const settled = current?.cursor === cursor && current?.attempt === attempt;
   const failure = settled ? current?.failure : undefined;
 
   useEffect(() => {
+    if (!available || !context.isCurrent()) return;
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     listSubjects(
       {
         q: query.trim() || undefined,
@@ -62,13 +70,13 @@ export function useSubjectList(
         limit,
         cursor,
       },
-      { signal: controller.signal },
+      { signal },
     )
       .then((value) =>
         requireUnifiedSubjectCursorPage(value, actorID, scopeID, limit),
       )
       .then((page) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         setResult((previous) => {
           const prior = cursor && previous?.key === key ? previous : undefined;
           const oldItems = prior?.page?.items ?? [];
@@ -93,7 +101,7 @@ export function useSubjectList(
         });
       })
       .catch((reason) => {
-        if (controller.signal.aborted) return;
+        if (!isCurrent()) return;
         const status = reason instanceof RequestError ? reason.status : 0;
         const denied = status === 401 || status === 403;
         setResult((previous) => ({
@@ -108,21 +116,39 @@ export function useSubjectList(
         }));
       });
     return () => controller.abort();
-  }, [actorID, scopeID, query, filter, key, cursor, attempt, limit]);
+  }, [
+    available,
+    context,
+    actorID,
+    scopeID,
+    query,
+    filter,
+    key,
+    cursor,
+    attempt,
+    limit,
+  ]);
 
   const next = current?.page?.next_cursor;
   return {
+    context,
+    available,
     page: current?.page,
     hasMore: !!next,
     error: failure?.message,
-    loading: !settled,
+    loading: available && !settled,
     restartRequired:
       !!failure && (failure.status === 400 || failure.status === 422),
     loadMore: () => {
-      if (settled && !failure && next)
+      if (available && context.isCurrent() && settled && !failure && next)
         setPosition({ key, cursor: next, attempt: 0 });
     },
-    retry: () => setPosition({ key, cursor, attempt: attempt + 1 }),
-    refresh: () => setRevision((value) => value + 1),
+    retry: () => {
+      if (available && context.isCurrent())
+        setPosition({ key, cursor, attempt: attempt + 1 });
+    },
+    refresh: () => {
+      if (available && context.isCurrent()) setRevision((value) => value + 1);
+    },
   };
 }

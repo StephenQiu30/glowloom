@@ -19,7 +19,6 @@ import (
 
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/application"
@@ -106,7 +105,7 @@ func normalize(err error) error {
 		return nil
 	case errors.Is(err, mediaapp.ErrNotFound) || errors.Is(err, canvasapp.ErrNotFound):
 		return application.ErrNotFound
-	case errors.As(err, &revision) || errors.Is(err, workspacedomain.ErrProjectStateConflict):
+	case errors.As(err, &revision) || errors.Is(err, mediaapp.ErrProjectStateConflict):
 		return application.ErrConflict
 	case errors.Is(err, canvasdomain.ErrInvalidCommand):
 		return application.ErrInvalidExport
@@ -268,9 +267,6 @@ func (s *Store) Create(ctx context.Context, actor identityapp.Principal, project
 		if found {
 			job = replay
 			return nil
-		}
-		if err := lockMediatoolProject(tx, project); err != nil {
-			return err
 		}
 		var active int64
 		if err := tx.Model(&jobRow{}).Where("project_id = ? AND status IN ?", project, []domain.Status{domain.Queued, domain.Running, domain.CancelRequested}).Count(&active).Error; err != nil {

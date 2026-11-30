@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityruntime"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -238,7 +239,7 @@ func TestMediaPackageProductionLifecycleUnknownAndOtherUnreadableOwnerRemainClos
 	f := newMediaCompositionFixture(t)
 	repo := pgmedia.NewScopedPackageStore(f.runtime, app.NewMediaLibraryProjectAccess, func(*gorm.DB) mediaapp.LibraryWorkGuards { return packageCompositionIdleGuard{} }, time.Now, app.NewMediaScopeAccess).WithObjectLocations()
 	uploads := businessFixtureUploads(t, f.owner, pgmedia.NewScopedStore(f.runtime, app.NewMediaScopeAccess), mediaflow.FFUploadProber{})
-	objects := mediaobjects.NewRoutedPackageObjects(businessStorageRegistry(t), pgmedia.NewStorageRoutes(f.runtime))
+	objects := mediaobjects.NewRoutedPackageObjects(businessStorageRegistry(t), mediawire.NewStorageCleanupRoutes(f.runtime))
 	service := mediaapp.NewLibraryPackageService(repo, uploads, &packageCompositionUnknownWrite{RoutedPackageObjects: objects}, time.Now)
 	scope := domain.LibraryScope{Kind: domain.LibraryProject, ProjectID: &f.project}
 	in := mediaapp.PackageImportRequest{Scope: scope, LocalReviewConfirmed: true, Key: uuid.New(), RequestID: uuid.New()}

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
 
 // ErrInvalidPromptPreparation means immutable template evidence is inconsistent.
@@ -29,39 +31,36 @@ type PromptPreparation struct {
 
 // Validate checks the closed policy and complete digest facts without reading preferences.
 func (p PromptPreparation) Validate() error {
-	if p.Version != 1 || !validTemplateOperation(p.Operation) ||
+	_, err := p.validate()
+	return err
+}
+
+func (p PromptPreparation) validate() (promptdomain.TemplateContract, error) {
+	contract, ok := promptdomain.TemplateContractV1(p.Operation)
+	if p.Version != 1 || !ok || p.Policy != contract.Policy ||
 		!validPromptDigest(p.RequestSHA256) || !validPromptDigest(p.UserPromptSHA256) || !validPromptDigest(p.ContentSHA256) {
-		return ErrInvalidPromptPreparation
+		return promptdomain.TemplateContract{}, ErrInvalidPromptPreparation
 	}
-	if p.Policy == "bypass_video" {
-		if p.Operation != "storyboard_video" || p.TemplateID != nil || p.TemplateVersion != 0 ||
+	if p.Policy == promptdomain.TemplateBypassVideo {
+		if p.TemplateID != nil || p.TemplateVersion != 0 ||
 			p.CustomizationID != nil || p.CustomizationRevision != 0 || p.ContentSHA256 != p.UserPromptSHA256 {
-			return ErrInvalidPromptPreparation
+			return promptdomain.TemplateContract{}, ErrInvalidPromptPreparation
 		}
-		return nil
+		return contract, nil
 	}
-	if p.Policy != "compiled" || p.Operation == "storyboard_video" || p.TemplateID == nil || *p.TemplateID == uuid.Nil ||
+	if p.TemplateID == nil || *p.TemplateID == uuid.Nil ||
 		p.TemplateVersion != 1 || p.CustomizationRevision < 0 || p.CustomizationRevision > math.MaxInt32 ||
 		(p.CustomizationID == nil) != (p.CustomizationRevision == 0) ||
 		(p.CustomizationID != nil && *p.CustomizationID == uuid.Nil) {
-		return ErrInvalidPromptPreparation
+		return promptdomain.TemplateContract{}, ErrInvalidPromptPreparation
 	}
-	return nil
+	return contract, nil
 }
 
 // ValidateFor binds immutable evidence to the operation's generation capability.
 func (p PromptPreparation) ValidateFor(capability string) error {
-	if err := p.Validate(); err != nil {
-		return err
-	}
-	want := "text.structured"
-	switch p.Operation {
-	case "character_turnaround", "storyboard_first_frame":
-		want = "image.generate"
-	case "storyboard_video":
-		want = "video.generate"
-	}
-	if capability != want {
+	contract, err := p.validate()
+	if err != nil || capability != contract.Capability {
 		return ErrInvalidPromptPreparation
 	}
 	return nil
@@ -73,13 +72,4 @@ func validPromptDigest(value string) bool {
 	}
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == 32
-}
-
-func validTemplateOperation(operation string) bool {
-	switch operation {
-	case "chapter_assets_extract", "character_extract", "character_turnaround", "storyboard_plan", "storyboard_repair", "storyboard_first_frame", "storyboard_video", "short_drama_outline", "skill_draft":
-		return true
-	default:
-		return false
-	}
 }

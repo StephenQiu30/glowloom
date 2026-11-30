@@ -1,4 +1,4 @@
-// Package extract converts bounded original script inputs into the closed rich schema.
+// Package extract converts script editor HTML into the closed rich schema.
 package extract
 
 import (

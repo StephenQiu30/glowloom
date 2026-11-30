@@ -140,7 +140,7 @@ func TestSubjectAppPersonalAdoptionTeamReuseAndExport(t *testing.T) {
 	a, b := subjectSession(t, owner), subjectSession(t, owner)
 	storage := subjectStorage(t)
 	asset, key, original := subjectStoredPNG(t, owner, a, storage)
-	store := subjectwire.NewStore(runtime, storage.objects)
+	store := subjectwire.NewStore(runtime, storage.objects, nil)
 	service := subject.NewService(store, time.Now)
 	input := subject.SaveInput{Name: "个人原图主体", Description: "原图字节应完整保留", Primary: subject.MediaSelection{AssetID: asset}}
 	storage.put(key, bytes.Repeat([]byte{'x'}, len(original)))

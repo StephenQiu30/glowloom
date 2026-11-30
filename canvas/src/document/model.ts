@@ -174,7 +174,9 @@ const jsonValue = (value: any): any => {
   if (!value || typeof value !== "object" || (JSON as any).isRawJSON?.(value))
     return value;
   if (Array.isArray(value))
-    return value.map((item: any) => (item === undefined ? null : jsonValue(item)));
+    return value.map((item: any) =>
+      item === undefined ? null : jsonValue(item),
+    );
   return Object.fromEntries(
     Object.entries(value)
       .filter(([, item]) => item !== undefined)
@@ -187,7 +189,12 @@ const equal = (a: any, b: any) =>
     b !== undefined &&
     canonicalJson(jsonValue(a)) === canonicalJson(jsonValue(b)));
 
-function updateFields(target: any, before: any, after: any, immutable: string[] = []) {
+function updateFields(
+  target: any,
+  before: any,
+  after: any,
+  immutable: string[] = [],
+) {
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (equal(before[key], after[key])) continue;
     if (immutable.includes(key)) throw fail("IMMUTABLE_FIELD");
@@ -291,7 +298,11 @@ export function applyCanvasChanges(
   } = after.graph;
   if (!equal(previousProperties, nextProperties))
     throw fail("READ_ONLY_PROPERTY");
-  const prepare = (previous: any[], next: any[], name: "nodes" | "connections") => {
+  const prepare = (
+    previous: any[],
+    next: any[],
+    name: "nodes" | "connections",
+  ) => {
     if (new Set(next.map((n: any) => n.id)).size !== next.length)
       throw fail("DUPLICATE_IDENTITY");
     const collection = canvas.get(name) as any,
@@ -419,7 +430,11 @@ function applyExplicitCanvasReplacement(doc: Y.Doc, before: any, after: any) {
 }
 
 /** Private recovery applies an explicitly selected complete baseline. */
-export function applyRecoveredCanvasChanges(doc: Y.Doc, before: any, after: any) {
+export function applyRecoveredCanvasChanges(
+  doc: Y.Doc,
+  before: any,
+  after: any,
+) {
   return applyExplicitCanvasReplacement(doc, before, after);
 }
 /** A Go-authorized semantic command has strict revision/CAS acceptance. */
@@ -427,23 +442,33 @@ export function applyCommandCanvasChanges(doc: Y.Doc, before: any, after: any) {
   return applyExplicitCanvasReplacement(doc, before, after);
 }
 
+export const reviewedCanvasOrigin = Symbol("reviewed local canvas");
+
 /** Graph commands have a separate history from Tiptap's ySyncPluginKey transactions. */
 export function canvasUndoManager(doc: Y.Doc) {
   return new Y.UndoManager(root(doc), {
-    trackedOrigins: new Set(["local-canvas"]),
+    trackedOrigins: new Set(["local-canvas", reviewedCanvasOrigin]),
     captureTimeout: 500,
   });
 }
 
 /** Explicit entity restoration is a protocol fact inside the same frozen binary batch. */
-export function applyCanvasHistory(doc: Y.Doc, manager: Y.UndoManager, direction: "undo" | "redo", scope: any) {
+export function applyCanvasHistory(
+  doc: Y.Doc,
+  manager: Y.UndoManager,
+  direction: "undo" | "redo",
+  scope: any,
+) {
   if (!["undo", "redo"].includes(direction))
     throw fail("INVALID_HISTORY_ACTION");
   const before = readCanvasDocument(doc);
   manager.stopCapturing();
   manager[direction]();
   const after = readCanvasDocument(doc),
-    restored: { nodes: string[]; connections: string[] } = { nodes: [], connections: [] };
+    restored: { nodes: string[]; connections: string[] } = {
+      nodes: [],
+      connections: [],
+    };
   for (const name of ["nodes", "connections"] as const) {
     const previous = new Set(before.graph[name].map((value: any) => value.id));
     restored[name] = after.graph[name]
@@ -508,7 +533,13 @@ function addNode(collection: any, source: any, order: number) {
 }
 
 /** One-time creation only. A browser must hydrate committed binary state instead. */
-export function createCanvasDocument({ title, graph }: { title: string; graph: any }) {
+export function createCanvasDocument({
+  title,
+  graph,
+}: {
+  title: string;
+  graph: any;
+}) {
   if (
     graph.schemaVersion !== 2 ||
     !Array.isArray(graph.nodes) ||
@@ -534,7 +565,9 @@ export function createCanvasDocument({ title, graph }: { title: string; graph: a
         edgeMap = new Y.Map();
       canvas.set("nodes", nodeMap);
       canvas.set("connections", edgeMap);
-      nodes.forEach((node: any, index: number) => addNode(nodeMap, node, index));
+      nodes.forEach((node: any, index: number) =>
+        addNode(nodeMap, node, index),
+      );
       connections.forEach((edge: any, order: number) =>
         edgeMap.set(edge.id, map({ data: edge, order })),
       );

@@ -40,6 +40,45 @@ func findOperationCreditFreeze(tx *gorm.DB, operationID uuid.UUID) (operationCre
 	return freezes[0], true, nil
 }
 
+// CheckOperationCreditFreeze gates workflow reload on the queued freeze and
+// its held funds. Operations that used the synchronous wallet have no command.
+func (s *Store) CheckOperationCreditFreeze(ctx context.Context, operationID uuid.UUID) error {
+	if s == nil || s.db == nil || operationID == uuid.Nil {
+		return ErrUnavailable
+	}
+	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return ErrUnavailable
+	}
+	tx := s.db.WithContext(ctx)
+	freeze, found, err := findOperationCreditFreeze(tx, operationID)
+	if err != nil || !found {
+		return err
+	}
+	if freeze.Status != "succeeded" {
+		return application.ErrCreditFreezePending
+	}
+	held, err := operationCreditHoldIsHeld(tx, freeze)
+	if err != nil {
+		return err
+	}
+	if !held {
+		return application.ErrCreditOutcomeConflict
+	}
+	return nil
+}
+
+func operationCreditHoldIsHeld(tx *gorm.DB, freeze operationCreditFreeze) (bool, error) {
+	if freeze.HoldID == nil || *freeze.HoldID == uuid.Nil {
+		return false, application.ErrCreditOutcomeConflict
+	}
+	var status string
+	hold := tx.Raw(`SELECT status FROM billing.credit_hold WHERE id=?::uuid AND scope_id=?::uuid`, *freeze.HoldID, freeze.ScopeID).Scan(&status)
+	if hold.Error != nil {
+		return false, fmt.Errorf("read operation credit hold: %w", hold.Error)
+	}
+	return hold.RowsAffected == 1 && status == "held", nil
+}
+
 // QueueOperationCreditSettlementOutcomeInTransaction writes the operation's
 // immutable SAGA fact to Outbox in the caller-owned transaction.
 func (s *Store) QueueOperationCreditSettlementOutcomeInTransaction(

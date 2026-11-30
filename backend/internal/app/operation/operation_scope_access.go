@@ -7,8 +7,6 @@ import (
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
-
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 
 	"github.com/google/uuid"
@@ -16,9 +14,9 @@ import (
 
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
-
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+
+	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 
@@ -31,6 +29,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 )
 
 type operationProjectAccess struct {
@@ -90,14 +89,27 @@ func ProvideOperationWorkerAccess(tx *gorm.DB) operation.ProjectAccess {
 
 // ProvideOperationStore assembles operation persistence and cross-module dependencies.
 func ProvideOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
-		return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
-	})
+	store := pgoperation.NewScopedStore(db, ProvideOperationProjectAccess, ProvideOperationWorkerAccess, ProvideOperationPlatformAccess).
+		WithQuoteSourceReader(ProvideQuoteSourceReader).
+		WithQuoteCatalog(ProvideQuoteCatalog).
+		WithExecutionAvailability(func(tx *gorm.DB) operation.ExecutionAvailability { return pgcatalog.NewStore(tx) }).
+		WithSubjectMedia(func(tx *gorm.DB) operation.SubjectMediaAccess {
+			return subjectwire.NewGenerationAccess(tx, subjectwire.Objects{})
+		})
+	return WithOperationReaders(store)
 }
 
-// ProvidePromptPreferenceStore assembles prompt preferences with operation authority.
-func ProvidePromptPreferenceStore(db *gorm.DB) *pgprompt.Store {
-	return pgprompt.NewScopedStore(db, promptwire.SessionAccess)
+// ProvideQuoteCatalog binds Catalog reads to the caller's quote transaction.
+func ProvideQuoteCatalog(tx *gorm.DB) operation.QuoteCatalog {
+	return pgcatalog.NewStore(tx)
+}
+
+// WithOperationReaders binds Catalog, Billing and Media to operation transactions.
+func WithOperationReaders(store *pgoperation.Store) *pgoperation.Store {
+	return store.WithWorkflowReaders(
+		func(tx *gorm.DB) operation.WorkflowCatalog { return pgcatalog.NewStore(tx) },
+		func(tx *gorm.DB) operation.WorkflowBilling { return pgbilling.NewStore(tx) },
+	).WithDeliveryMedia(func(tx *gorm.DB) operation.DeliveryMedia { return pgmedia.NewDeliveryAssets(tx) })
 }
 
 func (a operationProjectAccess) AuthorizeCatalog(ctx context.Context, actor identity.Principal, project uuid.UUID) error {

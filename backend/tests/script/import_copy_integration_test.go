@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -35,7 +36,7 @@ func TestScriptCopyPGActualImportedDocumentHistoryWarningsAndIndependentObjects(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := scriptImportWorker(t, db, storage, extract.NewExtractor()).Execute(t.Context(), importDelivery(t, owner, actor, input.Key)); err != nil {
+	if err := scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor()).Execute(t.Context(), importDelivery(t, owner, actor, input.Key)); err != nil {
 		t.Fatal(err)
 	}
 	j, err = imports.Get(t.Context(), scriptActor(actor), pid, j.ID)

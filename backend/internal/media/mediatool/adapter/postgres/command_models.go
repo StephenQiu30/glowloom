@@ -24,15 +24,6 @@ func lockMediatoolPrincipal(tx *gorm.DB, actorID uuid.UUID) error {
 	return tx.Table(`identity."user"`).Select("id").Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ?", actorID).Take(&row).Error
 }
 
-type projectLockRecord struct {
-	ID uuid.UUID
-}
-
-func lockMediatoolProject(tx *gorm.DB, projectID uuid.UUID) error {
-	var row projectLockRecord
-	return tx.Table("workspace.project").Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", projectID).Take(&row).Error
-}
-
 type exportCommandRecord struct {
 	ActorID      uuid.UUID `gorm:"primaryKey"`
 	RequestID    uuid.UUID `gorm:"primaryKey"`

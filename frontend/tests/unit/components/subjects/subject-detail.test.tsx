@@ -1,20 +1,27 @@
 import { render } from "../../../feedback";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SubjectDetail } from "@/components/subjects/subject-detail";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 import type { Subject } from "@/components/subjects/contracts";
 const api = vi.hoisted(() => ({
   remove: vi.fn(),
   restore: vi.fn(),
   get: vi.fn(),
+  versions: vi.fn(),
 }));
 vi.mock("@/api/bible", () => ({
   deleteBibleEntry: api.remove,
   restoreBibleEntry: api.restore,
   getBibleEntry: api.get,
   confirmBibleEntry: vi.fn(),
-  listBibleVersions: vi.fn(),
+  listBibleVersions: api.versions,
 }));
 vi.mock("@/components/subjects/subject-editor", () => ({
   SubjectEditor: () => null,
@@ -49,7 +56,74 @@ const proof = {
   aliases: 0,
 };
 beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
+it("已退休的空间不再确认迟到的删除影响回执", async () => {
+  setCreationScope(project);
+  const pending = Promise.withResolvers<never>();
+  api.remove.mockReturnValueOnce(pending.promise);
+  const onChanged = vi.fn();
+  render(
+    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={onChanged} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
+  fireEvent.click(screen.getByRole("button", { name: "删除" }));
+  await act(async () => {
+    setCreationScope(id);
+    pending.reject(
+      new RequestError("impact_acknowledgment_required", 409, {
+        impact: proof,
+      }),
+    );
+  });
+  expect(api.remove).toHaveBeenCalledOnce();
+  expect(api.remove.mock.calls[0][2].signal.aborted).toBe(true);
+  expect(api.get).not.toHaveBeenCalled();
+  expect(onChanged).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("关闭详情会取消版本读取，迟到回执不再发布", async () => {
+  const pending = Promise.withResolvers<API.HistoryResponse>();
+  api.versions.mockReturnValueOnce(pending.promise);
+  const onChanged = vi.fn();
+  const view = render(
+    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={onChanged} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "版本历史" }));
+  expect(api.versions).toHaveBeenCalledOnce();
+  await act(async () => {
+    view.unmount();
+    pending.resolve({ versions: [] });
+  });
+  expect(api.versions.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(onChanged).not.toHaveBeenCalled();
+});
+
+it("详情刷新等待期间暂停写入，关闭弹窗可以取消刷新", async () => {
+  const pending = Promise.withResolvers<Subject>();
+  api.get.mockReturnValueOnce(pending.promise);
+  const onClose = vi.fn();
+  const onChanged = vi.fn();
+  const view = render(
+    <SubjectDetail subject={subject} onClose={onClose} onChanged={onChanged} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "删除主体" })
+      .disabled,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  await act(async () => {
+    view.unmount();
+    pending.resolve(subject);
+  });
+  expect(api.get.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(onChanged).not.toHaveBeenCalled();
+});
 it("uses one confirmation when the server reports zero references", async () => {
   api.remove
     .mockRejectedValueOnce(

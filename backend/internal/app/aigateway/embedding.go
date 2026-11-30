@@ -87,27 +87,15 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 	}
 	var p evidencepg.Policy
 	var passages []evidencepg.Passage
-	var archived bool
+	var inactive bool
 	err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := taskruntime.Fence(ctx, tx, job); err != nil {
 			return err
 		}
 		var err error
-		p, err = evidencepg.ReadPolicy(tx, project)
-		if err != nil {
+		p, inactive, err = evidencepg.PrepareIndexSweep(tx, project, generation)
+		if err != nil || p.ProjectID == uuid.Nil {
 			return err
-		}
-		if p.Generation != generation {
-			// Archived projects may be restored later. Keep their scheduled sweep, discard the index.
-			res := tx.Raw(`SELECT s.enabled FROM workspace.evidence_semantic_policy s JOIN workspace.project p ON p.id=s.project_id
- WHERE s.project_id=? AND s.generation=? AND s.enabled AND (p.is_delete OR p.status<>'active') FOR SHARE OF s`, project, generation).Scan(&archived)
-			if res.Error != nil || !archived {
-				return res.Error
-			}
-			if err := tx.Exec("UPDATE workspace.evidence_semantic_policy SET active_release_id=NULL,active_profile='' WHERE project_id=? AND generation=?", project, generation).Error; err != nil {
-				return err
-			}
-			return tx.Exec("DELETE FROM workspace.evidence_embedding WHERE project_id=?", project).Error
 		}
 		if _, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, policyActor(p), project, true); err != nil {
 			return err
@@ -131,12 +119,12 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 		if err != nil || len(passages) > 0 || pending != uuid.Nil || p.QueryReady() {
 			return err
 		}
-		return tx.Exec("UPDATE workspace.evidence_semantic_policy SET active_release_id=?,active_profile=? WHERE project_id=? AND generation=?", p.ReleaseID, evidencepg.Profile, project, generation).Error
+		return evidencepg.ActivatePolicyIndex(tx, p)
 	})
-	if err == nil && archived {
+	if err == nil && inactive {
 		return time.Now().Add(time.Minute), nil
 	}
-	if err != nil || p.Generation != generation {
+	if err != nil || p.ProjectID == uuid.Nil {
 		return time.Time{}, err
 	}
 	if len(passages) == 0 {
@@ -189,7 +177,7 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 		if err := taskruntime.Fence(ctx, tx, job); err != nil {
 			return err
 		}
-		return tx.Exec("UPDATE workspace.evidence_semantic_policy SET scan_cursor=? WHERE project_id=? AND generation=? AND enabled", passages[len(passages)-1].Cursor, project, generation).Error
+		return evidencepg.AdvancePolicyCursor(tx, p, passages[len(passages)-1].Cursor)
 	})
 	return next, err
 }

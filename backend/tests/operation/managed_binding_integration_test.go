@@ -2,15 +2,18 @@ package operation_test
 
 import (
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
-
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
+	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 func TestManagedDispatchRejectsUnboundOperation(t *testing.T) {
@@ -118,11 +121,123 @@ func TestRotatedKeyNeedsOwnValidationBeforePaidDispatch(t *testing.T) {
 	require.Zero(t, n)
 }
 
+func TestCreateQuoteSnapshotFreezesManagedReleaseAndPool(t *testing.T) {
+	db := operationStoreDB(t)
+	actor, projectID := operationStoreProject(t, db)
+	f := seedManagedFixture(t, db)
+	newQuote := func() pgoperation.QuoteItem {
+		item := quotedSnapshotItem(projectID, 1)
+		item.Operation.ModelProfileVersionID = &f.identity.ModelProfileVersionID
+		item.Operation.PriceRuleVersionID = &f.identity.PriceRuleVersionID
+		return item
+	}
+	assertBinding := func(t *testing.T, opID uuid.UUID, wantPool *uuid.UUID) {
+		t.Helper()
+		var release uuid.UUID
+		var pool *uuid.UUID
+		require.NoError(t, db.Raw(`SELECT b.release_id,p.version_id FROM operation.provider_binding b
+			LEFT JOIN operation.route_pool_binding p ON p.operation_id=b.operation_id WHERE b.operation_id=?`, opID).Row().Scan(&release, &pool))
+		require.Equal(t, f.release, release)
+		require.Equal(t, wantPool, pool)
+	}
+	store := operationStore(db)
+	unpooled := newQuote()
+	require.NoError(t, store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{unpooled}))
+	assertBinding(t, unpooled.Operation.ID, nil)
+
+	older, latest := uuid.New(), uuid.New()
+	// The newest revision wins even if its row was inserted first.
+	require.NoError(t, db.Exec(`INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by)
+		VALUES (?,?,2,?),(?,?,1,?)`, latest, f.release, actor.ID, older, f.release, actor.ID).Error)
+	pooled := newQuote()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		require.NoError(t, tx.Exec("SET LOCAL ROLE glowloom_app").Error)
+		require.NoError(t, operationStore(tx).CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{pooled}))
+		var locked uuid.UUID
+		lockErr := db.Raw("SELECT id FROM catalog.provider WHERE id=? FOR UPDATE NOWAIT", f.provider).Row().Scan(&locked)
+		var pgErr *pgconn.PgError
+		require.ErrorAs(t, lockErr, &pgErr)
+		require.Equal(t, "55P03", pgErr.Code)
+		return nil
+	}))
+	assertBinding(t, pooled.Operation.ID, &latest)
+
+	t.Run("waits for publication before selecting pool", func(t *testing.T) {
+		publisher, _ := operationStoreProject(t, db)
+		publish := db.Begin()
+		require.NoError(t, publish.Error)
+		defer publish.Rollback()
+		var publisherPID int
+		require.NoError(t, publish.Raw("SELECT pg_backend_pid()").Row().Scan(&publisherPID))
+		var locked uuid.UUID
+		require.NoError(t, publish.Raw("SELECT id FROM catalog.model_release WHERE id=? FOR UPDATE", f.release).Row().Scan(&locked))
+		published := uuid.New()
+		require.NoError(t, publish.Exec(`INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by)
+			VALUES (?,?,3,?)`, published, f.release, publisher.ID).Error)
+
+		item := newQuote()
+		quotePID := make(chan int, 1)
+		quoteResult := make(chan error, 1)
+		go func() {
+			quoteResult <- db.WithContext(t.Context()).Transaction(func(tx *gorm.DB) error {
+				var pid int
+				if err := tx.Raw("SELECT pg_backend_pid()").Row().Scan(&pid); err != nil {
+					return err
+				}
+				quotePID <- pid
+				return operationStore(tx).CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{item})
+			})
+		}()
+		var pid int
+		select {
+		case pid = <-quotePID:
+		case err := <-quoteResult:
+			t.Fatalf("quote transaction exited before trying the lock: %v", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("quote transaction did not start")
+		}
+		require.Eventually(t, func() bool {
+			var blocked bool
+			err := db.Raw("SELECT ? = ANY(pg_blocking_pids(?))", publisherPID, pid).Row().Scan(&blocked)
+			return err == nil && blocked
+		}, 5*time.Second, 10*time.Millisecond)
+		require.NoError(t, publish.Commit().Error)
+		select {
+		case err := <-quoteResult:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("quote did not finish after publication committed")
+		}
+		assertBinding(t, item.Operation.ID, &published)
+	})
+
+	agent := newQuote()
+	agent.Operation.Origin = string(domain.OriginAgent)
+	require.NoError(t, store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{agent}))
+	assertBinding(t, agent.Operation.ID, nil)
+
+	require.NoError(t, db.Exec(`UPDATE catalog.model_profile_version SET limits='{"provider_endpoint":"verified-fixture"}' WHERE id=?`, f.identity.ModelProfileVersionID).Error)
+	pinned := newQuote()
+	require.NoError(t, store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{pinned}))
+	assertBinding(t, pinned.Operation.ID, nil)
+
+	stale := newQuote()
+	stalePrice := uuid.New()
+	stale.Operation.PriceRuleVersionID = &stalePrice
+	require.ErrorIs(t, store.CreateQuoteSnapshot(t.Context(), actor, nil, []pgoperation.QuoteItem{stale}), application.ErrWorkflowModelUnavailable)
+	var count int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM operation.operation WHERE id=?", stale.Operation.ID).Row().Scan(&count))
+	require.Zero(t, count)
+}
+
 func TestRoutePoolFreezesActualBackupCredentialAndTariff(t *testing.T) {
 	db := operationStoreDB(t)
 	a, b := seedManagedFixture(t, db), seedManagedFixture(t, db)
-	var buyer uuid.UUID
-	require.NoError(t, db.Raw(`SELECT u.id FROM identity."user" u JOIN workspace.project p ON p.org_id=u.org_id WHERE p.id=? LIMIT 1`, a.identity.ProjectID).Row().Scan(&buyer))
+	var buyer identityapp.Principal
+	require.NoError(t, db.Raw(`SELECT u.id,u.org_id,u.role FROM identity."user" u
+		JOIN workspace.project p ON p.org_id=u.org_id WHERE p.id=?`, a.identity.ProjectID).Scan(&buyer).Error)
+	buyer = identityfixture.Session(t, db, buyer)
+	require.NoError(t, db.Exec("UPDATE workspace.project SET allow_overseas_models=true WHERE id=?", a.identity.ProjectID).Error)
 	baseCost := uuid.Nil
 	for _, f := range []managedFixture{a, b} {
 		tariff := uuid.New()
@@ -138,10 +253,19 @@ func TestRoutePoolFreezesActualBackupCredentialAndTariff(t *testing.T) {
 	// Only the backup is pinned to this aggregator endpoint.
 	require.NoError(t, db.Exec("UPDATE catalog.model_profile_version SET limits='{}' WHERE id=?", a.identity.ModelProfileVersionID).Error)
 	ver := uuid.New()
-	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,1,?)", ver, a.release, buyer).Error)
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,1,?)", ver, a.release, buyer.ID).Error)
 	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_member(version_id,release_id,priority) VALUES(?,?,0),(?,?,1)", ver, a.release, ver, b.release).Error)
 	require.NoError(t, db.Exec("INSERT INTO operation.route_pool_binding(operation_id,version_id) VALUES(?,?)", a.identity.OperationID, ver).Error)
 	require.NoError(t, db.Exec("UPDATE catalog.provider_credential SET status='disabled' WHERE id=?", a.credential).Error)
+	newPool := uuid.New()
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_version(id,primary_release_id,revision,created_by) VALUES(?,?,2,?)", newPool, a.release, buyer.ID).Error)
+	require.NoError(t, db.Exec("INSERT INTO catalog.route_pool_member(version_id,release_id,priority) VALUES(?,?,0)", newPool, a.release).Error)
+	quoted, err := a.store.FindOperation(t.Context(), buyer, a.identity.ProjectID, a.identity.OperationID)
+	require.NoError(t, err)
+	model, price, err := a.store.ReadCurrentQuoteCatalog(t.Context(), buyer, quoted, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, quoted.ModelProfileVersionID, model)
+	require.Equal(t, quoted.PriceRuleVersionID, price)
 	dispatch, err := a.store.ClaimProviderDispatch(t.Context(), a.identity)
 	require.NoError(t, err)
 	require.True(t, dispatch.Claimed)

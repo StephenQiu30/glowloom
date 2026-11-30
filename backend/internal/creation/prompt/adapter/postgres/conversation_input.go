@@ -20,7 +20,7 @@ func (s *DraftStore) FreezeConversationInput(ctx context.Context, a application.
 		if err := s.authorize(ctx, tx, a, p, true); err != nil {
 			return err
 		}
-		return ValidateDraftSources(tx, a, p, input.Draft, true, s.sources(tx))
+		return s.sources(tx).Validate(ctx, a, p, input.Draft, true)
 	})
 	return input, err
 }
@@ -31,6 +31,6 @@ func (s *DraftStore) CheckConversationSources(ctx context.Context, a application
 		if err := s.authorize(ctx, tx, a, p, false); err != nil {
 			return err
 		}
-		return ValidateDraftSources(tx, a, p, d, true, s.sources(tx))
+		return s.sources(tx).Validate(ctx, a, p, d, true)
 	})
 }

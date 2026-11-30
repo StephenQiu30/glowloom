@@ -21,6 +21,7 @@ import (
 
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 
@@ -31,6 +32,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -81,7 +83,7 @@ func workspaceCanvasStore(db *gorm.DB, media pgcanvas.MediaReaderFactory) *pgcan
 }
 
 func workspaceMediaCopyStore(tx *gorm.DB) *pgmedia.ProjectCopyStore {
-	return pgmedia.NewScopedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess).WithRoutedStorage()
+	return mediawire.NewRoutedProjectCopyStore(tx, app.NewMediaWorkerScopeAccess)
 }
 
 func workspaceCanvasCopyStore(tx *gorm.DB, source pgcanvas.MediaReaderFactory, target pgcanvas.CopyMediaReaderFactory) *pgcanvas.ProjectCopyStore {
@@ -126,13 +128,14 @@ func (a workspaceOperationAccess) AuthorizeOperation(ctx context.Context, actor 
 }
 
 func workspaceOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(db, func(tx *gorm.DB) operationapp.ProjectAccess {
+	store := pgoperation.NewScopedStore(db, func(tx *gorm.DB) operationapp.ProjectAccess {
 		return workspaceOperationAccess{tx: tx}
 	}, func(tx *gorm.DB) operationapp.ProjectAccess {
 		return workspaceOperationAccess{tx: tx, worker: true}
-	}, func(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }).WithExecutionAvailability(func(tx *gorm.DB) operationapp.ExecutionAvailability {
+	}, func(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }).WithQuoteCatalog(operationwire.ProvideQuoteCatalog).WithExecutionAvailability(func(tx *gorm.DB) operationapp.ExecutionAvailability {
 		return workspaceExecutionAvailability{tx: tx}
 	})
+	return operationwire.WithOperationReaders(store)
 }
 
 // Lifecycle fixtures exercise admission locks with an uninstalled synthetic

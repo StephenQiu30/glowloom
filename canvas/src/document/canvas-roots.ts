@@ -6,7 +6,11 @@ const number = (value: unknown): value is number =>
 const invalid = (code = "INVALID_EDITOR_METADATA"): never => {
   throw Object.assign(new Error(code), { code, definitive: true });
 };
-const shape = (value: any, required: string[], optional: string[] = []): boolean =>
+const shape = (
+  value: any,
+  required: string[],
+  optional: string[] = [],
+): boolean =>
   value !== null &&
   typeof value === "object" &&
   Object.getPrototypeOf(value) === Object.prototype &&

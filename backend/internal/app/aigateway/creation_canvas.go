@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
-	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
@@ -48,19 +48,14 @@ func (c Creation) freezeCreationSource(ctx context.Context, tx *gorm.DB, a ident
 		return nil, err
 	}
 
-	var target struct{ Version int64 }
-	r := tx.Raw(`SELECT n.content_version AS version FROM canvas.document d
-		JOIN canvas.node n ON n.document_id=d.id
-		WHERE d.id=? AND d.project_id=? AND d.revision=? AND n.id=? AND n.node_type<>?
-		AND NOT d.is_delete AND NOT n.is_delete FOR SHARE OF d,n`,
-		canvasID, project, revision, nodeID, canvasdomain.NodeTypeStoryboard).Scan(&target)
-	if r.Error != nil {
-		return nil, r.Error
+	contentVersion, found, err := canvaspg.LockOrdinaryQuoteSource(tx, project, canvasID, nodeID, revision)
+	if err != nil {
+		return nil, err
 	}
-	if r.RowsAffected != 1 {
+	if !found {
 		return nil, domain.ErrConflict
 	}
-	version := strconv.FormatInt(target.Version, 10)
+	version := strconv.FormatInt(contentVersion, 10)
 	if in.InputSource != nil {
 		return canonical(struct {
 			*promptdomain.InputSource
@@ -86,8 +81,8 @@ func (c Creation) authorizeCanvasRead(ctx context.Context, tx *gorm.DB, a identi
 		}
 		return err
 	}
-	var visible bool
-	if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)", canvas, project).Row().Scan(&visible); err != nil {
+	visible, err := canvaspg.HasProjectDocument(tx, project, canvas)
+	if err != nil {
 		return err
 	}
 	if !visible {

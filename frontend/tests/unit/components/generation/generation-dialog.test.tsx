@@ -8,10 +8,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  TaskDetail,
-  GenerationDialog,
-} from "@/components/generation/generation-dialog";
+import { GenerationDialog } from "@/components/generation/generation-dialog";
+import { TaskDetail } from "@/components/generation/task-detail";
 import { RequestError } from "@/lib/request";
 import { RichGeneration } from "@/components/generation/rich-generation";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
@@ -85,9 +83,6 @@ vi.mock("@/components/generation/draft-save", async (importOriginal) => ({
 }));
 vi.mock("@/components/projects/project-picker", () => ({
   ProjectPicker: () => null,
-}));
-vi.mock("@/components/subjects/subject-list", () => ({
-  SubjectList: () => null,
 }));
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,

@@ -1,3 +1,4 @@
+// Attribution and source revision are recorded in /licenses/canvas-sources.md.
 import type {
   CanvasNodeData,
   Position,
@@ -22,10 +23,11 @@ export function zoomAt(
   viewport: ViewportTransform,
   point: Position,
   scale: number,
+  destination = point,
 ): ViewportTransform {
   const k = Math.min(CANVAS_MAX_SCALE, Math.max(CANVAS_MIN_SCALE, scale));
   const world = canvasPoint(point, viewport);
-  return { x: point.x - world.x * k, y: point.y - world.y * k, k };
+  return { x: destination.x - world.x * k, y: destination.y - world.y * k, k };
 }
 
 export function fitCanvasNodes(

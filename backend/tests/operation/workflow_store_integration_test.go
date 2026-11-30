@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
@@ -20,7 +21,7 @@ import (
 func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 	database := operationStoreDB(t)
 	actor, projectID := operationStoreProject(t, database)
-	_, operationID, _, reservationID := operationStoreRows(t, database, actor, projectID)
+	batchID, operationID, _, reservationID := operationStoreRows(t, database, actor, projectID)
 	store := operationStore(database)
 	billingStore := pgbilling.NewStore(database)
 	if err := database.Exec(`UPDATE billing.budget SET reserved_micros = 10 WHERE project_id = ?::uuid`, projectID.String()).Error; err != nil {
@@ -105,17 +106,42 @@ func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 		t.Fatalf("replay wrote settle=%d release=%d", ledgerSettles, ledgerReleases)
 	}
 	var payload []byte
-	if err := database.Raw(`SELECT payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed.v1' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&payload); err != nil {
+	var outboxID uuid.UUID
+	var partitionKey string
+	if err := database.Raw(`SELECT id, partition_key, payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed.v1' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&outboxID, &partitionKey, &payload); err != nil {
 		t.Fatal("terminal source outbox", err)
 	}
 	var envelope struct {
+		EventID     uuid.UUID `json:"event_id"`
+		EventType   string    `json:"event_type"`
+		OccurredAt  time.Time `json:"occurred_at"`
+		OrgID       uuid.UUID `json:"org_id"`
+		ProjectID   uuid.UUID `json:"project_id"`
 		RecipientID uuid.UUID `json:"recipient_id"`
-		Data        struct {
-			Status string `json:"status"`
+		Aggregate   struct {
+			Type string    `json:"type"`
+			ID   uuid.UUID `json:"id"`
+		} `json:"aggregate"`
+		Actor struct {
+			Kind string          `json:"kind"`
+			ID   json.RawMessage `json:"id"`
+		} `json:"actor"`
+		Data struct {
+			BatchID    uuid.UUID       `json:"batch_id"`
+			TargetType string          `json:"target_type"`
+			TargetID   json.RawMessage `json:"target_id"`
+			Status     string          `json:"status"`
+			Progress   json.RawMessage `json:"progress"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.RecipientID != actor.ID || envelope.Data.Status != "completed" {
-		t.Fatal("terminal outbox lost source-confirmed recipient", envelope, err)
+	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.EventID == uuid.Nil || envelope.EventID != outboxID || partitionKey != projectID.String() ||
+		envelope.EventType != "glowloom.operation.status_changed.v1" || envelope.OccurredAt.IsZero() ||
+		envelope.OrgID != actor.OrgID || envelope.ProjectID != projectID || envelope.RecipientID != actor.ID ||
+		envelope.Aggregate.Type != "operation" || envelope.Aggregate.ID != operationID ||
+		envelope.Actor.Kind != "system" || string(envelope.Actor.ID) != "null" ||
+		envelope.Data.BatchID != batchID || envelope.Data.TargetType != "free" || envelope.Data.Status != "completed" ||
+		envelope.Data.TargetID != nil || envelope.Data.Progress != nil {
+		t.Fatalf("terminal outbox v1 envelope = %+v, error = %v", envelope, err)
 	}
 	t.Run("notification_projection_kafka", func(t *testing.T) {
 		assertOperationNotificationKafka(t, database, actor, projectID, operationID, payload)
@@ -147,7 +173,7 @@ func TestLoadWorkflowOperationUsesFrozenModelAndPrivateTaskID(t *testing.T) {
 		INSERT INTO catalog.model_profile_version
 		  (id, model_profile_id, version_no, provider_model_id, modes, limits, param_schema,
 		   supports_query, supports_cancel, supports_callback, expected_max_ms, moderation, queue)
-		VALUES (?::uuid, ?::uuid, 1, 'mock-image-v1', ARRAY['text_to_image'], '{}'::jsonb, '[]'::jsonb,
+		VALUES (?::uuid, ?::uuid, 1, 'mock-image-v1', ARRAY['text_to_image'], '{"provider_endpoint":"frozen-fixture"}'::jsonb, '[]'::jsonb,
 		        true, false, false, 60000, 'platform', 'agent.mock')
 	`, frozen.ModelProfileVersionID.String(), profileID.String()).Error; err != nil {
 		t.Fatalf("insert model version: %v", err)
@@ -159,6 +185,19 @@ func TestLoadWorkflowOperationUsesFrozenModelAndPrivateTaskID(t *testing.T) {
 	`, frozen.PriceRuleVersionID.String(), profileID.String()).Error; err != nil {
 		t.Fatalf("insert price rule: %v", err)
 	}
+	draft := uuid.New()
+	if err := database.Exec(`
+		INSERT INTO catalog.model_profile_version
+		  (id, model_profile_id, version_no, provider_model_id, modes, limits, param_schema,
+		   supports_query, supports_cancel, supports_callback, expected_max_ms, moderation, queue)
+		SELECT ?,model_profile_id,2,'mock-image-v2',modes,'{}',param_schema,
+		       false,true,supports_callback,expected_max_ms,moderation,queue
+		FROM catalog.model_profile_version WHERE id=?`, draft, frozen.ModelProfileVersionID).Error; err != nil {
+		t.Fatalf("insert newer draft: %v", err)
+	}
+	if err := database.Exec(`UPDATE catalog.model_profile SET current_version_id=?, status='archived' WHERE id=?`, draft, profileID).Error; err != nil {
+		t.Fatalf("retire model profile: %v", err)
+	}
 	store := operationStore(database)
 	loaded, err := store.LoadWorkflowOperation(t.Context(), operationID)
 	if err != nil {
@@ -166,13 +205,45 @@ func TestLoadWorkflowOperationUsesFrozenModelAndPrivateTaskID(t *testing.T) {
 	}
 	if loaded.Operation.ID != operationID || loaded.Provider.AdapterKey != "mock" ||
 		loaded.Provider.ModelKey != "mock-"+profileID.String() ||
-		loaded.Provider.ProviderModelID != "mock-image-v1" || loaded.Provider.Queue != "agent.mock" ||
+		loaded.Provider.ProviderModelID != "mock-image-v1" || loaded.Provider.EndpointTag != "frozen-fixture" || loaded.Provider.Queue != "agent.mock" ||
 		!loaded.Provider.SupportsQuery || loaded.Provider.SupportsCancel || loaded.PriceUnit != "per_image" ||
 		loaded.ProviderRequestKey != "operation/"+operationID.String() || loaded.ProviderTaskID != nil ||
 		len(loaded.Inputs) != 1 || loaded.Inputs[0].ID != inputID {
 		t.Fatalf("loaded frozen operation = %+v", loaded)
 	}
-	requestKey, taskID := loaded.ProviderRequestKey, "mock-task-1"
+	foreignModel, foreignPrice := uuid.New(), uuid.New()
+	require.NoError(t, database.Exec(`INSERT INTO catalog.model_profile(id,model_key,provider_id,capability,display_name,status)
+		VALUES (?, ?, ?, 'image.generate', 'Other model', 'active')`, foreignModel, "other-"+foreignModel.String(), providerID).Error)
+	require.NoError(t, database.Exec(`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,effective_from)
+		VALUES (?,?,1,'per_image','{}',now())`, foreignPrice, foreignModel).Error)
+	missingPrice := uuid.New()
+	for _, test := range []struct {
+		name  string
+		price *uuid.UUID
+	}{
+		{name: "no frozen price"},
+		{name: "missing frozen price", price: &missingPrice},
+		{name: "price from another model", price: &foreignPrice},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tx := database.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			require.NoError(t, tx.Exec("UPDATE operation.operation SET price_rule_version_id=? WHERE id=?", test.price, operationID).Error)
+			if test.price == nil {
+				require.NoError(t, tx.Exec("UPDATE operation.operation SET quote_micros=0 WHERE id=?", operationID).Error)
+			}
+			model, err := operationStore(tx).LoadWorkflowOperation(t.Context(), operationID)
+			if test.price == nil {
+				require.NoError(t, err)
+				require.Equal(t, loaded.Provider, model.Provider)
+				require.Empty(t, model.PriceUnit)
+			} else {
+				require.ErrorIs(t, err, application.ErrWorkflowModelUnavailable)
+			}
+		})
+	}
+	requestKey, taskID := "persisted/"+operationID.String(), "mock-task-1"
 	for _, transition := range []application.TransitionInput{
 		{OperationID: operationID, From: []domain.Status{domain.StatusConfirmed}, To: domain.StatusSubmitting, ProviderRequestKey: &requestKey},
 		{OperationID: operationID, From: []domain.Status{domain.StatusSubmitting}, To: domain.StatusSubmitted, ProviderTaskID: &taskID},
@@ -182,7 +253,7 @@ func TestLoadWorkflowOperationUsesFrozenModelAndPrivateTaskID(t *testing.T) {
 		}
 	}
 	loaded, err = store.LoadWorkflowOperation(t.Context(), operationID)
-	if err != nil || loaded.ProviderTaskID == nil || *loaded.ProviderTaskID != taskID || loaded.Operation.Status != domain.StatusSubmitted {
+	if err != nil || loaded.ProviderTaskID == nil || *loaded.ProviderTaskID != taskID || loaded.Operation.Status != domain.StatusSubmitted || loaded.ProviderRequestKey != requestKey {
 		t.Fatalf("reload submitted operation = %+v: %v", loaded, err)
 	}
 	wrongTaskID := "different-task"

@@ -11,7 +11,6 @@ import (
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
-	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -76,5 +75,5 @@ func (v voiceStorage) Read(ctx context.Context, actor, id uuid.UUID) (subject.Vo
 
 // NewVoiceJobs admits project-free jobs through real existing owners and ledger.
 func NewVoiceJobs(db *gorm.DB) *pgsubject.VoiceStore {
-	return pgsubject.NewVoiceStore(db, pgsubject.VoiceFactories{Access: NewVoiceAccess, Catalog: func(tx *gorm.DB) subject.VoiceCatalog { return pgcatalog.NewSubjectVoiceCatalog(tx) }, Storage: func(tx *gorm.DB) subject.VoiceStorage { return voiceStorage{routes: pgmedia.NewStorageRoutes(tx)} }})
+	return pgsubject.NewVoiceStore(db, pgsubject.VoiceFactories{Access: NewVoiceAccess, Catalog: pgsubject.NewVoiceCatalog, Storage: func(tx *gorm.DB) subject.VoiceStorage { return voiceStorage{routes: pgmedia.NewStorageRoutes(tx)} }})
 }

@@ -1,10 +1,7 @@
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Empty,
-  EmptyDescription,
-} from "@/components/ui/empty";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
 import {
   Tooltip,
   TooltipContent,

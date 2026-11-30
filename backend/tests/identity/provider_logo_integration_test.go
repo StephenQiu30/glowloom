@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	mediahttp "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/http"
@@ -59,7 +60,7 @@ func newProviderLogoFixture(t *testing.T) providerLogoFixture {
 		require.NoError(t, tx.Raw(`SELECT org_id,platform_role,platform_epoch FROM identity."user" WHERE id=?`, actor.ID).Scan(&row).Error)
 		actor.OrgID, actor.PlatformRole, actor.PlatformEpoch = row.OrgID, row.PlatformRole, row.PlatformEpoch
 	}
-	repo := pgmedia.NewProviderLogoStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewProviderLogoStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	objects := &avatarMemoryObjects{}
 	service := media.NewRoutedProviderLogoService(repo, objects, func() time.Time { return now })
 	var input bytes.Buffer

@@ -50,17 +50,16 @@ func (h *SubmissionHandler) Current(c *gin.Context) {
 	if !ok {
 		return
 	}
-	source := promptdomain.InputSource{Kind: c.Query("owner_kind")}
-	if source.Kind == "prompt_draft" {
+	owner := promptdomain.InputOwner{Kind: c.Query("owner_kind")}
+	if owner.Kind == "prompt_draft" {
 		if raw := c.Query("draft_id"); raw != "" {
 			draftID, err := uuid.Parse(raw)
 			if err != nil {
 				httpapi.WriteProblem(c, 400, "invalid_draft_id", nil)
 				return
 			}
-			source.DraftID = draftID
+			owner.DraftID = draftID
 		}
-		source.Revision = 1
 	} else {
 		if raw := c.Query("canvas_id"); raw != "" {
 			canvasID, err := uuid.Parse(raw)
@@ -68,7 +67,7 @@ func (h *SubmissionHandler) Current(c *gin.Context) {
 				httpapi.WriteProblem(c, 400, "invalid_canvas_id", nil)
 				return
 			}
-			source.CanvasID = canvasID
+			owner.CanvasID = canvasID
 		}
 		if raw := c.Query("node_id"); raw != "" {
 			nodeID, err := uuid.Parse(raw)
@@ -76,12 +75,10 @@ func (h *SubmissionHandler) Current(c *gin.Context) {
 				httpapi.WriteProblem(c, 400, "invalid_node_id", nil)
 				return
 			}
-			source.NodeID = nodeID
+			owner.NodeID = nodeID
 		}
-		source.CanvasRevision = 1
-		source.InputRevision = 1
 	}
-	out, err := h.store.CurrentSubmission(c.Request.Context(), identityhttp.Principal(c), p, source)
+	out, err := h.store.CurrentSubmission(c.Request.Context(), identityhttp.Principal(c), p, owner)
 	if err != nil {
 		writeError(c, err)
 		return

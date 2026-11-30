@@ -48,7 +48,7 @@ func scriptFixtureWorkerDocumentStore(db *gorm.DB) *mediapg.DocumentSourceStore 
 	return mediapg.NewScopedDocumentSourceStore(db, mediawire.NewMediaWorkerScopeAccess)
 }
 func scriptFixtureMediaCopyStore(db *gorm.DB) *mediapg.ProjectCopyStore {
-	return mediapg.NewScopedProjectCopyStore(db, mediawire.NewMediaWorkerScopeAccess).WithRoutedStorage()
+	return mediawire.NewRoutedProjectCopyStore(db, mediawire.NewMediaWorkerScopeAccess)
 }
 
 func scriptFixtureCanvasCopyStore(db *gorm.DB, media canvaspg.MediaReaderFactory, copied canvaspg.CopyMediaReaderFactory) *canvaspg.ProjectCopyStore {

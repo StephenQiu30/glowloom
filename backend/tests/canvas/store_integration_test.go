@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -167,7 +168,7 @@ func TestConcurrentCanvasOperationsJointlyAdvanceRevisions(t *testing.T) {
 func canvasStore(database *gorm.DB) *pgcanvas.Store {
 	return pgcanvas.NewScopedStore(database, func(tx *gorm.DB) application.MediaReader {
 		return canvasLegacyMedia(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-	}, mediawire.NewCanvasProjectAccess)
+	}, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(nil))
 }
 
 // operationRejected checks the stable terminal business code exposed by Yjs projection admission.

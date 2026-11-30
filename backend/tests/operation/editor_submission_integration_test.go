@@ -3,6 +3,8 @@ package operation_test
 import (
 	"context"
 	"errors"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,7 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -20,17 +25,43 @@ import (
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
 
-type editorAccess struct{ tx *gorm.DB }
-
-func (a editorAccess) AuthorizeDraft(ctx context.Context, actor promptapp.Actor, p uuid.UUID, write bool) error {
-	_, err := operationProjectContentAccess(a.tx).Authorize(ctx, operationPromptIdentity(actor), p, write)
-	return err
-}
-func editorDraftStore(db *gorm.DB) *operationEditorPromptStore {
-	return &operationEditorPromptStore{DraftStore: pgprompt.NewDraftStore(db, func(tx *gorm.DB) promptapp.DraftAccess { return editorAccess{tx} })}
+func editorDraftStore(db *gorm.DB) *pgprompt.DraftStore {
+	return promptwire.ProvideDraftStore(db, nil)
 }
 func editorOperationStore(db *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorSnapshots { return editorDraftStore(tx) }, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithExecutionAvailability(fixtureExecutionAvailability)
+	store := pgoperation.NewScopedStoreWithEditor(db, nil, func(tx *gorm.DB) operationapp.EditorInputs {
+		return promptwire.ProvideEditorInputs(tx, nil)
+	}, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).
+		WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).
+		WithQuoteCatalog(operationwire.ProvideQuoteCatalog).
+		WithExecutionAvailability(fixtureExecutionAvailability)
+	return operationwire.WithOperationReaders(store)
+}
+
+type editorContentVersionTrace struct {
+	logger.Interface
+	nodes         []uuid.UUID
+	lockedReads   atomic.Int32
+	separateReads atomic.Int32
+}
+
+func (l *editorContentVersionTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
+	sql, _ := query()
+	statement := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(sql, `"`, "")), " "))
+	if !strings.HasPrefix(statement, "select ") || !strings.Contains(statement, " from canvas.node ") || !strings.Contains(statement, "content_version") {
+		return
+	}
+	for _, node := range l.nodes {
+		if !strings.Contains(statement, node.String()) {
+			continue
+		}
+		if strings.Contains(statement, "input_revision") && strings.HasSuffix(statement, " for share") {
+			l.lockedReads.Add(1)
+		} else {
+			l.separateReads.Add(1)
+		}
+		return
+	}
 }
 func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	db := operationStoreDB(t)
@@ -49,13 +80,13 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	version, mode := catalog.ModelProfileVersionID.String(), "text_to_image"
 	draft.ModelVersion = &version
 	draft.Mode = &mode
-	saved, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: p, Key: uuid.New(), Draft: draft})
+	saved, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: p, Key: uuid.New(), Draft: draft})
 	if err != nil {
 		t.Fatal(err)
 	}
 	source := promptdomain.InputSource{Kind: "prompt_draft", DraftID: saved.DraftID, Revision: 1}
 	store := editorOperationStore(db)
-	empty, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	empty, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || empty.Epoch != 0 || empty.Submission != nil {
 		t.Fatal(empty, err)
 	}
@@ -65,7 +96,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	if err != nil || quote.SubmissionID == nil || quote.ConfirmKey == nil || quote.FinalPrompt != "测试" || quote.CompilerVersion == "" {
 		t.Fatal(quote, err)
 	}
-	recovered, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	recovered, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || recovered.Submission == nil || recovered.Submission.OperationID != quote.OperationID {
 		t.Fatal("cache-independent discovery", err, recovered)
 	}
@@ -95,7 +126,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 	if _, err := store.ResolveSubmission(t.Context(), actor, resolve); err != nil {
 		t.Fatal("resolve replay", err)
 	}
-	current, err := store.CurrentSubmission(t.Context(), actor, p, source)
+	current, err := store.CurrentSubmission(t.Context(), actor, p, source.Owner())
 	if err != nil || current.Submission == nil || current.Submission.OperationID != next.OperationID {
 		t.Fatal("old resolve cleared new slot", err)
 	}
@@ -121,7 +152,7 @@ func TestEditorSubmissionRecoveryDiscardAndLateEpoch(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft.Document.Content[0].Content[0].Text = "new intent"
-	if _, err := editorDraftStore(db).SaveDraft(t.Context(), actor, promptapp.DraftWrite{ProjectID: p, DraftID: saved.DraftID, ExpectedRevision: 1, Key: uuid.New(), Draft: draft}); err != nil {
+	if _, err := editorDraftStore(db).SaveDraft(t.Context(), promptwire.ActorFromPrincipal(actor), promptapp.DraftWrite{ProjectID: p, DraftID: saved.DraftID, ExpectedRevision: 1, Key: uuid.New(), Draft: draft}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ConfirmSingleQuote(t.Context(), actor, operationapp.ConfirmSingleQuoteInput{ProjectID: p, OperationID: staleQuote.OperationID, RequestID: staleQuote.ConfirmKey.String()}); !errors.Is(err, promptdomain.ErrInputStale) {
@@ -182,6 +213,7 @@ func TestCanvasEditorConcurrentNodeOperationsHaveIndependentHistory(t *testing.T
 	require.NoError(t, db.Exec(`UPDATE catalog.price_rule_version SET rule=jsonb_set(rule,'{base_micros}',to_jsonb(?::bigint)) WHERE id=?`, billingdomain.MicrosPerCredit, video.PriceRuleVersionID).Error)
 	seedFixtureProcurement(t, db, *video.PriceRuleVersionID, *video.ModelProfileVersionID)
 	nodes := []uuid.UUID{uuid.New(), uuid.New()}
+	versions := map[uuid.UUID]string{nodes[0]: "5", nodes[1]: "9"}
 	for idx, node := range nodes {
 		kind, mode, version := "image", "text_to_image", catalog.ModelProfileVersionID
 		if idx == 1 {
@@ -189,15 +221,16 @@ func TestCanvasEditorConcurrentNodeOperationsHaveIndependentHistory(t *testing.T
 		}
 		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 			if err := tx.Exec(`INSERT INTO canvas.node(id,document_id,title,node_type,node_action,input_revision,content_version,config,x,y,width,height)
-		VALUES(?,?,?,?,'resource',3,5,jsonb_build_object('editor','{"schemaVersion":1}'::jsonb,'draft',jsonb_build_object('composer',jsonb_build_object(
+		VALUES(?,?,?,?,'resource',3,?,jsonb_build_object('editor','{"schemaVersion":1}'::jsonb,'draft',jsonb_build_object('composer',jsonb_build_object(
 		'schemaVersion',1,'document','{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"并行测试"}]}]}'::jsonb,
-		'references','[]'::jsonb,'modelVersion',?::text,'mode',?::text,'params','{}'::jsonb,'labelState','{"highWater":{"image":0,"video":0,"audio":0,"subject":0},"allocations":{}}'::jsonb))),0,0,300,300)`, node, canvasID, kind, kind, version.String(), mode).Error; err != nil {
+		'references','[]'::jsonb,'modelVersion',?::text,'mode',?::text,'params','{}'::jsonb,'labelState','{"highWater":{"image":0,"video":0,"audio":0,"subject":0},"allocations":{}}'::jsonb))),0,0,300,300)`, node, canvasID, kind, kind, versions[node], version.String(), mode).Error; err != nil {
 				return err
 			}
 			return tx.Exec(`INSERT INTO canvas.node_input(node_id,input_revision,draft,created_by) SELECT id,input_revision,config->'draft',? FROM canvas.node WHERE id=?`, actor.ID, node).Error
 		}))
 	}
-	store := editorOperationStore(db)
+	trace := &editorContentVersionTrace{Interface: logger.Default.LogMode(logger.Silent), nodes: nodes}
+	store := editorOperationStore(db.Session(&gorm.Session{Logger: trace}))
 	epoch := int64(0)
 	var group errgroup.Group
 	for _, node := range nodes {
@@ -212,6 +245,8 @@ func TestCanvasEditorConcurrentNodeOperationsHaveIndependentHistory(t *testing.T
 		})
 	}
 	require.NoError(t, group.Wait())
+	require.EqualValues(t, 4, trace.lockedReads.Load(), "each quote and confirmation must read the source versions under the same lock")
+	require.Zero(t, trace.separateReads.Load(), "submission must use the version from its locked input snapshot")
 	page, err := store.ListPublicTasks(t.Context(), actor, operationapp.ListTasksInput{ProjectID: project, CanvasID: &canvasID, Limit: 20})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 2)
@@ -223,7 +258,7 @@ func TestCanvasEditorConcurrentNodeOperationsHaveIndependentHistory(t *testing.T
 		require.EqualValues(t, 7, item.Source.Revision)
 		detail, err := store.ReadPublicTask(t.Context(), actor, project, item.ID)
 		require.NoError(t, err)
-		require.Equal(t, "5", detail.TargetContentVersion)
+		require.Equal(t, versions[item.Source.NodeID], detail.TargetContentVersion)
 		got = append(got, item.Source.NodeID)
 	}
 	require.ElementsMatch(t, nodes, got)

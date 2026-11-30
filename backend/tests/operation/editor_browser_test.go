@@ -12,11 +12,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	cataloghttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/http"
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
+	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	mediahttp "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/http"
 	mediapg "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -58,7 +61,9 @@ func TestEditorBrowserFixture(t *testing.T) {
 	mediahttp.NewHandler(mediaapp.NewAssetQuery(mediapg.NewScopedStore(db, app.NewMediaScopeAccess)), func(*gin.Context) (mediaapp.Actor, error) {
 		return mediaapp.Actor{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch, PlatformEpoch: actor.PlatformEpoch}, nil
 	}).Register(api)
-	prompthttp.NewDraftHandler(editorDraftStore(db).DraftStore, operationPromptHTTPActor).Register(api)
+	prompthttp.NewDraftHandler(editorDraftStore(db), func(c *gin.Context) (promptapp.Actor, error) {
+		return promptwire.ActorFromPrincipal(identityhttp.Principal(c)), nil
+	}).Register(api)
 	store := editorOperationStore(db)
 	operationhttp.NewSubmissionHandler(store).Register(api)
 	operationhttp.NewHandler(operationhttp.Dependencies{FreeQuote: operationapp.NewCreateFreeQuoteCommand(store), Confirm: operationapp.NewConfirmSingleQuoteCommand(store), Query: operationapp.NewPublicQuery(store)}).Register(api)

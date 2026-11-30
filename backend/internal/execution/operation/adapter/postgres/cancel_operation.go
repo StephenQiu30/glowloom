@@ -63,24 +63,19 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 			}
 			return nil
 		}
-		status, err := lockControlTarget(tx, input)
+		target, err := s.lockControlTarget(tx, input)
 		if err != nil {
 			return err
 		}
-		if input.Action == "recover" {
-			outcome, readErr := readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(status))
-			if readErr != nil {
-				return readErr
+		if target.deliveryReady {
+			result = application.WorkflowControlResult{RequestID: requestID, TargetID: input.TargetID, TargetType: input.TargetType, Action: input.Action, Accepted: false}
+			body, err := json.Marshal(result)
+			if err != nil {
+				return err
 			}
-			if outcome.DeliveryState == "ready" {
-				result = application.WorkflowControlResult{RequestID: requestID, TargetID: input.TargetID, TargetType: input.TargetType, Action: input.Action, Accepted: false}
-				body, err := json.Marshal(result)
-				if err != nil {
-					return err
-				}
-				return tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,202,?::jsonb,now()+interval '24 hours')`, uuid.New(), actor.ID, input.RequestID, hash, string(body)).Error
-			}
+			return tx.Exec(`INSERT INTO infra.idempotency_record(id,actor_id,idem_key,request_hash,status_code,response_body,expires_at) VALUES(?,?,?,?,202,?::jsonb,now()+interval '24 hours')`, uuid.New(), actor.ID, input.RequestID, hash, string(body)).Error
 		}
+		status := target.status
 
 		now := time.Now().UTC()
 		eventID := uuid.New()
@@ -130,7 +125,12 @@ func (s *Store) RequestWorkflowControl(ctx context.Context, actor identityapp.Pr
 	return result, err
 }
 
-func lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (string, error) {
+type lockedControlTarget struct {
+	status        string
+	deliveryReady bool
+}
+
+func (s *Store) lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (lockedControlTarget, error) {
 	var row struct {
 		Status            string
 		PausedReason      *string
@@ -148,44 +148,46 @@ func lockControlTarget(tx *gorm.DB, input application.WorkflowControlInput) (str
 		read = tx.Raw(`SELECT status,paused_reason,cancel_requested_at FROM operation.batch WHERE id=?::uuid AND project_id=?::uuid AND NOT is_delete FOR UPDATE`, input.TargetID, input.ProjectID).Scan(&row)
 	}
 	if read.Error != nil {
-		return "", fmt.Errorf("lock workflow control target: %w", read.Error)
+		return lockedControlTarget{}, fmt.Errorf("lock workflow control target: %w", read.Error)
 	}
 	if read.RowsAffected != 1 {
-		return "", application.ErrPublicNotFound
+		return lockedControlTarget{}, application.ErrPublicNotFound
 	}
+	target := lockedControlTarget{status: row.Status}
 	switch {
 	case input.TargetType == "operation" && input.Action == "recover":
-		outcome, err := readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status))
+		outcome, err := s.readBillingOutcome(tx, input.ProjectID, input.TargetID, domain.Status(row.Status), nil)
 		if err != nil {
-			return "", err
+			return lockedControlTarget{}, err
 		}
 		if domain.Status(row.Status).IsTerminal() && outcome.ReconciliationRequired {
-			return "", application.ErrWorkflowControlConflict
+			return lockedControlTarget{}, application.ErrWorkflowControlConflict
 		}
-		if domain.Status(row.Status).IsTerminal() && outcome.DeliveryState != "ready" {
-			allowed, err := originalDeliveryAllowed(tx, input.TargetID)
+		target.deliveryReady = outcome.DeliveryState == "ready"
+		if domain.Status(row.Status).IsTerminal() && !target.deliveryReady {
+			allowed, err := originalDeliveryAllowed(tx, input.ProjectID, input.TargetID, outcome)
 			if err != nil {
-				return "", err
+				return lockedControlTarget{}, err
 			}
 			if !allowed {
-				return "", application.ErrWorkflowControlConflict
+				return lockedControlTarget{}, application.ErrWorkflowControlConflict
 			}
 		}
-		if outcome.DeliveryState != "ready" && outcome.DeliveryState != "recoverable" {
-			return "", application.ErrWorkflowControlConflict
+		if !target.deliveryReady && outcome.DeliveryState != "recoverable" {
+			return lockedControlTarget{}, application.ErrWorkflowControlConflict
 		}
 	case input.TargetType == "operation":
 		if row.Status != string(domain.StatusConfirmed) && (row.Status != string(domain.StatusSubmitted) || !row.SupportsCancel) {
-			return "", application.ErrWorkflowControlConflict
+			return lockedControlTarget{}, application.ErrWorkflowControlConflict
 		}
 	case input.Action == "cancel":
 		if row.Status != string(domain.BatchStatusConfirmed) && row.Status != string(domain.BatchStatusRunning) {
-			return "", application.ErrWorkflowControlConflict
+			return lockedControlTarget{}, application.ErrWorkflowControlConflict
 		}
 	case row.Status != string(domain.BatchStatusRunning) || row.PausedReason == nil || row.CancelRequestedAt != nil:
-		return "", application.ErrWorkflowControlConflict
+		return lockedControlTarget{}, application.ErrWorkflowControlConflict
 	}
-	return row.Status, nil
+	return target, nil
 }
 
 var _ application.WorkflowControlStore = (*Store)(nil)

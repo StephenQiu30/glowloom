@@ -18,11 +18,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { validateUpload } from "@/components/media/library";
 import { isProjectID } from "@/components/projects/project";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-  RequestError,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { subjectError, type SelectedSubjectMedia } from "./unified-contracts";
 import { subjectSourceKind } from "./unified-source-contracts";
 const extensions = {
@@ -68,10 +64,7 @@ export function UnifiedSubjectSourceUpload({
   );
   const file = entries[0]?.file ?? null;
   const selectionLimit = onUploadedMany ? maxFiles : 1;
-  const identity = useRef({
-    scope: getScopeGeneration(),
-    session: getSessionGeneration(),
-  });
+  const [identity] = useState(captureRequestContext);
   const [reviewed, setReviewed] = useState(false);
   const [pending, setPending] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -123,10 +116,7 @@ export function UnifiedSubjectSourceUpload({
       busy.current
     )
       return;
-    if (
-      identity.current.scope !== getScopeGeneration() ||
-      identity.current.session !== getSessionGeneration()
-    ) {
+    if (!identity.isCurrent()) {
       setError("当前登录或空间已变化，请返回设置后重新选择文件。");
       return;
     }
@@ -136,16 +126,11 @@ export function UnifiedSubjectSourceUpload({
     setProgress(null);
     const controller = new AbortController();
     request.current = controller;
-    const scope = getScopeGeneration(),
-      session = getSessionGeneration();
-    const current = () =>
-      !controller.signal.aborted &&
-      scope === getScopeGeneration() &&
-      session === getSessionGeneration();
+    const { signal, isCurrent } = captureRequestContext(controller.signal);
     const batch = [...entries];
     try {
       for (let index = 0; index < batch.length; index++) {
-        if (!current()) return;
+        if (!isCurrent()) return;
         const entry = batch[index];
         if (entry.media) continue;
         const result = await uploadSubjectSource(
@@ -153,9 +138,9 @@ export function UnifiedSubjectSourceUpload({
           entry.file,
           {
             headers: { "Idempotency-Key": entry.key },
-            signal: controller.signal,
+            signal,
             onUploadProgress: (event) => {
-              if (current() && event.total)
+              if (isCurrent() && event.total)
                 setProgress(
                   Math.min(
                     100,
@@ -168,7 +153,7 @@ export function UnifiedSubjectSourceUpload({
             },
           },
         );
-        if (!current()) return;
+        if (!isCurrent()) return;
         const asset = result.asset;
         if (
           !isProjectID(asset?.id) ||
@@ -194,7 +179,7 @@ export function UnifiedSubjectSourceUpload({
         };
         setEntries([...batch]);
       }
-      if (!current()) return;
+      if (!isCurrent()) return;
       const media = batch.map((entry) => entry.media!);
       const issue =
         media.length > 1 && onUploadedMany
@@ -203,7 +188,7 @@ export function UnifiedSubjectSourceUpload({
       setUncertain(false);
       if (issue) setError(issue);
     } catch (reason) {
-      if (current()) {
+      if (isCurrent()) {
         setError(
           reason instanceof RequestError && reason.status === 403
             ? "当前空间没有上传权限。"

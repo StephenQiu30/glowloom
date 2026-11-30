@@ -31,11 +31,14 @@ vi.mock("@/components/media/project-media", () => ({
 const locate = vi.fn();
 const projectId = "11111111-1111-4111-8111-111111111111",
   canvasId = "22222222-2222-4222-8222-222222222222",
-  id = "33333333-3333-4333-8333-333333333333";
+  id = "33333333-3333-4333-8333-333333333333",
+  scopeId = "44444444-4444-4444-8444-444444444444";
 function History() {
   return (
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
-      <CanvasMediaContext value={{ projectId, canvasId, bindingRevision: "1" }}>
+      <CanvasMediaContext
+        value={{ projectId, canvasId, scopeId, bindingRevision: "1" }}
+      >
         <CanvasHistoryDialog onLocate={locate}>
           <button>历史入口</button>
         </CanvasHistoryDialog>

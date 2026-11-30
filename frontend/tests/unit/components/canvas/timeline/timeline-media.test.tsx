@@ -1,23 +1,9 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useTimelineMedia } from "@/components/canvas/timeline/use-timeline-media";
-import { RequestError } from "@/lib/request";
-const fake = vi.hoisted(() => ({
-  get: vi.fn(),
-  scope: 0,
-  session: 0,
-  listeners: new Set<() => void>(),
-}));
+import { RequestError, setCreationScope, setCSRFToken } from "@/lib/request";
+const fake = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/api/media", () => ({ getMediaPreview: fake.get }));
-vi.mock("@/lib/request", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/request")>()),
-  getScopeGeneration: () => fake.scope,
-  getSessionGeneration: () => fake.session,
-  subscribeContextChange: (fn: () => void) => {
-    fake.listeners.add(fn);
-    return () => fake.listeners.delete(fn);
-  },
-}));
 const project = "11111111-1111-4111-8111-111111111111";
 const asset = "22222222-2222-4222-8222-222222222222";
 const receipt = (url = "https://media.example/one.png") => ({
@@ -28,11 +14,12 @@ const receipt = (url = "https://media.example/one.png") => ({
 beforeEach(() => {
   vi.useFakeTimers();
   fake.get.mockReset();
-  fake.scope = 0;
-  fake.session = 0;
+  setCreationScope("opening-space");
 });
 afterEach(() => {
   cleanup();
+  setCSRFToken(null);
+  setCreationScope(null);
   vi.useRealTimers();
 });
 it("refreshes before expiration and clears failed media until an explicit retry succeeds", async () => {
@@ -57,31 +44,37 @@ it("refreshes before expiration and clears failed media until an explicit retry 
   expect(view.result.current.media[asset].url).toContain("new.png");
   expect(view.result.current.error).toBe("");
 });
-it("cancels a stale identity's request and refuses its late response", async () => {
-  let resolve!: (value: ReturnType<typeof receipt>) => void;
-  fake.get
-    .mockReturnValueOnce(
-      new Promise((done) => {
-        resolve = done;
-      }),
-    )
-    .mockRejectedValueOnce(new Error("new identity"));
-  const view = renderHook(() =>
-    useTimelineMedia(project, "canvas/node", JSON.stringify([asset])),
-  );
-  await act(async () => {});
-  const signal = fake.get.mock.calls[0][1].signal as AbortSignal;
-  await act(async () => {
-    fake.session++;
-    fake.listeners.forEach((listener) => listener());
-  });
-  expect(signal.aborted).toBe(true);
-  await act(async () => {
-    resolve(receipt());
-  });
-  expect(view.result.current.media).toEqual({});
-  expect(view.result.current.error).toBe("素材读取失败，请重试。");
-});
+it.each(["space", "session"] as const)(
+  "%s 退休同步取消原读取，旧实例无法重发，新实例按当前授权读取",
+  async (retirement) => {
+    const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
+    fake.get.mockReturnValueOnce(pending.promise).mockResolvedValue(receipt());
+    const view = renderHook(
+      ({ owner }) => useTimelineMedia(project, owner, JSON.stringify([asset])),
+      { initialProps: { owner: "canvas/node" } },
+    );
+    await act(async () => {});
+    const signal = fake.get.mock.calls[0][1].signal as AbortSignal;
+    act(() => {
+      if (retirement === "space") setCreationScope("second");
+      else {
+        setCSRFToken("next-session");
+        setCreationScope("second");
+      }
+      expect.soft(signal.aborted).toBe(true);
+    });
+    await act(async () => pending.resolve(receipt()));
+    await act(async () => view.result.current.retry());
+    expect(fake.get).toHaveBeenCalledOnce();
+    expect(view.result.current.media).toEqual({});
+    expect(view.result.current.error).toBe("");
+
+    view.rerender({ owner: "new-canvas/node" });
+    await act(async () => {});
+    expect(fake.get).toHaveBeenCalledTimes(2);
+    expect(view.result.current.media[asset].url).toContain("one.png");
+  },
+);
 it("removes old assets immediately when the requested set changes and cleans up refresh timers", async () => {
   fake.get.mockResolvedValue(receipt());
   const view = renderHook(
@@ -106,11 +99,41 @@ it("stops exposing an expired URL when its refresh has not returned", async () =
     useTimelineMedia(project, "canvas/node", JSON.stringify([asset])),
   );
   await act(async () => {});
+  const source = view.result.current.media[asset];
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(100000);
+    await vi.advanceTimersByTimeAsync(90000);
   });
+  expect(source.signal?.aborted).toBe(false);
+  expect(fake.get).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10000);
+  });
+  expect(source.signal?.aborted).toBe(true);
   expect(view.result.current.media).toEqual({});
   expect(view.result.current.error).toContain("过期");
+});
+
+it("退休时丢弃等待并发名额的旧素材，即使传输忽略中止", async () => {
+  const ids = Array.from({ length: 12 }, (_, index) => `asset-${index}`);
+  const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
+  fake.get.mockReturnValue(pending.promise);
+  const view = renderHook(() =>
+    useTimelineMedia(project, "canvas/node", JSON.stringify(ids)),
+  );
+  await act(async () => {});
+  expect(fake.get).toHaveBeenCalledTimes(6);
+  act(() => setCreationScope("other-space"));
+  expect(
+    fake.get.mock.calls.every(([, options]) => options.signal.aborted),
+  ).toBe(true);
+  await act(async () => pending.resolve(receipt()));
+  await act(async () => {
+    view.result.current.retry();
+    await vi.advanceTimersByTimeAsync(120000);
+  });
+  expect(fake.get).toHaveBeenCalledTimes(6);
+  expect(view.result.current.media).toEqual({});
+  expect(view.result.current.errors).toEqual({});
 });
 
 it("isolates a failed asset while retaining successful preview media", async () => {
@@ -228,4 +251,34 @@ it("translates repeated service failures without exposing internal codes or hidi
   expect(view.result.current.media[asset].url).toContain("one.png");
   expect(Object.keys(view.result.current.errors)).toHaveLength(2);
   expect(view.result.current.error).toBe("素材服务暂时不可用，请稍后重试。");
+});
+
+it("素材集合恢复或退出全屏时，不重新显示已退休的同键回执", async () => {
+  const replacement = Promise.withResolvers<ReturnType<typeof receipt>>();
+  fake.get
+    .mockResolvedValueOnce(receipt())
+    .mockReturnValue(replacement.promise);
+  const ids = JSON.stringify([asset]);
+  const view = renderHook(
+    ({ clips, enabled }) =>
+      useTimelineMedia(project, "canvas/node", clips, enabled),
+    { initialProps: { clips: ids, enabled: true } },
+  );
+  await act(async () => {});
+  const original = view.result.current.media[asset];
+  expect(original.url).toContain("one.png");
+  view.rerender({ clips: "[]", enabled: true });
+  view.rerender({ clips: ids, enabled: true });
+  expect(original.signal?.aborted).toBe(true);
+  expect(view.result.current.media).toEqual({});
+  await act(async () => {});
+  view.rerender({ clips: ids, enabled: false });
+  expect(fake.get.mock.calls[1][1].signal.aborted).toBe(true);
+  view.rerender({ clips: ids, enabled: true });
+  expect(view.result.current.media).toEqual({});
+  await act(async () =>
+    replacement.resolve(receipt("https://media.example/new.png")),
+  );
+  expect(view.result.current.media[asset].url).toContain("new.png");
+  expect(fake.get).toHaveBeenCalledTimes(3);
 });

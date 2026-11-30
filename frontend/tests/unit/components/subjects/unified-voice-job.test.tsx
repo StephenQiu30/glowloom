@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSubjectVoiceJob } from "@/components/subjects/unified-voice-job";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({
   options: vi.fn(),
   create: vi.fn(),
@@ -165,6 +166,32 @@ it("unrecorded并非失败证明，仅显式同键重试原创建，不换key", 
     api.create.mock.calls[1][1].headers["Idempotency-Key"],
   );
 });
+it("请求空间切换后，旧音色命令退出等待且无法手动恢复或重试", async () => {
+  setCreationScope(scope);
+  try {
+    api.create.mockRejectedValueOnce(new Error("network"));
+    const { result } = setup();
+    await act(async () => {
+      await result.current.begin();
+    });
+    api.command.mockResolvedValue({ state: "unrecorded" });
+    await act(async () => {
+      await result.current.recover();
+    });
+    expect(result.current.phase).toBe("unrecorded");
+    await act(async () => {
+      setCreationScope(actor);
+      await result.current.retryOriginal();
+      await result.current.recover();
+    });
+    expect(api.create).toHaveBeenCalledOnce();
+    expect(api.command).toHaveBeenCalledOnce();
+    expect(result.current.phase).toBe("idle");
+    expect(result.current.active).toBe(false);
+  } finally {
+    setCreationScope(null);
+  }
+});
 it("供应商unknown只恢复读取，不能通过重新生成自动换key", async () => {
   api.create.mockImplementation(async (body) => job(body, "unknown"));
   const { result } = setup();
@@ -245,6 +272,27 @@ it("卸载取消轮询，晚响应不把音色写回另一份草稿", async () =
   });
   expect(ready).not.toHaveBeenCalled();
   expect(api.get).not.toHaveBeenCalled();
+});
+
+it("请求空间切换后，排队中的轮询不会在新空间查询旧音色任务", async () => {
+  setCreationScope(scope);
+  try {
+    const { result, ready } = setup();
+    await act(async () => {
+      await result.current.begin();
+    });
+    expect(result.current.phase).toBe("waiting");
+    const body = api.create.mock.calls[0][0];
+    api.get.mockResolvedValue({ ...job(body, "succeeded"), revision: 2 });
+    await act(async () => {
+      setCreationScope(actor);
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(api.get).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
+  } finally {
+    setCreationScope(null);
+  }
 });
 
 it("读取中断保留同job，恢复成功不再创建任务", async () => {

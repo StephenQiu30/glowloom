@@ -94,12 +94,13 @@ func (s *ProjectContentAccessStore) authorizeStatus(ctx context.Context, actor i
 		return application.ProjectContentAccess{}, workspacesource.ErrProjectNotFound
 	}
 	query := `SELECT id AS project_id,org_id,owner_scope_id,revision,status FROM workspace.project WHERE id=? AND org_id=? AND NOT is_delete`
+	args := []any{projectID, actor.OrgID}
 	if copying {
 		query += ` AND status='copying'`
 	} else {
-		query += ` AND status IN ('active','archived')`
+		query += ` AND status IN ?`
+		args = append(args, readableProjectStates())
 	}
-	args := []any{projectID, actor.OrgID}
 	query += ` AND owner_scope_id=?`
 	args = append(args, ownerScope)
 	if write {

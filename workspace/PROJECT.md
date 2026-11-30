@@ -19,7 +19,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-同仓独立的 `agent/` 使用 Node.js 24 和 TypeScript strict ESM。已确定以 Pi 构建整个 Agent 服务。制作人与专家用 `@earendil-works/pi-agent-core` 执行模型和工具循环，模型经宿主的调用适配器进入 Agent 网关，由 Vercel AI SDK 与获准 Provider 执行。长任务采用 Temporal，生产实现建议使用原生 TypeScript SDK。固定模板另测 Mastra 的 Temporal 适配器。当前 Compose 和 Agent 依赖尚未接入 Temporal，现有 Mastra 承接旧工作流，Vercel AI SDK 已接入当前 Go 网关。既有 Provider 和预算中间件在 Pi 迁移中继续复用。迁移次序和协议边界见[设计48 完整选型表](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。
+同仓独立的 `agent/` 使用 Node.js 24 和 TypeScript strict ESM。已确定以 Pi 构建整个 Agent 服务。制作人与专家用 `@earendil-works/pi-agent-core` 执行模型和工具循环，模型经宿主的调用适配器进入 Agent 网关，由 Vercel AI SDK 与获准 Provider 执行。Compose 已接入 Temporal，当前长审批任务采用原生 TypeScript SDK。现有 Mastra 承接旧工作流，Pi 复用已接入 Go 网关的 Vercel AI SDK Provider 与预算中间件。迁移次序和协议边界见[设计48 完整选型表](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。
 
 `agent/`、Compose 服务与 CI 作业均使用 `agent`，镜像为 `glowloom/agent`。Go 通过内部 gRPC（`:4402`）启动运行，健康探针沿用 `:4401`。Agent 通过 Go 内部 MCP 访问受权业务工具。目标架构由 Temporal 保存长流程执行历史。Agent 经 Kysely 和 `pg` 在受限的 `agent` schema 中保存会话、资源快照、事件投影以及 Go 审批和业务回执的引用。织光应用表统一由 `backend/db/schema.sql` 定义。Temporal 基础设施的持久化由 Temporal 部署管理。内容质量与恢复使用独立评分器和 Vitest 验证，运行追踪接入 OTel 与自托管 Langfuse。目录和编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
 
@@ -60,7 +60,7 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 | 范围        | 适用检查                                                                                                                                                                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Go 实现     | gofmt、goimports、go vet、golangci-lint、go test -race、govulncheck；相应契约生成一致性                                                                                                                 |
-| 前端实现    | 在 frontend 执行 pnpm exec eslint .、pnpm exec prettier --check .、pnpm exec next typegen、pnpm exec tsc --noEmit、pnpm exec vitest run、pnpm exec next build；交互变化补浏览器验证                     |
+| 前端实现    | 在 frontend 执行 pnpm format:check、pnpm exec eslint .、pnpm exec next typegen、pnpm exec tsc --noEmit、pnpm exec vitest run、pnpm exec next build；交互变化补浏览器验证                                |
 | Agent 服务  | 在 agent 独立执行 TypeScript strict、lint、单元/官方 Storage conformance、真实隔离 PostgreSQL 与跨服务测试及构建；Go Agent 边界保留 backend/tests；验证根 owner/grant、可靠控制投递、SSE 一致性与无兼容 |
 | Canvas 服务 | 在 `canvas/` 执行 `pnpm typecheck`、`pnpm check` 和 `pnpm test`，并验证 Go 内部 HTTP 和前端共享包导出。编辑器源在 frontend 由 ESLint 和 Next.js 生产构建检查，包边界与交互由 Vitest 验证。              |
 | 文档        | Markdown 格式、相对链接与锚点、来源路径、需求/验收对应关系、陈述与源码一致；第三方许可原文保持不变                                                                                                      |
@@ -69,7 +69,7 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 - Backend 运行一次 `go test -race -count=1 ./...`，覆盖 Go 默认 vet、编译、竞态和跨服务协议。Canvas 的 `pnpm test` 同时构建生产入口，供后续 Go 测试直接使用。隔离 PostgreSQL、COS 协议夹具和 FFmpeg 提供实际集成依赖。
 - Agent 执行类型检查、ESLint、Vitest、评测和生产编译。画布 Skill 运行测试使用独立 PostgreSQL 测试库与受限角色，Go 边界测试覆盖 gRPC 合同。
-- Frontend 构建共享 Canvas 包后运行全量 Vitest，最多两个 worker。一次 Next.js 生产构建完成 TypeScript 检查，并用 standalone 产物验证协作代理。
+- Frontend 构建共享 Canvas 包后检查 Prettier 和 ESLint，再运行全量 Vitest，最多两个 worker。一次 Next.js 生产构建完成 TypeScript 检查，并用 standalone 产物验证协作代理。Prettier 使用前端配置检查源码与手工维护资源。导演台紧凑动作数据按单文件保留原始字节，由实际夹具检查动作目录、骨骼轨道和四元数。
 
 格式、lint、专项安全扫描和容器镜像检查按改动范围执行。部署与真实供应商验收单独验证。
 

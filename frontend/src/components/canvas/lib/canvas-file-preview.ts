@@ -1,5 +1,4 @@
-import { getMediaPreview } from "@/api/media";
-import { requirePreview } from "@/components/media/library";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { readCanvasMedia } from "@/components/canvas/runtime/api/canvas-media-bff";
 import * as files from "@/components/canvas/runtime/api/file-bff";
 import { assetReviewRead } from "@/components/canvas/runtime/api/asset-review-bff";
@@ -21,24 +20,16 @@ export async function readCanvasFilePreviewGrant(
     publicRevision?: string | number;
   },
   context?: CanvasFilePreviewContext & { nodeId: string; referenceKey: string },
+  signal?: AbortSignal,
 ) {
-  if (context?.projectId) {
-    const value = await getMediaPreview({
-      pid: context.projectId,
-      asset_id: reference.fileId,
-    });
-    return {
-      url: requirePreview(value, reference.fileId),
-      expiresAt: Date.parse(value.expires_at!),
-    };
-  }
+  if (context?.projectId)
+    return readProjectMediaPreview(context.projectId, reference.fileId, signal);
   if (context) {
     const grant = unwrap(
-      await readCanvasMedia({
-        ...context,
-        fileId: reference.fileId,
-        version: reference.version,
-      }),
+      await readCanvasMedia(
+        { ...context, fileId: reference.fileId, version: reference.version },
+        { signal },
+      ),
     );
     if (!grant.url?.startsWith("/api/file/content?ticket="))
       throw new Error("画布素材读取授权无效");
@@ -46,24 +37,28 @@ export async function readCanvasFilePreviewGrant(
   }
   if (reference.publicAssetId && reference.publicRevision) {
     const grant = unwrap(
-      await assetReviewRead({
-        scope: "PUBLIC",
-        id: reference.publicAssetId,
-        revision: reference.publicRevision,
-        purpose: "PREVIEW",
-      }),
+      await assetReviewRead(
+        {
+          scope: "PUBLIC",
+          id: reference.publicAssetId,
+          revision: reference.publicRevision,
+          purpose: "PREVIEW",
+        },
+        { signal },
+      ),
     );
     if (!grant.url?.startsWith("/api/file/content?ticket="))
       throw new Error("公共素材读取授权无效");
     return ticketGrant(grant.url, grant.expiresSeconds);
   }
   const file = unwrap(
-    await files.getFileTransfer({ fileId: reference.fileId }),
+    await files.getFileTransfer({ fileId: reference.fileId }, { signal }),
   );
   if (file.status !== "READY" || file.version !== reference.version)
     throw new Error("画布引用的文件版本不可用");
+  signal?.throwIfAborted();
   const grant = unwrap(
-    await files.readFileTransfer({ fileId: reference.fileId }),
+    await files.readFileTransfer({ fileId: reference.fileId }, { signal }),
   );
   if (!grant.url?.startsWith("/api/file/content?ticket="))
     throw new Error("素材读取授权无效");

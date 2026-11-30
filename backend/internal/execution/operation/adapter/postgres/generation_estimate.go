@@ -32,7 +32,7 @@ func (s *Store) EstimateGeneration(ctx context.Context, actor identityapp.Princi
 		if err != nil {
 			return err
 		}
-		input, err := compileEditorInput(tx, application.CreateFreeQuoteInput{
+		input, _, err := s.compileEditorInput(ctx, tx, application.CreateFreeQuoteInput{
 			ProjectID:          projectID,
 			RequestID:          uuid.NewString(),
 			FreeQuoteItemInput: application.FreeQuoteItemInput{ForceRegenerate: regenerate},
@@ -59,7 +59,7 @@ func (s *Store) EstimateGeneration(ctx context.Context, actor identityapp.Princi
 			return application.ErrFreeQuoteModelMissing
 		}
 		if op.ReusedFromID == nil {
-			ready, err := commercialPriceReady(tx, op.PriceRuleVersionID)
+			ready, err := s.commercialPriceReady(ctx, tx, op.PriceRuleVersionID)
 			if err != nil {
 				return err
 			}

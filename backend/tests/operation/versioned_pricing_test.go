@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/google/uuid"
@@ -63,7 +64,7 @@ func TestKnownModelRuntimeRejectsLegacyOverbroadSchema(t *testing.T) {
 	version, err := candidate.OnboardingVersion(uuid.New(), uuid.New())
 	require.NoError(t, err)
 	version.ParamSchema = json.RawMessage(`[{"field":"size","label":"Size","component":"select","type":"string","enum":["2K","4K"],"default":"2K"}]`)
-	catalog := application.FreeQuoteCatalog{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, Price: pricingRule(catalogdomain.PricePerImage, `{"base_micros":120000}`, "CNY", "")}
+	catalog := catalogapp.QuoteModelSnapshot{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, Price: pricingRule(catalogdomain.PricePerImage, `{"base_micros":120000}`, "CNY", "")}
 	input := application.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: application.FreeQuoteItemInput{Capability: "image.generate", Mode: "text2image", Prompt: "云", OutputCount: 1, Params: json.RawMessage(`{"size":"4K"}`)}}
 	_, err = application.PrepareFreeQuote(input, catalog, nil, time.Now(), nil)
 	require.Error(t, err, "runtime must not trust an older overly broad published schema")

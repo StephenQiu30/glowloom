@@ -13,8 +13,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
-func readBillingOutcome(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status) (application.BillingOutcome, error) {
-	facts, err := readBillingFacts(tx, projectID, id, status)
+func (s *Store) readBillingOutcome(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status, attachedOutputs []deliveryOutput) (application.BillingOutcome, error) {
+	facts, err := s.readBillingFacts(tx, projectID, id, status, attachedOutputs)
 	if err != nil {
 		return application.BillingOutcome{}, err
 	}
@@ -23,7 +23,7 @@ func readBillingOutcome(tx *gorm.DB, projectID, id uuid.UUID, status domain.Stat
 
 // readBillingFacts is shared by authorized snapshots and lock-internal admission
 // vetoes. It validates the immutable ledger against reservation and lifecycle.
-func readBillingFacts(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status) (application.BillingOutcomeFacts, error) {
+func (s *Store) readBillingFacts(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status, attachedOutputs []deliveryOutput) (application.BillingOutcomeFacts, error) {
 	var row struct {
 		Status                                                    string
 		Amount, OperationSettled                                  *int64
@@ -55,7 +55,7 @@ func readBillingFacts(tx *gorm.DB, projectID, id uuid.UUID, status domain.Status
 	if err := tx.Raw(`SELECT response_summary->>'settlement_state' AS state FROM operation.provider_call WHERE operation_id=? AND project_id=? AND NOT is_delete AND jsonb_exists(response_summary,'settlement_state') ORDER BY create_time DESC,attempt DESC,id DESC LIMIT 1`, id, projectID).Scan(&observation).Error; err != nil {
 		return application.BillingOutcomeFacts{}, fmt.Errorf("read settlement observation: %w", err)
 	}
-	ready, deliveryConflict, err := readDeliveryReady(tx, projectID, id, status)
+	ready, deliveryConflict, err := s.readDeliveryReady(tx, projectID, id, status, attachedOutputs)
 	if err != nil {
 		return application.BillingOutcomeFacts{}, err
 	}

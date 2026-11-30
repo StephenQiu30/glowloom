@@ -41,7 +41,6 @@ import (
 	canvaslive "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/websocket"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	prompthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/http"
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	scripthttp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/http"
 	scriptobjects "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/objects"
@@ -168,7 +167,8 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mediaFactory := func(tx *gorm.DB) canvasapp.MediaReader {
 		return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
 	}
-	canvasStore := pgcanvas.NewScopedStore(database, mediaFactory, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources).WithCanvasUsage(canvaswire.NewInformationUsage)
+	canvasStore := pgcanvas.NewScopedStore(database, mediaFactory, mediawire.NewCanvasProjectAccess).
+		WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources)).WithCanvasUsage(canvaswire.NewInformationUsage)
 	canvasService := canvasapp.NewService(canvasStore)
 	canvashttp.NewHandler(canvasService).RegisterLocation(identityProtected)
 	live := canvaslive.NewHandler(canvaswire.SocketAuthority(database, auth), cfg.PublicOrigin)
@@ -235,23 +235,21 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	biblehttp.NewHandler(bibleapp.NewService(biblewire.ProvideBibleStoreWithObjects(database, subjectObjects.Registry(), parameterValidator), time.Now), resolveLegacyBibleActor).Register(protected)
 	mediahttp.NewAssetDownloadHandler(mediawire.ProvideAssetDownloads(database, subjectObjects.Routed), resolveLegacyMediaActor).Register(protected)
-	subjectStore := subjectwire.NewStore(database, subjectObjects)
+	voiceJobs := aigateway.NewVoiceJobs(gatewayRuntime)
+	subjectStore := subjectwire.NewStore(database, subjectObjects, voiceJobs.CapabilityInTransaction)
 	subjecthttp.NewHandler(subjectapp.NewService(subjectStore, time.Now), subjectStore).Register(protected)
-	subjecthttp.NewVoiceHandler(aigateway.NewVoiceJobs(gatewayRuntime)).Register(protected)
+	subjecthttp.NewVoiceHandler(voiceJobs).Register(protected)
 	subjecthttp.NewFileHandler(subjectwire.NewFiles(database, subjectObjects)).Register(protected)
 	subjecthttp.NewSourceHandler(subjectwire.NewSourceLibrary(database, subjectObjects, cfg.ObjectStorage.Access.PreviewTTL), uploadHandler).Register(protected)
 	cataloghttp.NewHandler(catalogapp.NewListModelsQuery(aigateway.Catalog{DB: database})).Register(protected)
 	workspacehttp.NewModelDefaultsHandler(workspaceapp.NewModelDefaultsService(aigateway.Defaults{Runtime: gatewayRuntime}, time.Now)).Register(protected)
-	prompthttp.NewHandler(promptapp.NewPreferences(operationwire.ProvidePromptPreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
-	prompthttp.NewDraftHandler(pgprompt.NewDraftStore(database, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources), resolveLegacyPromptActor).Register(protected)
+	prompthttp.NewHandler(promptapp.NewPreferences(promptwire.ProvidePreferenceStore(database), time.Now), resolveLegacyPromptActor).Register(identityProtected)
+	prompthttp.NewDraftHandler(promptwire.ProvideDraftStore(database, subjectwire.NewPromptSources), resolveLegacyPromptActor).Register(protected)
 	agentModel, agentRecover, err := ConfigureAgentBoundaryModel(database, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("configure agent model gateway: %w", err)
 	}
-	documentExtractor, err := scriptwire.ProvideSourceExtractor(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("configure Creation extraction: %w", err)
-	}
+	documentExtractor := scriptwire.NewSourceExtractor()
 	if err := RegisterAgentBoundary(socketLifetime, router, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger); err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}
@@ -298,10 +296,7 @@ func resolveLegacyPromptActor(c *gin.Context) (promptapp.Actor, error) {
 	if actor.ID == uuid.Nil || actor.SessionID == uuid.Nil || actor.CredentialEpoch < 1 {
 		return promptapp.Actor{}, promptapp.ErrSessionInvalid
 	}
-	return promptapp.Actor{
-		ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID,
-		SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch,
-	}, nil
+	return promptwire.ActorFromPrincipal(actor), nil
 }
 
 func resolveLegacyBibleActor(c *gin.Context) (bibleapp.Actor, error) {

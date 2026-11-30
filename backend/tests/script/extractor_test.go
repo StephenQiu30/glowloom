@@ -12,10 +12,12 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+	documentapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/document/application"
+
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/transform"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	scriptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -58,7 +60,7 @@ func TestScriptExtractorTXTEncodingsPreserveCanonicalScalars(t *testing.T) {
 		{"GB18030", gb, domain.NormalizeText(gbText)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, err := extract.NewExtractor().Extract(context.Background(), inputFile(t, tc.data, "text/plain"))
+			result, err := scriptwire.NewSourceExtractor().Extract(context.Background(), inputFile(t, tc.data, "text/plain"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,14 +74,14 @@ func TestScriptExtractorTXTEncodingsPreserveCanonicalScalars(t *testing.T) {
 
 func TestScriptExtractorRejectsReplacementAndChangedBytes(t *testing.T) {
 	for _, data := range [][]byte{{0xff}, {0x81}, {0x81, 0x30, 0x81}, {0xff, 0xfe, 0x00, 0xd8}, {0xfe, 0xff, 0xdc, 0x00}, {0, 1}} {
-		if _, err := extract.NewExtractor().Extract(context.Background(), inputFile(t, data, "text/plain")); !errors.Is(err, scriptapp.ErrExtractionFailed) {
+		if _, err := scriptwire.NewSourceExtractor().Extract(context.Background(), inputFile(t, data, "text/plain")); !errors.Is(err, scriptapp.ErrExtractionFailed) {
 			t.Errorf("bad encoding accepted %x: %v", data, err)
 		}
 	}
 	f := inputFile(t, []byte("正文"), "text/plain")
 	f.SHA256 = strings.Repeat("0", 64)
-	if _, err := extract.NewExtractor().Extract(context.Background(), f); !errors.Is(err, scriptapp.ErrExtractionFailed) {
-		t.Fatal("accepted changed frozen bytes")
+	if _, err := scriptwire.NewSourceExtractor().Extract(context.Background(), f); !errors.Is(err, scriptapp.ErrExtractionFailed) || !errors.Is(err, documentapp.ErrExtractionFailed) {
+		t.Fatalf("changed frozen bytes must preserve both extraction errors: %v", err)
 	}
 }
 
@@ -109,7 +111,7 @@ func docxFile(t *testing.T, body string) []byte {
 
 func TestScriptExtractorDOCXPreservesParagraphFormattingAndWarnings(t *testing.T) {
 	body := `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:jc w:val="center"/></w:pPr><w:r><w:t>第1集</w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/><w:i/><w:u w:val="single"/><w:color w:val="D97706"/><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve"> 人😀 </w:t><w:br/><w:t>尾</w:t></w:r><w:r><w:drawing/></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>表内</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
-	result, err := extract.NewExtractor().Extract(context.Background(), inputFile(t, docxFile(t, body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
+	result, err := scriptwire.NewSourceExtractor().Extract(context.Background(), inputFile(t, docxFile(t, body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,13 +135,13 @@ func TestScriptExtractorDOCXPreservesParagraphFormattingAndWarnings(t *testing.T
 
 func TestScriptExtractorDOCXFailureAndCancellation(t *testing.T) {
 	for _, body := range []string{`<w:p><w:r><w:t>broken`, `<!DOCTYPE x [<!ENTITY boom SYSTEM "http://example.test/a">]><w:p><w:r><w:t>&boom;</w:t></w:r></w:p>`} {
-		if _, err := extract.NewExtractor().Extract(context.Background(), inputFile(t, docxFile(t, body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")); !errors.Is(err, scriptapp.ErrExtractionFailed) {
+		if _, err := scriptwire.NewSourceExtractor().Extract(context.Background(), inputFile(t, docxFile(t, body), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")); !errors.Is(err, scriptapp.ErrExtractionFailed) {
 			t.Fatalf("invalid DOCX accepted: %v", err)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := extract.NewExtractor().Extract(ctx, inputFile(t, []byte("内容"), "text/plain")); !errors.Is(err, context.Canceled) {
+	if _, err := scriptwire.NewSourceExtractor().Extract(ctx, inputFile(t, []byte("内容"), "text/plain")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel ignored: %v", err)
 	}
 }
@@ -184,7 +186,7 @@ func TestScriptExtractorDOCXRejectsSpoofedMainPartRelationship(t *testing.T) {
 				t.Fatal(err)
 			}
 			file := inputFile(t, buffer.Bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-			if _, err := extract.NewExtractor().Extract(t.Context(), file); err == nil {
+			if _, err := scriptwire.NewSourceExtractor().Extract(t.Context(), file); err == nil {
 				t.Fatal("spoofed standard Word container accepted")
 			}
 		})

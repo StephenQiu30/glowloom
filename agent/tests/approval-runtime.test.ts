@@ -18,7 +18,7 @@ import { InMemoryEventBus } from '../src/sessions/event-bus.js';
 import { SessionService } from '../src/sessions/service.js';
 import { SessionStore } from '../src/sessions/store.js';
 import { SkillRegistry } from '../src/skills/loader.js';
-import { runIdentifier } from '../src/skills/run-skills.js';
+import { runIdentifier } from '../src/business/run-identity.js';
 import type { TemporalRunGateway } from '../src/temporal/contracts.js';
 import { connectTemporalRuns } from '../src/temporal/runtime.js';
 

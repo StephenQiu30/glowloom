@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -13,13 +15,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	mediahttp "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/http"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
 func TestUploadStorePersistsHumanEvidenceAndExactReplay(t *testing.T) {
@@ -138,15 +144,35 @@ func TestUploadStoreRechecksArchiveAndRejectsForeignProject(t *testing.T) {
 		t.Fatalf("foreign project upload permission=%v", err)
 	}
 	objects := &uploadObjectsFake{}
+	probes := 0
 	prober := archiveUploadProber{afterProbe: func() error {
+		probes++
 		return database.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, project).Error
 	}}
 	service := mediaFixtureMockUpload(t, database, store, nil, prober, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, objects)
 	in := uploadInput(t)
 	in.Actor = mediaActor(actor)
 	in.Request.ProjectID = project
-	if _, err := fixtureProjectUpload(t.Context(), service, in); !errors.Is(err, pgmedia.ErrProjectStateConflict) {
+	if _, err := fixtureProjectUpload(t.Context(), service, in); !errors.Is(err, mediaapp.ErrProjectStateConflict) || !errors.Is(err, domain.ErrMediaStateConflict) || !errors.Is(err, workspacedomain.ErrProjectStateConflict) {
 		t.Fatalf("mid-upload archive error=%v", err)
+	}
+	if err := database.Exec(`UPDATE workspace.project SET status='active' WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.Use(httpapi.Middleware("http://localhost:3000"))
+	group := router.Group("/api", func(c *gin.Context) { c.Set("principal", mediaActor(actor)) })
+	mediahttp.NewUploadHandler(service, fixtureMediaActor).Register(group)
+	request := uploadHTTPRequest(t, []string{"local_review_confirmed=true", "file"})
+	request.URL.Path = "/api/projects/" + project.String() + "/media/uploads"
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	var problem httpapi.Problem
+	if err := json.Unmarshal(response.Body.Bytes(), &problem); err != nil || response.Code != http.StatusConflict || problem.Code != "project_state_conflict" {
+		t.Fatalf("archived upload HTTP contract: %d %s (%v)", response.Code, response.Body.String(), err)
+	}
+	if probes != 2 {
+		t.Fatalf("both requests must reach probing before archive, reached %d times", probes)
 	}
 	var count int64
 	if err := database.Raw(`SELECT count(*) FROM media.media_asset WHERE project_id=?`, project).Scan(&count).Error; err != nil || count != 0 || len(objects.items) != 0 {

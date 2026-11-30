@@ -20,6 +20,7 @@ import (
 	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	ophttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -56,7 +57,7 @@ func TestRoutePoolPublication(t *testing.T) {
 		}
 		require.NoError(t, conn.DB.Exec(`INSERT INTO catalog.model_release(id,model_id,model_version_id,price_version_id,config_version_id,status,upstream_cost) VALUES(?,?,?,?,?,'active','{"currency":"CNY","max_micros":7560000}')`, release, model, version, sale, connection.Config.ID).Error)
 		require.NoError(t, conn.DB.Exec("UPDATE catalog.model_profile SET active_release_id=? WHERE id=?", release, model).Error)
-		seedOnboardingModeEvidence(t, conn.DB, project, cred.ID, catalogapp.OnboardingReleaseReview{ModelRelease: catalogapp.ModelRelease{ID: release}}, "text2video")
+		catalogfixture.SeedReleaseModeEvidence(t, conn.DB, project, cred.ID, release, "text2video")
 		releases = append(releases, release)
 	}
 	expected := catalogapp.PoolPublication{RequestID: uuid.New(), Backups: []uuid.UUID{releases[1]}, Equivalent: true}

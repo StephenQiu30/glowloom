@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { lazy, Suspense, useState } from "react";
 import {
   getCreationAnalytics,
@@ -302,7 +303,7 @@ function BusinessView({ revision }: { revision: number }) {
   );
 }
 function AnalyticsContent() {
-  const admin = useSession().actor.platform_role === "platform_admin";
+  const admin = isPlatformAdmin(useSession().actor.platform_role);
   const [query, setQuery] = useState<Record<string, string>>({
     scope: "personal",
   });

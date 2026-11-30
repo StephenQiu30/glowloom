@@ -180,7 +180,7 @@ func TestDAGPersistenceUnknownHistoryRemainsReadableAndReadOnly(t *testing.T) {
 			if read.Code != 200 {
 				t.Fatal("read-only graph GET failed", read.Code)
 			}
-			shared := application.NewYjsService(canvasStore(db), yjsRuntime(t))
+			shared := application.NewYjsService(canvasStore(db), canvasfixture.RuntimeClient(t))
 			if _, err := shared.Initialize(t.Context(), actor, doc.ID, 2); !errors.Is(err, domain.ErrGraphReadOnly) {
 				t.Fatal("protected legacy graph migrated", err)
 			}

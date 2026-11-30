@@ -1,5 +1,6 @@
 "use client";
 
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import Link from "next/link";
 import { ModelPrice } from "./model-sale";
 import { AdminHeading } from "@/components/governance/admin-layout";
@@ -112,7 +113,7 @@ export function AiServiceAdmin({
   initialProvider?: string;
 }) {
   const session = useOptionalSession();
-  if (session?.actor.platform_role !== "platform_admin")
+  if (!session || !isPlatformAdmin(session.actor.platform_role))
     return (
       <ContentState
         state="error"

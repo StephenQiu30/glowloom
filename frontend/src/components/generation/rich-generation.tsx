@@ -10,7 +10,6 @@ import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
 import type { Transaction } from "@tiptap/pm/state";
-import type { ComposerCollaboration } from "./composer-session";
 import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
@@ -52,8 +51,10 @@ import {
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { getSession, getMyPreferences } from "@/api/identity";
-import { listProjectModels } from "@/api/models";
-import { readProjectModelCatalog } from "@/lib/project-model-catalog";
+import {
+  findProjectModelVersion,
+  readProjectModelCatalog,
+} from "@/lib/project-model-catalog";
 import { getMediaPreview } from "@/api/media";
 import {
   createPromptDraft,
@@ -65,11 +66,7 @@ import {
   validatePromptFragment,
 } from "@/api/promptEditor";
 import { createFreeQuote, confirmOperationQuote } from "@/api/operations";
-import {
-  RequestError,
-  getSessionGeneration,
-  getScopeGeneration,
-} from "@/lib/request";
+import { captureRequestContext, RequestError } from "@/lib/request";
 import { reconcileLabels } from "./draft-resolution";
 import { canonical } from "./draft-save";
 import { PromptEditor } from "./prompt-editor";
@@ -117,30 +114,12 @@ import {
 } from "./reference-controls";
 import { editorIssues, compatibleParams } from "./editor-capabilities";
 import { fieldsForMode, requireQuote, type Quote } from "./contracts";
-import { TaskDetail, type GenerationSeed } from "./generation-dialog";
+import { TaskDetail } from "./task-detail";
+import type { CanvasComposerOwner, GenerationSeed } from "./generation-input";
 import type {
-  CanvasLinkedReferenceSource,
   CanvasReferenceSource,
   CanvasSubjectReferenceSource,
 } from "./reference-source";
-export type CanvasComposerOwner = {
-  readOnly?: boolean;
-  contextKey: string;
-  draft: PromptDraft;
-  onChange: (draft: PromptDraft, transaction?: Transaction) => void;
-  collaboration?: ComposerCollaboration;
-  onSession?: (
-    session: ComposerSession,
-    initialDraft: PromptDraft,
-  ) => (() => void) | void;
-  // Opening the editor must not materialize an empty generation input.
-  waitForNode?: () => Promise<void>;
-  flush: (draft: PromptDraft) => Promise<API.InputSource>;
-  referenceSources?: CanvasReferenceSource[];
-  subjectSources?: CanvasSubjectReferenceSource[];
-  incomingSources?: CanvasLinkedReferenceSource[];
-  onMotion?: () => void;
-};
 type Props = {
   adoptLabel?: string;
   projectID: string;
@@ -219,6 +198,7 @@ export function RichGeneration(props: Props) {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const { isCurrent: inModelContext } = captureRequestContext();
     async function boot() {
       try {
         const [identity, catalog, preferences] = await Promise.all([
@@ -240,6 +220,7 @@ export function RichGeneration(props: Props) {
             })),
           getMyPreferences({ signal: controller.signal }),
         ]);
+        if (!active || !inModelContext()) return;
         if (!identity.actor?.id) throw new RequestError("session_invalid");
         let snapshot: SavedDraft;
         if (props.canvas) {
@@ -348,7 +329,7 @@ export function RichGeneration(props: Props) {
           catalog.models,
           props.seed.creationType,
         );
-        if (active) {
+        if (active && inModelContext()) {
           props.onDraftReady?.(snapshot.draft_id);
           setReady({
             snapshot,
@@ -360,7 +341,7 @@ export function RichGeneration(props: Props) {
           setError("");
         }
       } catch (error) {
-        if (active) setError(readErrorMessage(error));
+        if (active && inModelContext()) setError(readErrorMessage(error));
       }
     }
     void boot();
@@ -510,6 +491,7 @@ function EditorWorkspace({
   async function retryModels() {
     if (modelRequest.current) return;
     const controller = new AbortController();
+    const { isCurrent: inModelContext } = captureRequestContext();
     modelRequest.current = controller;
     setReloadingModels(true);
     try {
@@ -521,7 +503,7 @@ function EditorWorkspace({
         },
         { signal: controller.signal },
       );
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && inModelContext()) {
         const available = modelsForCreation(result, seed.creationType);
         catalog.current = available;
         setModels(available);
@@ -556,7 +538,7 @@ function EditorWorkspace({
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && inModelContext()) {
         setModels([]);
         setModelError(errorText(error));
         setModelRetryAttempt((attempt) => attempt + 1);
@@ -1167,28 +1149,22 @@ function EditorWorkspace({
       return;
     }
     const request = session.beginModeSelection({ modelVersion: version, mode });
+    const { isCurrent: inModelContext } = captureRequestContext();
     try {
-      const page = await listProjectModels({
-        project_id: projectID,
-        capability: seed.reuse?.capability ?? seed.capability + ".generate",
-        limit: 100,
-      });
-      let found = page.items?.find((m) => m.current_version?.id === version);
-      let cursor = page.next_cursor ?? undefined;
-      const seen = new Set<string>();
-      while (!found && cursor && !seen.has(cursor)) {
-        seen.add(cursor);
-        const next = await listProjectModels({
+      const found = await findProjectModelVersion(
+        {
           project_id: projectID,
           capability: seed.reuse?.capability ?? seed.capability + ".generate",
           limit: 100,
-          cursor,
-        });
-        found = next.items?.find((m) => m.current_version?.id === version);
-        cursor = next.next_cursor ?? undefined;
-      }
+        },
+        version,
+      );
       if (session.pendingTarget?.selectionEpoch !== request.selectionEpoch)
         return;
+      if (!inModelContext()) {
+        session.cancelModeSelection();
+        return;
+      }
       // Apply fresh capability facts even when the requested mode is rejected.
       setModels((values) =>
         values.map((value) =>
@@ -1216,15 +1192,14 @@ function EditorWorkspace({
       if (session.pendingTarget?.selectionEpoch !== request.selectionEpoch)
         return;
       session.cancelModeSelection();
-      setError(errorText(error));
+      if (inModelContext()) setError(errorText(error));
     }
   }
   async function recover(branch: LocalBranch) {
     await run(async () => {
       if (branch.inputRecovery) {
         const editor = sessionRef.current;
-        const generation = getSessionGeneration();
-        const scope = getScopeGeneration();
+        const { isCurrent } = captureRequestContext();
         const sequence = latest.current.localSeq;
         const fresh = (await branchJournal.list(contextKey)).find(
           (value) =>
@@ -1235,8 +1210,7 @@ function EditorWorkspace({
           !editor ||
           !alive.current ||
           editor !== sessionRef.current ||
-          generation !== getSessionGeneration() ||
-          scope !== getScopeGeneration() ||
+          !isCurrent() ||
           sequence !== latest.current.localSeq
         )
           throw new Error("恢复文字已变化或无权访问，请重新核验。");

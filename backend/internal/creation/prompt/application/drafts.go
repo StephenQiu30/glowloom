@@ -43,6 +43,39 @@ type DraftAccess interface {
 	AuthorizeDraft(context.Context, Actor, uuid.UUID, bool) error
 }
 
+// CanvasInput is the draft and derived subject pins read by the canvas owner.
+type CanvasInput struct {
+	Draft             domain.Draft
+	SubjectReferences []domain.Reference
+	ContentVersion    int64
+}
+
+// InputSnapshot carries the authorized draft and, for Canvas input, the locked
+// node content version used to attach a generation result.
+type InputSnapshot struct {
+	Draft                domain.Draft
+	TargetContentVersion *int64
+}
+
+// CanvasRevisionPolicy controls the document-level check for saved input.
+type CanvasRevisionPolicy uint8
+
+const (
+	// MatchCanvasRevision requires the saved document and node input revisions.
+	MatchCanvasRevision CanvasRevisionPolicy = iota
+	// MatchInputRevision permits a newer document if the node input still matches.
+	MatchInputRevision
+)
+
+// CanvasInputs reads current input facts in the already authorized project transaction.
+type CanvasInputs interface {
+	// ReadCanvasInput uses a validated source and retains owner locks.
+	ReadCanvasInput(context.Context, uuid.UUID, domain.InputSource, CanvasRevisionPolicy) (CanvasInput, error)
+	// CheckCanvasInputOwner uses a validated source to verify existence for recovery,
+	// which remains available when the graph or its revisions change.
+	CheckCanvasInputOwner(context.Context, uuid.UUID, domain.InputOwner) error
+}
+
 // UploadResolution contains no private upload metadata and is always reauthorized.
 type UploadResolution struct {
 	Found     bool                    `json:"found"`

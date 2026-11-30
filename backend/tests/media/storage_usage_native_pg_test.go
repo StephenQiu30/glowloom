@@ -156,7 +156,7 @@ func TestNativeStorageUsagePGSDKIncludesHistoricalProfilesWholeScopeAndPackageAr
 	}
 	store := mediaTestStore(runtime)
 	uploads := media.NewRoutedUploadService(store, store, pgmedia.NewUploadAdmission(store), mediaflow.FFUploadProber{}, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, mediaobjects.NewRoutedUploadObjects(registry, pgmedia.NewStorageRoutes(runtime)), time.Now)
-	packageObjects := mediaobjects.NewRoutedPackageObjects(registry, pgmedia.NewStorageRoutes(runtime))
+	packageObjects := mediaobjects.NewRoutedPackageObjects(registry, mediawire.NewStorageCleanupRoutes(runtime))
 	packageStore := mediaPackageStore(runtime, libraryTestAccess, transferTestGuards, time.Now).WithObjectLocations()
 	packages := media.NewLibraryPackageService(packageStore, uploads, packageObjects, time.Now)
 	job, err := packages.Import(t.Context(), mediaActor(actor), media.PackageImportRequest{Scope: domain.LibraryScope{Kind: domain.LibraryPersonal}, LocalReviewConfirmed: true, Key: uuid.New(), RequestID: uuid.New()}, packageDownloaded(t, packageFilesZIP(t, []packageFixtureFile{{"image", "usage.png", "image/png", uploadPNG(t)}})))

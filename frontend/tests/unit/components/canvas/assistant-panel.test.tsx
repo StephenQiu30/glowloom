@@ -1,6 +1,7 @@
 import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { useEffect, type ReactNode } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import { setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
@@ -17,6 +19,7 @@ const api = vi.hoisted(() => ({
   draft: vi.fn(),
   submission: vi.fn(),
   insert: vi.fn(),
+  guard: vi.fn(),
 }));
 vi.mock("@/api/canvasAssistant", () => ({
   listCanvasAssistantSessions: api.list,
@@ -34,8 +37,9 @@ vi.mock("next/dynamic", () => ({
       presentation?: string;
       headerActions?: ReactNode;
       onComposerSession?: (value: unknown) => void;
+      onCloseGuard?: (guard: (() => Promise<boolean>) | null) => void;
     }) {
-      const { onComposerSession } = props;
+      const { onComposerSession, onCloseGuard } = props;
       useEffect(() => {
         const chain = {
           focus: () => chain,
@@ -50,6 +54,10 @@ vi.mock("next/dynamic", () => ({
         });
         return () => onComposerSession?.(null);
       }, [onComposerSession]);
+      useEffect(() => {
+        onCloseGuard?.(api.guard);
+        return () => onCloseGuard?.(null);
+      }, [onCloseGuard]);
       return (
         <div
           data-testid="formal-generator"
@@ -66,6 +74,7 @@ const canvas = "e4647966-7348-4a34-a677-bcb46cc23402",
   draft = "e4647966-7348-4a34-a677-bcb46cc23404";
 beforeEach(() => {
   vi.clearAllMocks();
+  api.guard.mockResolvedValue(true);
   api.list.mockResolvedValue({ items: [] });
   api.create.mockImplementation((_p, body) =>
     Promise.resolve({
@@ -97,6 +106,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  setCreationScope(null);
   // Radix restores focus in a deferred task; let it finish in this JSDOM realm.
   await new Promise((resolve) => setTimeout(resolve, 5));
 });
@@ -148,6 +158,75 @@ describe("assistant durable input binding", () => {
     expect(api.draft).toHaveBeenCalledOnce();
     expect(api.append.mock.calls[1]![0]).toEqual(api.append.mock.calls[0]![0]);
     expect(api.append.mock.calls[1]![1]).toEqual(api.append.mock.calls[0]![1]);
+  });
+  it("late history cannot open a new session after the request scope changes", async () => {
+    setCreationScope(canvas);
+    const history = Promise.withResolvers<unknown>();
+    api.list.mockReturnValueOnce(history.promise);
+    render(
+      <CanvasAssistantPanel
+        canvasID={canvas}
+        projectID={project}
+        onClose={vi.fn()}
+      />,
+    );
+    await act(async () => {
+      setCreationScope(project);
+      history.resolve({ items: [] });
+    });
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.list.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+  it("a resumed save guard cannot continue the old conversation in a new scope", async () => {
+    setCreationScope(canvas);
+    const saveGuard = Promise.withResolvers<boolean>();
+    api.guard.mockReturnValueOnce(saveGuard.promise);
+    api.list.mockResolvedValueOnce({
+      items: [
+        {
+          id: draft,
+          canvas_id: canvas,
+          project_id: project,
+          title: "现有会话",
+          revision: 2,
+          turns: [{ draft_id: draft, operation_id: canvas }],
+        },
+      ],
+    });
+    render(
+      <CanvasAssistantPanel
+        canvasID={canvas}
+        projectID={project}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "继续对话" }));
+    expect(api.guard).toHaveBeenCalledOnce();
+    await act(async () => {
+      setCreationScope(project);
+      saveGuard.resolve(true);
+    });
+    expect(api.read).not.toHaveBeenCalled();
+    expect(api.draft).not.toHaveBeenCalled();
+  });
+  it("retrying an uncertain bind cannot send its frozen draft from a retired scope", async () => {
+    setCreationScope(canvas);
+    api.append.mockRejectedValueOnce(new Error("network lost"));
+    render(
+      <>
+        <Toaster />
+        <CanvasAssistantPanel
+          canvasID={canvas}
+          projectID={project}
+          onClose={vi.fn()}
+        />
+      </>,
+    );
+    const retry = await screen.findByRole("button", { name: "重试" });
+    await act(async () => setCreationScope(project));
+    fireEvent.click(retry);
+    expect(api.create).toHaveBeenCalledOnce();
+    expect(api.append).toHaveBeenCalledOnce();
   });
   it("does not mount a foreign canvas response", async () => {
     api.create.mockResolvedValue({

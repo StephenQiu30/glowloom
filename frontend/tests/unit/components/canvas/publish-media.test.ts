@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { publishCanvasMedia } from "@/components/canvas/publish-media";
+import {
+  publishCanvasMedia,
+  type CanvasMediaReceipt,
+} from "@/components/canvas/publish-media";
 import { serviceGraph } from "@/components/canvas/service-graph";
+import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 const upload = vi.hoisted(() => vi.fn());
 vi.mock("@/api/media", () => ({ uploadMediaAsset: upload }));
 vi.mock("@/components/media/library", () => ({
@@ -8,7 +12,92 @@ vi.mock("@/components/media/library", () => ({
 }));
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+});
+
+function derivedImages() {
+  const project = "766d1bcc-b2ef-4ab5-b449-dd02d72057e2";
+  const assets = [
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  ].map((id) => ({ id, project_id: project, kind: "image", revision: 2 }));
+  const state: CanvasEditorState = {
+    nodes: ["a", "b"].map((id) => ({
+      id,
+      type: "image",
+      title: id,
+      position: { x: 0, y: 0 },
+      width: 10,
+      height: 10,
+      metadata: { content: "data:image/png;base64,aGVsbG8=" },
+    })),
+    connections: [],
+    backgroundMode: "dots",
+    showImageInfo: false,
+    viewport: { x: 0, y: 0, k: 1 },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      blob: async () => new Blob(["test"], { type: "image/png" }),
+    }),
+  );
+  const receipts = new Map<string, CanvasMediaReceipt>();
+  return { project, assets, state, receipts };
+}
+
+it("部分上传失败及图提交重试复用原请求身份和成功素材", async () => {
+  const { state, project, assets, receipts } = derivedImages();
+  const signal = new AbortController().signal;
+  upload
+    .mockResolvedValueOnce({ asset: assets[0] })
+    .mockRejectedValueOnce(new Error("network"));
+  await expect(
+    publishCanvasMedia(state, project, receipts, signal),
+  ).rejects.toThrow("network");
+  const retryKey = upload.mock.calls[1][3]?.headers?.["Idempotency-Key"];
+  expect(retryKey).toBeTruthy();
+
+  upload.mockResolvedValueOnce({ asset: assets[1] });
+  const result = await publishCanvasMedia(state, project, receipts, signal);
+  expect(upload).toHaveBeenCalledTimes(3);
+  expect(upload.mock.calls[2][3]?.headers?.["Idempotency-Key"]).toBe(retryKey);
+  expect(result.nodes.map((n) => n.documentData?.fileReferences)).toEqual(
+    assets.map(({ id }) => [
+      { referenceKey: id, fileId: id, version: "2", purpose: "CONTENT" },
+    ]),
+  );
+  expect(await publishCanvasMedia(state, project, receipts, signal)).toEqual(
+    result,
+  );
+  expect(upload).toHaveBeenCalledTimes(3);
+});
+
+it("拒绝跨项目回执，取消后的迟到成功仅保留回执", async () => {
+  const { state, project, assets, receipts } = derivedImages();
+  const single = { ...state, nodes: state.nodes.slice(0, 1) };
+  upload.mockResolvedValueOnce({
+    asset: { ...assets[0], project_id: "other" },
+  });
+  await expect(
+    publishCanvasMedia(single, project, receipts, new AbortController().signal),
+  ).rejects.toThrow("素材上传回执无效");
+  expect(receipts.get("a")?.asset).toBeUndefined();
+  const abort = new AbortController();
+  upload.mockImplementationOnce(async () => {
+    abort.abort();
+    return { asset: assets[0] };
+  });
+  await expect(
+    publishCanvasMedia(single, project, receipts, abort.signal),
+  ).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(receipts.get("a")?.asset?.id).toBe(assets[0].id);
+  expect(receipts.has("b")).toBe(false);
+  expect(state.nodes.every((node) => node.documentData === undefined)).toBe(
+    true,
+  );
 });
 describe("画布本地素材发布", () => {
   it("uploads a derived replacement despite the old file reference, preserving the binding key and upload receipt", async () => {

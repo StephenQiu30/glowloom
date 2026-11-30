@@ -1,8 +1,14 @@
 import { render, findFeedback } from "../../../feedback";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SubjectEditor } from "@/components/subjects/subject-editor";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
@@ -53,7 +59,10 @@ const detail = {
   },
 };
 beforeEach(() => vi.clearAllMocks());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 it("参考图保存断网后继续原主体，不再创建新身份或换请求号", async () => {
   api.create.mockResolvedValue({
     entry_id: id,
@@ -115,7 +124,63 @@ it("参考图保存断网后继续原主体，不再创建新身份或换请求�
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(api.create).toHaveBeenCalledOnce();
   expect(api.refs).toHaveBeenCalledTimes(2);
-  expect(api.refs.mock.calls[0][2]).toEqual(api.refs.mock.calls[1][2]);
+  expect(api.refs.mock.calls[0]).toEqual(api.refs.mock.calls[1]);
+});
+
+it.each([
+  ["首个命令", "卸载"],
+  ["首个命令", "空间切换"],
+  ["详情回读", "空间切换"],
+])("%s等待时遇到%s会结束后续阶段", async (stage, leave) => {
+  setCreationScope(project);
+  const pending = Promise.withResolvers<API.Receipt>();
+  const read = Promise.withResolvers<typeof detail>();
+  const receipt = {
+    entry_id: id,
+    kind: "character",
+    revision: 1,
+    version_id: version,
+  } as const;
+  if (stage === "首个命令") {
+    api.create.mockReturnValueOnce(pending.promise);
+    api.get.mockResolvedValue(detail);
+  } else {
+    api.create.mockResolvedValueOnce(receipt);
+    api.get.mockReturnValueOnce(read.promise);
+  }
+  const saved = vi.fn();
+  const close = vi.fn();
+  const view = render(
+    <SubjectEditor
+      projectID={project}
+      kind="character"
+      onClose={close}
+      onSaved={saved}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("主体名称"), {
+    target: { value: "角色" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "选择主体参考图" }));
+  fireEvent.click(screen.getByText("测试素材"));
+  fireEvent.click(screen.getByRole("button", { name: "保存主体" }));
+  expect(api.create).toHaveBeenCalledOnce();
+  const signal = api.create.mock.calls[0][2].signal;
+  if (stage === "详情回读") {
+    await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+    expect(api.get.mock.calls[0][1].signal).toBe(signal);
+  }
+  await act(async () => {
+    if (leave === "卸载") view.unmount();
+    else setCreationScope(id);
+    pending.resolve(receipt);
+    read.resolve(detail);
+  });
+  expect(api.get).toHaveBeenCalledTimes(stage === "详情回读" ? 1 : 0);
+  expect(api.refs).not.toHaveBeenCalled();
+  expect(signal.aborted).toBe(true);
+  expect(saved).not.toHaveBeenCalled();
+  if (leave === "空间切换") expect(close).toHaveBeenCalledOnce();
 });
 
 it.each(["location", "prop"] as const)(

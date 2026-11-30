@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -34,7 +35,7 @@ func TestCanvasSubjectNodePostgresFixedVersionAndRevocation(t *testing.T) {
 	}); err != nil {
 		t.Fatal("source owner control", err)
 	}
-	store := canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	store := canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 	writer := canvasfixture.NewEditService(store)
 	doc, err := writer.Create(t.Context(), actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "固定主体画布"})
 	if err != nil {
@@ -54,7 +55,7 @@ func TestCanvasSubjectNodePostgresFixedVersionAndRevocation(t *testing.T) {
 	if r, err := writer.Submit(t.Context(), actor, doc.ID, uuid.NewString(), apply(update)); err != nil || r.Status != "accepted" {
 		t.Fatal("pin subject", r, err)
 	}
-	read, err := canvasapp.NewService(canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)).Get(t.Context(), actor, doc.ID)
+	read, err := canvasapp.NewService(canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))).Get(t.Context(), actor, doc.ID)
 	if err != nil || len(read.Nodes) != 1 || read.Nodes[0].Config.Subject == nil || *read.Nodes[0].Config.Subject.VersionID != saved.VersionID {
 		t.Fatal("reopen lost pin", read, err)
 	}

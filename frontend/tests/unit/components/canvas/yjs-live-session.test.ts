@@ -1,3 +1,4 @@
+import * as mediaAPI from "@/api/media";
 import * as publishMedia from "@/components/canvas/publish-media";
 import {
   openCanvasPendingJournal,
@@ -29,7 +30,10 @@ import {
   composerEditorOptions,
 } from "@/components/generation/composer-session";
 import * as Y from "yjs";
+import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
+import { richTextSchema } from "@glowloom/canvas/rich-text";
 import {
+  applyCanvasChanges,
   createCanvasDocument,
   readCanvasDocument,
 } from "@glowloom/canvas/model";
@@ -39,8 +43,16 @@ import {
   type ServiceDocument,
 } from "@glowloom/canvas/service-document";
 import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { RequestError } from "@/lib/request";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import { subjectSaveMatches } from "@/components/canvas-editor/subject/subject-save";
+import {
+  getCreationScope,
+  RequestError,
+  setCreationScope,
+} from "@/lib/request";
+import {
+  emptyPromptDraft,
+  type PromptDraft,
+} from "@/components/generation/prompt-document";
 import { webcrypto } from "node:crypto";
 import { changeCanvasColorTags } from "@/components/canvas-editor/lib/canvas-color-tags.ts";
 class Socket {
@@ -149,6 +161,139 @@ function setup(
   });
   return { client, sockets, state, actorID, nodeID };
 }
+it("only confirms the submitted subject fields in the authoritative snapshot", async () => {
+  const { client, nodeID, state } = setup(false, undefined, (document) => {
+    const node = document.nodes![0];
+    node.node_type = "subject";
+    node.title = "已确认的主体名称";
+    node.config = { subject: { version: 1 } };
+  });
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await expect(
+    client.waitForSavedSnapshot(
+      undefined,
+      undefined,
+      subjectSaveMatches(client, nodeID, { title: "已被覆盖的名称" }),
+    ),
+  ).rejects.toThrow("画布保存结果尚未确认");
+  await expect(
+    client.waitForSavedSnapshot(
+      undefined,
+      undefined,
+      subjectSaveMatches(client, nodeID, { title: "已确认的主体名称" }),
+    ),
+  ).resolves.toMatchObject({
+    document: { revision: "1" },
+    graphHash: state.graphHash,
+  });
+});
+
+it.each(["overwrite", "layout"])(
+  "subject confirmation sees a queued %s before the original receipt settles",
+  async (later) => {
+    const { client, sockets, state, actorID, nodeID } = setup(
+      false,
+      undefined,
+      (document) => {
+        const node = document.nodes![0];
+        node.node_type = "subject";
+        node.title = "原名称";
+        node.config = { subject: { version: 1 } };
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const socket = sockets[0];
+    const writes = () =>
+      socket.sent.filter((packet) => packet.type === "yjs_submit");
+    const first = structuredClone(client.getSnapshot().document!);
+    first.nodes[0].title = "本次保存的名称";
+    client.change(first, true);
+    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    const next = structuredClone(client.getSnapshot().document!);
+    if (later === "overwrite") next.nodes[0].title = "原名称";
+    else next.nodes[0].position.x += 25;
+    client.change(next, true);
+
+    const settled = vi.fn();
+    const rejected = vi.fn();
+    const awaiting = client
+      .waitForSavedSnapshot(
+        undefined,
+        undefined,
+        subjectSaveMatches(client, nodeID, { title: first.nodes[0].title }),
+      )
+      .then(settled, rejected);
+    const accepted = new Y.Doc();
+    try {
+      Y.applyUpdate(accepted, Buffer.from(state.state, "base64"));
+      function accept(index: number) {
+        const packet = writes()[index];
+        const { update, payloadHash } = packet.body as {
+          update: string;
+          payloadHash: string;
+        };
+        Y.applyUpdate(accepted, Buffer.from(update, "base64"));
+        const document = serviceProjection(
+          readCanvasDocument(accepted),
+          state.document as unknown as ServiceDocument,
+        );
+        const revision = String(index + 2);
+        const commitSeq = String(index + 1);
+        const graphHash = (index === 0 ? "b" : "c").repeat(64);
+        socket.receive({
+          type: "yjs_snapshot",
+          actor_id: actorID,
+          yjs_state: {
+            ...state,
+            commitSeq,
+            state: Buffer.from(Y.encodeStateAsUpdate(accepted)).toString(
+              "base64",
+            ),
+            document: { ...document, revision },
+            graphHash,
+          },
+        });
+        socket.receive({
+          type: "yjs_ack",
+          op_id: packet.op_id,
+          yjs_receipt: {
+            status: "accepted",
+            epoch: state.epoch,
+            updateId: packet.op_id,
+            payloadHash,
+            commitSeq,
+            contentRevision: revision,
+            graphHash,
+          },
+        });
+      }
+      accept(0);
+      await vi.waitFor(() => expect(writes()).toHaveLength(2));
+      if (later === "overwrite") {
+        expect(settled).not.toHaveBeenCalled();
+        expect(rejected).not.toHaveBeenCalled();
+      } else {
+        expect(settled).toHaveBeenCalledWith(
+          expect.objectContaining({
+            document: expect.objectContaining({ revision: "2" }),
+          }),
+        );
+      }
+      accept(1);
+      await awaiting;
+      if (later === "overwrite") {
+        expect(settled).not.toHaveBeenCalled();
+        expect(rejected).toHaveBeenCalledWith(
+          expect.objectContaining({ message: "画布保存结果尚未确认" }),
+        );
+      }
+    } finally {
+      accepted.destroy();
+    }
+  },
+);
 it("uses memory only, sends completed edits on the unique socket and retains original bytes after lost acknowledgement", async () => {
   const writes = vi.spyOn(Storage.prototype, "setItem");
   const reads = vi.spyOn(Storage.prototype, "getItem");
@@ -256,6 +401,41 @@ it("persists colorTags through the real live-session Yjs update and authoritativ
   ]);
   accepted.destroy();
 });
+it("cancels a save waiter without removing the submitted collaboration operation", async () => {
+  const { client, sockets } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  const draft = structuredClone(client.getSnapshot().document!);
+  draft.nodes[0].position = { x: 100, y: 200 };
+  client.change(draft, true);
+  await vi.waitFor(() => {
+    expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+      1,
+    );
+  });
+  const controller = new AbortController();
+  const subscribe = client.subscribe;
+  const removed = vi.fn();
+  vi.spyOn(client, "subscribe").mockImplementationOnce((listener) => {
+    const unsubscribe = subscribe(listener);
+    return () => {
+      unsubscribe();
+      removed();
+    };
+  });
+  const waiting = expect(
+    client.waitForSavedSnapshot(undefined, controller.signal),
+  ).rejects.toMatchObject({
+    name: "AbortError",
+    message: "画布保存确认已取消",
+  });
+  controller.abort();
+  await waiting;
+  expect(removed).toHaveBeenCalledOnce();
+  expect(client.getSnapshot().dirty).toBe(true);
+  expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
+    1,
+  );
+});
 it("holds an unfinished gesture and submits only the final atomic position, without periodic polling", async () => {
   const { client, sockets } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
@@ -286,6 +466,165 @@ it("revocation drops shared state and refuses late callbacks", async () => {
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(client.getSnapshot().document).toBeNull();
 });
+it.each(["deleted target", "admission closed", "a deleted media preview"])(
+  "projects a deferred remote deletion after a resize ends with %s",
+  async (reason) => {
+    const media = reason === "a deleted media preview";
+    const { client, sockets, state, actorID, nodeID } = setup(
+      true,
+      undefined,
+      (document) => {
+        if (media) document.nodes![0].node_type = "image";
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const before = structuredClone(client.getSnapshot().document!);
+    if (media) before.nodes[0].metadata!.content = "blob:preview";
+    client.change(before, false);
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    const others = remote.getMap("canvas").get("nodes") as Y.Map<
+      Y.Map<unknown>
+    >;
+    others.delete(nodeID);
+    const remaining = state.document.nodes![1];
+    (others.get(remaining.id!)!.get("data") as Y.Map<unknown>).set(
+      "title",
+      "远端已改名",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: {
+        ...state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: {
+          ...state.document,
+          revision: "2",
+          nodes: [{ ...remaining, title: "远端已改名" }],
+        },
+      },
+    });
+    remote.destroy();
+    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    expect(client.getSnapshot().document?.nodes[0]?.id).toBe(nodeID);
+
+    const resized = structuredClone(before);
+    resized.nodes[0].width += 40;
+    const deny =
+      reason !== "deleted target"
+        ? vi.spyOn(client, "canAccept").mockReturnValue(false)
+        : undefined;
+    client.change(resized, true);
+    const expectRemote = () =>
+      expect(client.getSnapshot().document?.nodes).toMatchObject([
+        { id: remaining.id, title: "远端已改名" },
+      ]);
+    expectRemote();
+    expect(client.getSnapshot().unsafeToLeave).toBe(media);
+    expect(sockets[0].sent.some((frame) => frame.type === "yjs_submit")).toBe(
+      false,
+    );
+    if (reason === "deleted target")
+      expect(client.getSnapshot().message).toContain("TARGET_DELETED");
+    if (media) return;
+    deny?.mockRestore();
+    client.retry();
+    expectRemote();
+    client.retry();
+    expectRemote();
+    expect(sockets[0].sent.some((frame) => frame.type === "yjs_submit")).toBe(
+      false,
+    );
+  },
+);
+
+it.each([false, true])(
+  "rechecks resize policy at stable submission and preserves independent edits (%s)",
+  async (withIndependentEdit) => {
+    const { client, sockets, state, actorID, nodeID } = setup(
+      withIndependentEdit,
+      undefined,
+      (document) => {
+        document.nodes![0].node_type = "image";
+        document.nodes![0].config = {
+          editor: { schemaVersion: 1, metadata: { freeResize: true } },
+        };
+      },
+    );
+    await vi.waitFor(() =>
+      expect(client.getSnapshot().document).not.toBeNull(),
+    );
+    const visible = client.getSnapshot().document!;
+    client.change(visible, false);
+    const resized = structuredClone(visible);
+    resized.nodes[0].width += 40;
+    if (withIndependentEdit) resized.nodes[1].title = "同期编辑";
+    client.change(resized, false, [nodeID]);
+
+    const latest = structuredClone(state.document);
+    latest.nodes![0].config!.editor!.metadata!.freeResize = false;
+    const remote = new Y.Doc();
+    Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: {
+        ...state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+    remote.destroy();
+    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    expect(client.getSnapshot().document).toBe(visible);
+    client.change(resized, true, [nodeID]);
+    expect(client.getSnapshot().document?.nodes[0]?.metadata?.freeResize).toBe(
+      false,
+    );
+    expect(client.getSnapshot().document?.nodes[0]?.width).toBe(320);
+    expect(client.getSnapshot().message).toContain("请重新调整");
+    if (withIndependentEdit) {
+      expect(client.getSnapshot().document?.nodes[1]?.title).toBe("同期编辑");
+      await vi.waitFor(() =>
+        expect(
+          sockets[0].sent.filter((frame) => frame.type === "yjs_submit"),
+        ).toHaveLength(1),
+      );
+    }
+    client.retry();
+    client.retry();
+    expect(client.getSnapshot().document?.nodes[0]?.width).toBe(320);
+    expect(
+      sockets[0].sent.filter((frame) => frame.type === "yjs_submit"),
+    ).toHaveLength(withIndependentEdit ? 1 : 0);
+  },
+);
+
+it("reprojects the same saved graph identity to roll back rejected optimistic geometry", async () => {
+  const { client } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  const before = client.getSnapshot().document!;
+  client.change(before, false);
+  const drafted = structuredClone(before);
+  drafted.nodes[0].width += 40;
+  vi.spyOn(client, "canAccept").mockReturnValue(false);
+  client.change(drafted, true);
+  expect(client.getSnapshot().document).toEqual(before);
+  expect(client.getSnapshot().document).not.toBe(before);
+  expect(client.getSnapshot().unsafeToLeave).toBe(false);
+});
+
 it("captures a live composition reader before a remote deletion rebuilds the document", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
@@ -350,11 +689,63 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
 });
 
 it("keeps rejected input private, recovers only reviewed fields under a fresh immutable identity", async () => {
-  const { client, sockets, state, actorID } = setup();
+  const reference = {
+    id: "existing-binding",
+    source: {
+      kind: "media" as const,
+      sourceId: "fixed-asset",
+      sourceVersion: "3",
+    },
+    bindingGeneration: 2,
+    mediaKind: "image" as const,
+    role: "reference_image" as const,
+    order: 0,
+  };
+  const mention = {
+    type: "reference" as const,
+    attrs: { referenceId: reference.id },
+  };
+  const originalBody = emptyPromptDraft();
+  originalBody.document.content[0].content = [
+    { type: "text", text: "已保存正文" },
+    mention,
+    mention,
+  ];
+  originalBody.references = [reference];
+  originalBody.labelState.highWater.image = 1;
+  originalBody.labelState.allocations[reference.id] = {
+    labelKind: "image",
+    ordinal: 1,
+  };
+  const { client, sockets, state, actorID, nodeID } = setup(
+    false,
+    undefined,
+    (document) => {
+      document.nodes![0].config = {
+        format: "tiptap",
+        format_version: 1,
+        composer: originalBody as unknown as NonNullable<
+          API.CanvasDraft["composer"]
+        >,
+      };
+    },
+  );
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "被拒的标题";
   client.change(draft, true);
+  const changedBody = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "待恢复正文" }, mention, mention],
+      },
+    ],
+  };
+  const binding = client.textBinding(nodeID)!;
+  prosemirrorJSONToYXmlFragment(richTextSchema, changedBody, binding.fragment);
+  binding.markChanged();
   await vi.waitFor(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
@@ -374,9 +765,18 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
   });
   await vi.waitFor(() => expect(client.getSnapshot().recovery).toHaveLength(1));
   expect(client.getSnapshot().document!.nodes[0].title).toBe("正文");
+  expect(client.getSnapshot().document!.nodes[0].metadata?.content).toContain(
+    "已保存正文",
+  );
   expect(client.getSnapshot().dirty).toBe(false);
   expect(client.getSnapshot().unsafeToLeave).toBe(true);
   const source = client.getSnapshot().recovery[0];
+  expect(
+    source.fields.find((field) => field.field === "textDocument")?.after.value,
+  ).toMatchObject({
+    schemaVersion: 1,
+    content: changedBody,
+  });
   await expect(
     client.applyRecovery(source.sourceId, source.fields, "9"),
   ).rejects.toThrow("服务器内容已变化");
@@ -396,7 +796,12 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
   const document = serviceProjection(
     readCanvasDocument(accepted),
     state.document as unknown as ServiceDocument,
-  );
+  ) as unknown as API.DocumentDTO;
+  const reopened = document.nodes![0].config!
+    .composer as unknown as PromptDraft;
+  expect(reopened.document).toEqual(changedBody);
+  expect(reopened.references).toEqual([reference]);
+  expect(reopened.labelState).toEqual(originalBody.labelState);
   sockets[0].receive({
     type: "yjs_snapshot",
     actor_id: actorID,
@@ -526,8 +931,8 @@ it("does not undo a node creation after another collaborator has edited that nod
   remote.destroy();
 });
 
-it("presence never enters autosave and restore retries retain the original immutable control identity", async () => {
-  const { client, sockets, state, actorID } = setup();
+it("presence never enters autosave", async () => {
+  const { client, sockets, actorID } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().connected).toBe(true));
   sockets[0].receive({
     type: "yjs_presence",
@@ -547,29 +952,6 @@ it("presence never enters autosave and restore retries retain the original immut
     expect(sockets[0].sent.some((p) => p.type === "yjs_presence")).toBe(true),
   );
   expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
-  const restored = client.restoreVersion(crypto.randomUUID(), "0");
-  const original = sockets[0].sent.find((p) => p.type === "yjs_restore")!;
-  expect(client.getSnapshot().dirty).toBe(true);
-  expect(client.getSnapshot().writable).toBe(false);
-  sockets[0].receive({
-    type: "heartbeat",
-    permissions: { read: true, write: true },
-  });
-  await vi.waitFor(() =>
-    expect(
-      sockets[0].sent.filter((p) => p.type === "yjs_restore"),
-    ).toHaveLength(2),
-  );
-  expect(sockets[0].sent.filter((p) => p.type === "yjs_restore")[1]).toEqual(
-    original,
-  );
-  sockets[0].receive({
-    type: "yjs_restore_ack",
-    op_id: original.op_id,
-    yjs_restore: { epoch: state.epoch, revision: "2" },
-  });
-  await restored;
-  expect(client.getSnapshot().dirty).toBe(false);
 });
 
 it.each([false, true])(
@@ -625,15 +1007,28 @@ it("does not retry renewal when current account authority is denied", async () =
   vi.useFakeTimers();
   try {
     const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
-    const { sockets } = setup(false, renew);
+    const { client, sockets } = setup(false, renew);
     await vi.advanceTimersByTimeAsync(0);
     sockets[0].close();
     await vi.advanceTimersByTimeAsync(60000);
     expect(renew).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(1);
+    expect(client.getSnapshot().document).toBeNull();
+    expect(client.getSnapshot().writable).toBe(false);
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("uses a canvas read-only rejection as write authority before the next heartbeat", async () => {
+  const { client, sockets } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  sockets[0].receive({ type: "error", status: 409, code: "canvas_read_only" });
+  await vi.waitFor(() =>
+    expect(client.getSnapshot().message).toBe("canvas_read_only"),
+  );
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(client.getSnapshot().document).not.toBeNull();
 });
 
 async function acknowledgeAfterLaterSnapshot(lostOriginal = false) {
@@ -1230,7 +1625,7 @@ it.each(["server", "local"] as const)(
   },
 );
 it.each(["delete", "revoke"])(
-  "%s preserves unsynchronized composer input after unbinding",
+  "%s keeps unsynchronized input readable only with canvas access",
   async (action) => {
     const f = inputFixture();
     await vi.waitFor(() =>
@@ -1249,10 +1644,15 @@ it.each(["delete", "revoke"])(
       ).toBe(false),
     );
     unbind();
-    expect(JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft)).toContain(
-      "本页未同步",
-    );
-    expect(() => f.client.resolveInputDraft(f.nodeID, "local")).toThrow();
+    if (action === "delete") {
+      expect(
+        JSON.stringify(f.client.readInputDraft(f.nodeID)?.draft),
+      ).toContain("本页未同步");
+      expect(() => f.client.resolveInputDraft(f.nodeID, "local")).toThrow();
+    } else {
+      expect(composer.editor.getText()).toBe("本页未同步");
+      expect(f.client.readInputDraft(f.nodeID)).toBeNull();
+    }
     await expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
   },
 );
@@ -2418,6 +2818,284 @@ it("a 15-second save confirmation timeout keeps in-flight connection admission c
   }
 });
 
+async function imageDerivationFixture() {
+  const f = setup(false, undefined, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: crypto.randomUUID() },
+    });
+  });
+  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(true));
+  const source = f.client.getSnapshot().document!.nodes[0];
+  const children = ["YQ==", "Yg=="].map((bytes) =>
+    createCanvasNode(
+      "image",
+      { x: 500, y: 20 },
+      {
+        content: `data:image/png;base64,${bytes}`,
+      },
+    ),
+  );
+  const assets = children.map(() => ({
+    asset: {
+      id: crypto.randomUUID(),
+      project_id: f.state.document.project_id,
+      kind: "image",
+      revision: 2,
+    },
+  }));
+  const upload = vi.spyOn(mediaAPI, "uploadMediaAsset");
+  const submissions = () =>
+    f.sockets[0].sent.filter((packet) => packet.type === "yjs_submit");
+  return { ...f, source, children, assets, upload, submissions };
+}
+
+it("publishes no partial derivation, reuses prepared receipts, and commits every node and source edge together", async () => {
+  const f = await imageDerivationFixture();
+  let rejectSecond!: (reason: Error) => void;
+  f.upload
+    .mockResolvedValueOnce(f.assets[0])
+    .mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (rejectSecond = reject)),
+    )
+    .mockResolvedValueOnce(f.assets[1]);
+  const publish = f.client.beginImageDerivation(
+    f.source,
+    new AbortController().signal,
+  );
+  const first = publish.submit(f.children);
+  const failure = expect(first).rejects.toThrow("second upload failed");
+  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(2));
+  expect(f.client.getSnapshot().document!.nodes.map((node) => node.id)).toEqual(
+    [f.source.id],
+  );
+  expect(f.submissions()).toEqual([]);
+  rejectSecond(new Error("second upload failed"));
+  await failure;
+  expect(f.submissions()).toEqual([]);
+  const confirm = await publish.submit(f.children);
+  const confirmed = vi.fn();
+  const waiting = confirm().then(confirmed);
+  const key = (index: number) =>
+    f.upload.mock.calls[index][3]?.headers?.["Idempotency-Key"];
+  expect(f.upload).toHaveBeenCalledTimes(3);
+  expect(key(1)).toBeTruthy();
+  expect(key(2)).toBe(key(1));
+  expect(key(0)).not.toBe(key(1));
+  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+  const packet = f.submissions()[0];
+  const wire = packet.body as {
+    update: string;
+    payloadHash: string;
+    reviewSeq?: string;
+  };
+  expect(confirmed).not.toHaveBeenCalled();
+  const server = new Y.Doc();
+  try {
+    Y.applyUpdate(server, Buffer.from(f.state.state, "base64"));
+    Y.applyUpdate(server, Buffer.from(wire.update, "base64"));
+    const submitted = serviceProjection(
+      readCanvasDocument(server),
+      f.state.document as unknown as ServiceDocument,
+    ) as unknown as API.DocumentDTO;
+    expect(submitted.nodes?.map((node) => node.id).sort()).toEqual(
+      [f.source.id, ...f.children.map((node) => node.id)].sort(),
+    );
+    expect(
+      submitted.edges
+        ?.map((edge) => [edge.source_node_id, edge.target_node_id])
+        .sort(),
+    ).toEqual(f.children.map((node) => [f.source.id, node.id]).sort());
+    expect(
+      submitted.nodes
+        ?.filter((node) => node.id !== f.source.id)
+        .map((node) => node.media_ref?.asset_id)
+        .sort(),
+    ).toEqual(f.assets.map(({ asset }) => asset.id).sort());
+    expect(JSON.stringify(submitted)).not.toContain("data:image/");
+    f.upload.mockRejectedValueOnce(new Error("separate media failure"));
+    const visible = f.client.getSnapshot().document!;
+    f.client.change(
+      {
+        ...visible,
+        nodes: [
+          ...visible.nodes,
+          createCanvasNode(
+            "image",
+            { x: 800, y: 500 },
+            {
+              content: "data:image/png;base64,Yw==",
+            },
+          ),
+        ],
+      },
+      true,
+    );
+    await vi.waitFor(() =>
+      expect(f.client.getSnapshot().phase).toBe("素材待重试"),
+    );
+    expect(confirmed).not.toHaveBeenCalled();
+    const graphHash = "b".repeat(64);
+    f.sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(server)).toString("base64"),
+        document: { ...submitted, revision: "2" },
+        graphHash,
+      },
+    });
+    expect(confirmed).not.toHaveBeenCalled();
+    f.sockets[0].receive({
+      type: "yjs_ack",
+      op_id: packet.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: f.state.epoch,
+        updateId: packet.op_id,
+        payloadHash: wire.payloadHash,
+        commitSeq: "1",
+        contentRevision: "2",
+        graphHash,
+        effect: "VISIBLE_CHANGE",
+        update: wire.update,
+      },
+    });
+    await waiting;
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(wire.reviewSeq).toBe(f.state.commitSeq);
+  } finally {
+    server.destroy();
+  }
+});
+
+it.each(["close", "access_revoked", "source_replaced"] as const)(
+  "retires derived image uploads without committing a late receipt after %s",
+  async (reason) => {
+    const f = await imageDerivationFixture();
+    const controller = new AbortController();
+    let finish!: (receipt: (typeof f.assets)[number]) => void;
+    f.upload.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const publish = f.client.beginImageDerivation(f.source, controller.signal);
+    const result = publish.submit(f.children.slice(0, 1));
+    const rejects = expect(result).rejects.toThrow();
+    await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(1));
+    const uploadSignal = f.upload.mock.calls[0][3]!.signal!;
+    if (reason === "close") controller.abort();
+    else if (reason === "access_revoked") {
+      f.sockets[0].receive({
+        type: "error",
+        status: 403,
+        code: "access_revoked",
+      });
+    } else {
+      const latest = structuredClone(f.state.document);
+      latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+      const remote = new Y.Doc();
+      try {
+        Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+        applyCanvasChanges(
+          remote,
+          serviceSnapshot(f.state.document as unknown as ServiceDocument),
+          serviceSnapshot(latest as unknown as ServiceDocument),
+          "remote",
+        );
+        f.sockets[0].receive({
+          type: "yjs_snapshot",
+          actor_id: f.actorID,
+          yjs_state: {
+            ...f.state,
+            commitSeq: "1",
+            state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString(
+              "base64",
+            ),
+            document: { ...latest, revision: "2" },
+          },
+        });
+      } finally {
+        remote.destroy();
+      }
+    }
+    await vi.waitFor(() => expect(uploadSignal.aborted).toBe(true));
+    finish(f.assets[0]);
+    await rejects;
+    expect(f.submissions()).toEqual([]);
+    expect(f.upload).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("retires the original request context before any derivative upload after a space switch", async () => {
+  const previous = getCreationScope();
+  setCreationScope(crypto.randomUUID());
+  try {
+    const f = await imageDerivationFixture();
+    const operation = f.client.beginImageDerivation(
+      f.source,
+      new AbortController().signal,
+    );
+    setCreationScope(crypto.randomUUID());
+    expect(operation.signal.aborted).toBe(true);
+    await expect(operation.submit(f.children)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(f.upload).not.toHaveBeenCalled();
+    expect(f.submissions()).toEqual([]);
+  } finally {
+    setCreationScope(previous);
+  }
+});
+
+it("validates the source again after an earlier graph write occupies the submission queue", async () => {
+  const f = await imageDerivationFixture();
+  const before = f.client.getSnapshot().document!;
+  const moved = { ...f.source, position: { x: 120, y: f.source.position.y } };
+  f.client.change({ ...before, nodes: [moved] }, true);
+  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+
+  f.upload.mockResolvedValueOnce(f.assets[0]);
+  const operation = f.client.beginImageDerivation(
+    moved,
+    new AbortController().signal,
+  );
+  const result = operation.submit(f.children.slice(0, 1));
+  const rejects = expect(result).rejects.toThrow("来源图片已变化");
+  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  expect(f.client.getSnapshot().document!.nodes).toHaveLength(1);
+
+  const latest = structuredClone(f.state.document);
+  latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+  const remote = new Y.Doc();
+  try {
+    Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(f.state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    f.sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+  } finally {
+    remote.destroy();
+  }
+  await rejects;
+  expect(f.client.getSnapshot().document!.nodes).toHaveLength(1);
+  expect(f.submissions()).toHaveLength(1);
+});
+
 it("ordinary upload edits can publish a ready subset, so connection admission rejects that entire candidate", async () => {
   const f = await connectionFixture();
   f.sockets[0].close();
@@ -2566,31 +3244,42 @@ it("connection media projection rejects unfinished local bytes and strips only a
   ).toThrow();
 });
 
-async function durableSessionFixture() {
-  const seed = setup();
+async function durableSessionFixture(
+  twoNodes = false,
+  configure?: (document: API.DocumentDTO) => void,
+) {
+  const seed = setup(twoNodes, undefined, configure);
   seed.client.stop();
   const records = new Map<string, RecoveryRecord<ServiceGraph>>(),
     locks = new Set<string>();
   let failWrites = false;
+  let blockedWrite:
+    { epoch?: string; started: () => void; release: Promise<void> } | undefined;
+  const waitForWrite = async (epoch: string) => {
+    const blocked = blockedWrite;
+    if (!blocked || (blocked.epoch && blocked.epoch !== epoch)) return;
+    blocked.started();
+    await blocked.release;
+  };
   const store: CanvasPendingStore = {
     list: async (namespace) =>
       [...records]
-        .filter(([key]) => key.startsWith(namespace + ":"))
-        .map(([, record]) => structuredClone(record)),
-    put: async (namespace, record) => {
+        .filter(([key]) => JSON.parse(key)[0] === namespace)
+        .map(([id, record]) => ({ id, record: structuredClone(record) })),
+    commit: async (_namespace, { entry, remove }) => {
       if (failWrites) throw new Error("QuotaExceededError");
-      records.set(
-        namespace + ":" + record.scope.sessionId + ":" + record.scope.epoch,
-        structuredClone(record),
-      );
-    },
-    remove: async (namespace, scope) => {
-      if (failWrites) throw new Error("QuotaExceededError");
-      records.delete(namespace + ":" + scope.sessionId + ":" + scope.epoch);
+      if (entry) await waitForWrite(entry.record.scope.epoch);
+      if (remove) await waitForWrite(JSON.parse(remove)[2]);
+      if (entry) records.set(entry.id, structuredClone(entry.record));
+      if (remove) records.delete(remove);
     },
   };
   const scopeID = crypto.randomUUID();
-  const open = async (actorID = seed.actorID, epoch = seed.state.epoch) => {
+  const create = (
+    actorID = seed.actorID,
+    epoch = seed.state.epoch,
+    renew: () => Promise<void> = async () => {},
+  ) => {
     const sockets: Socket[] = [];
     const client = new CanvasYjsLiveSession({
       canvasID: seed.state.document.id!,
@@ -2598,7 +3287,7 @@ async function durableSessionFixture() {
       actorID,
       scopeID,
       csrf: () => "csrf-not-journaled",
-      renew: async () => {},
+      renew,
       recoveryJournal: (identity) =>
         openCanvasPendingJournal(identity, {
           store,
@@ -2618,32 +3307,191 @@ async function durableSessionFixture() {
     });
     instances.push(client);
     client.start();
-    await vi.waitFor(() => expect(sockets).toHaveLength(1));
-    sockets[0].onopen?.();
-    sockets[0].receive({
-      type: "yjs_snapshot",
-      actor_id: actorID,
-      yjs_state: { ...seed.state, epoch },
-    });
-    await vi.waitFor(() =>
-      expect(client.getSnapshot().document).not.toBeNull(),
-    );
-    return { client, sockets };
+    const connected = async () => {
+      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      sockets[0].onopen?.();
+      sockets[0].receive({
+        type: "yjs_snapshot",
+        actor_id: actorID,
+        yjs_state: { ...seed.state, epoch },
+      });
+      await vi.waitFor(() =>
+        expect(client.getSnapshot().document).not.toBeNull(),
+      );
+      return { client, sockets };
+    };
+    return { client, sockets, connected };
   };
+  const open = (...args: Parameters<typeof create>) =>
+    create(...args).connected();
   const close = async (client: CanvasYjsLiveSession) => {
     client.stop();
     await vi.waitFor(() => expect(locks.size).toBe(0));
   };
   return {
     ...seed,
+    create,
     open,
     close,
     records,
+    activeLeases: () => locks.size,
+    pauseWrites: (epoch?: string) => {
+      const started = vi.fn();
+      const release = Promise.withResolvers<void>();
+      blockedWrite = { epoch, started, release: release.promise };
+      return {
+        started,
+        release: () => {
+          blockedWrite = undefined;
+          release.resolve();
+        },
+      };
+    },
     failWrites: () => {
       failWrites = true;
     },
   };
 }
+
+it("rejects an old derived image while the newer authoritative source is still waiting on the local journal", async () => {
+  const original = crypto.randomUUID();
+  const f = await durableSessionFixture(false, (document) => {
+    Object.assign(document.nodes![0], {
+      node_type: "image",
+      config: {},
+      media_ref: { asset_id: original },
+    });
+  });
+  const { client, sockets } = await f.open();
+  const source = client.getSnapshot().document!.nodes[0];
+  const child = createCanvasNode(
+    "image",
+    { x: 400, y: 0 },
+    {
+      content: "data:image/png;base64,YQ==",
+    },
+  );
+  const upload =
+    Promise.withResolvers<
+      Awaited<ReturnType<typeof mediaAPI.uploadMediaAsset>>
+    >();
+  const send = vi
+    .spyOn(mediaAPI, "uploadMediaAsset")
+    .mockReturnValueOnce(upload.promise);
+  const operation = client.beginImageDerivation(
+    source,
+    new AbortController().signal,
+  );
+  const result = operation.submit([child]);
+  const rejection = expect(result).rejects.toThrow("来源图片已变化");
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  const blocked = f.pauseWrites(f.state.epoch);
+  const latest = structuredClone(f.state.document);
+  latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+  const remote = new Y.Doc();
+  try {
+    Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+    applyCanvasChanges(
+      remote,
+      serviceSnapshot(f.state.document as unknown as ServiceDocument),
+      serviceSnapshot(latest as unknown as ServiceDocument),
+      "remote",
+    );
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString("base64"),
+        document: { ...latest, revision: "2" },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(client.commitSeq).toBe("1");
+    expect(
+      client.getSnapshot().document!.nodes[0].serviceData?.media_ref?.asset_id,
+    ).toBe(original);
+    upload.resolve({
+      asset: {
+        id: crypto.randomUUID(),
+        kind: "image",
+        project_id: f.state.document.project_id,
+        revision: 1,
+      },
+    });
+    await rejection;
+    expect(sockets[0].sent.some((packet) => packet.type === "yjs_submit")).toBe(
+      false,
+    );
+  } finally {
+    blocked.release();
+    remote.destroy();
+  }
+  await f.close(client);
+});
+
+it.each([false, true])(
+  "reuses a same-page retiring session (abandoned intermediate=%s)",
+  async (abandonedIntermediate) => {
+    const f = await durableSessionFixture();
+    const first = await f.open();
+    const next = structuredClone(first.client.getSnapshot().document!);
+    next.nodes[0].position.x = 777;
+    first.client.change(next, true);
+    await vi.waitFor(() =>
+      expect(
+        first.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
+      ).toBe(true),
+    );
+    const original = first.sockets[0].sent.find(
+      (packet) => packet.type === "yjs_submit",
+    )!;
+    const blocked = f.pauseWrites();
+    let reopened: Awaited<ReturnType<typeof f.open>> | undefined;
+    try {
+      first.client.stop();
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      const abandoned = abandonedIntermediate ? f.create() : undefined;
+      abandoned?.client.stop();
+      const opening = f.open();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const activeWhileClosing = f.activeLeases();
+      blocked.release();
+      reopened = await opening;
+      expect(activeWhileClosing).toBe(1);
+      expect(abandoned?.sockets ?? []).toHaveLength(0);
+      const socket = reopened.sockets[0];
+      await vi.waitFor(() =>
+        expect(
+          socket.sent.find((packet) => packet.type === "yjs_resolve")?.body,
+        ).toEqual(original.body),
+      );
+    } finally {
+      blocked.release();
+      if (reopened) await f.close(reopened.client);
+    }
+  },
+);
+it("does not block another actor while a local journal is retiring", async () => {
+  const f = await durableSessionFixture();
+  const first = await f.open();
+  const blocked = f.pauseWrites(f.state.epoch);
+  try {
+    first.client.stop();
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    const other = await f.open(crypto.randomUUID(), crypto.randomUUID());
+    expect(other.client.getSnapshot().document).not.toBeNull();
+    expect(
+      other.sockets[0].sent.some((packet) => packet.type === "yjs_resolve"),
+    ).toBe(false);
+    other.client.stop();
+    await vi.waitFor(() => expect(f.activeLeases()).toBe(1));
+  } finally {
+    blocked.release();
+    await f.close(first.client);
+  }
+});
 it("reopening after a lost acknowledgement queries and resubmits the same original if absent", async () => {
   const f = await durableSessionFixture(),
     first = await f.open();
@@ -2801,6 +3649,533 @@ it("device recovery cannot cross actor identity and a forbidden response keeps i
     false,
   );
 });
+it.each([403, 404])(
+  "withdraws the revoked canvas before waiting on the device draft (%s)",
+  async (status) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    const next = structuredClone(client.getSnapshot().document!);
+    next.nodes[0].position.x = 777;
+    client.change(next, true);
+    await vi.waitFor(() =>
+      expect(
+        sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
+      ).toBe(true),
+    );
+    const blocked = f.pauseWrites();
+    try {
+      sockets[0].receive({ type: "error", status, code: "access_revoked" });
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getDocumentEpoch()).toBeNull();
+      expect(client.canAccept(next)).toBe(false);
+    } finally {
+      blocked.release();
+    }
+    await f.close(client);
+    expect([...f.records.values()].some((record) => record.inFlight)).toBe(
+      true,
+    );
+  },
+);
+it("publishes a same-epoch write downgrade before persisting the snapshot", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        document: {
+          ...f.state.document,
+          permissions: { read: true, write: false },
+        },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(false));
+    expect(client.getSnapshot().document).not.toBeNull();
+    expect(client.getDocumentEpoch()).toBe(f.state.epoch);
+  } finally {
+    blocked.release();
+  }
+  await f.close(client);
+});
+it("revocation protects an attached composer draft and hides it from the closed session", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const composer = createInputComposer(f);
+  const unbind = client.bindInputComposer(f.nodeID, composer);
+  composer.editor.commands.insertContent("失权前的未提交输入");
+  expect([...f.records.values()]).toHaveLength(0);
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(f.activeLeases()).toBe(1);
+    expect(client.getSnapshot().unsafeToLeave).toBe(true);
+    unbind();
+    client.retainInputDraft(f.nodeID, composer.snapshot().draft);
+    expect(client.getSnapshot().inputDrafts).toEqual({});
+    expect(client.readInputDraft(f.nodeID)).toBeNull();
+  } finally {
+    blocked.release();
+  }
+  await f.close(client);
+  expect(client.getSnapshot().unsafeToLeave).toBe(false);
+  expect(JSON.stringify([...f.records.values()][0]?.forms[f.nodeID])).toContain(
+    "失权前的未提交输入",
+  );
+});
+it("revocation still closes the canvas and warns when a local draft cannot be protected", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const composer = createInputComposer(f);
+  client.bindInputComposer(f.nodeID, composer);
+  composer.editor.commands.insertContent("持久化失败的输入");
+  f.failWrites();
+  sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+  await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot()).toMatchObject({
+    writable: false,
+    inputDrafts: {},
+    unsafeToLeave: true,
+    localPersistence: "UNAVAILABLE",
+  });
+});
+it("revocation closes the connection before notifying presence even if a draft reader throws", async () => {
+  const f = await durableSessionFixture(true);
+  const { client, sockets } = await f.open();
+  const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(() => {
+    throw new Error("fixture draft reader failure");
+  });
+  const otherNode = f.state.document.nodes![1].id!;
+  const unregisterOther = client.textBinding(otherNode)!.registerDraftReader!(
+    () => ({
+      schemaVersion: 1,
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "另一个草稿可保留" }],
+          },
+        ],
+      },
+    }),
+  );
+  const snapshots: ReturnType<typeof client.getSnapshot>[] = [];
+  const unsubscribe = client.subscribePresence(() =>
+    snapshots.push(client.getSnapshot()),
+  );
+  try {
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(client.getSnapshot().unsafeToLeave).toBe(true);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]).toMatchObject({ document: null, writable: false });
+  } finally {
+    unregister();
+    unregisterOther();
+    unsubscribe();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(
+    JSON.stringify([...f.records.values()][0]?.textDrafts[otherNode] ?? null),
+  ).toContain("另一个草稿可保留");
+});
+it("a received revocation withdraws the canvas while an earlier snapshot is still being persisted", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const history = client.versions().catch((cause: Error) => cause.message);
+  const request = sockets[0].sent.find(
+    (packet) => packet.type === "yjs_history",
+  )!;
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive({
+      type: "error",
+      status: 403,
+      code: "forbidden",
+      actor_id: f.actorID,
+      op_id: request.op_id,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(client.getSnapshot().writable).toBe(false);
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(await history).toBe("forbidden");
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it.each([
+  { fields: { actor_id: "foreign-actor" }, message: "账号已变更" },
+  { fields: { actor_id: "" }, message: "账号已变更" },
+  { fields: { code: 403 }, message: "协作消息无效" },
+])(
+  "validates the frame envelope before applying an urgent revocation ($message)",
+  async ({ fields, message }) => {
+    const { client, sockets } = setup();
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    sockets[0].receive({
+      type: "error",
+      status: 403,
+      code: "forbidden",
+      ...fields,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().message).toBe(message));
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(client.getSnapshot().document).not.toBeNull();
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await Promise.resolve();
+    expect(client.getSnapshot().document).not.toBeNull();
+  },
+);
+it("ordinary disconnect keeps arrived version reads without reopening queued view state", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const history = vi.fn();
+  void client.versions().then(history, history);
+  const historyOp = sockets[0].sent.find(
+    (packet) => packet.type === "yjs_history",
+  )!.op_id;
+  const snapshot = {
+    type: "yjs_snapshot",
+    actor_id: f.actorID,
+    yjs_state: f.state,
+  };
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive(snapshot);
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive(snapshot);
+    sockets[0].receive({
+      type: "yjs_history",
+      op_id: historyOp,
+      yjs_versions: [],
+    });
+    sockets[0].close();
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(history).toHaveBeenCalledWith([]));
+  expect(client.getSnapshot().connected).toBe(false);
+  await f.close(client);
+});
+it.each(["snapshot", "heartbeat", "command"] as const)(
+  "publishes a %s write restriction during persistence without applying older grants",
+  async (kind) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    const socket = sockets[0];
+    const snapshot = {
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    };
+    const grant = {
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    };
+    const permissions = { read: true, write: false };
+    const restrictions = {
+      heartbeat: { ...grant, permissions },
+      command: { type: "error", status: 409, code: "canvas_read_only" },
+      snapshot: {
+        ...snapshot,
+        yjs_state: {
+          ...f.state,
+          document: { ...f.state.document, permissions },
+        },
+      },
+    };
+    const blocked = f.pauseWrites();
+    const writes: boolean[] = [];
+    const unsubscribe = client.subscribe(() =>
+      writes.push(client.getSnapshot().writable),
+    );
+    try {
+      socket.receive(snapshot);
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      socket.receive(grant);
+      socket.receive(snapshot);
+      socket.receive(restrictions[kind]);
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getSnapshot().document).not.toBeNull();
+
+      const settled = client.versions();
+      const history = socket.sent.find(
+        (packet) => packet.type === "yjs_history",
+      )!;
+      socket.receive({
+        type: "yjs_history",
+        op_id: history.op_id,
+        yjs_versions: [],
+      });
+      blocked.release();
+      await settled;
+      expect(writes.length).toBeGreaterThan(0);
+      expect(writes).not.toContain(true);
+
+      socket.receive(grant);
+      await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    } finally {
+      blocked.release();
+      unsubscribe();
+      await f.close(client);
+    }
+  },
+);
+it("disables writes on an arrived 401 and restores them only on the renewed connection", async () => {
+  const f = await durableSessionFixture();
+  const renewal = Promise.withResolvers<void>();
+  const renew = vi.fn(() => renewal.promise);
+  const { client, sockets } = await f.open(undefined, undefined, renew);
+  const snapshot = {
+    type: "yjs_snapshot",
+    actor_id: f.actorID,
+    yjs_state: f.state,
+  };
+  const grant = { type: "heartbeat", permissions: { read: true, write: true } };
+  const blocked = f.pauseWrites();
+  const writes: boolean[] = [];
+  const unsubscribe = client.subscribe(() =>
+    writes.push(client.getSnapshot().writable),
+  );
+  try {
+    sockets[0].receive(snapshot);
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive(grant);
+    sockets[0].receive({ type: "error", status: 401, code: "access_expired" });
+    expect(client.getSnapshot().writable).toBe(false);
+    sockets[0].receive(grant);
+    blocked.release();
+    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+    expect(writes).not.toContain(true);
+    expect(client.getSnapshot().writable).toBe(false);
+    expect(client.getSnapshot().connected).toBe(false);
+
+    renewal.resolve();
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1].onopen?.();
+    sockets[1].receive(snapshot);
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  } finally {
+    blocked.release();
+    renewal.resolve();
+    unsubscribe();
+    await f.close(client);
+  }
+});
+it("keeps a newer write grant queued behind a snapshot still being persisted", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const socket = sockets[0];
+  const permission = { read: true, write: false };
+  const blocked = f.pauseWrites();
+  try {
+    socket.receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        document: { ...f.state.document, permissions: permission },
+      },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    socket.receive({
+      type: "heartbeat",
+      permissions: { read: true, write: true },
+    });
+    expect(client.getSnapshot().writable).toBe(false);
+    blocked.release();
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  } finally {
+    blocked.release();
+    await f.close(client);
+  }
+});
+it("rejects a non-string commit sequence before publishing a write restriction", async () => {
+  const { client, sockets, state, actorID } = setup();
+  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  sockets[0].receive({
+    type: "yjs_snapshot",
+    actor_id: actorID,
+    yjs_state: {
+      ...state,
+      commitSeq: 0,
+      document: {
+        ...state.document,
+        permissions: { read: true, write: false },
+      },
+    },
+  });
+  expect(client.getSnapshot().message).toBe("画布协作身份无效");
+  expect(client.getSnapshot().writable).toBe(true);
+  expect(client.getSnapshot().connected).toBe(false);
+});
+it("a same-epoch snapshot received before denied renewal cannot clear revocation", async () => {
+  const f = await durableSessionFixture();
+  const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+  const { client, sockets } = await f.open(undefined, undefined, renew);
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].close();
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it.each([false, true])(
+  "archives the latest local input during a slow epoch change (superseded=%s)",
+  async (superseded) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    let text = "归档开始前的草稿";
+    const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(
+      () => ({
+        schemaVersion: 1,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+      }),
+    );
+    const epoch = crypto.randomUUID();
+    const latestEpoch = superseded ? crypto.randomUUID() : epoch;
+    const blocked = f.pauseWrites(epoch);
+    try {
+      sockets[0].receive({
+        type: "yjs_snapshot",
+        actor_id: f.actorID,
+        yjs_state: { ...f.state, epoch },
+      });
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      text = "存储等待期间到达的草稿";
+      if (superseded) {
+        sockets[0].receive({
+          type: "yjs_snapshot",
+          actor_id: f.actorID,
+          yjs_state: { ...f.state, epoch: latestEpoch },
+        });
+        const history = client.versions();
+        const read = sockets[0].sent.find(
+          (packet) => packet.type === "yjs_history",
+        )!;
+        sockets[0].receive({
+          type: "yjs_history",
+          op_id: read.op_id,
+          yjs_versions: [],
+        });
+        await history;
+      }
+      blocked.release();
+      await vi.waitFor(() =>
+        expect(client.getDocumentEpoch()).toBe(latestEpoch),
+      );
+      await vi.waitFor(() =>
+        expect(JSON.stringify(client.getSnapshot().recovery)).toContain(text),
+      );
+    } finally {
+      unregister();
+      blocked.release();
+      await f.close(client);
+    }
+    expect([...f.records.values()].map((record) => record.scope.epoch)).toEqual(
+      [latestEpoch],
+    );
+    expect(
+      JSON.stringify([...f.records.values()][0].recoverySources),
+    ).toContain(text);
+    const reopened = await f.open(f.actorID, latestEpoch);
+    expect(JSON.stringify(reopened.client.getSnapshot().recovery)).toContain(
+      text,
+    );
+    await f.close(reopened.client);
+  },
+);
+it("revocation during epoch persistence cannot reopen the closed session", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: { ...f.state, epoch: crypto.randomUUID() },
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    expect(client.getDocumentEpoch()).toBeNull();
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().document).toBeNull();
+  expect(client.getSnapshot().writable).toBe(false);
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it.each(["expired credential", "page restoration"])(
+  "suspends edits during renewal after %s",
+  async (trigger) => {
+    const pending = Promise.withResolvers<void>();
+    const renew = vi.fn(() => pending.promise);
+    const { client, sockets, state, actorID } = setup(false, renew);
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    try {
+      if (trigger === "expired credential") {
+        sockets[0].receive({
+          type: "error",
+          status: 401,
+          code: "access_expired",
+        });
+      } else {
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true }),
+        );
+      }
+      await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+      expect(client.getSnapshot().writable).toBe(false);
+      expect(client.getSnapshot().document).not.toBeNull();
+    } finally {
+      pending.resolve();
+    }
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    sockets[1].onopen?.();
+    sockets[1].receive({
+      type: "yjs_snapshot",
+      actor_id: actorID,
+      yjs_state: state,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  },
+);
 it("a device journal quota failure blocks transport submission and never labels the draft protected", async () => {
   const f = await durableSessionFixture(),
     opened = await f.open();

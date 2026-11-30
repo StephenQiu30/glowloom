@@ -23,6 +23,7 @@ import (
 	"gorm.io/gorm"
 
 	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
@@ -76,7 +77,7 @@ func TestMediaReferenceBusinessReadsActualDocumentsAndVideo(t *testing.T) {
 			t.Setenv("TMPDIR", temporary)
 			db, boundary, _, _, grant := realCanvasBoundary(t)
 			if tc.kind == "document" {
-				boundary.WithDocumentExtractor(referenceDocumentExtractor(t))
+				boundary.WithDocumentExtractor(scriptwire.NewSourceExtractor())
 			}
 			id, ref := referenceAssetFixture(t, db, grant, tc.name, tc.kind, tc.mime, tc.body)
 			reads := 0

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import {
   createBusinessMcpClient,
@@ -28,25 +27,6 @@ export type PrivateSkillBundleFetcher = (
   pin: PrivateSkillPin,
   context: { runId: string; submissionId: string; ttlMs: number },
 ) => Promise<unknown>;
-
-export function runIdentifier(namespace: string, label: string): string {
-  const uuid = z.uuid().parse(namespace);
-  const bytes = createHash('sha1')
-    .update(Buffer.from(uuid.replaceAll('-', ''), 'hex'))
-    .update(label)
-    .digest()
-    .subarray(0, 16);
-  bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x50, 6);
-  bytes.writeUInt8((bytes.readUInt8(8) & 0x3f) | 0x80, 8);
-  const hex = bytes.toString('hex');
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join('-');
-}
 
 function extractMcpToolPayload(result: unknown): unknown {
   if (typeof result !== 'object' || result === null) return result;

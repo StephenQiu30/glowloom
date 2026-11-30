@@ -160,6 +160,7 @@ export function CanvasTextActions({
           size="toolbar-icon"
           ref={expandRef}
           aria-label="全屏"
+          aria-expanded={expanded}
           onClick={() => {
             onKeep();
             setExpanded(true);
@@ -201,8 +202,11 @@ export function CanvasTextActions({
             expandedView={{
               open: expanded,
               onOpenChange: setExpanded,
-              onCloseAutoFocus: () =>
-                expandRef.current?.focus({ preventScroll: true }),
+              onCloseAutoFocus: () => {
+                const trigger = expandRef.current;
+                if (trigger?.getAttribute("aria-expanded") === "false")
+                  trigger.focus({ preventScroll: true });
+              },
             }}
           />
         </div>

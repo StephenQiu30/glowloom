@@ -83,6 +83,7 @@ export type SemanticIntent = {
   id: string;
   field: string;
   generation: number;
+  originalOnly?: true;
   before: { exists: boolean; value?: unknown };
   after: { exists: boolean; value?: unknown };
   actual?: { exists: boolean; value?: unknown };
@@ -160,6 +161,10 @@ export class CollaborationSession<
   readonly generation: number;
   readonly closed: boolean;
   change(after: CanvasSnapshot<G>, before?: CanvasSnapshot<G>): void;
+  prepareReviewedChange(
+    after: CanvasSnapshot<G>,
+    before?: CanvasSnapshot<G>,
+  ): Promise<() => void>;
   setForms(forms: Record<string, unknown>): void;
   setTextDraft(
     nodeId: string,

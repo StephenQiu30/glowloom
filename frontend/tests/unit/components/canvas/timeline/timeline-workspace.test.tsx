@@ -27,15 +27,19 @@ const mediaState = vi.hoisted(() => ({
   >,
   errors: {} as Record<string, string>,
   retry: vi.fn(),
+  read: vi.fn(),
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("@/components/canvas/timeline/use-timeline-media", () => ({
-  useTimelineMedia: () => ({
-    media: mediaState.media,
-    errors: mediaState.errors,
-    error: Object.values(mediaState.errors).join("；"),
-    retry: mediaState.retry,
-  }),
+  useTimelineMedia: (...args: unknown[]) => {
+    mediaState.read(...args);
+    return {
+      media: mediaState.media,
+      errors: mediaState.errors,
+      error: Object.values(mediaState.errors).join("；"),
+      retry: mediaState.retry,
+    };
+  },
 }));
 vi.mock("@/components/canvas-editor/timeline/timeline-preview.tsx", () => ({
   TimelinePreview: vi.fn(() => null),
@@ -46,16 +50,23 @@ vi.mock("@/components/canvas-editor/timeline/timeline-thumbnail.tsx", () => ({
 vi.mock("@/components/canvas-editor/timeline/timeline-export.tsx", () => ({
   TimelineExport: () => null,
 }));
-vi.mock("@/components/canvas-editor/timeline/timeline-aspect-select.tsx", () => ({
-  TimelineAspectSelect: () => null,
-}));
-vi.mock("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx", () => ({
-  TimelineUploadDialog: vi.fn(() => <div data-testid="batch-upload" />),
-}));
+vi.mock(
+  "@/components/canvas-editor/timeline/timeline-aspect-select.tsx",
+  () => ({
+    TimelineAspectSelect: () => null,
+  }),
+);
+vi.mock(
+  "@/components/canvas-editor/timeline/timeline-upload-dialog.tsx",
+  () => ({
+    TimelineUploadDialog: vi.fn(() => <div data-testid="batch-upload" />),
+  }),
+);
 beforeEach(() => {
   mediaState.media = {};
   mediaState.errors = {};
   mediaState.retry.mockReset();
+  mediaState.read.mockReset();
   vi.stubGlobal("PointerEvent", MouseEvent);
   vi.stubGlobal(
     "ResizeObserver",
@@ -818,43 +829,22 @@ it("offers a scoped retry for media element failures and drops stale failure sta
   expect(f.client.changeTimeline).not.toHaveBeenCalled();
 });
 
-it("retries only stale failed media once when the compact workspace resumes from fullscreen", () => {
+it("全屏打开时暂停紧凑实例的预览读取，关闭后原实例恢复", () => {
   const f = setup(false, false, true);
-  const healthyID = f.read().clips[0].asset_id!;
-  const failedID = crypto.randomUUID();
-  const healthy = {
-    asset: { id: healthyID, kind: "video" },
-    url: "https://media.example/healthy.mp4",
-  };
-  mediaState.media = { [healthyID]: healthy };
-  mediaState.errors = { [failedID]: "素材读取失败，请重试。" };
-  act(() =>
-    f.replaceTimeline(
-      editTimeline(f.read(), {
-        type: "add",
-        assets: [
-          {
-            asset: {
-              id: failedID,
-              kind: "audio",
-              duration_ms: 7000,
-              file_name: "待恢复音频",
-            },
-          },
-        ],
-      }),
-    ),
-  );
+  expect(mediaState.read.mock.lastCall?.[3]).toBe(true);
+  mediaState.read.mockClear();
   fireEvent.click(f.ui.getByRole("button", { name: "全屏编辑" }));
-  expect(mediaState.retry).not.toHaveBeenCalled();
+  expect(mediaState.read.mock.calls.map((call) => call[3])).toContain(false);
+  expect(mediaState.read.mock.calls.map((call) => call[3])).toContain(true);
   const dialog = f.ui.getByRole("dialog", { name: "时间线" });
+  mediaState.read.mockClear();
   fireEvent.click(
     within(dialog).getByRole("button", { name: "关闭时间线编辑器" }),
   );
-  expect(mediaState.retry.mock.calls).toEqual([[failedID]]);
-  act(() => f.replaceTimeline(f.read()));
-  expect(mediaState.retry).toHaveBeenCalledTimes(1);
-  expect(mediaState.media[healthyID]).toBe(healthy);
+  expect(mediaState.read.mock.calls.some((call) => call[3] === true)).toBe(
+    true,
+  );
+  expect(mediaState.retry).not.toHaveBeenCalled();
   expect(f.client.changeTimeline).not.toHaveBeenCalled();
 });
 

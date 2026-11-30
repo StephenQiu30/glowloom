@@ -89,7 +89,7 @@ func TestDepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery(t *testing.T
 	t.Cleanup(func() { _ = tx.Rollback().Error })
 	actor, project := mediaStoreProject(t, tx)
 	registry, writes, _ := controlledGeneratedCOS(t)
-	routes := pgmedia.NewStorageRoutes(tx)
+	routes := mediawire.NewStorageCleanupRoutes(tx)
 	profile := mediaapp.StorageProfile{ID: "cos-frozen", Provider: "cos", Endpoint: "https://controlled-fixture-1250000000.cos.ap-beijing.myqcloud.com", SigningEndpoint: "https://controlled-fixture-1250000000.cos.ap-beijing.myqcloud.com", Region: "ap-beijing", Bucket: "controlled-fixture-1250000000"}
 	if err := routes.RegisterProfiles(t.Context(), []mediaapp.StorageProfile{profile}); err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestDepthRoutedRealPostgresNativeCOSAtomicLocationsAndRecovery(t *testing.T
 		if err != nil {
 			return err
 		}
-		worker := toolapp.NewRoutedDepthWorker(routedDepthStore(inner, source.ID, true), toolflow.NewRoutedObjects(registry, pgmedia.NewStorageRoutes(inner)), nil, nil, nil, nil)
+		worker := toolapp.NewRoutedDepthWorker(routedDepthStore(inner, source.ID, true), toolflow.NewRoutedObjects(registry, mediawire.NewStorageCleanupRoutes(inner)), nil, nil, nil, nil)
 		failed, err := worker.Execute(t.Context(), toolapp.DepthWorkID{JobID: job.ID, Attempt: cancelled.Attempt, ExecutionID: uuid.New()})
 		if err == nil || !failed.NeedsReconciliation || failed.Status == tooldomain.DepthCancelled {
 			t.Fatal("accepted artifact was falsely removed", err)

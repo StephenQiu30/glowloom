@@ -136,7 +136,8 @@ func TestTechnicalSQLUsesDatabaseServiceOwner(t *testing.T) {
 			t.Errorf("no INSERT inspected for %s", table)
 		}
 	}
-	for table, minimum := range map[string]int{"infra.processed_event": 1, "infra.outbox_dead_letter": 1, "infra.idempotency_record": 5} {
+	// Project defaults now write their receipts to ai.project_command.
+	for table, minimum := range map[string]int{"infra.processed_event": 1, "infra.outbox_dead_letter": 1, "infra.idempotency_record": 4} {
 		if conflicts[table] < minimum {
 			t.Errorf("inspected %d %s conflict targets, want at least %d", conflicts[table], table, minimum)
 		}

@@ -1,74 +1,59 @@
 package postgres
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-func (s scopeAuthority) copyReferenceAccess(tx *gorm.DB, actor application.Actor, binding application.ProjectCopyBinding) error {
-	if binding.Validate() != nil || actor.OrgID != binding.OrgID {
-		return application.ErrProjectCopyMediaUnavailable
-	}
-	if err := s.requireCurrentActor(tx, actor); err != nil {
-		return err
-	}
-	if err := s.requireProject(tx, actor, binding.SourceProjectID, false); err != nil {
-		return err
-	}
-	if err := s.requireCopyTarget(tx, actor, binding.TargetProjectID); err != nil {
-		return err
-	}
-	ids := []uuid.UUID{binding.SourceProjectID, binding.TargetProjectID}
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
-	var rows []struct {
-		ID     uuid.UUID
-		Status string
-	}
-	if err := tx.Table("workspace.project").Select("id", "status").Clauses(clause.Locking{Strength: "SHARE"}).Where("org_id = ? AND id IN ? AND is_delete = ?", actor.OrgID, ids, false).Order("id").Find(&rows).Error; err != nil {
-		return err
-	}
-	if len(rows) != 2 {
-		return application.ErrNotFound
-	}
-	for _, row := range rows {
-		if row.ID == binding.TargetProjectID && row.Status != workspacedomain.ProjectStatusCopying || row.ID == binding.SourceProjectID && row.Status != workspacedomain.ProjectStatusActive && row.Status != workspacedomain.ProjectStatusArchived {
-			return application.ErrNotFound
-		}
-	}
-	return nil
-}
-
 // ReadCopyReference reads only SQL. The trusted manifest and its actual object
 // mapping determine target identities; rendition digests are not manufactured.
 func (s *ProjectCopyStore) ReadCopyReference(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, fact application.ReferenceFact) (application.ProjectCopyReferenceFiles, error) {
+	return s.readCopyReference(ctx, actor, binding, snapshot, fact, false)
+}
+
+// ReadTransferredCopyReference requires owning registration/object receipts
+// and exact current target facts. The caller separately proves actual bytes.
+func (s *ProjectCopyStore) ReadTransferredCopyReference(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, fact application.ReferenceFact) (application.ProjectCopyReferenceFiles, error) {
+	return s.readCopyReference(ctx, actor, binding, snapshot, fact, true)
+}
+
+func (s *ProjectCopyStore) readCopyReference(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, fact application.ReferenceFact, transferred bool) (application.ProjectCopyReferenceFiles, error) {
 	var result application.ProjectCopyReferenceFiles
 	if s == nil || s.db == nil {
 		return result, application.ErrUnavailable
 	}
 	tx := s.db.WithContext(ctx)
-	if err := s.copyReferenceAccess(tx, actor, binding); err != nil {
+	if err := s.authorizeCopyActor(tx, actor, binding); err != nil {
 		return result, err
 	}
-	content, err := s.load(ctx, actor, binding, snapshot)
+	if err := s.requireProject(tx, actor, binding.SourceProjectID, false); err != nil {
+		return result, err
+	}
+	if err := s.requireCopyTarget(tx, actor, binding.TargetProjectID); err != nil {
+		return result, err
+	}
+	content, err := readCopySnapshot(tx, binding, snapshot)
 	if err != nil {
 		return result, err
 	}
-	var manifest struct{ AssetMapping jsonDocument }
-	if err := tx.Model(&projectCopySnapshotRecord{}).Select("asset_mapping").Where("id = ?", snapshot.ID).Take(&manifest).Error; err != nil {
+	result, err = readFrozenCopyReference(tx, binding, content, fact)
+	if err != nil || !transferred {
 		return result, err
 	}
-	var mapping map[uuid.UUID]uuid.UUID
-	if strictCopyMedia(manifest.AssetMapping, &mapping) != nil || mapping[fact.AssetID] == uuid.Nil {
+	return verifyTransferredCopyReference(tx, binding.TargetProjectID, snapshot, content.Objects, result)
+}
+
+func readFrozenCopyReference(tx *gorm.DB, binding application.ProjectCopyBinding, content frozenMediaCopy, fact application.ReferenceFact) (application.ProjectCopyReferenceFiles, error) {
+	var result application.ProjectCopyReferenceFiles
+	targetAssetID := content.assetMapping[fact.AssetID]
+	if targetAssetID == uuid.Nil {
 		return result, application.ErrProjectCopyMediaUnavailable
 	}
 	var source assetRow
@@ -99,7 +84,7 @@ func (s *ProjectCopyStore) ReadCopyReference(ctx context.Context, actor applicat
 	}
 	var found bool
 	for _, item := range content.Assets {
-		if item.Asset.ID == mapping[fact.AssetID] {
+		if item.Asset.ID == targetAssetID {
 			result.Target = application.LibraryMediaFile{Asset: item.Asset, Renditions: item.Renditions}
 			result.RetainedHistory = item.RetainedHistory
 			found = true
@@ -138,14 +123,7 @@ func (s *ProjectCopyStore) ReadCopyReference(ctx context.Context, actor applicat
 	return result, nil
 }
 
-// ReadTransferredCopyReference requires owning registration/object receipts
-// and exact current target facts. The caller separately proves actual bytes.
-func (s *ProjectCopyStore) ReadTransferredCopyReference(ctx context.Context, actor application.Actor, binding application.ProjectCopyBinding, snapshot application.ProjectCopySnapshot, fact application.ReferenceFact) (application.ProjectCopyReferenceFiles, error) {
-	result, err := s.ReadCopyReference(ctx, actor, binding, snapshot, fact)
-	if err != nil {
-		return result, err
-	}
-	tx := s.db.WithContext(ctx)
+func verifyTransferredCopyReference(tx *gorm.DB, targetProjectID uuid.UUID, snapshot application.ProjectCopySnapshot, frozenObjects []application.ProjectCopyObject, result application.ProjectCopyReferenceFiles) (application.ProjectCopyReferenceFiles, error) {
 	var registered projectCopyReceiptRecord
 	read := tx.Where("snapshot_id = ? AND content_sha256 IS NOT NULL AND asset_count = ? AND rendition_count = ?", snapshot.ID, snapshot.Assets, snapshot.Renditions).Take(&registered)
 	if errors.Is(read.Error, gorm.ErrRecordNotFound) {
@@ -154,7 +132,7 @@ func (s *ProjectCopyStore) ReadTransferredCopyReference(ctx context.Context, act
 	if read.Error != nil {
 		return result, read.Error
 	}
-	objects, err := s.Objects(ctx, actor, binding, snapshot)
+	objects, err := readCopyObjects(tx, snapshot.ID, frozenObjects)
 	if err != nil {
 		return result, err
 	}
@@ -179,7 +157,7 @@ func (s *ProjectCopyStore) ReadTransferredCopyReference(ctx context.Context, act
 		}
 		r.ByteSize = object.ByteSize
 	}
-	if err := verifyCopiedReference(tx, &result.Target, binding.TargetProjectID); err != nil {
+	if err := verifyCopiedReference(tx, &result.Target, targetProjectID); err != nil {
 		return result, err
 	}
 	return result, nil

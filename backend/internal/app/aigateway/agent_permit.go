@@ -54,6 +54,6 @@ func AgentWorkerAuthority(raw json.RawMessage) pg.Authority {
 		if q.RowsAffected != 1 || n != 1 {
 			return domain.ErrForbidden
 		}
-		return projectScope(tx, scope, project)
+		return projectScope(ctx, tx, scope, project)
 	}
 }

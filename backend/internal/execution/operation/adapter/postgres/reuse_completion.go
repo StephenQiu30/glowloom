@@ -60,7 +60,7 @@ func (s *Store) CopyReuseOutputsInTransaction(ctx context.Context, tx *gorm.DB, 
 	if existing != 0 || calls != 0 {
 		return application.ErrReuseSourceUnavailable
 	}
-	outputs, available, err := lockReusableSourceOutputs(tx, reuseSourceIdentity{
+	outputs, available, err := s.lockReusableSourceOutputs(tx, reuseSourceIdentity{
 		ID: row.ID, ProjectID: row.ProjectID, SourceID: *row.ReusedFromID,
 		InputHash: row.InputHash, OutputCount: row.OutputCount,
 	})

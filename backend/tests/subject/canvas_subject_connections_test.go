@@ -14,7 +14,6 @@ import (
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	subjectapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
@@ -38,7 +37,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	newStore := func() *canvaspg.Store {
 		return canvaspg.NewScopedStore(runtime, func(tx *gorm.DB) canvasapp.MediaReader {
 			return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(mediapg.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-		}, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)
+		}, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 	}
 	writer := canvasfixture.NewEditService(newStore())
 	doc, err := writer.Create(t.Context(), actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "主体连线接受"})
@@ -77,14 +76,14 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 		t.Fatal("target gone")
 		return prompt.InputSource{}
 	}
-	inputReader := promptpg.NewDraftStore(runtime, promptwire.DraftAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	inputReader := promptwire.ProvideDraftStore(runtime, subjectwire.NewPromptSources)
 	input := func(d canvas.Document) prompt.Draft {
 		t.Helper()
-		v, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, pointer(d), false)
+		v, err := inputReader.ReadQuoteInput(t.Context(), subjectPromptActor(actor), project, pointer(d))
 		if err != nil {
 			t.Fatal("read formal input", err)
 		}
-		return v
+		return v.Draft
 	}
 	// A compound creation has exactly one edge but no usable reference.
 	submit(uuid.NewString(), canvas.Operation{Type: "create_node", Node: &target}, canvas.Operation{Type: "create_node", Node: &source}, canvas.Operation{Type: "connect", Edge: &edge})
@@ -106,10 +105,10 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	if pointer(saved).InputRevision != 2 || len(frozen.References) != 1 || frozen.References[0].Source.SourceVersion != pin.VersionID.String() || frozen.References[0].Source.Description != "连线固定旧主体" || len(frozen.References[0].Source.Media) != 1 {
 		t.Fatal("pin did not compile", frozen)
 	}
-	if _, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), foreign, pointer(saved), false); err == nil {
+	if _, err := inputReader.ReadQuoteInput(t.Context(), subjectPromptActor(actor), foreign, pointer(saved)); err == nil {
 		t.Fatal("foreign project accepted")
 	}
-	if _, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, pointer(empty), true); err == nil {
+	if _, err := inputReader.ReadConfirmationInput(t.Context(), subjectPromptActor(actor), project, pointer(empty)); err == nil {
 		t.Fatal("old target input accepted")
 	}
 	// Library head changes do not silently replace the frozen library version.
@@ -164,8 +163,8 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 		t.Fatal("target readback", copiedDoc, err)
 	}
 	copyPointer := prompt.InputSource{Kind: "canvas_input", CanvasID: destination.ID, CanvasRevision: copiedDoc.Revision, NodeID: ids[target.ID], InputRevision: 1}
-	copyInput, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, copyPointer, false)
-	if err != nil || len(copyInput.References) != 1 || copyInput.References[0].Source.SourceID != ids[source.ID].String() || copyInput.References[0].Source.SourceVersion != "1" || copyInput.References[0].Source.Media[0].SourceID != localAsset.AssetID.String() {
+	copyInput, err := inputReader.ReadQuoteInput(t.Context(), subjectPromptActor(actor), project, copyPointer)
+	if err != nil || len(copyInput.Draft.References) != 1 || copyInput.Draft.References[0].Source.SourceID != ids[source.ID].String() || copyInput.Draft.References[0].Source.SourceVersion != "1" || copyInput.Draft.References[0].Source.Media[0].SourceID != localAsset.AssetID.String() {
 		t.Fatal("copied subject input", copyInput, err)
 	}
 	if original := read(); original.Revision != changed.Revision || len(original.Nodes) != 2 || original.Nodes[0].ID == ids[target.ID] {
@@ -184,8 +183,8 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	}
 	copyPointer.CanvasRevision = copiedDoc.Revision
 	copyPointer.InputRevision = 2
-	copyInput, err = inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, copyPointer, false)
-	if err != nil || copyInput.References[0].Source.SourceVersion != "2" {
+	copyInput, err = inputReader.ReadQuoteInput(t.Context(), subjectPromptActor(actor), project, copyPointer)
+	if err != nil || copyInput.Draft.References[0].Source.SourceVersion != "2" {
 		t.Fatal("copy undo stale local reference", copyInput, err)
 	}
 	var snapshot struct{ Draft []byte }
@@ -230,7 +229,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	if len(historical.Edges) != 1 || pointer(historical).InputRevision != 6 || input(historical).References[0].Source.SourceVersion != "5" {
 		t.Fatal("history reused target or source revision", historical)
 	}
-	if _, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, pointer(again), true); err == nil {
+	if _, err := inputReader.ReadConfirmationInput(t.Context(), subjectPromptActor(actor), project, pointer(again)); err == nil {
 		t.Fatal("pre-restore quote remained executable")
 	}
 	if err := owner.Raw(`SELECT draft FROM canvas.node_input WHERE node_id=? AND input_revision=6`, target.ID).Scan(&snapshot).Error; err != nil {
@@ -242,7 +241,7 @@ func TestCanvasSubjectConnectionPostgresFreezeReadbackAndUndo(t *testing.T) {
 	if err := owner.Exec(`UPDATE media.media_asset SET status='rejected',moderation_status='rejected' WHERE id=?`, localAsset.AssetID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := inputReader.ReadInput(t.Context(), subjectPromptActor(actor), project, pointer(historical), false); err == nil {
+	if _, err := inputReader.ReadQuoteInput(t.Context(), subjectPromptActor(actor), project, pointer(historical)); err == nil {
 		t.Fatal("revoked source quoted")
 	}
 }

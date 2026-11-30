@@ -1,4 +1,5 @@
 "use client";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
@@ -73,7 +74,7 @@ export function AnnouncementList() {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors.at(-1);
   const page = useSWR(
-    actor.platform_role === "platform_admin"
+    isPlatformAdmin(actor.platform_role)
       ? ["announcement-list", actor.id, keyword, filters, cursor, pageSize]
       : null,
     () =>

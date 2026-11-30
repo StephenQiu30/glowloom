@@ -1,33 +1,50 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   DirectorAssetLibrary,
   type DirectorAssetLibraryProps,
 } from "@/components/canvas-editor/director/director-asset-library.tsx";
-vi.mock("@/components/canvas-editor/director/director-project-assets.tsx", () => ({
-  DirectorProjectAssets: () => <p>项目素材列表</p>,
-}));
-vi.mock("@/components/canvas-editor/director/director-asset-preview.tsx", () => ({
-  DirectorAssetPreview: ({ name }: { name: string }) => (
-    <span role="img" aria-label={name} />
-  ),
-}));
-afterEach(cleanup);
+import { getRequestContext, setCreationScope } from "@/lib/request";
+vi.mock(
+  "@/components/canvas-editor/director/director-project-assets.tsx",
+  () => ({
+    DirectorProjectAssets: () => <p>项目素材列表</p>,
+  }),
+);
+vi.mock(
+  "@/components/canvas-editor/director/director-asset-preview.tsx",
+  () => ({
+    DirectorAssetPreview: ({ name }: { name: string }) => (
+      <span role="img" aria-label={name} />
+    ),
+  }),
+);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 function mount(
   tab: DirectorAssetLibraryProps["tab"] = "actors",
   disabled = false,
 ) {
   const props: DirectorAssetLibraryProps = {
     projectID: "project",
+    context: getRequestContext(),
+    previewsVisible: true,
     tab,
     disabled,
-    guard: vi.fn(),
+    beginProjectSelection: vi.fn(),
     onActor: vi.fn(),
     onPrimitive: vi.fn(),
     onBuiltinModel: vi.fn(),
     onLocalImport: vi.fn(),
     onProjectPicker: vi.fn(),
-    onProjectAssets: vi.fn(),
     onCanvasPicker: vi.fn(),
   };
   render(<DirectorAssetLibrary {...props} />);
@@ -39,6 +56,17 @@ function tab(name: string) {
     ctrlKey: false,
   });
 }
+it("removes the old library when its request context is retired", async () => {
+  setCreationScope("old-scope");
+  const props = mount();
+  expect(screen.getByText("项目素材列表")).toBeTruthy();
+  await act(async () => setCreationScope("new-scope"));
+  expect(screen.queryByText("项目素材列表")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "搜索素材 · 角色" })).toBeNull();
+  cleanup();
+  render(<DirectorAssetLibrary {...props} tab="objects" />);
+  expect(screen.queryByText("项目素材列表")).toBeNull();
+});
 it("shows real body previews, searches names and hides presets in Mine", () => {
   const props = mount();
   expect(screen.getAllByRole("img")).toHaveLength(12);

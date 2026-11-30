@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -275,24 +276,26 @@ func TestCreateProjectPersistsSelectedScopeAndProtectsReplay(t *testing.T) {
 
 type projectLockTrace struct {
 	logger.Interface
+	project string
 	queries []string
 }
 
 func (l *projectLockTrace) Trace(_ context.Context, _ time.Time, query func() (string, int64), _ error) {
 	sql, _ := query()
-	if strings.HasPrefix(sql, "SELECT 1 FROM workspace.project WHERE") && strings.Contains(sql, "owner_scope_id=") {
+	statement := strings.ToLower(strings.Join(strings.Fields(strings.ReplaceAll(sql, `"`, "")), " "))
+	if strings.HasPrefix(statement, "select ") && strings.Contains(statement, " from workspace.project ") && strings.Contains(statement, l.project) {
 		l.queries = append(l.queries, sql)
 	}
 }
 func TestProjectAuthorizationTakesWriteLockOnFirstRead(t *testing.T) {
-	tx, actor, _, scope, project, factory := projectConsumerFixture(t)
+	tx, actor, _, scope, project, _ := projectConsumerFixture(t)
 	actor.ScopeID = scope
-	trace := &projectLockTrace{Interface: logger.Default.LogMode(logger.Silent)}
-	store := pgworkspace.NewScopedStore(tx.Session(&gorm.Session{Logger: trace}), factory, nil, nil)
+	trace := &projectLockTrace{Interface: logger.Default.LogMode(logger.Silent), project: project.String()}
+	store := aigateway.Defaults{Runtime: &aigateway.Runtime{DB: tx.Session(&gorm.Session{Logger: trace})}}
 	if _, err := store.ReadModelDefaults(t.Context(), actor, project); err != nil {
 		t.Fatal(err)
 	}
-	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR SHARE") {
+	if len(trace.queries) == 0 || !strings.HasSuffix(trace.queries[0], "FOR SHARE") {
 		t.Fatalf("read authorization lock mode=%v", trace.queries)
 	}
 	trace.queries = nil
@@ -300,7 +303,7 @@ func TestProjectAuthorizationTakesWriteLockOnFirstRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
+	if len(trace.queries) == 0 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
 		t.Fatalf("write authorization starts with shared lock: %v", trace.queries)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/providerhttp"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -120,17 +121,17 @@ func TestOnboardingRequiresFormalEvidenceForEveryModelAndMode(t *testing.T) {
 	require.Len(t, state.ReleaseReviews, 3)
 	for _, review := range state.ReleaseReviews[:2] {
 		for _, mode := range review.RequiredModes {
-			seedOnboardingModeEvidence(t, conn.DB, project, credential, review, mode)
+			catalogfixture.SeedReleaseModeEvidence(t, conn.DB, project, credential, review.ID, mode)
 		}
 	}
 	last := state.ReleaseReviews[2]
 	require.NotEmpty(t, last.RequiredModes)
 	for _, mode := range last.RequiredModes[1:] {
-		seedOnboardingModeEvidence(t, conn.DB, project, credential, last, mode)
+		catalogfixture.SeedReleaseModeEvidence(t, conn.DB, project, credential, last.ID, mode)
 	}
 	_, err = onboarding.Activate(t.Context(), actor, connection.ProviderID, activation)
 	require.ErrorIs(t, err, catalogapp.ErrReleaseUnverified)
-	seedOnboardingModeEvidence(t, conn.DB, project, credential, last, last.RequiredModes[0])
+	catalogfixture.SeedReleaseModeEvidence(t, conn.DB, project, credential, last.ID, last.RequiredModes[0])
 	mismatched := activation
 	mismatched.ReleaseIDs = []uuid.UUID{last.ID}
 	_, err = onboarding.Activate(t.Context(), actor, connection.ProviderID, mismatched)

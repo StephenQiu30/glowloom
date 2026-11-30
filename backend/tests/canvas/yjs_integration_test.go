@@ -1,53 +1,21 @@
 package canvas_test
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/yjsruntime"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 )
 
-func yjsRuntime(t *testing.T) *yjsruntime.Client {
-	t.Helper()
-	return yjsruntime.New(yjsRuntimeAddress(t), "isolated-test-runtime-token-32-bytes")
-}
-func yjsRuntimeAddress(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs("../../../canvas")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := `import {buildApp} from './dist/transport/app.js'; const s=await buildApp({token:'isolated-test-runtime-token-32-bytes'});await s.listen(0,'127.0.0.1');console.log(s.getHttpServer().address().port);`
-	command := exec.CommandContext(t.Context(), "node", "--input-type=module", "-e", script)
-	command.Dir = root
-	pipe, err := command.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	if err := command.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = command.Process.Kill(); _ = command.Wait() })
-	scanner := bufio.NewScanner(pipe)
-	if !scanner.Scan() {
-		t.Fatalf("runtime did not start: %s", stderr.String())
-	}
-	return "http://127.0.0.1:" + scanner.Text()
-}
 func yjsEdit(t *testing.T, state canvas.YjsState, node uuid.UUID, text string, evil bool) canvas.YjsUpdate {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"state": state.State, "nodeId": node, "text": text, "evil": evil})
@@ -77,7 +45,7 @@ func TestYjsRuntimeAtomicAcceptanceConcurrentTextAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +107,7 @@ func TestYjsRuntimeAtomicAcceptanceConcurrentTextAndRecovery(t *testing.T) {
 func TestYjsTwoActorsConcurrencyStaleReviewWriterFenceAndRuntimeReload(t *testing.T) {
 	a, b, team, node := newTeamLiveFixtures(t)
 	store := canvasStore(a.db)
-	runtime := yjsRuntime(t)
+	runtime := canvasfixture.RuntimeClient(t)
 	service := canvas.NewYjsService(store, runtime)
 	initial, err := service.Initialize(t.Context(), a.actor, a.doc.ID, 2)
 	if err != nil {
@@ -201,7 +169,7 @@ func TestYjsTwoActorsConcurrencyStaleReviewWriterFenceAndRuntimeReload(t *testin
 		t.Fatal("old writer committed", err)
 	}
 	// A new stateless runtime process loads durable binary state without room memory.
-	restarted := canvas.NewYjsService(store, yjsRuntime(t))
+	restarted := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	fresh, err := restarted.Load(t.Context(), b.actor, a.doc.ID)
 	if err != nil || !bytes.Equal(head.State, fresh.State) {
 		t.Fatal("runtime reload lost state", err)
@@ -239,7 +207,7 @@ func TestYjsReceiptFailureRollsBackProjectionBinaryLogAndOutbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -299,7 +267,7 @@ func TestYjsConcurrentDuplicateEdgesRejectWithoutBinaryContamination(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +319,7 @@ func TestYjsStableIdentityRestorationAuthorAndOldLifetimeFence(t *testing.T) {
 	if _, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &node}}}); err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, document.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -414,7 +382,7 @@ func TestYjsHistoryRestorationNewEpochReceiptAndOldUpdateFence(t *testing.T) {
 	if _, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &node}}}); err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -513,7 +481,7 @@ func TestYjsConcurrentReferenceAllocationsSurviveHistoryRestore(t *testing.T) {
 	if _, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &node}}}); err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -571,7 +539,7 @@ func TestYjsRestorationCannotReplayAnotherActorsDeletion(t *testing.T) {
 	if err != nil || linked.Status != "accepted" {
 		t.Fatal(linked, err)
 	}
-	service := canvas.NewYjsService(canvasStore(first.db), yjsRuntime(t))
+	service := canvas.NewYjsService(canvasStore(first.db), canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), first.actor, first.doc.ID, 3)
 	if err != nil {
 		t.Fatal(err)
@@ -660,7 +628,7 @@ func TestYjsExperimentalStateUpgradeAndConcurrentFirstParameters(t *testing.T) {
 	if _, err = canvasfixture.NewLegacySeeder(db, store).Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &n}}}); err != nil {
 		t.Fatal(err)
 	}
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)

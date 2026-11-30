@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import type { SemanticIntent } from "../../types/session.js";
 import { canonicalJson } from "../document/canonical.js";
 import { unbase64 } from "../protocol/binary.js";
 import { readCanvasDocument } from "../document/model.js";
@@ -38,8 +39,9 @@ export function archiveRecovery(record: any, initial: any) {
     (source: any) => source.id === record.recoverySelection?.sourceId,
   );
   const selectedKeys = new Set(
-    record.recoverySelection?.mappings.map((mapping: any) => mapping.targetKey) ??
-      [],
+    record.recoverySelection?.mappings.map(
+      (mapping: any) => mapping.targetKey,
+    ) ?? [],
   );
   const onlySelectedAttempt =
     attemptSource &&
@@ -113,18 +115,51 @@ export function archiveRecovery(record: any, initial: any) {
 
 /** Immutable review values are compared again immediately before applying a selection. */
 export function recoveryFields(source: any, current: any) {
-  const intents = new Map<
-    string,
-    import("../../types/session.js").SemanticIntent
-  >(
-    (source.sealed.intents ?? []).map((intent: any) => [
-      intentKey(intent),
-      copy(intent),
-    ]),
+  const retained: SemanticIntent[] = source.sealed.intents ?? [];
+  const present = new Set([
+    ...current.graph.nodes.map((node: { id: string }) => `nodes:${node.id}`),
+    ...current.graph.connections.map(
+      (edge: { id: string }) => `connections:${edge.id}`,
+    ),
+  ]);
+  // Later private edits cannot resurrect an entity created by a write that
+  // may be applied only under its original review.
+  const reviewCreations = new Set(
+    retained
+      .filter(
+        (intent) =>
+          intent.originalOnly &&
+          intent.field === "entity" &&
+          !intent.before.exists &&
+          intent.after.exists,
+      )
+      .map((intent) => `${intent.collection}:${intent.id}`)
+      .filter((identity) => !present.has(identity)),
+  );
+  const intents = new Map<string, SemanticIntent>(
+    retained
+      .filter((intent) => {
+        if (
+          intent.originalOnly ||
+          reviewCreations.has(`${intent.collection}:${intent.id}`)
+        )
+          return false;
+        if (intent.collection !== "connections" || !intent.after.exists)
+          return true;
+        const edge = intent.after.value as {
+          fromNodeId?: string;
+          toNodeId?: string;
+        };
+        return ![edge?.fromNodeId, edge?.toNodeId].some(
+          (id) => id && reviewCreations.has(`nodes:${id}`),
+        );
+      })
+      .map((intent) => [intentKey(intent), copy(intent)]),
   );
   for (const [id, document] of Object.entries(
     source.textDrafts as import("../../types/session.js").RecoverySource["textDrafts"],
   )) {
+    if (reviewCreations.has(`nodes:${id}`)) continue;
     const identity = {
       collection: "nodes" as const,
       id,
@@ -138,6 +173,7 @@ export function recoveryFields(source: any, current: any) {
     });
   }
   for (const [id, form] of Object.entries(source.forms)) {
+    if (reviewCreations.has(`nodes:${id}`)) continue;
     const identity = { collection: "nodes" as const, id, field: "form" };
     intents.set(intentKey(identity), {
       ...identity,
@@ -186,7 +222,12 @@ function remapNode(node: any, locations: any, alive: any) {
   return result;
 }
 
-export function planRecovery(source: any, current: any, selected: any[], allocations: any = {}) {
+export function planRecovery(
+  source: any,
+  current: any,
+  selected: any[],
+  allocations: any = {},
+) {
   if (!selected.length) throw fail("RECOVERY_SELECTION_EMPTY");
   const actual = new Map<
     string,
@@ -287,7 +328,12 @@ export function planRecovery(source: any, current: any, selected: any[], allocat
 }
 
 /** Only the original accepted batch can release its selected generations. */
-export function settleRecovery(sources: any, selection: any, unapplied: any[], verified: any) {
+export function settleRecovery(
+  sources: any,
+  selection: any,
+  unapplied: any[],
+  verified: any,
+) {
   const result = copy(sources),
     source = result.find((value: any) => value.id === selection.sourceId);
   if (!source || !verified) return result;

@@ -13,6 +13,7 @@ import (
 
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
@@ -138,7 +139,7 @@ type projectUpdatedAuditData struct {
 
 func validProjectUpdatedEvents(actor identityapp.Principal, before, after domain.Project, events []identityapp.OutboxEvent) bool {
 	if len(events) != 2 || events[0].ID == uuid.Nil || events[1].ID == uuid.Nil ||
-		events[0].ID == events[1].ID || events[0].Topic != "glowloom.workspace.project_changed.v1" ||
+		events[0].ID == events[1].ID || events[0].Topic != workspacesource.ProjectChangedTopic ||
 		events[1].Topic != "glowloom.audit.recorded.v1" {
 		return false
 	}

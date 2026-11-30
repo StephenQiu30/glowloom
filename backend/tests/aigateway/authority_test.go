@@ -65,6 +65,8 @@ func TestBusinessDatabaseRoleCanRunOneAuthorizedMoneyLifecycle(t *testing.T) {
 		dispatch, err := store.Admit(t.Context(), prepared)
 		require.NoError(t, err)
 		require.True(t, dispatch.Send)
+		var lockedProject uuid.UUID
+		require.ErrorContains(t, db.Raw("SELECT id FROM workspace.project WHERE id=? FOR NO KEY UPDATE NOWAIT", p).Row().Scan(&lockedProject), "55P03")
 		usage := domain.Usage{Input: 1, Output: 1}
 		cost, err := dispatch.Route.Purchase.Cost(usage)
 		require.NoError(t, err)

@@ -107,12 +107,12 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 		}
 		var sourceChanged bool
 		if quoted.Source != nil && quoted.Source.ShotID != nil {
-			sourceChanged, err = storyboardSourceChanged(tx, quoted)
+			sourceChanged, err = s.storyboardSourceChanged(tx, quoted)
 			if err != nil {
 				return err
 			}
 		}
-		if err := checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
+		if err := s.checkStoredBillingBarrier(tx, quoted.ProjectID, quoted.ID); err != nil {
 			return err
 		}
 		confirmedAt := time.Now().UTC()
@@ -163,7 +163,7 @@ func (s *Store) confirmSingleQuote(ctx context.Context, actor identityapp.Princi
 		if read.RowsAffected != 1 || model.ModelKey == "" {
 			return application.ErrQuoteStale
 		}
-		commercial, err := commercialPriceReady(tx, quoted.PriceRuleVersionID)
+		commercial, err := s.commercialPriceReady(ctx, tx, quoted.PriceRuleVersionID)
 		if err != nil {
 			return err
 		}

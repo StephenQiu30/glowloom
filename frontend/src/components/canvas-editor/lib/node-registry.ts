@@ -4,7 +4,8 @@ import { useNodeRegistryVersion } from "../store/use-node-registry-store.ts";
 export { useNodeRegistryVersion } from "../store/use-node-registry-store.ts";
 
 import type { CanvasNodeDefinition } from "../types/canvas-plugin.ts";
-import { CanvasNodeType } from "../types/canvas.ts";
+import { CanvasNodeType, type CanvasNodeData } from "../types/canvas.ts";
+import { canvasNodeResizeRatio } from "./canvas-node-resize.ts";
 
 const definitions = new Map<string, CanvasNodeDefinition>();
 const ownerByType = new Map<string, string>(); // type -> pluginId; built-in nodes use "builtin".
@@ -41,6 +42,13 @@ export function unregisterPluginNodes(pluginId: string) {
 
 export function getNodeDefinition(type: string) {
   return definitions.get(type);
+}
+
+export function getNodeResizeRatio(node: CanvasNodeData) {
+  return canvasNodeResizeRatio(
+    node,
+    definitions.get(node.type)?.keepAspectRatio,
+  );
 }
 
 export function getNodePluginId(type: string) {

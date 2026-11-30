@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { TaskDetail } from "@/components/generation/generation-dialog";
+import { TaskDetail } from "@/components/generation/task-detail";
 import { RequestError } from "@/lib/request";
 const api = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("@/api/operations", () => ({ getOperation: api.get }));

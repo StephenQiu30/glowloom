@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ func TestOmniAudioQuoteReservesMaximumAndValidatesFrozenMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	contract := operation.FreeQuoteCatalog{ModelVersionID: v.ID, ProviderModelID: v.ProviderModelID, Region: "domestic", Modes: v.Modes, Limits: v.Limits, ParamSchema: v.ParamSchema, InputRoles: []string{"prompt", "reference_audio", "reference_image"}, Price: catalog.PriceRuleVersion{ID: uuid.New(), ModelID: v.ModelID, VersionNo: 1, Unit: catalog.PricePerSecond, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: now.Add(-time.Minute)}}
+	contract := catalogapp.QuoteModelSnapshot{ModelVersionID: v.ID, ProviderModelID: v.ProviderModelID, Region: "domestic", Modes: v.Modes, Limits: v.Limits, ParamSchema: v.ParamSchema, InputRoles: []string{"prompt", "reference_audio", "reference_image"}, Price: catalog.PriceRuleVersion{ID: uuid.New(), ModelID: v.ModelID, VersionNo: 1, Unit: catalog.PricePerSecond, Rule: json.RawMessage(`{"base_micros":1000}`), Currency: "CNY", EffectiveFrom: now.Add(-time.Minute)}}
 	in := operation.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: operation.FreeQuoteItemInput{ModelKey: candidate.Key, Capability: "audio.generate", Mode: "omni_audio", Prompt: "生成10秒海浪声", Params: json.RawMessage(`{}`), OutputCount: 1}}
 	got, err := operation.PrepareFreeQuote(in, contract, nil, now, nil)
 	if err != nil || *got.Operation.QuoteMicros != 120000 {

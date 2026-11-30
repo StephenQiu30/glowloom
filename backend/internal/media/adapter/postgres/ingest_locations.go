@@ -13,15 +13,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-type ingestOperationRecord struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	Status    string
-	IsDelete  bool
-}
-
-func (ingestOperationRecord) TableName() string { return "operation.operation" }
-
 func acceptIngestLocations(tx *gorm.DB, asset domain.MediaAsset, rends []domain.Rendition) error {
 	if asset.ObjectLocation == nil {
 		for _, r := range rends {
@@ -114,68 +105,68 @@ func insertIngestMedia(tx *gorm.DB, a domain.MediaAsset, rends []domain.Renditio
 	return nil
 }
 
-// CompleteGeneratedWork closes a managed result only after every output and
-// its renditions are accepted. Unknown staging debt is never silently discarded.
-func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationID uuid.UUID, expected int) error {
-	if r == nil || r.db == nil || operationID == uuid.Nil || expected < 1 || expected > 8 {
+// CompleteGeneratedWork accepts storage only after the ordered original set
+// matches the verified receipt and all of its renditions are accepted.
+func (r *IngestRepository) CompleteGeneratedWork(ctx context.Context, operationID uuid.UUID, expected []application.ArtifactContent) error {
+	if r == nil || r.db == nil || operationID == uuid.Nil || len(expected) < 1 || len(expected) > 8 {
 		return application.ErrInvalidIngest
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := r.authorizeOperation(tx, operationID, true); err != nil {
+		project, err := r.authorizeOperation(tx, operationID, true)
+		if err != nil {
 			return err
 		}
-		var op ingestOperationRecord
-		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND NOT is_delete", operationID).Take(&op).Error
+		projectID, canIngest, err := r.lockIngestSource(tx, operationID, uuid.Nil, project)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrOperationNotIngesting
 		}
 		if err != nil {
 			return err
 		}
-		if err := r.requireIngestState(op.Status); err != nil {
-			return err
+		if !canIngest {
+			return ErrOperationNotIngesting
 		}
-		intent, found, err := readStorageWork(tx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: op.ProjectID, WorkID: operationID})
+		intent, found, err := readStorageWork(tx, application.StorageWorkOwner{Kind: application.StorageWorkKindOperation, OwnerID: projectID, WorkID: operationID})
 		if err != nil {
 			return err
 		}
 		if !found {
 			return application.ErrStorageRouteConflict
 		}
-		var n int64
-		if err := tx.Table("operation.operation_output AS o").
-			Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id AND a.project_id = o.project_id").
-			Joins("JOIN media.object_location AS l ON l.id = a.object_location_id AND l.object_key = a.object_key").
-			Where("l.owner_intent_id = ? AND l.state = ? AND o.operation_id = ? AND o.kind = ? AND o.moderation_status = ? AND a.status = ? AND NOT o.is_delete AND NOT a.is_delete", intent.ID, domain.ObjectLocationAccepted, operationID, "media", domain.ModerationPassed, domain.StatusReady).
-			Count(&n).Error; err != nil {
-			return err
-		}
-		if n != int64(expected) {
-			return application.ErrStorageRouteConflict
-		}
 		var outputs []struct {
-			MediaAssetID uuid.UUID
-			Kind         string
+			MediaAssetID                uuid.UUID
+			Kind                        domain.Kind
+			Sequence                    int
+			Accepted                    bool
+			application.ArtifactContent `gorm:"embedded"`
 		}
-		if err := tx.Table("operation.operation_output AS o").Select("a.id AS media_asset_id, a.kind").
+		if err := tx.Table("(?) AS o", r.operations.MediaOutputs(tx)).
+			Select(`a.id AS media_asset_id,a.kind,o.seq_no AS sequence,a.byte_size AS size_bytes,a.mime_type,a.sha256,
+				COALESCE(o.project_id=? AND a.project_id=o.project_id AND a.source_operation_id=o.operation_id
+				AND o.moderation_status=? AND a.status=? AND a.moderation_status=?
+				AND l.owner_intent_id=? AND l.state=? AND l.byte_size=a.byte_size AND l.mime_type=a.mime_type AND l.sha256=a.sha256,false) AS accepted`,
+				projectID, domain.ModerationPassed, domain.StatusReady, domain.ModerationPassed, intent.ID, domain.ObjectLocationAccepted).
 			Joins("JOIN media.media_asset AS a ON a.id = o.media_asset_id").
-			Where("o.operation_id = ? AND o.kind = ? AND NOT o.is_delete AND NOT a.is_delete", operationID, "media").
+			Joins("LEFT JOIN media.object_location AS l ON l.id = a.object_location_id AND l.object_key = a.object_key").
+			Where("o.operation_id = ? AND NOT a.is_delete", operationID).
 			Order("o.seq_no").Find(&outputs).Error; err != nil {
 			return err
 		}
-		if len(outputs) != expected {
+		if len(outputs) != len(expected) {
 			return application.ErrStorageRouteConflict
 		}
-		for _, output := range outputs {
-			rends, err := NewScopedIngestRepository(tx, r.scopes).findRenditions(ctx, output.MediaAssetID)
+		for index, output := range outputs {
+			if !output.Accepted || output.Sequence != index+1 {
+				return application.ErrStorageRouteConflict
+			}
+			if output.ArtifactContent != expected[index] || output.Kind != expected[index].Kind() {
+				return application.ErrObjectMismatch
+			}
+			rends, err := findGeneratedRenditions(tx, output.MediaAssetID)
 			if err != nil {
 				return err
 			}
-			required := 0
-			if output.Kind == "image" || output.Kind == "video" {
-				required = 2
-			}
-			if len(rends) != required {
+			if !application.CompleteOutputRenditions(output.Kind, rends) {
 				return application.ErrStorageRouteConflict
 			}
 			for _, rendition := range rends {

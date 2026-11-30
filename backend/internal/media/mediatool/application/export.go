@@ -41,6 +41,8 @@ type TimelineReader interface {
 
 // DerivedMedia owns media metadata and review within its own context; the export
 // repository uses this transaction-bound port rather than touching media tables.
+// Successful write authorization holds the project write lock through the caller
+// transaction so admission can check project capacity and enqueue atomically.
 type DerivedMedia interface {
 	Asset(context.Context, identityapp.Principal, uuid.UUID, uuid.UUID) (mediadomain.MediaAsset, error)
 	Renditions(context.Context, identityapp.Principal, uuid.UUID, uuid.UUID) ([]mediadomain.Rendition, error)

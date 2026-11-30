@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -95,7 +97,7 @@ func TestCanvasAssetCreationAllocatesActualPrimaryAndTemplatesWithoutGeneration(
 			t.Fatal("expired key changed template", err)
 		}
 		if input.TemplateKey != "" {
-			runtime := yjsRuntime(t)
+			runtime := canvasfixture.RuntimeClient(t)
 			state, err := application.NewYjsService(canvasStore(db), runtime).Initialize(t.Context(), actor, created.ID, 1)
 			if err != nil || len(state.State) == 0 || len(state.Document.Nodes) != want {
 				t.Fatal("template cannot open current editor", state, err)

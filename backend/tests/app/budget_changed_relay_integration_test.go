@@ -19,10 +19,12 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	pgbilling "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/adapter/postgres"
 	billingapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -30,7 +32,6 @@ import (
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/sse"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
@@ -130,7 +131,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 
 	observer, err := kgo.NewClient(
 		kgo.SeedBrokers(strings.Split(brokers, ",")...),
-		kgo.ConsumeTopics(realtime.BudgetChangedTopic),
+		kgo.ConsumeTopics(billingdomain.BudgetChangedTopic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 	)
 	if err != nil {
@@ -196,7 +197,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 	var changePayload []byte
 	for _, event := range events {
 		switch event.Topic {
-		case realtime.BudgetChangedTopic:
+		case billingdomain.BudgetChangedTopic:
 			changeEvent, changePayload = event.ID, event.Payload
 		case "glowloom.audit.recorded.v1":
 			auditEvent = event.ID
@@ -269,7 +270,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 	if observed == nil {
 		t.Fatalf("budget Kafka event %s not observed: %v", changeEvent, ctx.Err())
 	}
-	if observed.Topic != realtime.BudgetChangedTopic || string(observed.Key) != projectID.String() ||
+	if observed.Topic != billingdomain.BudgetChangedTopic || string(observed.Key) != projectID.String() ||
 		!bytes.Equal(observed.Value, changePayload) {
 		t.Fatalf("budget Kafka route or payload differs from Outbox: topic=%q key=%q", observed.Topic, observed.Key)
 	}
@@ -298,7 +299,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 
 	// Reprocessing the same Kafka record must observe the durable consumer marker
 	// and leave the project stream unchanged.
-	handler := realtime.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
+	handler := realtimewire.NewHandler(pginbox.NewStore(dbConn.DB), redisrealtime.NewSink(redisConn.Client))
 	if err := handler.Handle(ctx, inbox.Record{
 		Topic: observed.Topic, Key: observed.Key, Value: observed.Value,
 	}); err != nil {

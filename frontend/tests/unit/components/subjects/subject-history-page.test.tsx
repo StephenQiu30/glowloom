@@ -1,6 +1,13 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SubjectHistoryPage } from "@/app/subjects/history/_components/subject-history-page";
+import { setCreationScope } from "@/lib/request";
 
 const state = vi.hoisted(() => ({ scope: "team-one", props: vi.fn() }));
 vi.mock("@/components/auth/session", () => ({
@@ -24,8 +31,10 @@ vi.mock("next/dynamic", () => ({
     return <p>原项目主体列表</p>;
   },
 }));
+beforeEach(() => setCreationScope(state.scope));
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.clearAllMocks();
   state.scope = "team-one";
 });
@@ -65,7 +74,20 @@ it("切换空间后移除原项目选择，避免沿用上一个空间历史", (
   fireEvent.click(screen.getByRole("button", { name: "选择历史项目" }));
   expect(screen.getByText("原项目主体列表")).toBeTruthy();
   state.scope = "team-two";
+  act(() => setCreationScope(state.scope));
   view.rerender(<SubjectHistoryPage />);
+  expect(screen.queryByText("原项目主体列表")).toBeNull();
+  expect(screen.getByText("选择项目，查看历史主体")).toBeTruthy();
+});
+
+it("原空间重新授权后从项目选择开始", () => {
+  render(<SubjectHistoryPage />);
+  fireEvent.click(screen.getByRole("button", { name: "选择历史项目" }));
+  expect(screen.getByText("原项目主体列表")).toBeTruthy();
+  act(() => {
+    setCreationScope(null);
+    setCreationScope(state.scope);
+  });
   expect(screen.queryByText("原项目主体列表")).toBeNull();
   expect(screen.getByText("选择项目，查看历史主体")).toBeTruthy();
 });

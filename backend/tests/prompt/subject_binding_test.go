@@ -7,9 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
 
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
@@ -35,23 +33,22 @@ func TestUnifiedSubjectDraftRequiresOwningBindingProof(t *testing.T) {
 	d.References = []domain.Reference{{ID: "ref", Source: source, BindingGeneration: 1, MediaKind: "image", Role: "subject", Order: 0}}
 	d.LabelState.HighWater["subject"] = 1
 	d.LabelState.Allocations["ref"] = domain.LabelAllocation{LabelKind: "subject", Ordinal: 1}
-	tx := &gorm.DB{Statement: &gorm.Statement{Context: t.Context()}}
 	actor := promptapp.Actor{ID: uuid.New(), ScopeID: uuid.New()}
 	project := uuid.New()
-	if err := promptpg.ValidateDraftSources(tx, actor, project, d, false); !errors.Is(err, domain.ErrReferenceUnavailable) {
+	if err := (promptapp.DraftSources{}).Validate(t.Context(), actor, project, d, false); !errors.Is(err, domain.ErrReferenceUnavailable) {
 		t.Fatalf("missing owner did not fail closed: %v", err)
 	}
 	owner := &subjectSourceOwner{source: source}
-	if err := promptpg.ValidateDraftSources(tx, actor, project, d, true, owner); err != nil || owner.calls != 1 {
+	if err := (promptapp.DraftSources{Subjects: owner}).Validate(t.Context(), actor, project, d, true); err != nil || owner.calls != 1 {
 		t.Fatalf("binding owner not checked: %v, %d", err, owner.calls)
 	}
 	owner.bindingErr = domain.ErrReferenceUnavailable
-	if err := promptpg.ValidateDraftSources(tx, actor, project, d, true, owner); !errors.Is(err, domain.ErrReferenceUnavailable) {
+	if err := (promptapp.DraftSources{Subjects: owner}).Validate(t.Context(), actor, project, d, true); !errors.Is(err, domain.ErrReferenceUnavailable) {
 		t.Fatalf("revoked binding accepted: %v", err)
 	}
 	owner.bindingErr = nil
 	owner.resolveErr = domain.ErrReferenceUnavailable
-	if err := promptpg.ValidateDraftSources(tx, actor, project, d, false, owner); !errors.Is(err, domain.ErrReferenceUnavailable) {
+	if err := (promptapp.DraftSources{Subjects: owner}).Validate(t.Context(), actor, project, d, false); !errors.Is(err, domain.ErrReferenceUnavailable) {
 		t.Fatalf("subject access failure fell back to legacy: %v", err)
 	}
 }

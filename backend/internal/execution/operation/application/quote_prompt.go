@@ -9,6 +9,8 @@ import (
 	"github.com/google/uuid"
 
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -20,7 +22,7 @@ type QuotePromptCompiler interface {
 
 // PrepareFreeQuoteWithTemplate binds compilation to the original validated request.
 // The adapter must verify canvas source against original input before compiling.
-func PrepareFreeQuoteWithTemplate(input CreateFreeQuoteInput, catalog FreeQuoteCatalog, media []FreeQuoteMediaFact, now time.Time, candidate *uuid.UUID, compilation *promptapp.Preparation) (PreparedFreeQuote, error) {
+func PrepareFreeQuoteWithTemplate(input CreateFreeQuoteInput, catalog catalogapp.QuoteModelSnapshot, media []FreeQuoteMediaFact, now time.Time, candidate *uuid.UUID, compilation *promptapp.Preparation) (PreparedFreeQuote, error) {
 	if input.PromptTemplate == nil {
 		if compilation != nil {
 			return PreparedFreeQuote{}, promptapp.ErrTemplateInvalid
@@ -71,10 +73,10 @@ func bindPromptPreparation(input CreateFreeQuoteInput, compilation promptapp.Pre
 	if evidence.Validate() != nil {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
-	if evidence.Policy == "compiled" && (compilation.TemplateID != request.ExpectedTemplateID || compilation.CustomizationRevision != *request.ExpectedCustomizationRevision) {
+	if evidence.Policy == promptdomain.TemplateCompiled && (compilation.TemplateID != request.ExpectedTemplateID || compilation.CustomizationRevision != *request.ExpectedCustomizationRevision) {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
-	if evidence.Policy == "bypass_video" && compilation.FinalPrompt != input.Prompt {
+	if evidence.Policy == promptdomain.TemplateBypassVideo && compilation.FinalPrompt != input.Prompt {
 		return domain.PromptPreparation{}, promptapp.ErrTemplateInvalid
 	}
 	return evidence, nil

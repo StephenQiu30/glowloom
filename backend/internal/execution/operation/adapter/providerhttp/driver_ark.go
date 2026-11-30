@@ -220,8 +220,8 @@ func (d *VolcengineArkDriver) Query(ctx context.Context, c *Client, config catal
 }
 
 // Probe performs the configured provider credential check.
-func (d *VolcengineArkDriver) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) ProbeResult {
-	result := ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
+func (d *VolcengineArkDriver) Probe(ctx context.Context, c *Client, config catalogdomain.ProviderConfig, key string) catalogapp.ProbeResult {
+	result := catalogapp.ProbeResult{Auth: "unknown", Adapter: "ok", Discovery: "unsupported", Candidates: []catalogapp.ModelCandidate{}}
 	if config.Validate() != nil || !validKey(key) {
 		result.Adapter = "unsupported"
 		return result

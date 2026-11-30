@@ -1,10 +1,7 @@
 "use client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  FieldSet,
-  FieldLegend,
-} from "@/components/ui/field";
+import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import type { DirectorObject } from "./director-model.ts";
 import {

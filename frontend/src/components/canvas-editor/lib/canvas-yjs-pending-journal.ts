@@ -6,6 +6,7 @@ import type { ServiceGraph } from "@glowloom/canvas/service-document";
 import { claimCanvasJournal } from "./canvas-journal-lease.ts";
 
 type Record = RecoveryRecord<ServiceGraph>;
+type JournalEntry = { id: string; record: Record };
 export type CanvasPendingIdentity = {
   origin: string;
   actorID: string;
@@ -14,16 +15,21 @@ export type CanvasPendingIdentity = {
   canvasID: string;
 };
 export type CanvasPendingStore = {
-  list(namespace: string): Promise<Record[]>;
-  put(namespace: string, record: Record): Promise<void>;
-  remove(namespace: string, scope: CollaborationScope): Promise<void>;
+  list(namespace: string): Promise<JournalEntry[]>;
+  commit(
+    namespace: string,
+    change: {
+      entry?: JournalEntry;
+      remove?: string;
+    },
+  ): Promise<void>;
 };
 export type CanvasPendingJournal = {
   sessionId: string;
   record?: Record;
   remaining: number;
   put(record: Record): Promise<void>;
-  close(): Promise<void>;
+  close(finalWrite?: Promise<unknown>): Promise<void>;
 };
 export type CanvasPendingJournalFactory = (
   identity: CanvasPendingIdentity,
@@ -46,6 +52,15 @@ function hasActiveChanges(record: Record) {
 }
 export function hasCanvasPendingIntent(record: Record) {
   return hasActiveChanges(record) || record.recoverySources.length > 0;
+}
+function pendingEntries(entries: JournalEntry[]) {
+  return entries
+    .filter(({ record }) => hasCanvasPendingIntent(record))
+    .sort(
+      ({ record: a }, { record: b }) =>
+        Number(hasActiveChanges(b)) - Number(hasActiveChanges(a)) ||
+        a.updatedAt - b.updatedAt,
+    );
 }
 function validate(
   record: Record,
@@ -112,7 +127,45 @@ function validate(
     throw new Error("本机草稿超过存储上限");
 }
 
-type Stored = { id: string; namespace: string; record: Record };
+type Stored = JournalEntry & { namespace: string };
+// Only an unfinished open or close in this page can defer another opener.
+const preparingJournals = new Map<string, Promise<void>>();
+const retiringJournals = new Map<string, Promise<void>>();
+function journalNamespace(identity: CanvasPendingIdentity) {
+  return JSON.stringify([
+    identity.origin,
+    identity.actorID,
+    identity.scopeID,
+    identity.projectID,
+    identity.canvasID,
+  ]);
+}
+
+export function prepareCanvasPendingJournal(
+  identity: CanvasPendingIdentity,
+  factory: CanvasPendingJournalFactory,
+  attach: (journal: CanvasPendingJournal) => boolean,
+): Promise<void> {
+  const namespace = journalNamespace(identity);
+  const previous = preparingJournals.get(namespace) ?? Promise.resolve();
+  const preparation = previous.then(async () => {
+    const journal = await factory(identity);
+    let attached = false;
+    try {
+      attached = attach(journal);
+    } finally {
+      if (!attached) await journal.close();
+    }
+  });
+  const completed: Promise<void> = preparation
+    .catch(() => {})
+    .then(() => {
+      if (preparingJournals.get(namespace) === completed)
+        preparingJournals.delete(namespace);
+    });
+  preparingJournals.set(namespace, completed);
+  return preparation;
+}
 async function database() {
   if (!globalThis.indexedDB) throw new Error("本机草稿存储不可用");
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -129,43 +182,43 @@ async function database() {
 }
 async function transact<T>(
   mode: IDBTransactionMode,
-  action: (store: IDBObjectStore) => IDBRequest<T>,
+  action: (store: IDBObjectStore) => IDBRequest<T> | void,
 ): Promise<T> {
   const db = await database();
   try {
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction("pending", mode);
       let result: T;
-      const request = action(tx.objectStore("pending"));
-      request.onsuccess = () => {
-        result = request.result;
-      };
+      let failure: unknown;
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () =>
-        reject(tx.error ?? request.error ?? new Error("本机草稿写入失败"));
-      tx.onabort = () => reject(tx.error ?? new Error("本机草稿写入被中止"));
+      tx.onabort = () =>
+        reject(failure ?? tx.error ?? new Error("本机草稿写入被中止"));
+      try {
+        const request = action(tx.objectStore("pending"));
+        if (request)
+          request.onsuccess = () => {
+            result = request.result;
+          };
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
     });
   } finally {
     db.close();
   }
 }
 const indexedStore: CanvasPendingStore = {
-  async list(namespace) {
-    return (
-      await transact<Stored[]>("readonly", (store) =>
-        store.index("namespace").getAll(namespace),
-      )
-    ).map((row) => row.record);
-  },
-  async put(namespace, record) {
-    await transact("readwrite", (store) =>
-      store.put({ id: storageKey(namespace, record.scope), namespace, record }),
+  list(namespace) {
+    return transact<Stored[]>("readonly", (store) =>
+      store.index("namespace").getAll(namespace),
     );
   },
-  async remove(namespace, scope) {
-    await transact("readwrite", (store) =>
-      store.delete(storageKey(namespace, scope)),
-    );
+  async commit(namespace, { entry, remove }) {
+    await transact("readwrite", (store) => {
+      if (entry) store.put({ ...entry, namespace });
+      if (remove) store.delete(remove);
+    });
   },
 };
 
@@ -188,37 +241,36 @@ export async function openCanvasPendingJournal(
     ].every((value) => uuid.test(value))
   )
     throw new Error("本机草稿作用域无效");
-  const namespace = JSON.stringify([
-    identity.origin,
-    identity.actorID,
-    identity.scopeID,
-    identity.projectID,
-    identity.canvasID,
-  ]);
+  const namespace = journalNamespace(identity);
   const store = options.store ?? indexedStore,
     claim = options.claim ?? claimCanvasJournal;
+  for (
+    let retirement = retiringJournals.get(namespace);
+    retirement;
+    retirement = retiringJournals.get(namespace)
+  )
+    await retirement;
   const rows = await store.list(namespace);
-  rows.forEach((record) => validate(record, identity));
-  const pending = rows
-    .filter(hasCanvasPendingIntent)
-    .sort(
-      (a, b) =>
-        Number(hasActiveChanges(b)) - Number(hasActiveChanges(a)) ||
-        a.updatedAt - b.updatedAt,
-    );
-  let record: Record | undefined;
+  rows.forEach(({ record }) => validate(record, identity));
+  const pending = pendingEntries(rows);
+  let selected: JournalEntry | undefined;
+  let otherEntries = new Set<string>();
   let release: (() => Promise<void>) | null = null;
   for (const previous of pending) {
-    release = await claim(previous.scope);
+    release = await claim(previous.record.scope);
     if (!release) continue;
     try {
-      record = (await store.list(namespace)).find(
-        (value) =>
-          value.scope.sessionId === previous.scope.sessionId &&
-          value.scope.epoch === previous.scope.epoch,
+      const ownedRows = (await store.list(namespace)).filter(
+        ({ record }) =>
+          record.scope.sessionId === previous.record.scope.sessionId,
       );
-      if (record) {
-        validate(record, identity);
+      ownedRows.forEach(({ record }) => validate(record, identity));
+      const [candidate] = pendingEntries(ownedRows);
+      if (candidate) {
+        selected = candidate;
+        otherEntries = new Set(
+          ownedRows.filter(({ id }) => id !== candidate.id).map(({ id }) => id),
+        );
         break;
       }
     } catch (error) {
@@ -228,6 +280,7 @@ export async function openCanvasPendingJournal(
     await release();
     release = null;
   }
+  const record = selected?.record;
   const sessionId = record?.scope.sessionId ?? crypto.randomUUID();
   release ??= await claim({
     origin: identity.origin,
@@ -238,7 +291,9 @@ export async function openCanvasPendingJournal(
   if (!release) throw new Error("本机草稿正由其他页面处理");
   let closed = false,
     queue = Promise.resolve();
-  let previousScope = record?.scope;
+  let closing: Promise<void> | undefined;
+  let storedID = selected?.id;
+  let latestGeneration = record?.generation ?? -1;
   const owned = release;
   return {
     sessionId,
@@ -251,20 +306,43 @@ export async function openCanvasPendingJournal(
       const write = queue
         .catch(() => {})
         .then(async () => {
-          if (hasCanvasPendingIntent(copy)) await store.put(namespace, copy);
-          else await store.remove(namespace, copy.scope);
-          if (previousScope && previousScope.epoch !== copy.scope.epoch)
-            await store.remove(namespace, previousScope);
-          previousScope = copy.scope;
+          if (copy.generation < latestGeneration) return;
+          const keep = hasCanvasPendingIntent(copy);
+          const target = storageKey(namespace, copy.scope);
+          // A legacy partial handoff could leave another record with distinct input.
+          const id = storedID && otherEntries.has(target) ? storedID : target;
+          const entry = keep ? { id, record: copy } : undefined;
+          const previousID = storedID ?? id;
+          await store.commit(namespace, {
+            entry,
+            remove: previousID === entry?.id ? undefined : previousID,
+          });
+          if (entry) storedID = entry.id;
+          latestGeneration = copy.generation;
         });
       queue = write;
       return write;
     },
-    async close() {
-      if (closed) return;
-      closed = true;
-      await queue.catch(() => {});
-      await owned();
+    close(finalWrite) {
+      if (closing) return closing;
+      closing = (async () => {
+        try {
+          if (finalWrite) await finalWrite;
+        } finally {
+          closed = true;
+          await queue.catch(() => {});
+          await owned();
+        }
+      })();
+      const retirement: Promise<void> = Promise.allSettled([
+        retiringJournals.get(namespace),
+        closing,
+      ]).then(() => {
+        if (retiringJournals.get(namespace) === retirement)
+          retiringJournals.delete(namespace);
+      });
+      retiringJournals.set(namespace, retirement);
+      return closing;
     },
   };
 }

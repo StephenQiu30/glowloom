@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
@@ -31,7 +32,7 @@ func TestCanvasSubjectProjectCopyPostgresWorkerProofAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	store := canvaspg.NewScopedStore(runtime, nil, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 	writer := canvasfixture.NewEditService(store)
 	doc, err := writer.Create(t.Context(), actor, source, uuid.NewString(), canvas.CreateInput{Name: "主体来源"})
 	if err != nil {

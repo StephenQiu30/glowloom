@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
@@ -244,7 +245,7 @@ func TestScriptMediaReferenceGuardPGActualOriginalAndCompleteImportHistory(t *te
 	if _, err := imports.Control(t.Context(), scriptActor(actor), app.ImportControl{ProjectID: project, JobID: queued.ID, Action: "cancel", ExpectedRevision: queued.Revision, Key: cancelKey, RequestID: uuid.New()}); err != nil {
 		t.Fatal(err)
 	}
-	worker := scriptImportWorker(t, db, objects, extract.NewExtractor())
+	worker := scriptImportWorker(t, db, objects, scriptwire.NewSourceExtractor())
 	if err := worker.Control(t.Context(), importDelivery(t, owner, actor, cancelKey)); err != nil {
 		t.Fatal(err)
 	}

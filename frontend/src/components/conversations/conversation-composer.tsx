@@ -214,7 +214,7 @@ export function ConversationComposer({
       label={textReference && !compactEntry ? "创意模型" : "对话模型"}
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={
-        c.loading
+        c.modelCatalogLoading
           ? "正在读取模型…"
           : c.modelCatalogError
             ? "模型目录不可用"
@@ -224,7 +224,13 @@ export function ConversationComposer({
       }
       models={c.models}
       value={c.model?.current_version?.id}
-      disabled={c.denied || c.loading || Boolean(c.modelCatalogError)}
+      disabled={
+        c.denied ||
+        c.historyLoading ||
+        c.modelCatalogLoading ||
+        c.checkingSubmission ||
+        Boolean(c.modelCatalogError)
+      }
       onChooseProject={authorized ? undefined : onChooseProject}
       onSelect={(model) =>
         c.changeSettings({ ...c.settings, modelKey: model.key })
@@ -554,7 +560,11 @@ export function ConversationComposer({
                 onChange={(event) => setSkillSearch(event.target.value)}
               />
             ) : null}
-            {!skills.length ? (
+            {c.skillsLoading ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                正在读取技能…
+              </p>
+            ) : !skills.length ? (
               <p className="text-sm text-muted-foreground">
                 暂未读取到可用技能，可刷新连接后重试。
               </p>

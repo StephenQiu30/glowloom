@@ -6,9 +6,12 @@ import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts"
 vi.mock("@/components/canvas/runtime/hooks/use-copy-text", () => ({
   useCopyText: () => vi.fn(),
 }));
-vi.mock("@/components/canvas-editor/parameters/canvas-model-select.tsx", () => ({
-  CanvasModelSelect: () => null,
-}));
+vi.mock(
+  "@/components/canvas-editor/parameters/canvas-model-select.tsx",
+  () => ({
+    CanvasModelSelect: () => null,
+  }),
+);
 vi.mock(
   "@/components/canvas-editor/parameters/canvas-generation-parameters.tsx",
   () => ({
@@ -21,9 +24,12 @@ vi.mock(
     useCanvasReferencePreviews: () => ({ references: [] }),
   }),
 );
-vi.mock("@/components/canvas-editor/nodes/canvas-node-reference-bar.tsx", () => ({
-  CanvasNodeReferenceBar: () => null,
-}));
+vi.mock(
+  "@/components/canvas-editor/nodes/canvas-node-reference-bar.tsx",
+  () => ({
+    CanvasNodeReferenceBar: () => null,
+  }),
+);
 vi.mock(
   "@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-input.tsx",
   () => ({ RichTextInput: () => <div>提示词编辑器</div> }),

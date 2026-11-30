@@ -1,7 +1,7 @@
 "use client";
 
 import { AppButton as Button } from "@/components/shared-ui/button";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 export function ReadAllButton() {
   const center = useNotificationCenter();

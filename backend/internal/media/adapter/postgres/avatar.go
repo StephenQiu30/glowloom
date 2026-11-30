@@ -19,9 +19,14 @@ type AvatarAccess struct{ db *gorm.DB }
 
 // NewAvatarAccess is injected by the app; identity never imports media adapters.
 func NewAvatarAccess(db *gorm.DB) *AvatarAccess { return &AvatarAccess{db: db} }
+
 func avatarEligible(tx *gorm.DB, actor, id uuid.UUID) (assetRow, error) {
+	return readEligibleAvatar(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id = ?", actor))
+}
+
+func readEligibleAvatar(tx, query *gorm.DB) (assetRow, error) {
 	var row assetRow
-	err := eligibleAvatarQuery(tx, id).Where("personal_actor_id = ?", actor).Take(&row).Error
+	err := query.Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, identityapp.ErrAvatarUnavailable
 	}
@@ -93,19 +98,34 @@ func (s *AvatarAccess) Validate(ctx context.Context, actor, id uuid.UUID) error 
 	return err
 }
 
+// ReadBoundAvatar returns a normalized avatar location selected by an authorized binding.
+func (s *AvatarAccess) ReadBoundAvatar(ctx context.Context, id uuid.UUID) (domain.ObjectRef, error) {
+	tx := s.db.WithContext(ctx)
+	row, err := readEligibleAvatar(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id IS NOT NULL"))
+	if err != nil {
+		return domain.ObjectRef{}, err
+	}
+	asset := row.domain()
+	if !asset.ObjectLocation.Readable(asset.ObjectKey) {
+		return domain.ObjectRef{}, identityapp.ErrAvatarUnavailable
+	}
+	return asset.ObjectLocation.Ref, nil
+}
+
 // AvatarActorAccessFactory retains identity locks within the avatar transaction.
 type AvatarActorAccessFactory func(*gorm.DB) application.AvatarActorAccess
 
 // AvatarStore publishes avatar metadata using explicitly injected identity authority.
 type AvatarStore struct {
-	providerLogo bool
-	db           *gorm.DB
-	actors       AvatarActorAccessFactory
+	providerLogo  bool
+	db            *gorm.DB
+	actors        AvatarActorAccessFactory
+	cleanupRoutes StorageCleanupFactory
 }
 
 // NewAvatarStore binds the live identity checker to each store transaction.
-func NewAvatarStore(db *gorm.DB, actors AvatarActorAccessFactory) *AvatarStore {
-	return &AvatarStore{db: db, actors: actors}
+func NewAvatarStore(db *gorm.DB, actors AvatarActorAccessFactory, cleanup StorageCleanupFactory) *AvatarStore {
+	return &AvatarStore{db: db, actors: actors, cleanupRoutes: cleanup}
 }
 
 func (s *AvatarStore) authorize(ctx context.Context, tx *gorm.DB, a application.Actor, clock func() time.Time) error {
@@ -192,9 +212,12 @@ func (s *AvatarStore) ConfirmAvatarLocation(ctx context.Context, a application.A
 // CancelAvatarObject retires an uncommitted intent and grants deletion only
 // after the storage ledger's in-flight write drain has completed.
 func (s *AvatarStore) CancelAvatarObject(ctx context.Context, a application.Actor, id uuid.UUID, location domain.ObjectLocation) (bool, error) {
+	if s.cleanupRoutes == nil {
+		return false, application.ErrUnavailable
+	}
 	var removable bool
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		routes := NewStorageRoutes(tx)
+		routes := s.cleanupRoutes(tx)
 		intent, err := routes.ReadStorageWork(ctx, avatarStorageOwner(a.ID, id))
 		if err != nil {
 			return err

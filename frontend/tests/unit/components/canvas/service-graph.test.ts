@@ -331,6 +331,55 @@ describe("Yjs editor projection boundary", () => {
     };
     expect(() => richTextConfig(text)).toThrow();
   });
+
+  it("updates text with duplicate inline mentions without changing their shared saved reference", () => {
+    const dto = document();
+    const reference = {
+      id: "fixed-reference",
+      source: { kind: "media" as const, sourceId: project, sourceVersion: "3" },
+      bindingGeneration: 2,
+      mediaKind: "image" as const,
+      role: "reference_image" as const,
+      order: 0,
+    };
+    const mention = {
+      type: "reference" as const,
+      attrs: { referenceId: reference.id },
+    };
+    const composer = emptyPromptDraft();
+    composer.references = [reference];
+    composer.labelState.highWater.image = 1;
+    composer.labelState.allocations[reference.id] = {
+      labelKind: "image",
+      ordinal: 1,
+    };
+    composer.document.content[0].content = [
+      { type: "text", text: "原文" },
+      mention,
+      mention,
+    ];
+    dto.nodes![0].config = {
+      format: "tiptap",
+      format_version: 1,
+      composer: composer as unknown as NonNullable<API.CanvasDraft["composer"]>,
+    };
+    const original = structuredClone(dto);
+    const state = serviceGraph(dto, canvas, project);
+    const richText = structuredClone(state.nodes[0].metadata!.richText!);
+    richText.content.content![0].content![0].text = "中文😀更新";
+    state.nodes[0].metadata!.richText = richText;
+    const saved = serviceDocumentFromEditor(dto, state);
+    const reopened = serviceGraph(saved, canvas, project);
+    const config = saved.nodes![0].config!;
+    expect(config.composer?.references).toEqual([reference]);
+    expect(config.composer?.labelState).toEqual(composer.labelState);
+    expect(reopened.nodes[0].documentData?.textDocument).toEqual(richText);
+    expect(
+      reopened.nodes[0].metadata?.richText?.content.content?.[0].content,
+    ).toEqual([{ type: "text", text: "中文😀更新" }, mention, mention]);
+    expect(saved.nodes![0].id).toBe(node);
+    expect(dto).toEqual(original);
+  });
 });
 
 it("preserves typed stack/background, nested membership and group metadata through authoritative reopen", () => {

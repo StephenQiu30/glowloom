@@ -3,7 +3,10 @@ package realtime_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 
 	"github.com/google/uuid"
 
@@ -14,6 +17,28 @@ import (
 type processedStore struct {
 	seen  map[string]bool
 	calls int
+}
+
+func TestOperationStatusReplayPreservesIDsAndIgnoresNotificationMetadata(t *testing.T) {
+	store := &processedStore{seen: make(map[string]bool)}
+	sink := &eventSink{}
+	handler := realtimewire.NewHandler(store, sink)
+	eventID, projectID, operationID := strings.ToUpper(uuid.NewString()), strings.ToUpper(uuid.NewString()), uuid.NewString()
+	record := inbox.Record{
+		Topic: "glowloom.operation.status_changed.v1",
+		Key:   []byte(projectID),
+		Value: []byte(`{"event_id":"` + eventID + `","event_type":"glowloom.operation.status_changed.v1","project_id":"` + projectID + `","occurred_at":false,"recipient_id":17,"aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","status":"submitted","progress":null}}`),
+	}
+	if err := handler.Handle(t.Context(), record); err != nil {
+		t.Fatalf("project operation status: %v", err)
+	}
+	if len(sink.events) != 1 {
+		t.Fatalf("delivered = %d, want 1", len(sink.events))
+	}
+	got := sink.events[0]
+	if got.ID != eventID || got.ProjectID != projectID || got.OperationID != operationID || got.Progress != nil {
+		t.Fatalf("historical projection = %+v", got)
+	}
 }
 
 func (s *processedStore) ProcessExternalOnce(ctx context.Context, _, eventID string, handle func(context.Context) error) (bool, error) {
@@ -44,7 +69,7 @@ func (s *eventSink) Publish(_ context.Context, event realtime.Event) error {
 func TestOperationStatusEventRetriesAndDeduplicates(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{err: errors.New("redis unavailable")}
-	handler := realtime.NewOperationStatusHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	eventID, projectID, operationID, targetID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	record := inbox.Record{
 		Topic: "glowloom.operation.status_changed.v1",
@@ -76,7 +101,7 @@ func TestOperationStatusEventRetriesAndDeduplicates(t *testing.T) {
 func TestOperationStatusRejectsMismatchedRouting(t *testing.T) {
 	store := &processedStore{seen: make(map[string]bool)}
 	sink := &eventSink{}
-	handler := realtime.NewOperationStatusHandler(store, sink)
+	handler := realtimewire.NewHandler(store, sink)
 	projectID := uuid.NewString()
 	record := inbox.Record{
 		Topic: "glowloom.operation.status_changed.v1",

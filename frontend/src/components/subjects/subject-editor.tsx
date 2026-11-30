@@ -19,6 +19,7 @@ import {
   replaceBibleReferences,
 } from "@/api/bible";
 import { RequestError } from "@/lib/request";
+import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import { flowError } from "@/components/generation/contracts";
 import { isProjectID } from "@/components/projects/project";
 import {
@@ -43,6 +44,7 @@ export function SubjectEditor({
   onSaved: (s: Subject) => void;
 }) {
   const formFieldId = useId();
+  const { current, lifetime } = useRequestDialogContext(onClose);
 
   const [name, setName] = useState(initial ? subjectText(initial).name! : "");
   const [description, setDescription] = useState(
@@ -78,7 +80,8 @@ export function SubjectEditor({
     else onClose();
   }
   async function save() {
-    if (busy.current) return;
+    const signal = lifetime.current;
+    if (busy.current || !signal || signal.aborted) return;
     busy.current = true;
     setPending(true);
     setError("");
@@ -106,13 +109,15 @@ export function SubjectEditor({
     transaction.current = t;
     try {
       if (!t.metadataDone) {
+        const options = { signal, headers: { "Idempotency-Key": t.key } };
         const result = t.id
-          ? await updateBibleEntry({ pid: projectID, kind, id: t.id }, t.body, {
-              headers: { "Idempotency-Key": t.key },
-            })
-          : await createBibleEntry({ pid: projectID, kind }, t.body, {
-              headers: { "Idempotency-Key": t.key },
-            });
+          ? await updateBibleEntry(
+              { pid: projectID, kind, id: t.id },
+              t.body,
+              options,
+            )
+          : await createBibleEntry({ pid: projectID, kind }, t.body, options);
+        signal.throwIfAborted();
         const receipt = requireSubjectReceipt(result, kind, t.id);
         t.id = receipt.entry_id;
         t.revision = receipt.revision;
@@ -120,11 +125,12 @@ export function SubjectEditor({
         setPartial(true);
       }
       let s = requireSubject(
-        await getBibleEntry({ pid: projectID, kind, id: t.id! }),
+        await getBibleEntry({ pid: projectID, kind, id: t.id! }, { signal }),
         projectID,
         kind,
         t.id,
       );
+      signal.throwIfAborted();
       if (kind === "character" && image && image !== subjectImage(s)) {
         if (!t.referenceBody) {
           if (s.head.revision !== t.revision)
@@ -146,19 +152,21 @@ export function SubjectEditor({
           await replaceBibleReferences(
             { pid: projectID, kind, id: t.id!, look: t.look! },
             t.referenceBody,
-            { headers: { "Idempotency-Key": t.referenceKey } },
+            { signal, headers: { "Idempotency-Key": t.referenceKey } },
           ),
           kind,
           t.id,
         );
+        signal.throwIfAborted();
         t.revision = referenceReceipt.revision;
         s = requireSubject(
-          await getBibleEntry({ pid: projectID, kind, id: t.id! }),
+          await getBibleEntry({ pid: projectID, kind, id: t.id! }, { signal }),
           projectID,
           kind,
           t.id,
         );
       }
+      signal.throwIfAborted();
       if (
         s.head.revision! < t.revision! ||
         (kind === "character" && image !== subjectImage(s)) ||
@@ -168,6 +176,7 @@ export function SubjectEditor({
         throw new RequestError("invalid_receipt");
       onSaved(s);
     } catch (e) {
+      if (signal.aborted) return;
       setError(flowError(e));
       if (
         !t.metadataDone &&
@@ -180,9 +189,10 @@ export function SubjectEditor({
       }
     } finally {
       busy.current = false;
-      setPending(false);
+      if (!signal.aborted) setPending(false);
     }
   }
+  if (!current) return null;
   return (
     <>
       <Dialog

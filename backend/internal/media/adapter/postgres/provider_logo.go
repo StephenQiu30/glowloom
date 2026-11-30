@@ -14,8 +14,8 @@ import (
 )
 
 // NewProviderLogoStore reuses routed image writes with platform-only upload authority.
-func NewProviderLogoStore(db *gorm.DB, actors AvatarActorAccessFactory) *AvatarStore {
-	s := NewAvatarStore(db, actors)
+func NewProviderLogoStore(db *gorm.DB, actors AvatarActorAccessFactory, cleanup StorageCleanupFactory) *AvatarStore {
+	s := NewAvatarStore(db, actors, cleanup)
 	s.providerLogo = true
 	return s
 }
@@ -31,7 +31,7 @@ func uploadEventAction(logo bool) string {
 // It rechecks live sessions, purpose and bindings on both sides of URL signing.
 func (s *AvatarStore) ProviderLogoTransaction(ctx context.Context, actor application.Actor, id uuid.UUID, clock func() time.Time, run func(domain.MediaAsset) error) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := NewAvatarStore(tx, s.actors).authorize(ctx, tx, actor, clock); err != nil {
+		if err := NewAvatarStore(tx, s.actors, s.cleanupRoutes).authorize(ctx, tx, actor, clock); err != nil {
 			return err
 		}
 		var row assetRow

@@ -8,7 +8,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
@@ -167,7 +166,7 @@ func writeDraftError(c *gin.Context, err error) {
 		httpapi.WriteProblem(c, 401, "unauthorized", nil)
 	case errors.Is(err, application.ErrForbidden):
 		httpapi.WriteProblem(c, 403, "forbidden", nil)
-	case errors.Is(err, workspacesource.ErrScopeNotFound), errors.Is(err, application.ErrDraftNotFound), errors.Is(err, workspacesource.ErrProjectNotFound):
+	case errors.Is(err, application.ErrDraftNotFound):
 		httpapi.WriteProblem(c, 404, "not_found", nil)
 	case errors.Is(err, application.ErrRevisionConflict):
 		httpapi.WriteProblem(c, 409, "revision_conflict", nil)

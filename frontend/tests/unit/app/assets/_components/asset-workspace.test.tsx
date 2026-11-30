@@ -120,7 +120,7 @@ vi.mock("@/components/projects/project-picker", () => ({
 vi.mock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>媒体预览</span>,
 }));
-vi.mock("@/components/generation/generation-dialog", () => ({
+vi.mock("@/components/generation/task-detail", () => ({
   TaskDetail: ({
     onAvailabilityChange,
   }: {

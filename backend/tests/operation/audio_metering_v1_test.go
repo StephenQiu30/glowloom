@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 )
@@ -34,7 +35,7 @@ func TestAudioQuoteBindsMeteringAndKeepsOnlyMaximumForSeedAudio(t *testing.T) {
 	now := time.Now().UTC()
 	input := application.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: application.FreeQuoteItemInput{ModelKey: "audio", Capability: "audio.generate", Mode: "omni_audio", Prompt: "海浪", Params: json.RawMessage(`{}`), OutputCount: 1}}
 	price := pricingRule(catalogdomain.PricePerSecond, `{"pricing_strategy":"original_duration_v1","base_micros":1000000,"unit_quantity":60,"procurement_price_version_id":"`+uuid.NewString()+`"}`, "CNY", "")
-	catalog := application.FreeQuoteCatalog{ReleaseID: uuid.New(), ModelVersionID: uuid.New(), ProviderModelID: "seed-audio-1.0", Region: "domestic", Modes: []string{"omni_audio"}, Limits: json.RawMessage(`{"max_outputs":1,"durations_ms":[120000],"metering_strategy":"original_duration_v1"}`), ParamSchema: json.RawMessage(`[]`), Price: price}
+	catalog := catalogapp.QuoteModelSnapshot{ReleaseID: uuid.New(), ModelVersionID: uuid.New(), ProviderModelID: "seed-audio-1.0", Region: "domestic", Modes: []string{"omni_audio"}, Limits: json.RawMessage(`{"max_outputs":1,"durations_ms":[120000],"metering_strategy":"original_duration_v1"}`), ParamSchema: json.RawMessage(`[]`), Price: price}
 	quoted, err := application.PrepareFreeQuote(input, catalog, nil, now, nil)
 	require.NoError(t, err)
 	var detail application.QuoteCostDetail
@@ -49,7 +50,7 @@ func TestAudioQuoteBindsMeteringAndKeepsOnlyMaximumForSeedAudio(t *testing.T) {
 func TestTTSQuoteCountsSpacesAndNewlinesWithoutUTF8BytePricing(t *testing.T) {
 	now := time.Now().UTC()
 	input := application.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: application.FreeQuoteItemInput{ModelKey: "tts", Capability: "audio.generate", Mode: "text2audio", Prompt: "你 好\n", Params: json.RawMessage(`{}`), OutputCount: 1}}
-	catalog := application.FreeQuoteCatalog{ReleaseID: uuid.New(), ModelVersionID: uuid.New(), ProviderModelID: "seed-tts-2.0", Region: "domestic", Modes: []string{"text2audio"}, Limits: json.RawMessage(`{"max_outputs":1,"metering_strategy":"character_count_v1"}`), ParamSchema: json.RawMessage(`[]`), Price: pricingRule(catalogdomain.PricePer1KChars, `{"pricing_strategy":"character_count_v1","base_micros":300000}`, "CNY", "")}
+	catalog := catalogapp.QuoteModelSnapshot{ReleaseID: uuid.New(), ModelVersionID: uuid.New(), ProviderModelID: "seed-tts-2.0", Region: "domestic", Modes: []string{"text2audio"}, Limits: json.RawMessage(`{"max_outputs":1,"metering_strategy":"character_count_v1"}`), ParamSchema: json.RawMessage(`[]`), Price: pricingRule(catalogdomain.PricePer1KChars, `{"pricing_strategy":"character_count_v1","base_micros":300000}`, "CNY", "")}
 	quoted, err := application.PrepareFreeQuote(input, catalog, nil, now, nil)
 	require.NoError(t, err)
 	require.Equal(t, int64(1200), *quoted.Operation.QuoteMicros, "four characters, including the space and newline")

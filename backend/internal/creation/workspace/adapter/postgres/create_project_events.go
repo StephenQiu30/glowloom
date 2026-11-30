@@ -11,14 +11,11 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
-
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-
-	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
-
 	inbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 )
 
@@ -159,7 +156,7 @@ func validProjectCreatedEvents(actor identityapp.Principal, project domain.Proje
 			return false
 		}
 		switch event.Topic {
-		case "glowloom.workspace.project_changed.v1":
+		case workspacesource.ProjectChangedTopic:
 			var data projectChangedData
 			if envelope.Aggregate.Type != "project" || envelope.Aggregate.ID != project.ID ||
 				envelope.Aggregate.Revision == nil || *envelope.Aggregate.Revision != 1 ||
@@ -211,7 +208,7 @@ func validProjectCreatedEvents(actor identityapp.Principal, project domain.Proje
 			return false
 		}
 	}
-	return seen["glowloom.workspace.project_changed.v1"] &&
+	return seen[workspacesource.ProjectChangedTopic] &&
 		seen["glowloom.audit.recorded.v1"] && changedAt.Equal(auditedAt)
 }
 

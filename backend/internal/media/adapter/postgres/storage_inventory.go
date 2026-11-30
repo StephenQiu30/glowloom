@@ -7,7 +7,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-	mediatoolapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/application"
 )
 
 // storageOwnerColumn is a closed registry of database rows that retain an
@@ -15,6 +14,8 @@ import (
 type storageOwnerColumn struct {
 	table, key, location string
 }
+
+var depthStorageOwnerColumn = storageOwnerColumn{"mediatool.depth_object", "object_key", "object_location_id"}
 
 var storageOwnerColumns = []storageOwnerColumn{
 	{"script.script_source", "original_key", "original_location_id"},
@@ -32,7 +33,7 @@ var storageOwnerColumns = []storageOwnerColumn{
 	{"media.transfer_object", "source_object_key", "source_location_id"},
 	{"media.transfer_object", "target_object_key", "target_location_id"},
 	{"media.purge_object", "object_key", "object_location_id"},
-	{"mediatool.depth_object", "object_key", "object_location_id"},
+	depthStorageOwnerColumn,
 	{"script.object_intent", "object_key", "object_location_id"},
 	{"script.object_state", "object_key", "object_location_id"},
 }
@@ -57,8 +58,6 @@ func storageOwnerRetired(tx *gorm.DB, owner storageOwnerColumn, row map[string]a
 		return count > 0, nil
 	case "media.package_object":
 		return storageRowString(row, "status") == string(application.PackageObjectStatusRemoved), nil
-	case "mediatool.depth_object":
-		return storageRowString(row, "status") == string(mediatoolapp.DepthObjectStatusRemoved), nil
 	case "media.project_copy_object", "media.transfer_object":
 		if owner.location == "target_location_id" {
 			return storageRowString(row, "status") == string(application.ProjectCopyObjectRemoved), nil

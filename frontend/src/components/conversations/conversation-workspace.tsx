@@ -80,7 +80,7 @@ export function ConversationWorkspace({
   const welcome = !embedded && !panel && !options.sessionID && !hasMessages;
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const suggestedSkills =
-    homeGeneration && authorized && !c.loading
+    homeGeneration && authorized && !c.skillsLoading
       ? c.skills
           .filter(isVersionedSkill)
           .filter((skill) => skill.enabled)
@@ -150,7 +150,7 @@ export function ConversationWorkspace({
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
-      {c.loading && !welcome ? (
+      {c.historyLoading && !welcome ? (
         <span role="status" className="sr-only">
           正在读取对话…
         </span>
@@ -177,7 +177,7 @@ export function ConversationWorkspace({
       ) : welcome ? (
         <ConversationWelcome
           skills={
-            authorized && !c.loading && !alternateComposer ? c.skills : []
+            authorized && !c.skillsLoading && !alternateComposer ? c.skills : []
           }
           showStarters={!alternateComposer}
           selected={c.settings.skills}
@@ -221,7 +221,7 @@ export function ConversationWorkspace({
             composer.current?.focusPrompt();
           }}
         />
-      ) : c.loading ? (
+      ) : c.historyLoading ? (
         <ConversationMessageSkeleton className="mx-auto w-full max-w-[800px] flex-1 px-4 py-6" />
       ) : !embedded ? (
         panel && panelEmptyMessage === null ? (
@@ -311,10 +311,14 @@ export function ConversationWorkspace({
               type="button"
               variant="ghost"
               size="toolbar"
-              disabled={c.loading || c.phase !== "idle"}
-              onClick={c.refresh}
+              disabled={
+                c.modelCatalogLoading ||
+                c.phase !== "idle" ||
+                c.checkingSubmission
+              }
+              onClick={c.retryModelCatalog}
             >
-              {c.loading ? "正在重试…" : "重试"}
+              {c.modelCatalogLoading ? "正在重试…" : "重试"}
             </Button>
           </div>
         )}

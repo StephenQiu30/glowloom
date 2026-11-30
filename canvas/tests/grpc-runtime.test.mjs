@@ -5,11 +5,16 @@ import { fileURLToPath } from "node:url";
 import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import { startGrpcServer } from "../dist/transport/grpc-server.js";
+import { ConcurrencyGate } from "../dist/transport/concurrency.js";
 
 const token = "canvas-grpc-test-token-at-least-32-bytes-long";
 
 test("Canvas gRPC runtime enforces Bearer auth and serves Health + Initialize", async () => {
-  const srv = await startGrpcServer({ address: "127.0.0.1:0", token });
+  const srv = await startGrpcServer({
+    address: "127.0.0.1:0",
+    token,
+    gate: new ConcurrencyGate(4),
+  });
   try {
     const protoPath = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),

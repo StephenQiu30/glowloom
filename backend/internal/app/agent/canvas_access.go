@@ -55,7 +55,7 @@ func (a canvasAccess) ReadProjectPresentation(ctx context.Context, actor identit
 	if err != nil {
 		return canvas.ProjectPresentation{}, err
 	}
-	return canvas.ProjectPresentation{MainCanvasID: facts.MainCanvasID, Name: facts.Name, Status: canvas.ProjectPresentationStatus(facts.Status), OwnerName: facts.OwnerName}, nil
+	return canvas.ProjectPresentation(facts), nil
 }
 func (a canvasAccess) MarkProjectContentChanged(ctx context.Context, actor identity.Principal, id uuid.UUID) error {
 	return workerNavigation(a.tx).MarkProjectContentChanged(ctx, actor, id)

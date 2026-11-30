@@ -1,3 +1,5 @@
+import { CanvasNodeType, type CanvasNodeData } from "../types/canvas.ts";
+
 export type CanvasResizeHandle =
   | "top-left"
   | "top"
@@ -8,16 +10,65 @@ export type CanvasResizeHandle =
   | "bottom-left"
   | "left";
 
-type ResizeRect = { x: number; y: number; width: number; height: number };
+export type CanvasResizeRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export function canvasNodeResizeRect(node: CanvasNodeData): CanvasResizeRect {
+  return { ...node.position, width: node.width, height: node.height };
+}
+
+export function nodeHasResizeGeometry(
+  node: CanvasNodeData,
+  { x, y, width, height }: CanvasResizeRect,
+): boolean {
+  return (
+    node.position.x === x &&
+    node.position.y === y &&
+    node.width === width &&
+    node.height === height
+  );
+}
+
+export function applyCanvasNodeResize(
+  node: CanvasNodeData,
+  rect: CanvasResizeRect,
+): CanvasNodeData {
+  if (nodeHasResizeGeometry(node, rect)) return node;
+  const { x, y, width, height } = rect;
+  return { ...node, position: { x, y }, width, height };
+}
+
+export function canvasNodeAspectRatio(node: CanvasNodeData): number {
+  return (
+    (node.metadata?.naturalWidth || node.width) /
+    (node.metadata?.naturalHeight || node.height || 1)
+  );
+}
+
+export function canvasNodeResizeRatio(
+  node: CanvasNodeData,
+  keepAspectRatio?: (node: CanvasNodeData) => boolean,
+): number | undefined {
+  if (
+    (node.type === CanvasNodeType.Image && !node.metadata?.freeResize) ||
+    node.type === CanvasNodeType.Video ||
+    keepAspectRatio?.(node)
+  )
+    return canvasNodeAspectRatio(node);
+}
 
 /** Keep the opposite edge/corner fixed; proportional side handles use the other axis's centre. */
 export function resizeCanvasNode(
-  rect: ResizeRect,
+  rect: CanvasResizeRect,
   handle: CanvasResizeHandle,
   dx: number,
   dy: number,
   ratio?: number,
-): ResizeRect {
+): CanvasResizeRect {
   const left = handle.includes("left"),
     right = handle.includes("right");
   const top = handle.includes("top"),

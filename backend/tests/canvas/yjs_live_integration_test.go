@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/google/uuid"
@@ -41,13 +43,13 @@ func readYjsUntil(t *testing.T, socket *websocket.Conn, accept func(yjsPacket) b
 	return yjsPacket{}
 }
 func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *testing.T) {
-	address := yjsRuntimeAddress(t)
+	address := canvasfixture.RuntimeURL(t)
 	first, second, team, _ := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
-		cfg.CanvasRuntimeToken = "isolated-test-runtime-token-32-bytes"
+		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
 	})
 	store := canvasStore(first.db)
-	service := canvas.NewYjsService(store, yjsRuntime(t))
+	service := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), first.actor, first.doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)
@@ -95,12 +97,12 @@ func TestYjsTwoAccountsThreeSocketsPresenceRevocationAndNoBusinessWrites(t *test
 }
 
 func TestYjsTeamHistoryRestoreThroughAuthenticatedSocket(t *testing.T) {
-	address := yjsRuntimeAddress(t)
+	address := canvasfixture.RuntimeURL(t)
 	first, _, _, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
 		cfg.CanvasRuntimeURL = address
-		cfg.CanvasRuntimeToken = "isolated-test-runtime-token-32-bytes"
+		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
 	})
-	service := canvas.NewYjsService(canvasStore(first.db), yjsRuntime(t))
+	service := canvas.NewYjsService(canvasStore(first.db), canvasfixture.RuntimeClient(t))
 	initial, err := service.Initialize(t.Context(), first.actor, first.doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)

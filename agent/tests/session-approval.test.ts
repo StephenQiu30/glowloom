@@ -17,7 +17,7 @@ import { InMemoryEventBus } from '../src/sessions/event-bus.js';
 import { SessionService } from '../src/sessions/service.js';
 import { SessionStore } from '../src/sessions/store.js';
 import { SkillRegistry } from '../src/skills/loader.js';
-import { runIdentifier } from '../src/skills/run-skills.js';
+import { runIdentifier } from '../src/business/run-identity.js';
 import { temporalWorkflowId } from '../src/temporal/contracts.js';
 
 const originalPropose = vi.hoisted(() => vi.fn());

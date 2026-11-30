@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	catalogapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 
 	"github.com/google/uuid"
@@ -53,7 +54,7 @@ func TestSeedanceQuoteUsesOutputTokensAndActualUsage(t *testing.T) {
 			require.NoError(t, err)
 			price := pricingRule(catalogdomain.PricePer1KTokens, `{"input_micros_per_1k":0,"output_micros_per_1k":1000,"by_resolution":{"480p":`+jsonNumber(tc.factor)+`}}`, "CNY", "")
 			now := time.Now().UTC()
-			catalog := application.FreeQuoteCatalog{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, Price: price}
+			catalog := catalogapp.QuoteModelSnapshot{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, Price: price}
 			input := application.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: application.FreeQuoteItemInput{Capability: "video.generate", Mode: "text2video", Prompt: "云朵缓慢移动", OutputCount: 1, Params: json.RawMessage(`{"duration_ms":4000,"resolution":"480p","aspect_ratio":"16:9"}`)}}
 			prepared, err := application.PrepareFreeQuote(input, catalog, nil, now, nil)
 			require.NoError(t, err)
@@ -86,7 +87,7 @@ func TestProImageQuoteCountsFrozenReferencesAndSizeTier(t *testing.T) {
 	require.NoError(t, err)
 	now := time.Now().UTC()
 	price := pricingRule(catalogdomain.PricePerImage, `{"base_micros":300000,"by_resolution":{"2K":2},"free_reference_images":1,"reference_image_micros":20000,"reference_scope":"per_task"}`, "CNY", "")
-	catalog := application.FreeQuoteCatalog{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, InputRoles: []string{"reference_image"}, Price: price}
+	catalog := catalogapp.QuoteModelSnapshot{ReleaseID: uuid.New(), ModelVersionID: version.ID, ProviderModelID: version.ProviderModelID, Region: "domestic", Modes: version.Modes, Limits: version.Limits, ParamSchema: version.ParamSchema, InputRoles: []string{"reference_image"}, Price: price}
 	input := application.CreateFreeQuoteInput{ProjectID: uuid.New(), RequestID: uuid.NewString(), FreeQuoteItemInput: application.FreeQuoteItemInput{Capability: "image.generate", Mode: "image2image", Prompt: "保持构图", OutputCount: 1, Params: json.RawMessage(`{"size":"2K"}`)}}
 	var media []application.FreeQuoteMediaFact
 	for range 2 {

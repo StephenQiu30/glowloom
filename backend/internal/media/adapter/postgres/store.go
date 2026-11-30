@@ -14,7 +14,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	workspacedomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
@@ -24,8 +23,6 @@ var (
 	ErrNotFound = application.ErrNotFound
 	// ErrUnavailable means the store has no database handle.
 	ErrUnavailable = application.ErrUnavailable
-	// ErrProjectStateConflict means an inactive project cannot accept new media.
-	ErrProjectStateConflict = workspacedomain.ErrProjectStateConflict
 )
 
 // Store keeps the database handle injected by the composition root.
@@ -40,6 +37,14 @@ func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
 // NewScopedStore injects transaction-bound content authority.
 func NewScopedStore(db *gorm.DB, scopes ScopeAccessFactory) *Store {
 	return &Store{db: db, scopeAuthority: scopeAuthority{scopes: scopes}}
+}
+
+func hasMediaTransaction(db *gorm.DB) bool {
+	if db == nil || db.Statement == nil {
+		return false
+	}
+	_, ok := db.Statement.ConnPool.(gorm.TxCommitter)
+	return ok
 }
 
 // CreateAsset records metadata for a new upload or generated result. Object

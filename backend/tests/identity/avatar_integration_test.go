@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	mediahttp "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/http"
 
 	"github.com/google/uuid"
@@ -70,7 +71,7 @@ func TestAvatarProfileBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OrgID = owner.OrgID
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	objects := &avatarMemoryObjects{}
 	s := media.NewRoutedAvatarService(repo, objects, func() time.Time { return now })
 	var input bytes.Buffer
@@ -129,7 +130,7 @@ func TestAvatarSessionAndStorageFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OrgID = owner.OrgID
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	obj := &avatarMemoryObjects{statErr: errors.New("stored object inaccessible")}
 	s := media.NewRoutedAvatarService(repo, obj, func() time.Time { return now })
 	var input bytes.Buffer
@@ -180,7 +181,7 @@ func TestAvatarPreviewRechecksAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OrgID = owner.OrgID
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	objects := &avatarMemoryObjects{}
 	s := media.NewRoutedAvatarService(repo, objects, func() time.Time { return now })
 	var input bytes.Buffer
@@ -228,7 +229,7 @@ func TestAvatarHTTPReadsBoundAvatar(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OrgID = owner.OrgID
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	s := media.NewRoutedAvatarService(repo, &avatarMemoryObjects{}, func() time.Time { return now })
 	var imageBytes bytes.Buffer
 	if err := png.Encode(&imageBytes, image.NewNRGBA(image.Rect(0, 0, 3, 4))); err != nil {

@@ -2,7 +2,6 @@ package identity_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"image"
 	"image/png"
@@ -12,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
@@ -25,8 +25,6 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-
-	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
@@ -42,13 +40,13 @@ func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
 	}
 	store := pgworkspace.NewTeamProfileStore(tx, func(db *gorm.DB) workspace.TeamActorAccess {
 		return pgidentity.NewTeamActorStore(db, completionProtector(t))
-	}, func(db *gorm.DB) workspace.TeamAvatarAccess { return pgmedia.NewTeamAvatarAccess(db) })
+	}, func(db *gorm.DB) workspace.TeamAvatarAccess { return pgmedia.NewAvatarAccess(db) })
 	teams := workspace.NewTeams(store, func() time.Time { return now })
 	team, err := teams.Create(t.Context(), owner, uuid.New(), "Retained team avatar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess)
+	repo := pgmedia.NewAvatarStore(tx, identityAvatarAccess, mediawire.NewStorageCleanupRoutes)
 	uploads := media.NewRoutedAvatarService(repo, &avatarMemoryObjects{}, func() time.Time { return now })
 	var input bytes.Buffer
 	if err := png.Encode(&input, image.NewNRGBA(image.Rect(0, 0, 2, 3))); err != nil {
@@ -96,9 +94,4 @@ func TestTeamAvatarBindingSurvivesUploaderDeparture(t *testing.T) {
 	if !errors.Is(err, identity.ErrAvatarUnavailable) || preview.URL != "" {
 		t.Fatalf("changed avatar escaped recheck: %v", err)
 	}
-}
-
-func (s *avatarTestSigner) PresignLocationGet(ctx context.Context, profile, bucket, key string, ttl time.Duration) (workspace.TeamAvatarGrant, error) {
-	grant, err := s.PresignGet(ctx, mediadomain.ObjectRef{ProfileID: profile, Bucket: bucket, Key: key}, ttl)
-	return workspace.TeamAvatarGrant{URL: grant.URL, ExpiresAt: grant.ExpiresAt}, err
 }

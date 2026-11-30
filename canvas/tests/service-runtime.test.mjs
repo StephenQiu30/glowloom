@@ -3,7 +3,8 @@ import test from "node:test";
 import * as Y from "yjs";
 import { randomUUID } from "node:crypto";
 import { computeCandidate, decodeBinary } from "../dist/runtime/candidate.js";
-import { buildApp } from "../dist/transport/app.js";
+import { createHttpServer } from "../dist/transport/http-server.js";
+import { ConcurrencyGate } from "../dist/transport/concurrency.js";
 import { digest } from "../dist/runtime/admission.js";
 import {
   applyCanvasChanges,
@@ -88,11 +89,11 @@ test("stateless prepare binds isolated candidate to exact authority, rejects unk
   }
 });
 test("runtime is inaccessible without internal bearer, accepts bounded authenticated compute calls", async () => {
-  const token = "x".repeat(32),
-    app = await buildApp({ token });
-  await app.listen(0, "127.0.0.1");
+  const token = "x".repeat(32);
+  const gate = new ConcurrencyGate(1);
+  const app = createHttpServer({ token, gate });
+  const origin = await app.listen({ port: 0, host: "127.0.0.1" });
   try {
-    const origin = `http://127.0.0.1:${app.getHttpServer().address().port}`;
     const url = `${origin}/v1/initialize`;
     const headers = { authorization: `Bearer ${token}` };
     const health = await fetch(`${origin}/healthz`);
@@ -103,8 +104,25 @@ test("runtime is inaccessible without internal bearer, accepts bounded authentic
       (await fetch(url, { method: "POST", body: "{}" })).status,
       401,
     );
+    assert.equal(
+      (await fetch(`${origin}/v1/missing`, { method: "POST", body: "{}" }))
+        .status,
+      401,
+    );
+    const release = gate.tryAcquire();
+    assert.ok(release);
+    try {
+      const busy = await fetch(url, { method: "POST", headers, body: "{}" });
+      assert.equal(busy.status, 503);
+      assert.deepEqual(await busy.json(), { code: "BUSY", definitive: false });
+      assert.equal((await fetch(`${origin}/healthz`)).status, 200);
+    } finally {
+      release();
+    }
     for (const [path, body, status, error] of [
       ["/v1/missing", "{}", 404, { code: "NOT_FOUND" }],
+      ["/v1/initialize?extra=1", "{}", 404, { code: "NOT_FOUND" }],
+      ["/v1/initialize/", "{}", 404, { code: "NOT_FOUND" }],
       ["/v1/initialize", "{", 400, { code: "INVALID_JSON", definitive: false }],
       [
         "/v1/initialize",
@@ -125,12 +143,13 @@ test("runtime is inaccessible without internal bearer, accepts bounded authentic
         body,
       });
       assert.equal(rejected.status, status);
+      assert.equal(rejected.headers.get("cache-control"), "no-store");
       assert.deepEqual(await rejected.json(), error);
     }
     const response = await fetch(url, {
       method: "POST",
       headers,
-      body: JSON.stringify(request()),
+      body: Buffer.from(JSON.stringify(request())),
     });
     assert.equal(response.status, 200);
     assert.ok((await response.json()).state);

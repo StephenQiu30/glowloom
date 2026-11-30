@@ -15,14 +15,11 @@ import {
   AppSelectItem as SelectItem,
   AppSelectTrigger as SelectTrigger,
 } from "@/components/shared-ui/select";
-import { useEffect, useState, useId } from "react";
+import { useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { listMediaAssets } from "@/api/media";
-import { getBibleEntry, listBibleEntries } from "@/api/bible";
-import {
-  requireSubject,
-  subjectText,
-  type Subject,
-} from "@/components/subjects/contracts";
+import { subscribeContextChange, type RequestContext } from "@/lib/request";
+import { subjectText, type Subject } from "@/components/subjects/contracts";
+import { readProjectSubjectPage } from "@/components/subjects/project-subject-page";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,17 +50,24 @@ const kinds: Record<Kind, string> = {
 
 /** Searches authorized pages only; query/context changes invalidate every outstanding page. */
 export function ReferenceSearch({
+  context,
   projectID,
   initialQuery,
   onSelect,
   onClose,
 }: {
+  context: RequestContext;
   projectID: string;
   initialQuery: string;
   onSelect: (value: { media?: API.AssetSummary; subject?: Subject }[]) => void;
   onClose: () => void;
 }) {
   const formFieldId = useId();
+  const current = useSyncExternalStore(
+    subscribeContextChange,
+    context.isCurrent,
+    () => true,
+  );
 
   const [query, setQuery] = useState(initialQuery),
     [kind, setKind] = useState<Kind>("image");
@@ -76,10 +80,13 @@ export function ReferenceSearch({
     error: string;
   }>({ items: [], loading: true, more: false, error: "" });
   const [selected, setSelected] = useState<Candidate[]>([]);
-  useEffect(() => {
+  // Cancel before a different editor can publish its layout.
+  useLayoutEffect(() => {
+    if (!context.scopeID || !context.isCurrent()) return;
     const controller = new AbortController();
-    const signal = controller.signal;
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     const timer = setTimeout(() => {
+      if (!isCurrent()) return;
       setResult({ items: [], loading: true, more: false, error: "" });
       setSelected([]);
       void (async () => {
@@ -88,12 +95,13 @@ export function ReferenceSearch({
         const isMedia =
           kind === "image" || kind === "video" || kind === "audio";
         for (let page = 0; page < budget * 5; page++) {
-          if (signal.aborted) return;
+          if (!isCurrent()) return;
           if (isMedia) {
             const response = await listMediaAssets(
               { pid: projectID, kind, limit: 40, cursor },
               { signal },
             );
+            if (!isCurrent()) return;
             if (
               !Array.isArray(response.items) ||
               response.items.some(
@@ -114,59 +122,24 @@ export function ReferenceSearch({
                 });
             cursor = response.next_cursor;
           } else {
-            const response = await listBibleEntries(
+            const response = await readProjectSubjectPage(
               { pid: projectID, kind, limit: 40, cursor },
-              { signal },
+              signal,
             );
-            if (!Array.isArray(response.entries))
-              throw new Error("主体检索回执不完整");
-            const heads = response.entries.filter((entry) => {
-              if (
-                !entry.head?.id ||
-                entry.head.project_id !== projectID ||
-                entry.head.kind !== kind
-              )
-                throw new Error("主体检索范围不匹配");
-              return true;
-            });
-            // Existing list summaries may omit the pinned version. Resolve in bounded batches.
-            for (let i = 0; i < heads.length; i += 8) {
-              const subjects = await Promise.all(
-                heads
-                  .slice(i, i + 8)
-                  .map(async (entry) =>
-                    requireSubject(
-                      await getBibleEntry(
-                        { pid: projectID, kind, id: entry.head!.id! },
-                        { signal },
-                      ),
-                      projectID,
-                      kind,
-                      entry.head!.id,
-                    ),
-                  ),
-              );
-              for (const subject of subjects)
-                if (
-                  subjectText(subject)
-                    .name?.toLocaleLowerCase()
-                    .includes(query.toLocaleLowerCase())
-                )
-                  items.push({
-                    id: subject.head.id,
-                    name: subjectText(subject).name!,
-                    subject,
-                  });
-              if (signal.aborted) return;
+            if (!isCurrent()) return;
+            for (const subject of response.items) {
+              const name = subjectText(subject).name!;
+              if (name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+                items.push({ id: subject.head.id, name, subject });
             }
-            cursor = response.next_cursor;
+            cursor = response.cursor;
           }
           if (!cursor) break;
         }
-        if (!signal.aborted)
+        if (isCurrent())
           setResult({ items, loading: false, more: !!cursor, error: "" });
       })().catch((error) => {
-        if (!signal.aborted)
+        if (isCurrent())
           setResult({
             items: [],
             loading: false,
@@ -179,7 +152,11 @@ export function ReferenceSearch({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [projectID, query, kind, budget, retry]);
+  }, [context, projectID, query, kind, budget, retry]);
+  function insert(candidates: Candidate[]) {
+    if (context.isCurrent()) onSelect(candidates);
+  }
+  if (!current || !context.scopeID) return null;
   return (
     <div
       className="flex flex-col gap-2 rounded-lg border p-3"
@@ -239,7 +216,7 @@ export function ReferenceSearch({
               <CommandItem
                 value={item.id}
                 key={item.id}
-                onSelect={() => onSelect([item])}
+                onSelect={() => insert([item])}
               >
                 {item.media && (
                   <span className="relative block size-12 shrink-0 overflow-hidden">
@@ -286,7 +263,7 @@ export function ReferenceSearch({
             ))}
             <Button
               disabled={!selected.length}
-              onClick={() => onSelect(selected)}
+              onClick={() => insert(selected)}
             >
               插入所选 {selected.length} 项
             </Button>

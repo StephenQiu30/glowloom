@@ -39,7 +39,7 @@ func (f files) Media(ctx context.Context, a identity.Principal, id, version, bin
 	var out subject.File
 	var downloaded *media.Downloaded
 	err := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		bound, err := NewStore(tx, Objects{}).BoundMedia(ctx, a, binding)
+		bound, err := NewStore(tx, Objects{}, nil).BoundMedia(ctx, a, binding)
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func (f files) Export(ctx context.Context, a identity.Principal, in subject.Expo
 		if err := ctx.Err(); err != nil {
 			return subject.File{}, err
 		}
-		store := NewStore(f.db, Objects{})
+		store := NewStore(f.db, Objects{}, nil)
 		version, err := store.ReadVersion(ctx, a, item.ID, item.VersionID)
 		if err != nil {
 			return subject.File{}, err
@@ -175,7 +175,7 @@ func (f files) Export(ctx context.Context, a identity.Principal, in subject.Expo
 	}
 	// Reauthorize the complete selection after potentially slow object staging.
 	for _, item := range in.Items {
-		if _, err := NewStore(f.db, Objects{}).ReadVersion(ctx, a, item.ID, item.VersionID); err != nil {
+		if _, err := NewStore(f.db, Objects{}, nil).ReadVersion(ctx, a, item.ID, item.VersionID); err != nil {
 			return subject.File{}, err
 		}
 	}

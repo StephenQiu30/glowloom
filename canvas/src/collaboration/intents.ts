@@ -3,7 +3,8 @@ import { canonicalJson } from "../document/canonical.js";
 const copy = (value: any) => structuredClone(value);
 const cell = (value: any, exists = value !== undefined) =>
   exists ? { exists: true, value: copy(value) } : { exists: false };
-const equal = (left: any, right: any) => canonicalJson(left) === canonicalJson(right);
+const equal = (left: any, right: any) =>
+  canonicalJson(left) === canonicalJson(right);
 const key = (value: any) =>
   JSON.stringify([value.collection, value.id, value.field]);
 const pairs: Record<string, string[]> = {
@@ -24,7 +25,9 @@ const fields = [
   "native",
 ];
 const nodeMap = (snapshot: any) =>
-  new Map<string, any>(snapshot.graph.nodes.map((node: any) => [node.id, node]));
+  new Map<string, any>(
+    snapshot.graph.nodes.map((node: any) => [node.id, node]),
+  );
 const edgeMap = (snapshot: any) =>
   new Map<string, any>(
     snapshot.graph.connections.map((edge: any) => [edge.id, edge]),
@@ -116,12 +119,23 @@ export function applyReadableIntents(snapshot: any, intents: any[]) {
 }
 
 /** Coalesces semantic local changes independently of the immutable binary queue and remote rendering. */
-export function trackIntents(previous: any[], before: any, after: any, generation: number) {
+export function trackIntents(
+  previous: any[],
+  before: any,
+  after: any,
+  generation: number,
+) {
   const pending = new Map<
     string,
     import("../../types/session.js").SemanticIntent
   >(previous.map((intent: any) => [key(intent), copy(intent)]));
-  const track = (collection: any, id: string, field: string, prior: any, next: any) => {
+  const track = (
+    collection: any,
+    id: string,
+    field: string,
+    prior: any,
+    next: any,
+  ) => {
     if (equal(prior, next)) return;
     const identity = { collection, id, field },
       old = pending.get(key(identity));
@@ -199,7 +213,11 @@ export function trackIntents(previous: any[], before: any, after: any, generatio
 }
 
 /** Exact ACK prefix bookkeeping. Acceptance of bytes is not proof a competing single-value intent prevailed. */
-export function acknowledgeIntents(pending: any[], frozen: any[], confirmed: any) {
+export function acknowledgeIntents(
+  pending: any[],
+  frozen: any[],
+  confirmed: any,
+) {
   const accepted = new Map<
     string,
     import("../../types/session.js").SemanticIntent

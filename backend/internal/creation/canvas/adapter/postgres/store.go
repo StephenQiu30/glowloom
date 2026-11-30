@@ -26,10 +26,10 @@ import (
 // Store owns database transactions and current project access checks.
 type Store struct {
 	projectAuthority
-	db       *gorm.DB
-	media    MediaReaderFactory
-	subjects SubjectSourcesFactory
-	usage    CanvasUsageFactory
+	db           *gorm.DB
+	media        MediaReaderFactory
+	draftSources DraftSourcesFactory
+	usage        CanvasUsageFactory
 }
 
 // MediaReaderFactory binds the media application query to the canvas transaction.
@@ -115,7 +115,7 @@ func (s *Store) Get(ctx context.Context, a identityapp.Principal, id uuid.UUID) 
 			}
 			if !writable && doc.ReadOnlyReason == "" {
 				doc.ReadOnlyReason = "scope_read_only"
-				if presentation.Status == application.ProjectPresentationStatusArchived {
+				if presentation.Archived {
 					doc.ReadOnlyReason = "project_archived"
 				}
 			}
@@ -226,18 +226,11 @@ func load(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
 	if err != nil {
 		return doc, err
 	}
-	var nodes []nodeRow
-	if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision,content_version FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY id`, id).Scan(&nodes).Error; err != nil {
-		return doc, err
-	}
-	for _, r := range nodes {
-		n := domain.Node{ID: r.ID, ContentVersion: r.ContentVersion, InputRevision: r.InputRevision, Title: r.Title, NodeType: r.NodeType, NodeAction: r.NodeAction, X: r.X, Y: r.Y, Width: r.Width, Height: r.Height, RefType: r.RefType, RefID: r.RefID, ParentID: r.ParentID, LastOperationID: r.LastOperationID, ZIndex: r.ZIndex}
-		if err := json.Unmarshal(r.Config, &n.Config); err != nil {
-			return doc, err
+	if err := loadGraphRows(tx, &doc); err != nil {
+		var configErr graphNodeConfigError
+		if errors.As(err, &configErr) {
+			return doc, configErr.error
 		}
-		doc.Nodes = append(doc.Nodes, n)
-	}
-	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id`, id).Scan(&doc.Edges).Error; err != nil {
 		return doc, err
 	}
 	if doc.SchemaVersion != application.SchemaVersion {
@@ -246,6 +239,29 @@ func load(tx *gorm.DB, id uuid.UUID, write bool) (domain.Document, error) {
 		doc.ReadOnlyReason = "graph_read_only"
 	}
 	return doc, nil
+}
+
+type graphNodeConfigError struct{ error }
+
+func (e graphNodeConfigError) Unwrap() error { return e.error }
+
+// loadGraphRows populates the live graph under the caller's document lock.
+func loadGraphRows(tx *gorm.DB, doc *domain.Document) error {
+	var nodes []nodeRow
+	if err := tx.Raw(`SELECT id,title,node_type,node_action,ref_type,ref_id,config,x,y,width,height,parent_id,z_index,last_operation_id,COALESCE(input_revision,0) AS input_revision,content_version FROM canvas.node WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&nodes).Error; err != nil {
+		return err
+	}
+	for _, r := range nodes {
+		n := domain.Node{ID: r.ID, ContentVersion: r.ContentVersion, InputRevision: r.InputRevision, Title: r.Title, NodeType: r.NodeType, NodeAction: r.NodeAction, X: r.X, Y: r.Y, Width: r.Width, Height: r.Height, RefType: r.RefType, RefID: r.RefID, ParentID: r.ParentID, LastOperationID: r.LastOperationID, ZIndex: r.ZIndex}
+		if err := json.Unmarshal(r.Config, &n.Config); err != nil {
+			return graphNodeConfigError{err}
+		}
+		doc.Nodes = append(doc.Nodes, n)
+	}
+	if err := tx.Raw(`SELECT id,edge_type,source_node_id,target_node_id,role,binding FROM canvas.edge WHERE document_id=? AND NOT is_delete ORDER BY id`, doc.ID).Scan(&doc.Edges).Error; err != nil {
+		return err
+	}
+	return nil
 }
 
 type nodeRow struct {

@@ -7,30 +7,15 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
-	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
-// ProjectNavigation reads workspace-owned presentation. The process binds it so this package does not import the workspace assembler.
-type ProjectNavigation interface {
-	ReadProjectNavigation(context.Context, identity.Principal, uuid.UUID) (workspaceapp.ProjectNavigation, error)
-	MarkProjectContentChanged(context.Context, identity.Principal, uuid.UUID) error
-}
-
-var projectNavigationOf func(*gorm.DB) ProjectNavigation
-
-// BindProjectNavigation installs the workspace presentation reader used by canvas access.
-func BindProjectNavigation(fn func(*gorm.DB) ProjectNavigation) {
-	projectNavigationOf = fn
-}
-
-func navigation(tx *gorm.DB) ProjectNavigation {
-	if projectNavigationOf == nil {
-		panic("media project navigation is not bound")
-	}
-	return projectNavigationOf(tx)
+func navigation(tx *gorm.DB) *pgworkspace.Store {
+	return pgworkspace.NewScopedStore(tx, scopewire.ProvideRequestScopeAccess, nil, nil)
 }
 
 func (a canvasProjectAccess) ReadProjectPresentation(ctx context.Context, actor identity.Principal, id uuid.UUID) (canvasapp.ProjectPresentation, error) {
@@ -38,7 +23,7 @@ func (a canvasProjectAccess) ReadProjectPresentation(ctx context.Context, actor 
 	if err != nil {
 		return canvasapp.ProjectPresentation{}, err
 	}
-	return canvasapp.ProjectPresentation{MainCanvasID: facts.MainCanvasID, Name: facts.Name, Status: canvasapp.ProjectPresentationStatus(facts.Status), OwnerName: facts.OwnerName}, nil
+	return canvasapp.ProjectPresentation(facts), nil
 }
 
 func (a canvasProjectAccess) MarkProjectContentChanged(ctx context.Context, actor identity.Principal, id uuid.UUID) error {

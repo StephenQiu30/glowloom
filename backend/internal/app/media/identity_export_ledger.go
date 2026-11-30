@@ -18,7 +18,7 @@ import (
 // transaction. It preserves existing atomicity during ownership migration; it
 // must not be replaced by network I/O inside the identity transaction.
 func NewIdentityExportLedger(tx *gorm.DB) pgidentity.ExportObjectLedger {
-	return &identityExportLedger{routes: pgmedia.NewStorageRoutes(tx)}
+	return &identityExportLedger{routes: NewStorageCleanupRoutes(tx)}
 }
 
 type identityExportLedger struct{ routes *pgmedia.StorageRoutes }

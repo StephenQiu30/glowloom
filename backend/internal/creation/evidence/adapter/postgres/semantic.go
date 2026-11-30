@@ -16,6 +16,14 @@ const Profile = "ark-251215-text-1024-asymmetric-v1"
 // IndexTask is the durable provider queue task for one project policy generation.
 const IndexTask = "project.evidence_embedding"
 
+const (
+	policyModelJoin     = "LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=p.default_models->>'text.embed'"
+	policyProjectActive = "NOT p.is_delete AND p.status='active'"
+	policyColumns       = "s.*,p.org_id,p.owner_scope_id AS scope_id,m.id AS release_id"
+	policySource        = ` FROM workspace.project p JOIN workspace.evidence_semantic_policy s ON s.project_id=p.id
+ ` + policyModelJoin + ` WHERE s.project_id=? AND s.enabled`
+)
+
 // Policy binds a project to its operator, cumulative allowance and embedding releases.
 type Policy struct {
 	ProjectID, BudgetID, Generation, ActorID, ReleaseID uuid.UUID
@@ -34,11 +42,59 @@ func (p Policy) QueryReady() bool {
 // ReadPolicy locks the active project policy until admission or publication commits.
 func ReadPolicy(tx *gorm.DB, project uuid.UUID) (Policy, error) {
 	var p Policy
-	err := tx.Raw(`SELECT s.*,p.org_id,p.owner_scope_id AS scope_id,m.id AS release_id
- FROM workspace.evidence_semantic_policy s JOIN workspace.project p ON p.id=s.project_id
- LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=p.default_models->>'text.embed'
- WHERE s.project_id=? AND s.enabled AND NOT p.is_delete AND p.status='active' FOR SHARE OF p,s`, project).Scan(&p).Error
+	err := tx.Raw("SELECT "+policyColumns+policySource+" AND "+policyProjectActive+" FOR SHARE OF p,s", project).Scan(&p).Error
 	return p, err
+}
+
+// EnablePolicy retains the budget identity and starts a new generation after disable or actor change.
+func EnablePolicy(tx *gorm.DB, project, actor uuid.UUID, credits int64) error {
+	return tx.Exec(`INSERT INTO workspace.evidence_semantic_policy(project_id,actor_id,limit_credits,generation,budget_id) VALUES(?,?,?,?,?)
+ ON CONFLICT(project_id) DO UPDATE SET generation=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id
+ THEN evidence_semantic_policy.generation ELSE excluded.generation END,enabled=true,actor_id=excluded.actor_id,limit_credits=excluded.limit_credits`,
+		project, actor, credits, uuid.New(), uuid.New()).Error
+}
+
+// DisablePolicy clears the active index and removes the project's derived vectors in the same transaction.
+func DisablePolicy(tx *gorm.DB, project uuid.UUID) error {
+	if err := tx.Exec("UPDATE workspace.evidence_semantic_policy SET enabled=false,active_release_id=NULL,active_profile='' WHERE project_id=?", project).Error; err != nil {
+		return err
+	}
+	return deleteProjectVectors(tx, project)
+}
+
+// PrepareIndexSweep locks the project and its enabled generation together. An inactive project
+// discards its index and remains scheduled. A missing or replaced generation terminates the sweep.
+func PrepareIndexSweep(tx *gorm.DB, project, generation uuid.UUID) (policy Policy, inactive bool, err error) {
+	var row struct {
+		Policy        `gorm:"embedded"`
+		ProjectActive bool
+	}
+	res := tx.Raw("SELECT "+policyColumns+",("+policyProjectActive+") AS project_active"+policySource+
+		" AND s.generation=? FOR SHARE OF p,s", project, generation).Scan(&row)
+	if res.Error != nil || res.RowsAffected == 0 {
+		return Policy{}, false, res.Error
+	}
+	if row.ProjectActive {
+		return row.Policy, false, nil
+	}
+	if err := tx.Exec("UPDATE workspace.evidence_semantic_policy SET active_release_id=NULL,active_profile='' WHERE project_id=? AND generation=?", project, generation).Error; err != nil {
+		return Policy{}, false, err
+	}
+	return Policy{}, true, deleteProjectVectors(tx, project)
+}
+
+// ActivatePolicyIndex publishes the completed release and representation for the locked generation.
+func ActivatePolicyIndex(tx *gorm.DB, p Policy) error {
+	return tx.Exec("UPDATE workspace.evidence_semantic_policy SET active_release_id=?,active_profile=? WHERE project_id=? AND generation=?", p.ReleaseID, Profile, p.ProjectID, p.Generation).Error
+}
+
+// AdvancePolicyCursor records progress only while the same generation remains enabled.
+func AdvancePolicyCursor(tx *gorm.DB, p Policy, cursor string) error {
+	return tx.Exec("UPDATE workspace.evidence_semantic_policy SET scan_cursor=? WHERE project_id=? AND generation=? AND enabled", cursor, p.ProjectID, p.Generation).Error
+}
+
+func deleteProjectVectors(tx *gorm.DB, project uuid.UUID) error {
+	return tx.Exec("DELETE FROM workspace.evidence_embedding WHERE project_id=?", project).Error
 }
 
 // Passage contains the live evidence locator and the deterministic text to encode.

@@ -26,7 +26,8 @@ flowchart LR
   Frontend["Frontend<br/>Next.js · 1122"]
   Backend["Backend<br/>Go 模块化单体 · 1123"]
   Canvas["Canvas<br/>Yjs 协作计算"]
-  Agent["Agent<br/>Mastra 编排"]
+  Agent["Agent<br/>Pi · 存量 Mastra"]
+  Temporal["Temporal"]
   Workspace["Workspace<br/>Fumadocs · 1130"]
   Git["Git 项目文档"]
   Postgres[("PostgreSQL")]
@@ -41,6 +42,7 @@ flowchart LR
   Backend <-->|gRPC、MCP、AI 网关| Agent
   Backend --> Postgres
   Agent -->|受限 Agent 数据| Postgres
+  Agent -->|长任务与审批恢复| Temporal
   Backend --> Infra
   Backend -->|统一模型接入与计费| Providers
 ```
@@ -140,5 +142,7 @@ flowchart TB
 | 需求、方案、验收和实施       | [知识库首页](./content/index.mdx)                                        |
 | 产品范围与交付接受           | [产品总览 PRD](./content/prd/10-产品总览与交付边界.md)                   |
 | 当前待办与阻塞               | [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md) |
+
+源码依赖、状态所有权与重构验收见[架构治理台账](./content/operations/03-架构治理台账.md)。
 
 验证按改动范围记录构建、浏览器、隔离集成和实际供应商结果；实施和真实部署以对应环境证据为准。

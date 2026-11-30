@@ -14,6 +14,7 @@ import (
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/domain"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
@@ -130,7 +131,7 @@ func projectAndBudgetCount(ctx context.Context, t *testing.T, database *gorm.DB,
 	return projectCount, budgetCount
 }
 
-func TestWorkspaceStoreCreateProjectAndZeroBudgetAtomically(t *testing.T) {
+func TestWorkspaceStoreCreateProjectAndInitialBudgetAtomically(t *testing.T) {
 	ctx, database := workspaceMigrationDB(t)
 	orgID := insertWorkspaceOrganization(ctx, t, database)
 	actor := insertWorkspaceActor(ctx, t, database, orgID)
@@ -171,8 +172,15 @@ func TestWorkspaceStoreCreateProjectAndZeroBudgetAtomically(t *testing.T) {
 	}
 	if row.OrgID != actor.OrgID || row.StylePresetID != project.StylePresetID ||
 		row.Resolution != "1080p" || row.AllowOverseasModels || row.Status != "active" || row.Revision != 1 ||
-		row.LimitMicros != 0 || row.ReservedMicros != 0 || row.SettledMicros != 0 || row.IsOverrun || row.BudgetRevision != 1 {
+		row.LimitMicros != billingdomain.UncappedBudgetMicros || row.ReservedMicros != 0 || row.SettledMicros != 0 || row.IsOverrun || row.BudgetRevision != 1 {
 		t.Fatalf("created project and budget state = %+v", row)
+	}
+	var walletExists bool
+	var walletLots int64
+	if err := database.WithContext(ctx).Raw(`SELECT
+		EXISTS (SELECT 1 FROM billing.wallet_account WHERE scope_id=@scope),
+		(SELECT count(*) FROM billing.wallet_lot WHERE scope_id=@scope)`, map[string]any{"scope": actor.ScopeID}).Row().Scan(&walletExists, &walletLots); err != nil || !walletExists || walletLots != 0 {
+		t.Fatalf("initial project wallet exists=%t lots=%d err=%v", walletExists, walletLots, err)
 	}
 
 	// The budget table deliberately has no project FK yet. A colliding budget row
@@ -252,11 +260,11 @@ func TestWorkspaceStoreReadsOnlyCurrentActorsOrganization(t *testing.T) {
 		t.Fatalf("own project = %+v, err=%v", loaded, err)
 	}
 	budget, err := store.FindBudget(ctx, actor, project.ID)
-	if err != nil || budget.ProjectID != project.ID || budget.LimitMicros != 0 {
+	if err != nil || budget.ProjectID != project.ID || budget.LimitMicros != billingdomain.UncappedBudgetMicros {
 		t.Fatalf("own budget = %+v, err=%v", budget, err)
 	}
 	budgetView, err := workspaceapp.NewProjectBudgetQuery(store).Read(ctx, actor, project.ID)
-	if err != nil || budgetView.ProjectID != project.ID || budgetView.AvailableMicros != 0 {
+	if err != nil || budgetView.ProjectID != project.ID || budgetView.AvailableMicros != billingdomain.UncappedBudgetMicros {
 		t.Fatalf("budget view = %+v,err=%v", budgetView, err)
 	}
 	if _, err := workspaceapp.NewProjectBudgetQuery(store).Read(ctx, otherActor, project.ID); err == nil {

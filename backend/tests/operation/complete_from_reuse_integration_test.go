@@ -2,7 +2,6 @@ package operation_test
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 	"time"
 
@@ -145,13 +144,20 @@ func TestCompleteFromReuseRejectsSourceRevokedAfterConfirmation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Exec(`UPDATE media.media_asset SET moderation_status = 'rejected' WHERE source_operation_id = ?::uuid`, sourceID.String()).Error; err != nil {
-		t.Fatal(err)
-	}
 	finalizer := app.NewOperationFinalizer(database, store, pgbilling.NewStore(database))
-	if err := finalizer.CompleteFromReuse(t.Context(), quoted.ID.String()); !errors.Is(err, operationapp.ErrReuseSourceUnavailable) {
-		t.Fatalf("revoked source completion = %v", err)
-	}
+	t.Run("unreadable location", func(t *testing.T) {
+		require.NoError(t, database.Exec(`
+			UPDATE media.object_location SET state = 'unknown'
+			WHERE id = (SELECT object_location_id FROM media.media_asset WHERE source_operation_id = ?)`, sourceID).Error)
+		require.ErrorIs(t, finalizer.CompleteFromReuse(t.Context(), quoted.ID.String()), operationapp.ErrReuseSourceUnavailable)
+		require.NoError(t, database.Exec(`
+			UPDATE media.object_location SET state = 'accepted'
+			WHERE id = (SELECT object_location_id FROM media.media_asset WHERE source_operation_id = ?)`, sourceID).Error)
+	})
+	t.Run("rejected moderation", func(t *testing.T) {
+		require.NoError(t, database.Exec(`UPDATE media.media_asset SET moderation_status = 'rejected' WHERE source_operation_id = ?`, sourceID).Error)
+		require.ErrorIs(t, finalizer.CompleteFromReuse(t.Context(), quoted.ID.String()), operationapp.ErrReuseSourceUnavailable)
+	})
 	var operation struct{ Status string }
 	if err := database.Raw(`SELECT status FROM operation.operation WHERE id = ?::uuid`, quoted.ID.String()).Scan(&operation).Error; err != nil || operation.Status != "confirmed" {
 		t.Fatalf("revoked reuse state = %+v, %v", operation, err)

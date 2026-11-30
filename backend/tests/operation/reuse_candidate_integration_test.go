@@ -37,6 +37,36 @@ func TestFindReusableCompletedRequiresSameProjectAndSafeOutputs(t *testing.T) {
 	if got, err := store.FindReusableCompleted(t.Context(), actor, projectID, hash); err != nil || got != approved {
 		t.Fatalf("safe candidate = %s, %v; want %s", got, err, approved)
 	}
+	// Cross a page of equally recent candidates. The multi-output candidate
+	// starts with a readable asset and contains an unreadable second asset.
+	multi := seedCompletedOutput(t, database, projectID, hash, "passed", "ready", "passed")
+	var unreadable uuid.UUID
+	for range 16 {
+		unreadable = seedCompletedOutput(t, database, projectID, hash, "passed", "ready", "passed")
+		if err := database.Exec(`UPDATE media.object_location SET state='unknown' WHERE id=(SELECT object_location_id FROM media.media_asset WHERE source_operation_id=?)`, unreadable).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := database.Exec(`UPDATE operation.operation SET output_count=2 WHERE id=?`, multi).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`
+		INSERT INTO operation.operation_output (id,project_id,operation_id,seq_no,kind,media_asset_id,moderation_status)
+		SELECT ?,project_id,?,1,'media',media_asset_id,'passed' FROM operation.operation_output WHERE operation_id=?
+	`, uuid.New(), multi, unreadable).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Exec(`
+		UPDATE operation.operation candidate SET create_time=approved.create_time + interval '1 microsecond'
+		FROM operation.operation approved
+		WHERE approved.id=? AND candidate.project_id=approved.project_id AND candidate.input_hash=approved.input_hash
+		  AND candidate.id<>approved.id
+	`, approved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.FindReusableCompleted(t.Context(), actor, projectID, hash); err != nil || got != approved {
+		t.Fatalf("reuse across unreadable candidates = %s, %v; want %s", got, err, approved)
+	}
 	if err := database.Exec(`UPDATE operation.operation SET output_count = 2 WHERE id = ?::uuid`, approved.String()).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -36,6 +36,7 @@ import (
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -49,9 +50,10 @@ func (a reviewWorkerGate) AuthorizeOperation(ctx context.Context, p identity.Pri
 	return err
 }
 func reviewOperationStore(tx *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(tx, nil, func(db *gorm.DB) operation.ProjectAccess {
+	store := pgoperation.NewScopedStore(tx, nil, func(db *gorm.DB) operation.ProjectAccess {
 		return reviewWorkerGate{operationScopeGate{pgworkspace.NewWorkerProjectContentAccessStore(db, workspace.NewScopeAccess(pgworkspace.NewScopeStore(db, func(db *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(db) })))}}
 	})
+	return operationwire.WithOperationReaders(store)
 }
 
 func TestManagedWorkflowRevocationClosesPersistedReservation(t *testing.T) {

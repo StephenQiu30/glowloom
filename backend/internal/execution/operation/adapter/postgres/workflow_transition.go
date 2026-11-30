@@ -222,13 +222,14 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 	if result.RowsAffected != 1 {
 		return fmt.Errorf("insert operation transition event: wrote %d rows", result.RowsAffected)
 	}
-	const topic = "glowloom.operation.status_changed.v1"
-	data := struct {
-		BatchID    *uuid.UUID `json:"batch_id,omitempty"`
-		TargetType string     `json:"target_type"`
-		TargetID   *uuid.UUID `json:"target_id,omitempty"`
-		Status     string     `json:"status"`
-	}{row.BatchID, *row.TargetType, row.TargetID, string(input.To)}
+	const topic = domain.StatusChangedTopic
+	data := application.WorkflowStatusData{TargetType: *row.TargetType, Status: input.To}
+	if row.BatchID != nil {
+		data.BatchID = row.BatchID.String()
+	}
+	if row.TargetID != nil {
+		data.TargetID = row.TargetID.String()
+	}
 	payload, err := encodeWorkflowEvent(tx, row, eventID, topic, data)
 	if err != nil {
 		return fmt.Errorf("encode operation status event: %w", err)
@@ -251,7 +252,7 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 	return nil
 }
 
-func appendWorkflowSpecialEvent(tx *gorm.DB, row workflowTransitionRow, topic string, data any) error {
+func appendWorkflowSpecialEvent[Data any](tx *gorm.DB, row workflowTransitionRow, topic string, data Data) error {
 	eventID := uuid.New()
 	payload, err := encodeWorkflowEvent(tx, row, eventID, topic, data)
 	if err != nil {
@@ -270,7 +271,7 @@ func appendWorkflowSpecialEvent(tx *gorm.DB, row workflowTransitionRow, topic st
 	return nil
 }
 
-func encodeWorkflowEvent(tx *gorm.DB, row workflowTransitionRow, eventID uuid.UUID, topic string, data any) ([]byte, error) {
+func encodeWorkflowEvent[Data any](tx *gorm.DB, row workflowTransitionRow, eventID uuid.UUID, topic string, data Data) ([]byte, error) {
 	var project struct{ OrgID uuid.UUID }
 	var recipient struct{ ConfirmedBy *uuid.UUID }
 	if err := tx.Raw(`SELECT confirmed_by FROM operation.operation WHERE id=?`, row.ID).Scan(&recipient).Error; err != nil {
@@ -292,35 +293,17 @@ func encodeWorkflowEvent(tx *gorm.DB, row workflowTransitionRow, eventID uuid.UU
 	if result.RowsAffected != 1 || project.OrgID == uuid.Nil {
 		return nil, ErrNotFound
 	}
-	payload, err := json.Marshal(struct {
-		EventID     uuid.UUID  `json:"event_id"`
-		EventType   string     `json:"event_type"`
-		OccurredAt  time.Time  `json:"occurred_at"`
-		OrgID       uuid.UUID  `json:"org_id"`
-		ProjectID   uuid.UUID  `json:"project_id"`
-		RecipientID *uuid.UUID `json:"recipient_id,omitempty"`
-		Actor       struct {
-			Kind string     `json:"kind"`
-			ID   *uuid.UUID `json:"id"`
-		} `json:"actor"`
-		Aggregate struct {
-			Type string    `json:"type"`
-			ID   uuid.UUID `json:"id"`
-		} `json:"aggregate"`
-		Data any `json:"data"`
-	}{
-		EventID: eventID, EventType: topic, OccurredAt: time.Now().UTC(),
-		OrgID: project.OrgID, ProjectID: row.ProjectID,
-		RecipientID: recipient.ConfirmedBy,
-		Actor: struct {
-			Kind string     `json:"kind"`
-			ID   *uuid.UUID `json:"id"`
-		}{Kind: "system"},
-		Aggregate: struct {
-			Type string    `json:"type"`
-			ID   uuid.UUID `json:"id"`
-		}{Type: "operation", ID: row.ID},
-		Data: data,
+	payload, err := json.Marshal(application.WorkflowPublication[Data]{
+		WorkflowEvent: application.WorkflowEvent[uuid.UUID, Data]{
+			EventID: eventID, EventType: topic, ProjectID: row.ProjectID,
+			Aggregate: application.WorkflowAggregate[uuid.UUID]{Type: application.WorkflowAggregateType, ID: row.ID},
+			Data:      data,
+		},
+		WorkflowMetadata: application.WorkflowMetadata{
+			OccurredAt: time.Now().UTC(), RecipientID: recipient.ConfirmedBy,
+		},
+		OrgID: project.OrgID,
+		Actor: application.WorkflowActor{Kind: "system"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode workflow event %s: %w", topic, err)

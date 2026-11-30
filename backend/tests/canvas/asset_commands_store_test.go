@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+
 	"gorm.io/gorm"
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -294,7 +296,7 @@ func TestCanvasAssetRenamePreservesInitializedCollaborationMetadata(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := yjsRuntime(t)
+	runtime := canvasfixture.RuntimeClient(t)
 	initial, err := application.NewYjsService(canvasStore(db), runtime).Initialize(t.Context(), actor, doc.ID, 1)
 	if err != nil {
 		t.Fatal(err)

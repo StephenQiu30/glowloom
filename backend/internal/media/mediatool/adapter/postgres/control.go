@@ -43,11 +43,6 @@ func (s *Store) Control(ctx context.Context, actor identityapp.Principal, projec
 			job = replay
 			return nil
 		}
-		if action == "retry" {
-			if err := lockMediatoolProject(tx, project); err != nil {
-				return err
-			}
-		}
 		row, err := readJob(tx, project, id, true)
 		if err != nil {
 			return err

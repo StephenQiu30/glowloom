@@ -226,3 +226,54 @@ func TestAddModelFromConnectedPreset(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, available.Items)
 }
+
+func TestVercelCandidatesUseTheVersionMaterializedByTheSQLSeed(t *testing.T) {
+	dsn := os.Getenv("GLOWLOOM_TEST_CATALOG_DB_DSN")
+	if dsn == "" {
+		t.Skip("requires disposable catalog database")
+	}
+	conn, err := db.Open(t.Context(), dsn, noop.NewTracerProvider())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	actor := identityapp.Principal{ID: uuid.New(), OrgID: uuid.New(), PlatformRole: "platform_admin"}
+	require.NoError(t, conn.DB.Exec(`INSERT INTO identity."user"
+        (id,org_id,login_name,display_name,role,password_hash,must_change_password,platform_role)
+        VALUES(?,?,?,'Vercel Preset Admin','producer','synthetic',false,'platform_admin')`,
+		actor.ID, actor.OrgID, "vercel-preset-"+actor.ID.String()).Error)
+	actor = identityfixture.Session(t, conn.DB, actor)
+	service := catalogapp.NewProviderPresets(app.NewCatalogStore(conn.DB))
+	presets, err := service.List(t.Context(), actor)
+	require.NoError(t, err)
+	for _, preset := range presets {
+		if preset.Origin != "builtin" || preset.Slug != "vercel" {
+			continue
+		}
+		require.GreaterOrEqual(t, preset.Version, 2)
+		assertPublicCandidates(t, "vercel", preset.ModelCatalog)
+		assertCoreModelFamilies(t, preset.ModelCatalog, "vercel")
+		models, err := preset.ModelCatalog.Select(preset.ModelCatalog.Version, []string{"vercel-gemini-image"})
+		require.NoError(t, err)
+		require.Len(t, models, 1)
+		require.NotNil(t, models[0].Execution)
+		require.JSONEq(t, "[]", string(models[0].Execution.ParamSchema))
+
+		// The seed created the new snapshot without altering version 1.
+		var rows []struct {
+			VersionNo  int
+			ParamCount int
+		}
+		require.NoError(t, conn.DB.Raw(`SELECT v.version_no,
+            jsonb_array_length(m.payload->'execution'->'param_schema') AS param_count
+            FROM catalog.provider_preset_version v
+            JOIN catalog.model_preset m ON m.preset_version_id=v.id
+            WHERE v.preset_id=? AND v.version_no IN (1,2) AND m.model_key='vercel-gemini-image'
+            ORDER BY v.version_no`, preset.ID).Scan(&rows).Error)
+		require.Len(t, rows, 2)
+		require.Equal(t, 1, rows[0].VersionNo)
+		require.Positive(t, rows[0].ParamCount)
+		require.Equal(t, 2, rows[1].VersionNo)
+		require.Zero(t, rows[1].ParamCount)
+		return
+	}
+	t.Fatal("builtin Vercel preset missing from the seeded store")
+}

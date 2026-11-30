@@ -210,9 +210,6 @@ func depthReplay(tx *gorm.DB, actor, key uuid.UUID, hash string) (domain.DepthJo
 	return j, true, err
 }
 func depthQuota(tx *gorm.DB, project uuid.UUID) error {
-	if err := lockMediatoolProject(tx, project); err != nil {
-		return err
-	}
 	var n int64
 	if err := tx.Model(&depthRow{}).Where("project_id = ? AND (status IN ? OR needs_reconciliation = ? OR execution_unconfirmed = ?)", project, []domain.DepthStatus{domain.DepthQueued, domain.DepthRunning, domain.DepthReviewRequired, domain.DepthCancelRequested}, true, true).Count(&n).Error; err != nil {
 		return err

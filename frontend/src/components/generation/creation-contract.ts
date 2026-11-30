@@ -2,7 +2,7 @@ import {
   modelAvailableForMode,
   availableModelModes,
 } from "./model-availability";
-import type { GenerationSeed } from "./generation-dialog";
+import type { GenerationSeed } from "./generation-input";
 
 const modes: Record<string, string[]> = {
   image: ["text2image", "image2image", "text_to_image"],

@@ -145,9 +145,9 @@ function Draft({
 
 export function CanvasLocalDrafts({
   sources,
-  otherSessions = 0,
+  remainingDrafts = 0,
   ...actions
-}: Actions & { sources: Source[]; otherSessions?: number }) {
+}: Actions & { sources: Source[]; remainingDrafts?: number }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -160,9 +160,9 @@ export function CanvasLocalDrafts({
         aria-label="本机草稿"
         className="max-h-(--radix-popover-content-available-height) overflow-auto"
       >
-        {otherSessions > 0 && (
+        {remainingDrafts > 0 && (
           <p className="text-xs text-muted-foreground">
-            其他会话还有 {otherSessions} 份本机草稿。
+            还有 {remainingDrafts} 份本机草稿。
           </p>
         )}
         {sources.map((source) => (

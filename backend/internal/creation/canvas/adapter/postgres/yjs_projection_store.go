@@ -13,7 +13,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -65,20 +64,8 @@ func (s *Store) persistYjsProjection(ctx context.Context, tx *gorm.DB, a identit
 	if err := s.checkMediaReferences(ctx, tx, a, p, commands, candidate.Document); err != nil {
 		return 0, err
 	}
-	if err := application.ValidateSubjectNodes(ctx, a, p, sourceNodes, s.subjectSources(tx)); err != nil {
+	if err := s.validateComposerReferences(ctx, tx, a, p, sourceNodes); err != nil {
 		return 0, err
-	}
-	for _, n := range sourceNodes {
-		if n.Config.Composer != nil {
-			if err := pgprompt.ValidateDraftSources(tx, canvasPromptReference(a), p, *n.Config.Composer, false, s.subjectSources(tx)); err != nil {
-				return 0, err
-			}
-		}
-		if domain.IsDraft(n) && n.Config.Draft.Composer != nil {
-			if err := pgprompt.ValidateDraftSources(tx, canvasPromptReference(a), p, *n.Config.Draft.Composer, false, s.subjectSources(tx)); err != nil {
-				return 0, err
-			}
-		}
 	}
 	// A savepoint keeps deterministic identity collisions durable while rolling
 	// back every graph/input/activity effect from this attempted batch.

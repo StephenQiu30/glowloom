@@ -163,7 +163,7 @@ func TestYjsUpdateIDIsScopedToSessionInProjectionAudit(t *testing.T) {
 	if _, err := canvasfixture.NewLegacySeeder(db, store).Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: canvasfixture.Nodes([]domain.Node{node})}); err != nil {
 		t.Fatal(err)
 	}
-	shared := canvas.NewYjsService(store, yjsRuntime(t))
+	shared := canvas.NewYjsService(store, canvasfixture.RuntimeClient(t))
 	state, err := shared.Initialize(t.Context(), actor, doc.ID, 2)
 	if err != nil {
 		t.Fatal(err)

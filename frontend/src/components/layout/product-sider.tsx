@@ -9,7 +9,7 @@ import {
 import { RecentCanvases } from "./recent-canvases";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import type { Screen } from "./routes";
-import { useNotificationCenter } from "@/components/notifications/notification-provider";
+import { useNotificationCenter } from "@/components/notifications/notification-center";
 import { sidebarPromotionTargets } from "@/components/notifications/contracts";
 
 import Link from "next/link";

@@ -7,22 +7,23 @@ afterEach(cleanup);
 
 it("管理导航在日志与审计之间保留全部管理入口及当前项语义", () => {
   const { rerender } = render(<AdminNavigation active="health" />);
-  expect(screen.getAllByRole("link")).toHaveLength(8);
+  expect(
+    screen
+      .getAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]),
+  ).toEqual([
+    ["用户管理", "/users"],
+    ["平台团队", "/platform/teams"],
+    ["AI 服务", "/models"],
+    ["平台账务", "/platform/billing"],
+    ["平台设置", "/platform/settings"],
+    ["通知管理", "/platform/notifications"],
+    ["运行诊断", "/health"],
+    ["审计日志", "/audit"],
+  ]);
   expect(
     screen.getByRole("link", { name: "运行诊断" }).getAttribute("aria-current"),
   ).toBe("page");
-  expect(
-    screen.getByRole("link", { name: "用户管理" }).getAttribute("href"),
-  ).toBe("/users");
-  expect(
-    screen.getByRole("link", { name: "通知管理" }).getAttribute("href"),
-  ).toBe("/platform/notifications");
-  expect(
-    screen.getByRole("link", { name: "AI 服务" }).getAttribute("href"),
-  ).toBe("/models");
-  expect(
-    screen.getByRole("link", { name: "平台账务" }).getAttribute("href"),
-  ).toBe("/platform/billing");
   rerender(<AdminNavigation active="audit" />);
   expect(
     screen.getByRole("link", { name: "审计日志" }).getAttribute("aria-current"),

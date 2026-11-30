@@ -10,6 +10,13 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+// HasProjectDocument reports whether a live document belongs to the project.
+func HasProjectDocument(tx *gorm.DB, project, id uuid.UUID) (bool, error) {
+	var exists bool
+	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)`, id, project).Row().Scan(&exists)
+	return exists, err
+}
+
 // Locate reads an ownership candidate, then validates its live request authority.
 func (s *Store) Locate(ctx context.Context, actor identity.Principal, id uuid.UUID) (application.Location, error) {
 	var result application.Location
@@ -28,8 +35,8 @@ func (s *Store) Locate(ctx context.Context, actor identity.Principal, id uuid.UU
 		if err := s.authorize(tx, actor, candidate.ProjectID, false); err != nil {
 			return err
 		}
-		var exists bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM canvas.document WHERE id=? AND project_id=? AND NOT is_delete)`, id, candidate.ProjectID).Scan(&exists).Error; err != nil {
+		exists, err := HasProjectDocument(tx, candidate.ProjectID, id)
+		if err != nil {
 			return err
 		}
 		if !exists {

@@ -54,6 +54,7 @@ export function ReferenceMentionMenu({
   sources = [],
   canvas = false,
   projectID,
+  scopeID,
   onMotion,
   query,
   busy,
@@ -72,6 +73,7 @@ export function ReferenceMentionMenu({
   sources?: CanvasReferenceSource[];
   canvas?: boolean;
   projectID?: string;
+  scopeID?: string;
   onMotion?: () => void;
   query: string;
   busy: boolean;
@@ -203,6 +205,7 @@ export function ReferenceMentionMenu({
             >
               <ReferenceThumbnail aria-hidden="true">
                 <UnifiedSubjectMedia
+                  scopeID={scopeID}
                   media={selectedSubjectMedia(subject, subject.primary)}
                   label={subject.name}
                 />

@@ -18,7 +18,7 @@ import {
   requireTask,
   generationStatusLabel,
 } from "@/components/generation/contracts";
-import { TaskDetail } from "@/components/generation/generation-dialog";
+import { TaskDetail } from "@/components/generation/task-detail";
 import { Button } from "@/components/ui/button";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";

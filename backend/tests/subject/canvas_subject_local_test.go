@@ -9,11 +9,11 @@ import (
 	"gorm.io/gorm"
 
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
+	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	canvaspg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvasapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	promptpg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	mediapg "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -29,7 +29,7 @@ func TestCanvasSubjectLocalPostgresRevisionAndSources(t *testing.T) {
 	primary := subjectFixtureMedia(t, owner, actor, project, "image")
 	store := canvaspg.NewScopedStore(runtime, func(tx *gorm.DB) canvasapp.MediaReader {
 		return mediawire.LegacyAssetReader(mediaapp.NewAssetQuery(mediapg.NewScopedStore(tx, mediawire.NewMediaScopeAccess)))
-	}, mediawire.NewCanvasProjectAccess).WithSubjectSources(subjectwire.NewPromptSources)
+	}, mediawire.NewCanvasProjectAccess).WithDraftSources(promptwire.DraftSources(subjectwire.NewPromptSources))
 	writer := canvasfixture.NewEditService(store)
 	doc, err := writer.Create(t.Context(), actor, project, uuid.NewString(), canvasapp.CreateInput{Name: "局部主体"})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestCanvasSubjectLocalPostgresRevisionAndSources(t *testing.T) {
 	}
 	validate := func(source promptdomain.ReferenceSource) error {
 		return runtime.Transaction(func(tx *gorm.DB) error {
-			return promptpg.ValidateDraftSources(tx, subjectPromptActor(actor), project, promptdomain.Draft{References: []promptdomain.Reference{{Source: source}}}, true, subjectwire.NewPromptSources(tx))
+			return promptwire.DraftSources(subjectwire.NewPromptSources)(tx).Validate(t.Context(), subjectPromptActor(actor), project, promptdomain.Draft{References: []promptdomain.Reference{{Source: source}}}, true)
 		})
 	}
 	if err := validate(first); err != nil {

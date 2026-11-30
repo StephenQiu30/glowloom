@@ -21,9 +21,6 @@ import (
 
 func init() {
 	mediawire.BindProjectWorkGuard(workspacewire.ProvideProjectWorkGuard)
-	mediawire.BindProjectNavigation(func(tx *gorm.DB) mediawire.ProjectNavigation {
-		return workspacewire.ProvideWorkspaceLifecycleStore(tx)
-	})
 	scriptwire.BindCharacterReferences(biblewire.ProvideScriptCharacterReferences)
 }
 

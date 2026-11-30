@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"path"
 	"strings"
 	"time"
@@ -63,7 +64,8 @@ type UploadRepository interface {
 
 // UploadObjects removes only unique object keys owned by this upload attempt.
 type UploadObjects interface {
-	ObjectStore
+	PutIfAbsent(context.Context, string, io.Reader, int64, string, string) error
+	Stat(context.Context, string) (ObjectInfo, error)
 	Remove(context.Context, string) error
 }
 

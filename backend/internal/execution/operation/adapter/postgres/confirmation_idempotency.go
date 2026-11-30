@@ -106,7 +106,7 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 			if err := s.requireProject(tx, actor, key.projectID, true); err != nil {
 				return err
 			}
-			if key.operationID == uuid.Nil || s.editorSnapshots == nil {
+			if key.operationID == uuid.Nil || s.editorInputs == nil {
 				return nil
 			}
 			var row struct{ InputSource []byte }
@@ -121,7 +121,10 @@ func (s *Store) withConfirmationKey(ctx context.Context, actor identityapp.Princ
 			if err := json.Unmarshal(row.InputSource, &source); err != nil {
 				return err
 			}
-			return s.editorSnapshots(tx).AuthorizeOwner(ctx, actor, key.projectID, source)
+			if !source.Valid() {
+				return promptdomain.ErrInvalidDraft
+			}
+			return s.editorInputs(tx).AuthorizeInputOwner(ctx, actor, key.projectID, source.Owner())
 		}); actorErr != nil {
 			return actorErr
 		}

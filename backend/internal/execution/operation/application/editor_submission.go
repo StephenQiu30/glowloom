@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	promptapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -21,10 +22,11 @@ var (
 	ErrSubmissionAccepted = errors.New("submission_already_accepted")
 )
 
-// EditorSnapshots reads authorized, persisted editor intent under transaction locks.
-type EditorSnapshots interface {
-	AuthorizeOwner(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource) error
-	ReadInput(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource, bool) (promptdomain.Draft, error)
+// EditorInputs reads authorized editor intent for quoting, confirmation and recovery.
+type EditorInputs interface {
+	AuthorizeInputOwner(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputOwner) error
+	ReadQuoteInput(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource) (promptapp.InputSnapshot, error)
+	ReadConfirmationInput(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource) (promptdomain.Draft, error)
 }
 
 // Submission is the durable, private generation intent and canonical confirmation identity.
@@ -56,7 +58,7 @@ type SubmissionResolution struct {
 
 // EditorSubmissions owns discovery and resolution independent of local storage.
 type EditorSubmissions interface {
-	CurrentSubmission(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputSource) (SubmissionCurrent, error)
+	CurrentSubmission(context.Context, identityapp.Principal, uuid.UUID, promptdomain.InputOwner) (SubmissionCurrent, error)
 	ResolveSubmission(context.Context, identityapp.Principal, SubmissionResolution) (SubmissionCurrent, error)
 }
 

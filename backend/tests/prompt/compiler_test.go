@@ -145,3 +145,24 @@ func TestTemplateCompilerValidatesClosedOptionsAndOwnership(t *testing.T) {
 		t.Fatal("cancelled compilation continued", err)
 	}
 }
+
+func TestTemplateRequestPreservesV1Fingerprint(t *testing.T) {
+	for _, tc := range []struct {
+		operation string
+		revision  int64
+		digest    string
+	}{
+		{"skill_draft", 0, "0d77e2c37274b752432266e1d4d0ab375da3610e4f6c49b0b8b93e09ecc3d922"},
+		{"short_drama_outline", 7, "c28b7d95af8fcb180ebb4da5691739297588b8c2c80df7e2dfe2a58bd7f63849"},
+	} {
+		t.Run(tc.operation, func(t *testing.T) {
+			request := templateRequest(tc.operation)
+			request.ExpectedTemplateID = uuid.MustParse("d1c53583-c03b-4ed8-b140-8056e084b3f2")
+			request.ExpectedCustomizationRevision = &tc.revision
+			got, err := request.Fingerprint()
+			if err != nil || got != tc.digest {
+				t.Fatalf("v1 request fingerprint = %q, %v; want %q", got, err, tc.digest)
+			}
+		})
+	}
+}

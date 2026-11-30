@@ -5,7 +5,7 @@ import * as grpc from "@grpc/grpc-js";
 import * as protoLoader from "@grpc/proto-loader";
 import { computeCandidate } from "../runtime/candidate.js";
 import { buildExpectedBearer, verifyBearerToken } from "./auth.js";
-import { classifyRuntimeError, ConcurrencyGate } from "./concurrency.js";
+import { classifyRuntimeError, type ConcurrencyGate } from "./concurrency.js";
 
 const maxMessageBytes = 16 * 1024 * 1024;
 
@@ -63,16 +63,13 @@ function verifyToken(
 export async function startGrpcServer({
   address,
   token,
-  maxConcurrent = 4,
   gate,
 }: {
   address: string;
-  token: string | undefined;
-  maxConcurrent?: number;
-  gate?: ConcurrencyGate;
+  token: string;
+  gate: ConcurrencyGate;
 }): Promise<CanvasGrpcServer> {
   const expected = buildExpectedBearer(token);
-  const limiter = gate ?? new ConcurrencyGate(maxConcurrent);
   const packageDef = protoLoader.loadSync(resolveProtoPath(), {
     keepCase: true,
     longs: String,
@@ -99,7 +96,7 @@ export async function startGrpcServer({
         callback(authErr);
         return;
       }
-      const release = limiter.tryAcquire();
+      const release = gate.tryAcquire();
       if (!release) {
         callback(
           Object.assign(new Error("RUNTIME_BUSY"), {

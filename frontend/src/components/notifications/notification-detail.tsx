@@ -28,7 +28,7 @@ import {
   categoryLabel,
   notificationDate,
 } from "./contracts";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 
 export function NotificationDetail({
   id,

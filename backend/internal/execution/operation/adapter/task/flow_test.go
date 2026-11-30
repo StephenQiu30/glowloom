@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
@@ -15,7 +16,7 @@ import (
 type pendingCreditFreezeStore struct{}
 
 func (pendingCreditFreezeStore) LoadWorkflowOperation(context.Context, uuid.UUID) (app.WorkflowOperation, error) {
-	return app.WorkflowOperation{}, app.ErrCreditFreezePending
+	return app.WorkflowOperation{}, billing.ErrCreditFreezePending
 }
 
 func (pendingCreditFreezeStore) TaskEvidence(context.Context, uuid.UUID) (app.TaskEvidence, error) {

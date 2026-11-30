@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 )
 
@@ -47,7 +47,7 @@ func TestLegacyBillingSettlementResyncWithHostRedis(t *testing.T) {
 	if _, err := sub.Receive(ctx); err != nil {
 		t.Fatalf("subscribe project: %v", err)
 	}
-	handler := realtime.NewBillingSettledHandler(
+	handler := realtimewire.NewHandler(
 		&processedStore{seen: make(map[string]bool)}, redisrealtime.NewSink(conn.Client),
 	)
 	if err := handler.Handle(ctx, record); err != nil {

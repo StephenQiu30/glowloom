@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
@@ -15,7 +16,7 @@ import (
 
 // ProvideScriptObjectLocations composes both owners on the caller transaction.
 func ProvideScriptObjectLocations(tx *gorm.DB) app.SourceObjectLocations {
-	return sourceLocations{routes: pgmedia.NewStorageRoutes(tx)}
+	return sourceLocations{routes: mediawire.NewStorageCleanupRoutes(tx)}
 }
 
 type sourceLocations struct{ routes *pgmedia.StorageRoutes }

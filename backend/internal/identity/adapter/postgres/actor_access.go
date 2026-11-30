@@ -72,3 +72,17 @@ func (s *Store) CheckPlatformSession(ctx context.Context, a application.Principa
 	}
 	return nil
 }
+
+// LockActivePlatformAdmin retains the acting account's role through a durable action.
+func (s *Store) LockActivePlatformAdmin(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	if s == nil || s.db == nil || s.db.Statement == nil {
+		return false, application.ErrSessionInvalid
+	}
+	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return false, application.ErrSessionInvalid
+	}
+	var present int
+	result := s.db.WithContext(ctx).Raw(`SELECT 1 FROM identity."user" WHERE id=? AND platform_role='platform_admin'
+		AND status='active' AND NOT is_delete FOR SHARE`, accountID).Scan(&present)
+	return result.RowsAffected == 1, result.Error
+}

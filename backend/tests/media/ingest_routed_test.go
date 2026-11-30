@@ -3,8 +3,10 @@ package media_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +25,14 @@ type routedIngestFixture struct {
 	output     media.IngestOutput
 	writes     int
 	bad        bool
+}
+
+type competingIngestCandidate struct{ *routedIngestFixture }
+
+func (f competingIngestCandidate) SaveOutput(ctx context.Context, asset domain.MediaAsset, renditions []domain.Rendition, sequence int, id uuid.UUID) (media.IngestOutput, error) {
+	output, err := f.routedIngestFixture.SaveOutput(ctx, asset, renditions, sequence, id)
+	output.SHA256 = strings.Repeat("a", 64)
+	return output, err
 }
 
 func (f *routedIngestFixture) FindOutput(context.Context, uuid.UUID, int) (media.IngestOutput, bool, error) {
@@ -98,5 +108,25 @@ func TestRoutedIngestRejectsUnprovedLocationBeforePublishing(t *testing.T) {
 	s := media.NewRoutedIngestService(f, f, flow.FFProber{}, flow.FFRenderer{}, f, f)
 	if _, err := s.Ingest(t.Context(), media.IngestInput{OperationID: f.operation.ID.String(), SeqNo: 1, URL: "controlled"}); err == nil || f.output.OutputID != "" {
 		t.Fatal("published a foreign location")
+	}
+}
+
+func TestRoutedStagedIngestRejectsDifferentCandidateReturnedByConcurrentSave(t *testing.T) {
+	f := newRoutedIngestFixture()
+	s := media.NewRoutedStagedIngestService(competingIngestCandidate{f}, nil, flow.FFProber{}, flow.FFRenderer{}, f, f)
+	file, err := f.Download(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact := media.StagedArtifact{
+		ProjectID:       f.operation.ProjectID,
+		ArtifactContent: media.ArtifactContent{SizeBytes: file.Size, MIMEType: file.MIMEType, SHA256: file.SHA256},
+		Download:        func(ctx context.Context) (*media.Downloaded, error) { return f.Download(ctx, "") },
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.IngestStaged(t.Context(), f.operation.ID, 1, artifact); !errors.Is(err, media.ErrObjectMismatch) || f.output.OutputID == "" {
+		t.Fatalf("concurrent candidate should fail against the receipt after SaveOutput: %v", err)
 	}
 }

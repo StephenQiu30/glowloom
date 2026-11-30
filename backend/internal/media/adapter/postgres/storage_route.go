@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -22,7 +23,19 @@ import (
 
 // StorageRoutes persists deployment-owned identity and serializes environment
 // route projections in PostgreSQL.
-type StorageRoutes struct{ db *gorm.DB }
+type StorageRoutes struct {
+	db                 *gorm.DB
+	scriptRemovalCheck scriptRemovalCheck
+	copyCleanupCheck   copyCleanupCheck
+	depthRemovalCheck  depthRemovalCheck
+}
+
+type scriptRemovalCheck func(tx *gorm.DB, locationID, intentID, projectID uuid.UUID, fromObjectState bool) (bool, error)
+type copyCleanupCheck func(tx *gorm.DB, targetID, jobID uuid.UUID) (bool, error)
+type depthRemovalCheck func(*gorm.DB, uuid.UUID, application.StorageWorkOwner) (bool, error)
+
+// StorageCleanupFactory binds owner checks to the caller's storage transaction.
+type StorageCleanupFactory func(*gorm.DB) *StorageRoutes
 
 const storageRouteSingleton = 1
 
@@ -51,6 +64,27 @@ func (storageRouteLockRecord) TableName() string { return "media.storage_route_l
 
 // NewStorageRoutes injects the transaction owner.
 func NewStorageRoutes(db *gorm.DB) *StorageRoutes { return &StorageRoutes{db: db} }
+
+// WithScriptRemovalCheck binds the script-owned publication fence to the removal transaction.
+func (s *StorageRoutes) WithScriptRemovalCheck(check scriptRemovalCheck) *StorageRoutes {
+	bound := *s
+	bound.scriptRemovalCheck = check
+	return &bound
+}
+
+// WithCopyCleanupCheck binds the Workspace phase check to the removal transaction.
+func (s *StorageRoutes) WithCopyCleanupCheck(check copyCleanupCheck) *StorageRoutes {
+	bound := *s
+	bound.copyCleanupCheck = check
+	return &bound
+}
+
+// WithDepthRemovalCheck binds Media Tool's live reference policy to cleanup.
+func (s *StorageRoutes) WithDepthRemovalCheck(check depthRemovalCheck) *StorageRoutes {
+	bound := *s
+	bound.depthRemovalCheck = check
+	return &bound
+}
 
 // RegisterProfiles is idempotent for identical identities and rejects renamed resources.
 func (s *StorageRoutes) RegisterProfiles(ctx context.Context, profiles []application.StorageProfile) error {

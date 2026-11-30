@@ -15,9 +15,6 @@ import (
 func testPromptActor(actor identity.Principal) promptapp.Actor {
 	return promptapp.Actor{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
 }
-func testLegacyPromptActor(actor promptapp.Actor) identity.Principal {
-	return identity.Principal{ID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, SessionID: actor.SessionID, CredentialEpoch: actor.CredentialEpoch}
-}
 func promptHTTPActor(c *gin.Context) (promptapp.Actor, error) {
 	return testPromptActor(identityhttp.Principal(c)), nil
 }

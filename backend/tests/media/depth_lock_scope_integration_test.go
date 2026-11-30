@@ -61,8 +61,8 @@ func depthLockFixture(t *testing.T) (*depthHTTPFixture, tooldomain.DepthJob) {
 		t.Fatal(err)
 	}
 	node := savedDepthSource(t, tx, actor, project, a.ID, "video")
-	f := &depthHTTPFixture{db: tx, actor: actor, project: project, source: a.ID, store: depthStore(tx, true), workerStore: depthWorkerStore(tx, true)}
-	j, err := f.store.Create(t.Context(), actor, project, uuid.New(), toolapp.DepthCreateInput{CanvasID: node.CanvasID, NodeID: node.NodeID, Revision: node.Revision})
+	f := &depthHTTPFixture{db: tx, actor: actor, project: project, source: a.ID, store: depthStore(tx, true), workerStore: depthWorkerStore(tx, true), input: toolapp.DepthCreateInput{CanvasID: node.CanvasID, NodeID: node.NodeID, Revision: node.Revision}}
+	j, err := f.store.Create(t.Context(), actor, project, uuid.New(), f.input)
 	if err != nil {
 		t.Fatal(err)
 	}

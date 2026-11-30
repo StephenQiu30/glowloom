@@ -15,7 +15,6 @@ import (
 	"gorm.io/gorm"
 
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/extract"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -181,7 +180,7 @@ func TestScriptFileImportPGPublicationExitProofFailureStillJoinsAndCleansExactOb
 	}
 	release := recoverableSourceExitFault(t, owner, actor.ID)
 	objects := scriptPrivateObjects(t, db)
-	worker := scriptImportWorkerWithObjects(t, db, storage, extract.NewExtractor(), &lostPrivatePut{PrivateObjects: objects})
+	worker := scriptImportWorkerWithObjects(t, db, storage, scriptwire.NewSourceExtractor(), &lostPrivatePut{PrivateObjects: objects})
 	if err := worker.Execute(t.Context(), importDelivery(t, owner, actor, in.Key)); !errors.Is(err, app.ErrNeedsReconciliation) {
 		t.Fatal("unknown source call", err)
 	}
@@ -251,7 +250,7 @@ func TestScriptFileImportPGWorkerActualOriginalRichVersionAndImmutableAttempt(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := scriptImportWorker(t, db, storage, extract.NewExtractor())
+	worker := scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor())
 	delivery := importDelivery(t, owner, actor, input.Key)
 	if err := worker.Execute(t.Context(), delivery); err != nil {
 		t.Fatal("actual file worker", err)
@@ -321,7 +320,7 @@ func TestScriptFileImportPGPartialRetryKeepsLineageAndOriginalFrozenOrder(t *tes
 	second := scriptDocument(t, db, storage, actor, pid, "成功.docx", docxFile(t, `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>第二份中文</w:t></w:r></w:p>`))
 	store := scriptImportStore(db, storage)
 	service := app.NewImportService(store, time.Now)
-	extractor := &failImportFileOnce{original: extract.NewExtractor()}
+	extractor := &failImportFileOnce{original: scriptwire.NewSourceExtractor()}
 	worker := scriptImportWorker(t, db, storage, extractor)
 	in := app.ImportCommand{ProjectID: pid, Key: uuid.New(), RequestID: uuid.New(), AssetIDs: []uuid.UUID{first, second}, RightsConfirmed: true}
 	accepted, err := service.Create(t.Context(), scriptActor(actor), in)
@@ -393,7 +392,7 @@ func TestScriptFileImportPGQueuedAdminCancelRevokedCreatorAndPermanentDelivery(t
 	delivery := importDelivery(t, owner, admin, cancel.Key)
 	spoof := delivery
 	spoof.ActorID = actor.ID
-	worker := scriptImportWorker(t, db, storage, extract.NewExtractor())
+	worker := scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor())
 	if err := worker.Control(t.Context(), spoof); !errors.Is(err, app.ErrIdempotencyConflict) {
 		t.Fatal("borrowed command actor", err)
 	}
@@ -524,7 +523,7 @@ func TestScriptFileImportPGActiveCancellationJoinsActualExtractionAndLostOwnerSt
 		if _, err := service.Control(t.Context(), scriptActor(actor), control); err != nil {
 			t.Fatal(err)
 		}
-		if err := scriptImportWorker(t, db, storage, extract.NewExtractor()).Control(t.Context(), importDelivery(t, owner, actor, control.Key)); err != nil {
+		if err := scriptImportWorker(t, db, storage, scriptwire.NewSourceExtractor()).Control(t.Context(), importDelivery(t, owner, actor, control.Key)); err != nil {
 			t.Fatal(err)
 		}
 		after, err := service.Get(t.Context(), scriptActor(actor), pid, accepted.ID)

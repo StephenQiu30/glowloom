@@ -11,7 +11,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
 	promptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -203,22 +202,12 @@ func (s *Store) CommitYjsRestore(ctx context.Context, a identity.Principal, base
 		if err = domain.ValidateGraph(target); err != nil {
 			return err
 		}
-		if err = application.ValidateSubjectNodes(ctx, a, p, target.Nodes, s.subjectSources(tx)); err != nil {
+		if err = s.validateComposerReferences(ctx, tx, a, p, target.Nodes); err != nil {
 			return err
 		}
 		commands := []domain.Command{}
 		for _, node := range target.Nodes {
 			commands = append(commands, domain.Command{Type: "AddNodes", Nodes: []domain.Node{node}})
-			if node.Config.Composer != nil {
-				if err = pgprompt.ValidateDraftSources(tx, canvasPromptReference(a), p, *node.Config.Composer, false, s.subjectSources(tx)); err != nil {
-					return err
-				}
-			}
-			if domain.IsDraft(node) && node.Config.Draft.Composer != nil {
-				if err = pgprompt.ValidateDraftSources(tx, canvasPromptReference(a), p, *node.Config.Draft.Composer, false, s.subjectSources(tx)); err != nil {
-					return err
-				}
-			}
 		}
 		if err = s.checkMediaReferences(ctx, tx, a, p, commands, target); err != nil {
 			return err

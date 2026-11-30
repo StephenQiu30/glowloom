@@ -3,9 +3,7 @@
 import { Bell } from "lucide-react";
 import { AppButton as Button } from "@/components/shared-ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useNotificationCenter } from "./notification-provider";
-
-export { ReadAllButton } from "./read-all-button";
+import { useNotificationCenter } from "./notification-center";
 
 export function NotificationBell({ onLogin }: { onLogin: () => void }) {
   const center = useNotificationCenter();

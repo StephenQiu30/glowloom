@@ -72,7 +72,7 @@ func TestCanvasOversizedGraphRejectedBeforeSaveAndReportedOnLoad(t *testing.T) {
 	if err := f.db.Exec(`INSERT INTO canvas.node(id,document_id,title,node_type,node_action,config,x,y) SELECT gen_random_uuid(),?,'large','text','resource',jsonb_build_object('text',repeat('<',?)),0,0 FROM generate_series(1,?)`, f.doc.ID, nodeTextSize, nodeCount).Error; err != nil {
 		t.Fatal(err)
 	}
-	shared := application.NewYjsService(canvasStore(f.db), yjsRuntime(t))
+	shared := application.NewYjsService(canvasStore(f.db), canvasfixture.RuntimeClient(t))
 	_, err := shared.Initialize(t.Context(), f.actor, f.doc.ID, 1)
 	var rejection *domain.OperationError
 	if !errors.As(err, &rejection) || rejection.Code != "canvas_capacity_exceeded" {

@@ -11,7 +11,15 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	op "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
+
+func publicationKind(kind mediadomain.Kind) bool {
+	return kind == mediadomain.KindImage || kind == mediadomain.KindVideo
+}
 
 // PublishHistory freezes only the selected, currently owned formal image/video result.
 func (h History) PublishHistory(ctx context.Context, a identity.Principal, key uuid.UUID, in op.HistoryPublicationInput) (op.HistoryPublicationReceipt, error) {
@@ -60,7 +68,7 @@ func (h History) PublishHistory(ctx context.Context, a identity.Principal, key u
 			}
 			var asset uuid.UUID
 			for _, output := range task.Outputs {
-				if output.ID == target.OutputID && task.Status == "completed" && output.ModerationStatus == "passed" && (output.Kind == "image" || output.Kind == "video") && output.MediaAssetID != nil {
+				if output.ID == target.OutputID && task.Status == "completed" && output.ModerationStatus == "passed" && publicationKind(mediadomain.Kind(output.Kind)) && output.MediaAssetID != nil {
 					asset = *output.MediaAssetID
 				}
 			}
@@ -68,11 +76,24 @@ func (h History) PublishHistory(ctx context.Context, a identity.Principal, key u
 				out.Items = append(out.Items, result)
 				continue
 			}
-			var present int
-			if err := tx.Raw("SELECT 1 FROM media.media_asset WHERE id=? AND project_id=? AND source_ai_request_id=? AND NOT is_delete AND status='ready' AND moderation_status='passed' FOR SHARE", asset, task.ProjectID, task.ID).Scan(&present).Error; err != nil {
+			var outputProof struct {
+				Kind   mediadomain.Kind
+				SHA256 string
+			}
+			output := tx.Raw(`SELECT kind,sha256 FROM ai.output WHERE request_id=? AND asset_id=? AND state='ready' FOR SHARE`, task.ID, asset).Scan(&outputProof)
+			if output.Error != nil {
+				return output.Error
+			}
+			if output.RowsAffected != 1 || !publicationKind(outputProof.Kind) {
+				out.Items = append(out.Items, result)
+				continue
+			}
+			proof := media.GatewayDeliveryIdentity{ProjectID: task.ProjectID, RequestID: task.ID, AssetID: asset, Kind: outputProof.Kind, SHA256: outputProof.SHA256}
+			_, readable, err := pgmedia.NewDeliveryAssets(tx).LockGatewayDeliveryAsset(ctx, proof)
+			if err != nil {
 				return err
 			}
-			if present != 1 {
+			if !readable {
 				out.Items = append(out.Items, result)
 				continue
 			}
@@ -104,24 +125,42 @@ func (h History) PublishHistory(ctx context.Context, a identity.Principal, key u
 
 // FindPublishedWork rechecks current project, physical bytes and moderation before signing.
 func (h History) FindPublishedWork(ctx context.Context, id uuid.UUID) (op.PublishedWorkFile, error) {
-	var row struct {
-		op.PublishedWork             `gorm:"embedded"`
-		AssetID, LocationID          uuid.UUID
-		ProfileID, Bucket, ObjectKey string
-		Revision                     int64
-	}
-	q := h.Creation.Runtime.DB.WithContext(ctx).Raw(`SELECT w.id,w.title,w.description,w.prompt,w.created_at,a.kind,a.id AS asset_id,a.revision,a.object_key,
- l.id AS location_id,l.profile_id,l.bucket FROM ai.work w JOIN workspace.project p ON p.id=w.project_id AND NOT p.is_delete
+	var file op.PublishedWorkFile
+	err := db.ReadSnapshot(ctx, h.Creation.Runtime.DB, func(tx *gorm.DB) error {
+		var row struct {
+			op.PublishedWork              `gorm:"embedded"`
+			ProjectID, RequestID, AssetID uuid.UUID
+			OutputKind                    mediadomain.Kind
+			SHA256                        string
+		}
+		q := tx.Raw(`SELECT w.id,w.title,w.description,w.prompt,w.created_at,w.project_id,w.request_id,w.asset_id,o.kind AS output_kind,o.sha256
+ FROM ai.work w JOIN workspace.project p ON p.id=w.project_id AND NOT p.is_delete
  JOIN ai.request r ON r.id=w.request_id AND r.project_id=p.id AND r.state='settled'
  JOIN ai.output o ON o.request_id=r.id AND o.asset_id=w.asset_id AND o.state='ready'
- JOIN media.media_asset a ON a.id=w.asset_id AND a.project_id=p.id AND a.source_ai_request_id=r.id AND NOT a.is_delete AND a.status='ready' AND a.moderation_status='passed' AND a.kind IN ('image','video')
- JOIN media.object_location l ON l.id=a.object_location_id AND l.object_key=a.object_key AND l.state IN ('accepted','present')
  WHERE w.id=?`, id).Scan(&row)
-	if q.Error != nil {
-		return op.PublishedWorkFile{}, q.Error
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected != 1 || !publicationKind(row.OutputKind) {
+			return op.ErrPublicNotFound
+		}
+		proof := media.GatewayDeliveryIdentity{ProjectID: row.ProjectID, RequestID: row.RequestID, AssetID: row.AssetID, Kind: row.OutputKind, SHA256: row.SHA256}
+		asset, readable, err := pgmedia.NewDeliveryAssets(tx).ReadGatewayDeliveryAsset(ctx, proof)
+		if err != nil {
+			return err
+		}
+		if !readable {
+			return op.ErrPublicNotFound
+		}
+		row.Kind = string(asset.Kind)
+		file = op.PublishedWorkFile{
+			Work: row.PublishedWork, AssetID: row.AssetID, LocationID: asset.Location.ID, Revision: asset.Revision,
+			ProfileID: asset.Location.Ref.ProfileID, Bucket: asset.Location.Ref.Bucket, ObjectKey: asset.Location.Ref.Key,
+		}
+		return nil
+	})
+	if err != nil {
+		return op.PublishedWorkFile{}, err
 	}
-	if q.RowsAffected != 1 {
-		return op.PublishedWorkFile{}, op.ErrPublicNotFound
-	}
-	return op.PublishedWorkFile{Work: row.PublishedWork, AssetID: row.AssetID, LocationID: row.LocationID, ProfileID: row.ProfileID, Bucket: row.Bucket, ObjectKey: row.ObjectKey, Revision: row.Revision}, nil
+	return file, nil
 }

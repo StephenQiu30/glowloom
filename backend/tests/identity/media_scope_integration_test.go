@@ -10,8 +10,10 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
@@ -74,6 +76,9 @@ func (a mediaScopeTestAccess) AwaitUploadProjectCommit(ctx context.Context, id u
 
 func (a mediaScopeTestAccess) AuthorizeProject(ctx context.Context, p mediaapp.Actor, id uuid.UUID, w bool) error {
 	_, err := a.project().Authorize(ctx, identityMediaPrincipal(p), id, w)
+	if errors.Is(err, workspacedomain.ErrProjectStateConflict) {
+		return errors.Join(mediaapp.ErrProjectStateConflict, err)
+	}
 	return err
 }
 func (a mediaScopeTestAccess) AuthorizePersonal(ctx context.Context, p mediaapp.Actor, w bool) error {
@@ -139,6 +144,11 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 	if err = tx.Exec(`UPDATE workspace.team SET status='archived' WHERE id=?`, team).Error; err != nil {
 		t.Fatal(err)
 	}
+	publicCanvas := pgcanvas.NewScopedStore(tx, nil, app.NewCanvasProjectAccess)
+	readOnly, err := publicCanvas.Get(t.Context(), actor, doc.ID)
+	if err != nil || readOnly.Writable || readOnly.ReadOnlyReason != "scope_read_only" {
+		t.Fatalf("archived team should make an active project's canvas scope read-only: %+v %v", readOnly, err)
+	}
 	if err = media.AuthorizeDerivedProject(t.Context(), identityMediaActor(actor), project, false); err != nil {
 		t.Fatalf("archived read: %v", err)
 	}
@@ -149,6 +159,16 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 		t.Fatal("archived canvas write")
 	}
 	if err = tx.Exec(`UPDATE workspace.team SET status='active' WHERE id=?`, team).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Exec(`UPDATE workspace.project SET status='archived',archived_at=now() WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
+	}
+	readOnly, err = publicCanvas.Get(t.Context(), actor, doc.ID)
+	if err != nil || readOnly.Writable || readOnly.ReadOnlyReason != "project_archived" {
+		t.Fatalf("archived project should keep its distinct read-only reason: %+v %v", readOnly, err)
+	}
+	if err = tx.Exec(`UPDATE workspace.project SET status='active',archived_at=NULL WHERE id=?`, project).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = tx.Exec(`UPDATE identity.user_session SET revoked_at=now() WHERE id=?`, actor.SessionID).Error; err != nil {
@@ -172,6 +192,23 @@ func TestMediaCanvasScopeConsumers(t *testing.T) {
 	actor.PlatformRole = "platform_admin"
 	if err = worker.AuthorizeDerivedProject(t.Context(), identityMediaActor(actor), project, true); err == nil {
 		t.Fatal("revoked worker published")
+	}
+}
+
+func TestMediaToolArchivedProjectWriteConflict(t *testing.T) {
+	tx, actor, _, scope, project, _ := projectConsumerFixture(t)
+	actor.ScopeID = scope
+	if err := tx.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, project).Error; err != nil {
+		t.Fatal(err)
+	}
+	canvasID, nodeID := uuid.New(), uuid.New()
+	exports := mediawire.ProvideMediaExportStore(tx)
+	if _, err := exports.Create(t.Context(), actor, project, uuid.New(), toolapp.CreateInput{CanvasID: canvasID, NodeID: nodeID, Revision: 1}); !errors.Is(err, toolapp.ErrConflict) {
+		t.Fatalf("archived project export admission: %v", err)
+	}
+	depths := mediawire.ProvideMediaDepthStore(tx, false)
+	if _, err := depths.Create(t.Context(), actor, project, uuid.New(), toolapp.DepthCreateInput{CanvasID: canvasID, NodeID: nodeID, Revision: 1}); !errors.Is(err, toolapp.ErrConflict) {
+		t.Fatalf("archived project depth admission: %v", err)
 	}
 }
 
@@ -379,7 +416,7 @@ func TestMediaTransferCrossPhysicalScopes(t *testing.T) {
 	if err := tx.Exec(`INSERT INTO media.library_item(id,library_id,asset_id,title,category,position) VALUES(?,?,?,'retained image','other',1)`, assetID, projectLibrary, assetID).Error; err != nil {
 		t.Fatal(err)
 	}
-	retained, err := store.WithRoutedStorage().CreateTransfer(t.Context(), identityMediaActor(actor), mediaapp.TransferInput{
+	retained, err := store.WithRoutedStorage(mediawire.NewStorageCleanupRoutes).CreateTransfer(t.Context(), identityMediaActor(actor), mediaapp.TransferInput{
 		Source: target, Target: source,
 		Items:                  []mediaapp.LibraryItemRevision{{ID: assetID, Revision: 1}},
 		ExpectedSourceRevision: 1, ExpectedTargetRevision: 2, ExpectedProjectRevision: 2, Key: uuid.New(),
@@ -583,10 +620,40 @@ func TestMediaCopyTargetUsesNarrowScope(t *testing.T) {
 	if _, err := access.AuthorizeCopyTarget(t.Context(), actor, target); err != nil {
 		t.Fatalf("narrow target: %v", err)
 	}
-	copies := pgmedia.NewScopedProjectCopyStore(tx, scopes)
+	trace := &projectLockTrace{Interface: logger.Default.LogMode(logger.Silent), project: target.String()}
+	copies := pgmedia.NewScopedProjectCopyStore(tx.Session(&gorm.Session{Logger: trace}), scopes)
 	binding := mediaapp.ProjectCopyBinding{JobID: uuid.New(), OrgID: actor.OrgID, SourceProjectID: source, TargetProjectID: target}
-	if _, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now().UTC().Truncate(time.Microsecond)); err != nil {
+	snapshot, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now().UTC().Truncate(time.Microsecond))
+	if err != nil {
 		t.Fatalf("coordinator target: %v", err)
+	}
+	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
+		t.Fatalf("freeze must use only the Workspace target authorization: %v", trace.queries)
+	}
+	trace.queries = nil
+	if err := tx.Exec(`UPDATE workspace.project SET status='archived' WHERE id=?`, source).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.ReadCopyReference(t.Context(), identityMediaActor(actor), binding, snapshot, mediaapp.ReferenceFact{AssetID: uuid.New()}); !errors.Is(err, mediaapp.ErrProjectCopyMediaUnavailable) {
+		t.Fatalf("an archived source must pass authorization before checking its reference facts: %v", err)
+	}
+	if len(trace.queries) != 1 || !strings.HasSuffix(trace.queries[0], "FOR UPDATE") {
+		t.Fatalf("reference reads must use only the Workspace target authorization: %v", trace.queries)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='copying' WHERE id=?`, source).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.ReadCopyReference(t.Context(), identityMediaActor(actor), binding, snapshot, mediaapp.ReferenceFact{AssetID: uuid.New()}); !errors.Is(err, workspacesource.ErrProjectNotFound) {
+		t.Fatalf("unpublished source must fail the ordinary project scope: %v", err)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='active' WHERE id=?`, target).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := copies.Objects(t.Context(), identityMediaActor(actor), binding, snapshot); !errors.Is(err, workspacesource.ErrProjectNotFound) {
+		t.Fatalf("published target must fail the copy scope: %v", err)
+	}
+	if err := tx.Exec(`UPDATE workspace.project SET status='copying' WHERE id=?`, target).Error; err != nil {
+		t.Fatal(err)
 	}
 	actor.ScopeID = personal
 	if _, err := copies.Freeze(t.Context(), identityMediaActor(actor), binding, time.Now()); err == nil {

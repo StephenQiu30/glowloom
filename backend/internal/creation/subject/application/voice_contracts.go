@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -57,6 +60,27 @@ type CreateVoiceJobInput struct {
 	Name          string    `json:"name"`
 	Text          string    `json:"text"`
 	SpeechRate    *int      `json:"speech_rate,omitempty"`
+}
+
+// Validate checks the sample-generation intent before admission.
+func (in CreateVoiceJobInput) Validate() error {
+	const maxNameUnits, maxTextScalars = 20, 500
+	const minSpeechRate, maxSpeechRate = -50, 100
+	validName := in.Name != "" && strings.TrimSpace(in.Name) == in.Name && utf8.ValidString(in.Name) &&
+		domain.UTF16Length(in.Name) <= maxNameUnits && !strings.ContainsRune(in.Name, 0)
+	validText := strings.TrimSpace(in.Text) != "" && utf8.ValidString(in.Text) &&
+		utf8.RuneCountInString(in.Text) <= maxTextScalars && !strings.ContainsRune(in.Text, 0)
+	validRate := in.SpeechRate == nil || *in.SpeechRate >= minSpeechRate && *in.SpeechRate <= maxSpeechRate
+	if in.DraftIntentID == uuid.Nil || in.ReleaseID == uuid.Nil || !validName || !validText || !ValidVoiceKey(in.VoiceKey) || !validRate {
+		return ErrInvalidVoiceJob
+	}
+	return nil
+}
+
+// ValidVoiceKey checks the speaker identifier shared by job admission and advertised options.
+func ValidVoiceKey(key string) bool {
+	const maxBytes = 128
+	return key != "" && len(key) <= maxBytes && !strings.ContainsAny(key, "\x00\r\n")
 }
 
 // VoiceJobResult is a formal ready personal asset for the existing Subject save.

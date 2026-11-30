@@ -37,14 +37,18 @@ func billingTarget(op domain.Operation) string {
 	return ""
 }
 
-func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
+func lockBillingAdmission(tx *gorm.DB, projectID uuid.UUID) error {
+	return tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+projectID.String()).Error
+}
+
+func (s *Store) checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	key := billingTarget(op)
 	if key == "" {
 		return nil
 	}
 	// Serialize admission within a project before taking target keys. This also
 	// makes batches with overlapping target sets deadlock-free.
-	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-admission/"+op.ProjectID.String()).Error; err != nil {
+	if err := lockBillingAdmission(tx, op.ProjectID); err != nil {
 		return err
 	}
 	if err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtextextended(?,0))`, "billing-target/"+op.ProjectID.String()+"/"+key).Error; err != nil {
@@ -60,7 +64,7 @@ func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 		return fmt.Errorf("check original consumption: %w", err)
 	}
 	for _, candidate := range candidates {
-		facts, err := readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status)
+		facts, err := s.readBillingFacts(tx, op.ProjectID, candidate.ID, candidate.Status, nil)
 		if err != nil {
 			return err
 		}
@@ -72,7 +76,7 @@ func checkBillingBarrier(tx *gorm.DB, op domain.Operation) error {
 	return nil
 }
 
-func checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
+func (s *Store) checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
 	var row struct {
 		TargetType string
 		TargetID   *uuid.UUID
@@ -94,5 +98,5 @@ func checkStoredBillingBarrier(tx *gorm.DB, projectID, id uuid.UUID) error {
 		}
 		op.Source = &source
 	}
-	return checkBillingBarrier(tx, op)
+	return s.checkBillingBarrier(tx, op)
 }

@@ -1,19 +1,16 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
-import { useEffect, useRef, useState } from "react";
-import {
-  getMediaPreview,
-  listMediaLibrary,
-} from "@/api/media";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { getMediaPreview, listMediaLibrary } from "@/api/media";
+import type { RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   directorProjectQuery,
@@ -25,15 +22,17 @@ export type DirectorAssetObjectKind =
   "actor" | "model" | "billboard" | "panorama";
 export type DirectorProjectAssetsProps = {
   projectID: string;
+  context: RequestContext;
+  previewsVisible: boolean;
   kind: "model" | "image";
   objectKind: DirectorAssetObjectKind;
   search: string;
   disabled?: boolean;
-  guard: () => void;
-  onSelect: (
-    assets: API.AssetSummary[],
-    kind: DirectorAssetObjectKind,
-  ) => Promise<void> | void;
+  beginSelection: (
+    kind: "model" | "image",
+    objectKind: DirectorAssetObjectKind,
+    controller: AbortController,
+  ) => (asset: API.AssetSummary) => void;
 };
 export function DirectorProjectAssets(props: DirectorProjectAssetsProps) {
   return (
@@ -45,12 +44,13 @@ export function DirectorProjectAssets(props: DirectorProjectAssetsProps) {
 }
 function ProjectAssets({
   projectID,
+  context,
+  previewsVisible,
   kind,
   objectKind,
   search,
   disabled,
-  guard,
-  onSelect,
+  beginSelection,
 }: DirectorProjectAssetsProps) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [items, setItems] = useState<API.AssetSummary[]>([]),
@@ -62,61 +62,65 @@ function ProjectAssets({
     [selecting, setSelecting] = useState(false);
   const active = useRef<AbortController | null>(null),
     busy = useRef(false);
-  const opening = useRef({
-    scope: getScopeGeneration(),
-    session: getSessionGeneration(),
-  });
-  const live = useRef(true);
   const action = useRef<AbortController | null>(null);
-  const latest = useRef({ disabled, objectKind, guard, onSelect });
+  const latest = useRef({ disabled, objectKind });
+  useLayoutEffect(() => {
+    latest.current = { disabled, objectKind };
+  }, [disabled, objectKind]);
+  useLayoutEffect(
+    () => () => {
+      const pending = action.current;
+      action.current = null;
+      pending?.abort();
+    },
+    [],
+  );
+  const load = useCallback(
+    async (index: number, signal: AbortSignal) => {
+      if (signal.aborted) return;
+      const result = requireDirectorProjectPage(
+        await listMediaLibrary(
+          directorProjectQuery(projectID, kind, search, index, pageSize),
+          { signal },
+        ),
+        projectID,
+        kind,
+        index,
+        undefined,
+        pageSize,
+      );
+      if (signal.aborted) return;
+      setItems((previous) =>
+        index === 1
+          ? result.items
+          : [
+              ...previous,
+              ...result.items.filter(
+                (item) => !previous.some((old) => old.id === item.id),
+              ),
+            ],
+      );
+      setPage(index);
+      setHasMore(result.hasMore);
+      setError("");
+    },
+    [projectID, kind, search, pageSize],
+  );
   useEffect(() => {
-    latest.current = { disabled, objectKind, guard, onSelect };
-  }, [disabled, objectKind, guard, onSelect]);
-  const current = () =>
-    live.current &&
-    opening.current.scope === getScopeGeneration() &&
-    opening.current.session === getSessionGeneration();
-  async function load(index: number, controller: AbortController) {
-    const result = requireDirectorProjectPage(
-      await listMediaLibrary(
-        directorProjectQuery(projectID, kind, search, index, pageSize),
-        { signal: controller.signal },
-      ),
-      projectID,
-      kind,
-      index,
-      undefined,
-      pageSize,
-    );
-    if (controller.signal.aborted || !current()) return;
-    setItems((previous) =>
-      index === 1
-        ? result.items
-        : [
-            ...previous,
-            ...result.items.filter(
-              (item) => !previous.some((old) => old.id === item.id),
-            ),
-          ],
-    );
-    setPage(index);
-    setHasMore(result.hasMore);
-    setError("");
-  }
-  useEffect(() => {
-    live.current = true;
+    if (!context.isCurrent()) return;
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     active.current = controller;
     busy.current = true;
     const timer = setTimeout(
       () => {
-        void load(1, controller)
+        void load(1, signal)
           .catch((cause) => {
-            if (!controller.signal.aborted && current())
+            if (isCurrent())
               setError(cause instanceof Error ? cause.message : "素材读取失败");
           })
           .finally(() => {
-            if (!controller.signal.aborted && current()) {
+            if (isCurrent()) {
               busy.current = false;
               setLoading(false);
             }
@@ -128,48 +132,54 @@ function ProjectAssets({
       clearTimeout(timer);
       controller.abort();
       active.current?.abort();
-      action.current?.abort();
-      live.current = false;
     };
-    // A keyed instance owns one project/kind/query; retry restarts that same scope.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [retry, pageSize]);
+  }, [context, load, retry, search]);
   async function more() {
-    if (busy.current || !current()) return;
+    if (busy.current || !context.isCurrent()) return;
     busy.current = true;
     setLoading(true);
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     active.current = controller;
     try {
-      await load(page + 1, controller);
+      await load(page + 1, signal);
     } catch (cause) {
-      if (!controller.signal.aborted && current())
+      if (isCurrent())
         setError(cause instanceof Error ? cause.message : "素材读取失败");
     } finally {
-      if (!controller.signal.aborted && current()) {
+      if (isCurrent()) {
         busy.current = false;
         setLoading(false);
       }
     }
   }
   async function select(asset: API.AssetSummary) {
-    if (action.current || latest.current.disabled || !current()) return;
+    if (action.current || disabled || !context.isCurrent()) return;
     const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
+    function finish() {
+      signal.removeEventListener("abort", finish);
+      controller.abort();
+      if (action.current === controller) {
+        action.current = null;
+        setSelecting(false);
+      }
+    }
     action.current = controller;
+    signal.addEventListener("abort", finish, { once: true });
     setSelecting(true);
     setError("");
-    const openingKind = latest.current.objectKind;
-    const openingGuard = latest.current.guard;
     try {
-      openingGuard();
+      const place = beginSelection(kind, objectKind, controller);
+      if (!isCurrent()) return;
       const receipt = await getMediaPreview(
         { pid: projectID, asset_id: asset.id! },
-        { signal: controller.signal },
+        { signal },
       );
-      if (!current() || controller.signal.aborted) return;
+      if (!isCurrent()) return;
       if (
         latest.current.disabled ||
-        latest.current.objectKind !== openingKind ||
+        latest.current.objectKind !== objectKind ||
         !receipt.asset ||
         receipt.asset?.id !== asset.id ||
         receipt.asset.project_id !== projectID ||
@@ -177,17 +187,12 @@ function ProjectAssets({
         receipt.asset.revision !== asset.revision
       )
         throw new Error("素材或编辑权限已变化，请重新选择");
-      openingGuard();
-      latest.current.guard();
-      await latest.current.onSelect([receipt.asset], openingKind);
+      place(receipt.asset);
     } catch (cause) {
-      if (current() && !controller.signal.aborted)
+      if (isCurrent())
         setError(cause instanceof Error ? cause.message : "素材无法放置");
     } finally {
-      if (current() && !controller.signal.aborted) {
-        action.current = null;
-        setSelecting(false);
-      }
+      finish();
     }
   }
   return (
@@ -208,11 +213,14 @@ function ProjectAssets({
       <div className="director-library-grid">
         {items.map((asset) => (
           <div key={asset.id} className="director-library-card">
-            <DirectorProjectAssetPreview
-              key={`${projectID}/${asset.id}/${asset.revision}`}
-              projectID={projectID}
-              asset={asset}
-            />
+            {previewsVisible && (
+              <DirectorProjectAssetPreview
+                key={`${projectID}/${asset.id}/${asset.revision}`}
+                projectID={projectID}
+                context={context}
+                asset={asset}
+              />
+            )}
             <Button
               className="director-library-card-label"
               variant="ghost"
@@ -233,6 +241,7 @@ function ProjectAssets({
               size="sm"
               variant="outline"
               onClick={() => {
+                if (!context.isCurrent()) return;
                 setLoading(true);
                 setRetry((v) => v + 1);
               }}
@@ -247,6 +256,7 @@ function ProjectAssets({
         value={pageSize}
         disabled={disabled || selecting || loading}
         onChange={(size) => {
+          if (!context.isCurrent()) return;
           setPageSize(size);
           setLoading(true);
           setHasMore(false);

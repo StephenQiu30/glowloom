@@ -11,6 +11,7 @@ import (
 	scriptobjects "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/objects"
 	scripttask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/task"
 	workspacetask "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/task"
+	pgoperation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/postgres"
 	operationtask "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/task"
 	maintenancetask "github.com/StephenQiu30/glowloom-server/backend/internal/infra/maintenance/adapter/task"
 	mediatask "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/task"
@@ -21,6 +22,7 @@ import (
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	operationwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/operation"
 	copywire "github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopy"
+	realtimewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/realtime"
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 
@@ -31,7 +33,6 @@ import (
 	auditapp "github.com/StephenQiu30/glowloom-server/backend/internal/audit/application"
 	operationstaging "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/staging"
 	operationapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
-	identityevent "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/event"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	kafkainbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/kafka"
@@ -39,9 +40,7 @@ import (
 	maintenanceapp "github.com/StephenQiu30/glowloom-server/backend/internal/infra/maintenance/application"
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/outbox/adapter/postgres"
 	redisrealtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/adapter/redis"
-	realtime "github.com/StephenQiu30/glowloom-server/backend/internal/infra/realtime/application"
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
-	mediastaged "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/staged"
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	toolproject "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/editproject"
 	toolff "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/adapter/ffmpeg"
@@ -104,7 +103,7 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 			}
 		}
 		receiptService := operationapp.NewRoutedProviderStageService(operationstaging.NewRoutedFactory(registry, pgmedia.NewStorageRoutes(dbConn.DB)), operationwire.ProvideOperationStore(dbConn.DB))
-		activities, err := mediaflow.NewRoutedScopedActivitiesWithStaging(dbConn.DB, registry, mediaflow.DownloadPolicy{AllowedOrigins: origins, AllowTestLoopbackTLS: cfg.MediaAllowTestLoopbackTLS}, mediastaged.NewReader(receiptService), mediawire.NewMediaWorkerScopeAccess)
+		activities, err := mediaflow.NewRoutedScopedActivitiesWithStaging(dbConn.DB, registry, mediaflow.DownloadPolicy{AllowedOrigins: origins, AllowTestLoopbackTLS: cfg.MediaAllowTestLoopbackTLS}, operationstaging.NewIngestReader(receiptService), mediawire.NewMediaWorkerScopeAccess, pgoperation.GeneratedMediaPersistence{})
 		if err != nil {
 			return nil, fmt.Errorf("configure media activities: %w", err)
 		}
@@ -126,10 +125,7 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		handlers[tooltask.Depth] = tooltask.DepthHandler(depthWorker, depths)
 		copyWorker, copies := copywire.ProvideProjectCopyWorker(dbConn.DB, registry)
 		handlers[workspacetask.Copy] = workspacetask.CopyHandler(copyWorker, copies)
-		extractor, err := scriptwire.ProvideSourceExtractor(cfg)
-		if err != nil {
-			return nil, fmt.Errorf("configure Creation extraction: %w", err)
-		}
+		extractor := scriptwire.NewSourceExtractor()
 		importWorker, imports := scriptwire.ProvideScriptImportWorkerWithObjects(dbConn.DB, registry, extractor)
 		handlers[scripttask.Import] = scripttask.ImportHandler(importWorker, imports)
 		transferWorker, transfers := mediawire.ProvideMediaTransferWorker(dbConn.DB, registry)
@@ -159,9 +155,10 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 		return nil, nil, fmt.Errorf("connect relay Redis: %w", err)
 	}
 	processed := pginbox.NewStore(dbConn.DB)
-	realtimeConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, realtimeConsumerGroup,
-		[]string{realtime.OperationStatusTopic, realtime.ProjectChangedTopic, realtime.BudgetChangedTopic, realtime.BillingSettledTopic},
-		identityevent.WithOperationNotifications(realtime.NewHandler(processed, redisrealtime.NewSink(redisConn.Client)), identityapp.NewNotifications(pgidentity.NewNotificationStore(dbConn.DB), time.Now)))
+	realtimeHandler := realtimewire.NewHandler(processed, redisrealtime.NewSink(redisConn.Client))
+	notifications := identityapp.NewNotifications(pgidentity.NewNotificationStore(dbConn.DB), time.Now)
+	realtimeConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, realtimeConsumerGroup, realtimeHandler.Topics(),
+		realtimewire.WithOperationNotifications(realtimeHandler, notifications))
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure relay realtime consumer: %w", err)
 	}

@@ -41,7 +41,7 @@ import {
 } from "./contracts";
 import { AnnouncementDetail, GlobalAnnouncement } from "./global-announcement";
 import { TimedAnnouncementDialog } from "./timed-announcement";
-import { useNotificationCenter } from "./notification-provider";
+import { useNotificationCenter } from "./notification-center";
 import { beijingDateTime, beijingInstant } from "./notification-time";
 
 type Draft = Required<API.AnnouncementContent>;

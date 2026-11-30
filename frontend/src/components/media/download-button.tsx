@@ -9,21 +9,24 @@ export function DownloadButton({
   load,
   filename,
   children,
+  signal,
 }: {
   load: () => Promise<Blob>;
   filename: string;
   children: ReactNode;
+  signal?: AbortSignal;
 }) {
   const busy = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function download() {
-    if (busy.current) return;
+    if (busy.current || signal?.aborted) return;
     busy.current = true;
     setPending(true);
     setError("");
     try {
       const blob = await load();
+      if (signal?.aborted) return;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -36,10 +39,10 @@ export function DownloadButton({
         setTimeout(() => URL.revokeObjectURL(url), 0);
       }
     } catch {
-      setError("下载失败，请重试。");
+      if (!signal?.aborted) setError("下载失败，请重试。");
     } finally {
       busy.current = false;
-      setPending(false);
+      if (!signal?.aborted) setPending(false);
     }
   }
   return (

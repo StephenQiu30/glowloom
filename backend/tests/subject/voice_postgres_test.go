@@ -14,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
-
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -23,7 +21,6 @@ import (
 	subjectwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/subject"
 	pgsubject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/adapter/postgres"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
-	pgcatalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/postgres"
 	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	catalogdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -31,6 +28,7 @@ import (
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/catalogfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -38,9 +36,6 @@ import (
 // port is fixture-proven. It is not evidence of a paid provider validation.
 type voiceCatalogFixture struct{ release subject.VoiceRelease }
 
-func (f voiceCatalogFixture) List(context.Context) ([]subject.VoiceRelease, error) {
-	return []subject.VoiceRelease{f.release}, nil
-}
 func (f voiceCatalogFixture) Select(_ context.Context, id uuid.UUID, key string) (subject.VoiceRelease, error) {
 	if id != f.release.ReleaseID || key != "fixture-speaker" {
 		return subject.VoiceRelease{}, subject.ErrVoiceUnavailable
@@ -272,8 +267,8 @@ func TestVoicePostgresUnknownNeverReopensDispatch(t *testing.T) {
 	}
 }
 
-// A real release can be drafted for the speech protocol, while unverified
-// connections remain unavailable. No validation result is fabricated here.
+// An unverified speech release remains unavailable. A dedicated subtest seeds
+// synthetic evidence to check selection and credential recovery without a supplier call.
 func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 	runtime, owner := subjectPostgres(t)
 	actor := subjectSession(t, owner)
@@ -321,7 +316,11 @@ func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 		t.Fatalf("speech draft modes: required=%v, validated=%v", release.RequiredModes, release.ValidatedModes)
 	}
 	// A synthetic active credential reaches the evidence check without calling the supplier.
-	if err := owner.Exec(`INSERT INTO catalog.provider_credential(id,provider_id,label,ciphertext,key_id,last4) VALUES(?,?,'speech fixture',?,'synthetic-never-decrypted','test')`, uuid.New(), provider, []byte("synthetic-not-a-real-secret")).Error; err != nil {
+	credential := uuid.New()
+	if err := owner.Exec(`INSERT INTO catalog.provider_credential(id,provider_id,label,ciphertext,key_id,last4) VALUES(?,?,'speech fixture',?,'synthetic-never-decrypted','test')`, credential, provider, []byte("synthetic-not-a-real-secret")).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Exec(`UPDATE catalog.provider SET current_config_version_id=? WHERE id=?`, config, provider).Error; err != nil {
 		t.Fatal(err)
 	}
 	_, err = store.ActivateModelRelease(t.Context(), actor, release.ID, catalog.ActivateReleaseInput{
@@ -330,15 +329,40 @@ func TestSubjectSpeechReleaseDraftUsesExistingPublicationGate(t *testing.T) {
 	if !errors.Is(err, catalog.ErrReleaseUnverified) {
 		t.Fatalf("activate unverified speech release: got %v, want %v", err, catalog.ErrReleaseUnverified)
 	}
-	options, err := pgcatalog.NewSubjectVoiceCatalog(runtime).List(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	speech := pgsubject.NewVoiceCatalog(runtime)
+	const speaker = "zh_female_vv_uranus_bigtts"
+	if _, err := speech.Select(t.Context(), release.ID, speaker); !errors.Is(err, subject.ErrVoiceUnavailable) {
+		t.Fatalf("select unverified speech release: %v", err)
 	}
-	for _, o := range options {
-		if o.ReleaseID == release.ID {
-			t.Fatal("unverified speech release executable")
+	t.Run("fixture-proven speech release and pinned credential", func(t *testing.T) {
+		catalogfixture.SeedReleaseModeEvidence(t, owner, subjectProject(t, owner, actor), credential, release.ID, "text2audio")
+		if _, err := store.ActivateModelRelease(t.Context(), actor, release.ID, catalog.ActivateReleaseInput{
+			ExpectedRevision: release.Revision, ExpectedModelRevision: 1, EnableProvider: true, RequestID: uuid.New(),
+		}); err != nil {
+			t.Fatalf("activate release with seeded validation: %v", err)
 		}
-	}
+		selected, err := speech.Select(t.Context(), release.ID, speaker)
+		if err != nil || selected.CredentialID != credential || selected.DefaultVoiceKey != speaker {
+			t.Fatalf("select fixture-proven release: %v", err)
+		}
+		if _, err := speech.Select(t.Context(), release.ID, "unknown-speaker"); !errors.Is(err, subject.ErrVoiceUnavailable) {
+			t.Fatalf("select unknown speaker: %v", err)
+		}
+		work := subject.VoiceWork{
+			Job: subject.VoiceJob{ReleaseID: release.ID, ModelVersionID: version}, ProviderID: provider,
+			ConfigVersionID: config, CredentialID: credential, PriceVersionID: price,
+		}
+		if err := owner.Exec(`UPDATE catalog.provider_credential SET status='draining' WHERE id=?`, credential).Error; err != nil {
+			t.Fatal(err)
+		}
+		recovered, err := speech.Credential(t.Context(), work)
+		if err != nil || recovered.CredentialID != credential {
+			t.Fatalf("recover pinned draining credential: %v", err)
+		}
+		if _, err := speech.Select(t.Context(), release.ID, speaker); !errors.Is(err, subject.ErrVoiceUnavailable) {
+			t.Fatalf("select release with no active credential: %v", err)
+		}
+	})
 }
 
 func TestVoicePostgresTeamTargetAndLiveRevocation(t *testing.T) {

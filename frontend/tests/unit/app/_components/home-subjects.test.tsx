@@ -9,7 +9,8 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
 import { HomeCreation } from "@/app/_components/home-creation";
-import type { GenerationSeed } from "@/components/generation/generation-dialog";
+import type { GenerationSeed } from "@/components/generation/generation-input";
+import { setCreationScope } from "@/lib/request";
 
 const state = vi.hoisted(() => ({
   actor: "11111111-1111-4111-8111-111111111111",
@@ -99,6 +100,7 @@ beforeEach(() => {
       }),
   );
   state.scope = "22222222-2222-4222-8222-222222222222";
+  setCreationScope(state.scope);
   state.seed = undefined;
   state.list.mockResolvedValue({
     current_actor_id: state.actor,
@@ -135,7 +137,10 @@ it("切换空间不会将原空间的未提交主体身份带入新项目", asyn
     ).toBe("主体1"),
   );
   state.scope = "77777777-7777-4777-8777-777777777777";
-  page.rerender(<Page />);
+  act(() => {
+    setCreationScope(state.scope);
+    page.rerender(<Page />);
+  });
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "添加参考" })).toBeTruthy(),
   );
@@ -146,6 +151,7 @@ it("切换空间不会将原空间的未提交主体身份带入新项目", asyn
 });
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.clearAllMocks();
 });
 

@@ -1,21 +1,19 @@
 package application
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/google/uuid"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
 var (
-	// ErrCreditFreezePending asks the task worker to wait for the accepted
-	// wallet freeze command before dispatching this operation.
-	ErrCreditFreezePending = errors.New("operation credit freeze is not confirmed")
-
 	// ErrInvalidTransitionInput means the requested persisted state write is unsafe.
 	ErrInvalidTransitionInput = errors.New("invalid workflow transition input")
 	// ErrTransitionConflict means the stored state differs from the expected state.
@@ -34,19 +32,14 @@ var (
 	ErrWorkflowBatchNotReady = errors.New("workflow batch has unfinished children")
 )
 
-// WorkflowProvider is the nonsecret, frozen provider configuration required by
-// OperationWorkflow. Credentials are loaded inside a short-lived Activity.
-type WorkflowProvider struct {
-	ProviderKey     string
-	AdapterKey      string
-	ModelKey        string
-	ProviderModelID string
-	EndpointTag     string
-	Queue           string
-	SupportsQuery   bool
-	SupportsCancel  bool
-	ExpectedMaxMS   int32
-	Moderation      string
+// WorkflowCatalog resolves the model identity recorded on an operation.
+type WorkflowCatalog interface {
+	ReadFrozenWorkflowModel(context.Context, uuid.UUID, *uuid.UUID) (*catalog.WorkflowModel, error)
+}
+
+// WorkflowBilling checks whether held credit permits resuming an operation.
+type WorkflowBilling interface {
+	CheckOperationCreditFreeze(context.Context, uuid.UUID) error
 }
 
 // WorkflowOutput is the durable result state of one sequence.
@@ -67,7 +60,7 @@ type WorkflowOperation struct {
 	Operation          domain.Operation
 	Inputs             []domain.OperationInput
 	Outputs            []WorkflowOutput
-	Provider           WorkflowProvider
+	Provider           catalog.WorkflowProvider
 	PriceUnit          string
 	ProviderRequestKey string
 	ProviderTaskID     *string

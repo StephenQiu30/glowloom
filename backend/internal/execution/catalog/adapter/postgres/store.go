@@ -31,15 +31,24 @@ var (
 // Store keeps the provider tables behind an explicitly injected database handle.
 // Administrator authorization belongs to the application command or query.
 type Store struct {
-	db             *gorm.DB
-	actors         ActorAccessFactory
-	projects       ProjectAccessFactory
-	checkUsage     func(*gorm.DB) application.ProviderCheckUsageReader
-	priceRuleCache PriceRuleCache
+	db         *gorm.DB
+	actors     ActorAccessFactory
+	projects   ProjectAccessFactory
+	checkUsage func(*gorm.DB) application.ProviderCheckUsageReader
 }
 
 // NewStore injects the database handle for catalog persistence.
 func NewStore(db *gorm.DB) *Store { return &Store{db: db} }
+
+func (s *Store) requireModelReadTransaction(ctx context.Context) (*gorm.DB, error) {
+	if s == nil || s.db == nil {
+		return nil, application.ErrInvalidModelCatalog
+	}
+	if _, ok := s.db.Statement.ConnPool.(gorm.TxCommitter); !ok {
+		return nil, application.ErrInvalidModelCatalog
+	}
+	return s.db.WithContext(ctx), nil
+}
 
 // CreateProvider inserts a provider with its initial revision.
 func (s *Store) CreateProvider(ctx context.Context, provider domain.Provider) error {

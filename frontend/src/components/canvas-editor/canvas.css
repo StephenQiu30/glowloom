@@ -237,42 +237,6 @@ html:has(.canvas-controls-layout) {
     min-height: 0;
     overflow-y: auto;
   }
-  .canvas-history-panel[data-slot="dialog-content"] {
-    display: flex;
-    flex-direction: column;
-    width: min(65rem, calc(100dvw - 2rem));
-    max-width: calc(100dvw - 2rem);
-    height: min(45rem, calc(100dvh - 2rem));
-    max-height: calc(100dvh - 2rem);
-    padding: 1rem;
-    gap: 1rem;
-    overflow: hidden;
-  }
-  .canvas-history-body {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-    flex: 1;
-    gap: 1.5rem;
-  }
-  .canvas-history-body[data-mobile-detail="true"] > .history-record-list,
-  .canvas-history-body[data-mobile-detail="false"] > .history-task-detail {
-    display: none;
-  }
-  .canvas-history-media {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 15rem;
-    min-width: 0;
-    border-radius: var(--radius-md);
-    overflow: hidden;
-    background: var(--muted);
-  }
-  .canvas-history-media > [data-slot="dialog-trigger"] {
-    height: 100%;
-    width: 100%;
-  }
   .canvas-design-characters[data-slot="dialog-content"] {
     width: 77.5rem;
     left: max(1rem, calc((100dvw - 77.5rem) / 2));

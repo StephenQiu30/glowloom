@@ -11,8 +11,6 @@ import (
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
-	pgprompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/adapter/postgres"
-
 	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 
 	workspaceapp "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
@@ -35,7 +33,6 @@ import (
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 
-	promptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/prompt"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
@@ -79,22 +76,22 @@ func operationWorkerAccess(tx *gorm.DB) operationapp.ProjectAccess {
 
 func operationPlatformAccess(tx *gorm.DB) operationapp.PlatformAccess { return pgidentity.NewStore(tx) }
 
-func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, results *operationapp.ManagedResults, scopes pgmedia.ScopeAccessFactory, store managed.IngestStore) *managed.IngestActivities {
+func operationLegacyIngest(database *gorm.DB, registry *objectstorage.Registry, results *operationapp.ManagedResults, scopes pgmedia.ScopeAccessFactory, store operationwire.RoutedIngestStore) *managed.IngestActivities {
 	return operationwire.NewRoutedIngestActivities(database, registry, results, scopes, store)
 }
 
 func operationStore(database *gorm.DB) *pgoperation.Store {
-	return pgoperation.NewScopedStore(database, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).WithExecutionAvailability(fixtureExecutionAvailability)
+	store := pgoperation.NewScopedStore(database, operationRequestAccess, operationWorkerAccess, operationPlatformAccess).
+		WithQuoteSourceReader(operationwire.ProvideQuoteSourceReader).
+		WithQuoteCatalog(operationwire.ProvideQuoteCatalog).
+		WithExecutionAvailability(fixtureExecutionAvailability)
+	return operationwire.WithOperationReaders(store)
 }
 
 func operationBillingStore(database *gorm.DB) *pgbilling.Store {
 	return pgbilling.NewScopedStore(database, func(tx *gorm.DB) billingapp.ProjectAccess {
 		return operationProjectAccess{store: operationProjectContentAccess(tx)}
 	})
-}
-
-func operationPromptStore(database *gorm.DB) *pgprompt.Store {
-	return pgprompt.NewScopedStore(database, promptwire.SessionAccess)
 }
 
 // operationReviewerSession gives a synthetic reviewer explicit team membership;

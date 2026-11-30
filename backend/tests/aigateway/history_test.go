@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
@@ -24,8 +25,8 @@ import (
 
 func TestRebuiltHistoryReadsNewCallsAndPersonalMetadataWithoutMoneyMutations(t *testing.T) {
 	db, _, m, a := fixture(t)
-	pid := uuid.New()
-	require.NoError(t, db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type) VALUES(?,?,?,?,'History','16:9','realistic')`, pid, a.OrgID, a.ID, a.ScopeID).Error)
+	pid := entrypointProject(t, db, a)
+	entrypointSession(t, db, a)
 	runtime := &aigateway.Runtime{DB: db, Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
 		u := domain.Usage{Input: 10, Output: 1}
 		cost, err := d.Route.Purchase.Cost(u)
@@ -48,6 +49,18 @@ func TestRebuiltHistoryReadsNewCallsAndPersonalMetadataWithoutMoneyMutations(t *
 	require.True(t, page.Items[0].Outputs[0].CanDownload)
 	require.False(t, page.Items[0].Outputs[0].CanPublish)
 	output := page.Items[0].Outputs[0].ID
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return aigateway.Authority(t.Context(), tx, a, a.ScopeID, pid, false)
+	}))
+	require.NoError(t, db.Exec("UPDATE workspace.project SET status='archived' WHERE id=?", pid).Error)
+	archived, err := history.ListPersonalHistory(t.Context(), a, query)
+	require.NoError(t, err)
+	require.Len(t, archived.Items, 1)
+	require.Equal(t, quote.OperationID, archived.Items[0].ID)
+	require.ErrorIs(t, db.Transaction(func(tx *gorm.DB) error {
+		return aigateway.Authority(t.Context(), tx, a, a.ScopeID, pid, false)
+	}), domain.ErrForbidden)
+	require.NoError(t, db.Exec("UPDATE workspace.project SET status='active' WHERE id=?", pid).Error)
 	favorite := true
 	key := uuid.New()
 	in := op.PersonalHistoryCommand{Action: "favorite", Favorited: &favorite, Targets: []op.PersonalHistoryTarget{{OperationID: quote.OperationID, OutputID: &output, ExpectedRevision: 0}}}
@@ -178,8 +191,36 @@ func TestRebuiltMediaHistoryPublicationAndSubjectPickerUseFormalNewOutput(t *tes
 	h := aigateway.History{Creation: c}
 	key := uuid.New()
 	input := op.HistoryPublicationInput{Title: "明确公开的结果", Targets: []op.HistoryPublicationTarget{{OperationID: q.OperationID, OutputID: task.Outputs[0].ID}}}
-	published, err := op.NewHistoryPublisher(h).Publish(t.Context(), a, key, input)
+	asset := *task.Outputs[0].MediaAssetID
+	var location uuid.UUID
+	require.NoError(t, db.Raw("SELECT object_location_id FROM media.media_asset WHERE id=?", asset).Row().Scan(&location))
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='unknown' WHERE id=?", location).Error)
+	unreadable, err := c.Task(t.Context(), a, pid, q.OperationID)
 	require.NoError(t, err)
+	require.Len(t, unreadable.Outputs, 1)
+	if unreadable.BillingOutcome.DeliveryState != "unrecoverable" || unreadable.Outputs[0].MediaAssetID != nil {
+		t.Error("task exposed an unreadable published candidate")
+	}
+	rejected, err := op.NewHistoryPublisher(h).Publish(t.Context(), a, uuid.New(), input)
+	require.NoError(t, err)
+	require.Len(t, rejected.Items, 1)
+	if rejected.Items[0].Status != "failed" || rejected.Items[0].ErrorCode != "not_publishable" {
+		t.Error("publish accepted an unreadable asset")
+	}
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='present' WHERE id=?", location).Error)
+	var published op.HistoryPublicationReceipt
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL ROLE glowloom_app").Error; err != nil {
+			return err
+		}
+		runtime := *h.Creation.Runtime
+		runtime.DB = tx
+		scoped := h
+		scoped.Creation.Runtime = &runtime
+		var err error
+		published, err = op.NewHistoryPublisher(scoped).Publish(t.Context(), a, key, input)
+		return err
+	}))
 	require.Equal(t, "published", published.Items[0].Status)
 	replay, err := op.NewHistoryPublisher(h).Publish(t.Context(), a, key, input)
 	require.NoError(t, err)
@@ -189,6 +230,25 @@ func TestRebuiltMediaHistoryPublicationAndSubjectPickerUseFormalNewOutput(t *tes
 	require.Nil(t, file.Work.Prompt)
 	require.Equal(t, *task.Outputs[0].MediaAssetID, file.AssetID)
 	require.NotEqual(t, uuid.Nil, file.LocationID)
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='unknown' WHERE id=?", location).Error)
+	_, err = h.FindPublishedWork(t.Context(), *published.Items[0].WorkID)
+	require.ErrorIs(t, err, op.ErrPublicNotFound)
+	require.NoError(t, db.Exec("UPDATE media.object_location SET state='accepted' WHERE id=?", location).Error)
+	var digest string
+	require.NoError(t, db.Raw("SELECT sha256 FROM ai.output WHERE request_id=?", q.OperationID).Row().Scan(&digest))
+	require.NoError(t, db.Exec("UPDATE media.media_asset SET sha256=repeat('e',64) WHERE id=?", asset).Error)
+	mismatched, err := c.Task(t.Context(), a, pid, q.OperationID)
+	require.NoError(t, err)
+	require.Len(t, mismatched.Outputs, 1)
+	require.Equal(t, "unrecoverable", mismatched.BillingOutcome.DeliveryState)
+	require.Nil(t, mismatched.Outputs[0].MediaAssetID)
+	rejected, err = op.NewHistoryPublisher(h).Publish(t.Context(), a, uuid.New(), input)
+	require.NoError(t, err)
+	require.Len(t, rejected.Items, 1)
+	require.Equal(t, "not_publishable", rejected.Items[0].ErrorCode)
+	_, err = h.FindPublishedWork(t.Context(), *published.Items[0].WorkID)
+	require.ErrorIs(t, err, op.ErrPublicNotFound)
+	require.NoError(t, db.Exec("UPDATE media.media_asset SET sha256=? WHERE id=?", digest, asset).Error)
 	actor := mediaapp.Actor{ID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, SessionID: a.SessionID, CredentialEpoch: a.CredentialEpoch, PlatformEpoch: a.PlatformEpoch}
 	picker := subjectwire.NewSourceLibrary(db, subjectwire.Objects{}, time.Minute)
 	page, err := picker.List(t.Context(), actor, mediaapp.SubjectCatalogueQuery{Kind: "image", Page: 1, PageSize: 20})

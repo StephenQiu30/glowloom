@@ -1,6 +1,12 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { useContext, useEffect, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { CanvasMediaSelectionContext } from "../lib/canvas-media-selection.ts";
 import dynamic from "next/dynamic";
 import { getMediaPreview } from "@/api/media";
@@ -16,13 +22,14 @@ import {
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { canonical } from "@/components/generation/draft-save";
-import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
+import type { RequestContext } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import {
   localSubjectConfig,
   materializeSubject,
+  MAX_SUBJECT_VOICE_NAME_LENGTH,
   projectSubjectMedia,
   requireSubjectLocal,
   setSubjectConfig,
@@ -30,8 +37,13 @@ import {
   type CanvasSubjectLocal,
 } from "./subject-node-state.ts";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
-import { SubjectNodeVoice } from "./subject-node-voice.tsx";
+import {
+  finishSubjectNodeVoiceRecovery,
+  SubjectNodeVoice,
+  type SubjectNodeVoiceRecovery,
+} from "./subject-node-voice.tsx";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
+import { subjectSaveMatches, type SubjectSaveFields } from "./subject-save";
 const ProjectAssetDialog = dynamic(
   () =>
     import("@/components/media/project-asset-dialog").then(
@@ -40,6 +52,11 @@ const ProjectAssetDialog = dynamic(
   { loading: () => <p role="status">正在读取资产…</p> },
 );
 export type SubjectMediaTarget = "primary" | "reference" | "voice";
+const MEDIA_KINDS = {
+  primary: ["image", "video"],
+  reference: ["image"],
+  voice: ["audio"],
+} satisfies Record<SubjectMediaTarget, string[]>;
 type Selection = {
   target: SubjectMediaTarget;
   upload?: boolean;
@@ -47,32 +64,48 @@ type Selection = {
 };
 export function SubjectNodeEditor({
   client,
+  context,
   node,
   subject,
   projectID,
   actorID,
   scopeID,
+  voiceRecovery,
   initialSelection,
   onClose,
 }: {
   client: CanvasYjsLiveSession;
+  context: RequestContext;
   node: CanvasNodeData;
   subject?: UnifiedSubject;
   projectID: string;
   actorID: string;
   scopeID: string;
+  voiceRecovery: SubjectNodeVoiceRecovery;
   initialSelection?: Selection;
   onClose: () => void;
 }) {
   const selectCanvasMedia = useContext(CanvasMediaSelectionContext);
   const canvasFlight = useRef<AbortController | null>(null);
-  useEffect(() => () => canvasFlight.current?.abort(), []);
+  const pickerTrigger = useRef<
+    Partial<Record<SubjectMediaTarget, HTMLButtonElement | null>>
+  >({});
+  const pickerReturn = useRef<SubjectMediaTarget | null>(null);
+  const lifetime = useRef<ReturnType<RequestContext["withSignal"]> | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = context.withSignal(controller.signal);
+    return () => {
+      controller.abort();
+      lifetime.current = null;
+    };
+  }, [context]);
   const [baseline] = useState(() => ({
     config: subjectConfig(node),
     title: node.title,
     epoch: client.getDocumentEpoch(),
-    session: getSessionGeneration(),
-    scope: getScopeGeneration(),
   }));
   const [local, setLocal] = useState(() =>
     materializeSubject(baseline.config, subject),
@@ -83,20 +116,33 @@ export function SubjectNodeEditor({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [applied, setApplied] = useState(false);
+  const [submission, setSubmission] = useState<{
+    fields: SubjectSaveFields;
+    voiceAssetID?: string;
+  }>();
+  const applied = !!submission;
   const [cleared, setCleared] = useState(false);
+  const [adoptedVoiceAssetID, setAdoptedVoiceAssetID] = useState<string>();
   const lock = useRef(false);
   const currentConfig = { ...baseline.config, local };
+  const epochChanged = "画布、账号或空间已变化，请重新打开主体编辑";
+  function sameEpoch() {
+    return (
+      baseline.epoch !== null && client.getDocumentEpoch() === baseline.epoch
+    );
+  }
+  function canAdoptVoice() {
+    return sameEpoch() && context.isCurrent() && client.getSnapshot().writable;
+  }
+  function checkEpoch() {
+    if (!sameEpoch()) throw new Error(epochChanged);
+  }
   function active() {
-    if (
-      client.getDocumentEpoch() !== baseline.epoch ||
-      getSessionGeneration() !== baseline.session ||
-      getScopeGeneration() !== baseline.scope
-    )
-      throw new Error("画布、账号或空间已变化，请重新打开主体编辑");
+    if (!lifetime.current?.isCurrent()) throw new Error(epochChanged);
+    checkEpoch();
   }
   function change(next: CanvasSubjectLocal) {
-    requireSubjectLocal(next, !!baseline.config.subject_id);
+    requireSubjectLocal(next, !!baseline.config.subject_id, "draft");
     setLocal(next);
     setCleared(false);
     setError("");
@@ -116,17 +162,22 @@ export function SubjectNodeEditor({
         voice: { name: assets[0].file_name || "音色", media: media[0] },
       };
     change(next);
-    if (!(initialSelection?.canvas && chosen.canvas)) setSelection(null);
+    if (!chosen.canvas) setSelection(null);
     return next;
   }
   async function save(nextLocal = local) {
-    if (lock.current) return;
+    const request = lifetime.current;
+    if (lock.current || !request?.isCurrent()) return;
+    if (!sameEpoch()) {
+      setError(epochChanged);
+      return;
+    }
     lock.current = true;
     setBusy(true);
     setError("");
     try {
-      active();
-      if (!applied) {
+      let saved = submission;
+      if (!saved) {
         if (!title.trim() || Array.from(title.trim()).length > 128)
           throw new Error("主体名称应为1至128个字符");
         const graph = client.getSnapshot().document;
@@ -152,88 +203,94 @@ export function SubjectNodeEditor({
         if (!client.canAccept(next))
           throw new Error("画布当前不可编辑，修改已保留");
         client.change(next, true);
-        setApplied(true);
+        saved = {
+          fields: { title: title.trim(), config },
+          voiceAssetID: adoptedVoiceAssetID ?? nextLocal.voice?.media.asset_id,
+        };
+        setSubmission(saved);
       }
-      await client.waitForSaved();
-      active();
+      await client.waitForSavedSnapshot(
+        checkEpoch,
+        request.signal,
+        subjectSaveMatches(client, node.id, saved.fields),
+      );
+      if (!request.isCurrent()) return;
+      checkEpoch();
+      finishSubjectNodeVoiceRecovery(voiceRecovery, saved.voiceAssetID);
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "保存尚未确认");
+      if (request.isCurrent()) {
+        const message = cause instanceof Error ? cause.message : "保存尚未确认";
+        setError(sameEpoch() ? message : epochChanged);
+      }
     } finally {
       lock.current = false;
-      setBusy(false);
+      if (request.isCurrent()) setBusy(false);
     }
   }
-  const kinds =
-    selection?.target === "voice"
-      ? ["audio"]
-      : selection?.target === "reference"
-        ? ["image"]
-        : ["image", "video"];
-  async function choose(
+  function chooseAssets(target: SubjectMediaTarget, upload = false) {
+    if (lifetime.current?.isCurrent()) setSelection({ target, upload });
+  }
+  async function chooseCanvas(
     target: SubjectMediaTarget,
-    upload = false,
-    canvas = false,
+    saveImmediately = false,
   ) {
-    const choice = { target, upload, canvas };
-    if (!canvas) {
-      setSelection(choice);
-      return;
-    }
-    if (!selectCanvasMedia) {
-      setError("画布选择暂不可用");
+    const request = lifetime.current;
+    if (!request?.isCurrent()) return;
+    if (!selectCanvasMedia || !sameEpoch()) {
+      setSelection(null);
+      setError(selectCanvasMedia ? epochChanged : "画布选择暂不可用");
       return;
     }
     canvasFlight.current?.abort();
     const controller = new AbortController();
     canvasFlight.current = controller;
+    const signal = AbortSignal.any([request.signal, controller.signal]);
+    const choice = { target, canvas: true };
+    pickerReturn.current = saveImmediately ? null : target;
     setSelection(choice);
     setError("");
     try {
-      active();
-      const allowed =
-        target === "voice"
-          ? ["audio"]
-          : target === "reference"
-            ? ["image"]
-            : ["image", "video"];
       const selected = await selectCanvasMedia(
         node.id,
-        allowed,
-        controller.signal,
+        MEDIA_KINDS[target],
+        signal,
       );
-      if (!selected || controller.signal.aborted) {
-        if (initialSelection?.canvas && !controller.signal.aborted) onClose();
+      if (signal.aborted) return;
+      checkEpoch();
+      if (!selected) {
+        if (saveImmediately) onClose();
         return;
       }
-      active();
       const assetID = selected.serviceData?.media_ref?.asset_id;
       if (!assetID) throw new Error("所选节点没有已保存素材");
       const preview = await getMediaPreview(
         { pid: projectID, asset_id: assetID },
-        { signal: controller.signal },
+        { signal },
       );
-      if (controller.signal.aborted) return;
-      active();
+      if (signal.aborted) return;
+      checkEpoch();
       const current = client
         .getSnapshot()
         .document?.nodes.find((item) => item.id === selected.id);
       if (
         !current ||
         current.serviceData?.media_ref?.asset_id !== assetID ||
-        !preview.asset ||
+        preview.asset?.id !== assetID ||
         preview.asset.kind !== selected.type
       )
         throw new Error("所选节点素材已变化，请重新选择");
       const next = add([preview.asset], choice);
-      if (initialSelection?.canvas && next) await save(next);
+      if (saveImmediately) await save(next);
     } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(cause instanceof Error ? cause.message : "素材无法读取");
+      if (!signal.aborted) {
+        const message = cause instanceof Error ? cause.message : "素材无法读取";
+        setError(sameEpoch() ? message : epochChanged);
+      }
     } finally {
       if (canvasFlight.current === controller) {
         canvasFlight.current = null;
-        setSelection(null);
+        if (request.isCurrent()) setSelection(null);
       }
     }
   }
@@ -242,11 +299,10 @@ export function SubjectNodeEditor({
     let active = true;
     // Start the external canvas gesture after the editor mount is committed.
     queueMicrotask(() => {
-      if (active) void choose(initialSelection.target, false, true);
+      if (active) void chooseCanvas(initialSelection.target, true);
     });
     return () => {
       active = false;
-      canvasFlight.current?.abort();
     };
     // Initial selection belongs to this mounted editor, like its frozen baseline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,6 +324,20 @@ export function SubjectNodeEditor({
       >
         <DialogContent
           className="canvas-subject-editor sm:max-w-2xl"
+          onOpenAutoFocus={(event) => {
+            const target = pickerReturn.current;
+            pickerReturn.current = null;
+            const button = target && pickerTrigger.current[target];
+            if (
+              button &&
+              !button.disabled &&
+              lifetime.current?.isCurrent() &&
+              sameEpoch()
+            ) {
+              event.preventDefault();
+              button.focus();
+            }
+          }}
           onMouseDown={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
           onEscapeKeyDown={(event) => {
@@ -284,7 +354,8 @@ export function SubjectNodeEditor({
               id={`${node.id}-name`}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              disabled={busy || applied}
+              disabled={busy}
+              readOnly={applied}
               maxLength={128}
             />
           </div>
@@ -296,7 +367,8 @@ export function SubjectNodeEditor({
               onChange={(event) =>
                 setLocal({ ...local, description: event.target.value })
               }
-              disabled={busy || applied}
+              disabled={busy}
+              readOnly={applied}
               maxLength={8192}
             />
           </div>
@@ -305,6 +377,7 @@ export function SubjectNodeEditor({
             {local.primary && (
               <div className="h-44 overflow-hidden rounded-md bg-muted">
                 <SubjectNodeMedia
+                  scopeID={scopeID}
                   media={local.primary}
                   config={currentConfig}
                   projectID={projectID}
@@ -317,21 +390,24 @@ export function SubjectNodeEditor({
               <Button
                 variant="outline"
                 disabled={busy || applied}
-                onClick={() => choose("primary", true)}
+                onClick={() => chooseAssets("primary", true)}
               >
                 本地添加
               </Button>
               <Button
                 variant="outline"
                 disabled={busy || applied}
-                onClick={() => choose("primary")}
+                onClick={() => chooseAssets("primary")}
               >
                 从资产库选择
               </Button>
               <Button
                 variant="outline"
                 disabled={busy || applied}
-                onClick={() => choose("primary", false, true)}
+                ref={(button) => {
+                  pickerTrigger.current.primary = button;
+                }}
+                onClick={() => chooseCanvas("primary")}
               >
                 从画布添加
               </Button>
@@ -356,6 +432,7 @@ export function SubjectNodeEditor({
                 <div className="w-24" key={media.asset_id}>
                   <div className="h-20">
                     <SubjectNodeMedia
+                      scopeID={scopeID}
                       media={media}
                       config={currentConfig}
                       projectID={projectID}
@@ -390,7 +467,7 @@ export function SubjectNodeEditor({
                   busy ||
                   applied
                 }
-                onClick={() => choose("reference", true)}
+                onClick={() => chooseAssets("reference", true)}
               >
                 本地添加辅助媒体
               </Button>
@@ -402,7 +479,7 @@ export function SubjectNodeEditor({
                   busy ||
                   applied
                 }
-                onClick={() => choose("reference")}
+                onClick={() => chooseAssets("reference")}
               >
                 资产库辅助媒体
               </Button>
@@ -414,7 +491,10 @@ export function SubjectNodeEditor({
                   busy ||
                   applied
                 }
-                onClick={() => choose("reference", false, true)}
+                ref={(button) => {
+                  pickerTrigger.current.reference = button;
+                }}
+                onClick={() => chooseCanvas("reference")}
               >
                 画布辅助媒体
               </Button>
@@ -424,18 +504,20 @@ export function SubjectNodeEditor({
             <h3>音色</h3>
             <SubjectNodeVoice
               actorID={actorID}
+              context={context}
               scopeID={scopeID}
               projectID={projectID}
-              disabled={
-                !local.primary ||
-                busy ||
-                applied ||
-                liveEpoch !== baseline.epoch ||
-                !client.getSnapshot().writable
+              disabled={!local.primary || busy || applied || !canAdoptVoice()}
+              canAdopt={canAdoptVoice}
+              subscribeCanvas={client.subscribe}
+              recovery={voiceRecovery}
+              appliedVoiceAssetID={
+                adoptedVoiceAssetID ?? local.voice?.media.asset_id
               }
               onReady={(name, media) => {
                 active();
                 change({ ...local, voice: { name, media } });
+                setAdoptedVoiceAssetID(media.asset_id);
               }}
             />
             {local.voice && (
@@ -444,7 +526,7 @@ export function SubjectNodeEditor({
                 <Input
                   id={`${node.id}-voice`}
                   value={local.voice.name}
-                  maxLength={512}
+                  maxLength={MAX_SUBJECT_VOICE_NAME_LENGTH}
                   disabled={busy || applied}
                   onChange={(event) =>
                     setLocal({
@@ -454,6 +536,7 @@ export function SubjectNodeEditor({
                   }
                 />
                 <SubjectNodeMedia
+                  scopeID={scopeID}
                   media={local.voice.media}
                   config={currentConfig}
                   projectID={projectID}
@@ -466,21 +549,24 @@ export function SubjectNodeEditor({
               <Button
                 variant="outline"
                 disabled={!local.primary || busy || applied}
-                onClick={() => choose("voice", true)}
+                onClick={() => chooseAssets("voice", true)}
               >
                 {local.voice ? "本地替换音色" : "本地添加音色"}
               </Button>
               <Button
                 variant="outline"
                 disabled={!local.primary || busy || applied}
-                onClick={() => choose("voice")}
+                onClick={() => chooseAssets("voice")}
               >
                 资产库音色
               </Button>
               <Button
                 variant="outline"
                 disabled={!local.primary || busy || applied}
-                onClick={() => choose("voice", false, true)}
+                ref={(button) => {
+                  pickerTrigger.current.voice = button;
+                }}
+                onClick={() => chooseCanvas("voice")}
               >
                 画布音色
               </Button>
@@ -513,8 +599,8 @@ export function SubjectNodeEditor({
       {selection && !selection.canvas && (
         <ProjectAssetDialog
           projectID={projectID}
-          initialKind={kinds[0]}
-          allowedKinds={kinds}
+          initialKind={MEDIA_KINDS[selection.target][0]}
+          allowedKinds={MEDIA_KINDS[selection.target]}
           selectionLimit={
             selection.target === "reference"
               ? Math.max(1, 120 - local.references.length)

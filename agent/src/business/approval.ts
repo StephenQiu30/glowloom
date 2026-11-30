@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { runIdentifier } from '../skills/run-skills.js';
+import { runIdentifier } from './run-identity.js';
 import type { BusinessMcpConfig } from './mcp-client.js';
 
 const uuid = z.uuid();

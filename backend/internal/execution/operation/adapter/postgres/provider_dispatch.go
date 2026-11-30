@@ -93,7 +93,7 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 		if cancelled {
 			return application.ErrProviderDispatchCancelled
 		}
-		if err := checkStoredBillingBarrier(tx, identity.ProjectID, identity.OperationID); err != nil {
+		if err := s.checkStoredBillingBarrier(tx, identity.ProjectID, identity.OperationID); err != nil {
 			return err
 		}
 		var unfunded bool
@@ -126,7 +126,7 @@ func (s *Store) ClaimProviderDispatch(ctx context.Context, identity application.
 		if unfunded {
 			return billingdomain.ErrWalletInsufficient
 		}
-		if err := s.admitManagedDispatch(tx, identity); err != nil {
+		if err := s.admitManagedDispatch(ctx, tx, identity); err != nil {
 			return err
 		}
 		var claimed struct{ DispatchStartedAt *time.Time }

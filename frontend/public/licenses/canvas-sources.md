@@ -4,6 +4,17 @@ The frontend adapts pages and canvas interaction code from
 [StephenQiu30/stephen-canvas](https://github.com/StephenQiu30/stephen-canvas)
 at commit `c874d06fb77959b3d166ef32f66ec34e30eaf83c`.
 
+The active connection renderer, minimap, drag constants, and helpers for
+connection paths, node dragging, and viewport geometry were first imported
+from the Lucky editor at commit `33b51b0e718918ada4239835e92a166a303cbafa`.
+
+The source record for connection paths, minimap code, and the local image
+pixel-processing routines also includes the
+previously maintained variants adapted directly from
+[basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)
+at commit `9f2bd9f`. Copyright (c) 2026 basketikun. See the
+[MIT license notice](./infinite-canvas.txt).
+
 ## stephen-canvas / infinite-canvas
 
 MIT License

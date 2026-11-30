@@ -15,6 +15,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
 )
 
 func TestReadCurrentQuoteCatalogTracksPublishedVersionsAndAvailability(t *testing.T) {
@@ -120,6 +121,50 @@ func TestReadCurrentQuoteCatalogTracksPublishedVersionsAndAvailability(t *testin
 	if _, _, err := store.ReadCurrentQuoteCatalog(t.Context(), actor, quoted, now); !errors.Is(err, identityapp.ErrSessionInvalid) {
 		t.Fatalf("revoked actor catalog read = %v", err)
 	}
+}
+
+func TestReadCurrentQuoteCatalogKeepsRetiredRetailOnlySale(t *testing.T) {
+	db := operationStoreDB(t)
+	f := seedManagedFixture(t, db)
+	var actor identityapp.Principal
+	require.NoError(t, db.Raw(`SELECT u.id,u.org_id,u.role FROM identity."user" u
+		JOIN workspace.project p ON p.org_id=u.org_id WHERE p.id=?`, f.identity.ProjectID).Scan(&actor).Error)
+	actor = identityfixture.Session(t, db, actor)
+	require.NoError(t, db.Exec("UPDATE workspace.project SET allow_overseas_models=true WHERE id=?", f.identity.ProjectID).Error)
+	require.NoError(t, db.Exec("UPDATE catalog.provider SET current_config_version_id=? WHERE id=?", f.config, f.provider).Error)
+	quoted, err := f.store.FindOperation(t.Context(), actor, f.identity.ProjectID, f.identity.OperationID)
+	require.NoError(t, err)
+	purchase, replacementPrice, replacementRelease := uuid.New(), uuid.New(), uuid.New()
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		for _, command := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,effective_from)
+				SELECT ?,model_profile_id,2,unit,rule,effective_from FROM catalog.price_rule_version WHERE id=?`, []any{purchase, f.identity.PriceRuleVersionID}},
+			{`UPDATE catalog.price_rule_version SET rule=rule||jsonb_build_object('procurement_price_version_id',?::text) WHERE id=?`, []any{purchase, f.identity.PriceRuleVersionID}},
+			{`INSERT INTO catalog.price_rule_version(id,model_profile_id,version_no,unit,rule,effective_from)
+				SELECT ?,model_profile_id,3,unit,rule||'{"base_micros":3}'::jsonb,effective_from FROM catalog.price_rule_version WHERE id=?`, []any{replacementPrice, f.identity.PriceRuleVersionID}},
+			{`UPDATE catalog.model_release SET status='retired' WHERE id=?`, []any{f.release}},
+			{`INSERT INTO catalog.model_release(id,model_id,model_version_id,price_version_id,config_version_id,status,upstream_cost)
+				SELECT ?,model_id,model_version_id,?,config_version_id,'active',upstream_cost FROM catalog.model_release WHERE id=?`, []any{replacementRelease, replacementPrice, f.release}},
+			{`UPDATE catalog.model_profile SET active_release_id=? WHERE active_release_id=?`, []any{replacementRelease, f.release}},
+		} {
+			if err := tx.Exec(command.sql, command.args...).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	model, price, err := f.store.ReadCurrentQuoteCatalog(t.Context(), actor, quoted, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, quoted.ModelProfileVersionID, model)
+	require.Equal(t, quoted.PriceRuleVersionID, price)
+	require.NoError(t, db.Exec("UPDATE catalog.provider_credential SET status='disabled' WHERE id=?", f.credential).Error)
+	model, price, err = f.store.ReadCurrentQuoteCatalog(t.Context(), actor, quoted, time.Now())
+	require.NoError(t, err)
+	require.Nil(t, model)
+	require.Nil(t, price)
 }
 
 func seedQuoteCatalog(t *testing.T, database *gorm.DB, projectID uuid.UUID, now time.Time) (domain.Operation, uuid.UUID, uuid.UUID) {

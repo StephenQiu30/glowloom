@@ -1,0 +1,1033 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { createPortal } from "react-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CanvasProviders } from "@/components/canvas/editor";
+import CanvasPage from "@/components/canvas-editor/editor/canvas-editor";
+import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter";
+import { TooltipProvider } from "@/components/ui/tooltip";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+beforeEach(() => {
+  // jsdom has no WebGL surface for the connection renderer.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
+  const onChange =
+    vi.fn<
+      (
+        state: CanvasEditorState,
+        stable: boolean,
+        resizedNodeIds?: readonly string[],
+      ) => void
+    >();
+  const onCursor = vi.fn();
+  const admit = vi.fn(() => true);
+  const initialState: CanvasEditorState = {
+    nodes,
+    connections: [],
+    backgroundMode: "dots",
+    showImageInfo: false,
+    viewport: { x: 0, y: 0, k: 1 },
+  };
+  const workspace = (state: CanvasEditorState, readOnly: boolean) => (
+    <TooltipProvider>
+      <CanvasProviders>
+        <CanvasPage
+          documentIntegration={{
+            initialState: state,
+            mediaEnabled: false,
+            canNavigate: true,
+            frozen: readOnly,
+            admit,
+            onChange,
+            onCursor,
+            toolbar: () => (
+              <>
+                <button type="button" data-canvas-no-zoom>
+                  独立控件
+                </button>
+                {createPortal(
+                  <button type="button">浮层</button>,
+                  document.body,
+                )}
+              </>
+            ),
+          }}
+        />
+      </CanvasProviders>
+    </TooltipProvider>
+  );
+  const view = render(workspace(initialState, frozen));
+  const replaceDocument = (
+    next: CanvasEditorState["nodes"],
+    readOnly = frozen,
+  ) => view.rerender(workspace({ ...initialState, nodes: next }, readOnly));
+  const surface = screen.getByLabelText("创作画布");
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+  return { admit, onChange, surface, onCursor, replaceDocument };
+}
+
+function openMinimap(nodes?: CanvasEditorState["nodes"]) {
+  vi.useFakeTimers();
+  const { surface, onCursor } = renderEditor(nodes);
+  const toggle = screen.getByRole("button", { name: "小地图" });
+  fireEvent.click(toggle);
+  const map = screen.getByLabelText("画布小地图");
+  map.getBoundingClientRect = () => new DOMRect(40, 400, 240, 160);
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  const flush = () => act(() => vi.advanceTimersByTime(20));
+  return { surface, map, toggle, world, flush, onCursor };
+}
+
+function mapTouch(pointerId: number, clientX = 100, clientY = 445) {
+  return {
+    pointerId,
+    pointerType: "touch",
+    button: 0,
+    buttons: 1,
+    clientX,
+    clientY,
+  };
+}
+
+it("the minimap keeps its pointer through other contacts and consumes its final coordinates", () => {
+  const { map, world, flush } = openMinimap();
+  const initial = world.style.transform;
+  map.hasPointerCapture = vi.fn(() => true);
+  map.releasePointerCapture = vi.fn();
+  const owner = mapTouch(70);
+  fireEvent.pointerDown(map, owner);
+  flush();
+  const first = world.style.transform;
+  expect(first).not.toBe(initial);
+
+  fireEvent.pointerDown(map, mapTouch(71, 260, 510));
+  fireEvent.pointerMove(map, mapTouch(71, 255, 520));
+  fireEvent.pointerUp(map, { ...mapTouch(71), buttons: 0 });
+  fireEvent.pointerCancel(map, mapTouch(72));
+  flush();
+  expect(world.style.transform).toBe(first);
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
+
+  fireEvent.pointerMove(map, mapTouch(70, 120, 455));
+  flush();
+  const moved = world.style.transform;
+  expect(moved).not.toBe(first);
+  fireEvent.pointerMove(map, mapTouch(70, 230, 530));
+  fireEvent.pointerUp(map, { ...mapTouch(70, 145, 485), buttons: 0 });
+  const released = world.style.transform;
+  expect(released).not.toBe(moved);
+  expect(map.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(70);
+  flush();
+  expect(world.style.transform).toBe(released);
+});
+
+it("isolates the entire minimap, including its border, from background actions", () => {
+  const { map, surface, toggle, world, flush, onCursor } = openMinimap();
+  const initial = world.style.transform;
+  const border = map.parentElement!;
+  for (const target of [map, border]) {
+    expect(fireEvent.dragOver(target)).toBe(true);
+    expect(fireEvent.wheel(target, { deltaX: 30, deltaY: 30 })).toBe(true);
+    fireEvent.doubleClick(target, { detail: 2 });
+  }
+  expect(screen.queryByText("添加节点", { exact: true })).toBeNull();
+  fireEvent.pointerDown(border, mapTouch(89));
+  fireEvent.pointerMove(window, mapTouch(89, 160, 500));
+  flush();
+  expect(world.style.transform).toBe(initial);
+  expect(
+    surface.querySelector("svg:has(> rect[stroke-dasharray][width='100%'])"),
+  ).toBeNull();
+  fireEvent.pointerMove(map, mapTouch(89, 120, 480));
+  expect(onCursor).not.toHaveBeenCalled();
+  fireEvent.pointerUp(border, { ...mapTouch(89), buttons: 0 });
+  toggle.focus();
+  fireEvent.pointerDown(map, mapTouch(90));
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.pointerCancel(map, mapTouch(90));
+  fireEvent.pointerMove(surface, mapTouch(91, 170, 170));
+  expect(onCursor).toHaveBeenCalledExactlyOnceWith({ x: 170, y: 170 });
+});
+
+it("does not admit an external selection port while the minimap owns the viewport", () => {
+  const nodes: CanvasEditorState["nodes"] = [20, 165].map((x, index) => ({
+    id: `node-${index}`,
+    type: "image",
+    title: `节点 ${index + 1}`,
+    position: { x, y: 30 },
+    width: 100,
+    height: 100,
+  }));
+  const { map, surface, flush } = openMinimap(nodes);
+  fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+  const port = screen.getByRole("button", { name: "为选中节点创建后接节点" });
+  expect(surface.contains(port)).toBe(false);
+  fireEvent.pointerDown(map, mapTouch(95));
+  flush();
+  fireEvent.pointerDown(port, {
+    pointerId: 96,
+    button: 0,
+    clientX: 250,
+    clientY: 80,
+  });
+  fireEvent.pointerUp(window, {
+    pointerId: 96,
+    button: 0,
+    clientX: 250,
+    clientY: 80,
+  });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+  fireEvent.pointerUp(map, { ...mapTouch(95), buttons: 0 });
+  fireEvent.click(port, { detail: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it.each(["pointercancel", "lostpointercapture", "Escape", "blur", "hide"])(
+  "the minimap rolls back the viewport on %s and drops queued frames",
+  (reason) => {
+    const { map, toggle, world, flush } = openMinimap();
+    const initial = world.style.transform;
+    fireEvent.pointerDown(map, mapTouch(80));
+    flush();
+    expect(world.style.transform).not.toBe(initial);
+    fireEvent.pointerMove(map, mapTouch(80, 240, 520));
+    if (reason === "Escape") fireEvent.keyDown(map, { key: "Escape" });
+    else if (reason === "blur") fireEvent.blur(window);
+    else if (reason === "hide") fireEvent.click(toggle);
+    else
+      fireEvent(
+        map,
+        new PointerEvent(reason, { ...mapTouch(80), bubbles: true }),
+      );
+    expect(world.style.transform).toBe(initial);
+    flush();
+    expect(world.style.transform).toBe(initial);
+  },
+);
+
+it("the viewport gives the minimap and the main surface one gesture owner", () => {
+  const { map, surface, world, flush } = openMinimap();
+  const initial = world.style.transform;
+  fireEvent.pointerDown(surface, mapTouch(100, 30, 90));
+  fireEvent.pointerDown(surface, mapTouch(101, 130, 90));
+  fireEvent.pointerMove(window, mapTouch(101, 180, 90));
+  flush();
+  const pinched = world.style.transform;
+  expect(pinched).toContain("scale(1.5)");
+  fireEvent.pointerDown(map, mapTouch(102));
+  fireEvent.pointerUp(map, { ...mapTouch(102), buttons: 0 });
+  flush();
+  expect(world.style.transform).toBe(pinched);
+  fireEvent.pointerCancel(window, mapTouch(101));
+  fireEvent.pointerUp(surface, { ...mapTouch(100), buttons: 0 });
+  expect(world.style.transform).toBe(initial);
+
+  fireEvent.pointerDown(map, mapTouch(103));
+  flush();
+  const mapped = world.style.transform;
+  fireEvent.wheel(surface, { deltaX: 35, deltaY: 40 });
+  fireEvent.pointerDown(surface, mapTouch(104, 50, 90));
+  fireEvent.pointerMove(window, mapTouch(104, 60, 110));
+  flush();
+  expect(world.style.transform).toBe(mapped);
+  fireEvent.pointerCancel(window, mapTouch(103));
+  expect(world.style.transform).toBe(initial);
+});
+
+function renderResizableNode(
+  fields: Partial<CanvasEditorState["nodes"][number]> = {},
+) {
+  vi.useFakeTimers();
+  const node = {
+    id: "resize-node",
+    title: "尺寸节点",
+    type: "text" as const,
+    position: { x: 100, y: 140 },
+    width: 320,
+    height: 200,
+    ...fields,
+  };
+  const editor = renderEditor([node]);
+  fireEvent.keyDown(editor.surface, { key: "a", ctrlKey: true });
+  const handle = screen.getByRole("button", {
+    name: "调整节点大小：左上角",
+  });
+  const element = screen.getByRole("group", { name: /尺寸节点/ });
+  const owner = {
+    pointerId: 110,
+    pointerType: "touch",
+    button: 0,
+    buttons: 1,
+    clientX: 100,
+    clientY: 140,
+  };
+  const readRect = () => ({
+    transform: element.style.transform,
+    width: element.style.width,
+    height: element.style.height,
+  });
+  const flush = () => act(() => vi.advanceTimersByTime(20));
+  return { ...editor, node, handle, owner, readRect, flush };
+}
+
+it("previews resize with the owning touch and publishes only its final geometry", () => {
+  const { admit, onChange, node, handle, owner, readRect, flush } =
+    renderResizableNode();
+  fireEvent.pointerDown(handle, { ...owner, ctrlKey: true });
+  fireEvent.pointerMove(handle, { ...owner, clientX: 70, clientY: 120 });
+  flush();
+  const preview = {
+    transform: "translate(70px, 120px)",
+    width: "350px",
+    height: "220px",
+  };
+  expect(readRect()).toEqual(preview);
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
+
+  const foreign = { ...owner, pointerId: 111, clientX: 35, clientY: 40 };
+  fireEvent.pointerDown(handle, foreign);
+  fireEvent.pointerMove(handle, foreign);
+  fireEvent.pointerUp(handle, { ...foreign, buttons: 0 });
+  flush();
+  expect(readRect()).toEqual(preview);
+  expect(onChange.mock.lastCall?.[1]).toBe(false);
+
+  fireEvent.pointerMove(handle, { ...owner, clientX: 20, clientY: 72 });
+  expect(readRect()).toEqual(preview);
+  fireEvent.pointerUp(handle, {
+    ...owner,
+    clientX: 60,
+    clientY: 110,
+    buttons: 0,
+  });
+  expect(readRect()).toEqual({
+    transform: "translate(60px, 110px)",
+    width: "360px",
+    height: "230px",
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject({
+    position: { x: 60, y: 110 },
+    width: 360,
+    height: 230,
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+  expect(admit).toHaveBeenCalledTimes(2);
+  flush();
+  expect(readRect().width).toBe("360px");
+});
+
+it("carries resize intent through the last pressed pointer to stable publication", () => {
+  const { node, handle, owner, surface, onChange } = renderResizableNode();
+  fireEvent.pointerDown(handle, owner);
+  const foreign = { ...owner, pointerId: 111, clientX: 200, clientY: 240 };
+  fireEvent.pointerDown(surface, foreign);
+  fireEvent.pointerUp(handle, {
+    ...owner,
+    clientX: 65,
+    clientY: 115,
+    buttons: 0,
+  });
+  expect(onChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      nodes: [expect.objectContaining({ width: 355, height: 225 })],
+    }),
+    false,
+    [node.id],
+  );
+  fireEvent.pointerUp(surface, { ...foreign, buttons: 0 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true, [node.id]);
+});
+
+it.each([
+  "pointercancel",
+  "lostpointercapture",
+  "Escape",
+  "blur",
+  "focus leaves",
+])("returns a mouse resize to its initial geometry after %s", (reason) => {
+  const { admit, onChange, node, handle, owner, readRect, flush } =
+    renderResizableNode();
+  const startRect = readRect();
+  const mouse = { ...owner, pointerType: "mouse" };
+  const moved = { ...mouse, clientX: 70, clientY: 120 };
+  fireEvent.pointerDown(handle, mouse);
+  fireEvent.mouseDown(handle, mouse);
+  fireEvent.pointerMove(handle, moved);
+  fireEvent.mouseMove(handle, moved);
+  flush();
+  expect(readRect()).not.toEqual(startRect);
+  fireEvent.pointerMove(handle, { ...moved, clientX: 20 });
+
+  if (reason === "Escape") fireEvent.keyDown(handle, { key: "Escape" });
+  else if (reason === "blur") fireEvent.blur(window);
+  else if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else fireEvent(handle, new PointerEvent(reason, { ...moved, bubbles: true }));
+  fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+  fireEvent.mouseUp(handle, moved);
+  flush();
+  expect(readRect()).toEqual(startRect);
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
+});
+
+it.each(["remote geometry", "write permission"])(
+  "retires a resize preview when %s changes before release",
+  (reason) => {
+    const { admit, node, handle, owner, readRect, flush, replaceDocument } =
+      renderResizableNode();
+    const moved = { ...owner, clientX: 70, clientY: 120 };
+    fireEvent.pointerDown(handle, owner);
+    fireEvent.pointerMove(handle, moved);
+    flush();
+    expect(readRect().width).toBe("350px");
+
+    const remote = reason === "remote geometry";
+    const saved = remote
+      ? { ...node, position: { x: 180, y: 210 }, width: 285, height: 180 }
+      : node;
+    fireEvent.pointerMove(handle, { ...moved, clientX: 20 });
+    replaceDocument([saved], !remote);
+    fireEvent.pointerUp(window, { ...moved, buttons: 0 });
+    flush();
+    expect(readRect()).toEqual({
+      transform: `translate(${saved.position.x}px, ${saved.position.y}px)`,
+      width: `${saved.width}px`,
+      height: `${saved.height}px`,
+    });
+    expect(admit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ nodes: [node] }),
+    );
+  },
+);
+
+it.each(["start", "release"])(
+  "keeps saved geometry when admission rejects resize at %s",
+  (phase) => {
+    const { admit, node, handle, owner, readRect, flush, onChange } =
+      renderResizableNode();
+    if (phase === "start") admit.mockReturnValue(false);
+    fireEvent.pointerDown(handle, owner);
+    const moved = { ...owner, clientX: 40, clientY: 120 };
+    fireEvent.pointerMove(handle, moved);
+    flush();
+    expect(readRect().width).toBe(phase === "start" ? "320px" : "380px");
+    if (phase === "release") admit.mockReturnValue(false);
+    fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+    expect(readRect().width).toBe("320px");
+    expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+    expect(onChange.mock.lastCall?.[1]).toBe(true);
+  },
+);
+
+it("drops a preview computed before the incoming image aspect policy changed", () => {
+  const { node, handle, owner, readRect, flush, replaceDocument, admit } =
+    renderResizableNode({ type: "image", metadata: { freeResize: true } });
+  fireEvent.pointerDown(handle, owner);
+  const moved = { ...owner, clientX: 70, clientY: 120 };
+  fireEvent.pointerMove(handle, moved);
+  flush();
+  expect(readRect().width).toBe("350px");
+  replaceDocument([{ ...node, metadata: { freeResize: false } }]);
+  fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
+  flush();
+  expect(readRect().width).toBe("320px");
+  expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ nodes: [node] }),
+  );
+});
+
+it("keeps the editor unstable until its last pressed pointer ends", () => {
+  const { onChange, surface } = renderEditor();
+  fireEvent.pointerDown(surface, { pointerId: 10 });
+  fireEvent.pointerDown(surface, { pointerId: 11 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  onChange.mockClear();
+
+  fireEvent.pointerUp(window, { pointerId: 99 });
+  fireEvent.mouseUp(window);
+  fireEvent.lostPointerCapture(surface, { pointerId: 11 });
+  fireEvent.pointerCancel(surface, { pointerId: 10 });
+  expect(onChange).not.toHaveBeenCalled();
+
+  // Window capture also sees a release consumed by an inner canvas control.
+  surface.addEventListener("pointerup", (event) => event.stopPropagation(), {
+    once: true,
+  });
+  fireEvent.pointerUp(surface, { pointerId: 11 });
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.anything(), true);
+});
+
+it("excludes portal and no-zoom pointers and clears stale pointers on window blur", () => {
+  const { onChange, surface } = renderEditor();
+  onChange.mockClear();
+  fireEvent.pointerDown(screen.getByRole("button", { name: "独立控件" }), {
+    pointerId: 21,
+  });
+  fireEvent.pointerDown(screen.getByRole("button", { name: "浮层" }), {
+    pointerId: 22,
+  });
+  expect(onChange).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(surface, { pointerId: 23 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  fireEvent.pointerUp(window, { pointerId: 23 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+
+  fireEvent.pointerDown(surface, { pointerId: 24 });
+  fireEvent.pointerDown(surface, { pointerId: 25 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  fireEvent.blur(window);
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+
+  fireEvent.pointerDown(surface, { pointerId: 26 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), false);
+  fireEvent.pointerCancel(window, { pointerId: 26 });
+  expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
+});
+
+it("defers a decoded image's geometry until the last pointer is released", () => {
+  const node = {
+    id: "image-node",
+    title: "待解码图片",
+    type: "image" as const,
+    position: { x: 5, y: 10 },
+    width: 240,
+    height: 240,
+    metadata: { content: "/measured-image.png" },
+  };
+  const { onChange, surface } = renderEditor([node]);
+  const image = screen.getByRole("img", { name: node.title });
+  Object.defineProperties(image, {
+    naturalWidth: { value: 640 },
+    naturalHeight: { value: 320 },
+  });
+
+  fireEvent.pointerDown(surface, { pointerId: 31 });
+  fireEvent.pointerDown(surface, { pointerId: 32 });
+  fireEvent.load(image);
+  fireEvent.pointerUp(window, { pointerId: 32 });
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
+  expect(onChange.mock.lastCall?.[1]).toBe(false);
+
+  fireEvent.pointerUp(window, { pointerId: 31 });
+  expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject({
+    position: node.position,
+    width: 240,
+    height: 120,
+    metadata: { naturalWidth: 640, naturalHeight: 320 },
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+function renderDraggableNode(type: "image" | "text" = "image", frozen = false) {
+  const node = {
+    id: "draggable-image",
+    title: "拖动图片",
+    type,
+    position: { x: 20, y: 30 },
+    width: 120,
+    height: 100,
+  };
+  const editor = renderEditor([node], frozen);
+  const element = screen.getByRole("group", { name: /拖动图片/ });
+  const body = element.querySelector(".canvas-node-body")!;
+  const start = {
+    pointerId: 41,
+    pointerType: "mouse",
+    clientX: 45,
+    clientY: 55,
+    buttons: 1,
+  };
+  const press = () => {
+    fireEvent.pointerDown(body, start);
+    fireEvent.mouseDown(body, { ...start, detail: 1 });
+  };
+  return { ...editor, node, element, body, start, press };
+}
+
+it("only commits a node drag using the owning pointer's final coordinates", () => {
+  const { onChange, node, body, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 68, clientY: 75 });
+  fireEvent.mouseMove(window, { ...start, clientX: 68, clientY: 75 });
+  fireEvent.pointerDown(body, {
+    ...start,
+    pointerId: 42,
+    pointerType: "touch",
+  });
+  fireEvent.pointerMove(window, { ...start, pointerId: 42, clientX: 175 });
+  fireEvent.mouseDown(body, { detail: 2 });
+  fireEvent.pointerCancel(window, { ...start, pointerId: 99 });
+  fireEvent.pointerUp(window, { ...start, pointerId: 42, clientX: 200 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 93,
+    clientY: 79,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 68,
+    y: 54,
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it.each([
+  "pointercancel",
+  "lostpointercapture",
+  "blur",
+  "focus leaves",
+  "Escape",
+])("restores a moved node on %s", (reason) => {
+  const { onChange, surface, node, body, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
+  fireEvent.mouseMove(window, { ...start, clientX: 93, clientY: 79 });
+  if (reason === "blur") fireEvent.blur(window);
+  else if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else if (reason === "Escape") fireEvent.keyDown(surface, { key: "Escape" });
+  else if (reason === "lostpointercapture")
+    fireEvent.lostPointerCapture(body, start);
+  else fireEvent.pointerCancel(window, start);
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 141,
+    clientY: 127,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("keeps the box and its original selection owned by the first pointer", () => {
+  const { surface, element } = renderDraggableNode();
+  const selection = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  const box = () =>
+    surface.querySelector(
+      "svg:has(> rect[stroke-dasharray][width='100%'])",
+    ) as SVGElement | null;
+  const start = {
+    pointerId: 51,
+    pointerType: "mouse",
+    clientX: 2,
+    clientY: 3,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(surface, start);
+  fireEvent.pointerMove(window, { ...start, clientX: 110, clientY: 120 });
+  expect(box()?.style.width).toBe("108px");
+  expect(selection()).toMatch(/^已选中/);
+
+  fireEvent.pointerDown(surface, {
+    ...start,
+    pointerId: 52,
+    clientX: 200,
+    clientY: 220,
+  });
+  fireEvent.pointerMove(window, { ...start, pointerId: 52, clientX: 340 });
+  fireEvent.pointerUp(window, { ...start, pointerId: 52, buttons: 0 });
+  fireEvent.mouseUp(window);
+  expect(fireEvent.click(element, { detail: 1 })).toBe(false);
+  expect(box()?.style.width).toBe("108px");
+  expect(selection()).toMatch(/^已选中/);
+
+  fireEvent.keyDown(surface, { key: "Escape" });
+  expect(box()).toBeNull();
+  expect(selection()).not.toMatch(/^已选中/);
+  fireEvent.pointerMove(window, { ...start, clientX: 115, clientY: 115 });
+  expect(box()).toBeNull();
+  expect(selection()).not.toMatch(/^已选中/);
+
+  fireEvent.pointerUp(window, { ...start, buttons: 0 });
+  fireEvent.pointerDown(surface, start);
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 110,
+    clientY: 120,
+    buttons: 0,
+  });
+  expect(selection()).toMatch(/^已选中/);
+  fireEvent.pointerDown(surface, start);
+  expect(selection()).not.toMatch(/^已选中/);
+  fireEvent.lostPointerCapture(surface, start);
+  expect(box()).toBeNull();
+  expect(selection()).toMatch(/^已选中/);
+});
+
+it("blocks a foreign press's click even when its release follows the owner", () => {
+  const { surface, element } = renderDraggableNode();
+  const owner = {
+    pointerId: 61,
+    pointerType: "touch",
+    clientX: 2,
+    clientY: 3,
+    buttons: 1,
+  };
+  const foreign = {
+    pointerId: 62,
+    pointerType: "mouse",
+    clientX: 70,
+    clientY: 80,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(surface, owner);
+  fireEvent.pointerMove(window, { ...owner, clientX: 110, clientY: 120 });
+  const port = element.querySelector("[data-canvas-connection-handle]")!;
+  expect(fireEvent.pointerDown(port, foreign)).toBe(false);
+  expect(fireEvent.contextMenu(element)).toBe(false);
+  fireEvent.pointerUp(window, {
+    ...owner,
+    clientX: 110,
+    clientY: 120,
+    buttons: 0,
+  });
+  fireEvent.pointerUp(port, { ...foreign, buttons: 0 });
+  const click = () =>
+    new PointerEvent("click", {
+      ...foreign,
+      detail: 1,
+      bubbles: true,
+      cancelable: true,
+    });
+  expect(fireEvent(port, click())).toBe(false);
+  expect(fireEvent(port, click())).toBe(true);
+});
+
+it("transfers a touch box to viewport navigation and restores the existing selection", () => {
+  vi.useFakeTimers();
+  const { element, surface, press, start, node, onChange } =
+    renderDraggableNode();
+  press();
+  fireEvent.pointerUp(window, { ...start, buttons: 0 });
+  const selection = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  expect(selection()).toMatch(/^已选中/);
+
+  const first = {
+    pointerId: 81,
+    pointerType: "touch",
+    clientX: 180,
+    clientY: 185,
+    buttons: 1,
+  };
+  const second = { ...first, pointerId: 82, clientX: 280 };
+  fireEvent.pointerDown(surface, first);
+  fireEvent.pointerMove(window, { ...first, clientX: 185 });
+  expect(selection()).not.toMatch(/^已选中/);
+  expect(fireEvent.pointerDown(surface, second)).toBe(false);
+  expect(selection()).toMatch(/^已选中/);
+  fireEvent.pointerMove(window, { ...second, clientX: 375 });
+  act(() => vi.advanceTimersByTime(20));
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  expect(world.style.transform).toContain("scale(2)");
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerCancel(window, first);
+  expect(world.style.transform).toContain("scale(1)");
+  expect(selection()).toMatch(/^已选中/);
+});
+
+it.each([PointerEvent, MouseEvent])(
+  "keeps read-only pinch ownership through a %p click after canceling",
+  (ClickEvent) => {
+    vi.useFakeTimers();
+    const { body, surface } = renderDraggableNode("image", true);
+    const first = {
+      pointerId: 91,
+      pointerType: "touch",
+      clientX: 45,
+      clientY: 55,
+      buttons: 1,
+    };
+    const second = { ...first, pointerId: 92, clientX: 245 };
+    fireEvent.pointerDown(body, first);
+    fireEvent.pointerDown(surface, second);
+    fireEvent.pointerMove(window, { ...second, clientX: 345 });
+    act(() => vi.advanceTimersByTime(20));
+    const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+    expect(world.style.transform).toContain("scale(1.5)");
+
+    fireEvent.keyDown(surface, { key: "Escape" });
+    fireEvent.pointerUp(body, { ...first, buttons: 0 });
+    expect(
+      fireEvent(
+        body,
+        new ClickEvent("click", {
+          ...first,
+          bubbles: true,
+          cancelable: true,
+          detail: 1,
+        }),
+      ),
+    ).toBe(false);
+  },
+);
+
+function renderConnectionPort() {
+  const editor = renderDraggableNode();
+  const port = editor.element.querySelector<HTMLElement>(
+    '[data-canvas-connection-handle][data-side="right"]',
+  )!;
+  const press = {
+    pointerId: 105,
+    pointerType: "pen",
+    clientX: 140,
+    clientY: 80,
+    button: 0,
+    buttons: 1,
+  };
+  return { ...editor, port, press };
+}
+
+it("settles a port press only on its owning pointer's release", () => {
+  const { port, press } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.mouseDown(port, press);
+  fireEvent.pointerUp(port, { ...press, pointerId: 106, buttons: 0 });
+  fireEvent.mouseUp(port, { ...press, buttons: 0 });
+  fireEvent.pointerCancel(port, { ...press, pointerId: 107 });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it("accepts a pen port release without compatibility mouse events", () => {
+  const { port, press } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it("connects using the owner's release coordinates even while the port has capture", () => {
+  const { surface, onChange } = renderEditor([
+    {
+      id: "port-source",
+      title: "端口来源",
+      type: "text",
+      position: { x: 40, y: 50 },
+      width: 220,
+      height: 160,
+      metadata: { content: "连接参考" },
+    },
+    {
+      id: "preview-target",
+      title: "预览目标",
+      type: "video",
+      position: { x: 420, y: 50 },
+      width: 220,
+      height: 160,
+    },
+    {
+      id: "release-target",
+      title: "最终目标",
+      type: "video",
+      position: { x: 760, y: 240 },
+      width: 220,
+      height: 160,
+    },
+  ]);
+  surface.getBoundingClientRect = () => new DOMRect(0, 0, 1080, 720);
+  const port = surface.querySelector<HTMLElement>(
+    '[data-node-id="port-source"] [data-canvas-connection-handle][data-side="right"]',
+  )!;
+  port.setPointerCapture = vi.fn();
+  port.hasPointerCapture = vi.fn(() => true);
+  port.releasePointerCapture = vi.fn();
+  const owner = {
+    pointerId: 122,
+    pointerType: "pen",
+    clientX: 265,
+    clientY: 130,
+    button: 0,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(port, owner);
+  fireEvent.pointerMove(port, { ...owner, clientX: 520, clientY: 130 });
+  fireEvent.pointerUp(port, {
+    ...owner,
+    pointerId: 123,
+    clientX: 520,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].connections).toEqual([]);
+  expect(port.releasePointerCapture).not.toHaveBeenCalled();
+  fireEvent.pointerUp(port, {
+    ...owner,
+    clientX: 820,
+    clientY: 320,
+    buttons: 0,
+  });
+  expect(port.setPointerCapture).toHaveBeenCalledExactlyOnceWith(122);
+  expect(port.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(122);
+  expect(onChange.mock.lastCall?.[0].connections).toMatchObject([
+    { fromNodeId: "port-source", toNodeId: "release-target" },
+  ]);
+});
+
+it("keeps the previous node selection when Escape cancels a held port", () => {
+  const { port, press, surface, element } = renderConnectionPort();
+  fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+  expect(element.getAttribute("data-node-selected")).toBe("true");
+  fireEvent.pointerDown(port, press);
+  fireEvent.pointerMove(port, { ...press, clientX: 220, clientY: 160 });
+  fireEvent.keyDown(surface, { key: "Escape" });
+  fireEvent.pointerUp(port, {
+    ...press,
+    clientX: 220,
+    clientY: 160,
+    buttons: 0,
+  });
+  expect(element.getAttribute("data-node-selected")).toBe("true");
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+});
+
+it.each([
+  "lostpointercapture",
+  "focus leaves",
+  "focus leaves without a successor",
+])("retires a pressed port on %s without opening a creation menu", (reason) => {
+  const { port, press, surface } = renderConnectionPort();
+  fireEvent.pointerDown(port, press);
+  fireEvent.mouseDown(port, press);
+  if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else if (reason === "focus leaves without a successor")
+    fireEvent.focusOut(surface, { relatedTarget: null });
+  else fireEvent.lostPointerCapture(port, press);
+  fireEvent.pointerUp(port, { ...press, buttons: 0 });
+  fireEvent.mouseUp(port, { ...press, buttons: 0 });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+});
+
+it("keeps an active mouse port connection from handing the viewport to two touches", () => {
+  vi.useFakeTimers();
+  const { element, surface } = renderDraggableNode();
+  const port = element.querySelector(
+    '[data-canvas-connection-handle][data-side="right"]',
+  )!;
+  fireEvent.pointerDown(port, {
+    pointerId: 90,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 140,
+    clientY: 80,
+  });
+  fireEvent.pointerMove(window, {
+    pointerId: 90,
+    pointerType: "mouse",
+    buttons: 1,
+    clientX: 170,
+    clientY: 90,
+  });
+  const first = {
+    pointerId: 93,
+    pointerType: "touch",
+    clientX: 200,
+    clientY: 200,
+    buttons: 1,
+  };
+  const second = { ...first, pointerId: 94, clientX: 300 };
+  fireEvent.pointerDown(surface, first);
+  fireEvent.pointerDown(surface, second);
+  fireEvent.pointerMove(window, { ...second, clientX: 420 });
+  act(() => vi.advanceTimersByTime(20));
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  expect(world.style.transform).toContain("scale(1)");
+});
+
+it("reopens the document gate when the owner returns with no buttons pressed", () => {
+  const { onChange, node, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
+  fireEvent.pointerMove(window, {
+    ...start,
+    clientX: 93,
+    clientY: 79,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("allows a no-zoom node surface to drag and leaves its buttons actionable", () => {
+  const { body, node, onChange, start } = renderDraggableNode();
+  const panel = document.createElement("div");
+  panel.dataset.canvasNoZoom = "";
+  const button = document.createElement("button");
+  const clicked = vi.fn();
+  button.addEventListener("click", clicked);
+  panel.append(button);
+  body.append(panel);
+
+  fireEvent.pointerDown(button, start);
+  fireEvent.pointerUp(window, { ...start, clientX: 85, buttons: 0 });
+  fireEvent.click(button, { detail: 1 });
+  expect(clicked).toHaveBeenCalledOnce();
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerDown(panel, start);
+  fireEvent.pointerUp(window, { ...start, clientX: 85, buttons: 0 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 60,
+    y: 30,
+  });
+});
+
+it("ignores the native click and double-click from a canceled press, then permits a fresh double-click", () => {
+  const { body, element, surface, start, press } = renderDraggableNode("text");
+  const status = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  press();
+  fireEvent.keyDown(surface, { key: "Escape" });
+  fireEvent.pointerUp(body, { ...start, buttons: 0 });
+  expect(fireEvent.click(body, { detail: 1 })).toBe(false);
+
+  fireEvent.pointerDown(body, start);
+  fireEvent.mouseDown(body, { detail: 2 });
+  fireEvent.pointerUp(body, { ...start, buttons: 0 });
+  expect(fireEvent.click(body, { detail: 2 })).toBe(true);
+  expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(false);
+  expect(status()).not.toContain("正在编辑");
+
+  fireEvent.click(body, { detail: 1 });
+  fireEvent.click(body, { detail: 2 });
+  expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(true);
+  expect(status()).toContain("正在编辑");
+});

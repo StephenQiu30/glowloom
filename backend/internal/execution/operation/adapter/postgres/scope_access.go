@@ -127,6 +127,15 @@ func (s *Store) requirePlatform(tx *gorm.DB, actor identity.Principal) error {
 	return s.platformAccess(tx).CheckPlatformSession(tx.Statement.Context, actor, time.Now)
 }
 
+func (s *Store) lockTrialAdmin(ctx context.Context, tx *gorm.DB, actorID uuid.UUID) (bool, error) {
+	if s.platformAccess != nil {
+		if access := s.platformAccess(tx); access != nil {
+			return access.LockActivePlatformAdmin(ctx, actorID)
+		}
+	}
+	return false, nil
+}
+
 // AuthorizeBatchWorker rechecks every durable confirmer before starting a batch.
 func (s *Store) AuthorizeBatchWorker(ctx context.Context, batch uuid.UUID) error {
 	if s == nil || s.db == nil {

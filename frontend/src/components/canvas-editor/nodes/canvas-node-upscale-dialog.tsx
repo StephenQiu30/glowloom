@@ -21,8 +21,6 @@ import {
 } from "../lib/canvas-image-data.ts";
 import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
-export type CanvasImageUpscaleParams = ImageUpscaleParams;
-
 const algorithms: ImageUpscaleAlgorithm[] = ["high", "bilinear", "nearest"];
 const algorithmLabels = {
   high: ["高清插值", "适合照片和细节图"],
@@ -36,7 +34,7 @@ const targetOptions = [
   { label: "4K", value: MAX_UPSCALE_LONG_EDGE },
 ];
 
-const defaultParams: CanvasImageUpscaleParams = {
+const defaultParams: ImageUpscaleParams = {
   targetLongEdge: 2048,
   algorithm: "high",
 };
@@ -46,13 +44,17 @@ export function CanvasNodeUpscaleDialog({
   open,
   onClose,
   onConfirm,
+  pending,
+  awaitingSave,
 }: {
   dataUrl: string;
   open: boolean;
   onClose: () => void;
-  onConfirm: (params: CanvasImageUpscaleParams) => void;
+  pending?: boolean;
+  awaitingSave?: boolean;
+  onConfirm: (params: ImageUpscaleParams) => void;
 }) {
-  const [params, setParams] = useState<CanvasImageUpscaleParams>(defaultParams);
+  const [params, setParams] = useState<ImageUpscaleParams>(defaultParams);
   const [image, setImage] = useState<{ width: number; height: number } | null>(
     null,
   );
@@ -256,10 +258,10 @@ export function CanvasNodeUpscaleDialog({
                 type={"button"}
                 variant={"default"}
                 size="lg"
-                disabled={!canUpscale}
+                disabled={pending || (!awaitingSave && !canUpscale)}
               >
                 {<ImagePlus data-icon="inline-start" />}
-                {"生成放大图"}
+                {awaitingSave ? "重试确认保存" : "生成放大图"}
               </Button>
             </div>
           </div>

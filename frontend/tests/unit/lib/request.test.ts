@@ -2,16 +2,23 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import axios, { type AxiosAdapter } from "axios";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   downloadLibraryMediaAsset,
   uploadPersonalMediaAsset,
 } from "@/api/media";
 import {
+  captureRequestContext,
+  getCreationScope,
+  getCSRFToken,
+  getScopeGeneration,
+  getSessionGeneration,
   request,
   RequestError,
   setCSRFToken,
   setCreationScope,
+  subscribeContextChange,
+  trackSessionRenewal,
   type RequestOptions,
 } from "@/lib/request";
 
@@ -437,6 +444,132 @@ it("切换空间取消旧读取，切换期间阻止新写入，完成后只发�
   const read = await request<Echo>("/echo", { baseURL });
   expect(read.headers["x-creation-scope"]).toBe("new");
   setCreationScope(null);
+});
+
+it("向订阅者发布新空间后，订阅回调发起的请求使用新范围", async () => {
+  setCreationScope("old");
+  const observed: (string | null)[] = [];
+  const requests: Promise<Echo | Error>[] = [];
+  const unsubscribe = subscribeContextChange(() => {
+    observed.push(getCreationScope());
+    requests.push(
+      request<Echo>("/echo", { baseURL }).catch((error: Error) => error),
+    );
+  });
+  try {
+    setCreationScope("new");
+    const results = await Promise.all(requests);
+    expect(observed).toEqual(["new"]);
+    expect(results).toMatchObject([{ headers: { "x-creation-scope": "new" } }]);
+  } finally {
+    unsubscribe();
+    setCreationScope(null);
+  }
+});
+
+it("切换空间后新请求独立于旧续期，旧续期完成不会解除新请求的等待", async () => {
+  setCreationScope("old");
+  const oldRenewal = Promise.withResolvers<void>();
+  const newRenewal = Promise.withResolvers<void>();
+  trackSessionRenewal(oldRenewal.promise);
+  const oldRequest = request("/echo", { baseURL }).catch((error) => error);
+  const requests: Promise<Echo | Error>[] = [];
+  const unsubscribe = subscribeContextChange(() => {
+    requests.push(
+      request<Echo>("/echo", { baseURL }).catch((error: Error) => error),
+    );
+  });
+  try {
+    setCreationScope("new");
+    trackSessionRenewal(newRenewal.promise);
+    oldRenewal.reject(new axios.CanceledError());
+    expect(axios.isCancel(await oldRequest)).toBe(true);
+    expect(await requests[0]).toMatchObject({
+      headers: { "x-creation-scope": "new" },
+    });
+    const reachedAdapter = vi.fn();
+    const newRequest = request("/echo", {
+      baseURL,
+      adapter: async (config) => {
+        reachedAdapter();
+        return {
+          config,
+          status: 204,
+          statusText: "",
+          headers: {},
+          data: undefined,
+        };
+      },
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(reachedAdapter).not.toHaveBeenCalled();
+    newRenewal.resolve();
+    await newRequest;
+    expect(reachedAdapter).toHaveBeenCalledOnce();
+  } finally {
+    oldRenewal.resolve();
+    newRenewal.resolve();
+    trackSessionRenewal(null);
+    unsubscribe();
+    setCreationScope(null);
+  }
+});
+
+it("会话切换一次性发布新凭据和清空后的空间", async () => {
+  setCSRFToken("old-session-proof");
+  setCreationScope("old");
+  const previousSession = getSessionGeneration();
+  const previousScope = getScopeGeneration();
+  const observed: unknown[][] = [];
+  const requests: Promise<Echo | Error>[] = [];
+  const unsubscribe = subscribeContextChange(() => {
+    observed.push([
+      getCSRFToken(),
+      getCreationScope(),
+      getSessionGeneration(),
+      getScopeGeneration(),
+    ]);
+    requests.push(
+      request<Echo>("/echo", { baseURL, method: "POST" }).catch(
+        (error: Error) => error,
+      ),
+    );
+  });
+  try {
+    setCSRFToken("new-session-proof");
+    const results = await Promise.all(requests);
+    expect(observed).toEqual([
+      ["new-session-proof", null, previousSession + 1, previousScope + 1],
+    ]);
+    expect(results).toMatchObject([
+      { headers: { "x-csrf-token": "new-session-proof" } },
+    ]);
+    expect(results[0]).not.toHaveProperty(["headers", "x-creation-scope"]);
+  } finally {
+    unsubscribe();
+    setCSRFToken(null);
+  }
+});
+
+it("上下文快照接受无变化设置，拒绝切换后回到相同空间或身份", () => {
+  setCSRFToken("original-proof");
+  setCreationScope("original");
+  try {
+    const { isCurrent: beforeScope } = captureRequestContext();
+    setCSRFToken("original-proof");
+    setCreationScope("original");
+    expect(beforeScope()).toBe(true);
+    setCreationScope("other");
+    setCreationScope("original");
+    expect(beforeScope()).toBe(false);
+    const { isCurrent: beforeSession } = captureRequestContext();
+    setCSRFToken("other-proof");
+    setCSRFToken("original-proof");
+    setCreationScope("original");
+    expect(beforeSession()).toBe(false);
+  } finally {
+    setCSRFToken(null);
+  }
 });
 
 it("旧身份的成功响应在新身份激活后同样作废", async () => {

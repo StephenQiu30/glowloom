@@ -10,7 +10,10 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { CanvasDirectorWorkspace } from "@/components/canvas-editor/director/canvas-director-workspace.tsx";
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+import {
+  directorTransform,
+  emptyDirectorConfig,
+} from "@/components/canvas-editor/director/director-model.ts";
 import {
   activeDirectorScene,
   migrateDirectorDocument,
@@ -18,27 +21,49 @@ import {
 } from "@/components/canvas-editor/director/director-workspaces.ts";
 import type { DirectorImportDialogProps } from "@/components/canvas-editor/director/director-import-dialog.tsx";
 import type { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
-import type { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
+import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
 
 const captured = vi.hoisted(() => ({
   viewport: null as ComponentProps<typeof DirectorViewport> | null,
   importer: null as DirectorImportDialogProps | null,
   picker: null as ComponentProps<typeof ProjectAssetDialog> | null,
   preview: vi.fn(),
+  list: vi.fn(),
+  embeddedAssets: false,
+  realPicker: false,
 }));
-vi.mock("@/api/media", () => ({ getMediaPreview: captured.preview }));
+vi.mock("@/api/media", () => ({
+  getMediaPreview: captured.preview,
+  listMediaLibrary: captured.list,
+}));
 vi.mock("@/api/canvases", () => ({
   readDirectorRecovery: vi.fn().mockResolvedValue({ draft: null }),
   saveDirectorRecovery: vi.fn().mockResolvedValue({ revision: 1 }),
   deleteDirectorRecovery: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/components/canvas-editor/director/director-project-assets.tsx", () => ({
-  DirectorProjectAssets: () => null,
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-project-assets.tsx",
+  async (importOriginal) => {
+    const { DirectorProjectAssets } =
+      await importOriginal<
+        typeof import("@/components/canvas-editor/director/director-project-assets.tsx")
+      >();
+    return {
+      DirectorProjectAssets: (
+        props: ComponentProps<typeof DirectorProjectAssets>,
+      ) =>
+        captured.embeddedAssets ? <DirectorProjectAssets {...props} /> : null,
+    };
+  },
+);
 vi.mock("next/dynamic", () => ({
   default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
     captured.picker = props;
-    return <div data-testid="asset-picker" />;
+    return captured.realPicker ? (
+      <ProjectAssetDialog {...props} />
+    ) : (
+      <div data-testid="asset-picker" />
+    );
   },
 }));
 vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
@@ -47,12 +72,15 @@ vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
     return null;
   },
 }));
-vi.mock("@/components/canvas-editor/director/director-import-dialog.tsx", () => ({
-  DirectorImportDialog: (props: DirectorImportDialogProps) => {
-    captured.importer = props;
-    return <div data-testid="local-import" />;
-  },
-}));
+vi.mock(
+  "@/components/canvas-editor/director/director-import-dialog.tsx",
+  () => ({
+    DirectorImportDialog: (props: DirectorImportDialogProps) => {
+      captured.importer = props;
+      return <div data-testid="local-import" />;
+    },
+  }),
+);
 vi.mock("@/components/canvas-editor/director/director-capture.tsx", () => ({
   DirectorCapture: () => null,
   DirectorGallery: () => null,
@@ -143,10 +171,10 @@ function mount(
       },
     ),
   };
-  const rendered = render(
+  const workspace = (owner: typeof client) => (
     <CanvasDirectorWorkspace
       client={
-        client as unknown as ComponentProps<
+        owner as unknown as ComponentProps<
           typeof CanvasDirectorWorkspace
         >["client"]
       }
@@ -155,11 +183,12 @@ function mount(
       projectID={projectID}
       compact={options.compact}
       onExpand={options.onExpand}
-    />,
-    { wrapper: options.wrapper },
+    />
   );
+  const rendered = render(workspace(client), { wrapper: options.wrapper });
   return {
     unmount: rendered.unmount,
+    replaceClient: () => rendered.rerender(workspace({ ...client })),
     client,
     setConfig: (next: API.DirectorConfig) =>
       act(() => {
@@ -167,7 +196,10 @@ function mount(
         notify();
       }),
     scene: () => activeDirectorScene(migrateDirectorDocument(config)),
-    changeScope: (scope: "epoch" | "mode" | "readonly" | "conflict") =>
+    changeScope: (
+      scope: "epoch" | "mode" | "readonly" | "conflict",
+      afterPublish?: () => void,
+    ) =>
       act(() => {
         if (scope === "epoch") epoch = "new-epoch";
         if (scope === "mode")
@@ -184,6 +216,7 @@ function mount(
           config = concurrent;
         }
         notify();
+        afterPublish?.();
       }),
   };
 }
@@ -203,7 +236,10 @@ beforeEach(() => {
   captured.viewport = null;
   captured.importer = null;
   captured.picker = null;
+  captured.embeddedAssets = false;
+  captured.realPicker = false;
   captured.preview.mockReset();
+  captured.list.mockReset();
 });
 afterEach(cleanup);
 
@@ -359,7 +395,7 @@ it.each(["epoch", "mode", "readonly"] as const)(
   },
 );
 
-it.each(["epoch", "mode", "readonly", "conflict"] as const)(
+it.each(["mode", "readonly", "conflict"] as const)(
   "does not insert a staged model after %s changes",
   async (scope) => {
     const { scene, changeScope } = mount();
@@ -370,6 +406,20 @@ it.each(["epoch", "mode", "readonly", "conflict"] as const)(
     expect((await findFeedback()).textContent).toBeTruthy();
   },
 );
+
+it("换代后视口收到当前正式场景，不会重读旧待放置模型", async () => {
+  const { scene, changeScope, client } = mount();
+  fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
+  await act(async () => captured.picker!.onAdd([model]));
+  expect(captured.viewport!.scene.objects[0].asset_id).toBe(model.id);
+  expect(captured.viewport!.placement).toBeTruthy();
+  changeScope("epoch");
+  expect(captured.viewport!.documentEpoch).toBe("new-epoch");
+  expect(captured.viewport!.placement).toBeUndefined();
+  expect(captured.viewport!.scene).toEqual(scene());
+  expect(captured.viewport!.scene.objects).toEqual([]);
+  expect(client.changeDirector).not.toHaveBeenCalled();
+});
 
 it("queues project models as actors and preserves remaining assets when placement is cancelled", async () => {
   const { client, scene } = mount();
@@ -579,4 +629,229 @@ it("keeps an active canvas background failure retryable", async () => {
   await act(async () => retry.resolve({ asset: imageAssets[0] }));
   expect(client.changeDirector).toHaveBeenCalledOnce();
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
+});
+
+function projectAsset(kind: "model" | "image" = "model") {
+  const asset = {
+    ...model,
+    kind,
+    file_name: "项目验证素材",
+    revision: 1,
+  };
+  captured.list.mockImplementation(({ kind: requested }) => ({
+    current_actor_id: projectID,
+    current_org_id: projectID,
+    library_id: projectID,
+    revision: 1,
+    scope: { kind: "project", project_id: projectID },
+    page: 1,
+    page_size: 20,
+    total: requested === kind ? 1 : 0,
+    items:
+      requested === kind
+        ? [
+            {
+              id: asset.id,
+              asset_id: asset.id,
+              kind: asset.kind,
+              catalog_state: "active",
+              media: asset,
+            },
+          ]
+        : [],
+  }));
+  return asset;
+}
+
+it.each(["model", "panorama"] as const)(
+  "嵌入素材的 %s 选择跨代次后立即失效，新选择可继续",
+  async (kind) => {
+    captured.embeddedAssets = true;
+    const asset = projectAsset(kind === "model" ? "model" : "image");
+    const { client, changeScope, scene } = mount();
+    if (kind === "panorama") {
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "背景" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "全景背景" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+    }
+    const old = pendingPreview();
+    const pick = await screen.findByRole("button", { name: /项目验证素材/ });
+    fireEvent.click(pick);
+    const oldSignal = previewSignal();
+    changeScope("epoch");
+    expect(oldSignal?.aborted).toBe(true);
+    const current = pendingPreview();
+    fireEvent.click(pick);
+    expect(captured.preview).toHaveBeenCalledTimes(2);
+    await act(async () => old.resolve({ asset }));
+    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(captured.viewport!.placement).toBeUndefined();
+    changeScope("conflict");
+    await act(async () => current.resolve({ asset }));
+    if (kind === "model") act(() => captured.viewport!.onPlace!([1, 0, 2]));
+    expect(client.changeDirector).toHaveBeenCalledTimes(1);
+    expect(client.changeDirector.mock.calls[0][3]).toBe("new-epoch");
+    expect(scene().background).toBe("#ffffff");
+    expect(
+      kind === "model"
+        ? scene().objects[0].asset_id
+        : scene().panorama?.asset_id,
+    ).toBe(asset.id);
+  },
+);
+
+it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const old = pendingPreview();
+  const { client, scene } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  const signal = previewSignal();
+  fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
+  const staged = captured.viewport!.placement;
+  expect(staged).toBeTruthy();
+  expect.soft(signal?.aborted).toBe(true);
+  await act(async () => old.resolve({ asset }));
+  expect(captured.viewport!.placement).toBe(staged);
+  act(() => captured.viewport!.onPlace!([1, 0, 2]));
+  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(scene().objects[0].name).toBe("男性 · 标准");
+  expect(scene().objects[0].asset_id).toBeUndefined();
+});
+
+it("同代次切换导演模式时结束旧核验并允许立即重新选择", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const { changeScope } = mount();
+  const pending = pendingPreview();
+  const row = await screen.findByRole("button", { name: /项目验证素材/ });
+  fireEvent.click(row);
+  const signal = previewSignal();
+  changeScope("mode");
+  expect.soft(signal?.aborted).toBe(true);
+  const active = pendingPreview();
+  fireEvent.click(row);
+  expect(captured.preview).toHaveBeenCalledTimes(2);
+  await act(async () => pending.reject(new Error("旧模式请求失败")));
+  expect(screen.queryByText("旧模式请求失败")).toBeNull();
+  await act(async () => active.resolve({ asset }));
+  expect(captured.viewport!.placement).toBeTruthy();
+});
+
+it.each(["epoch", "client"] as const)(
+  "独立选择器确认在 %s 退休时退出，新选择不接收旧结果",
+  async (retirement) => {
+    captured.realPicker = true;
+    const asset = projectAsset();
+    const { changeScope, replaceClient, client } = mount();
+    const choose = () =>
+      fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
+    const confirm = async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "选择素材 项目验证素材" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "选择并放置" }));
+    };
+
+    const pending = pendingPreview();
+    choose();
+    await confirm();
+    await screen.findByRole("button", { name: "正在核验…" });
+    const signal = previewSignal();
+    if (retirement === "epoch") {
+      changeScope("epoch", () => expect(signal?.aborted).toBe(true));
+    } else {
+      replaceClient();
+      expect(signal?.aborted).toBe(true);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const current = pendingPreview();
+    choose();
+    await confirm();
+    await act(async () => pending.resolve({ asset }));
+    expect(captured.viewport!.placement).toBeUndefined();
+    await act(async () => current.resolve({ asset }));
+    act(() => captured.viewport!.onPlace!([0, 0, 0]));
+    expect(client.changeDirector).toHaveBeenCalledOnce();
+    expect(client.changeDirector.mock.calls[0][3]).toBe(
+      retirement === "epoch" ? "new-epoch" : "opening-epoch",
+    );
+  },
+);
+
+it("取消已有放置时终止后续在途的项目核验", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const { client } = mount();
+  fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
+  const pending = pendingPreview();
+  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  const signal = previewSignal();
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect.soft(signal?.aborted).toBe(true);
+  await act(async () => pending.resolve({ asset }));
+  expect(captured.viewport!.placement).toBeUndefined();
+  expect(client.changeDirector).not.toHaveBeenCalled();
+});
+
+async function selectedModelWithMotion() {
+  const workspace = mount();
+  await importModel();
+  act(() => captured.viewport!.onPlace!([1, 0, 2]));
+  const object = workspace.scene().objects[0];
+  const pelvis = directorTransform();
+  act(() => {
+    captured.viewport!.onModelInfo?.({
+      objectID: object.id,
+      assetID: object.asset_id!,
+      animations: [{ name: "Walk_Loop", duration: 1 }],
+      bones: ["pelvis"],
+      rest: { pelvis },
+    });
+    captured.viewport!.onPosesReady?.(() => ({ [object.id]: { pelvis } }));
+  });
+  return { ...workspace, object };
+}
+
+it("换代后即使正式对象完全相同，旧动作帧也不能重新写入预演", async () => {
+  const { changeScope } = await selectedModelWithMotion();
+  const raf = vi
+    .spyOn(globalThis, "requestAnimationFrame")
+    .mockReturnValue(801);
+  const cancel = vi
+    .spyOn(globalThis, "cancelAnimationFrame")
+    .mockImplementation(() => {});
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "预览行走" }));
+    fireEvent.click(screen.getByRole("button", { name: "播放预览" }));
+    const tick = raf.mock.lastCall?.[0];
+    expect(tick).toBeDefined();
+    expect(captured.viewport!.previewObjectID).toBeTruthy();
+    changeScope("epoch");
+    expect.soft(cancel).toHaveBeenCalledWith(801);
+    act(() => tick!(20));
+    expect(captured.viewport!.previewObjectID).toBeNull();
+  } finally {
+    raf.mockRestore();
+    cancel.mockRestore();
+  }
+});
+
+it("保存姿势在动态读取期间换代时，不能把旧姿势交给新场景", async () => {
+  const { changeScope, client, scene } = await selectedModelWithMotion();
+  client.changeDirector.mockClear();
+  const save = screen.getByRole("button", { name: "保存姿势为片段" });
+  expect((save as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(save);
+  changeScope("epoch");
+  await act(async () => {
+    await import("@/components/canvas-editor/director/director-motion-library-runtime.ts");
+  });
+  expect(client.changeDirector).not.toHaveBeenCalled();
+  expect(scene().objects[0].motion_library ?? []).toEqual([]);
 });

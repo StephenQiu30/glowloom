@@ -2,13 +2,9 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRef, useState } from "react";
 import { UnifiedSubjectSourceUpload } from "@/components/subjects/unified-source-upload";
-import { RequestError } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 import { findFeedback, render } from "../../../feedback";
-const api = vi.hoisted(() => ({ upload: vi.fn(), scope: 0 }));
-vi.mock("@/lib/request", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/request")>()),
-  getScopeGeneration: () => api.scope,
-}));
+const api = vi.hoisted(() => ({ upload: vi.fn() }));
 vi.mock("@/api/subjects", () => ({ uploadSubjectSource: api.upload }));
 const file = new File(["bytes"], "参考.png", { type: "image/png" });
 const asset = {
@@ -20,9 +16,12 @@ const asset = {
 };
 beforeEach(() => {
   vi.resetAllMocks();
-  api.scope = 0;
+  setCreationScope(null);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setCreationScope(null);
+});
 it("上传前要求权限确认，未知结果沿专用来源接口同键重试", async () => {
   api.upload
     .mockRejectedValueOnce(new Error("network"))
@@ -351,7 +350,7 @@ it("上传跨空间后不会采纳回执或继续发送批次余项", async () =
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "上传" }));
   await waitFor(() => expect(api.upload).toHaveBeenCalledOnce());
-  api.scope += 1;
+  setCreationScope("22222222-2222-4222-8222-222222222222");
   resolve({ asset });
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "上传" })).toHaveProperty(

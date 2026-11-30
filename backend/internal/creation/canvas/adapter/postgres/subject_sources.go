@@ -1,26 +1,48 @@
 package postgres
 
 import (
+	"context"
+
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
-
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/application"
+	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-// SubjectSourcesFactory keeps formal subject bindings in the canvas transaction.
-type SubjectSourcesFactory func(*gorm.DB) prompt.SubjectSources
+// DraftSourcesFactory keeps all pinned source checks in the canvas transaction.
+type DraftSourcesFactory func(*gorm.DB) prompt.DraftSources
 
-// WithSubjectSources binds fixed subject versions through their owning context.
-func (s *Store) WithSubjectSources(factory SubjectSourcesFactory) *Store {
-	s.subjects = factory
+// WithDraftSources binds draft and subject reference owners through composition.
+func (s *Store) WithDraftSources(factory DraftSourcesFactory) *Store {
+	s.draftSources = factory
 	return s
 }
-func (s *Store) subjectSources(tx *gorm.DB) prompt.SubjectSources {
-	if s.subjects == nil {
-		return nil
+
+func (s *Store) validateComposerReferences(ctx context.Context, tx *gorm.DB, actor identity.Principal, project uuid.UUID, nodes []domain.Node) error {
+	var sources prompt.DraftSources
+	if s.draftSources != nil {
+		sources = s.draftSources(tx)
 	}
-	return s.subjects(tx)
+	if err := application.ValidateSubjectNodes(ctx, actor, project, nodes, sources.Subjects); err != nil {
+		return err
+	}
+	promptActor := canvasPromptReference(actor)
+	for _, node := range nodes {
+		if node.Config.Composer != nil {
+			if err := sources.Validate(ctx, promptActor, project, *node.Config.Composer, false); err != nil {
+				return err
+			}
+		}
+		if domain.IsDraft(node) && node.Config.Draft.Composer != nil {
+			if err := sources.Validate(ctx, promptActor, project, *node.Config.Draft.Composer, false); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // CopySubjectSourcesFactory authorizes fixed pins against one unpublished copy target.

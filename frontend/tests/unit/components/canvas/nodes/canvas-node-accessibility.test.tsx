@@ -35,13 +35,13 @@ function props(): ComponentProps<typeof CanvasNode> {
     isConnecting: false,
     showPanel: false,
     showImageInfo: false,
-    onMouseDown: vi.fn(),
+    onDragPointerDown: vi.fn(),
+    onDragMultiClick: vi.fn(),
     onHoverStart: vi.fn(),
     onHoverEnd: vi.fn(),
     onConnectStart: vi.fn(),
-    onResizeStart: vi.fn(),
+    onResizePointerDown: vi.fn(),
     onResize: vi.fn(),
-    onResizeEnd: vi.fn(),
     onContentChange: vi.fn(),
     onTitleChange: vi.fn(),
     onContextMenu: vi.fn(),
@@ -64,6 +64,23 @@ it("exposes an associated node summary and updates selection/read-only semantics
   expect(screen.queryByRole("button", { name: "编辑文本节点内容" })).toBeNull();
   expect(group.getAttribute("style")).toBe(geometry);
 });
+it("keeps a local title entry until the node receives a different saved title", () => {
+  const p = props();
+  const view = render(<CanvasNode {...p} />);
+  fireEvent.keyDown(screen.getByRole("button", { name: "可读文本" }), {
+    key: "F2",
+  });
+  const input = screen.getByRole<HTMLInputElement>("textbox", {
+    name: "节点名称",
+  });
+  fireEvent.change(input, { target: { value: "本地输入" } });
+  view.rerender(<CanvasNode {...p} data={{ ...node, width: 340 }} />);
+  expect(input.value).toBe("本地输入");
+  view.rerender(<CanvasNode {...p} data={{ ...node, title: "同步标题" }} />);
+  expect(input.value).toBe("同步标题");
+  expect(p.onTitleChange).toHaveBeenCalledExactlyOnceWith(node.id, "本地输入");
+});
+
 it("counts known candidate resource states but never treats a fixed source or URL as ready", () => {
   const selection = { selected: false, readOnly: false };
   const image = {
@@ -228,7 +245,7 @@ it("keeps selected ports usable while the composer opens and yields focus to a c
   expect(button.tabIndex).toBe(0);
   fireEvent.mouseLeave(group);
   expect(button.parentElement?.dataset.visible).toBe("true");
-  fireEvent.mouseDown(button, { button: 0 });
+  fireEvent.pointerDown(button, { button: 0 });
   expect(p.onConnectStart).toHaveBeenCalledOnce();
   const focus = vi.spyOn(group, "focus");
   view.rerender(
