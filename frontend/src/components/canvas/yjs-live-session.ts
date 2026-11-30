@@ -1503,7 +1503,6 @@ export class CanvasYjsLiveSession {
     initial: CommittedState,
     recovery?: ReturnType<CollaborationSession<ServiceGraph>["record"]>,
   ) {
-    this.captureTextDrafts();
     this.draftReaders.clear();
     // Replacing a rejected/deleted editor ends its gesture. Its readable
     // composition has already been archived; it must not block recovery saves.
@@ -1733,12 +1732,8 @@ export class CanvasYjsLiveSession {
       await session.receive({ ...initial, snapshot: true });
       if (this.disposed || this.session !== session) return;
       if (session.status === "REJECTED" && !session.inFlight) {
-        const record = archiveRecovery(session.record(), initial);
-        if (this.config.recoveryJournal !== false)
-          await this.journal!.put(record);
-        if (this.disposed || this.session !== session) return;
-        this.sealedOriginalMissing = false;
-        this.makeSession(initial, record);
+        const adopted = await this.installRecoveryArchive(session, initial);
+        if (!adopted || this.disposed || this.session !== adopted) return;
       }
       this.emit({ migration: false, message: "" });
       const current = this.session;
@@ -1772,11 +1767,12 @@ export class CanvasYjsLiveSession {
   }
   private async adoptEpoch() {
     const session = this.session;
+    const pending = this.epochPending;
     if (
       this.switchingEpoch ||
       this.draining ||
       this.disposed ||
-      !this.epochPending ||
+      !pending ||
       !this.online ||
       !session
     )
@@ -1790,23 +1786,18 @@ export class CanvasYjsLiveSession {
           /* A durable rejection also settles the original. */
         }
       }
-      if (this.disposed || this.session !== session) return;
+      const initial = this.epochPending;
+      if (this.disposed || this.session !== session || !initial) return;
       if (this.sealedOriginalMissing) {
-        await this.archiveMissingOriginal(this.epochPending!);
+        await this.archiveMissingOriginal(initial);
         return;
       }
       if (session.inFlight) {
         this.emit({ message: "原版本的提交结果尚未确认，输入继续保留在本页" });
         return;
       }
-      const initial = this.epochPending;
-      const recovery = archiveRecovery(session.record(), initial);
-      if (this.config.recoveryJournal !== false)
-        await this.journal!.put(recovery);
-      if (this.disposed || this.session !== session) return;
-      this.epochPending = null;
-      this.makeSession(initial, recovery);
-      const adopted = this.session;
+      const adopted = await this.installRecoveryArchive(session, initial);
+      if (!adopted || this.disposed || this.session !== adopted) return;
       if (this.journal) await adopted?.protect();
       if (this.disposed || this.session !== adopted) return;
       this.emit({ message: "" });
@@ -1818,6 +1809,8 @@ export class CanvasYjsLiveSession {
         });
     } finally {
       this.switchingEpoch = false;
+      if (!this.disposed && this.epochPending && this.epochPending !== pending)
+        this.schedule();
     }
   }
   initialize = () => {
@@ -1921,35 +1914,67 @@ export class CanvasYjsLiveSession {
     }
   }
 
+  private async installRecoveryArchive(
+    session: CollaborationSession<ServiceGraph>,
+    initial: CommittedState,
+    originalOutcome?: "NOT_FOUND",
+  ) {
+    const pending = this.epochPending;
+    this.captureTextDrafts();
+    while (
+      !this.disposed &&
+      this.session === session &&
+      this.epochPending === pending
+    ) {
+      const record = session.record();
+      if (originalOutcome) {
+        record.sealed = {
+          ...(record.sealed ?? {
+            reason: "ORIGINAL_NOT_FOUND",
+            snapshot: record.snapshot,
+            inFlight: record.inFlight,
+            pending: record.pending,
+            intents: [...record.inFlightIntents, ...record.intents],
+          }),
+          originalOutcome,
+        };
+        record.inFlight = null;
+        record.acceptedReceipt = null;
+      }
+      const recovery = archiveRecovery(record, initial);
+      if (this.config.recoveryJournal !== false)
+        await this.journal!.put(recovery);
+      if (
+        this.disposed ||
+        this.session !== session ||
+        this.epochPending !== pending
+      )
+        return;
+      this.captureTextDrafts();
+      if (record.generation !== session.generation) continue;
+      if (
+        this.disposed ||
+        this.session !== session ||
+        this.epochPending !== pending
+      )
+        return;
+      if (this.epochPending === initial) this.epochPending = null;
+      if (originalOutcome) this.journalError = null;
+      this.sealedOriginalMissing = false;
+      this.makeSession(initial, recovery);
+      return this.session;
+    }
+  }
+
   private async archiveMissingOriginal(initial: CommittedState) {
     const session = this.session;
     if (!session || this.disposed) return;
-    const record = session.record();
-    const original = record.inFlight;
-    const settled: RecoveryRecord<ServiceGraph> = {
-      ...record,
-      inFlight: null,
-      acceptedReceipt: null,
-      sealed: {
-        ...(record.sealed ?? {
-          reason: "ORIGINAL_NOT_FOUND",
-          snapshot: record.snapshot,
-          inFlight: original,
-          pending: record.pending,
-          intents: [...record.inFlightIntents, ...record.intents],
-        }),
-        originalOutcome: "NOT_FOUND",
-      },
-    };
-    const recovery = archiveRecovery(settled, initial);
-    if (this.config.recoveryJournal !== false)
-      await this.journal!.put(recovery);
-    if (this.disposed || this.session !== session) return;
-    this.journalError = null;
-    this.epochPending = null;
-    this.sealedOriginalMissing = false;
-    this.makeSession(initial, recovery);
-    const adopted = this.session;
+    const adopted = await this.installRecoveryArchive(
+      session,
+      initial,
+      "NOT_FOUND",
+    );
+    if (!adopted || this.disposed || this.session !== adopted) return;
     if (this.journal) await adopted?.protect();
     if (this.disposed || this.session !== adopted) return;
     this.emit({ message: "" });

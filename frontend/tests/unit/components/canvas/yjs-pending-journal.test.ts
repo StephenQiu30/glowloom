@@ -19,16 +19,11 @@ function fixture() {
   const store: CanvasPendingStore = {
     list: async (namespace) =>
       [...rows]
-        .filter(([key]) => key.startsWith(namespace + ":"))
-        .map(([, record]) => structuredClone(record)),
-    put: async (namespace, record) => {
-      rows.set(
-        namespace + ":" + record.scope.sessionId + ":" + record.scope.epoch,
-        structuredClone(record),
-      );
-    },
-    remove: async (namespace, scope) => {
-      rows.delete(namespace + ":" + scope.sessionId + ":" + scope.epoch);
+        .filter(([key]) => JSON.parse(key)[0] === namespace)
+        .map(([id, record]) => ({ id, record: structuredClone(record) })),
+    commit: async (_namespace, { entry, remove }) => {
+      if (entry) rows.set(entry.id, structuredClone(entry.record));
+      if (remove) rows.delete(remove);
     },
   };
   const claim = async (scope: { sessionId: string }) => {
@@ -133,6 +128,27 @@ it("does not steal a live session lease or silently lose an older epoch record",
   expect(reopened.record?.scope.epoch).toBe(original.scope.epoch);
   await reopened.close();
 });
+it.each([false, true])(
+  "keeps the latest journal generation after a delayed write (epoch changed=%s)",
+  async (epochChanged) => {
+    const f = fixture();
+    const id = identity();
+    const handle = await openCanvasPendingJournal(id, f);
+    const original = record(id, handle.sessionId);
+    const latest = {
+      ...(epochChanged ? record(id, handle.sessionId) : original),
+      generation: original.generation + 1,
+      forms: { input: { value: "较新的草稿" } },
+    };
+    await handle.put(original);
+    await Promise.all([handle.put(latest), handle.put(original)]);
+    await handle.close();
+    expect([...f.rows.values()]).toEqual([latest]);
+    const reopened = await openCanvasPendingJournal(id, f);
+    expect(reopened.record).toEqual(latest);
+    await reopened.close();
+  },
+);
 it("rejects credentials, cross-scope writes and storage failure without losing the prior record", async () => {
   const f = fixture(),
     id = identity(),
@@ -148,7 +164,7 @@ it("rejects credentials, cross-scope writes and storage failure without losing t
       scope: { ...original.scope, actorKey: `USER:${crypto.randomUUID()}` },
     }),
   ).rejects.toThrow();
-  f.store.put = async () => {
+  f.store.commit = async () => {
     throw new Error("QuotaExceededError");
   };
   await expect(handle.put({ ...original, generation: 2 })).rejects.toThrow(
@@ -156,6 +172,76 @@ it("rejects credentials, cross-scope writes and storage failure without losing t
   );
   await handle.close();
   expect([...f.rows.values()]).toEqual([original]);
+});
+
+it("preserves both original submissions and their distinct drafts after a legacy partial handoff", async () => {
+  const f = fixture();
+  const id = identity();
+  const handle = await openCanvasPendingJournal(id, f);
+  const original = record(id, handle.sessionId);
+  original.updatedAt = 1;
+  original.forms = { input: { value: "第一次归档后保留的输入" } };
+  await handle.put(original);
+  await handle.close();
+
+  const archived = record(id, handle.sessionId);
+  archived.updatedAt = 2;
+  archived.generation = original.generation + 2;
+  archived.recoverySources = [
+    {
+      id: crypto.randomUUID(),
+      generation: original.generation,
+      scope: original.scope,
+      confirmed: original.confirmed,
+      sealed: {
+        reason: "ORIGINAL_NOT_FOUND",
+        snapshot: original.snapshot,
+        inFlight: original.inFlight,
+        originalOutcome: "NOT_FOUND",
+        pending: [],
+      },
+      forms: { input: { value: "迁移前已归档的输入" } },
+      textDrafts: {},
+      textGenerations: {},
+      locations: {},
+    },
+  ];
+  const namespace = JSON.stringify([
+    id.origin,
+    id.actorID,
+    id.scopeID,
+    id.projectID,
+    id.canvasID,
+  ]);
+  await f.store.commit(namespace, {
+    entry: {
+      id: JSON.stringify([namespace, handle.sessionId, archived.scope.epoch]),
+      record: archived,
+    },
+  });
+
+  const resumed = await openCanvasPendingJournal(id, f);
+  expect(resumed.record).toEqual(original);
+  expect(resumed.remaining).toBe(1);
+  const reviewed = {
+    ...original,
+    scope: archived.scope,
+    confirmed: archived.confirmed,
+    generation: original.generation + 1,
+    inFlight: null,
+  };
+  await resumed.put(reviewed);
+  expect([...f.rows.values()]).toEqual([reviewed, archived]);
+  await resumed.put({
+    ...reviewed,
+    generation: reviewed.generation + 1,
+    forms: {},
+  });
+  await resumed.close();
+  const remaining = await openCanvasPendingJournal(id, f);
+  expect(remaining.record).toEqual(archived);
+  expect(remaining.remaining).toBe(0);
+  await remaining.close();
 });
 
 it("preserves every abandoned session and exposes remaining recovery work without stealing a lease", async () => {

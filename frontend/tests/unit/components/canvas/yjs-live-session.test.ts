@@ -2602,30 +2602,25 @@ async function durableSessionFixture(twoNodes = false) {
   const records = new Map<string, RecoveryRecord<ServiceGraph>>(),
     locks = new Set<string>();
   let failWrites = false;
-  let blockedWrite: { started: () => void; release: Promise<void> } | undefined;
-  const waitForWrite = async () => {
+  let blockedWrite:
+    { epoch?: string; started: () => void; release: Promise<void> } | undefined;
+  const waitForWrite = async (epoch: string) => {
     const blocked = blockedWrite;
-    if (!blocked) return;
+    if (!blocked || (blocked.epoch && blocked.epoch !== epoch)) return;
     blocked.started();
     await blocked.release;
   };
   const store: CanvasPendingStore = {
     list: async (namespace) =>
       [...records]
-        .filter(([key]) => key.startsWith(namespace + ":"))
-        .map(([, record]) => structuredClone(record)),
-    put: async (namespace, record) => {
+        .filter(([key]) => JSON.parse(key)[0] === namespace)
+        .map(([id, record]) => ({ id, record: structuredClone(record) })),
+    commit: async (_namespace, { entry, remove }) => {
       if (failWrites) throw new Error("QuotaExceededError");
-      await waitForWrite();
-      records.set(
-        namespace + ":" + record.scope.sessionId + ":" + record.scope.epoch,
-        structuredClone(record),
-      );
-    },
-    remove: async (namespace, scope) => {
-      if (failWrites) throw new Error("QuotaExceededError");
-      await waitForWrite();
-      records.delete(namespace + ":" + scope.sessionId + ":" + scope.epoch);
+      if (entry) await waitForWrite(entry.record.scope.epoch);
+      if (remove) await waitForWrite(JSON.parse(remove)[2]);
+      if (entry) records.set(entry.id, structuredClone(entry.record));
+      if (remove) records.delete(remove);
     },
   };
   const scopeID = crypto.randomUUID();
@@ -2683,10 +2678,10 @@ async function durableSessionFixture(twoNodes = false) {
     close,
     records,
     activeLeases: () => locks.size,
-    pauseWrites: () => {
+    pauseWrites: (epoch?: string) => {
       const started = vi.fn();
       const release = Promise.withResolvers<void>();
-      blockedWrite = { started, release: release.promise };
+      blockedWrite = { epoch, started, release: release.promise };
       return {
         started,
         release: () => {
@@ -3258,6 +3253,74 @@ it("a same-epoch snapshot received before denied renewal cannot clear revocation
   await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
   expect(client.getSnapshot().message).toBe("画布访问权限已失效");
 });
+it.each([false, true])(
+  "archives the latest local input during a slow epoch change (superseded=%s)",
+  async (superseded) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    let text = "归档开始前的草稿";
+    const unregister = client.textBinding(f.nodeID)!.registerDraftReader!(
+      () => ({
+        schemaVersion: 1,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+        },
+      }),
+    );
+    const epoch = crypto.randomUUID();
+    const latestEpoch = superseded ? crypto.randomUUID() : epoch;
+    const blocked = f.pauseWrites(epoch);
+    try {
+      sockets[0].receive({
+        type: "yjs_snapshot",
+        actor_id: f.actorID,
+        yjs_state: { ...f.state, epoch },
+      });
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      text = "存储等待期间到达的草稿";
+      if (superseded) {
+        sockets[0].receive({
+          type: "yjs_snapshot",
+          actor_id: f.actorID,
+          yjs_state: { ...f.state, epoch: latestEpoch },
+        });
+        const history = client.versions();
+        const read = sockets[0].sent.find(
+          (packet) => packet.type === "yjs_history",
+        )!;
+        sockets[0].receive({
+          type: "yjs_history",
+          op_id: read.op_id,
+          yjs_versions: [],
+        });
+        await history;
+      }
+      blocked.release();
+      await vi.waitFor(() =>
+        expect(client.getDocumentEpoch()).toBe(latestEpoch),
+      );
+      await vi.waitFor(() =>
+        expect(JSON.stringify(client.getSnapshot().recovery)).toContain(text),
+      );
+    } finally {
+      unregister();
+      blocked.release();
+      await f.close(client);
+    }
+    expect([...f.records.values()].map((record) => record.scope.epoch)).toEqual(
+      [latestEpoch],
+    );
+    expect(
+      JSON.stringify([...f.records.values()][0].recoverySources),
+    ).toContain(text);
+    const reopened = await f.open(f.actorID, latestEpoch);
+    expect(JSON.stringify(reopened.client.getSnapshot().recovery)).toContain(
+      text,
+    );
+    await f.close(reopened.client);
+  },
+);
 it("revocation during epoch persistence cannot reopen the closed session", async () => {
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();

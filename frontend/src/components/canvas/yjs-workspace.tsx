@@ -534,7 +534,7 @@ function CollaborativeEditor({
                         view.recoveryRemaining > 0) && (
                         <CanvasLocalDrafts
                           sources={view.recovery}
-                          otherSessions={view.recoveryRemaining}
+                          remainingDrafts={view.recoveryRemaining}
                           writable={
                             view.writable && view.connected && !view.dirty
                           }
