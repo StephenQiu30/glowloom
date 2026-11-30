@@ -2,7 +2,13 @@
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { getMediaPreview, listMediaLibrary } from "@/api/media";
 import type { RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -22,11 +28,11 @@ export type DirectorProjectAssetsProps = {
   objectKind: DirectorAssetObjectKind;
   search: string;
   disabled?: boolean;
-  guard: () => void;
-  onSelect: (
-    assets: API.AssetSummary[],
-    kind: DirectorAssetObjectKind,
-  ) => Promise<void> | void;
+  beginSelection: (
+    kind: "model" | "image",
+    objectKind: DirectorAssetObjectKind,
+    controller: AbortController,
+  ) => (asset: API.AssetSummary) => void;
 };
 export function DirectorProjectAssets(props: DirectorProjectAssetsProps) {
   return (
@@ -44,8 +50,7 @@ function ProjectAssets({
   objectKind,
   search,
   disabled,
-  guard,
-  onSelect,
+  beginSelection,
 }: DirectorProjectAssetsProps) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [items, setItems] = useState<API.AssetSummary[]>([]),
@@ -58,11 +63,18 @@ function ProjectAssets({
   const active = useRef<AbortController | null>(null),
     busy = useRef(false);
   const action = useRef<AbortController | null>(null);
-  const latest = useRef({ disabled, objectKind, guard, onSelect });
-  useEffect(() => {
-    latest.current = { disabled, objectKind, guard, onSelect };
-  }, [disabled, objectKind, guard, onSelect]);
-  useEffect(() => () => action.current?.abort(), []);
+  const latest = useRef({ disabled, objectKind });
+  useLayoutEffect(() => {
+    latest.current = { disabled, objectKind };
+  }, [disabled, objectKind]);
+  useLayoutEffect(
+    () => () => {
+      const pending = action.current;
+      action.current = null;
+      pending?.abort();
+    },
+    [],
+  );
   const load = useCallback(
     async (index: number, signal: AbortSignal) => {
       if (signal.aborted) return;
@@ -142,17 +154,23 @@ function ProjectAssets({
     }
   }
   async function select(asset: API.AssetSummary) {
-    if (action.current || latest.current.disabled || !context.isCurrent())
-      return;
+    if (action.current || disabled || !context.isCurrent()) return;
     const controller = new AbortController();
     const { signal, isCurrent } = context.withSignal(controller.signal);
+    function finish() {
+      signal.removeEventListener("abort", finish);
+      controller.abort();
+      if (action.current === controller) {
+        action.current = null;
+        setSelecting(false);
+      }
+    }
     action.current = controller;
+    signal.addEventListener("abort", finish, { once: true });
     setSelecting(true);
     setError("");
-    const openingKind = latest.current.objectKind;
-    const openingGuard = latest.current.guard;
     try {
-      openingGuard();
+      const place = beginSelection(kind, objectKind, controller);
       if (!isCurrent()) return;
       const receipt = await getMediaPreview(
         { pid: projectID, asset_id: asset.id! },
@@ -161,7 +179,7 @@ function ProjectAssets({
       if (!isCurrent()) return;
       if (
         latest.current.disabled ||
-        latest.current.objectKind !== openingKind ||
+        latest.current.objectKind !== objectKind ||
         !receipt.asset ||
         receipt.asset?.id !== asset.id ||
         receipt.asset.project_id !== projectID ||
@@ -169,18 +187,12 @@ function ProjectAssets({
         receipt.asset.revision !== asset.revision
       )
         throw new Error("素材或编辑权限已变化，请重新选择");
-      openingGuard();
-      latest.current.guard();
-      if (!isCurrent()) return;
-      await latest.current.onSelect([receipt.asset], openingKind);
+      place(receipt.asset);
     } catch (cause) {
       if (isCurrent())
         setError(cause instanceof Error ? cause.message : "素材无法放置");
     } finally {
-      if (action.current === controller) {
-        action.current = null;
-        if (!controller.signal.aborted) setSelecting(false);
-      }
+      finish();
     }
   }
   return (

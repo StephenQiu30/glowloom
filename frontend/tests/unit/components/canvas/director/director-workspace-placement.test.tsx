@@ -25,8 +25,13 @@ const captured = vi.hoisted(() => ({
   importer: null as DirectorImportDialogProps | null,
   picker: null as ComponentProps<typeof ProjectAssetDialog> | null,
   preview: vi.fn(),
+  list: vi.fn(),
+  embeddedAssets: false,
 }));
-vi.mock("@/api/media", () => ({ getMediaPreview: captured.preview }));
+vi.mock("@/api/media", () => ({
+  getMediaPreview: captured.preview,
+  listMediaLibrary: captured.list,
+}));
 vi.mock("@/api/canvases", () => ({
   readDirectorRecovery: vi.fn().mockResolvedValue({ draft: null }),
   saveDirectorRecovery: vi.fn().mockResolvedValue({ revision: 1 }),
@@ -34,9 +39,18 @@ vi.mock("@/api/canvases", () => ({
 }));
 vi.mock(
   "@/components/canvas-editor/director/director-project-assets.tsx",
-  () => ({
-    DirectorProjectAssets: () => null,
-  }),
+  async (importOriginal) => {
+    const { DirectorProjectAssets } =
+      await importOriginal<
+        typeof import("@/components/canvas-editor/director/director-project-assets.tsx")
+      >();
+    return {
+      DirectorProjectAssets: (
+        props: ComponentProps<typeof DirectorProjectAssets>,
+      ) =>
+        captured.embeddedAssets ? <DirectorProjectAssets {...props} /> : null,
+    };
+  },
 );
 vi.mock("next/dynamic", () => ({
   default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
@@ -209,7 +223,9 @@ beforeEach(() => {
   captured.viewport = null;
   captured.importer = null;
   captured.picker = null;
+  captured.embeddedAssets = false;
   captured.preview.mockReset();
+  captured.list.mockReset();
 });
 afterEach(cleanup);
 
@@ -586,3 +602,69 @@ it("keeps an active canvas background failure retryable", async () => {
   expect(client.changeDirector).toHaveBeenCalledOnce();
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
 });
+
+it.each(["model", "panorama"] as const)(
+  "嵌入素材的 %s 选择跨代次后立即失效，新选择可继续",
+  async (kind) => {
+    captured.embeddedAssets = true;
+    const asset = {
+      ...model,
+      kind: kind === "model" ? "model" : "image",
+      file_name: "项目验证素材",
+      revision: 1,
+    };
+    captured.list.mockResolvedValue({
+      current_actor_id: projectID,
+      current_org_id: projectID,
+      library_id: projectID,
+      revision: 1,
+      scope: { kind: "project", project_id: projectID },
+      page: 1,
+      page_size: 20,
+      total: 1,
+      items: [
+        {
+          id: asset.id,
+          asset_id: asset.id,
+          kind: asset.kind,
+          catalog_state: "active",
+          media: asset,
+        },
+      ],
+    });
+    const { client, changeScope, scene } = mount();
+    if (kind === "panorama") {
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "背景" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "全景背景" }), {
+        button: 0,
+        ctrlKey: false,
+      });
+    }
+    const old = pendingPreview();
+    const pick = await screen.findByRole("button", { name: /项目验证素材/ });
+    fireEvent.click(pick);
+    const oldSignal = previewSignal();
+    changeScope("epoch");
+    expect(oldSignal?.aborted).toBe(true);
+    const current = pendingPreview();
+    fireEvent.click(pick);
+    expect(captured.preview).toHaveBeenCalledTimes(2);
+    await act(async () => old.resolve({ asset }));
+    expect(client.changeDirector).not.toHaveBeenCalled();
+    expect(captured.viewport!.placement).toBeUndefined();
+    changeScope("conflict");
+    await act(async () => current.resolve({ asset }));
+    if (kind === "model") act(() => captured.viewport!.onPlace!([1, 0, 2]));
+    expect(client.changeDirector).toHaveBeenCalledTimes(1);
+    expect(client.changeDirector.mock.calls[0][3]).toBe("new-epoch");
+    expect(scene().background).toBe("#ffffff");
+    expect(
+      kind === "model"
+        ? scene().objects[0].asset_id
+        : scene().panorama?.asset_id,
+    ).toBe(asset.id);
+  },
+);

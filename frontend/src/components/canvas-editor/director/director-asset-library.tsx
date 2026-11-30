@@ -23,6 +23,7 @@ import { DirectorAssetPreview } from "./director-asset-preview.tsx";
 import {
   DirectorProjectAssets,
   type DirectorAssetObjectKind,
+  type DirectorProjectAssetsProps,
 } from "./director-project-assets.tsx";
 import "./director-asset-library.css";
 
@@ -33,7 +34,7 @@ export type DirectorAssetLibraryProps = {
   tab: "actors" | "objects" | "backgrounds";
   disabled?: boolean;
   refreshKey?: number;
-  guard: () => void;
+  beginProjectSelection: DirectorProjectAssetsProps["beginSelection"];
   onActor: (id: string) => void;
   onPrimitive: (primitive: string) => void;
   onBuiltinModel: (model: DirectorBuiltinModel) => void;
@@ -42,10 +43,6 @@ export type DirectorAssetLibraryProps = {
     kind: "model" | "image",
     objectKind: DirectorAssetObjectKind,
   ) => void;
-  onProjectAssets: (
-    assets: API.AssetSummary[],
-    kind: DirectorAssetObjectKind,
-  ) => Promise<void> | void;
   onCanvasPicker: (kind: "billboard" | "panorama") => void;
 };
 export function DirectorAssetLibrary(props: DirectorAssetLibraryProps) {
@@ -152,8 +149,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
           objectKind={objectKind}
           search={search}
           disabled={disabled}
-          guard={props.guard}
-          onSelect={props.onProjectAssets}
+          beginSelection={props.beginProjectSelection}
         />
       )}
       {tab === "actors" && filter === "all" && (

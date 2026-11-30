@@ -39,13 +39,12 @@ function mount(
     previewsVisible: true,
     tab,
     disabled,
-    guard: vi.fn(),
+    beginProjectSelection: vi.fn(),
     onActor: vi.fn(),
     onPrimitive: vi.fn(),
     onBuiltinModel: vi.fn(),
     onLocalImport: vi.fn(),
     onProjectPicker: vi.fn(),
-    onProjectAssets: vi.fn(),
     onCanvasPicker: vi.fn(),
   };
   render(<DirectorAssetLibrary {...props} />);

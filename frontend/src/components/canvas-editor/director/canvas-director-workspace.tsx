@@ -97,6 +97,7 @@ import {
 import { useIsMobile } from "@/hooks/use-mobile";
 import { getMediaPreview } from "@/api/media";
 import { DirectorAssetLibrary } from "./director-asset-library.tsx";
+import type { DirectorAssetObjectKind } from "./director-project-assets.tsx";
 import { saveAs } from "file-saver";
 import {
   useDirectorRecovery,
@@ -395,7 +396,7 @@ function DirectorWorkspace({
     [tab, setTab] = useState("actors"),
     [picker, setPicker] = useState<{
       kind: "model" | "image";
-      objectKind: "actor" | "model" | "billboard" | "panorama";
+      objectKind: DirectorAssetObjectKind;
       epoch: string | null;
       mode: DirectorMode;
       projectID: string;
@@ -874,18 +875,37 @@ function DirectorWorkspace({
       setPlaying(false);
     }
   }
-  const openAssetPicker = (
+  function projectAssetScope(
     kind: "model" | "image",
-    objectKind: "actor" | "model" | "billboard" | "panorama",
-  ) => {
-    setPicker({
+    objectKind: DirectorAssetObjectKind,
+  ): NonNullable<typeof picker> {
+    return {
       kind,
       objectKind,
       epoch: client.getDocumentEpoch(),
-      mode: scene.mode ?? "static",
+      mode: scene?.mode ?? "static",
       projectID,
+    };
+  }
+  function beginProjectSelection(
+    kind: "model" | "image",
+    objectKind: DirectorAssetObjectKind,
+    controller: AbortController,
+  ) {
+    const scope = projectAssetScope(kind, objectKind);
+    importBaseline(scope);
+    const unsubscribe = client.subscribe(() => {
+      const current = client.getSnapshot();
+      if (
+        client.getDocumentEpoch() !== scope.epoch ||
+        !current.writable ||
+        current.migration
+      )
+        controller.abort();
     });
-  };
+    controller.signal.addEventListener("abort", unsubscribe, { once: true });
+    return (asset: API.AssetSummary) => placeProjectAssets([asset], scope);
+  }
   return (
     <section
       className={`canvas-director ${compact ? "director-compact" : ""}`}
@@ -1260,13 +1280,7 @@ function DirectorWorkspace({
                 refreshKey={assetRefresh}
                 tab={tab as "actors" | "objects" | "backgrounds"}
                 disabled={readOnly || !!motionPreview}
-                guard={() => {
-                  importBaseline({
-                    epoch: client.getDocumentEpoch(),
-                    mode: scene.mode ?? "static",
-                    projectID,
-                  });
-                }}
+                beginProjectSelection={beginProjectSelection}
                 onActor={(id) => {
                   if (raw) {
                     setPlacement({
@@ -1314,18 +1328,8 @@ function DirectorWorkspace({
                     projectID,
                   })
                 }
-                onProjectPicker={openAssetPicker}
-                onProjectAssets={(assets, objectKind) =>
-                  placeProjectAssets(assets, {
-                    kind:
-                      objectKind === "panorama" || objectKind === "billboard"
-                        ? "image"
-                        : "model",
-                    objectKind,
-                    epoch: client.getDocumentEpoch(),
-                    mode: scene.mode ?? "static",
-                    projectID,
-                  })
+                onProjectPicker={(kind, objectKind) =>
+                  setPicker(projectAssetScope(kind, objectKind))
                 }
                 onCanvasPicker={(kind) => {
                   cancelBackgroundRequest();
