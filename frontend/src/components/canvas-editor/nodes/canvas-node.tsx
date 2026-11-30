@@ -125,8 +125,9 @@ type CanvasNodeProps = {
   groupChildCount?: number;
   isGroupDropTarget?: boolean;
   batchExpanded?: boolean;
-  onMouseDown: (event: React.MouseEvent, nodeId: string) => void;
-  onSelectCapture?: (event: React.MouseEvent, nodeId: string) => void;
+  onDragPointerDown: (event: React.PointerEvent, nodeId: string) => void;
+  onDragMultiClick: (event: React.MouseEvent) => void;
+  onSelectCapture?: (event: React.PointerEvent, nodeId: string) => void;
   onHoverStart: (nodeId: string) => void;
   onHoverEnd: (nodeId: string) => void;
   onConnectStart: (
@@ -224,7 +225,8 @@ export const CanvasNode = React.memo(function CanvasNode({
   groupChildCount = 0,
   isGroupDropTarget = false,
   batchExpanded = false,
-  onMouseDown,
+  onDragPointerDown,
+  onDragMultiClick,
   onSelectCapture,
   onHoverStart,
   onHoverEnd,
@@ -548,7 +550,7 @@ export const CanvasNode = React.memo(function CanvasNode({
               setHovered(false);
               onHoverEnd(data.id);
             }}
-            onMouseDownCapture={(event) => {
+            onPointerDownCapture={(event) => {
               if (!referenceSelectionState) onSelectCapture?.(event, data.id);
             }}
             onContextMenu={(event) => {
@@ -568,11 +570,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                   transform: `scale(${1 / scale})`,
                   transformOrigin: "top left",
                 }}
-                onMouseDown={(event) => {
+                onMouseDown={onDragMultiClick}
+                onPointerDown={(event) => {
                   event.stopPropagation();
-                  if (!isEditingTitle) onMouseDown(event, data.id);
+                  if (!isEditingTitle) onDragPointerDown(event, data.id);
                 }}
-                onPointerDown={(event) => event.stopPropagation()}
               >
                 {isEditingTitle ? (
                   <Input
@@ -673,9 +675,16 @@ export const CanvasNode = React.memo(function CanvasNode({
                     ? `0 0 0 1px color-mix(in srgb, ${selectionBlue} 33%, transparent)`
                     : undefined,
               }}
-              onMouseDown={(event) => {
-                if (!referenceSelectionState) onMouseDown(event, data.id);
-                else if (
+              onMouseDown={onDragMultiClick}
+              onPointerDown={(event) => {
+                if (!referenceSelectionState) {
+                  if (
+                    !(event.target instanceof Element) ||
+                    event.target.closest("button")
+                  )
+                    return;
+                  onDragPointerDown(event, data.id);
+                } else if (
                   event.button === 0 &&
                   referenceSelectionState === "available"
                 ) {

@@ -16,7 +16,9 @@ import { layoutCanvasSelection } from "../lib/canvas-selection-layout.ts";
 import { CanvasTextActions } from "../nodes/canvas-text-actions.tsx";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { canvasConnectionHandles } from "../constants/canvas-input-ports.ts";
-import { isCanvasShortcut } from "../lib/canvas-keyboard.ts";
+import { hasCanvasOverlay, isCanvasShortcut } from "../lib/canvas-keyboard.ts";
+import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
+import { useCanvasGestureClicks } from "./use-canvas-gesture-clicks.ts";
 import {
   containerKind,
   containerDescendantIDs,
@@ -375,6 +377,13 @@ function applyGeneratedVideo(
 
 const subscribeToMount = () => () => {};
 
+type CanvasPointerCapture = { pointerID: number; target: Element };
+
+function releaseCanvasPointer({ pointerID, target }: CanvasPointerCapture) {
+  if (target.hasPointerCapture?.(pointerID))
+    target.releasePointerCapture(pointerID);
+}
+
 export default function CanvasPage({
   project,
   documentIntegration,
@@ -452,8 +461,13 @@ function InfiniteCanvasPage({
 
   const applyingHistoryRef = useRef(false);
   const historyPausedRef = useRef(false);
-  const nodeDraggingRef = useRef(false);
-  const nodeDragSessionRef = useRef<CanvasNodeDragSession | null>(null);
+  const nodeDragRef = useRef<
+    | (CanvasPointerCapture & {
+        awaitingMousePress: boolean;
+        session: CanvasNodeDragSession;
+      })
+    | null
+  >(null);
   const releasedDragSessionRef = useRef<CanvasNodeDragSession | null>(null);
   /** A click-drag that may turn out to be the first half of a double-click. */
   const recentClickDragRef = useRef<{
@@ -646,6 +660,11 @@ function InfiniteCanvasPage({
   }, [composing, nodes, dialogNodeId]);
   const pressedCanvasPointers = useRef(new Set<number>());
   const [pointerActive, setPointerActive] = useState(false);
+  const releasePressedPointer = useCallback((event: PointerEvent) => {
+    const pressed = pressedCanvasPointers.current;
+    if (pressed.delete(event.pointerId) && pressed.size === 0)
+      setPointerActive(false);
+  }, []);
   const measureMedia = useCanvasMediaSize(
     nodes,
     !documentIntegration?.frozen &&
@@ -655,25 +674,20 @@ function InfiniteCanvasPage({
     setNodes,
   );
   useEffect(() => {
-    const pressed = pressedCanvasPointers.current;
-    const releasePointer = (event: PointerEvent) => {
-      if (pressed.delete(event.pointerId) && pressed.size === 0)
-        setPointerActive(false);
-    };
     const clearPointers = () => {
-      pressed.clear();
+      pressedCanvasPointers.current.clear();
       setPointerActive(false);
     };
     // A control can consume the release before it bubbles back to the window.
-    window.addEventListener("pointerup", releasePointer, true);
-    window.addEventListener("pointercancel", releasePointer, true);
+    window.addEventListener("pointerup", releasePressedPointer, true);
+    window.addEventListener("pointercancel", releasePressedPointer, true);
     window.addEventListener("blur", clearPointers);
     return () => {
-      window.removeEventListener("pointerup", releasePointer, true);
-      window.removeEventListener("pointercancel", releasePointer, true);
+      window.removeEventListener("pointerup", releasePressedPointer, true);
+      window.removeEventListener("pointercancel", releasePressedPointer, true);
       window.removeEventListener("blur", clearPointers);
     };
-  }, []);
+  }, [releasePressedPointer]);
 
   useEffect(() => {
     const runs = documentIntegration?.generation?.runs;
@@ -828,7 +842,48 @@ function InfiniteCanvasPage({
   const connectionStartRef = useRef<ConnectionGesture | null>(null);
   const [connectionDragging, setConnectionDragging] = useState(false);
   const connectionTargetNodeIdRef = useRef(connectionTargetNodeId);
-  const selectionBoxRef = useRef(selectionBox);
+  const selectionGestureRef = useRef<
+    | (CanvasPointerCapture & {
+        box: SelectionBox;
+        initialConnectionID: string | null;
+        initialToolbarNodeID: string | null;
+      })
+    | null
+  >(null);
+  const hasGraphGesture = useCallback(
+    () => !!(nodeDragRef.current || selectionGestureRef.current),
+    [],
+  );
+  const {
+    clearPressClick,
+    finishPressClick,
+    ignorePressClick,
+    onClickCapture,
+    onContextMenuCapture,
+    onDoubleClickCapture,
+    wasClickRejected,
+  } = useCanvasGestureClicks(hasGraphGesture);
+  const endSelectionBox = useCallback(() => {
+    const gesture = selectionGestureRef.current;
+    if (!gesture) return null;
+    selectionGestureRef.current = null;
+    setSelectionBox(null);
+    releaseCanvasPointer(gesture);
+    return gesture;
+  }, []);
+  const cancelSelectionBox = useCallback(
+    (ignoreNativeClick = true) => {
+      const gesture = endSelectionBox();
+      if (!gesture) return false;
+      if (ignoreNativeClick)
+        ignorePressClick(gesture.pointerID, gesture.target);
+      setSelectedNodeIds(new Set(gesture.box.initialSelectedNodeIds));
+      setSelectedConnectionId(gesture.initialConnectionID);
+      setToolbarNodeId(gesture.initialToolbarNodeID);
+      return true;
+    },
+    [endSelectionBox, ignorePressClick],
+  );
   const pendingConnectionCreateRef = useRef(pendingConnectionCreate);
   const generationRequestsRef = useRef(
     new Map<string, CanvasGenerationRequest>(),
@@ -1209,10 +1264,6 @@ function InfiniteCanvasPage({
     pendingConnectionCreate,
   ]);
 
-  useLayoutEffect(() => {
-    selectionBoxRef.current = selectionBox;
-  }, [selectionBox]);
-
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1262,7 +1313,7 @@ function InfiniteCanvasPage({
   const keepNodeToolbar = useCallback(
     (nodeId: string) => {
       if (
-        nodeDraggingRef.current ||
+        nodeDragRef.current ||
         nodeImageSettingsOpen ||
         !selectedNodeIdsRef.current.has(nodeId)
       )
@@ -1828,7 +1879,7 @@ function InfiniteCanvasPage({
     // Keep active editors and expanded batches mounted outside their root bounds.
     const pinnedIds = new Set([...selectedNodeIds, ...expandedBatchNodeIds]);
     if (isNodeDragging)
-      nodeDragSessionRef.current?.movedIds.forEach((id) => pinnedIds.add(id));
+      nodeDragRef.current?.session.movedIds.forEach((id) => pinnedIds.add(id));
     if (dialogNodeId) pinnedIds.add(dialogNodeId);
     pinnedIds.forEach((id) => {
       const node = nodeById.get(id);
@@ -1872,8 +1923,8 @@ function InfiniteCanvasPage({
         );
         const dragging =
           isNodeDragging &&
-          (nodeDragSessionRef.current?.movedIds.has(from.id) ||
-            nodeDragSessionRef.current?.movedIds.has(to.id));
+          (nodeDragRef.current?.session.movedIds.has(from.id) ||
+            nodeDragRef.current?.session.movedIds.has(to.id));
         const inView =
           bounds.right >= viewBounds.left &&
           bounds.left <= viewBounds.right &&
@@ -1886,9 +1937,22 @@ function InfiniteCanvasPage({
   useLayoutEffect(() => {
     releasedDragSessionRef.current?.settle(nodes, connections);
     releasedDragSessionRef.current = null;
-    nodeDragSessionRef.current?.refresh(nodes, connections);
+    nodeDragRef.current?.session.refresh(nodes, connections);
   }, [nodes, connections, isNodeDragging, selectedNodeIds, showConnections]);
-  useEffect(() => () => nodeDragSessionRef.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      const drag = nodeDragRef.current;
+      const selection = selectionGestureRef.current;
+      nodeDragRef.current = null;
+      selectionGestureRef.current = null;
+      if (drag) {
+        drag.session.cancel();
+        releaseCanvasPointer(drag);
+      }
+      if (selection) releaseCanvasPointer(selection);
+    },
+    [],
+  );
   // The toolbar follows a single selected node selected by click, creation, marquee, or keyboard.
   // It stays hidden for multi-selection and while isNodeDragging is true.
   const singleSelectedNodeId =
@@ -2411,11 +2475,11 @@ function InfiniteCanvasPage({
     setSelectedNodeIds(new Set());
     setSelectedConnectionId(null);
     setContextMenu(null);
-    setSelectionBox(null);
+    endSelectionBox();
     setHoveredNodeId(null);
     setToolbarNodeId(null);
     setDialogNodeId(null);
-  }, [cancelPendingConnectionCreate]);
+  }, [cancelPendingConnectionCreate, endSelectionBox]);
 
   const clearCanvas = useCallback(() => {
     setNodes([]);
@@ -2705,8 +2769,14 @@ function InfiniteCanvasPage({
   };
   const exportCurrentProject = () => message.info("项目导出尚未开放");
 
-  const handleCanvasMouseDown = useCallback(
+  const handleBackgroundPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (
+        event.button !== 0 ||
+        selectionGestureRef.current ||
+        nodeDragRef.current
+      )
+        return;
       setContextMenu(null);
       setNodeCreatePosition(null);
       setHoveredNodeId(null);
@@ -2717,8 +2787,6 @@ function InfiniteCanvasPage({
         connectingParamsRef.current?.tap
       )
         cancelPendingConnectionCreate();
-      if (event.button !== 0) return;
-
       const world = screenToCanvas(event.clientX, event.clientY);
       const nextSelectionBox = {
         startWorldX: world.x,
@@ -2726,11 +2794,16 @@ function InfiniteCanvasPage({
         currentWorldX: world.x,
         currentWorldY: world.y,
         additive: event.shiftKey,
-        initialSelectedNodeIds: event.shiftKey
-          ? Array.from(selectedNodeIdsRef.current)
-          : [],
+        initialSelectedNodeIds: Array.from(selectedNodeIdsRef.current),
       };
-      selectionBoxRef.current = nextSelectionBox;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      selectionGestureRef.current = {
+        target: event.currentTarget,
+        pointerID: event.pointerId,
+        box: nextSelectionBox,
+        initialConnectionID: selectedConnectionId,
+        initialToolbarNodeID: toolbarNodeId,
+      };
       setSelectionBox(nextSelectionBox);
       if (!event.shiftKey) {
         setSelectedNodeIds(new Set());
@@ -2738,7 +2811,12 @@ function InfiniteCanvasPage({
 
       setSelectedConnectionId(null);
     },
-    [cancelPendingConnectionCreate, screenToCanvas],
+    [
+      cancelPendingConnectionCreate,
+      screenToCanvas,
+      selectedConnectionId,
+      toolbarNodeId,
+    ],
   );
 
   // Selection-only logic shared by the bubbling drag entry point and outer capture handler.
@@ -2765,15 +2843,27 @@ function InfiniteCanvasPage({
     [],
   );
 
-  // Capture-phase selection lets any inner element, including textarea or iframe, select the node and show its toolbar.
-  // It only selects; body onMouseDown still starts dragging, so text selection inside editors does not drag the node.
-  // Cache the capture result for the following bubbling drag handler to avoid applying shift-selection twice.
-  const pendingSelectionRef = useRef<Set<string> | null>(null);
+  // The capture handler selects for inner controls. Only the same native event
+  // may use that selection to start a drag in the bubbling handler.
+  const pendingSelectionRef = useRef<{
+    event: PointerEvent;
+    nodes: Set<string>;
+  } | null>(null);
   const handleNodeSelectCapture = useCallback(
-    (event: ReactMouseEvent, nodeId: string) => {
-      if (event.button !== 0) return;
+    (event: ReactPointerEvent, nodeId: string) => {
+      if (
+        event.button !== 0 ||
+        nodeDragRef.current ||
+        selectionGestureRef.current
+      )
+        return;
       const element = event.target instanceof Element ? event.target : null;
-      if (element?.closest("[data-canvas-connection-handle]")) return;
+      if (
+        !element ||
+        !event.currentTarget.contains(element) ||
+        element.closest("[data-canvas-connection-handle]")
+      )
+        return;
       const current = connectingParamsRef.current;
       if (current?.tap) {
         event.preventDefault();
@@ -2787,31 +2877,37 @@ function InfiniteCanvasPage({
       setSelectedConnectionId(null);
       if (isMobile) setDialogNodeId((open) => (open === nodeId ? open : null));
       const { nextSelected } = selectNodeByEvent(event, nodeId);
-      pendingSelectionRef.current = nextSelected;
+      pendingSelectionRef.current = {
+        event: event.nativeEvent,
+        nodes: nextSelected,
+      };
     },
     [connectNodes, isMobile, selectNodeByEvent, setConnecting],
   );
 
-  const handleNodeMouseDown = useCallback(
-    (event: ReactMouseEvent, nodeId: string) => {
+  const handleNodePointerDown = useCallback(
+    (event: ReactPointerEvent, nodeId: string) => {
       event.stopPropagation();
+      const target = event.target;
       if (
         event.button !== 0 ||
+        nodeDragRef.current ||
+        selectionGestureRef.current ||
         integrationRef.current?.frozen ||
-        !containerRef.current
+        !containerRef.current ||
+        !(target instanceof Element) ||
+        !event.currentTarget.contains(target) ||
+        target.closest(
+          "input,textarea,select,a,[contenteditable='true'],[data-canvas-no-pan]",
+        )
       )
         return;
-      // The second press of a double-click must not start a second drag; the
-      // first press is reverted by the double-click handler if it only jittered.
-      if (event.detail > 1) {
-        nodeDragSessionRef.current?.cancel();
-        return;
-      }
-      // Capture already selected the node; this only starts dragging, with a fallback selection if capture did not run.
       const currentNodes = nodesRef.current;
+      const selected = pendingSelectionRef.current;
       const nextSelected =
-        pendingSelectionRef.current ??
-        selectNodeByEvent(event, nodeId).nextSelected;
+        selected?.event === event.nativeEvent
+          ? selected.nodes
+          : selectNodeByEvent(event, nodeId).nextSelected;
       pendingSelectionRef.current = null;
       const dragIds = new Set(nextSelected);
       currentNodes.forEach((node) => {
@@ -2821,8 +2917,8 @@ function InfiniteCanvasPage({
             dragIds.add(id);
         }
       });
-      nodeDragSessionRef.current?.cancel();
-      nodeDragSessionRef.current = new CanvasNodeDragSession({
+      target.setPointerCapture(event.pointerId);
+      const session = new CanvasNodeDragSession({
         container: containerRef.current,
         nodes: currentNodes,
         connections: connectionsRef.current,
@@ -2832,28 +2928,72 @@ function InfiniteCanvasPage({
         snap: snapToGridRef.current,
         onDropTarget: setDropTargetGroupId,
       });
+      nodeDragRef.current = {
+        target,
+        pointerID: event.pointerId,
+        awaitingMousePress: event.pointerType === "mouse",
+        session,
+      };
       historyPausedRef.current = true;
-      nodeDraggingRef.current = true;
       setIsNodeDragging(true);
     },
     [selectNodeByEvent],
   );
 
+  const endNodeDrag = useCallback(() => {
+    const drag = nodeDragRef.current;
+    if (!drag) return null;
+    nodeDragRef.current = null;
+    releaseCanvasPointer(drag);
+    historyPausedRef.current = false;
+    setIsNodeDragging(false);
+    setDropTargetGroupId(null);
+    return drag;
+  }, []);
+
+  const cancelNodeDrag = useCallback(
+    (ignoreNativeClick = true) => {
+      const drag = endNodeDrag();
+      if (!drag) return false;
+      if (ignoreNativeClick) ignorePressClick(drag.pointerID, drag.target);
+      drag.session.cancel();
+      return true;
+    },
+    [endNodeDrag, ignorePressClick],
+  );
+
+  const handleDragMultiClick = useCallback(
+    (event: ReactMouseEvent) => {
+      // Pointer events don't carry the native mouse click count. A repeated press
+      // must leave the preceding click-drag available to the double-click handler.
+      const drag = nodeDragRef.current;
+      if (
+        event.button !== 0 ||
+        !drag?.awaitingMousePress ||
+        drag.target !== event.target
+      )
+        return;
+      drag.awaitingMousePress = false;
+      if (event.detail > 1 && !wasClickRejected(event.target))
+        cancelNodeDrag(false);
+    },
+    [cancelNodeDrag, wasClickRejected],
+  );
+
   const finishNodeDrag = useCallback(
-    (clientX?: number, clientY?: number) => {
-      const session = nodeDragSessionRef.current;
-      if (!session) return;
+    (event: PointerEvent) => {
+      if (nodeDragRef.current?.pointerID !== event.pointerId) return;
+      const drag = endNodeDrag();
+      if (!drag) return;
+      const { session } = drag;
       const positions = session.finish(
-        clientX != null && clientY != null
-          ? { x: clientX, y: clientY }
-          : undefined,
+        { x: event.clientX, y: event.clientY },
         viewportRef.current.k,
         snapToGridRef.current,
       );
       const wasClick = !positions && session.initialPositions.size === 1;
       const clickedNodeId = session.initialPositions.keys().next().value;
       const movedIds = session.movedIds;
-      nodeDragSessionRef.current = null;
       releasedDragSessionRef.current = positions ? session : null;
       recentClickDragRef.current = positions
         ? {
@@ -2872,10 +3012,6 @@ function InfiniteCanvasPage({
           }
         : null;
 
-      historyPausedRef.current = false;
-      nodeDraggingRef.current = false;
-      setIsNodeDragging(false);
-      setDropTargetGroupId(null);
       if (positions) {
         setNodes((prev) => {
           const moved = applyCanvasDragPositions(prev, positions);
@@ -2911,30 +3047,16 @@ function InfiniteCanvasPage({
         }
       }
     },
-    [isMobile, setNodes],
+    [endNodeDrag, isMobile, setNodes],
   );
 
   useLayoutEffect(() => {
-    if (!documentIntegration?.frozen || !nodeDragSessionRef.current) return;
-    nodeDragSessionRef.current.cancel();
-    nodeDragSessionRef.current = null;
-    historyPausedRef.current = false;
-    nodeDraggingRef.current = false;
-    setIsNodeDragging(false);
-    setDropTargetGroupId(null);
-  }, [documentIntegration?.frozen]);
+    if (documentIntegration?.frozen) cancelNodeDrag();
+  }, [cancelNodeDrag, documentIntegration?.frozen]);
 
   const handleGlobalMouseMove = useCallback(
     (event: MouseEvent) => {
-      if (nodeDragSessionRef.current) {
-        nodeDragSessionRef.current.move(
-          { x: event.clientX, y: event.clientY },
-          viewportRef.current.k,
-          snapToGridRef.current,
-        );
-        return;
-      }
-
+      if (nodeDragRef.current) return;
       const connection = connectingParamsRef.current;
       if (
         connection &&
@@ -2965,18 +3087,17 @@ function InfiniteCanvasPage({
     [getConnectionDropTarget, screenToCanvas],
   );
 
-  const handleGlobalPointerMove = useCallback(
+  const updateSelectionBox = useCallback(
     (event: PointerEvent) => {
-      const currentSelection = selectionBoxRef.current;
-      if (!currentSelection) return;
-
-      if (event.buttons === 0) {
-        selectionBoxRef.current = null;
-        setSelectionBox(null);
-        return;
-      }
-
+      const gesture = selectionGestureRef.current;
+      if (!gesture || gesture.pointerID !== event.pointerId) return;
+      const currentSelection = gesture.box;
       const world = screenToCanvas(event.clientX, event.clientY);
+      if (
+        world.x === currentSelection.currentWorldX &&
+        world.y === currentSelection.currentWorldY
+      )
+        return;
       const rectX = Math.min(currentSelection.startWorldX, world.x);
       const rectY = Math.min(currentSelection.startWorldY, world.y);
       const rectW = Math.abs(world.x - currentSelection.startWorldX);
@@ -3004,7 +3125,7 @@ function InfiniteCanvasPage({
         currentWorldX: world.x,
         currentWorldY: world.y,
       };
-      selectionBoxRef.current = nextSelectionBox;
+      gesture.box = nextSelectionBox;
       setSelectionBox(nextSelectionBox);
       setSelectedNodeIds(nextSelected);
     },
@@ -3013,12 +3134,8 @@ function InfiniteCanvasPage({
 
   const handleGlobalMouseUp = useCallback(
     (event: MouseEvent) => {
-      finishNodeDrag(event.clientX, event.clientY);
-
-      selectionBoxRef.current = null;
-      setSelectionBox(null);
-
       if (
+        nodeDragRef.current ||
         pendingConnectionCreateRef.current ||
         connectingParamsRef.current?.tap
       )
@@ -3130,7 +3247,6 @@ function InfiniteCanvasPage({
       showImageInfo,
       connectNodes,
       connectDomainNodes,
-      finishNodeDrag,
       getConnectionDropTarget,
       screenToCanvas,
       setConnecting,
@@ -3138,32 +3254,100 @@ function InfiniteCanvasPage({
   );
 
   useEffect(() => {
-    const handlePointerUp = (event: PointerEvent) =>
-      finishNodeDrag(event.clientX, event.clientY);
-    const cancelNodeDrag = () => {
-      finishNodeDrag();
-      if (!pendingConnectionCreateRef.current) setConnecting(null);
-    };
     window.addEventListener("mousemove", handleGlobalMouseMove);
     window.addEventListener("mouseup", handleGlobalMouseUp);
-    window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", cancelNodeDrag);
-    window.addEventListener("blur", cancelNodeDrag);
-    window.addEventListener("pointermove", handleGlobalPointerMove);
     return () => {
       window.removeEventListener("mousemove", handleGlobalMouseMove);
       window.removeEventListener("mouseup", handleGlobalMouseUp);
-      window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", cancelNodeDrag);
-      window.removeEventListener("blur", cancelNodeDrag);
-      window.removeEventListener("pointermove", handleGlobalPointerMove);
+    };
+  }, [handleGlobalMouseMove, handleGlobalMouseUp]);
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.buttons === 0) {
+        releasePressedPointer(event);
+        finishPressClick(event.pointerId);
+      }
+      const drag = nodeDragRef.current;
+      if (drag?.pointerID === event.pointerId) {
+        drag.awaitingMousePress = false;
+        if (event.buttons === 0) cancelNodeDrag(false);
+        else
+          drag.session.move(
+            { x: event.clientX, y: event.clientY },
+            viewportRef.current.k,
+            snapToGridRef.current,
+          );
+      } else if (selectionGestureRef.current?.pointerID === event.pointerId) {
+        if (event.buttons === 0) cancelSelectionBox(false);
+        else updateSelectionBox(event);
+      }
+    };
+    const handlePointerUp = (event: PointerEvent) => {
+      finishPressClick(event.pointerId);
+      finishNodeDrag(event);
+      if (selectionGestureRef.current?.pointerID !== event.pointerId) return;
+      updateSelectionBox(event);
+      endSelectionBox();
+    };
+    const cancelPointer = (event: PointerEvent) => {
+      const physicalCancel = event.type === "pointercancel";
+      if (physicalCancel) clearPressClick(event.pointerId);
+      const ownsEvent = (owner: CanvasPointerCapture | null) =>
+        !!owner &&
+        owner.pointerID === event.pointerId &&
+        (physicalCancel ||
+          owner.target === event.target ||
+          !owner.target.isConnected);
+      if (ownsEvent(nodeDragRef.current)) cancelNodeDrag(!physicalCancel);
+      if (ownsEvent(selectionGestureRef.current))
+        cancelSelectionBox(!physicalCancel);
+      if (
+        physicalCancel &&
+        !nodeDragRef.current &&
+        !selectionGestureRef.current &&
+        !pendingConnectionCreateRef.current
+      )
+        setConnecting(null);
+    };
+    const handleBlur = () => {
+      cancelNodeDrag();
+      cancelSelectionBox();
+      if (!pendingConnectionCreateRef.current) setConnecting(null);
+    };
+    const handleFocusIn = (event: FocusEvent) => {
+      if (
+        !(event.target instanceof Node) ||
+        containerRef.current?.contains(event.target)
+      )
+        return;
+      cancelNodeDrag();
+      cancelSelectionBox();
+    };
+    window.addEventListener("pointerup", handlePointerUp, true);
+    window.addEventListener("pointercancel", cancelPointer, true);
+    window.addEventListener("lostpointercapture", cancelPointer, true);
+    window.addEventListener("blur", handleBlur);
+    window.addEventListener("focusin", handleFocusIn);
+    window.addEventListener("pointermove", handlePointerMove, true);
+    return () => {
+      window.removeEventListener("pointerup", handlePointerUp, true);
+      window.removeEventListener("pointercancel", cancelPointer, true);
+      window.removeEventListener("lostpointercapture", cancelPointer, true);
+      window.removeEventListener("blur", handleBlur);
+      window.removeEventListener("focusin", handleFocusIn);
+      window.removeEventListener("pointermove", handlePointerMove, true);
     };
   }, [
+    cancelNodeDrag,
+    cancelSelectionBox,
+    clearPressClick,
+    endSelectionBox,
     finishNodeDrag,
-    handleGlobalMouseMove,
-    handleGlobalMouseUp,
-    handleGlobalPointerMove,
+    finishPressClick,
+    releasePressedPointer,
     setConnecting,
+    updateSelectionBox,
   ]);
 
   const createTextNodeFromClipboard = useCallback(
@@ -3208,6 +3392,17 @@ function InfiniteCanvasPage({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.repeat &&
+        !isImeComposing(event) &&
+        !hasCanvasOverlay(document) &&
+        (cancelNodeDrag() || cancelSelectionBox())
+      ) {
+        event.preventDefault();
+        return;
+      }
       if (integrationRef.current?.frozen) return;
       if (!isCanvasShortcut(event)) return;
 
@@ -3272,6 +3467,7 @@ function InfiniteCanvasPage({
       }
 
       if (isModifierShortcut && !event.altKey && key === "a") {
+        endSelectionBox();
         event.preventDefault();
         const hidden = hiddenContainerMemberIDs(nodesRef.current);
         setSelectedNodeIds(
@@ -3283,7 +3479,6 @@ function InfiniteCanvasPage({
         );
         setSelectedConnectionId(null);
         setContextMenu(null);
-        setSelectionBox(null);
         return;
       }
 
@@ -3344,7 +3539,6 @@ function InfiniteCanvasPage({
         setSelectedConnectionId(null);
         setContextMenu(null);
         setNodeCreatePosition(null);
-        setSelectionBox(null);
         setConnecting(null);
         setHoveredNodeId(null);
         setToolbarNodeId(null);
@@ -3359,10 +3553,13 @@ function InfiniteCanvasPage({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    cancelNodeDrag,
+    cancelSelectionBox,
     copySelectedNodes,
     duplicateNode,
     deleteConnection,
     deleteNodes,
+    endSelectionBox,
     groupSelection,
     pasteCopiedNodes,
     pasteSystemClipboard,
@@ -3384,7 +3581,12 @@ function InfiniteCanvasPage({
       sourceNodeIds: string[] = [],
     ) => {
       event.stopPropagation();
-      if (event.button !== 0 || integrationRef.current?.frozen) return;
+      if (
+        event.button !== 0 ||
+        hasGraphGesture() ||
+        integrationRef.current?.frozen
+      )
+        return;
       if (
         !admitCanvasConnectionGraph(integrationRef.current, {
           nodes: nodesRef.current,
@@ -3431,7 +3633,14 @@ function InfiniteCanvasPage({
       setConnectionTargetNodeId(null);
       setSelectedConnectionId(null);
     },
-    [connectNodes, isMobile, screenToCanvas, setConnecting, message],
+    [
+      connectNodes,
+      hasGraphGesture,
+      isMobile,
+      screenToCanvas,
+      setConnecting,
+      message,
+    ],
   );
 
   const handleNodeResize = useCallback(
@@ -6025,7 +6234,7 @@ function InfiniteCanvasPage({
   // during click, hover, or viewport changes, which is especially expensive for Markdown. These useCallback values
   // and their memoized map/handler dependencies remain stable during interaction, so unchanged nodes do not rerender.
   const handleNodeHoverStart = useCallback((nodeId: string) => {
-    if (nodeDraggingRef.current) return;
+    if (nodeDragRef.current) return;
     setHoveredNodeId(nodeId);
   }, []);
   const handleNodeHoverEnd = useCallback((nodeId: string) => {
@@ -6343,14 +6552,26 @@ function InfiniteCanvasPage({
         // React portal events also reach this owner. Only the canvas can claim a press.
         if (
           !(target instanceof Element) ||
-          !event.currentTarget.contains(target) ||
-          target.closest("[data-canvas-no-zoom]")
+          !event.currentTarget.contains(target)
         )
           return;
-        const pressed = pressedCanvasPointers.current;
-        if (pressed.size === 0) setPointerActive(true);
-        pressed.add(event.pointerId);
+        clearPressClick(event.pointerId);
+        if (!target.closest("[data-canvas-no-zoom]")) {
+          const pressed = pressedCanvasPointers.current;
+          if (pressed.size === 0) setPointerActive(true);
+          pressed.add(event.pointerId);
+        }
+        if (hasGraphGesture() && containerRef.current?.contains(target)) {
+          ignorePressClick(event.pointerId, target);
+          // Prevent the secondary press from generating a compatibility mousedown
+          // on ports and resize handles that manage their own pointer events.
+          event.preventDefault();
+          event.stopPropagation();
+        }
       }}
+      onClickCapture={onClickCapture}
+      onContextMenuCapture={onContextMenuCapture}
+      onDoubleClickCapture={onDoubleClickCapture}
     >
       {cinemaCreate && (
         <CinemaKitPicker
@@ -6419,8 +6640,8 @@ function InfiniteCanvasPage({
             setViewport(next);
             setContextMenu(null);
           }}
-          onCanvasMouseDown={(event) => {
-            if (!referencePickerNodeId) handleCanvasMouseDown(event);
+          onBackgroundPointerDown={(event) => {
+            if (!referencePickerNodeId) handleBackgroundPointerDown(event);
           }}
           onCanvasDeselect={referencePickerNodeId ? undefined : deselectCanvas}
           onNodeDoubleClick={(nodeId) => {
@@ -6669,7 +6890,8 @@ function InfiniteCanvasPage({
                     source,
                   )
                 }
-                onMouseDown={handleNodeMouseDown}
+                onDragPointerDown={handleNodePointerDown}
+                onDragMultiClick={handleDragMultiClick}
                 onSelectCapture={handleNodeSelectCapture}
                 onHoverStart={handleNodeHoverStart}
                 onHoverEnd={handleNodeHoverEnd}

@@ -140,3 +140,243 @@ it("defers a decoded image's geometry until the last pointer is released", () =>
   });
   expect(onChange.mock.lastCall?.[1]).toBe(true);
 });
+
+function renderDraggableNode(type: "image" | "text" = "image") {
+  const node = {
+    id: "draggable-image",
+    title: "拖动图片",
+    type,
+    position: { x: 20, y: 30 },
+    width: 120,
+    height: 100,
+  };
+  const editor = renderEditor([node]);
+  const element = screen.getByRole("group", { name: /拖动图片/ });
+  const body = element.querySelector(".canvas-node-body")!;
+  const start = {
+    pointerId: 41,
+    pointerType: "mouse",
+    clientX: 45,
+    clientY: 55,
+    buttons: 1,
+  };
+  const press = () => {
+    fireEvent.pointerDown(body, start);
+    fireEvent.mouseDown(body, { ...start, detail: 1 });
+  };
+  return { ...editor, node, element, body, start, press };
+}
+
+it("only commits a node drag using the owning pointer's final coordinates", () => {
+  const { onChange, node, body, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 68, clientY: 75 });
+  fireEvent.mouseMove(window, { ...start, clientX: 68, clientY: 75 });
+  fireEvent.pointerDown(body, {
+    ...start,
+    pointerId: 42,
+    pointerType: "touch",
+  });
+  fireEvent.pointerMove(window, { ...start, pointerId: 42, clientX: 175 });
+  fireEvent.mouseDown(body, { detail: 2 });
+  fireEvent.pointerCancel(window, { ...start, pointerId: 99 });
+  fireEvent.pointerUp(window, { ...start, pointerId: 42, clientX: 200 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 93,
+    clientY: 79,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 68,
+    y: 54,
+  });
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it.each([
+  "pointercancel",
+  "lostpointercapture",
+  "blur",
+  "focus leaves",
+  "Escape",
+])("restores a moved node on %s", (reason) => {
+  const { onChange, surface, node, body, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
+  fireEvent.mouseMove(window, { ...start, clientX: 93, clientY: 79 });
+  if (reason === "blur") fireEvent.blur(window);
+  else if (reason === "focus leaves")
+    fireEvent.focusIn(screen.getByRole("button", { name: "独立控件" }));
+  else if (reason === "Escape") fireEvent.keyDown(surface, { key: "Escape" });
+  else if (reason === "lostpointercapture")
+    fireEvent.lostPointerCapture(body, start);
+  else fireEvent.pointerCancel(window, start);
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 141,
+    clientY: 127,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("keeps the box and its original selection owned by the first pointer", () => {
+  const { surface, element } = renderDraggableNode();
+  const selection = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  const box = () =>
+    surface.querySelector(
+      "svg:has(> rect[stroke-dasharray][width='100%'])",
+    ) as SVGElement | null;
+  const start = {
+    pointerId: 51,
+    pointerType: "mouse",
+    clientX: 2,
+    clientY: 3,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(surface, start);
+  fireEvent.pointerMove(window, { ...start, clientX: 110, clientY: 120 });
+  expect(box()?.style.width).toBe("108px");
+  expect(selection()).toMatch(/^已选中/);
+
+  fireEvent.pointerDown(surface, {
+    ...start,
+    pointerId: 52,
+    clientX: 200,
+    clientY: 220,
+  });
+  fireEvent.pointerMove(window, { ...start, pointerId: 52, clientX: 340 });
+  fireEvent.pointerUp(window, { ...start, pointerId: 52, buttons: 0 });
+  fireEvent.mouseUp(window);
+  expect(fireEvent.click(element, { detail: 1 })).toBe(false);
+  expect(box()?.style.width).toBe("108px");
+  expect(selection()).toMatch(/^已选中/);
+
+  fireEvent.keyDown(surface, { key: "Escape" });
+  expect(box()).toBeNull();
+  expect(selection()).not.toMatch(/^已选中/);
+  fireEvent.pointerMove(window, { ...start, clientX: 115, clientY: 115 });
+  expect(box()).toBeNull();
+  expect(selection()).not.toMatch(/^已选中/);
+
+  fireEvent.pointerUp(window, { ...start, buttons: 0 });
+  fireEvent.pointerDown(surface, start);
+  fireEvent.pointerUp(window, {
+    ...start,
+    clientX: 110,
+    clientY: 120,
+    buttons: 0,
+  });
+  expect(selection()).toMatch(/^已选中/);
+  fireEvent.pointerDown(surface, start);
+  expect(selection()).not.toMatch(/^已选中/);
+  fireEvent.lostPointerCapture(surface, start);
+  expect(box()).toBeNull();
+  expect(selection()).toMatch(/^已选中/);
+});
+
+it("blocks a foreign press's click even when its release follows the owner", () => {
+  const { surface, element } = renderDraggableNode();
+  const owner = {
+    pointerId: 61,
+    pointerType: "touch",
+    clientX: 2,
+    clientY: 3,
+    buttons: 1,
+  };
+  const foreign = {
+    pointerId: 62,
+    pointerType: "mouse",
+    clientX: 70,
+    clientY: 80,
+    buttons: 1,
+  };
+  fireEvent.pointerDown(surface, owner);
+  fireEvent.pointerMove(window, { ...owner, clientX: 110, clientY: 120 });
+  const port = element.querySelector("[data-canvas-connection-handle]")!;
+  expect(fireEvent.pointerDown(port, foreign)).toBe(false);
+  expect(fireEvent.contextMenu(element)).toBe(false);
+  fireEvent.pointerUp(window, {
+    ...owner,
+    clientX: 110,
+    clientY: 120,
+    buttons: 0,
+  });
+  fireEvent.pointerUp(port, { ...foreign, buttons: 0 });
+  const click = () =>
+    new PointerEvent("click", {
+      ...foreign,
+      detail: 1,
+      bubbles: true,
+      cancelable: true,
+    });
+  expect(fireEvent(port, click())).toBe(false);
+  expect(fireEvent(port, click())).toBe(true);
+});
+
+it("reopens the document gate when the owner returns with no buttons pressed", () => {
+  const { onChange, node, start, press } = renderDraggableNode();
+  press();
+  fireEvent.pointerMove(window, { ...start, clientX: 93, clientY: 79 });
+  fireEvent.pointerMove(window, {
+    ...start,
+    clientX: 93,
+    clientY: 79,
+    buttons: 0,
+  });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+  expect(onChange.mock.lastCall?.[1]).toBe(true);
+});
+
+it("allows a no-zoom node surface to drag and leaves its buttons actionable", () => {
+  const { body, node, onChange, start } = renderDraggableNode();
+  const panel = document.createElement("div");
+  panel.dataset.canvasNoZoom = "";
+  const button = document.createElement("button");
+  const clicked = vi.fn();
+  button.addEventListener("click", clicked);
+  panel.append(button);
+  body.append(panel);
+
+  fireEvent.pointerDown(button, start);
+  fireEvent.pointerUp(window, { ...start, clientX: 85, buttons: 0 });
+  fireEvent.click(button, { detail: 1 });
+  expect(clicked).toHaveBeenCalledOnce();
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
+
+  fireEvent.pointerDown(panel, start);
+  fireEvent.pointerUp(window, { ...start, clientX: 85, buttons: 0 });
+  expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual({
+    x: 60,
+    y: 30,
+  });
+});
+
+it("ignores the native click and double-click from a canceled press, then permits a fresh double-click", () => {
+  const { body, element, surface, start, press } = renderDraggableNode("text");
+  const status = () =>
+    document.getElementById(element.getAttribute("aria-describedby")!)
+      ?.textContent;
+  press();
+  fireEvent.keyDown(surface, { key: "Escape" });
+  fireEvent.pointerUp(body, { ...start, buttons: 0 });
+  expect(fireEvent.click(body, { detail: 1 })).toBe(false);
+
+  fireEvent.pointerDown(body, start);
+  fireEvent.mouseDown(body, { detail: 2 });
+  fireEvent.pointerUp(body, { ...start, buttons: 0 });
+  expect(fireEvent.click(body, { detail: 2 })).toBe(true);
+  expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(false);
+  expect(status()).not.toContain("正在编辑");
+
+  fireEvent.click(body, { detail: 1 });
+  fireEvent.click(body, { detail: 2 });
+  expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(true);
+  expect(status()).toContain("正在编辑");
+});

@@ -32,7 +32,7 @@ type InfiniteCanvasProps = {
   onViewportChange: (viewport: ViewportTransform) => void;
   onViewportPreview?: (viewport: ViewportTransform) => void;
   onViewportMotionChange?: (moving: boolean) => void;
-  onCanvasMouseDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
+  onBackgroundPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onCanvasDeselect?: () => void;
   onCanvasDoubleClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
   onNodeDoubleClick?: (nodeId: string) => void;
@@ -68,7 +68,7 @@ export function InfiniteCanvas({
   onViewportChange,
   onViewportPreview,
   onViewportMotionChange,
-  onCanvasMouseDown,
+  onBackgroundPointerDown,
   onCanvasDeselect,
   onCanvasDoubleClick,
   onNodeDoubleClick,
@@ -265,8 +265,7 @@ export function InfiniteCanvas({
     if (event.eventPhase === 1) return;
     if (event.button === 0 && isBackgroundClick) {
       event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      onCanvasMouseDown?.(event);
+      onBackgroundPointerDown?.(event);
     }
   };
 
