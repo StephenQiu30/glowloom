@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/adapter/credentialseal"
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
@@ -61,11 +62,19 @@ type Runtime struct {
 	DB              *gorm.DB
 	Provider        application.Provider
 	Sealer          gatewayhttp.Sealer
+	VideoTokenMeter func(context.Context, domain.VideoTokenTerms) (int64, error)
 }
 
 // New composes the gateway transport and credential cryptography.
 func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	r := &Runtime{DB: database}
+	if cfg.AgentVideoMeteringEnabled {
+		meter, err := runtimeclient.NewVideoTokenMeter(cfg.AgentOrigin, cfg.AgentServiceToken)
+		if err != nil {
+			return nil, err
+		}
+		r.VideoTokenMeter = meter
+	}
 	if cfg.CredentialPrivateKeyPEM != "" || cfg.CredentialPrivateKeyFile != "" {
 		private, err := cfg.CredentialPrivateBytes()
 		if err != nil {

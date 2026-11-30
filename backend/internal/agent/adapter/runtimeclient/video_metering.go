@@ -1,0 +1,51 @@
+package runtimeclient
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+)
+
+// NewVideoTokenMeter connects the Go quote path to the Agent model runtime.
+func NewVideoTokenMeter(origin, token string) (func(context.Context, domain.VideoTokenTerms) (int64, error), error) {
+	transport, err := newGRPCTransport(origin, token)
+	if err != nil {
+		return nil, err
+	}
+	return transport.estimateVideoTokens, nil
+}
+
+func (g *grpcTransport) estimateVideoTokens(ctx context.Context, terms domain.VideoTokenTerms) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+
+	conn, err := g.dial()
+	if err != nil {
+		return 0, fmt.Errorf("%w: connect Agent video meter: %w", domain.ErrUnavailable, err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	result, err := agentpb.NewAiRuntimeGatewayClient(conn).EstimateVideoTokens(g.outgoingContext(ctx), &agentpb.EstimateVideoTokensRequest{
+		DurationSeconds: terms.Seconds,
+		Width:           terms.Geometry.Width,
+		Height:          terms.Geometry.Height,
+		FramesPerSecond: terms.FramesPerSecond,
+		PixelsPerToken:  terms.PixelsPerToken,
+		MinimumTokens:   terms.MinimumTokens,
+		MaximumTokens:   terms.MaximumTokens,
+	})
+	switch status.Code(err) {
+	case codes.OK:
+		return result.GetTokens(), nil
+	case codes.InvalidArgument:
+		return 0, domain.ErrInvalid
+	default:
+		return 0, fmt.Errorf("%w: estimate video tokens: %w", domain.ErrUnavailable, err)
+	}
+}

@@ -23,6 +23,16 @@ type VideoGeometry struct {
 	Height int64 `json:"height"`
 }
 
+// VideoTokenTerms is the meter input derived from a published model and normalized request.
+type VideoTokenTerms struct {
+	Geometry        VideoGeometry
+	Seconds         int64
+	FramesPerSecond int64
+	PixelsPerToken  int64
+	MinimumTokens   int64
+	MaximumTokens   int64
+}
+
 func (m VideoMetering) valid(limit int64) bool {
 	if m.Resolution == "" || m.FramesPerSecond <= 0 || m.PixelsPerToken <= 0 ||
 		m.MinimumTokens < 0 || m.MinimumTokens > limit || len(m.Geometries) == 0 {
@@ -36,11 +46,11 @@ func (m VideoMetering) valid(limit int64) bool {
 	return true
 }
 
-// EstimateVideo prices only fixed-duration, no-video-input profiles.
-func (m Model) EstimateVideo(in MediaInput) (int64, error) {
+// VideoTokenTerms resolves the approved geometry and bounds for a fixed-duration output.
+func (m Model) VideoTokenTerms(in MediaInput) (VideoTokenTerms, error) {
 	v := m.VideoMetering
 	if v == nil || !v.valid(m.MaxOutput) {
-		return 0, ErrInvalid
+		return VideoTokenTerms{}, ErrInvalid
 	}
 	resolution, _ := in.Params["resolution"].(string)
 	ratio, _ := in.Params["ratio"].(string)
@@ -48,11 +58,23 @@ func (m Model) EstimateVideo(in MediaInput) (int64, error) {
 	seconds, integer := in.Params["duration"].(float64)
 	if resolution != v.Resolution || !ok || !integer || seconds <= 0 ||
 		seconds > 1<<40 || seconds != float64(int64(seconds)) {
+		return VideoTokenTerms{}, ErrInvalid
+	}
+	return VideoTokenTerms{
+		Geometry: size, Seconds: int64(seconds), FramesPerSecond: v.FramesPerSecond,
+		PixelsPerToken: v.PixelsPerToken, MinimumTokens: v.MinimumTokens, MaximumTokens: m.MaxOutput,
+	}, nil
+}
+
+// Estimate calculates the estimate locally for callers still on the Go execution path.
+func (v VideoTokenTerms) Estimate() (int64, error) {
+	if v.Seconds <= 0 || v.Geometry.Width <= 0 || v.Geometry.Height <= 0 ||
+		v.FramesPerSecond <= 0 || v.PixelsPerToken <= 0 || v.MinimumTokens < 0 {
 		return 0, ErrInvalid
 	}
-	quantity, err := ceil(videoFrameTokens(int64(seconds), size, v.FramesPerSecond, v.PixelsPerToken))
+	quantity, err := ceil(videoFrameTokens(v.Seconds, v.Geometry, v.FramesPerSecond, v.PixelsPerToken))
 	quantity = max(quantity, v.MinimumTokens)
-	if err != nil || quantity <= 0 || quantity > m.MaxOutput {
+	if err != nil || quantity <= 0 || quantity > v.MaximumTokens {
 		return 0, ErrInvalid
 	}
 	return quantity, nil

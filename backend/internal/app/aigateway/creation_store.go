@@ -47,6 +47,16 @@ func (c Creation) store(tx *gorm.DB, a identity.Principal) *pg.Store {
 	return pg.New(tx, a, c.auth()).WithRunLimit(c.RunLimit).WithWorkerPermit(c.Permit)
 }
 
+func (c Creation) prepare(ctx context.Context, model domain.Model, a identity.Principal, project uuid.UUID, key string, raw json.RawMessage) (domain.Call, error) {
+	meter := c.Runtime.VideoTokenMeter
+	if meter == nil {
+		return application.Prepare(model, a.ID, a.ScopeID, project, c.Run, key, c.origin(), raw)
+	}
+	return application.PrepareWithVideoMeter(model, a.ID, a.ScopeID, project, c.Run, key, c.origin(), raw, func(terms domain.VideoTokenTerms) (int64, error) {
+		return meter(ctx, terms)
+	})
+}
+
 func canonical(v any) []byte {
 	raw, _ := json.Marshal(v)
 	normalized, err := domain.CanonicalJSON(raw)
@@ -162,7 +172,7 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		call, err := application.Prepare(model, a.ID, a.ScopeID, p, c.Run, "creation/"+key, c.origin(), raw)
+		call, err := c.prepare(ctx, model, a, p, "creation/"+key, raw)
 		if err != nil {
 			return err
 		}

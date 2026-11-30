@@ -69,7 +69,7 @@ func (c Creation) Estimate(ctx context.Context, a identity.Principal, p uuid.UUI
 				}
 			}
 			raw := canonical(domain.MediaInput{Model: m.Name, Capability: m.Capability, Mode: *d.Mode, Prompt: compiled.Prompt, Params: params, References: refs, OutputCount: 1})
-			call, err := application.Prepare(m, a.ID, a.ScopeID, p, uuid.Nil, "estimate", "creation", raw)
+			call, err := c.prepare(ctx, m, a, p, "estimate", raw)
 			if err != nil {
 				return err
 			}

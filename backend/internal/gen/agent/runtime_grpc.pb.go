@@ -917,3 +917,109 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "glowloom/agent/runtime.proto",
 }
+
+const (
+	AiRuntimeGateway_EstimateVideoTokens_FullMethodName = "/glowloom.agent.AiRuntimeGateway/EstimateVideoTokens"
+)
+
+// AiRuntimeGatewayClient is the client API for AiRuntimeGateway service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// AiRuntimeGateway serves model execution capabilities independently of conversation runs.
+type AiRuntimeGatewayClient interface {
+	EstimateVideoTokens(ctx context.Context, in *EstimateVideoTokensRequest, opts ...grpc.CallOption) (*EstimateVideoTokensResponse, error)
+}
+
+type aiRuntimeGatewayClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAiRuntimeGatewayClient(cc grpc.ClientConnInterface) AiRuntimeGatewayClient {
+	return &aiRuntimeGatewayClient{cc}
+}
+
+func (c *aiRuntimeGatewayClient) EstimateVideoTokens(ctx context.Context, in *EstimateVideoTokensRequest, opts ...grpc.CallOption) (*EstimateVideoTokensResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EstimateVideoTokensResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_EstimateVideoTokens_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AiRuntimeGatewayServer is the server API for AiRuntimeGateway service.
+// All implementations must embed UnimplementedAiRuntimeGatewayServer
+// for forward compatibility.
+//
+// AiRuntimeGateway serves model execution capabilities independently of conversation runs.
+type AiRuntimeGatewayServer interface {
+	EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error)
+	mustEmbedUnimplementedAiRuntimeGatewayServer()
+}
+
+// UnimplementedAiRuntimeGatewayServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAiRuntimeGatewayServer struct{}
+
+func (UnimplementedAiRuntimeGatewayServer) EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EstimateVideoTokens not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) mustEmbedUnimplementedAiRuntimeGatewayServer() {}
+func (UnimplementedAiRuntimeGatewayServer) testEmbeddedByValue()                          {}
+
+// UnsafeAiRuntimeGatewayServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AiRuntimeGatewayServer will
+// result in compilation errors.
+type UnsafeAiRuntimeGatewayServer interface {
+	mustEmbedUnimplementedAiRuntimeGatewayServer()
+}
+
+func RegisterAiRuntimeGatewayServer(s grpc.ServiceRegistrar, srv AiRuntimeGatewayServer) {
+	// If the following call panics, it indicates UnimplementedAiRuntimeGatewayServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AiRuntimeGateway_ServiceDesc, srv)
+}
+
+func _AiRuntimeGateway_EstimateVideoTokens_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EstimateVideoTokensRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).EstimateVideoTokens(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_EstimateVideoTokens_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).EstimateVideoTokens(ctx, req.(*EstimateVideoTokensRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AiRuntimeGateway_ServiceDesc is the grpc.ServiceDesc for AiRuntimeGateway service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "glowloom.agent.AiRuntimeGateway",
+	HandlerType: (*AiRuntimeGatewayServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "EstimateVideoTokens",
+			Handler:    _AiRuntimeGateway_EstimateVideoTokens_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "glowloom/agent/runtime.proto",
+}

@@ -13,6 +13,12 @@ import (
 
 // Prepare accepts a documented native subset. Unsupported fields fail before funds or I/O.
 func Prepare(model domain.Model, actor, scope, project, run uuid.UUID, key, origin string, raw json.RawMessage) (domain.Call, error) {
+	return PrepareWithVideoMeter(model, actor, scope, project, run, key, origin, raw, nil)
+}
+
+// PrepareWithVideoMeter meters normalized video input through estimateVideo when configured.
+// Go continues to validate the model, the input and the published confirmation limit.
+func PrepareWithVideoMeter(model domain.Model, actor, scope, project, run uuid.UUID, key, origin string, raw json.RawMessage, estimateVideo func(domain.VideoTokenTerms) (int64, error)) (domain.Call, error) {
 	now := time.Now()
 	c := domain.Call{ID: uuid.New(), Actor: actor, Scope: scope, Project: project, Run: run, Key: key, Origin: origin, Model: model, Deadline: now.Add(180 * time.Second)}
 	if model.Validate() != nil || len(raw) > 1<<20 || key == "" || len(key) > 160 {
@@ -25,7 +31,7 @@ func Prepare(model domain.Model, actor, scope, project, run uuid.UUID, key, orig
 		return prepareEmbedding(c, raw)
 	}
 	if model.Protocol == "media" {
-		return prepareMedia(c, raw)
+		return prepareMedia(c, raw, estimateVideo)
 	}
 	var fields map[string]json.RawMessage
 	dec := json.NewDecoder(bytes.NewReader(raw))

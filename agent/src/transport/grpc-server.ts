@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
+import { estimateVideoTokens } from '../business/video-metering.js';
 import { AgentError } from '../sessions/errors.js';
 import type {
   AgentApplication,
@@ -190,6 +191,9 @@ export async function startAgentGrpcServer(options: {
         AgentRuntime: grpc.ServiceClientConstructor & {
           service: grpc.ServiceDefinition;
         };
+        AiRuntimeGateway: grpc.ServiceClientConstructor & {
+          service: grpc.ServiceDefinition;
+        };
       };
     };
   };
@@ -198,6 +202,28 @@ export async function startAgentGrpcServer(options: {
   const server = new grpc.Server({
     'grpc.max_receive_message_length': maxMessageBytes,
     'grpc.max_send_message_length': maxMessageBytes,
+  });
+
+  server.addService(protoDescriptor.glowloom.agent.AiRuntimeGateway.service, {
+    EstimateVideoTokens(
+      call: grpc.ServerUnaryCall<unknown, { tokens: string }>,
+      callback: grpc.sendUnaryData<{ tokens: string }>,
+    ) {
+      const authError = verifyMetadata(call.metadata, expectedAuth);
+      if (authError) {
+        callback(authError);
+        return;
+      }
+      const tokens = estimateVideoTokens(call.request);
+      if (tokens === undefined) {
+        callback({
+          code: grpc.status.INVALID_ARGUMENT,
+          details: 'INVALID_VIDEO_METERING',
+        });
+        return;
+      }
+      callback(null, { tokens: tokens.toString() });
+    },
   });
 
   function guardUnary<Req>(

@@ -233,3 +233,23 @@ message HealthRequest {}
 message HealthResponse {
   string status = 1;
 }
+
+// AiRuntimeGateway serves model execution capabilities independently of conversation runs.
+service AiRuntimeGateway {
+  rpc EstimateVideoTokens(EstimateVideoTokensRequest) returns (EstimateVideoTokensResponse);
+}
+
+// Go supplies the normalized geometry and bounds from the published model version.
+message EstimateVideoTokensRequest {
+  int64 duration_seconds = 1;
+  int64 width = 2;
+  int64 height = 3;
+  int64 frames_per_second = 4;
+  int64 pixels_per_token = 5;
+  int64 minimum_tokens = 6;
+  int64 maximum_tokens = 7;
+}
+
+message EstimateVideoTokensResponse {
+  int64 tokens = 1;
+}

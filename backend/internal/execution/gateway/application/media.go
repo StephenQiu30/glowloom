@@ -13,7 +13,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-func prepareMedia(c domain.Call, raw json.RawMessage) (domain.Call, error) {
+func prepareMedia(c domain.Call, raw json.RawMessage, estimateVideo func(domain.VideoTokenTerms) (int64, error)) (domain.Call, error) {
 	var in domain.MediaInput
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -63,10 +63,20 @@ func prepareMedia(c domain.Call, raw json.RawMessage) (domain.Call, error) {
 		if err := c.Model.ValidateVideoInput(c.Project, in); err != nil {
 			return c, err
 		}
-		var err error
-		c.EstimatedVideoTokens, err = c.Model.EstimateVideo(in)
+		terms, err := c.Model.VideoTokenTerms(in)
 		if err != nil {
 			return c, err
+		}
+		if estimateVideo == nil {
+			c.EstimatedVideoTokens, err = terms.Estimate()
+		} else {
+			c.EstimatedVideoTokens, err = estimateVideo(terms)
+		}
+		if err != nil {
+			return c, err
+		}
+		if c.EstimatedVideoTokens <= 0 || c.EstimatedVideoTokens < terms.MinimumTokens || c.EstimatedVideoTokens > terms.MaximumTokens {
+			return c, domain.ErrInvalid
 		}
 		bound.Output = c.Model.MaxOutput
 	}

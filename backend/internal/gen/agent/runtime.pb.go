@@ -1993,6 +1993,143 @@ func (x *HealthResponse) GetStatus() string {
 	return ""
 }
 
+// Go supplies the normalized geometry and bounds from the published model version.
+type EstimateVideoTokensRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	DurationSeconds int64                  `protobuf:"varint,1,opt,name=duration_seconds,json=durationSeconds,proto3" json:"duration_seconds,omitempty"`
+	Width           int64                  `protobuf:"varint,2,opt,name=width,proto3" json:"width,omitempty"`
+	Height          int64                  `protobuf:"varint,3,opt,name=height,proto3" json:"height,omitempty"`
+	FramesPerSecond int64                  `protobuf:"varint,4,opt,name=frames_per_second,json=framesPerSecond,proto3" json:"frames_per_second,omitempty"`
+	PixelsPerToken  int64                  `protobuf:"varint,5,opt,name=pixels_per_token,json=pixelsPerToken,proto3" json:"pixels_per_token,omitempty"`
+	MinimumTokens   int64                  `protobuf:"varint,6,opt,name=minimum_tokens,json=minimumTokens,proto3" json:"minimum_tokens,omitempty"`
+	MaximumTokens   int64                  `protobuf:"varint,7,opt,name=maximum_tokens,json=maximumTokens,proto3" json:"maximum_tokens,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *EstimateVideoTokensRequest) Reset() {
+	*x = EstimateVideoTokensRequest{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EstimateVideoTokensRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EstimateVideoTokensRequest) ProtoMessage() {}
+
+func (x *EstimateVideoTokensRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EstimateVideoTokensRequest.ProtoReflect.Descriptor instead.
+func (*EstimateVideoTokensRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *EstimateVideoTokensRequest) GetDurationSeconds() int64 {
+	if x != nil {
+		return x.DurationSeconds
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetWidth() int64 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetHeight() int64 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetFramesPerSecond() int64 {
+	if x != nil {
+		return x.FramesPerSecond
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetPixelsPerToken() int64 {
+	if x != nil {
+		return x.PixelsPerToken
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetMinimumTokens() int64 {
+	if x != nil {
+		return x.MinimumTokens
+	}
+	return 0
+}
+
+func (x *EstimateVideoTokensRequest) GetMaximumTokens() int64 {
+	if x != nil {
+		return x.MaximumTokens
+	}
+	return 0
+}
+
+type EstimateVideoTokensResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tokens        int64                  `protobuf:"varint,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EstimateVideoTokensResponse) Reset() {
+	*x = EstimateVideoTokensResponse{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EstimateVideoTokensResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EstimateVideoTokensResponse) ProtoMessage() {}
+
+func (x *EstimateVideoTokensResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EstimateVideoTokensResponse.ProtoReflect.Descriptor instead.
+func (*EstimateVideoTokensResponse) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *EstimateVideoTokensResponse) GetTokens() int64 {
+	if x != nil {
+		return x.Tokens
+	}
+	return 0
+}
+
 var File_glowloom_agent_runtime_proto protoreflect.FileDescriptor
 
 const file_glowloom_agent_runtime_proto_rawDesc = "" +
@@ -2161,7 +2298,17 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\brecorded\x18\x01 \x01(\bR\brecorded\"\x0f\n" +
 	"\rHealthRequest\"(\n" +
 	"\x0eHealthResponse\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status2\xf5\t\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\"\x99\x02\n" +
+	"\x1aEstimateVideoTokensRequest\x12)\n" +
+	"\x10duration_seconds\x18\x01 \x01(\x03R\x0fdurationSeconds\x12\x14\n" +
+	"\x05width\x18\x02 \x01(\x03R\x05width\x12\x16\n" +
+	"\x06height\x18\x03 \x01(\x03R\x06height\x12*\n" +
+	"\x11frames_per_second\x18\x04 \x01(\x03R\x0fframesPerSecond\x12(\n" +
+	"\x10pixels_per_token\x18\x05 \x01(\x03R\x0epixelsPerToken\x12%\n" +
+	"\x0eminimum_tokens\x18\x06 \x01(\x03R\rminimumTokens\x12%\n" +
+	"\x0emaximum_tokens\x18\a \x01(\x03R\rmaximumTokens\"5\n" +
+	"\x1bEstimateVideoTokensResponse\x12\x16\n" +
+	"\x06tokens\x18\x01 \x01(\x03R\x06tokens2\xf5\t\n" +
 	"\fAgentRuntime\x12]\n" +
 	"\rCreateSession\x12$.glowloom.agent.CreateSessionRequest\x1a&.glowloom.agent.SessionPayloadResponse\x12[\n" +
 	"\fListSessions\x12#.glowloom.agent.ListSessionsRequest\x1a&.glowloom.agent.SessionPayloadResponse\x12W\n" +
@@ -2185,7 +2332,9 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\vReportUsage\x12\".glowloom.agent.ReportUsageRequest\x1a#.glowloom.agent.ReportUsageResponse\x12e\n" +
 	"\x10GetProjectDigest\x12'.glowloom.agent.GetProjectDigestRequest\x1a(.glowloom.agent.GetProjectDigestResponse\x12n\n" +
 	"\x13RecordApprovalAudit\x12*.glowloom.agent.RecordApprovalAuditRequest\x1a+.glowloom.agent.RecordApprovalAuditResponse\x12L\n" +
-	"\vCheckHealth\x12\x1d.glowloom.agent.HealthRequest\x1a\x1e.glowloom.agent.HealthResponseBLZJgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/agent;agentpbb\x06proto3"
+	"\vCheckHealth\x12\x1d.glowloom.agent.HealthRequest\x1a\x1e.glowloom.agent.HealthResponse2\x82\x01\n" +
+	"\x10AiRuntimeGateway\x12n\n" +
+	"\x13EstimateVideoTokens\x12*.glowloom.agent.EstimateVideoTokensRequest\x1a+.glowloom.agent.EstimateVideoTokensResponseBLZJgithub.com/StephenQiu30/glowloom-server/backend/internal/gen/agent;agentpbb\x06proto3"
 
 var (
 	file_glowloom_agent_runtime_proto_rawDescOnce sync.Once
@@ -2199,7 +2348,7 @@ func file_glowloom_agent_runtime_proto_rawDescGZIP() []byte {
 	return file_glowloom_agent_runtime_proto_rawDescData
 }
 
-var file_glowloom_agent_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_glowloom_agent_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_glowloom_agent_runtime_proto_goTypes = []any{
 	(*Identity)(nil),                    // 0: glowloom.agent.Identity
 	(*CreateSessionRequest)(nil),        // 1: glowloom.agent.CreateSessionRequest
@@ -2232,6 +2381,8 @@ var file_glowloom_agent_runtime_proto_goTypes = []any{
 	(*RecordApprovalAuditResponse)(nil), // 28: glowloom.agent.RecordApprovalAuditResponse
 	(*HealthRequest)(nil),               // 29: glowloom.agent.HealthRequest
 	(*HealthResponse)(nil),              // 30: glowloom.agent.HealthResponse
+	(*EstimateVideoTokensRequest)(nil),  // 31: glowloom.agent.EstimateVideoTokensRequest
+	(*EstimateVideoTokensResponse)(nil), // 32: glowloom.agent.EstimateVideoTokensResponse
 }
 var file_glowloom_agent_runtime_proto_depIdxs = []int32{
 	0,  // 0: glowloom.agent.CreateSessionRequest.identity:type_name -> glowloom.agent.Identity
@@ -2272,28 +2423,30 @@ var file_glowloom_agent_runtime_proto_depIdxs = []int32{
 	25, // 35: glowloom.agent.AgentBusiness.GetProjectDigest:input_type -> glowloom.agent.GetProjectDigestRequest
 	27, // 36: glowloom.agent.AgentBusiness.RecordApprovalAudit:input_type -> glowloom.agent.RecordApprovalAuditRequest
 	29, // 37: glowloom.agent.AgentBusiness.CheckHealth:input_type -> glowloom.agent.HealthRequest
-	15, // 38: glowloom.agent.AgentRuntime.CreateSession:output_type -> glowloom.agent.SessionPayloadResponse
-	15, // 39: glowloom.agent.AgentRuntime.ListSessions:output_type -> glowloom.agent.SessionPayloadResponse
-	15, // 40: glowloom.agent.AgentRuntime.GetSession:output_type -> glowloom.agent.SessionPayloadResponse
-	15, // 41: glowloom.agent.AgentRuntime.UpdateSession:output_type -> glowloom.agent.SessionPayloadResponse
-	16, // 42: glowloom.agent.AgentRuntime.StartRun:output_type -> glowloom.agent.RunPayloadResponse
-	16, // 43: glowloom.agent.AgentRuntime.ListRuns:output_type -> glowloom.agent.RunPayloadResponse
-	16, // 44: glowloom.agent.AgentRuntime.GetRun:output_type -> glowloom.agent.RunPayloadResponse
-	16, // 45: glowloom.agent.AgentRuntime.GetCurrentSubmission:output_type -> glowloom.agent.RunPayloadResponse
-	16, // 46: glowloom.agent.AgentRuntime.GetSubmission:output_type -> glowloom.agent.RunPayloadResponse
-	17, // 47: glowloom.agent.AgentRuntime.ListMessages:output_type -> glowloom.agent.MessagePayloadResponse
-	17, // 48: glowloom.agent.AgentRuntime.GetMessage:output_type -> glowloom.agent.MessagePayloadResponse
-	18, // 49: glowloom.agent.AgentRuntime.ApplyDecision:output_type -> glowloom.agent.DecisionPayloadResponse
-	14, // 50: glowloom.agent.AgentRuntime.StreamRunEvents:output_type -> glowloom.agent.RunEventFrame
-	30, // 51: glowloom.agent.AgentRuntime.CheckHealth:output_type -> glowloom.agent.HealthResponse
-	20, // 52: glowloom.agent.AgentBusiness.AuthorizeRun:output_type -> glowloom.agent.AuthorizeRunResponse
-	22, // 53: glowloom.agent.AgentBusiness.ReserveBudget:output_type -> glowloom.agent.ReserveBudgetResponse
-	24, // 54: glowloom.agent.AgentBusiness.ReportUsage:output_type -> glowloom.agent.ReportUsageResponse
-	26, // 55: glowloom.agent.AgentBusiness.GetProjectDigest:output_type -> glowloom.agent.GetProjectDigestResponse
-	28, // 56: glowloom.agent.AgentBusiness.RecordApprovalAudit:output_type -> glowloom.agent.RecordApprovalAuditResponse
-	30, // 57: glowloom.agent.AgentBusiness.CheckHealth:output_type -> glowloom.agent.HealthResponse
-	38, // [38:58] is the sub-list for method output_type
-	18, // [18:38] is the sub-list for method input_type
+	31, // 38: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:input_type -> glowloom.agent.EstimateVideoTokensRequest
+	15, // 39: glowloom.agent.AgentRuntime.CreateSession:output_type -> glowloom.agent.SessionPayloadResponse
+	15, // 40: glowloom.agent.AgentRuntime.ListSessions:output_type -> glowloom.agent.SessionPayloadResponse
+	15, // 41: glowloom.agent.AgentRuntime.GetSession:output_type -> glowloom.agent.SessionPayloadResponse
+	15, // 42: glowloom.agent.AgentRuntime.UpdateSession:output_type -> glowloom.agent.SessionPayloadResponse
+	16, // 43: glowloom.agent.AgentRuntime.StartRun:output_type -> glowloom.agent.RunPayloadResponse
+	16, // 44: glowloom.agent.AgentRuntime.ListRuns:output_type -> glowloom.agent.RunPayloadResponse
+	16, // 45: glowloom.agent.AgentRuntime.GetRun:output_type -> glowloom.agent.RunPayloadResponse
+	16, // 46: glowloom.agent.AgentRuntime.GetCurrentSubmission:output_type -> glowloom.agent.RunPayloadResponse
+	16, // 47: glowloom.agent.AgentRuntime.GetSubmission:output_type -> glowloom.agent.RunPayloadResponse
+	17, // 48: glowloom.agent.AgentRuntime.ListMessages:output_type -> glowloom.agent.MessagePayloadResponse
+	17, // 49: glowloom.agent.AgentRuntime.GetMessage:output_type -> glowloom.agent.MessagePayloadResponse
+	18, // 50: glowloom.agent.AgentRuntime.ApplyDecision:output_type -> glowloom.agent.DecisionPayloadResponse
+	14, // 51: glowloom.agent.AgentRuntime.StreamRunEvents:output_type -> glowloom.agent.RunEventFrame
+	30, // 52: glowloom.agent.AgentRuntime.CheckHealth:output_type -> glowloom.agent.HealthResponse
+	20, // 53: glowloom.agent.AgentBusiness.AuthorizeRun:output_type -> glowloom.agent.AuthorizeRunResponse
+	22, // 54: glowloom.agent.AgentBusiness.ReserveBudget:output_type -> glowloom.agent.ReserveBudgetResponse
+	24, // 55: glowloom.agent.AgentBusiness.ReportUsage:output_type -> glowloom.agent.ReportUsageResponse
+	26, // 56: glowloom.agent.AgentBusiness.GetProjectDigest:output_type -> glowloom.agent.GetProjectDigestResponse
+	28, // 57: glowloom.agent.AgentBusiness.RecordApprovalAudit:output_type -> glowloom.agent.RecordApprovalAuditResponse
+	30, // 58: glowloom.agent.AgentBusiness.CheckHealth:output_type -> glowloom.agent.HealthResponse
+	32, // 59: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:output_type -> glowloom.agent.EstimateVideoTokensResponse
+	39, // [39:60] is the sub-list for method output_type
+	18, // [18:39] is the sub-list for method input_type
 	18, // [18:18] is the sub-list for extension type_name
 	18, // [18:18] is the sub-list for extension extendee
 	0,  // [0:18] is the sub-list for field type_name
@@ -2311,9 +2464,9 @@ func file_glowloom_agent_runtime_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_glowloom_agent_runtime_proto_rawDesc), len(file_glowloom_agent_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
-			NumServices:   2,
+			NumServices:   3,
 		},
 		GoTypes:           file_glowloom_agent_runtime_proto_goTypes,
 		DependencyIndexes: file_glowloom_agent_runtime_proto_depIdxs,

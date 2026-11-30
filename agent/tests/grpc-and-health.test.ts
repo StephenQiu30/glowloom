@@ -22,7 +22,10 @@ import {
 
 const serviceToken = 't'.repeat(32);
 
-function loadRuntimeClient(address: string) {
+function loadRuntimeClient(
+  address: string,
+  service: 'AgentRuntime' | 'AiRuntimeGateway' = 'AgentRuntime',
+) {
   const dir = path.dirname(fileURLToPath(import.meta.url));
   const protoPath = path.resolve(
     dir,
@@ -37,9 +40,11 @@ function loadRuntimeClient(address: string) {
     oneofs: true,
   });
   const pkg = grpc.loadPackageDefinition(def) as {
-    glowloom: { agent: { AgentRuntime: grpc.ServiceClientConstructor } };
+    glowloom: {
+      agent: Record<typeof service, grpc.ServiceClientConstructor>;
+    };
   };
-  return new pkg.glowloom.agent.AgentRuntime(
+  return new pkg.glowloom.agent[service](
     address,
     grpc.credentials.createInsecure(),
   );
@@ -207,6 +212,59 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { status: string; service: string };
     expect(body).toEqual({ status: 'ok', service: 'agent' });
+  });
+
+  it('meters a Seedance video without opening an Agent run', async () => {
+    const client = loadRuntimeClient(
+      grpcServer.address,
+      'AiRuntimeGateway',
+    ) as unknown as grpc.Client & {
+      EstimateVideoTokens(
+        input: Record<string, string>,
+        metadata: grpc.Metadata,
+        callback: (
+          error: grpc.ServiceError | null,
+          reply?: { tokens: string },
+        ) => void,
+      ): void;
+    };
+    const input = {
+      duration_seconds: '5',
+      width: '1280',
+      height: '720',
+      frames_per_second: '24',
+      pixels_per_token: '1024',
+      maximum_tokens: '324000',
+    };
+    const estimate = (terms: Record<string, string>, metadata: grpc.Metadata) =>
+      new Promise<{ tokens: string } | undefined>((resolve, reject) => {
+        client.EstimateVideoTokens(terms, metadata, (error, reply) => {
+          if (error) reject(error);
+          else resolve(reply);
+        });
+      });
+    try {
+      const metadata = new grpc.Metadata();
+      await expect(estimate(input, metadata)).rejects.toMatchObject({
+        code: grpc.status.UNAUTHENTICATED,
+      });
+      metadata.set('authorization', `Bearer ${serviceToken}`);
+      metadata.set('x-agent-audience', 'agent');
+      await expect(estimate(input, metadata)).resolves.toEqual({
+        tokens: '108000',
+      });
+      await expect(
+        estimate(
+          { ...input, pixels_per_token: '1025', minimum_tokens: '0' },
+          metadata,
+        ),
+      ).resolves.toEqual({ tokens: '107895' });
+      await expect(
+        estimate({ ...input, maximum_tokens: '107999' }, metadata),
+      ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
+    } finally {
+      client.close();
+    }
   });
 
   it('rejects unauthenticated gRPC calls and handles CreateSession + StreamRunEvents', async () => {
