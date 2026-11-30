@@ -135,7 +135,6 @@ import {
   NodeCreateMenu,
   type PendingConnectionCreate,
 } from "../controls/canvas-create-menus.tsx";
-import { Minimap } from "../controls/canvas-mini-map.tsx";
 import { CanvasNode } from "../nodes/canvas-node.tsx";
 import {
   CanvasNodeAngleDialog,
@@ -547,6 +546,7 @@ function InfiniteCanvasPage({
     initialProject.activeChatId,
   );
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [viewportLayer, setViewportLayer] = useState<HTMLElement | null>(null);
   const {
     view,
     updateView,
@@ -842,6 +842,10 @@ function InfiniteCanvasPage({
     | null
   >(null);
   const connectingParamsRef = useRef(connectingParams);
+  const viewportPointerOwner = useRef(false);
+  const onViewportPointerOwnerChange = useCallback((active: boolean) => {
+    viewportPointerOwner.current = active;
+  }, []);
   const connectionStartRef = useRef<ConnectionGesture | null>(null);
   const [connectionDragging, setConnectionDragging] = useState(false);
   const connectionTargetNodeIdRef = useRef(connectionTargetNodeId);
@@ -853,9 +857,17 @@ function InfiniteCanvasPage({
       })
     | null
   >(null);
+  const hasActiveGraphEdit = useCallback(() => {
+    const connecting = connectingParamsRef.current;
+    return !!(
+      nodeDragRef.current ||
+      isNodeResizing ||
+      (connecting && !connecting.tap && connectionStartRef.current)
+    );
+  }, [isNodeResizing]);
   const hasGraphGesture = useCallback(
-    () => !!(nodeDragRef.current || selectionGestureRef.current),
-    [],
+    () => hasActiveGraphEdit() || !!selectionGestureRef.current,
+    [hasActiveGraphEdit],
   );
   const {
     clearPressClick,
@@ -890,11 +902,8 @@ function InfiniteCanvasPage({
   );
   const claimViewportPinch = useCallback<CanvasViewportInput["claimPinch"]>(
     (target, first, second, from) => {
-      const connecting = connectingParamsRef.current;
       if (
-        nodeDragRef.current ||
-        isNodeResizing ||
-        (connecting && !connecting.tap && connectionStartRef.current) ||
+        hasActiveGraphEdit() ||
         (from === "candidate" && isPressRejected(first.id))
       )
         return false;
@@ -907,7 +916,7 @@ function InfiniteCanvasPage({
       ignorePressClick(second.id, target, second.origin);
       return true;
     },
-    [cancelSelectionBox, ignorePressClick, isNodeResizing, isPressRejected],
+    [cancelSelectionBox, ignorePressClick, hasActiveGraphEdit, isPressRejected],
   );
   const pendingConnectionCreateRef = useRef(pendingConnectionCreate);
   const generationRequestsRef = useRef(
@@ -1896,6 +1905,17 @@ function InfiniteCanvasPage({
   const hiddenContainerMembers = useMemo(
     () => hiddenContainerMemberIDs(nodes),
     [nodes],
+  );
+  const minimap = useMemo(
+    () =>
+      isMiniMapOpen && viewportLayer
+        ? {
+            nodes: nodes.filter((node) => !hiddenContainerMembers.has(node.id)),
+            viewportSize: size,
+            layer: viewportLayer,
+          }
+        : undefined,
+    [hiddenContainerMembers, isMiniMapOpen, nodes, size, viewportLayer],
   );
   const visibleNodes = useMemo(() => {
     const visible = new Map(
@@ -3609,6 +3629,7 @@ function InfiniteCanvasPage({
       event.stopPropagation();
       if (
         event.button !== 0 ||
+        viewportPointerOwner.current ||
         hasGraphGesture() ||
         integrationRef.current?.frozen
       )
@@ -6633,6 +6654,7 @@ function InfiniteCanvasPage({
         navigationRef={setAssetNavigationSlot}
       />
       <section
+        ref={setViewportLayer}
         className="canvas-editor-viewport @container/canvas relative isolate min-w-0 flex-1 overflow-hidden"
         onPointerMoveCapture={(event) => {
           if (containerRef.current?.contains(event.target as Node))
@@ -6645,7 +6667,9 @@ function InfiniteCanvasPage({
         <InfiniteCanvas
           containerRef={containerRef}
           viewport={viewport}
+          minimap={minimap}
           input={{
+            onPointerOwnerChange: onViewportPointerOwnerChange,
             hasGraphGesture,
             claimPinch: claimViewportPinch,
             rejectPress: ignorePressClick,
@@ -7361,15 +7385,6 @@ function InfiniteCanvasPage({
           onBackgroundModeChange={setBackgroundMode}
           onShowImageInfoChange={setShowImageInfo}
         />
-
-        {isMiniMapOpen ? (
-          <Minimap
-            nodes={nodes.filter((node) => !hiddenContainerMembers.has(node.id))}
-            viewport={viewport}
-            viewportSize={size}
-            onViewportChange={setViewport}
-          />
-        ) : null}
 
         {contextMenu ? (
           <CanvasNodeContextMenu

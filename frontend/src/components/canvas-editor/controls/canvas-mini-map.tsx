@@ -1,38 +1,48 @@
 // Attribution and source revisions are recorded in /licenses/canvas-sources.md.
-import { useCallback, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type PointerEvent,
+} from "react";
 
 import { canvasThemes } from "../runtime/lib/theme.ts";
 import { getNodeDefinition } from "../lib/node-registry.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
+import { canvasPoint } from "../lib/canvas-viewport.ts";
 import {
   type CanvasNodeData,
+  type Position,
   type ViewportTransform,
 } from "../types/canvas.ts";
+
+export type MinimapProjection = (
+  point: Position,
+  scale: number,
+) => ViewportTransform | null;
 
 export function Minimap({
   nodes,
   viewport,
   viewportSize,
-  onViewportChange,
+  onNavigate,
 }: {
   nodes: CanvasNodeData[];
   viewport: ViewportTransform;
   viewportSize: { width: number; height: number };
-  onViewportChange: (viewport: ViewportTransform) => void;
+  onNavigate: (
+    event: PointerEvent<HTMLDivElement>,
+    project: MinimapProjection,
+  ) => void;
 }) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState(false);
   const width = 240;
   const height = 160;
 
-  const { worldBounds, scale, offset } = useMemo(() => {
+  const mapViewport = useMemo(() => {
     if (!nodes.length) {
-      return {
-        worldBounds: { x: -500, y: -500, w: 1000, h: 1000 },
-        scale: 0.16,
-        offset: { x: 40, y: 0 },
-      };
+      return { x: width / 2, y: height / 2, k: height / 1000 };
     }
 
     let minX = Infinity;
@@ -54,36 +64,28 @@ export function Minimap({
 
     const boundsWidth = maxX - minX;
     const boundsHeight = maxY - minY;
-    const nextScale = Math.min(width / boundsWidth, height / boundsHeight);
-    const mapContentW = boundsWidth * nextScale;
-    const mapContentH = boundsHeight * nextScale;
+    const k = Math.min(width / boundsWidth, height / boundsHeight);
 
     return {
-      worldBounds: { x: minX, y: minY, w: boundsWidth, h: boundsHeight },
-      scale: nextScale,
-      offset: { x: (width - mapContentW) / 2, y: (height - mapContentH) / 2 },
+      x: (width - boundsWidth * k) / 2 - minX * k,
+      y: (height - boundsHeight * k) / 2 - minY * k,
+      k,
     };
   }, [nodes]);
 
   const toMinimap = useCallback(
     (worldX: number, worldY: number) => {
       return {
-        x: (worldX - worldBounds.x) * scale + offset.x,
-        y: (worldY - worldBounds.y) * scale + offset.y,
+        x: mapViewport.x + worldX * mapViewport.k,
+        y: mapViewport.y + worldY * mapViewport.k,
       };
     },
-    [offset.x, offset.y, scale, worldBounds.x, worldBounds.y],
+    [mapViewport],
   );
-
-  const toWorld = useCallback(
-    (minimapX: number, minimapY: number) => {
-      return {
-        x: (minimapX - offset.x) / scale + worldBounds.x,
-        y: (minimapY - offset.y) / scale + worldBounds.y,
-      };
-    },
-    [offset.x, offset.y, scale, worldBounds.x, worldBounds.y],
-  );
+  const projection = useRef({ mapViewport, viewportSize });
+  useLayoutEffect(() => {
+    projection.current = { mapViewport, viewportSize };
+  }, [mapViewport, viewportSize]);
 
   const viewportRect = useMemo(() => {
     const vx = -viewport.x / viewport.k;
@@ -108,47 +110,45 @@ export function Minimap({
     viewportSize.width,
   ]);
 
-  const updateViewportFromEvent = (event: React.PointerEvent) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-
-    const world = toWorld(
-      ((event.clientX - rect.left) * width) / rect.width,
-      ((event.clientY - rect.top) * height) / rect.height,
-    );
-    onViewportChange({
-      x: viewportSize.width / 2 - world.x * viewport.k,
-      y: viewportSize.height / 2 - world.y * viewport.k,
-      k: viewport.k,
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const surface = event.currentTarget;
+    onNavigate(event, (point, k) => {
+      const rect = surface.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const { mapViewport, viewportSize } = projection.current;
+      const world = canvasPoint(
+        {
+          x: ((point.x - rect.left) * width) / rect.width,
+          y: ((point.y - rect.top) * height) / rect.height,
+        },
+        mapViewport,
+      );
+      return {
+        x: viewportSize.width / 2 - world.x * k,
+        y: viewportSize.height / 2 - world.y * k,
+        k,
+      };
     });
   };
 
   return (
     <div
-      className="absolute bottom-32 left-4 z-50 overflow-hidden rounded-lg border shadow-2xl backdrop-blur-sm xl:bottom-16 2xl:bottom-16"
+      className="absolute bottom-32 left-4 z-50 touch-none overflow-hidden rounded-lg border shadow-2xl backdrop-blur-sm xl:bottom-16 2xl:bottom-16"
       style={{
         width: width + 2,
         height: height + 2,
         background: theme.toolbar.panel,
         borderColor: theme.toolbar.border,
       }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onDragOver={(event) => event.stopPropagation()}
+      onDrop={(event) => event.stopPropagation()}
     >
       <div
-        ref={containerRef}
         aria-label="画布小地图"
         className="relative h-full w-full cursor-crosshair"
-        onPointerDown={(event) => {
-          event.preventDefault();
-          event.currentTarget.setPointerCapture(event.pointerId);
-          setIsDragging(true);
-          updateViewportFromEvent(event);
-        }}
-        onPointerMove={(event) => {
-          if (isDragging) updateViewportFromEvent(event);
-        }}
-        onPointerUp={() => setIsDragging(false)}
-        onPointerCancel={() => setIsDragging(false)}
-        onLostPointerCapture={() => setIsDragging(false)}
+        onPointerDown={handlePointerDown}
       >
         {nodes.map((node) => {
           const pos = toMinimap(node.position.x, node.position.y);
@@ -161,8 +161,8 @@ export function Minimap({
               style={{
                 left: pos.x,
                 top: pos.y,
-                width: Math.max(node.width * scale, 2),
-                height: Math.max(node.height * scale, 2),
+                width: Math.max(node.width * mapViewport.k, 2),
+                height: Math.max(node.height * mapViewport.k, 2),
                 backgroundColor: color,
                 opacity: 0.8,
               }}

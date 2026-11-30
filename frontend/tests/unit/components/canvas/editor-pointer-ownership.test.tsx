@@ -28,6 +28,7 @@ afterEach(() => {
 
 function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   const onChange = vi.fn<(state: CanvasEditorState, stable: boolean) => void>();
+  const onCursor = vi.fn();
   render(
     <TooltipProvider>
       <CanvasProviders>
@@ -44,6 +45,7 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
             canNavigate: true,
             frozen,
             onChange,
+            onCursor,
             toolbar: () => (
               <>
                 <button type="button" data-canvas-no-zoom>
@@ -62,8 +64,168 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   );
   const surface = screen.getByLabelText("创作画布");
   expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
-  return { onChange, surface };
+  return { onChange, surface, onCursor };
 }
+
+function openMinimap(nodes?: CanvasEditorState["nodes"]) {
+  vi.useFakeTimers();
+  const { surface, onCursor } = renderEditor(nodes);
+  const toggle = screen.getByRole("button", { name: "小地图" });
+  fireEvent.click(toggle);
+  const map = screen.getByLabelText("画布小地图");
+  map.getBoundingClientRect = () => new DOMRect(40, 400, 240, 160);
+  const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
+  const flush = () => act(() => vi.advanceTimersByTime(20));
+  return { surface, map, toggle, world, flush, onCursor };
+}
+
+function mapTouch(pointerId: number, clientX = 100, clientY = 445) {
+  return {
+    pointerId,
+    pointerType: "touch",
+    button: 0,
+    buttons: 1,
+    clientX,
+    clientY,
+  };
+}
+
+it("the minimap keeps its pointer through other contacts and consumes its final coordinates", () => {
+  const { map, world, flush } = openMinimap();
+  const initial = world.style.transform;
+  map.hasPointerCapture = vi.fn(() => true);
+  map.releasePointerCapture = vi.fn();
+  const owner = mapTouch(70);
+  fireEvent.pointerDown(map, owner);
+  flush();
+  const first = world.style.transform;
+  expect(first).not.toBe(initial);
+
+  fireEvent.pointerDown(map, mapTouch(71, 260, 510));
+  fireEvent.pointerMove(map, mapTouch(71, 255, 520));
+  fireEvent.pointerUp(map, { ...mapTouch(71), buttons: 0 });
+  fireEvent.pointerCancel(map, mapTouch(72));
+  flush();
+  expect(world.style.transform).toBe(first);
+  expect(map.releasePointerCapture).not.toHaveBeenCalled();
+
+  fireEvent.pointerMove(map, mapTouch(70, 120, 455));
+  flush();
+  const moved = world.style.transform;
+  expect(moved).not.toBe(first);
+  fireEvent.pointerMove(map, mapTouch(70, 230, 530));
+  fireEvent.pointerUp(map, { ...mapTouch(70, 145, 485), buttons: 0 });
+  const released = world.style.transform;
+  expect(released).not.toBe(moved);
+  expect(map.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(70);
+  flush();
+  expect(world.style.transform).toBe(released);
+});
+
+it("isolates the entire minimap, including its border, from background actions", () => {
+  const { map, surface, toggle, world, flush, onCursor } = openMinimap();
+  const initial = world.style.transform;
+  const border = map.parentElement!;
+  for (const target of [map, border]) {
+    expect(fireEvent.dragOver(target)).toBe(true);
+    expect(fireEvent.wheel(target, { deltaX: 30, deltaY: 30 })).toBe(true);
+    fireEvent.doubleClick(target, { detail: 2 });
+  }
+  expect(screen.queryByText("添加节点", { exact: true })).toBeNull();
+  fireEvent.pointerDown(border, mapTouch(89));
+  fireEvent.pointerMove(window, mapTouch(89, 160, 500));
+  flush();
+  expect(world.style.transform).toBe(initial);
+  expect(
+    surface.querySelector("svg:has(> rect[stroke-dasharray][width='100%'])"),
+  ).toBeNull();
+  fireEvent.pointerMove(map, mapTouch(89, 120, 480));
+  expect(onCursor).not.toHaveBeenCalled();
+  fireEvent.pointerUp(border, { ...mapTouch(89), buttons: 0 });
+  toggle.focus();
+  fireEvent.pointerDown(map, mapTouch(90));
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.pointerCancel(map, mapTouch(90));
+  fireEvent.pointerMove(surface, mapTouch(91, 170, 170));
+  expect(onCursor).toHaveBeenCalledExactlyOnceWith({ x: 170, y: 170 });
+});
+
+it("does not admit an external selection port while the minimap owns the viewport", () => {
+  const nodes: CanvasEditorState["nodes"] = [20, 165].map((x, index) => ({
+    id: `node-${index}`,
+    type: "image",
+    title: `节点 ${index + 1}`,
+    position: { x, y: 30 },
+    width: 100,
+    height: 100,
+  }));
+  const { map, surface, flush } = openMinimap(nodes);
+  fireEvent.keyDown(surface, { key: "a", ctrlKey: true });
+  const port = screen.getByRole("button", { name: "为选中节点创建后接节点" });
+  expect(surface.contains(port)).toBe(false);
+  fireEvent.pointerDown(map, mapTouch(95));
+  flush();
+  fireEvent.mouseDown(port, { button: 0, clientX: 250, clientY: 80 });
+  fireEvent.mouseUp(window, { button: 0, clientX: 250, clientY: 80 });
+  expect(document.querySelector("[data-connection-create-menu]")).toBeNull();
+  fireEvent.pointerUp(map, { ...mapTouch(95), buttons: 0 });
+  fireEvent.click(port, { detail: 0 });
+  expect(
+    document.querySelector("[data-connection-create-menu]"),
+  ).not.toBeNull();
+});
+
+it.each(["pointercancel", "lostpointercapture", "Escape", "blur", "hide"])(
+  "the minimap rolls back the viewport on %s and drops queued frames",
+  (reason) => {
+    const { map, toggle, world, flush } = openMinimap();
+    const initial = world.style.transform;
+    fireEvent.pointerDown(map, mapTouch(80));
+    flush();
+    expect(world.style.transform).not.toBe(initial);
+    fireEvent.pointerMove(map, mapTouch(80, 240, 520));
+    if (reason === "Escape") fireEvent.keyDown(map, { key: "Escape" });
+    else if (reason === "blur") fireEvent.blur(window);
+    else if (reason === "hide") fireEvent.click(toggle);
+    else
+      fireEvent(
+        map,
+        new PointerEvent(reason, { ...mapTouch(80), bubbles: true }),
+      );
+    expect(world.style.transform).toBe(initial);
+    flush();
+    expect(world.style.transform).toBe(initial);
+  },
+);
+
+it("the viewport gives the minimap and the main surface one gesture owner", () => {
+  const { map, surface, world, flush } = openMinimap();
+  const initial = world.style.transform;
+  fireEvent.pointerDown(surface, mapTouch(100, 30, 90));
+  fireEvent.pointerDown(surface, mapTouch(101, 130, 90));
+  fireEvent.pointerMove(window, mapTouch(101, 180, 90));
+  flush();
+  const pinched = world.style.transform;
+  expect(pinched).toContain("scale(1.5)");
+  fireEvent.pointerDown(map, mapTouch(102));
+  fireEvent.pointerUp(map, { ...mapTouch(102), buttons: 0 });
+  flush();
+  expect(world.style.transform).toBe(pinched);
+  fireEvent.pointerCancel(window, mapTouch(101));
+  fireEvent.pointerUp(surface, { ...mapTouch(100), buttons: 0 });
+  expect(world.style.transform).toBe(initial);
+
+  fireEvent.pointerDown(map, mapTouch(103));
+  flush();
+  const mapped = world.style.transform;
+  fireEvent.wheel(surface, { deltaX: 35, deltaY: 40 });
+  fireEvent.pointerDown(surface, mapTouch(104, 50, 90));
+  fireEvent.pointerMove(window, mapTouch(104, 60, 110));
+  flush();
+  expect(world.style.transform).toBe(mapped);
+  fireEvent.pointerCancel(window, mapTouch(103));
+  expect(world.style.transform).toBe(initial);
+});
 
 it("keeps the editor unstable until its last pressed pointer ends", () => {
   const { onChange, surface } = renderEditor();

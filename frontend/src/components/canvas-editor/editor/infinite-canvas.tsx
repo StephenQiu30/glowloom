@@ -1,12 +1,14 @@
 // Pointer gesture handling adapts basketikun/infinite-canvas @ 9f2bd9f (MIT).
 // Copyright (c) 2026 basketikun. See /licenses/infinite-canvas.txt.
 import React, {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
 import {
   canvasThemes,
@@ -22,11 +24,20 @@ import {
 } from "../lib/canvas-keyboard.ts";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
-import type { Position, ViewportTransform } from "../types/canvas.ts";
+import {
+  Minimap,
+  type MinimapProjection,
+} from "../controls/canvas-mini-map.tsx";
+import type {
+  CanvasNodeData,
+  Position,
+  ViewportTransform,
+} from "../types/canvas.ts";
 
 type ViewportPress = { id: number; origin: Element };
 
 export type CanvasViewportInput = {
+  onPointerOwnerChange: (active: boolean) => void;
   hasGraphGesture: () => boolean;
   claimPinch: (
     target: HTMLDivElement,
@@ -45,6 +56,11 @@ type InfiniteCanvasProps = {
   onViewportChange: (viewport: ViewportTransform) => void;
   onViewportPreview?: (viewport: ViewportTransform) => void;
   onViewportMotionChange?: (moving: boolean) => void;
+  minimap?: {
+    nodes: CanvasNodeData[];
+    viewportSize: { width: number; height: number };
+    layer: HTMLElement;
+  };
   input?: CanvasViewportInput;
   onBackgroundPointerDown?: (event: React.PointerEvent<HTMLDivElement>) => void;
   onCanvasDeselect?: () => void;
@@ -74,6 +90,7 @@ type CanvasViewportGesture = {
       startCenter: Position;
       startSpan: number;
     }
+  | { kind: "minimap"; contact: CanvasContact; project: MinimapProjection }
 );
 
 function pointerPoint(
@@ -126,8 +143,10 @@ function moveGesture(
   gesture: CanvasViewportGesture,
   contact: CanvasContact,
   event: PointerEvent,
-): ViewportTransform {
+): ViewportTransform | null {
   contact.point = pointerPoint(event);
+  if (gesture.kind === "minimap")
+    return gesture.project(contact.point, gesture.initial.k);
   if (gesture.kind === "pinch") {
     const { center, span } = pinchGeometry(
       gesture.contacts,
@@ -162,6 +181,7 @@ export function InfiniteCanvas({
   onViewportChange,
   onViewportPreview,
   onViewportMotionChange,
+  minimap,
   input,
   onBackgroundPointerDown,
   onCanvasDeselect,
@@ -187,19 +207,27 @@ export function InfiniteCanvas({
   const [wheelMoving, setWheelMoving] = useState(false);
   const wheelIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wheelIdleFrame = useRef<number | null>(null);
+  const onPointerOwnerChange = input?.onPointerOwnerChange;
+  const updateGesture = useCallback(
+    (gesture: CanvasViewportGesture | null) => {
+      gestureRef.current = gesture;
+      onPointerOwnerChange?.(gesture !== null);
+    },
+    [onPointerOwnerChange],
+  );
   function clearViewportFrame() {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
     nextViewportRef.current = null;
   }
-  function releaseGesture() {
+  const releaseGesture = useCallback(() => {
     const gesture = gestureRef.current;
-    gestureRef.current = null;
+    updateGesture(null);
     if (gesture)
       for (const contact of gestureContacts(gesture))
         releaseCapture(gesture.target, contact.id);
-  }
-  const scheduleViewport = useEffectEvent((next: ViewportTransform) => {
+  }, [updateGesture]);
+  const scheduleViewport = useCallback((next: ViewportTransform) => {
     nextViewportRef.current = next;
     previewRef.current?.(next);
     if (frameRef.current !== null) return;
@@ -211,7 +239,7 @@ export function InfiniteCanvas({
       viewportRef.current = pending;
       changeRef.current(pending);
     });
-  });
+  }, []);
   const settleGesture = useEffectEvent((next: ViewportTransform) => {
     clearViewportFrame();
     releaseGesture();
@@ -237,12 +265,16 @@ export function InfiniteCanvas({
       return;
     }
     const next = moveGesture(gesture, contact, event);
+    if (!next) {
+      settleGesture(gesture.rollback);
+      return;
+    }
     if (gesture.kind === "pinch") {
       const remaining =
         gesture.contacts[0] === contact
           ? gesture.contacts[1]
           : gesture.contacts[0];
-      gestureRef.current = {
+      updateGesture({
         kind: "pan",
         target: gesture.target,
         contact: remaining,
@@ -251,13 +283,13 @@ export function InfiniteCanvas({
         rollback: gesture.rollback,
         touch: true,
         canDeselect: false,
-      };
+      });
       releaseCapture(gesture.target, contact.id);
       scheduleViewport(next);
       return;
     }
     settleGesture(next);
-    if (gesture.canDeselect) deselectRef.current?.();
+    if (gesture.kind === "pan" && gesture.canDeselect) deselectRef.current?.();
   });
   const resetViewportInput = useEffectEvent(() => {
     touchCandidate.current = null;
@@ -283,6 +315,13 @@ export function InfiniteCanvas({
     previewRef.current = onViewportPreview;
     deselectRef.current = onCanvasDeselect;
   }, [viewport, onViewportChange, onViewportPreview, onCanvasDeselect]);
+
+  const minimapShown = !!minimap;
+  useLayoutEffect(() => {
+    const gesture = gestureRef.current;
+    if (!minimapShown && gesture?.kind === "minimap")
+      settleGesture(gesture.rollback);
+  }, [minimapShown]);
 
   useEffect(() => {
     const handlePanEscape = (event: KeyboardEvent) => {
@@ -385,7 +424,7 @@ export function InfiniteCanvas({
         surface.getBoundingClientRect(),
       );
       const initial = nextViewportRef.current ?? viewportRef.current;
-      gestureRef.current = {
+      updateGesture({
         kind: "pinch",
         target: surface,
         contacts,
@@ -393,7 +432,7 @@ export function InfiniteCanvas({
         rollback: gesture?.rollback ?? initial,
         startCenter: center,
         startSpan: span,
-      };
+      });
       touchCandidate.current = null;
       if (!surface.hasPointerCapture?.(first.id))
         surface.setPointerCapture(first.id);
@@ -403,7 +442,7 @@ export function InfiniteCanvas({
     }
     if (
       input?.hasGraphGesture() ||
-      (gesture && (canNavigate || gesture.kind === "pinch" || gesture.touch))
+      (gesture && (canNavigate || gesture.kind !== "pan" || gesture.touch))
     ) {
       input?.rejectPress(event.pointerId, target);
       event.preventDefault();
@@ -420,7 +459,7 @@ export function InfiniteCanvas({
       event.stopPropagation();
       touchCandidate.current = null;
       surface.setPointerCapture(event.pointerId);
-      gestureRef.current = {
+      updateGesture({
         kind: "pan",
         target: surface,
         contact,
@@ -429,7 +468,7 @@ export function InfiniteCanvas({
         rollback: viewportRef.current,
         touch,
         canDeselect: isBackground(target),
-      };
+      });
       setIsNavigating(true);
       document.body.style.cursor = "grabbing";
     } else if (touch && !touchCandidate.current) {
@@ -452,6 +491,43 @@ export function InfiniteCanvas({
       event.preventDefault();
       onBackgroundPointerDown?.(event);
     }
+  };
+
+  const navigateMinimap = (
+    event: React.PointerEvent<HTMLDivElement>,
+    project: MinimapProjection,
+  ) => {
+    event.stopPropagation();
+    const target = event.currentTarget;
+    if (event.button !== 0) return;
+    event.preventDefault();
+    if (
+      gestureRef.current ||
+      input?.hasGraphGesture() ||
+      hasCanvasOverlay(target.ownerDocument)
+    )
+      return;
+    const initial = nextViewportRef.current ?? viewportRef.current;
+    const contact = {
+      id: event.pointerId,
+      point: pointerPoint(event),
+      origin: target,
+    };
+    const next = project(contact.point, initial.k);
+    if (!next) return;
+
+    target.setPointerCapture(contact.id);
+    touchCandidate.current = null;
+    updateGesture({
+      kind: "minimap",
+      target,
+      contact,
+      initial,
+      rollback: initial,
+      project,
+    });
+    setIsNavigating(true);
+    scheduleViewport(next);
   };
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -490,8 +566,10 @@ export function InfiniteCanvas({
       const contact =
         gesture &&
         gestureContacts(gesture).find((item) => item.id === event.pointerId);
-      if (gesture && contact)
-        scheduleViewport(moveGesture(gesture, contact, event));
+      if (gesture && contact) {
+        const next = moveGesture(gesture, contact, event);
+        if (next) scheduleViewport(next);
+      }
     };
 
     const handlePointerEnd = (event: PointerEvent) => {
@@ -518,7 +596,7 @@ export function InfiniteCanvas({
       releaseGesture();
       document.body.style.cursor = "";
     };
-  }, []);
+  }, [releaseGesture, scheduleViewport]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -559,7 +637,7 @@ export function InfiniteCanvas({
     };
     container.addEventListener("wheel", handleWheel, { passive: false });
     return () => container.removeEventListener("wheel", handleWheel);
-  }, [containerRef]);
+  }, [containerRef, scheduleViewport]);
 
   const activeTool = isSpacePressed ? "pan" : tool;
   const cursor = isNavigating
@@ -597,6 +675,17 @@ export function InfiniteCanvas({
       >
         {children}
       </div>
+      {minimap
+        ? createPortal(
+            <Minimap
+              nodes={minimap.nodes}
+              viewportSize={minimap.viewportSize}
+              viewport={viewport}
+              onNavigate={navigateMinimap}
+            />,
+            minimap.layer,
+          )
+        : null}
     </div>
   );
 }
