@@ -112,6 +112,24 @@ export type YjsView = {
 };
 const problem = (code: string, definitive = false) =>
   Object.assign(new Error(code), { code, definitive });
+const isAccessRevocation = (packet: Packet) =>
+  packet.type === "error" && (packet.status === 403 || packet.status === 404);
+function readPacket(data: unknown): Packet {
+  const value: unknown = JSON.parse(String(data));
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw problem("协作消息无效");
+  const packet = value as Record<string, unknown>;
+  if (
+    typeof packet.type !== "string" ||
+    !packet.type ||
+    [packet.actor_id, packet.op_id, packet.code].some(
+      (field) => field !== undefined && typeof field !== "string",
+    ) ||
+    (packet.status !== undefined && !Number.isInteger(packet.status))
+  )
+    throw problem("协作消息无效");
+  return packet as Packet;
+}
 const asShared = (document: API.DocumentDTO) =>
   document as unknown as ServiceDocument;
 // Display ordinals and mention labels are allocated by the authority on accept.
@@ -1335,22 +1353,73 @@ export class CanvasYjsLiveSession {
         }),
       );
     };
-    socket.onmessage = (event) => {
+    const rejectFrame = (cause: unknown) => {
       if (this.socket !== socket || this.disposed) return;
+      try {
+        this.emit({
+          message: cause instanceof Error ? cause.message : "协作消息无效",
+        });
+      } finally {
+        socket.close();
+      }
+    };
+    const isOpen = () =>
+      this.socket === socket &&
+      !this.disposed &&
+      socket.readyState === WebSocket.OPEN;
+    let restoreReply: Packet | undefined;
+    socket.onmessage = (event) => {
+      if (!isOpen()) return;
       this.lastFrameAt = performance.now();
       this.armDeadline();
+      let packet: Packet;
+      try {
+        packet = readPacket(event.data);
+        if (
+          packet.actor_id !== undefined &&
+          packet.actor_id !== "00000000-0000-0000-0000-000000000000" &&
+          packet.actor_id !== this.config.actorID
+        )
+          throw problem("账号已变更");
+        if (isAccessRevocation(packet)) {
+          if (restoreReply && restoreReply.op_id === this.restoreCommand?.op_id)
+            this.settleControl(
+              restoreReply,
+              restoreReply.type === "error"
+                ? problem(restoreReply.code ?? "Control rejected")
+                : undefined,
+            );
+          this.receiveError(packet);
+          return;
+        }
+        if (
+          packet.op_id &&
+          packet.op_id === this.restoreCommand?.op_id &&
+          packet.op_id !== restoreReply?.op_id &&
+          (packet.type === "yjs_restore_ack" ||
+            (packet.type === "error" && (packet.status ?? 503) < 500))
+        )
+          restoreReply = packet;
+      } catch (cause) {
+        rejectFrame(cause);
+        return;
+      }
       this.incoming = this.incoming
         .then(async () => {
           if (this.socket !== socket || this.disposed) return;
-          await this.receive(JSON.parse(String(event.data)) as Packet);
+          if (
+            socket.readyState !== WebSocket.OPEN &&
+            [
+              "heartbeat",
+              "yjs_snapshot",
+              "yjs_migration_required",
+              "yjs_presence",
+            ].includes(packet.type)
+          )
+            return;
+          await this.receive(packet);
         })
-        .catch((cause) => {
-          if (this.socket !== socket || this.disposed) return;
-          this.emit({
-            message: cause instanceof Error ? cause.message : "协作消息无效",
-          });
-          socket.close();
-        });
+        .catch(rejectFrame);
     };
     socket.onerror = () => {
       if (this.socket !== socket) return;
@@ -1522,65 +1591,61 @@ export class CanvasYjsLiveSession {
     this.undoManager.on("stack-item-added", recordFrame);
     this.undoManager.on("stack-item-updated", recordFrame);
   }
+  private settleControl(packet: Packet, error?: Error) {
+    const id = packet.op_id;
+    if (!id) return false;
+    const control = this.controls.get(id);
+    if (!control) return false;
+    clearTimeout(control.timer);
+    this.controls.delete(id);
+    if (this.restoreCommand?.op_id === id) this.restoreCommand = null;
+    if (error) control.reject(error);
+    else control.resolve(packet);
+    return true;
+  }
+  private receiveError(packet: Packet) {
+    if (packet.status === 409 && packet.code === "canvas_read_only")
+      this.permitted = false;
+    const control = packet.op_id && this.controls.has(packet.op_id);
+    const message = packet.code ?? "协作暂不可用";
+    if (control && (packet.status ?? 503) >= 500) {
+      // A transient history/control failure must not reject an unrelated
+      // in-flight business update. Restore keeps its original command ID.
+      this.emit({ message });
+      return;
+    }
+    if (control)
+      this.settleControl(packet, problem(packet.code ?? "Control rejected"));
+    if (isAccessRevocation(packet)) {
+      this.stop("access_revoked");
+      return;
+    }
+    if (packet.status === 401) {
+      this.closeReason = "access_expired";
+      this.noteInterruption();
+      this.renewAccess();
+      return;
+    }
+    if (control) this.emit();
+    else {
+      this.rejectRPC(problem(message));
+      this.emit({ message });
+    }
+  }
   private async receive(packet: Packet) {
-    if (
-      packet.actor_id &&
-      packet.actor_id !== "00000000-0000-0000-0000-000000000000" &&
-      packet.actor_id !== this.config.actorID
-    )
-      throw problem("账号已变更");
+    if (packet.type === "error") {
+      this.receiveError(packet);
+      return;
+    }
     if (packet.type === "yjs_presence") {
       this.setPeers(packet.presence ?? []);
       return;
     }
     if (
-      packet.type === "error" &&
-      packet.status === 409 &&
-      packet.code === "canvas_read_only"
-    )
-      this.permitted = false;
-    const control = packet.op_id && this.controls.get(packet.op_id);
-    if (control && packet.type === "error" && (packet.status ?? 503) < 500) {
-      clearTimeout(control.timer);
-      this.controls.delete(packet.op_id!);
-      if (this.restoreCommand?.op_id === packet.op_id)
-        this.restoreCommand = null;
-      control.reject(problem(packet.code ?? "Control rejected"));
-      if (![401, 403, 404].includes(packet.status ?? 0)) {
-        this.emit();
-        return;
-      }
-    } else if (
-      control &&
-      ["yjs_history", "yjs_version", "yjs_restore_ack"].includes(packet.type)
+      ["yjs_history", "yjs_version", "yjs_restore_ack"].includes(packet.type) &&
+      this.settleControl(packet)
     ) {
-      clearTimeout(control.timer);
-      this.controls.delete(packet.op_id!);
-      if (this.restoreCommand?.op_id === packet.op_id)
-        this.restoreCommand = null;
-      control.resolve(packet);
       this.emit();
-      return;
-    }
-    if (packet.type === "error") {
-      // A transient history/control failure must not reject an unrelated
-      // in-flight business update. Restore keeps its original command ID.
-      if (control && (packet.status ?? 503) >= 500) {
-        this.emit({ message: packet.code ?? "协作暂不可用" });
-        return;
-      }
-      if ([401, 403, 404].includes(packet.status ?? 0)) {
-        if (packet.status !== 401) {
-          this.stop("access_revoked");
-          return;
-        }
-        this.closeReason = "access_expired";
-        this.noteInterruption();
-        this.renewAccess();
-        return;
-      }
-      this.rejectRPC(problem(packet.code ?? "协作暂不可用"));
-      this.emit({ message: packet.code ?? "协作暂不可用" });
       return;
     }
     if (packet.type === "yjs_migration_required") {

@@ -3021,6 +3021,150 @@ it("revocation closes the connection before notifying presence even if a draft r
     JSON.stringify([...f.records.values()][0]?.textDrafts[otherNode] ?? null),
   ).toContain("另一个草稿可保留");
 });
+it("a received revocation withdraws the canvas while an earlier snapshot is still being persisted", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const history = client.versions().catch((cause: Error) => cause.message);
+  const request = sockets[0].sent.find(
+    (packet) => packet.type === "yjs_history",
+  )!;
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: f.state,
+    });
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive({
+      type: "error",
+      status: 403,
+      code: "forbidden",
+      actor_id: f.actorID,
+      op_id: request.op_id,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    expect(client.getSnapshot().writable).toBe(false);
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(await history).toBe("forbidden");
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  expect(client.getSnapshot().message).toBe("画布访问权限已失效");
+});
+it.each([
+  { fields: { actor_id: "foreign-actor" }, message: "账号已变更" },
+  { fields: { actor_id: "" }, message: "账号已变更" },
+  { fields: { code: 403 }, message: "协作消息无效" },
+])(
+  "validates the frame envelope before applying an urgent revocation ($message)",
+  async ({ fields, message }) => {
+    const { client, sockets } = setup();
+    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    sockets[0].receive({
+      type: "error",
+      status: 403,
+      code: "forbidden",
+      ...fields,
+    });
+    await vi.waitFor(() => expect(client.getSnapshot().message).toBe(message));
+    expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
+    expect(client.getSnapshot().document).not.toBeNull();
+    sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
+    await Promise.resolve();
+    expect(client.getSnapshot().document).not.toBeNull();
+  },
+);
+it.each(["accepted", "version_unavailable"])(
+  "preserves the first arrived restore result before a later revocation (%s)",
+  async (outcome) => {
+    const f = await durableSessionFixture();
+    const { client, sockets } = await f.open();
+    const restored = client.restoreVersion(crypto.randomUUID(), "0").then(
+      () => "accepted",
+      (cause: Error) => cause.message,
+    );
+    const settled = vi.fn();
+    void restored.then(settled);
+    const command = sockets[0].sent.find(
+      (packet) => packet.type === "yjs_restore",
+    )!;
+    const blocked = f.pauseWrites();
+    try {
+      sockets[0].receive({
+        type: "yjs_snapshot",
+        actor_id: f.actorID,
+        yjs_state: f.state,
+      });
+      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      if (outcome === "version_unavailable")
+        sockets[0].receive({
+          type: "error",
+          status: 409,
+          code: outcome,
+          actor_id: f.actorID,
+          op_id: command.op_id,
+        });
+      sockets[0].receive({
+        type: "yjs_restore_ack",
+        actor_id: f.actorID,
+        op_id: command.op_id,
+      });
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      sockets[0].receive({
+        type: "error",
+        status: 403,
+        code: "forbidden",
+        actor_id: f.actorID,
+      });
+      await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+      expect(await restored).toBe(outcome);
+    } finally {
+      blocked.release();
+    }
+    await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  },
+);
+it("ordinary disconnect keeps arrived control results without reopening queued view state", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const restore = vi.fn();
+  const history = vi.fn();
+  void client.versions().then(history, history);
+  void client.restoreVersion(crypto.randomUUID(), "0").then(restore, restore);
+  const historyOp = sockets[0].sent.find(
+    (packet) => packet.type === "yjs_history",
+  )!.op_id;
+  const restoreOp = sockets[0].sent.find(
+    (packet) => packet.type === "yjs_restore",
+  )!.op_id;
+  const snapshot = {
+    type: "yjs_snapshot",
+    actor_id: f.actorID,
+    yjs_state: f.state,
+  };
+  const blocked = f.pauseWrites();
+  try {
+    sockets[0].receive(snapshot);
+    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    sockets[0].receive(snapshot);
+    sockets[0].receive({
+      type: "yjs_history",
+      op_id: historyOp,
+      yjs_versions: [],
+    });
+    sockets[0].receive({ type: "yjs_restore_ack", op_id: restoreOp });
+    sockets[0].close();
+  } finally {
+    blocked.release();
+  }
+  await vi.waitFor(() => expect(restore).toHaveBeenCalledWith(undefined));
+  expect(history).toHaveBeenCalledWith([]);
+  expect(client.getSnapshot().connected).toBe(false);
+  await f.close(client);
+});
 it("a same-epoch snapshot received before denied renewal cannot clear revocation", async () => {
   const f = await durableSessionFixture();
   const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
