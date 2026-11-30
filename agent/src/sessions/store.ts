@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { approvalProposalSchema } from '../business/approval.js';
+import {
+  approvalProposalSchema,
+  approvalTargetSchema,
+  type ApprovalTarget,
+} from '../business/approval.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import { temporalWorkflowId } from '../temporal/contracts.js';
@@ -41,7 +45,6 @@ function cursorSequence(cursor: string): string {
   return sequence;
 }
 
-const operationIdSchema = z.uuid();
 type StoreTransaction = Transaction<AgentDatabase>;
 export interface TemporalDispatch {
   kind: 'run' | 'control';
@@ -358,17 +361,21 @@ export class SessionStore {
         .object({
           requires_approval: z.boolean().optional(),
           approval_operation_id: z.uuid().optional(),
+          approval_batch_id: z.uuid().optional(),
           expected_canvas_revision: z.int().nonnegative().optional(),
         })
         .safeParse(input.manifest);
       if (
         !approval.success ||
+        (approval.data.approval_operation_id &&
+          approval.data.approval_batch_id) ||
         (approval.data.requires_approval &&
-          !approval.data.approval_operation_id)
+          !approval.data.approval_operation_id &&
+          !approval.data.approval_batch_id)
       )
         throw new AgentError(
           'invalid_request',
-          'An approval workflow requires a valid approval_operation_id and canvas revision',
+          'An approval workflow requires exactly one operation or batch ID and a valid optional canvas revision',
         );
       const requiresApproval = approval.data.requires_approval === true;
       if (requiresApproval && !temporalAvailable)
@@ -415,12 +422,29 @@ export class SessionStore {
       if (input.retryOfRunId) {
         const original = await trx
           .selectFrom('agent.service_runs')
-          .select(['skill_revisions', 'prompt_revisions'])
+          .select([
+            'skill_revisions',
+            'prompt_revisions',
+            'status',
+            'error_code',
+            'workflow_run_id',
+          ])
           .where('id', '=', input.retryOfRunId)
           .where('session_id', '=', input.sessionId)
           .executeTakeFirst();
         if (!original)
           throw new AgentError('run_not_found', 'Original run not found');
+        if (
+          original.error_code === 'execution_outcome_unknown' ||
+          (original.workflow_run_id ===
+            temporalWorkflowId(input.retryOfRunId) &&
+            original.status !== 'failed' &&
+            original.status !== 'cancelled')
+        )
+          throw new AgentError(
+            'revision_conflict',
+            'The original paid run cannot be retried',
+          );
         skillRevisions = original.skill_revisions;
         promptRevisions = promptSnapshotSchema.parse(original.prompt_revisions);
       } else {
@@ -788,7 +812,7 @@ export class SessionStore {
   async handOffApproval(
     runId: string,
     owner: string,
-    operationId: string,
+    target: ApprovalTarget,
     canvasRevision?: number,
   ): Promise<RunEvent> {
     return this.db.transaction().execute(async (trx) => {
@@ -836,7 +860,7 @@ export class SessionStore {
       });
       return insertEvent(trx, runId, 'approval.requested', {
         root_run_id: runId,
-        operation_id: operationId,
+        ...target,
         ...(canvasRevision === undefined
           ? {}
           : { expected_canvas_revision: canvasRevision }),
@@ -853,13 +877,43 @@ export class SessionStore {
           .on('e.event_type', '=', 'approval.requested'),
       )
       .select(['r.status', 'r.manifest', 'e.payload'])
+      .select((eb) =>
+        eb
+          .selectFrom('agent.service_run_events as f')
+          .select('f.payload')
+          .whereRef('f.run_id', '=', 'r.id')
+          .where('f.event_type', '=', 'run.failed')
+          .orderBy('f.seq', 'desc')
+          .limit(1)
+          .as('failure'),
+      )
+      .select((eb) =>
+        eb
+          .selectFrom('agent.service_run_events as a')
+          .select('a.payload')
+          .whereRef('a.run_id', '=', 'r.id')
+          .where('a.event_type', '=', 'approval.accepted')
+          .orderBy('a.seq', 'desc')
+          .limit(1)
+          .as('accepted'),
+      )
       .where('r.id', '=', runId)
       .where('r.workflow_run_id', '=', temporalWorkflowId(runId))
       .executeTakeFirstOrThrow();
     return {
       status: row.status,
-      operationId: operationIdSchema.parse(
-        row.payload?.operation_id ?? row.manifest.approval_operation_id,
+      ...(row.failure?.code === 'execution_outcome_unknown' &&
+      row.failure.decision_id
+        ? { uncertainDecisionId: z.uuid().parse(row.failure.decision_id) }
+        : {}),
+      ...(row.accepted
+        ? { acceptedDecisionId: z.uuid().parse(row.accepted.decision_id) }
+        : {}),
+      target: approvalTargetSchema.parse(
+        row.payload ?? {
+          operation_id: row.manifest.approval_operation_id,
+          batch_id: row.manifest.approval_batch_id,
+        },
       ),
       canvasRevision: z
         .int()
@@ -981,7 +1035,8 @@ export class SessionStore {
     options: {
       temporal?: boolean;
       expired?: boolean;
-      errorCode?: string;
+      errorCode?: string | null;
+      expectedErrorCode?: string;
       assistantText?: string;
       appliedDecisionId?: string;
     } = {},
@@ -992,13 +1047,18 @@ export class SessionStore {
         .set({
           status,
           updated_at: sql`clock_timestamp()`,
-          ...(options.errorCode ? { error_code: options.errorCode } : {}),
+          ...(options.errorCode !== undefined
+            ? { error_code: options.errorCode }
+            : {}),
           ...(isTerminalStatus(status)
             ? { completed_at: sql`clock_timestamp()`, lease_until: null }
             : {}),
         })
         .where('id', '=', runId)
         .where('status', 'in', from)
+        .$if(options.expectedErrorCode !== undefined, (q) =>
+          q.where('error_code', '=', options.expectedErrorCode ?? null),
+        )
         .$if(Boolean(options.temporal), (q) =>
           q.where('workflow_run_id', '=', temporalWorkflowId(runId)),
         )
@@ -1133,6 +1193,9 @@ export class SessionStore {
         status: r.status,
         goal: r.goal,
         created_at: r.created_at.toISOString(),
+        ...(r.error_code
+          ? { error_code: r.error_code, failure: { code: r.error_code } }
+          : {}),
         ...(r.retry_of_run_id ? { retry_of_run_id: r.retry_of_run_id } : {}),
       })),
     };
@@ -1164,6 +1227,9 @@ export class SessionStore {
       submission_id: row.submission_id,
       accepted_revision: Number(row.accepted_revision),
       status: row.status,
+      ...(row.error_code
+        ? { error_code: row.error_code, failure: { code: row.error_code } }
+        : {}),
     };
   }
 
@@ -1175,6 +1241,26 @@ export class SessionStore {
       .selectFrom('agent.service_runs as r')
       .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
       .selectAll('r')
+      .select((eb) =>
+        sql<string[]>`ARRAY(${eb
+          .selectFrom('agent.service_runs as u')
+          .select('u.id')
+          .whereRef('u.session_id', '=', 'r.session_id')
+          .where((filter) =>
+            filter.or([
+              filter('u.status', 'in', [
+                'queued',
+                'running',
+                'waiting_approval',
+              ]),
+              filter.and([
+                filter('u.status', '=', 'failed'),
+                filter('u.error_code', '=', 'execution_outcome_unknown'),
+              ]),
+            ]),
+          )
+          .orderBy('u.accepted_revision', 'desc')})`.as('unresolved_ids'),
+      )
       .where('r.session_id', '=', sessionId)
       .where('s.actor_id', '=', identity.actorId)
       .where('s.org_id', '=', identity.orgId ?? identity.actorId)
@@ -1198,12 +1284,18 @@ export class SessionStore {
       submission_id: latest.submission_id,
       accepted_revision: Number(latest.accepted_revision),
       status: latest.status,
+      ...(latest.error_code
+        ? {
+            error_code: latest.error_code,
+            failure: { code: latest.error_code },
+          }
+        : {}),
     };
 
     return {
       active_run: isTerminalStatus(latest.status) ? null : summary,
       latest_accepted: summary,
-      unresolved_run_ids: isTerminalStatus(latest.status) ? [] : [latest.id],
+      unresolved_run_ids: latest.unresolved_ids,
     };
   }
 
@@ -1470,7 +1562,9 @@ export class SessionStore {
         ...(row.workflow_run_id
           ? { workflow_run_id: row.workflow_run_id }
           : {}),
-        ...(row.error_code ? { error_code: row.error_code } : {}),
+        ...(row.error_code
+          ? { error_code: row.error_code, failure: { code: row.error_code } }
+          : {}),
       },
       snapshot_cursor: `${lastSeq}:0`,
       messages_page: {

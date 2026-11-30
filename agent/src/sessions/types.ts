@@ -55,6 +55,7 @@ export interface RunView {
     authorization_revision?: number;
     proposal?: Record<string, unknown>;
     error_code?: string;
+    failure?: { code: string };
   };
   snapshot_cursor: string;
   messages_page: {

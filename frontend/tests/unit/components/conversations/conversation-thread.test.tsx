@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConversationThread } from "@/components/conversations/conversation-thread";
 import type { ConversationController } from "@/components/conversations/use-conversation";
@@ -192,6 +198,208 @@ it("blocks approval of an unreadable shot contract", () => {
   expect(screen.queryByTestId("selected-shot")).toBeNull();
 });
 
+function batchProposal() {
+  const rows = [
+    {
+      operation_id: "operation-a",
+      model_key: "image-model",
+      mode: "text2image",
+      final_prompt: "主角接过铜钱",
+      quote_micros: 120000,
+    },
+    {
+      operation_id: "operation-b",
+      model_key: "video-model",
+      mode: "text2video",
+      final_prompt: "镜头移向城门",
+      quote_micros: 230001,
+    },
+  ].map((row) => ({ ...row, price_version: "price", canvas_revision: 4 }));
+  return {
+    proposal_id: "proposal",
+    candidate_hash: "hash",
+    authorization_revision: 2,
+    budget_micros: 350001,
+    quote_micros: 350001,
+    candidate: {
+      kind: "operation_batch",
+      batch_id: "batch-id",
+      total_micros: 350001,
+      items: rows,
+      canvas_revision: 4,
+    },
+  };
+}
+function batchController(proposal = batchProposal()) {
+  const c = controller();
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: {
+      ...c.runMap.old!.snapshot.state,
+      status: "waiting_approval",
+      proposal,
+    },
+  };
+  return c;
+}
+it("lists the frozen prompts, models, and exact prices in quote order before one batch approval", () => {
+  const c = batchController();
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  const list = screen.getByRole("list", { name: "待确认的生成任务" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining("主角接过铜钱"),
+    expect.stringContaining("镜头移向城门"),
+  ]);
+  expect(rows[0]?.textContent).toContain("文生图 · image-model");
+  expect(rows[1]?.textContent).toContain("文生视频 · video-model");
+  expect(rows[0]?.textContent).toContain("¥0.12");
+  expect(rows[1]?.textContent).toContain("¥0.230001");
+  expect(screen.getByText("预计预留合计 ¥0.350001")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "确认全部 2 项" }));
+  expect(c.command).toHaveBeenCalledExactlyOnceWith("approve");
+});
+it("distinguishes identical prompts and models by the frozen public generation settings", () => {
+  const proposal = batchProposal();
+  const [first, second] = proposal.candidate.items;
+  Object.assign(first!, {
+    mode: second!.mode,
+    model_key: second!.model_key,
+    final_prompt: second!.final_prompt,
+    params: {
+      duration_seconds: 5,
+      aspect_ratio: "16:9",
+      resolution: "720p",
+      internal_key: "PRIVATE-DATA",
+    },
+  });
+  Object.assign(second!, {
+    params: {
+      duration_ms: 8500,
+      aspect_ratio: "9:16",
+      resolution: "1080p",
+      width: 1080,
+      height: 1920,
+      size: null,
+    },
+  });
+  render(
+    <ConversationThread
+      conversation={batchController(proposal)}
+      projectID="project"
+      writable
+    />,
+  );
+  const [a, b] = within(
+    screen.getByRole("list", { name: "待确认的生成任务" }),
+  ).getAllByRole("listitem");
+  expect(a!.textContent).toContain("时长 5 秒");
+  expect(a!.textContent).toContain("画幅 16:9");
+  expect(a!.textContent).toContain("分辨率 720p");
+  expect(b!.textContent).toContain("时长 8500 毫秒");
+  expect(b!.textContent).toContain("画幅 9:16");
+  expect(b!.textContent).toContain("分辨率 1080p");
+  expect(b!.textContent).toContain("宽 1080 像素");
+  expect(b!.textContent).toContain("高 1920 像素");
+  expect(b!.textContent).not.toContain("尺寸");
+  expect(a!.textContent).not.toContain("PRIVATE-DATA");
+  expect(a!.textContent).not.toContain("internal_key");
+});
+it.each([
+  "wrong total",
+  "repeated operation",
+  "empty list",
+  "missing prompt",
+  "wrong envelope",
+])("blocks an incomplete or inconsistent frozen list: %s", (problem) => {
+  const proposal = batchProposal();
+  const { items } = proposal.candidate;
+  if (problem === "wrong total") proposal.candidate.total_micros = 1;
+  if (problem === "repeated operation")
+    items[1]!.operation_id = items[0]!.operation_id;
+  if (problem === "empty list") items.length = 0;
+  if (problem === "missing prompt") items[0]!.final_prompt = "";
+  if (problem === "wrong envelope") proposal.quote_micros++;
+  const c = batchController(proposal);
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByRole("alert").textContent).toContain("生成清单或报价");
+  expect(
+    screen.getByRole("button", { name: "批准方案" }).hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "驳回方案" }));
+  expect(c.command).toHaveBeenCalledExactlyOnceWith("reject");
+});
+it("keeps a previous batch visible without enabling a decision", () => {
+  const c = batchController();
+  c.activeRunID = "other-run";
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByRole("list", { name: "待确认的生成任务" })).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "确认全部 2 项" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});
+it.each(["workflow", "single receipt", "batch receipt", "ordinary"])(
+  "keeps paid completion distinct from an ordinary retryable reply: %s",
+  (source) => {
+    const c = controller();
+    const base = c.runMap.old!.snapshot;
+    const state = {
+      ...base.state,
+      status: "completed",
+      ...(source === "workflow" ? { workflow_run_id: "temporal:old" } : {}),
+    };
+    const receipt =
+      source === "single receipt"
+        ? { operation_id: "operation", reservation_id: "reservation" }
+        : source === "batch receipt"
+          ? { batch_id: "batch", confirmed_count: 2 }
+          : {};
+    c.runMap.old!.snapshot = {
+      ...base,
+      state,
+      events: [
+        {
+          event_type: "run.completed",
+          payload: { decision_id: "decision", ...receipt },
+        },
+      ],
+    };
+    render(
+      <ConversationThread conversation={c} projectID="project" writable />,
+    );
+    expect(Boolean(screen.queryByRole("button", { name: "重新生成" }))).toBe(
+      source === "ordinary",
+    );
+  },
+);
+it.each([
+  { error_code: "execution_outcome_unknown" },
+  { failure: { code: "execution_outcome_unknown" } },
+])(
+  "only offers a read of the original run when the approval outcome is unknown",
+  (error) => {
+    const c = controller();
+    const old = c.runMap.old!.snapshot;
+    c.runMap.old!.snapshot = {
+      ...old,
+      state: { ...old.state, status: "failed", ...error },
+    };
+    render(
+      <ConversationThread conversation={c} projectID="project" writable />,
+    );
+    expect(screen.getByText("原任务提交结果待核对")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "暂停以核对原任务" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "刷新原任务" }));
+    expect(c.loadRun).toHaveBeenCalledExactlyOnceWith("old");
+    expect(c.command).not.toHaveBeenCalled();
+    expect(c.retry).not.toHaveBeenCalled();
+  },
+);
 it.each(["needs_reconciliation", "failed"])(
   "recovers the original %s root through pause/resume, refusing unavailable definitions",
   (status) => {

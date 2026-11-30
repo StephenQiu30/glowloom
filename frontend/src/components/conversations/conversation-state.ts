@@ -12,6 +12,87 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+export const operationBatchCandidateKind = "operation_batch";
+
+function nonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function nonBlank(value: unknown): value is string {
+  return typeof value === "string" && !!value.trim();
+}
+
+const batchParameterLabels = [
+  ["aspect_ratio", "画幅", ""],
+  ["resolution", "分辨率", ""],
+  ["size", "尺寸", ""],
+  ["width", "宽", " 像素"],
+  ["height", "高", " 像素"],
+  ["duration_seconds", "时长", " 秒"],
+  ["duration_ms", "时长", " 毫秒"],
+  ["max_tokens", "输出上限", " Token"],
+] as const;
+
+function batchParameterSummary(params: unknown) {
+  if (!record(params)) return "";
+  const details = [];
+  for (const [key, label, unit] of batchParameterLabels) {
+    const value = params[key];
+    if (unit ? !nonNegativeInteger(value) || value === 0 : !nonBlank(value))
+      continue;
+    details.push(`${label} ${value}${unit}`);
+  }
+  return details.join(" · ");
+}
+
+export function readOperationBatch(proposal?: API.ProposalView) {
+  const candidate = proposal?.candidate;
+  if (
+    !proposal ||
+    !record(candidate) ||
+    candidate.kind !== operationBatchCandidateKind ||
+    !nonBlank(proposal.proposal_id) ||
+    !nonBlank(proposal.candidate_hash) ||
+    !nonBlank(candidate.batch_id) ||
+    !nonNegativeInteger(candidate.canvas_revision) ||
+    !nonNegativeInteger(candidate.total_micros) ||
+    candidate.total_micros !== proposal.quote_micros ||
+    candidate.total_micros !== proposal.budget_micros ||
+    !Array.isArray(candidate.items) ||
+    !candidate.items.length
+  )
+    return;
+  const items = [];
+  const ids = new Set<string>();
+  let sum = 0;
+  for (const item of candidate.items) {
+    if (
+      !record(item) ||
+      !nonBlank(item.operation_id) ||
+      ids.has(item.operation_id) ||
+      !nonBlank(item.model_key) ||
+      !nonBlank(item.mode) ||
+      !nonBlank(item.final_prompt) ||
+      !nonBlank(item.price_version) ||
+      !nonNegativeInteger(item.canvas_revision) ||
+      !nonNegativeInteger(item.quote_micros)
+    )
+      return;
+    ids.add(item.operation_id);
+    sum += item.quote_micros;
+    items.push({
+      id: item.operation_id,
+      model: item.model_key,
+      mode: item.mode,
+      prompt: item.final_prompt,
+      parameters: batchParameterSummary(item.params),
+      quote: item.quote_micros,
+    });
+  }
+  if (sum !== candidate.total_micros) return;
+  return { items, total: candidate.total_micros };
+}
+
 export function readShotDeliveryProposal(value: unknown) {
   if (
     !record(value) ||
@@ -86,6 +167,14 @@ export interface SubmitCheck {
   busy: boolean;
   active: boolean;
 }
+export function isApprovalOutcomeUnknown(state: API.AgentState) {
+  return (
+    state.status === "failed" &&
+    (("error_code" in state &&
+      state.error_code === "execution_outcome_unknown") ||
+      state.failure?.code === "execution_outcome_unknown")
+  );
+}
 export const terminalStatuses = new Set([
   "completed",
   "failed",
@@ -93,6 +182,27 @@ export const terminalStatuses = new Set([
   "cancelled",
   "rejected",
 ]);
+export function canRegenerateConversationRun(run: API.RunSnapshot) {
+  const { state } = run;
+  if (!terminalStatuses.has(state.status) || isApprovalOutcomeUnknown(state))
+    return false;
+  if (state.status !== "completed") return true;
+  if (
+    "workflow_run_id" in state &&
+    state.workflow_run_id === `temporal:${run.root_run_id}`
+  )
+    return false;
+  return !run.events?.some(
+    ({ event_type, payload }) =>
+      event_type === "run.completed" &&
+      record(payload) &&
+      nonBlank(payload.decision_id) &&
+      ((nonBlank(payload.operation_id) && nonBlank(payload.reservation_id)) ||
+        (nonBlank(payload.batch_id) &&
+          nonNegativeInteger(payload.confirmed_count) &&
+          payload.confirmed_count > 0)),
+  );
+}
 export function draftText(draft: PromptDraft) {
   return draft.document.content
     .map((p) =>

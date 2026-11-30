@@ -315,3 +315,11 @@ func CompleteCall(tx *gorm.DB, id uuid.UUID, out domain.CallResult) (domain.Call
 	row.CostMicros = out.CostMicros
 	return row.receipt(), nil
 }
+
+// ExecuteAtomicToolInTransaction records a component operation under the same
+// grant and ledger checks as a single call, atomically with its caller.
+func (s *Store) ExecuteAtomicToolInTransaction(tx *gorm.DB, name string, in domain.CallInput, execute func(*gorm.DB, domain.Scope, uuid.UUID) (domain.CallResult, error)) (domain.CallReceipt, error) {
+	bound := *s
+	bound.db = tx
+	return bound.ExecuteAtomicTool(tx.Statement.Context, name, in, execute)
+}

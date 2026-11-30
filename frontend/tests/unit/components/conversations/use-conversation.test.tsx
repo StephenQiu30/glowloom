@@ -244,6 +244,73 @@ it("preserves the current draft and coalesces double clicks on regenerate", asyn
   expect(result.current.draft.document).toEqual(draft().document);
   expect(result.current.runs).toHaveLength(2);
 });
+it("blocks retry_of on a completed approved creation even when called directly", async () => {
+  const source = {
+    ...snapshot,
+    input: { plain_text: "原始输入", media_pins: [] },
+    state: { ...snapshot.state, workflow_run_id: `temporal:${rid}` },
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 2,
+    run: source,
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() =>
+    expect(result.current.runMap[rid]?.snapshot.state.status).toBe("completed"),
+  );
+  const reads = calls.current.mock.calls.length;
+  await act(() => result.current.retry(rid));
+  expect(calls.current).toHaveBeenCalledTimes(reads);
+  expect(calls.start).not.toHaveBeenCalled();
+});
+it("never regenerates an unconfirmed submission and clears its old lock after read-only recovery", async () => {
+  const source = {
+    ...snapshot,
+    input: { plain_text: "原始输入", media_pins: [] },
+    state: {
+      status: "failed",
+      execution_revision: 2,
+      error_code: "execution_outcome_unknown",
+    },
+  };
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    execution_revision: 2,
+    run: source,
+  });
+  calls.current.mockResolvedValue({ unresolved_run_ids: [rid] });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() =>
+    expect(result.current.runMap[rid]?.snapshot.state.status).toBe("failed"),
+  );
+  // Even if another view has just reconciled the backend, a stale click cannot resubmit.
+  calls.current.mockResolvedValue({ unresolved_run_ids: [] });
+  await act(() => result.current.retry(rid));
+  expect(calls.start).not.toHaveBeenCalled();
+  calls.run.mockResolvedValue({ ...snapshot, snapshot_cursor: "3:1" });
+  await act(() => result.current.loadRun(rid));
+  expect(result.current.runMap[rid]?.snapshot.state.status).toBe("completed");
+  expect(result.current.unresolved).toEqual([]);
+  expect(calls.command).not.toHaveBeenCalled();
+  expect(calls.start).not.toHaveBeenCalled();
+});
 it("recovers a lost Stop response from Go and never submits a second Stop decision", async () => {
   const running = {
     ...snapshot,
@@ -386,6 +453,89 @@ it("submits only the current proposal with Go's authorization revision", async (
     expect.anything(),
   );
 });
+it.each(["before decision", "during decision"])(
+  "refreshes a quote replaced %s and requires a second click on the new proposal",
+  async (timing) => {
+    const original = {
+      ...snapshot,
+      state: {
+        status: "waiting_approval",
+        execution_revision: 2,
+        proposal: {
+          proposal_id: "original",
+          candidate_hash: "old-hash",
+          authorization_revision: 1,
+          candidate: {},
+        },
+      },
+    };
+    const replacement = {
+      ...original,
+      snapshot_cursor: "3:1",
+      state: {
+        ...original.state,
+        execution_revision: 3,
+        proposal: {
+          ...original.state.proposal,
+          proposal_id: "replacement",
+          candidate_hash: "new-hash",
+          authorization_revision: 2,
+        },
+      },
+    };
+    calls.read.mockResolvedValue({
+      id: sid,
+      project_id: pid,
+      execution_revision: 2,
+      run: original,
+    });
+    calls.run.mockResolvedValue(original);
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/space",
+        projectID: pid,
+        sessionID: sid,
+        enabled: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        result.current.runMap[rid]?.snapshot.state.proposal?.proposal_id,
+      ).toBe("original"),
+    );
+    calls.control.mockResolvedValue({ authorization_revision: 2 });
+    if (timing === "during decision") {
+      calls.control.mockResolvedValueOnce({ authorization_revision: 1 });
+      calls.command.mockRejectedValueOnce(
+        new RequestError("agent_revision_conflict", 409),
+      );
+    }
+    calls.run.mockResolvedValue(replacement);
+    await act(() => result.current.command("approve"));
+    expect(calls.command).toHaveBeenCalledTimes(
+      timing === "during decision" ? 1 : 0,
+    );
+    if (timing === "during decision")
+      expect(calls.command.mock.calls[0]?.[1]).toMatchObject({
+        proposal_id: "original",
+        candidate_hash: "old-hash",
+        expected_authorization_revision: 1,
+      });
+    expect(
+      result.current.runMap[rid]?.snapshot.state.proposal?.proposal_id,
+    ).toBe("replacement");
+    expect(result.current.error).toContain("重新确认");
+    await act(() => result.current.command("approve"));
+    expect(calls.command).toHaveBeenCalledTimes(
+      timing === "during decision" ? 2 : 1,
+    );
+    expect(calls.command.mock.calls.at(-1)?.[1]).toMatchObject({
+      proposal_id: "replacement",
+      candidate_hash: "new-hash",
+      expected_authorization_revision: 2,
+    });
+  },
+);
 it("unmount only closes the event subscription and never sends Stop", async () => {
   const running = {
     ...snapshot,

@@ -1,7 +1,6 @@
 package agentbusiness_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"testing"
@@ -16,7 +15,7 @@ import (
 	gatewaypg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	gatewayapp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
 
 const creditMicros int64 = 100000
@@ -47,31 +46,7 @@ func fundedCostFixture(t *testing.T) (*gorm.DB, *agentpg.Store, domain.Admission
 }
 func newCostGateway(t *testing.T, db *gorm.DB, scope domain.Scope, run uuid.UUID) *costGateway {
 	t.Helper()
-	actor := identity.Principal{ID: scope.ActorID, OrgID: scope.OrgID, ScopeID: scope.ScopeID}
-	auth := func(_ context.Context, tx *gorm.DB, a identity.Principal, s, p uuid.UUID, _ bool) error {
-		var n int64
-		err := tx.Raw(`SELECT count(*) FROM workspace.creation_scope WHERE id=? AND owner_user_id=?`, s, a.ID).Scan(&n).Error
-		if err != nil {
-			return err
-		}
-		if n != 1 || a.ID != scope.ActorID || s != scope.ScopeID || p != uuid.Nil && p != scope.ProjectID {
-			return gateway.ErrForbidden
-		}
-		return nil
-	}
-	store := gatewaypg.New(db, actor, auth).WithRunLimit(func(_ context.Context, tx *gorm.DB, id uuid.UUID) (int64, error) {
-		var limit int64
-		err := tx.Raw(`SELECT budget_micros FROM agent_business.run_authorization WHERE root_run_id=?`, id).Scan(&limit).Error
-		return limit / creditMicros, err
-	})
-	price := gateway.Price{Output: 100000000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
-	model := gateway.Model{ID: uuid.New(), Name: "cost-" + uuid.NewString(), Protocol: "chat", Price: price, MaxInput: 8192, MaxOutput: 1000, PurchaseCap: 100000000}
-	require.NoError(t, store.PublishModel(t.Context(), model))
-	purchase := price
-	purchase.Output = 1000000
-	route := gateway.Route{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Credential: uuid.New(), Group: uuid.NewString(), Protocol: "chat", BaseURL: "https://8.8.8.8/v1", UpstreamModel: "fixture", Purchase: purchase}
-	require.NoError(t, store.PublishRoute(t.Context(), route, []byte("synthetic"), "fixture", 100, 10000))
-	require.NoError(t, store.Grant(t.Context(), scope.ScopeID, "fixture/"+run.String(), 100))
+	store, model := agentfixture.FundTextModel(t, db, scope, run)
 	return &costGateway{db: db, store: store, model: model, scope: scope, run: run}
 }
 func (f *costGateway) admit(t *testing.T, id uuid.UUID, maximum int64) gatewayapp.Dispatch {

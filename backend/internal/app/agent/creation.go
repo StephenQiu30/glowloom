@@ -21,6 +21,7 @@ import (
 	bibledomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/bible/domain"
 	pgscript "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/adapter/postgres"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
+	billingdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/domain"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -144,6 +145,9 @@ type quoteInput struct {
 
 func creationTools() []toolBinding {
 	return []toolBinding{
+		tool(batchQuoteTool, "按清单建立一批独立生成报价，保留每项提示词与金额", "write", commandSchema(batchQuoteInput{}), nil),
+		tool(batchProposeTool, "将原批次的完整有序报价清单提交给用户批准", "write", `{"type":"object","properties":{"batch_id":{"type":"string","format":"uuid"},"expected_canvas_revision":{"type":"integer","minimum":0}},"required":["batch_id"],"additionalProperties":false}`, nil),
+		tool(batchConfirmTool, "确认用户已批准的整份冻结清单", "write", `{"type":"object","properties":{"batch_id":{"type":"string","format":"uuid"}},"required":["batch_id"],"additionalProperties":false}`, nil),
 		tool("operation_propose", "提交原真实报价的生成提案并立即停止整棵运行树的新模型/写工具，等待用户批准", "write", `{"type":"object","properties":{"operation_id":{"type":"string","format":"uuid"},"expected_canvas_revision":{"type":"integer","minimum":0}},"required":["operation_id"],"additionalProperties":false}`, nil),
 
 		tool("operation_confirm", "仅确认当前已批准提案中的原正式报价；同事务复核grant、画布/价格、预算并持久生成任务", "write", `{"type":"object","properties":{"operation_id":{"type":"string","format":"uuid"}},"required":["operation_id"],"additionalProperties":false}`, nil),
@@ -205,6 +209,13 @@ type proposalValidator struct {
 }
 
 func (v proposalValidator) ValidateProposal(ctx context.Context, s domain.Scope, p domain.ProposalInput) error {
+	var kind struct {
+		Kind string `json:"kind"`
+	}
+	if json.Unmarshal(p.Candidate, &kind) == nil && kind.Kind == operationBatchKind {
+		_, err := v.validateBatch(ctx, s, p)
+		return err
+	}
 	var delivery shotDeliveryCandidate
 	if json.Unmarshal(p.Candidate, &delivery) == nil && delivery.Kind == shotDeliveryCandidateKind {
 		if p.BudgetMicros != 0 || p.PriceVersion != shotDeliveryPriceVersion || p.CanvasRevision != delivery.Input.ExpectedRevision {
@@ -228,7 +239,7 @@ func (v proposalValidator) ValidateProposal(ctx context.Context, s domain.Scope,
 	if v.gateway == nil {
 		return domain.ErrUnavailable
 	}
-	quoted, version, err := newGatewayQuote(ctx, v.tx, s, candidate.OperationID)
+	quoted, version, err := newGatewayQuote(ctx, v.tx, s, p.Grant.RootRunID, candidate.OperationID)
 	if err != nil {
 		return err
 	}
@@ -242,11 +253,15 @@ func (v proposalValidator) ValidateProposal(ctx context.Context, s domain.Scope,
 	if revision != p.CanvasRevision {
 		return domain.ErrConflict
 	}
+	return v.checkAvailableCredits(s, p.BudgetMicros)
+}
+
+func (v proposalValidator) checkAvailableCredits(s domain.Scope, budgetMicros int64) error {
 	var available int64
 	if err := v.tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", s.ScopeID).Row().Scan(&available); err != nil {
 		return err
 	}
-	if p.BudgetMicros/100000 > available {
+	if credits := budgetMicros / billingdomain.MicrosPerCredit; credits > available || credits == available && budgetMicros%billingdomain.MicrosPerCredit != 0 {
 		return domain.ErrBudget
 	}
 
@@ -285,7 +300,7 @@ func (b *Boundary) confirmOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err = (proposalValidator{tx: tx, gateway: b.gateway}).ValidateProposal(ctx, s, proposal); err != nil {
 		return domain.CallResult{}, err
 	}
-	quoted, _, err := newGatewayQuote(ctx, tx, s, requested.OperationID)
+	quoted, _, err := newGatewayQuote(ctx, tx, s, in.Grant.RootRunID, requested.OperationID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -315,7 +330,7 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err := decode(in.Input, &requested); err != nil {
 		return domain.CallResult{}, err
 	}
-	quoted, version, err := newGatewayQuote(ctx, tx, s, requested.OperationID)
+	quoted, version, err := newGatewayQuote(ctx, tx, s, in.Grant.RootRunID, requested.OperationID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -330,10 +345,14 @@ func (b *Boundary) proposeOperation(ctx context.Context, tx *gorm.DB, s domain.S
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	proposal, err := b.Store.ProposeInTransaction(tx, domain.ProposalInput{Grant: in.Grant, RequestID: uuid.NewSHA1(key, []byte("proposal")), CandidateHash: domain.Hash(candidate), CanvasRevision: revision, PriceVersion: version.String(), BudgetMicros: quoted.QuoteMicros, Candidate: candidate})
+	return b.submitCreationProposal(tx, key, in.Grant, candidate, revision, version.String(), quoted.QuoteMicros)
+}
+
+func (b *Boundary) submitCreationProposal(tx *gorm.DB, key uuid.UUID, grant domain.Grant, candidate json.RawMessage, revision int64, priceVersion string, amount int64) (domain.CallResult, error) {
+	proposal, err := b.Store.ProposeInTransaction(tx, domain.ProposalInput{Grant: grant, RequestID: uuid.NewSHA1(key, []byte("proposal")), CandidateHash: domain.Hash(candidate), CanvasRevision: revision, PriceVersion: priceVersion, BudgetMicros: amount, Candidate: candidate})
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	result, err := json.Marshal(map[string]any{"proposal_id": proposal.ProposalID, "root_run_id": proposal.RootRunID, "candidate_hash": proposal.CandidateHash, "authorization_revision": proposal.AuthorizationRevision, "candidate": proposal.Candidate, "canvas_revision": proposal.CanvasRevision, "price_version": proposal.PriceVersion, "quote_micros": quoted.QuoteMicros, "budget_micros": proposal.BudgetMicros, "control": map[string]bool{"terminate": true}})
+	result, err := json.Marshal(map[string]any{"proposal_id": proposal.ProposalID, "root_run_id": proposal.RootRunID, "candidate_hash": proposal.CandidateHash, "authorization_revision": proposal.AuthorizationRevision, "candidate": proposal.Candidate, "canvas_revision": proposal.CanvasRevision, "price_version": proposal.PriceVersion, "quote_micros": proposal.BudgetMicros, "budget_micros": proposal.BudgetMicros, "control": map[string]bool{"terminate": true}})
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: result}, err
 }

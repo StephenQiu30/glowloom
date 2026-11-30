@@ -185,16 +185,20 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 			continue
 		}
 		return b.Store.ExecuteAtomicTool(ctx, name, in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
-			if name == shotDeliveryProposeTool {
+			switch name {
+			case batchQuoteTool:
+				return b.quoteBatch(ctx, tx, s, key, in)
+			case batchProposeTool:
+				return b.proposeBatch(ctx, tx, s, key, in)
+			case batchConfirmTool:
+				return b.confirmBatch(ctx, tx, s, key, in)
+			case shotDeliveryProposeTool:
 				return b.proposeShotDelivery(ctx, tx, s, key, in)
-			}
-			if name == "operation_quote" {
+			case "operation_quote":
 				return b.gatewayQuote(ctx, tx, s, key, in)
-			}
-			if name == "operation_propose" {
+			case "operation_propose":
 				return b.proposeOperation(ctx, tx, s, key, in)
-			}
-			if name == "operation_confirm" {
+			case "operation_confirm":
 				return b.confirmOperation(ctx, tx, s, key, in)
 			}
 			out, err := binding.run(ctx, tx, s, key, in.Input)

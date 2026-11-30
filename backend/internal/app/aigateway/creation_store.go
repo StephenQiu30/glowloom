@@ -76,6 +76,20 @@ func (c Creation) row(tx *gorm.DB, a identity.Principal, p, id uuid.UUID) (creat
 	return row, nil
 }
 
+// Each confirmation, including a replay or an empty batch selection, uses the
+// same execution authority that issued all of its immutable quotes.
+func (c Creation) checkQuoteOwner(tx *gorm.DB, ids []uuid.UUID) error {
+	var matched int64
+	if err := tx.Raw(`SELECT count(*) FROM ai.quote WHERE id IN ? AND contract->>'Run'=? AND contract->>'Origin'=?`,
+		ids, c.Run.String(), c.origin()).Scan(&matched).Error; err != nil {
+		return err
+	}
+	if len(ids) == 0 || matched != int64(len(ids)) {
+		return domain.ErrForbidden
+	}
+	return nil
+}
+
 // Quote freezes the approved sale and source, without creating a hold or task wakeup.
 func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, key string, in operationhttp.QuoteItemRequest) (operation.CreateFreeQuoteResult, error) {
 	var out operation.CreateFreeQuoteResult
@@ -229,6 +243,9 @@ func (c Creation) Confirm(ctx context.Context, a identity.Principal, p, id uuid.
 		}
 		if row.ActorID != a.ID {
 			return domain.ErrForbidden
+		}
+		if err := c.checkQuoteOwner(tx, []uuid.UUID{id}); err != nil {
+			return err
 		}
 		var source storyboardQuoteSource
 		decodeErr := json.Unmarshal(row.Source, &source)

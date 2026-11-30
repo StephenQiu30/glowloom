@@ -18,6 +18,12 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
+// LockBatchDecision serializes confirmation and cancellation before locking any
+// child creation. The quoted batch itself is immutable.
+func LockBatchDecision(tx *gorm.DB, id uuid.UUID) error {
+	return tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "ai.batch/"+id.String()).Error
+}
+
 func (c Creation) batchIDs(ctx context.Context, tx *gorm.DB, a identity.Principal, p, id uuid.UUID) ([]uuid.UUID, error) {
 	if err := c.auth()(ctx, tx, a, a.ScopeID, p, false); err != nil {
 		return nil, err
@@ -215,7 +221,10 @@ func (c Creation) ConfirmBatch(ctx context.Context, a identity.Principal, p, id 
 		if err != nil {
 			return err
 		}
-		if err = tx.Exec("SELECT id FROM ai.batch WHERE id=? FOR UPDATE", id).Error; err != nil {
+		if err = LockBatchDecision(tx, id); err != nil {
+			return err
+		}
+		if err := c.checkQuoteOwner(tx, ids); err != nil {
 			return err
 		}
 		known := map[uuid.UUID]bool{}

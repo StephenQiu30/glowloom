@@ -63,6 +63,7 @@ jobs:
       GLOWLOOM_TEST_AGENT_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_agent_canvas_test?sslmode=disable
       GLOWLOOM_TEST_AGENT_SHOT_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_agent_shot_ci_test?sslmode=disable
       GLOWLOOM_TEST_SHOT_PIPELINE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_shot_pipeline_ci_test?sslmode=disable
+      GLOWLOOM_TEST_TEMPORAL_ADDRESS: 127.0.0.1:7233
       GLOWLOOM_TEST_AGENT_BOUNDARY_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_boundary_test?sslmode=disable
       GLOWLOOM_TEST_TASK_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_tasks_test?sslmode=disable
       GLOWLOOM_TEST_MAINTENANCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_maintenance_test?sslmode=disable
@@ -168,6 +169,8 @@ jobs:
             echo "Rebuilt AI core must run every test with PostgreSQL and FFmpeg"
             exit 1
           fi
+      - name: Start the isolated Temporal server
+        uses: ./.github/actions/start-test-temporal
       - name: Run backend Race tests
         run: |
           go build -o "$RUNNER_TEMP/cos-fixture" ./tests/storagefixture/cmd/cosfixture
@@ -237,16 +240,7 @@ jobs:
           psql postgres://postgres@127.0.0.1:5432/glowloom_approval_ci_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
       - run: pnpm install --frozen-lockfile
       - name: Start the isolated Temporal server
-        run: |
-          docker run -d --name approval-temporal -p 127.0.0.1:7233:7233 \
-            temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e \
-            server start-dev --ip 0.0.0.0 --headless
-          for attempt in {1..30}; do
-            if docker exec approval-temporal temporal operator cluster health --address 127.0.0.1:7233; then exit 0; fi
-            sleep 1
-          done
-          docker logs approval-temporal
-          exit 1
+        uses: ./.github/actions/start-test-temporal
       - name: Check Pi, Temporal and the quality evals
         run: |
           pnpm typecheck

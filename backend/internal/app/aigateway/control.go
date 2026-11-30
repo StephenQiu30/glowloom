@@ -54,7 +54,7 @@ func (c Creation) Control(ctx context.Context, a identity.Principal, p, id uuid.
 		inner.Runtime = &runtime
 		ids := []uuid.UUID{id}
 		if target == "batch" {
-			if err := tx.Exec("SELECT id FROM ai.batch WHERE id=? FOR UPDATE", id).Error; err != nil {
+			if err := LockBatchDecision(tx, id); err != nil {
 				return err
 			}
 			var err error

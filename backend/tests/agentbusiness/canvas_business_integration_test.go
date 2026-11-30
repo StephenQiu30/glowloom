@@ -22,10 +22,10 @@ import (
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	identitydomain "github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
+
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
-	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 )
 
 func realCanvasBoundary(t *testing.T, runtimes ...canvas.YjsCommandRuntime) (*gorm.DB, *agentwire.Boundary, *gin.Engine, identity.Principal, domain.Grant) {
@@ -47,39 +47,12 @@ func realCanvasBoundary(t *testing.T, runtimes ...canvas.YjsCommandRuntime) (*go
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	actor := identity.Principal{ID: uuid.New(), OrgID: uuid.New(), Role: identitydomain.RoleProducer}
-	if err = db.Exec(`INSERT INTO workspace.organization(id,name) VALUES(?,'Agent canvas isolated fixture')`, actor.OrgID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err = db.Exec(`INSERT INTO identity."user"(id,org_id,login_name,display_name,password_hash,role,status,must_change_password)VALUES(?,?,?,'Agent canvas fixture','synthetic','producer','active',false)`, actor.ID, actor.OrgID, "agent-canvas-"+actor.ID.String()).Error; err != nil {
-		t.Fatal(err)
-	}
-	actor = identityfixture.Session(t, db, actor)
-	project := uuid.New()
-	if err = db.Exec(`INSERT INTO workspace.project(id,org_id,owner_id,owner_scope_id,name,aspect_ratio,style_type)VALUES(?,?,?,?,'Agent canvas fixture','16:9','realistic')`, project, actor.OrgID, actor.ID, actor.ScopeID).Error; err != nil {
-		t.Fatal(err)
-	}
+	actor, project := agentfixture.CreationProject(t, db)
 	var runtime canvas.YjsCommandRuntime = commandRuntime(t)
 	if len(runtimes) > 0 {
 		runtime = runtimes[0]
 	}
-	runtimeURL := *parsed
-	query := runtimeURL.Query()
-	query.Set("options", "-c role=glowloom_app")
-	runtimeURL.RawQuery = query.Encode()
-	runtimeDB, err := gorm.Open(postgres.Open(runtimeURL.String()), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtimeConnection, err := runtimeDB.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = runtimeConnection.Close() })
-	var role string
-	if err = runtimeDB.Raw(`SELECT current_user`).Scan(&role).Error; err != nil || role != "glowloom_app" {
-		t.Fatal("restricted Go business role required", role, err)
-	}
+	runtimeDB := agentfixture.BusinessDatabase(t, parsed)
 	b := agentwire.NewBoundary(runtimeDB, nil).WithCanvasRuntime(runtime)
 	admission := domain.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: domain.Hash([]byte(`{"goal":"actual canvas"}`)), Scope: domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}, BudgetMicros: 100 * creditMicros}
 	if err = b.Store.AdmitRun(t.Context(), admission); err != nil {

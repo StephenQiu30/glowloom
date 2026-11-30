@@ -89,7 +89,14 @@ func (a *fixtureAccess) AuthorizeProject(ctx context.Context, p identity.Princip
 	return a.AuthorizeRequest(ctx, p, project, write)
 }
 
-func TestNodeProductionGRPCBoundary(t *testing.T) {
+type nodeEnvironment struct {
+	db                           *gorm.DB
+	adminURL                     *url.URL
+	binary, dir, entrypoint, dsn string
+}
+
+func boundaryEnvironment(t *testing.T) nodeEnvironment {
+	t.Helper()
 	// This suite requires an already provisioned, isolated full-schema database.
 	// It never runs schema.sql, truncates tables or changes existing services.
 	dsn := requiredDSN(t, "GLOWLOOM_TEST_AGENT_BOUNDARY_DB_DSN")
@@ -145,6 +152,50 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 		t.Fatalf("production Agent entrypoint must be an absolute, built file: %q (%v)", entrypoint, err)
 	}
 
+	return nodeEnvironment{db: db, adminURL: adminURL, binary: node, dir: agentDir, entrypoint: entrypoint, dsn: nodeDSN}
+}
+
+type modelInput struct {
+	ModelKey string `json:"model_key"`
+	Tools    []struct {
+		Name string `json:"name"`
+	} `json:"tools"`
+	Messages []struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	} `json:"messages"`
+}
+
+// toolResult returns the most recent completed Go MCP receipt actually visible to Pi.
+func (input modelInput) toolResult() json.RawMessage {
+	for i := len(input.Messages) - 1; i >= 0; i-- {
+		message := input.Messages[i]
+		if message.Role != "tool" {
+			continue
+		}
+		var content string
+		var envelope struct {
+			IsError bool
+			Content []struct {
+				Type string
+				Text string
+			}
+		}
+		if json.Unmarshal(message.Content, &content) != nil || json.Unmarshal([]byte(content), &envelope) != nil || envelope.IsError || len(envelope.Content) != 1 || envelope.Content[0].Type != "text" {
+			return nil
+		}
+		var receipt domain.CallResult
+		if json.Unmarshal([]byte(envelope.Content[0].Text), &receipt) != nil || receipt.Status != domain.CallStatusCompleted {
+			return nil
+		}
+		return receipt.Result
+	}
+	return nil
+}
+
+func TestNodeProductionGRPCBoundary(t *testing.T) {
+	env := boundaryEnvironment(t)
+	db := env.db
 	gin.SetMode(gin.TestMode)
 	canvasID, boardID, shotID, reorderedShotID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	scope := domain.Scope{ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New(), ProjectID: uuid.New(), CanvasID: &canvasID}
@@ -170,16 +221,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 			if !sameScope(got) {
 				return domain.CallResult{}, domain.ErrNotFound
 			}
-			var input struct {
-				ModelKey string `json:"model_key"`
-				Tools    []struct {
-					Name string `json:"name"`
-				} `json:"tools"`
-				Messages []struct {
-					Role    string          `json:"role"`
-					Content json.RawMessage `json:"content"`
-				} `json:"messages"`
-			}
+			var input modelInput
 			if json.Unmarshal(raw, &input) != nil || input.ModelKey != "boundary-fixture" {
 				return domain.CallResult{}, domain.ErrInvalid
 			}
@@ -205,36 +247,11 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 			if n != 2 || tools.Load() != 1 {
 				return domain.CallResult{}, fmt.Errorf("expected exactly one tool before final: model=%d tools=%d", n, tools.Load())
 			}
-			found := false
-			for _, message := range input.Messages {
-				if message.Role != "tool" {
-					continue
-				}
-				var content string
-				var envelope struct {
-					IsError bool `json:"isError"`
-					Content []struct {
-						Type string `json:"type"`
-						Text string `json:"text"`
-					} `json:"content"`
-				}
-				if json.Unmarshal(message.Content, &content) != nil ||
-					json.Unmarshal([]byte(content), &envelope) != nil ||
-					envelope.IsError || len(envelope.Content) != 1 || envelope.Content[0].Type != "text" {
-					continue
-				}
-				var receipt domain.CallResult
-				var result struct {
-					AdmittedRuns int    `json:"admitted_runs"`
-					Source       string `json:"source"`
-				}
-				if json.Unmarshal([]byte(envelope.Content[0].Text), &receipt) == nil &&
-					receipt.Status == domain.CallStatusCompleted &&
-					json.Unmarshal(receipt.Result, &result) == nil &&
-					result.AdmittedRuns == 1 && result.Source == "agent_business.run_authorization" {
-					found = true
-				}
+			var result struct {
+				AdmittedRuns int    `json:"admitted_runs"`
+				Source       string `json:"source"`
 			}
+			found := json.Unmarshal(input.toolResult(), &result) == nil && result.AdmittedRuns == 1 && result.Source == "agent_business.run_authorization"
 			if !found {
 				return domain.CallResult{}, fmt.Errorf("successful formal tool result missing from model transcript")
 			}
@@ -278,7 +295,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 		}
 	})
 
-	nodeOrigin := launchNode(t, node, agentDir, entrypoint, nodeDSN, businessServer.URL, runtimeToken, businessToken)
+	nodeOrigin := env.start(t, businessServer.URL, runtimeToken, businessToken)
 	runtime, err := runtimeclient.New(nodeOrigin, runtimeToken)
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +419,7 @@ func TestNodeProductionGRPCBoundary(t *testing.T) {
 		t.Fatal("browser disconnect changed business authority", authority, err)
 	}
 	releaseModel()
-	final := waitCompleted(t, client, runURL)
+	final := waitState(t, client, runURL, "completed")
 	if models.Load() != 2 || tools.Load() != 1 {
 		t.Fatalf("expected two Mastra model calls and one tool: state=%+v model=%d tool=%d", final.State, models.Load(), tools.Load())
 	}
@@ -528,20 +545,20 @@ func readSnapshot(t *testing.T, client *http.Client, endpoint string) runtimecli
 	decode(t, requestJSON(t, client, "GET", endpoint, nil, nil, 200), &snapshot)
 	return snapshot
 }
-func waitCompleted(t *testing.T, client *http.Client, endpoint string) runtimeclient.RunSnapshot {
+func waitState(t *testing.T, client *http.Client, endpoint, want string) runtimeclient.RunSnapshot {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		snapshot := readSnapshot(t, client, endpoint)
-		if snapshot.State.Status == "completed" {
+		if snapshot.State.Status == want {
 			return snapshot
 		}
-		if snapshot.State.Status != "accepted" && snapshot.State.Status != "running" {
+		if snapshot.State.Status == "failed" || snapshot.State.Status == "cancelled" || snapshot.State.Status == "completed" {
 			raw, _ := json.Marshal(snapshot)
-			t.Fatalf("production Mastra Agent ended without completed result: %s", raw)
+			t.Fatalf("Agent ended before %s: %s", want, raw)
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out awaiting completed production Mastra Agent: %+v", snapshot.State)
+			t.Fatalf("timed out awaiting %s: %+v", want, snapshot.State)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -618,7 +635,7 @@ func (l *lockedLog) text() string {
 	defer l.mu.Unlock()
 	return l.buf.String()
 }
-func launchNode(t *testing.T, binary, dir, entrypoint, dsn, businessOrigin, runtimeToken, businessToken string) string {
+func (env nodeEnvironment) start(t *testing.T, businessOrigin, runtimeToken, businessToken string) string {
 	t.Helper()
 	var listen net.ListenConfig
 	listener, err := listen.Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -636,9 +653,9 @@ func launchNode(t *testing.T, binary, dir, entrypoint, dsn, businessOrigin, runt
 	_ = listener.Close()
 	// Cleanup owns graceful termination and joining even after the test context ends.
 	processContext, cancelProcess := context.WithCancel(context.WithoutCancel(t.Context()))
-	cmd := exec.CommandContext(processContext, binary, "--enable-source-maps", entrypoint)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_GRPC_ADDR="+grpcAddr, "GLOWLOOM_AGENT_DB_DSN="+dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+businessOrigin, "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
+	cmd := exec.CommandContext(processContext, env.binary, "--enable-source-maps", env.entrypoint)
+	cmd.Dir = env.dir
+	cmd.Env = append(os.Environ(), "GLOWLOOM_AGENT_HTTP_ADDR="+addr, "GLOWLOOM_AGENT_GRPC_ADDR="+grpcAddr, "GLOWLOOM_AGENT_DB_DSN="+env.dsn, "GLOWLOOM_AGENT_BUSINESS_ORIGIN="+businessOrigin, "GLOWLOOM_AGENT_SERVICE_TOKEN="+runtimeToken, "GLOWLOOM_AGENT_BUSINESS_TOKEN="+businessToken, "GLOWLOOM_AGENT_POOL_MAX=4", "GLOWLOOM_AGENT_LEASE_MS=10000", "GLOWLOOM_LOG_LEVEL=error")
 	logs := &lockedLog{}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
@@ -651,7 +668,7 @@ func launchNode(t *testing.T, binary, dir, entrypoint, dsn, businessOrigin, runt
 		defer cancelProcess()
 		if t.Failed() {
 			safe := logs.text()
-			for _, secret := range []string{dsn, runtimeToken, businessToken} {
+			for _, secret := range []string{env.dsn, runtimeToken, businessToken} {
 				safe = strings.ReplaceAll(safe, secret, "[redacted]")
 			}
 			t.Logf("Agent child logs:\n%s", safe)
@@ -693,7 +710,7 @@ func launchNode(t *testing.T, binary, dir, entrypoint, dsn, businessOrigin, runt
 		case err := <-done:
 			done <- err
 			safe := logs.text()
-			for _, secret := range []string{dsn, runtimeToken, businessToken} {
+			for _, secret := range []string{env.dsn, runtimeToken, businessToken} {
 				safe = strings.ReplaceAll(safe, secret, "[redacted]")
 			}
 			t.Fatalf("production Node exited before readiness: %v\n%s", err, safe)

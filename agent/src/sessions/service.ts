@@ -10,7 +10,10 @@ import {
 import type { GatewayProtocol } from '../business/gateway-provider.js';
 import { canvasWorkflowSchema } from '../mastra/canvas-workflow.js';
 import {
+  ApprovalConfirmationDeclined,
   ApprovalProposalError,
+  proposalToolInputs,
+  type ApprovalConfirmation,
   type BusinessApproval,
 } from '../business/approval.js';
 import {
@@ -84,8 +87,14 @@ export class SessionService implements AgentApplication {
     return this.options.store.listSessions(identity, limit);
   }
 
-  getSession(identity: Identity, sessionId: string): Promise<SessionView> {
-    return this.options.store.getSession(identity, sessionId);
+  async getSession(
+    identity: Identity,
+    sessionId: string,
+  ): Promise<SessionView> {
+    const session = await this.options.store.getSession(identity, sessionId);
+    if (session.run)
+      session.run = await this.reconcileRunView(identity, session.run);
+    return session;
   }
 
   updateSession(input: UpdateSessionInput): Promise<SessionView> {
@@ -198,7 +207,61 @@ export class SessionService implements AgentApplication {
     return this.options.store.listRuns(identity, sessionId, limit);
   }
 
-  getRun(identity: Identity, runId: string): Promise<RunView> {
+  async getRun(identity: Identity, runId: string): Promise<RunView> {
+    return this.reconcileRunView(
+      identity,
+      await this.options.store.getRun(identity, runId),
+    );
+  }
+
+  // The caller's scoped read succeeded before any business receipt is looked up.
+  private async reconcileRunView(
+    identity: Identity,
+    view: RunView,
+  ): Promise<RunView> {
+    const runId = view.root_run_id;
+    if (
+      !this.options.approval ||
+      view.state.status !== 'failed' ||
+      view.state.error_code !== 'execution_outcome_unknown' ||
+      view.state.workflow_run_id !== temporalWorkflowId(runId)
+    )
+      return view;
+    const run = await this.options.store.temporalApproval(runId);
+    if (run.status !== 'failed')
+      return this.options.store.getRun(identity, runId);
+    const decisionId = run.uncertainDecisionId;
+    if (
+      !decisionId ||
+      (run.acceptedDecisionId && run.acceptedDecisionId !== decisionId)
+    )
+      return view;
+    if (
+      !run.acceptedDecisionId &&
+      (await this.resolveDecision(runId, decisionId)) !== 'approve'
+    )
+      return view;
+    let confirmation: ApprovalConfirmation | undefined;
+    try {
+      confirmation = await this.options.approval.lookupConfirmation(
+        runId,
+        run.target,
+        decisionId,
+        run.canvasRevision,
+      );
+    } catch (error) {
+      if (error instanceof ApprovalConfirmationDeclined) {
+        await this.confirmationDeclined(runId, decisionId, true);
+        return this.options.store.getRun(identity, runId);
+      }
+      this.options.logger.warn(
+        { runId, decisionId },
+        'Original confirmation receipt is unavailable or invalid',
+      );
+      return view;
+    }
+    if (!confirmation) return view;
+    await this.publishConfirmation(runId, decisionId, confirmation, true);
     return this.options.store.getRun(identity, runId);
   }
 
@@ -443,7 +506,7 @@ export class SessionService implements AgentApplication {
     try {
       const proposal = await this.options.approval.prepare(
         runId,
-        run.operationId,
+        run.target,
         run.canvasRevision,
       );
       await this.publishEvents(
@@ -465,7 +528,7 @@ export class SessionService implements AgentApplication {
           ['queued'],
           'failed',
           'run.failed',
-          { code: 'approval_proposal_declined', operation_id: run.operationId },
+          { code: 'approval_proposal_declined', ...run.target },
           { temporal: true, errorCode: 'approval_proposal_declined' },
         ),
       );
@@ -520,44 +583,83 @@ export class SessionService implements AgentApplication {
     if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
       throw new Error('Missing recorded approval');
     signal?.throwIfAborted();
-    const { operationId, canvasRevision } =
+    const { target, canvasRevision } =
       await this.options.store.temporalApproval(runId);
     const started = await this.options.store.transitionRun(
       runId,
       ['waiting_approval'],
       'running',
       'approval.accepted',
-      { decision_id: decisionId, operation_id: operationId },
+      { decision_id: decisionId, ...target },
       { temporal: true },
     );
     if (!started.length) return;
     await this.publishEvents(started);
     signal?.throwIfAborted();
-    const confirmation = await this.options.approval.confirm(
-      runId,
-      operationId,
-      decisionId,
-      canvasRevision,
-    );
+    let confirmation: ApprovalConfirmation;
+    try {
+      confirmation = await this.options.approval.confirm(
+        runId,
+        target,
+        decisionId,
+        canvasRevision,
+      );
+    } catch (error) {
+      if (!(error instanceof ApprovalConfirmationDeclined)) throw error;
+      await this.confirmationDeclined(runId, decisionId);
+      return;
+    }
     await this.publishConfirmation(runId, decisionId, confirmation);
+  }
+
+  private async confirmationDeclined(
+    runId: string,
+    decisionId: string,
+    late = false,
+  ): Promise<void> {
+    await this.publishEvents(
+      await this.options.store.transitionRun(
+        runId,
+        late ? ['failed'] : ['waiting_approval', 'running'],
+        'failed',
+        'run.failed',
+        { decision_id: decisionId, code: 'approval_confirmation_declined' },
+        {
+          temporal: true,
+          appliedDecisionId: decisionId,
+          errorCode: 'approval_confirmation_declined',
+          ...(late ? { expectedErrorCode: 'execution_outcome_unknown' } : {}),
+        },
+      ),
+    );
   }
 
   private async publishConfirmation(
     runId: string,
     decisionId: string,
-    confirmation: { operation_id: string; reservation_id: string },
+    confirmation: ApprovalConfirmation,
+    late = false,
   ): Promise<void> {
     await this.publishEvents(
       await this.options.store.transitionRun(
         runId,
-        ['running'],
+        late ? ['failed'] : ['waiting_approval', 'running'],
         'completed',
         'run.completed',
         { decision_id: decisionId, ...confirmation },
         {
           temporal: true,
+          ...(late
+            ? {
+                expectedErrorCode: 'execution_outcome_unknown',
+                errorCode: null,
+              }
+            : {}),
           appliedDecisionId: decisionId,
-          assistantText: `已按确认的报价提交操作 ${confirmation.operation_id}，业务预留编号 ${confirmation.reservation_id}。可在任务中查看处理结果。`,
+          assistantText:
+            'batch_id' in confirmation
+              ? `已按确认的报价提交 ${confirmation.confirmed_count} 项任务。可在任务中查看处理结果。`
+              : `已按确认的报价提交操作 ${confirmation.operation_id}，业务预留编号 ${confirmation.reservation_id}。可在任务中查看处理结果。`,
         },
       ),
     );
@@ -572,11 +674,28 @@ export class SessionService implements AgentApplication {
       throw new Error('Missing business approval service');
     const run = await this.options.store.temporalApproval(runId);
     if (run.status !== 'waiting_approval' && run.status !== 'running') return;
-    const confirmed = await this.options.approval.lookupConfirmation(
-      runId,
-      run.operationId,
-      decisionId,
-    );
+    if (run.status === 'running') {
+      if (run.acceptedDecisionId !== decisionId) return;
+    } else if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
+      return;
+    let confirmed: ApprovalConfirmation | undefined;
+    try {
+      confirmed = await this.options.approval.lookupConfirmation(
+        runId,
+        run.target,
+        decisionId,
+        run.canvasRevision,
+      );
+    } catch (error) {
+      if (error instanceof ApprovalConfirmationDeclined) {
+        await this.confirmationDeclined(runId, decisionId);
+        return;
+      }
+      this.options.logger.warn(
+        { runId, decisionId },
+        'Original confirmation receipt is unavailable or invalid',
+      );
+    }
     if (confirmed) {
       await this.publishConfirmation(runId, decisionId, confirmed);
       return;
@@ -591,10 +710,16 @@ export class SessionService implements AgentApplication {
         'run.failed',
         {
           decision_id: decisionId,
-          operation_id: run.operationId,
+          ...run.target,
           code: 'execution_outcome_unknown',
         },
-        { temporal: true, errorCode: 'execution_outcome_unknown' },
+        {
+          temporal: true,
+          errorCode: 'execution_outcome_unknown',
+          ...(run.acceptedDecisionId === decisionId
+            ? { appliedDecisionId: decisionId }
+            : {}),
+        },
       ),
     );
   }
@@ -693,8 +818,16 @@ export class SessionService implements AgentApplication {
         return Object.fromEntries(
           Object.entries(allowed).flatMap(([name, tool]) => {
             const canonical = name.replace(/^glowloom_/, '');
-            if (canonical === 'operation_confirm') return [];
-            if (canonical !== 'operation_propose') return [[name, tool]];
+            if (
+              canonical === 'operation_confirm' ||
+              canonical === 'operation_batch_confirm'
+            )
+              return [];
+            if (
+              canonical !== 'operation_propose' &&
+              canonical !== 'operation_batch_propose'
+            )
+              return [[name, tool]];
             if (
               !tool ||
               typeof tool !== 'object' ||
@@ -715,15 +848,8 @@ export class SessionService implements AgentApplication {
                         503,
                       );
                     controller.signal.throwIfAborted();
-                    const proposal = z
-                      .object({
-                        operation_id: z.uuid(),
-                        expected_canvas_revision: z
-                          .int()
-                          .nonnegative()
-                          .optional(),
-                      })
-                      .parse(args);
+                    const { expected_canvas_revision, ...target } =
+                      proposalToolInputs[canonical].parse(args);
                     const budget =
                       await this.options.store.reserveToolStep(runId);
                     if (!budget.allowed)
@@ -731,8 +857,8 @@ export class SessionService implements AgentApplication {
                     const event = await this.options.store.handOffApproval(
                       runId,
                       this.ownerId,
-                      proposal.operation_id,
-                      proposal.expected_canvas_revision,
+                      target,
+                      expected_canvas_revision,
                     );
                     controller.abort();
                     await this.publishEvents([event]);
@@ -743,7 +869,7 @@ export class SessionService implements AgentApplication {
                     });
                     return {
                       status: 'queued',
-                      operation_id: proposal.operation_id,
+                      ...target,
                     };
                   },
                 },

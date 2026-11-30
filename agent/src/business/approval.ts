@@ -5,18 +5,78 @@ import type { BusinessMcpConfig } from './mcp-client.js';
 
 const uuid = z.uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const approvalProposalSchema = z.object({
-  proposal_id: uuid,
-  root_run_id: uuid,
-  candidate_hash: digest,
-  canvas_revision: z.int().nonnegative(),
-  authorization_revision: z.int().positive(),
-  quote_micros: z.int().nonnegative(),
-  budget_micros: z.int().nonnegative().optional(),
-  price_version: z.string().min(1).optional(),
-  candidate: z.looseObject({ operation_id: uuid }),
+const money = z.int().nonnegative();
+const nonblank = z.string().regex(/\S/);
+const canvasRevision = z.int().nonnegative();
+const operationTarget = z.object({ operation_id: uuid });
+const batchTarget = z.object({ batch_id: uuid });
+export const approvalTargetSchema = z.xor([operationTarget, batchTarget]);
+const revisionInput = { expected_canvas_revision: canvasRevision.optional() };
+export const proposalToolInputs = {
+  operation_propose: operationTarget.extend(revisionInput),
+  operation_batch_propose: z.strictObject({
+    ...batchTarget.shape,
+    ...revisionInput,
+  }),
+};
+export type ApprovalTarget = z.infer<typeof approvalTargetSchema>;
+const batchCandidate = z.looseObject({
+  kind: z.literal('operation_batch'),
+  batch_id: uuid,
+  total_micros: money,
+  canvas_revision: canvasRevision,
+  items: z
+    .array(
+      z.looseObject({
+        operation_id: uuid,
+        model_key: nonblank,
+        mode: nonblank,
+        final_prompt: nonblank,
+        quote_micros: money,
+        price_version: nonblank,
+        canvas_revision: canvasRevision,
+      }),
+    )
+    .min(1),
 });
+export const approvalProposalSchema = z
+  .object({
+    proposal_id: uuid,
+    root_run_id: uuid,
+    candidate_hash: digest,
+    canvas_revision: canvasRevision,
+    authorization_revision: z.int().positive(),
+    quote_micros: money,
+    budget_micros: money.optional(),
+    price_version: z.string().min(1).optional(),
+    candidate: z.union([
+      batchCandidate,
+      z.looseObject({ operation_id: uuid, batch_id: z.never().optional() }),
+    ]),
+  })
+  .refine(({ candidate, quote_micros, budget_micros, canvas_revision }) => {
+    if (candidate.batch_id === undefined)
+      return candidate.kind !== 'operation_batch';
+    return (
+      candidate.total_micros === quote_micros &&
+      budget_micros === quote_micros &&
+      candidate.canvas_revision === canvas_revision &&
+      candidate.items.reduce((total, item) => total + item.quote_micros, 0) ===
+        quote_micros &&
+      new Set(candidate.items.map((item) => item.operation_id)).size ===
+        candidate.items.length
+    );
+  }, 'Invalid batch membership, revision or quote total');
 const confirmation = z.object({ operation_id: uuid, reservation_id: uuid });
+const batchConfirmation = z.object({
+  batch_id: uuid,
+  items: z.array(confirmation).min(1),
+  confirmed_count: z.int().positive(),
+  quote_total_micros: money,
+  budget_revision: z.int().nonnegative(),
+});
+export type ApprovalConfirmation =
+  z.infer<typeof confirmation> | z.infer<typeof batchConfirmation>;
 const authority = z.object({
   root_run_id: uuid,
   submission_id: uuid,
@@ -46,39 +106,41 @@ const receipt = z.object({
   submission_id: uuid,
   name: z.string(),
   kind: z.literal('tool'),
-  status: z.literal('completed'),
+  status: z.enum(['completed', 'failed', 'unknown', 'in_flight']),
   result: z.unknown(),
   call: z.object({ call_id: uuid, input_hash: digest }),
 });
-type OperationTool = 'operation_propose' | 'operation_confirm';
+type ApprovalAction = 'propose' | 'confirm';
 
 function command(
   runId: string,
   segment: string,
-  tool: OperationTool,
-  op: string,
+  action: ApprovalAction,
+  target: ApprovalTarget,
   expectedCanvasRevision?: number,
 ) {
+  const batch = 'batch_id' in target;
+  const tool = (batch ? 'operation_batch_' : 'operation_') + action;
+  const id = batch ? target.batch_id : target.operation_id;
   // Go hashes canonical JSON with lexicographically ordered object keys.
   const input = {
     ...(expectedCanvasRevision === undefined
       ? {}
       : {
-          expected_canvas_revision: z
-            .int()
-            .nonnegative()
-            .parse(expectedCanvasRevision),
+          expected_canvas_revision: canvasRevision.parse(
+            expectedCanvasRevision,
+          ),
         }),
-    operation_id: uuid.parse(op),
+    ...approvalTargetSchema.parse(target),
   };
   const call = {
     task_id: uuid.parse(runId),
     checkpoint_id: segment,
     attempt: 1,
-    call_id: runIdentifier(segment, tool + ':' + op),
+    call_id: runIdentifier(segment, tool + ':' + id),
     contract_version: 'v1',
     input_hash: createHash('sha256')
-      .update(JSON.stringify(input))
+      .update(JSON.stringify(input, Object.keys(input).sort()))
       .digest('hex'),
   };
   const query = new URLSearchParams({
@@ -90,11 +152,15 @@ function command(
     input_hash: call.input_hash,
   });
   return {
+    tool,
     input,
     call,
     readPath: '/runs/' + runId + '/calls/' + call.call_id + '?' + query,
     result(raw: unknown) {
-      const row = receipt.parse(raw);
+      const parsed = receipt.safeParse(raw);
+      if (!parsed.success)
+        throw new ApprovalReceiptError('Invalid Go business receipt');
+      const row = parsed.data;
       if (
         row.root_run_id !== runId ||
         row.submission_id !== segment ||
@@ -102,7 +168,17 @@ function command(
         row.call.call_id !== call.call_id ||
         row.call.input_hash !== call.input_hash
       )
-        throw new Error('Business receipt does not match the original command');
+        throw new ApprovalReceiptError(
+          'Business receipt does not match the original command',
+        );
+      if (action === 'confirm' && row.status === 'failed')
+        throw new ApprovalConfirmationDeclined(
+          'The original Go confirmation failed',
+        );
+      if (row.status !== 'completed')
+        throw new ApprovalReceiptError(
+          'The original command has no completed receipt',
+        );
       return row.result;
     },
   };
@@ -110,6 +186,9 @@ function command(
 
 /** Go declined the frozen proposal. Repeating the same input cannot correct it. */
 export class ApprovalProposalError extends Error {}
+export class ApprovalReceiptError extends ApprovalProposalError {}
+/** Authoritative refusal of the exact confirmation, with no task admitted. */
+export class ApprovalConfirmationDeclined extends Error {}
 
 export class BusinessApproval {
   constructor(private readonly config: BusinessMcpConfig) {}
@@ -136,6 +215,17 @@ export class BusinessApproval {
     if (allowMissing && response.status === 404) return undefined;
     if (!response.ok) {
       const message = 'Go business authority returned HTTP ' + response.status;
+      if (
+        body !== undefined &&
+        response.status === 409 &&
+        (path === '/tools/operation_confirm/execute' ||
+          path === '/tools/operation_batch_confirm/execute')
+      ) {
+        const problem = z
+          .object({ code: z.literal('agent_budget_exceeded') })
+          .safeParse(await response.json().catch(() => null));
+        if (problem.success) throw new ApprovalConfirmationDeclined(message);
+      }
       if ([400, 403, 404, 409, 422].includes(response.status))
         throw new ApprovalProposalError(message);
       throw new Error(message);
@@ -154,7 +244,7 @@ export class BusinessApproval {
 
   private async readProposal(
     runId: string,
-    op: string,
+    target: ApprovalTarget,
     prepare: boolean,
     expectedCanvasRevision?: number,
   ) {
@@ -162,13 +252,16 @@ export class BusinessApproval {
     const cmd = command(
       runId,
       segment,
-      'operation_propose',
-      op,
+      'propose',
+      target,
       expectedCanvasRevision,
     );
     let stored = await this.request(cmd.readPath, undefined, true);
     if (stored === undefined) {
-      if (!prepare) throw new Error('Original Go proposal receipt is missing');
+      if (!prepare)
+        throw new ApprovalReceiptError(
+          'Original Go proposal receipt is missing',
+        );
       const auth = await this.current(runId);
       if (auth.barrier || auth.submission_id !== segment)
         throw new Error('Original submission cannot prepare a proposal');
@@ -186,59 +279,113 @@ export class BusinessApproval {
         capability.submission_id !== segment
       )
         throw new Error('Go grant does not match proposal');
-      stored = await this.request('/tools/operation_propose/execute', {
+      stored = await this.request('/tools/' + cmd.tool + '/execute', {
         grant: capability,
         call: cmd.call,
         input: cmd.input,
         max_micros: 0,
       });
     }
-    const row = approvalProposalSchema.parse(cmd.result(stored));
+    const parsed = approvalProposalSchema.safeParse(cmd.result(stored));
+    if (!parsed.success) throw new ApprovalReceiptError('Invalid Go proposal');
+    const row = parsed.data;
     if (
       row.root_run_id !== runId ||
-      row.candidate.operation_id !== op ||
+      ('batch_id' in target
+        ? row.candidate.batch_id !== target.batch_id
+        : row.candidate.batch_id !== undefined ||
+          row.candidate.operation_id !== target.operation_id) ||
       (expectedCanvasRevision !== undefined &&
         row.canvas_revision !== expectedCanvasRevision)
     )
-      throw new Error('Quoted operation does not match the run');
+      throw new ApprovalReceiptError('Quoted operation does not match the run');
     return row;
   }
 
-  prepare(runId: string, operationId: string, expectedCanvasRevision?: number) {
-    return this.readProposal(runId, operationId, true, expectedCanvasRevision);
+  prepare(
+    runId: string,
+    target: ApprovalTarget,
+    expectedCanvasRevision?: number,
+  ) {
+    return this.readProposal(runId, target, true, expectedCanvasRevision);
   }
 
   async lookupConfirmation(
     runId: string,
-    operationId: string,
+    target: ApprovalTarget,
     decisionId: string,
+    expectedCanvasRevision?: number,
   ) {
     const segment = runIdentifier(
       runId,
       'continuation:' + uuid.parse(decisionId),
     );
-    const cmd = command(runId, segment, 'operation_confirm', operationId);
+    const cmd = command(runId, segment, 'confirm', target);
     const stored = await this.request(cmd.readPath, undefined, true);
     if (stored === undefined) return undefined;
-    return this.confirmedOperation(cmd.result(stored), operationId);
+    const result = cmd.result(stored);
+    const quote = await this.readProposal(
+      runId,
+      target,
+      false,
+      expectedCanvasRevision,
+    );
+    return this.confirmedOperation(result, target, quote);
   }
 
-  private confirmedOperation(raw: unknown, operationId: string) {
-    const result = confirmation.parse(raw);
-    if (result.operation_id !== operationId)
-      throw new Error('Go confirmed another operation');
-    return result;
+  private confirmedOperation(
+    raw: unknown,
+    target: ApprovalTarget,
+    quote?: z.infer<typeof approvalProposalSchema>,
+  ): ApprovalConfirmation {
+    if ('batch_id' in target) {
+      const parsed = batchConfirmation.safeParse(raw);
+      if (!parsed.success)
+        throw new ApprovalReceiptError('Invalid Go batch confirmation');
+      const result = parsed.data;
+      const candidate = quote?.candidate;
+      if (
+        !candidate?.batch_id ||
+        result.batch_id !== target.batch_id ||
+        result.quote_total_micros !== candidate.total_micros ||
+        result.confirmed_count !== candidate.items.length ||
+        result.items.length !== candidate.items.length
+      )
+        throw new ApprovalReceiptError(
+          'Go confirmation does not match the quoted batch',
+        );
+      const remaining = new Set(
+        candidate.items.map((item) => item.operation_id),
+      );
+      if (
+        !result.items.every(
+          (item) =>
+            item.reservation_id === item.operation_id &&
+            remaining.delete(item.operation_id),
+        )
+      )
+        throw new ApprovalReceiptError(
+          'Go confirmation does not match the quoted members',
+        );
+      return result;
+    }
+    const result = confirmation.safeParse(raw);
+    if (!result.success || result.data.operation_id !== target.operation_id)
+      throw new ApprovalReceiptError(
+        'Go confirmation does not match the quoted operation',
+      );
+    return result.data;
   }
 
   async confirm(
     runId: string,
-    operationId: string,
+    target: ApprovalTarget,
     decisionId: string,
     expectedCanvasRevision?: number,
   ) {
     const quote = await this.readProposal(
       runId,
-      operationId,
+      target,
       false,
       expectedCanvasRevision,
     );
@@ -246,7 +393,7 @@ export class BusinessApproval {
       runId,
       'continuation:' + uuid.parse(decisionId),
     );
-    const cmd = command(runId, segment, 'operation_confirm', operationId);
+    const cmd = command(runId, segment, 'confirm', target);
     // The original receipt is authoritative even after a later stop or ownership change.
     let stored = await this.request(cmd.readPath, undefined, true);
     if (stored === undefined) {
@@ -279,13 +426,13 @@ export class BusinessApproval {
         capability.authorization_revision !== auth.authorization_revision
       )
         throw new Error('Go grant does not match continuation');
-      stored = await this.request('/tools/operation_confirm/execute', {
+      stored = await this.request('/tools/' + cmd.tool + '/execute', {
         grant: capability,
         call: cmd.call,
         input: cmd.input,
         max_micros: quote.quote_micros,
       });
     }
-    return this.confirmedOperation(cmd.result(stored), operationId);
+    return this.confirmedOperation(cmd.result(stored), target, quote);
   }
 }

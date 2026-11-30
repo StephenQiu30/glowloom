@@ -85,9 +85,14 @@ async function runtimeRpc(
 const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 
-it.skipIf(!dsn || !address).each([false, true])(
-  'recovers the original quote across worker outages with lost confirmation response = %s',
-  async (loseConfirmationReply) => {
+it.skipIf(!dsn || !address).each([
+  { batch: false, loseConfirmationReply: false },
+  { batch: false, loseConfirmationReply: true },
+  { batch: true, loseConfirmationReply: true },
+  { batch: true, loseConfirmationReply: false, replacedMember: true },
+])(
+  'recovers the original quote across worker outages (batch=$batch, lost confirmation=$loseConfirmationReply, replaced member=$replacedMember)',
+  async ({ batch, loseConfirmationReply, replacedMember }) => {
     if (!address || !dsn)
       throw new Error(
         'An isolated Temporal server and PostgreSQL test database are required',
@@ -111,7 +116,43 @@ it.skipIf(!dsn || !address).each([false, true])(
     const decisionId = randomUUID();
     const operationId = randomUUID();
     const proposalId = randomUUID();
-    const candidate = { operation_id: operationId, title: '第四集第七镜' };
+    const target = batch
+      ? { batch_id: operationId }
+      : { operation_id: operationId };
+    const prefix = batch ? 'operation_batch_' : 'operation_';
+    const items = [12, 30].map((price) => ({
+      operation_id: randomUUID(),
+      model_key: 'image-test',
+      mode: 'image',
+      final_prompt: '第四集第七镜',
+      quote_micros: price,
+      price_version: 'snapshot',
+      canvas_revision: 7,
+    }));
+    const candidate = batch
+      ? {
+          kind: 'operation_batch',
+          ...target,
+          items,
+          total_micros: 42,
+          canvas_revision: 7,
+        }
+      : { ...target, title: '第四集第七镜' };
+    const confirmation = batch
+      ? {
+          ...target,
+          confirmed_count: items.length,
+          quote_total_micros: 42,
+          budget_revision: 3,
+          items: items
+            .map(({ operation_id }, index) => ({
+              operation_id:
+                replacedMember && index === 0 ? randomUUID() : operation_id,
+              reservation_id: operation_id,
+            }))
+            .reverse(),
+        }
+      : { ...target, reservation_id: operationId };
     const candidateHash = createHash('sha256')
       .update(JSON.stringify(candidate))
       .digest('hex');
@@ -207,21 +248,34 @@ it.skipIf(!dsn || !address).each([false, true])(
           return;
         }
         const tool = path.split('/').at(-2);
-        expect(['operation_propose', 'operation_confirm']).toContain(tool);
-        const paying = tool === 'operation_confirm';
+        expect([prefix + 'propose', prefix + 'confirm']).toContain(tool);
+        const paying = tool === prefix + 'confirm';
         if (paying) expect(approved).toBe(true);
         const command = z
           .object({
             call: z.object({ call_id: z.uuid(), input_hash: z.string() }),
             grant: z.object({ submission_id: z.uuid() }),
-            input: z.object({
-              operation_id: z.uuid(),
-              expected_canvas_revision: z.int().optional(),
-            }),
+            input: z.record(z.string(), z.unknown()),
             max_micros: z.int(),
           })
           .parse(body);
-        expect(command.input.operation_id).toBe(operationId);
+        expect(command.input).toEqual({
+          ...target,
+          ...(paying ? {} : { expected_canvas_revision: 7 }),
+        });
+        expect(command.call.input_hash).toBe(
+          createHash('sha256')
+            .update(
+              JSON.stringify(command.input, Object.keys(command.input).sort()),
+            )
+            .digest('hex'),
+        );
+        expect(command.call.call_id).toBe(
+          runIdentifier(
+            paying ? continuation : initial,
+            tool + ':' + operationId,
+          ),
+        );
         expect(command.max_micros).toBe(paying ? 42 : 0);
         expect(command.grant.submission_id).toBe(
           paying ? continuation : initial,
@@ -234,7 +288,7 @@ it.skipIf(!dsn || !address).each([false, true])(
           status: 'completed',
           call: command.call,
           result: paying
-            ? { operation_id: operationId, reservation_id: operationId }
+            ? confirmation
             : {
                 proposal_id: proposalId,
                 root_run_id: runId,
@@ -242,6 +296,7 @@ it.skipIf(!dsn || !address).each([false, true])(
                 canvas_revision: 7,
                 authorization_revision: 2,
                 quote_micros: 42,
+                budget_micros: 42,
                 candidate,
               },
         };
@@ -347,7 +402,9 @@ it.skipIf(!dsn || !address).each([false, true])(
         expectedExecutionRevision: 0,
         manifest: {
           requires_approval: true,
-          approval_operation_id: operationId,
+          ...(batch
+            ? { approval_batch_id: operationId }
+            : { approval_operation_id: operationId }),
           expected_canvas_revision: 7,
         },
       };
@@ -404,12 +461,26 @@ it.skipIf(!dsn || !address).each([false, true])(
       await vi.waitFor(
         async () => {
           const view = await last.service.getRun(identity, runId);
+          if (replacedMember) {
+            expect(view.state).toMatchObject({
+              status: 'failed',
+              error_code: 'execution_outcome_unknown',
+            });
+            expect(
+              view.events.some((event) => event.event_type === 'run.completed'),
+            ).toBe(false);
+            return;
+          }
           expect(view.state.status).toBe('completed');
           expect(
             view.events.filter((e) => e.event_type === 'run.completed'),
           ).toHaveLength(1);
+          expect(
+            view.events.find((event) => event.event_type === 'run.completed')
+              ?.payload,
+          ).toMatchObject(confirmation);
         },
-        { timeout: 20_000 },
+        { timeout: replacedMember ? 45_000 : 20_000 },
       );
       const ack = await runtimeRpc(last.service, 'ApplyDecision', {
         identity: wireIdentity,

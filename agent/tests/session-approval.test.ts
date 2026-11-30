@@ -3,7 +3,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   ApprovalProposalError,
-  type BusinessApproval,
+  approvalProposalSchema,
+  BusinessApproval,
+  ApprovalConfirmationDeclined,
+  ApprovalReceiptError,
 } from '../src/business/approval.js';
 import { createDatabaseBundle } from '../src/database/connection.js';
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
@@ -14,6 +17,7 @@ import { InMemoryEventBus } from '../src/sessions/event-bus.js';
 import { SessionService } from '../src/sessions/service.js';
 import { SessionStore } from '../src/sessions/store.js';
 import { SkillRegistry } from '../src/skills/loader.js';
+import { runIdentifier } from '../src/skills/run-skills.js';
 import { temporalWorkflowId } from '../src/temporal/contracts.js';
 
 const originalPropose = vi.hoisted(() => vi.fn());
@@ -24,6 +28,14 @@ vi.mock('../src/business/mcp-client.js', () => ({
         inputSchema: z.object({ operation_id: z.uuid() }),
         execute: originalPropose,
       },
+      glowloom_operation_batch_propose: {
+        inputSchema: z.object({ batch_id: z.uuid() }),
+        execute: originalPropose,
+      },
+      glowloom_operation_batch_confirm: {
+        inputSchema: z.object({ batch_id: z.uuid() }),
+        execute: vi.fn(),
+      },
       glowloom_operation_confirm: {
         inputSchema: z.object({ operation_id: z.uuid() }),
         execute: vi.fn(),
@@ -32,6 +44,148 @@ vi.mock('../src/business/mcp-client.js', () => ({
     disconnect: async () => {},
   }),
 }));
+
+function batchCandidate(batchId: string) {
+  return {
+    kind: 'operation_batch' as const,
+    batch_id: batchId,
+    total_micros: 400,
+    canvas_revision: 17,
+    items: [100, 300].map((amount) => ({
+      operation_id: randomUUID(),
+      model_key: 'image-test',
+      mode: 'image',
+      final_prompt: '镜头',
+      quote_micros: amount,
+      price_version: 'snapshot',
+      canvas_revision: 17,
+    })),
+  };
+}
+
+it('preserves quoted batch rows and rejects inconsistent membership or money', () => {
+  const candidate = batchCandidate(randomUUID());
+  const quote = {
+    root_run_id: randomUUID(),
+    proposal_id: randomUUID(),
+    candidate_hash: 'a'.repeat(64),
+    authorization_revision: 2,
+    canvas_revision: 17,
+    quote_micros: 400,
+    budget_micros: 400,
+    candidate,
+  };
+  expect(approvalProposalSchema.parse(quote)).toEqual(quote);
+  expect(
+    approvalProposalSchema.safeParse({ ...quote, budget_micros: undefined })
+      .success,
+  ).toBe(false);
+  expect(
+    approvalProposalSchema.safeParse({
+      ...quote,
+      candidate: {
+        ...candidate,
+        items: candidate.items.map((row) => ({ ...row, final_prompt: '  ' })),
+      },
+    }).success,
+  ).toBe(false);
+  expect(
+    approvalProposalSchema.safeParse({ ...quote, quote_micros: 399 }).success,
+  ).toBe(false);
+  expect(
+    approvalProposalSchema.safeParse({
+      ...quote,
+      candidate: {
+        ...candidate,
+        items: candidate.items.map((row) => ({
+          ...row,
+          operation_id: candidate.items[0]!.operation_id,
+        })),
+      },
+    }).success,
+  ).toBe(false);
+});
+
+it('reads only the original approval receipts and rejects exchanged batch reservations', async () => {
+  const run = randomUUID(),
+    batchId = randomUUID(),
+    decision = randomUUID(),
+    proposal = randomUUID();
+  const candidate = batchCandidate(batchId);
+  const items = candidate.items
+    .map(({ operation_id }) => ({ operation_id, reservation_id: operation_id }))
+    .reverse();
+  const result = {
+    batch_id: batchId,
+    items,
+    confirmed_count: 2,
+    quote_total_micros: candidate.total_micros,
+    budget_revision: 3,
+  };
+  let status = 'completed',
+    swap = true,
+    wrongCall = false;
+  const lookup = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async (input, init) => {
+      const u = new URL(String(input));
+      expect(init?.method).toBe('GET');
+      const segment = u.searchParams.get('submission_id');
+      const confirming =
+        segment === runIdentifier(run, 'continuation:' + decision);
+      return Response.json({
+        kind: 'tool',
+        root_run_id: run,
+        submission_id: segment,
+        name: confirming
+          ? 'operation_batch_confirm'
+          : 'operation_batch_propose',
+        call: {
+          call_id: wrongCall ? randomUUID() : u.pathname.split('/').at(-1),
+          input_hash: u.searchParams.get('input_hash'),
+        },
+        status: confirming ? status : 'completed',
+        result: confirming
+          ? {
+              ...result,
+              items: items.map((item, index) => ({
+                ...item,
+                reservation_id: swap
+                  ? items[1 - index]!.reservation_id
+                  : item.reservation_id,
+              })),
+            }
+          : {
+              proposal_id: proposal,
+              root_run_id: run,
+              candidate,
+              candidate_hash: 'a'.repeat(64),
+              budget_micros: 400,
+              quote_micros: 400,
+              canvas_revision: 17,
+              authorization_revision: 2,
+            },
+      });
+    });
+  const business = new BusinessApproval({
+    businessOrigin: 'http://127.0.0.1:1',
+    businessToken: 'test'.repeat(8),
+  });
+  const read = () =>
+    business.lookupConfirmation(run, { batch_id: batchId }, decision, 17);
+  try {
+    await expect(read()).rejects.toThrow(ApprovalReceiptError);
+    swap = false;
+    await expect(read()).resolves.toEqual(result);
+    status = 'failed';
+    wrongCall = true;
+    await expect(read()).rejects.toThrow(ApprovalReceiptError);
+    wrongCall = false;
+    await expect(read()).rejects.toThrow(ApprovalConfirmationDeclined);
+  } finally {
+    lookup.mockRestore();
+  }
+});
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 describe.skipIf(!dsn)(
@@ -116,17 +270,26 @@ describe.skipIf(!dsn)(
       };
     }
 
-    it('hands an allowed proposal tool to Temporal inside the original run and exposes the Go quote for the canvas', async () => {
+    async function checkHandoff(batch: boolean) {
       const input = await draft();
       const operationId = randomUUID();
       const proposalId = randomUUID();
+      const target = batch
+        ? { batch_id: operationId }
+        : { operation_id: operationId };
+      const candidate = batch
+        ? batchCandidate(operationId)
+        : { operation_id: operationId };
       const turn = vi
         .spyOn(team, 'createScopedProducer')
         .mockResolvedValueOnce({
           async generate(_goal, options) {
             const tools = options.toolsets?.glowloom;
             expect(tools?.glowloom_operation_confirm).toBeUndefined();
-            const tool = tools?.glowloom_operation_propose;
+            expect(tools?.glowloom_operation_batch_confirm).toBeUndefined();
+            const tool = batch
+              ? tools?.glowloom_operation_batch_propose
+              : tools?.glowloom_operation_propose;
             if (
               !tool ||
               typeof tool !== 'object' ||
@@ -135,7 +298,7 @@ describe.skipIf(!dsn)(
             )
               throw new Error('Missing authorized proposal tool');
             await tool.execute({
-              operation_id: operationId,
+              ...target,
               expected_canvas_revision: 17,
             });
             options.abortSignal.throwIfAborted();
@@ -152,7 +315,7 @@ describe.skipIf(!dsn)(
         expect(originalPropose).not.toHaveBeenCalled();
         expect(await store.temporalApproval(runId)).toEqual({
           status: 'queued',
-          operationId,
+          target,
           canvasRevision: 17,
         });
         expect(
@@ -167,11 +330,12 @@ describe.skipIf(!dsn)(
           candidate_hash: 'a'.repeat(64),
           canvas_revision: 17,
           quote_micros: 400,
-          candidate: { operation_id: operationId },
+          budget_micros: 400,
+          candidate,
         };
         approval.prepare.mockResolvedValueOnce(quote);
         expect(await service.markWaiting(runId)).toBe('ready');
-        expect(approval.prepare).toHaveBeenCalledWith(runId, operationId, 17);
+        expect(approval.prepare).toHaveBeenCalledWith(runId, target, 17);
         expect(
           (await service.getRun(input.identity, runId)).state,
         ).toMatchObject({
@@ -222,7 +386,214 @@ describe.skipIf(!dsn)(
       } finally {
         turn.mockRestore();
       }
+    }
+    it.each([false, true])(
+      'hands off the original Go quote (batch %s)',
+      checkHandoff,
+    );
+
+    it('rejects ambiguity between a batch and a single approval target', async () => {
+      const input = await draft();
+      await expect(
+        service.startRun({
+          ...input,
+          manifest: {
+            requires_approval: true,
+            approval_operation_id: randomUUID(),
+            approval_batch_id: randomUUID(),
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_request' });
     });
+
+    it.each(['completed', 'declined', 'newer'] as const)(
+      'reconciles only the decision that started the frozen batch (%s)',
+      async (outcome) => {
+        approval.lookupConfirmation.mockReset();
+        approval.confirm.mockClear();
+        const input = await draft();
+        const batchId = randomUUID();
+        const runId = z.uuid().parse(
+          (
+            await service.startRun({
+              ...input,
+              manifest: { requires_approval: true, approval_batch_id: batchId },
+            })
+          ).root_run_id,
+        );
+        const candidate = batchCandidate(batchId);
+        approval.prepare.mockResolvedValueOnce({
+          proposal_id: randomUUID(),
+          root_run_id: runId,
+          candidate_hash: 'a'.repeat(64),
+          authorization_revision: 2,
+          canvas_revision: 17,
+          quote_micros: 400,
+          budget_micros: 400,
+          candidate,
+        });
+        await service.markWaiting(runId);
+        const foreignId = randomUUID();
+        await service.markExecutionUncertain(runId, foreignId);
+        expect((await service.getRun(input.identity, runId)).state.status).toBe(
+          'waiting_approval',
+        );
+        const decision = {
+          identity: input.identity,
+          runId,
+          decisionId: randomUUID(),
+          action: 'approve',
+          authorizationRevision: 3,
+          payload: {},
+        };
+        await expect(service.applyDecision(decision)).rejects.toMatchObject({
+          statusCode: 503,
+        });
+        approval.confirm.mockRejectedValueOnce(
+          new Error('confirmation reply lost'),
+        );
+        await expect(
+          service.executeApprovedRun(runId, decision.decisionId),
+        ).rejects.toThrow('confirmation reply lost');
+        await service.markExecutionUncertain(runId, foreignId);
+        expect((await service.getRun(input.identity, runId)).state.status).toBe(
+          'running',
+        );
+        expect(approval.lookupConfirmation).not.toHaveBeenCalled();
+        approval.lookupConfirmation.mockRejectedValueOnce(
+          new Error('gateway offline'),
+        );
+        expect(
+          await service.markExecutionUncertain(
+            runId,
+            decision.decisionId,
+            false,
+          ),
+        ).toBe('pending');
+        approval.lookupConfirmation.mockRejectedValueOnce(
+          new Error('still offline'),
+        );
+        await service.markExecutionUncertain(runId, decision.decisionId);
+        expect(
+          (await service.getRun(input.identity, runId)).state.error_code,
+        ).toBe('execution_outcome_unknown');
+        expect(await service.applyDecision(decision)).toMatchObject({
+          status: 'applied',
+          decision_id: decision.decisionId,
+        });
+        const retry = {
+          ...input,
+          requestId: randomUUID(),
+          retryOfRunId: runId,
+          expectedExecutionRevision: 1,
+        };
+        const starts = temporal.start.mock.calls.length;
+        await expect(service.startRun(retry)).rejects.toMatchObject({
+          statusCode: 409,
+        });
+        expect(temporal.start.mock.calls.length).toBe(starts);
+        expect(
+          (await service.getRun(input.identity, runId)).state,
+        ).toMatchObject({
+          status: 'failed',
+          failure: { code: 'execution_outcome_unknown' },
+        });
+        const lookups = approval.lookupConfirmation.mock.calls.length;
+        await expect(
+          service.getRun({ ...input.identity, actorId: randomUUID() }, runId),
+        ).rejects.toMatchObject({ code: 'run_not_found' });
+        expect(approval.lookupConfirmation.mock.calls.length).toBe(lookups);
+        if (outcome === 'declined') {
+          approval.lookupConfirmation.mockRejectedValueOnce(
+            new ApprovalConfirmationDeclined('original receipt failed'),
+          );
+          const failed = await service.getRun(input.identity, runId);
+          expect(failed.state).toMatchObject({
+            status: 'failed',
+            failure: { code: 'approval_confirmation_declined' },
+          });
+          expect(
+            failed.events.filter((e) => e.event_type === 'run.completed'),
+          ).toHaveLength(0);
+          const restarted = await service.startRun({
+            ...retry,
+            manifest: {
+              requires_approval: true,
+              approval_batch_id: randomUUID(),
+            },
+          });
+          expect(restarted.root_run_id).not.toBe(runId);
+          expect(approval.confirm).toHaveBeenCalledTimes(1);
+          return;
+        }
+        const current = () =>
+          service.getCurrentSubmission(input.identity, input.sessionId);
+        expect((await current()).unresolved_run_ids).toEqual([runId]);
+        const newer =
+          outcome === 'newer'
+            ? await service.startRun({
+                ...input,
+                requestId: randomUUID(),
+                expectedExecutionRevision: 1,
+                manifest: {
+                  requires_approval: true,
+                  approval_batch_id: randomUUID(),
+                },
+              })
+            : undefined;
+        if (newer) {
+          expect((await current()).unresolved_run_ids).toEqual([
+            newer.root_run_id,
+            runId,
+          ]);
+          expect(
+            (
+              await service.getCurrentSubmission(
+                { ...input.identity, scopeId: randomUUID() },
+                input.sessionId,
+              )
+            ).unresolved_run_ids,
+          ).toEqual([]);
+        }
+        const admitted = {
+          batch_id: batchId,
+          confirmed_count: 2,
+          quote_total_micros: 400,
+          budget_revision: 3,
+          items: candidate.items.map(({ operation_id }) => ({
+            operation_id,
+            reservation_id: operation_id,
+          })),
+        };
+        approval.lookupConfirmation.mockResolvedValue(admitted);
+        const views = await Promise.all([
+          service.getSession(input.identity, input.sessionId),
+          service.getRun(input.identity, runId),
+        ]);
+        expect(views[0].run?.state.status).toBe(newer ? 'queued' : 'completed');
+        expect((await current()).unresolved_run_ids).toEqual(
+          newer ? [newer.root_run_id] : [],
+        );
+        expect(views[1].state.status).toBe('completed');
+        expect(views[1].state).not.toHaveProperty('error_code');
+        expect(
+          views[1].events.filter(
+            (event) => event.event_type === 'run.completed',
+          ),
+        ).toHaveLength(1);
+        expect(
+          views[1].messages_page.items.filter(
+            (message) => message.kind === 'assistant',
+          ),
+        ).toHaveLength(1);
+        expect(approval.confirm).toHaveBeenCalledTimes(1);
+        await expect(service.startRun(retry)).rejects.toMatchObject({
+          statusCode: 409,
+        });
+        approval.lookupConfirmation.mockReset();
+        approval.confirm.mockClear();
+      },
+    );
 
     it('fails an obsolete quote once, without looping on a rejected proposal or signalling approval', async () => {
       const input = await draft();

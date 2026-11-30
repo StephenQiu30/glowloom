@@ -43,6 +43,8 @@ import {
   mergeRun,
   readMessageParts,
   terminalStatuses,
+  isApprovalOutcomeUnknown,
+  canRegenerateConversationRun,
   type ConversationRun,
 } from "./conversation-state";
 import { useConversationEvents } from "./use-conversation-events";
@@ -845,6 +847,33 @@ export function useConversation({
     const runID = state.activeRunID,
       session = sid.current;
     if (!runID || !session || flight.current || !writable || !current()) return;
+    const deciding = action === "approve" || action === "reject";
+    const proposal = deciding ? activeRun?.snapshot.state.proposal : undefined;
+    if (
+      deciding &&
+      (!proposal || activeRun?.snapshot.state.status !== "waiting_approval")
+    )
+      return;
+    const refreshProposal = async () => {
+      const next = await loadRun(runID);
+      if (!current()) return;
+      const replacement = next.state.proposal;
+      const updated =
+        replacement &&
+        (replacement.proposal_id !== proposal?.proposal_id ||
+          replacement.candidate_hash !== proposal?.candidate_hash ||
+          replacement.authorization_revision !==
+            proposal?.authorization_revision);
+      patch((old) => ({
+        ...old,
+        error:
+          next.state.status !== "waiting_approval"
+            ? ""
+            : updated
+              ? "创作方案已更新，请核对后重新确认。"
+              : "方案或报价已失效，请驳回后重新生成。",
+      }));
+    };
     flight.current = true;
     let requested: API.DecisionInput | undefined;
     try {
@@ -859,20 +888,28 @@ export function useConversation({
         return;
       }
       const revision =
-        (status as API.ControlStatus & { authorization_revision?: number })
-          .authorization_revision ??
+        status.authorization_revision ??
         status.current_decision?.authorization_revision ??
         activeRun?.snapshot.state.authorization_revision ??
         1;
-      const key = `${runID}/${action}/${revision}`;
+      if (proposal && proposal.authorization_revision !== revision) {
+        await refreshProposal();
+        return;
+      }
+      const key = JSON.stringify([
+        runID,
+        action,
+        revision,
+        proposal?.proposal_id,
+        proposal?.candidate_hash,
+      ]);
       let body = commandKeys.current.get(key);
       if (!body) {
-        const proposal = activeRun?.snapshot.state.proposal;
         body = {
           request_id: crypto.randomUUID(),
           action,
           expected_authorization_revision: revision,
-          ...((action === "approve" || action === "reject") && proposal
+          ...(proposal
             ? {
                 proposal_id: proposal.proposal_id,
                 candidate_hash: proposal.candidate_hash,
@@ -899,6 +936,20 @@ export function useConversation({
       if (current()) patch((old) => ({ ...old, control, error: "" }));
       await loadRun(runID);
     } catch (error) {
+      if (
+        proposal &&
+        error instanceof RequestError &&
+        error.code === "agent_revision_conflict" &&
+        current()
+      ) {
+        try {
+          await refreshProposal();
+        } catch (refreshError) {
+          if (current())
+            patch((old) => ({ ...old, error: message(refreshError) }));
+        }
+        return;
+      }
       if (requested && !definiteRejection(error) && current()) {
         try {
           const control = await getAgentControlStatus(
@@ -987,7 +1038,7 @@ export function useConversation({
     const previous = state.runs[runID]?.snapshot;
     if (
       !previous?.input ||
-      !terminalStatuses.has(previous.state.status) ||
+      !canRegenerateConversationRun(previous) ||
       active ||
       flight.current ||
       !writable ||
@@ -1102,8 +1153,25 @@ export function useConversation({
     command,
     retry,
     loadRun: async (runID: string) => {
+      const previous = state.runs[runID]?.snapshot;
       try {
-        await loadRun(runID);
+        const next = await loadRun(runID);
+        if (
+          current() &&
+          previous &&
+          isApprovalOutcomeUnknown(previous.state) &&
+          !isApprovalOutcomeUnknown(next.state)
+        ) {
+          const submission = await getCurrentAgentSubmission(
+            { pid: projectID, sid: next.session_id },
+            { signal: signal.current ?? undefined },
+          );
+          if (current())
+            patch((old) => ({
+              ...old,
+              unresolved: submission.unresolved_run_ids ?? [],
+            }));
+        }
       } catch (error) {
         if (current()) patch((old) => ({ ...old, error: message(error) }));
       }

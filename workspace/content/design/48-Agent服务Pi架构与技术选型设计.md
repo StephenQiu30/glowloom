@@ -286,7 +286,7 @@ services:
 
 例如短剧工作流 `vertical-short-drama` 的 `extract-event-graph` 阶段选择 `scriptwriter` 角色和 `novel-to-event-graph` Skill。原始小说按项目证据引用读取。后续角色资产或视频生成阶段取得相应审批后再提交网关。
 
-**资源发布与执行。** 平台预设 Skill 和文件工作流随 Git/CI 发布，角色 Prompt 由 Langfuse 管理。第三方作者可在市场自助公开发布声明式 Skill，创作者可在画布上编辑流程图。运行时记录本次选用的内容摘要和流程。Producer 在项目授权内推荐或加载 Skill，Go 校验业务写入和付费清单。通用运行底座使用文件型工作流验证暂停与恢复。产品级付费入口还需接入 Go 的提案、授权延续和账本回执。
+**资源发布与执行。** 平台预设 Skill 和文件工作流随 Git/CI 发布，角色 Prompt 由 Langfuse 管理。第三方作者可在市场自助公开发布声明式 Skill，创作者可在画布上编辑流程图。运行时记录本次选用的内容摘要和流程。Producer 在项目授权内推荐或加载 Skill，Go 校验业务写入和付费清单。通用运行底座使用文件型工作流验证暂停与恢复。单项与整批生成使用 Go 正式报价、提案、授权延续及逐项业务回执，Temporal 等待创作者决定。执行范围与复验记录见[Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#batch-approval-acceptance)。
 
 **单一服务与持久化。** 所有 Run 使用同一个 Agent 服务合同、业务 Run ID 和受限 PostgreSQL `agent` schema。长任务额外关联唯一 Temporal Workflow ID，执行历史归 Temporal。会话受理时固定 Skill 摘要与实际 Prompt。流程首次执行时把定义、Skill 附件和角色指令持久化为运行快照，恢复时读取同一份记录。发布资源只改变新 Run 的资源解析结果。Langfuse 版本号和内容摘要用于追溯来源。测试库用完整 SQL 初始化，新结构要求会话 Run 具备 Prompt 快照。 [成熟 Agent 服务调研](../research/01-Agent服务架构与技术选型调研.md#durable-agent-platforms) · [验收标准](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance)
 

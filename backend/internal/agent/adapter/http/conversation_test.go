@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -170,5 +171,73 @@ func TestPauseChecksWorkflowOwnershipWithinTeamScope(t *testing.T) {
 		if id == "temporal:"+a.RootRunID.String() && !errors.Is(err, domain.ErrBlocked) || !strings.HasPrefix(id, "temporal:") && err != nil {
 			t.Fatalf("owner %q: %v", id, err)
 		}
+	}
+}
+
+func TestRetryChecksOriginalBeforeNewAdmission(t *testing.T) {
+	scope := domain.Scope{ProjectID: uuid.New(), ActorID: uuid.New(), OrgID: uuid.New(), ScopeID: uuid.New()}
+	sid, rid, original := uuid.New(), uuid.New(), uuid.New()
+	for _, tc := range []struct {
+		name, status                                  string
+		approval, unknown, projected, foreign, replay bool
+		want                                          error
+	}{
+		{name: "ordinary completed", status: "completed"},
+		{name: "approved paid order", status: "completed", approval: true, want: domain.ErrBlocked},
+		{name: "payment queued", status: "queued", approval: true, want: domain.ErrBlocked},
+		{name: "approval waiting", status: "waiting_approval", approval: true, want: domain.ErrBlocked},
+		{name: "payment running", status: "running", approval: true, want: domain.ErrBlocked},
+		{name: "failed before any submission", status: "failed", approval: true},
+		{name: "cancelled before submission", status: "cancelled", approval: true},
+		{name: "uncertain payment", status: "failed", approval: true, unknown: true, want: domain.ErrBlocked},
+		{name: "legacy uncertain outcome", status: "failed", projected: true, want: domain.ErrBlocked},
+		{name: "foreign original", status: "failed", foreign: true, want: domain.ErrNotFound},
+		{name: "replay accepted before an ownership transition", replay: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			h := PublicHandler{runtime: historyRuntime(func(_ context.Context, op string, params map[string]string, query url.Values, _ any, _ string) (*stdhttp.Response, error) {
+				reads++
+				if op != "getAgentRun" || query.Get("scope_id") != scope.ScopeID.String() || query.Get("project_id") != scope.ProjectID.String() {
+					t.Fatalf("unexpected runtime read %s %v", op, query)
+				}
+				id, session := original, sid
+				if reads == 1 {
+					if params["rid"] != rid.String() {
+						t.Fatalf("replay check used %s", params["rid"])
+					}
+					if !tc.replay {
+						return &stdhttp.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+					}
+					id = rid
+				} else if params["rid"] != original.String() {
+					t.Fatal("unexpected original run")
+				}
+				state := map[string]any{"status": tc.status}
+				if tc.approval {
+					state["workflow_run_id"] = "temporal:" + original.String()
+				}
+				if tc.unknown {
+					state["error_code"] = "execution_outcome_unknown"
+				}
+				if tc.projected {
+					state["failure"] = map[string]string{"code": "execution_outcome_unknown"}
+				}
+				if tc.foreign {
+					session = uuid.New()
+				}
+				body, err := json.Marshal(map[string]any{"root_run_id": id, "session_id": session, "state": state})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &stdhttp.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body)))}, nil
+			})}
+			if err := h.checkRetrySupport(t.Context(), scope, sid, rid, original); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v want %v", err, tc.want)
+			}
+			if tc.replay && reads != 1 {
+				t.Fatalf("existing request read the original %d times", reads-1)
+			}
+		})
 	}
 }

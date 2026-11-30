@@ -587,6 +587,10 @@ func (h *PublicHandler) Start(c *gin.Context) {
 			send(c, nil, domain.ErrConflict)
 			return
 		}
+		if err := h.checkRetrySupport(c.Request.Context(), scope, sid, rid, *in.RetryOfRunID); err != nil {
+			send(c, nil, err)
+			return
+		}
 	}
 	manifest["release_id"] = model.ReleaseID.String()
 	if model.ContextWindow > 0 {
@@ -717,27 +721,88 @@ func (h *PublicHandler) Command(c *gin.Context) {
 // An approval wait accepts a decision for the original quote. Check ownership
 // before persisting controls that this workflow cannot consume.
 func (h *PublicHandler) checkPauseSupport(c *gin.Context, a domain.Authority) error {
-	if h.runtime == nil {
+	view, err := h.readRunControlState(c.Request.Context(), a.Scope, a.RootRunID)
+	if errors.Is(err, domain.ErrNotFound) {
 		return domain.ErrUnavailable
 	}
-	response, err := h.runtime.Request(c.Request.Context(), "getAgentRun", map[string]string{"rid": a.RootRunID.String()}, scopeQuery(a.Scope), nil, "")
 	if err != nil {
 		return err
 	}
+	if view.temporalApproval() {
+		return domain.ErrBlocked
+	}
+	return nil
+}
+
+type runControlState struct {
+	RunID     uuid.UUID `json:"root_run_id"`
+	SessionID uuid.UUID `json:"session_id"`
+	State     struct {
+		Status        string `json:"status"`
+		WorkflowRunID string `json:"workflow_run_id"`
+		ErrorCode     string `json:"error_code"`
+		Failure       struct {
+			Code string `json:"code"`
+		} `json:"failure"`
+	} `json:"state"`
+}
+
+func (v runControlState) temporalApproval() bool {
+	return v.State.WorkflowRunID == "temporal:"+v.RunID.String()
+}
+
+func (h *PublicHandler) readRunControlState(ctx context.Context, scope domain.Scope, rid uuid.UUID) (runControlState, error) {
+	var v runControlState
+	if h.runtime == nil {
+		return v, domain.ErrUnavailable
+	}
+	response, err := h.runtime.Request(ctx, "getAgentRun", map[string]string{"rid": rid.String()}, scopeQuery(scope), nil, "")
+	if err != nil {
+		return v, err
+	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != 200 {
+	if response.StatusCode == stdhttp.StatusNotFound {
+		return v, domain.ErrNotFound
+	}
+	if response.StatusCode != stdhttp.StatusOK {
+		return v, domain.ErrUnavailable
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&v); err != nil || v.RunID != rid {
+		return v, domain.ErrUnavailable
+	}
+	return v, nil
+}
+
+func (h *PublicHandler) checkRetrySupport(ctx context.Context, scope domain.Scope, sid, rid, originalID uuid.UUID) error {
+	if originalID == uuid.Nil || originalID == rid {
+		return domain.ErrInvalid
+	}
+	// Replaying an already accepted request must still reach AdmitRun and the
+	// Node idempotency check, which compare the original frozen request hash.
+	existing, err := h.readRunControlState(ctx, scope, rid)
+	if err == nil {
+		if existing.SessionID != sid {
+			return domain.ErrNotFound
+		}
+		return nil
+	}
+	if !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	original, err := h.readRunControlState(ctx, scope, originalID)
+	if err != nil {
+		return err
+	}
+	if original.SessionID != sid {
+		return domain.ErrNotFound
+	}
+	if original.State.ErrorCode == "execution_outcome_unknown" || original.State.Failure.Code == "execution_outcome_unknown" {
+		return domain.ErrBlocked
+	}
+	if original.State.Status == "" {
 		return domain.ErrUnavailable
 	}
-	var view struct {
-		RunID uuid.UUID `json:"root_run_id"`
-		State struct {
-			WorkflowRunID string `json:"workflow_run_id"`
-		} `json:"state"`
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 8<<20)).Decode(&view); err != nil || view.RunID != a.RootRunID {
-		return domain.ErrUnavailable
-	}
-	if view.State.WorkflowRunID == "temporal:"+a.RootRunID.String() {
+	if original.temporalApproval() && original.State.Status != "failed" && original.State.Status != "cancelled" {
 		return domain.ErrBlocked
 	}
 	return nil

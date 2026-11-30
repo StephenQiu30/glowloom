@@ -56,6 +56,16 @@ describe('config, declarative skills, and prompt fallback', () => {
     expect(scriptSkill).toBeDefined();
     expect(scriptSkill?.allowedTools).toContain('read_project_script');
 
+    const production = skills.find(
+      (skill) => skill.name === 'short-drama-produce',
+    );
+    expect(production?.allowedTools).toEqual([
+      'operation_quote',
+      'operation_propose',
+      'operation_batch_quote',
+      'operation_batch_propose',
+    ]);
+
     const filtered = filterToolsByAllowlist(
       {
         glowloom_read_project_script: { name: 'read_project_script' },

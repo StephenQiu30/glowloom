@@ -27,10 +27,15 @@ import {
 } from "@/components/ui/message-scroller";
 import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx";
 import { ProjectMediaPreview } from "@/components/media/project-media";
+import { creationModeLabel } from "@/components/generation/creation-contract";
 import { money } from "@/components/generation/contracts";
 import type { ConversationController } from "./use-conversation";
 import {
   terminalStatuses,
+  isApprovalOutcomeUnknown,
+  canRegenerateConversationRun,
+  operationBatchCandidateKind,
+  readOperationBatch,
   readShotDeliveryProposal,
   shotDeliveryCandidateKind,
 } from "./conversation-state";
@@ -106,11 +111,16 @@ export function ConversationThread({
               const delivery = readShotDeliveryProposal(
                 state.proposal?.candidate,
               );
+              const batch = readOperationBatch(state.proposal);
+              const isBatch =
+                state.proposal?.candidate.kind === operationBatchCandidateKind;
               const unreadableDelivery =
                 state.proposal?.candidate.kind === shotDeliveryCandidateKind &&
                 !delivery;
-              const status =
-                latest && c.stopping
+              const unknownApproval = isApprovalOutcomeUnknown(state);
+              const status = unknownApproval
+                ? "原任务提交结果待核对"
+                : latest && c.stopping
                   ? "正在停止，等待执行回执"
                   : (labels[state.status] ?? "正在同步状态");
               const messages = [
@@ -128,7 +138,7 @@ export function ConversationThread({
                   .join(""),
               }));
               const retryAction =
-                terminalStatuses.has(state.status) &&
+                canRegenerateConversationRun(s) &&
                 s.input &&
                 state.failure?.code !== "project_memory_changed" &&
                 state.failure?.code !== "project_evidence_changed" ? (
@@ -360,8 +370,51 @@ export function ConversationThread({
                         {state.status === "waiting_approval" &&
                         state.proposal ? (
                           <div className="space-y-3 rounded-xl border p-4">
-                            <p>请确认创作方案</p>
-                            {delivery ? (
+                            <p>
+                              {isBatch ? "请确认生成清单" : "请确认创作方案"}
+                            </p>
+                            {batch ? (
+                              <ol
+                                aria-label="待确认的生成任务"
+                                className="divide-y"
+                              >
+                                {batch.items.map((item) => {
+                                  const label = creationModeLabel(item.mode);
+                                  return (
+                                    <li
+                                      key={item.id}
+                                      className="space-y-1 py-2 text-sm"
+                                    >
+                                      <div className="flex items-baseline justify-between gap-3">
+                                        <span className="min-w-0 font-medium wrap-anywhere">
+                                          {typeof label === "string"
+                                            ? label
+                                            : item.mode}{" "}
+                                          · {item.model}
+                                        </span>
+                                        <span className="shrink-0 tabular-nums">
+                                          {money(item.quote)}
+                                        </span>
+                                      </div>
+                                      <p className="wrap-anywhere whitespace-pre-wrap">
+                                        {item.prompt}
+                                      </p>
+                                      {item.parameters && (
+                                        <p className="text-xs wrap-anywhere text-muted-foreground">
+                                          {item.parameters}
+                                        </p>
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            ) : isBatch ? (
+                              <Alert role="alert">
+                                <AlertDescription>
+                                  生成清单或报价不完整，请驳回后重新生成。
+                                </AlertDescription>
+                              </Alert>
+                            ) : delivery ? (
                               <>
                                 <div className="aspect-video max-w-md overflow-hidden rounded-lg">
                                   <ProjectMediaPreview
@@ -388,14 +441,22 @@ export function ConversationThread({
                                 </AlertDescription>
                               </Alert>
                             ) : null}
-                            <p className="text-sm text-muted-foreground">
-                              {delivery
-                                ? "采用与导出不新增生成费用"
-                                : typeof state.proposal.quote_micros ===
-                                    "number"
-                                  ? `预计费用 ${money(state.proposal.quote_micros)}`
-                                  : "费用以正式报价为准"}
-                            </p>
+                            {batch ? (
+                              <p className="text-sm font-medium tabular-nums">
+                                预计预留合计 {money(batch.total)}
+                              </p>
+                            ) : (
+                              !isBatch && (
+                                <p className="text-sm text-muted-foreground">
+                                  {delivery
+                                    ? "采用与导出不新增生成费用"
+                                    : typeof state.proposal.quote_micros ===
+                                        "number"
+                                      ? `预计费用 ${money(state.proposal.quote_micros)}`
+                                      : "费用以正式报价为准"}
+                                </p>
+                              )
+                            )}
                             {typeof state.proposal.candidate.operation_id ===
                             "string" ? (
                               <ConversationResults
@@ -411,11 +472,14 @@ export function ConversationThread({
                                   !writable ||
                                   !latest ||
                                   c.stopping ||
-                                  unreadableDelivery
+                                  unreadableDelivery ||
+                                  (isBatch && !batch)
                                 }
                                 onClick={() => void c.command("approve")}
                               >
-                                批准方案
+                                {batch
+                                  ? `确认全部 ${batch.items.length} 项`
+                                  : "批准方案"}
                               </Button>
                               <Button
                                 variant="outline"
@@ -438,9 +502,22 @@ export function ConversationThread({
                             继续创作
                           </Button>
                         ) : null}
-                        {latest &&
-                        (state.status === "needs_reconciliation" ||
-                          state.status === "failed") ? (
+                        {unknownApproval ? (
+                          <div className="space-y-2">
+                            <p className="text-sm text-muted-foreground">
+                              生成任务可能已提交，可刷新原任务或在任务列表中查看。
+                            </p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => void c.loadRun(s.root_run_id)}
+                            >
+                              刷新原任务
+                            </Button>
+                          </div>
+                        ) : latest &&
+                          (state.status === "needs_reconciliation" ||
+                            state.status === "failed") ? (
                           <Button
                             variant="outline"
                             disabled={

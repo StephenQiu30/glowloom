@@ -18,14 +18,20 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
+const creationOrigin = "agent_creation"
+
 // WithGateway installs the only paid generation and funds authority for Agent tools.
 func (b *Boundary) WithGateway(runtime *aigateway.Runtime) *Boundary { b.gateway = runtime; return b }
 func gatewayWorkerAuthority(ctx context.Context, tx *gorm.DB, a identity.Principal, sid, pid uuid.UUID, admin bool) error {
-	if admin || a.ID == uuid.Nil || sid != a.ScopeID || pid == uuid.Nil {
+	if admin || a.ID == uuid.Nil || sid != a.ScopeID {
 		return gatewaydomain.ErrForbidden
 	}
 	if _, err := scopewire.ProvideScopeAccess(tx).Resolve(ctx, a.ID, sid, true); err != nil {
 		return err
+	}
+	// Wallet reads are scoped to the authenticated payer, independent of a project.
+	if pid == uuid.Nil {
+		return nil
 	}
 	var n int64
 	if err := tx.Raw("SELECT count(*) FROM workspace.project WHERE id=? AND owner_scope_id=? AND status='active' AND NOT is_delete", pid, sid).Scan(&n).Error; err != nil {
@@ -42,21 +48,22 @@ func (b *Boundary) gatewayCreation(tx *gorm.DB, root uuid.UUID) (aigateway.Creat
 	}
 	runtime := *b.gateway
 	runtime.DB = tx
-	return aigateway.Creation{Runtime: &runtime, Authorize: gatewayWorkerAuthority, Run: root, Origin: "agent_creation", RunLimit: aigateway.ApprovedRunLimit, Permit: aigateway.AgentPermit}, nil
+	return aigateway.Creation{Runtime: &runtime, Authorize: gatewayWorkerAuthority, Run: root, Origin: creationOrigin, RunLimit: aigateway.ApprovedRunLimit, Permit: aigateway.AgentPermit}, nil
 }
 func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, key uuid.UUID, in domain.CallInput) (domain.CallResult, error) {
 	var input quoteInput
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
-	if input.Source != nil && s.CanvasID != nil && input.Source.CanvasID != *s.CanvasID {
-		return domain.CallResult{}, domain.ErrNotFound
+	item, err := input.gatewayItem(s)
+	if err != nil {
+		return domain.CallResult{}, err
 	}
 	creation, err := b.gatewayCreation(tx, in.Grant.RootRunID)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	quote, err := creation.Quote(ctx, app.Principal(s), s.ProjectID, key.String(), operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, Source: input.Source, ForceRegenerate: true})
+	quote, err := creation.Quote(ctx, app.Principal(s), s.ProjectID, key.String(), item)
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -67,13 +74,21 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	raw, _ := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": version, "model_version": version, "source": input.Source})
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, nil
 }
-func newGatewayQuote(_ context.Context, tx *gorm.DB, s domain.Scope, id uuid.UUID) (operation.CreateFreeQuoteResult, uuid.UUID, error) {
+func (input quoteInput) gatewayItem(s domain.Scope) (operationhttp.QuoteItemRequest, error) {
+	if input.Source != nil && s.CanvasID != nil && input.Source.CanvasID != *s.CanvasID {
+		return operationhttp.QuoteItemRequest{}, domain.ErrNotFound
+	}
+	return operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, Source: input.Source, ForceRegenerate: true}, nil
+}
+
+func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (operation.CreateFreeQuoteResult, uuid.UUID, error) {
 	var row struct {
 		Presentation, Contract []byte
 		State                  string
 		ActorID                uuid.UUID
 	}
-	q := tx.Raw("SELECT c.presentation,c.state,c.actor_id,q.contract FROM ai.creation c JOIN ai.quote q ON q.id=c.id WHERE c.id=? AND c.scope_id=? AND c.project_id=?", id, s.ScopeID, s.ProjectID).Scan(&row)
+	q := tx.WithContext(ctx).Raw(`SELECT c.presentation,c.state,c.actor_id,q.contract FROM ai.creation c JOIN ai.quote q ON q.id=c.id
+		WHERE c.id=? AND c.scope_id=? AND c.project_id=? AND q.contract->>'Run'=? AND q.contract->>'Origin'=? FOR SHARE OF c`, id, s.ScopeID, s.ProjectID, run.String(), creationOrigin).Scan(&row)
 	if q.Error != nil {
 		return operation.CreateFreeQuoteResult{}, uuid.Nil, q.Error
 	}
@@ -107,6 +122,9 @@ func gatewayQuoteRevision(ctx context.Context, tx *gorm.DB, s domain.Scope, id u
 	}
 	if json.Unmarshal(row.Source, &source) != nil {
 		return 0, domain.ErrInvalid
+	}
+	if s.CanvasID != nil && source.CanvasID != uuid.Nil && *s.CanvasID != source.CanvasID {
+		return 0, domain.ErrNotFound
 	}
 	if source.CanvasID == uuid.Nil {
 		if s.CanvasID == nil {

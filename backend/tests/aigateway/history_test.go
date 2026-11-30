@@ -82,6 +82,35 @@ func TestRebuiltHistoryReadsNewCallsAndPersonalMetadataWithoutMoneyMutations(t *
 	require.Empty(t, page.Items)
 }
 
+// A frozen creation quote belongs to the entry point and run which presented it.
+func TestAgentQuoteConfirmationRequiresOriginalRun(t *testing.T) {
+	db, _, model, actor := fixture(t)
+	project := entrypointProject(t, db, actor)
+	public := aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Provider: providerFunc(textProvider)}, Authorize: fixtureAuthority}
+	creator := public
+	creator.Run, creator.Origin = uuid.New(), "agent_creation"
+	item := entrypointTextInput(model)
+	batch, err := creator.BatchQuote(t.Context(), actor, project, uuid.NewString(), []operationhttp.QuoteItemRequest{item, item})
+	require.NoError(t, err)
+	require.Len(t, batch.Items, 2)
+	ids := []uuid.UUID{*batch.Items[0].OperationID, *batch.Items[1].OperationID}
+	other := creator
+	other.Run = uuid.New()
+	for _, caller := range []aigateway.Creation{public, other} {
+		_, err = caller.Confirm(t.Context(), actor, project, ids[0], uuid.NewString())
+		require.ErrorIs(t, err, domain.ErrForbidden)
+		for _, excluded := range [][]uuid.UUID{nil, ids} {
+			_, err = caller.ConfirmBatch(t.Context(), actor, project, *batch.BatchID, uuid.NewString(), excluded)
+			require.ErrorIs(t, err, domain.ErrForbidden)
+		}
+	}
+	var count int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.request WHERE id IN ?", ids).Scan(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.batch_decision WHERE batch_id=?", *batch.BatchID).Scan(&count).Error)
+	require.Zero(t, count)
+}
+
 func TestBatchConfirmationSelectionIsImmutableAndInsufficientFundsRollBackAllChildren(t *testing.T) {
 	for _, balance := range []int64{1, 100} {
 		t.Run(map[int64]string{1: "rollback", 100: "selection"}[balance], func(t *testing.T) {
