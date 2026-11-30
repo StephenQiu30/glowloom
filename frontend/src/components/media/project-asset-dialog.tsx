@@ -14,7 +14,13 @@ import {
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import {
   AudioLines,
@@ -85,6 +91,7 @@ export function ProjectAssetDialog({
   initialKind = "image",
   onClose,
   onAdd,
+  ownerSignal,
   onUnifiedSubject,
   browseSources = false,
   reference = false,
@@ -101,6 +108,7 @@ export function ProjectAssetDialog({
   initialKind?: string;
   onClose: () => void;
   onAdd: (assets: API.AssetSummary[]) => void | Promise<void>;
+  ownerSignal?: AbortSignal;
   reference?: boolean;
   allowDocumentSelection?: boolean;
   allowedKinds?: readonly string[];
@@ -126,7 +134,7 @@ export function ProjectAssetDialog({
   const [confirmError, setConfirmError] = useState("");
   const confirmLock = useRef(false);
   const confirmRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => confirmRequest.current?.abort(), [projectID]);
+  useLayoutEffect(() => () => confirmRequest.current?.abort(), [projectID]);
   const showSubjects = !!onUnifiedSubject || browseSources;
   const [selectedTab, setTab] = useState<"assets" | "subjects" | "canvases">(
     initialTab,
@@ -373,14 +381,21 @@ export function ProjectAssetDialog({
                       unifiedSubject.owner_scope_id !== space.selected?.id)
               }
               onClick={async () => {
-                if (confirmLock.current || !dialogContext.isCurrent()) return;
+                if (
+                  confirmLock.current ||
+                  ownerSignal?.aborted ||
+                  !dialogContext.isCurrent()
+                )
+                  return;
                 confirmLock.current = true;
                 setConfirming(true);
                 setConfirmError("");
                 const controller = new AbortController();
                 confirmRequest.current = controller;
-                const { signal, isCurrent } = captureRequestContext(
-                  controller.signal,
+                const { signal, isCurrent } = dialogContext.withSignal(
+                  ownerSignal
+                    ? AbortSignal.any([ownerSignal, controller.signal])
+                    : controller.signal,
                 );
                 try {
                   if (tab === "assets") {
@@ -479,7 +494,7 @@ export function ProjectAssetDialog({
                     );
                 } finally {
                   confirmLock.current = false;
-                  if (!controller.signal.aborted) setConfirming(false);
+                  if (isCurrent()) setConfirming(false);
                 }
               }}
             >

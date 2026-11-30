@@ -18,7 +18,7 @@ import {
 } from "@/components/canvas-editor/director/director-workspaces.ts";
 import type { DirectorImportDialogProps } from "@/components/canvas-editor/director/director-import-dialog.tsx";
 import type { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
-import type { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
+import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
 
 const captured = vi.hoisted(() => ({
   viewport: null as ComponentProps<typeof DirectorViewport> | null,
@@ -27,6 +27,7 @@ const captured = vi.hoisted(() => ({
   preview: vi.fn(),
   list: vi.fn(),
   embeddedAssets: false,
+  realPicker: false,
 }));
 vi.mock("@/api/media", () => ({
   getMediaPreview: captured.preview,
@@ -55,7 +56,11 @@ vi.mock(
 vi.mock("next/dynamic", () => ({
   default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
     captured.picker = props;
-    return <div data-testid="asset-picker" />;
+    return captured.realPicker ? (
+      <ProjectAssetDialog {...props} />
+    ) : (
+      <div data-testid="asset-picker" />
+    );
   },
 }));
 vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
@@ -163,10 +168,10 @@ function mount(
       },
     ),
   };
-  const rendered = render(
+  const workspace = (owner: typeof client) => (
     <CanvasDirectorWorkspace
       client={
-        client as unknown as ComponentProps<
+        owner as unknown as ComponentProps<
           typeof CanvasDirectorWorkspace
         >["client"]
       }
@@ -175,11 +180,12 @@ function mount(
       projectID={projectID}
       compact={options.compact}
       onExpand={options.onExpand}
-    />,
-    { wrapper: options.wrapper },
+    />
   );
+  const rendered = render(workspace(client), { wrapper: options.wrapper });
   return {
     unmount: rendered.unmount,
+    replaceClient: () => rendered.rerender(workspace({ ...client })),
     client,
     setConfig: (next: API.DirectorConfig) =>
       act(() => {
@@ -187,7 +193,10 @@ function mount(
         notify();
       }),
     scene: () => activeDirectorScene(migrateDirectorDocument(config)),
-    changeScope: (scope: "epoch" | "mode" | "readonly" | "conflict") =>
+    changeScope: (
+      scope: "epoch" | "mode" | "readonly" | "conflict",
+      afterPublish?: () => void,
+    ) =>
       act(() => {
         if (scope === "epoch") epoch = "new-epoch";
         if (scope === "mode")
@@ -204,6 +213,7 @@ function mount(
           config = concurrent;
         }
         notify();
+        afterPublish?.();
       }),
   };
 }
@@ -224,6 +234,7 @@ beforeEach(() => {
   captured.importer = null;
   captured.picker = null;
   captured.embeddedAssets = false;
+  captured.realPicker = false;
   captured.preview.mockReset();
   captured.list.mockReset();
 });
@@ -603,35 +614,43 @@ it("keeps an active canvas background failure retryable", async () => {
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
 });
 
+function projectAsset(kind: "model" | "image" = "model") {
+  const asset = {
+    ...model,
+    kind,
+    file_name: "项目验证素材",
+    revision: 1,
+  };
+  captured.list.mockImplementation(({ kind: requested }) => ({
+    current_actor_id: projectID,
+    current_org_id: projectID,
+    library_id: projectID,
+    revision: 1,
+    scope: { kind: "project", project_id: projectID },
+    page: 1,
+    page_size: 20,
+    total: requested === kind ? 1 : 0,
+    items:
+      requested === kind
+        ? [
+            {
+              id: asset.id,
+              asset_id: asset.id,
+              kind: asset.kind,
+              catalog_state: "active",
+              media: asset,
+            },
+          ]
+        : [],
+  }));
+  return asset;
+}
+
 it.each(["model", "panorama"] as const)(
   "嵌入素材的 %s 选择跨代次后立即失效，新选择可继续",
   async (kind) => {
     captured.embeddedAssets = true;
-    const asset = {
-      ...model,
-      kind: kind === "model" ? "model" : "image",
-      file_name: "项目验证素材",
-      revision: 1,
-    };
-    captured.list.mockResolvedValue({
-      current_actor_id: projectID,
-      current_org_id: projectID,
-      library_id: projectID,
-      revision: 1,
-      scope: { kind: "project", project_id: projectID },
-      page: 1,
-      page_size: 20,
-      total: 1,
-      items: [
-        {
-          id: asset.id,
-          asset_id: asset.id,
-          kind: asset.kind,
-          catalog_state: "active",
-          media: asset,
-        },
-      ],
-    });
+    const asset = projectAsset(kind === "model" ? "model" : "image");
     const { client, changeScope, scene } = mount();
     if (kind === "panorama") {
       fireEvent.mouseDown(screen.getByRole("tab", { name: "背景" }), {
@@ -668,3 +687,97 @@ it.each(["model", "panorama"] as const)(
     ).toBe(asset.id);
   },
 );
+
+it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const old = pendingPreview();
+  const { client, scene } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  const signal = previewSignal();
+  fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
+  const staged = captured.viewport!.placement;
+  expect(staged).toBeTruthy();
+  expect.soft(signal?.aborted).toBe(true);
+  await act(async () => old.resolve({ asset }));
+  expect(captured.viewport!.placement).toBe(staged);
+  act(() => captured.viewport!.onPlace!([1, 0, 2]));
+  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(scene().objects[0].name).toBe("男性 · 标准");
+  expect(scene().objects[0].asset_id).toBeUndefined();
+});
+
+it("同代次切换导演模式时结束旧核验并允许立即重新选择", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const { changeScope } = mount();
+  const pending = pendingPreview();
+  const row = await screen.findByRole("button", { name: /项目验证素材/ });
+  fireEvent.click(row);
+  const signal = previewSignal();
+  changeScope("mode");
+  expect.soft(signal?.aborted).toBe(true);
+  const active = pendingPreview();
+  fireEvent.click(row);
+  expect(captured.preview).toHaveBeenCalledTimes(2);
+  await act(async () => pending.reject(new Error("旧模式请求失败")));
+  expect(screen.queryByText("旧模式请求失败")).toBeNull();
+  await act(async () => active.resolve({ asset }));
+  expect(captured.viewport!.placement).toBeTruthy();
+});
+
+it.each(["epoch", "client"] as const)(
+  "独立选择器确认在 %s 退休时退出，新选择不接收旧结果",
+  async (retirement) => {
+    captured.realPicker = true;
+    const asset = projectAsset();
+    const { changeScope, replaceClient, client } = mount();
+    const choose = () =>
+      fireEvent.click(screen.getByRole("button", { name: "从项目选择角色" }));
+    const confirm = async () => {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "选择素材 项目验证素材" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "选择并放置" }));
+    };
+
+    const pending = pendingPreview();
+    choose();
+    await confirm();
+    await screen.findByRole("button", { name: "正在核验…" });
+    const signal = previewSignal();
+    if (retirement === "epoch") {
+      changeScope("epoch", () => expect(signal?.aborted).toBe(true));
+    } else {
+      replaceClient();
+      expect(signal?.aborted).toBe(true);
+    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const current = pendingPreview();
+    choose();
+    await confirm();
+    await act(async () => pending.resolve({ asset }));
+    expect(captured.viewport!.placement).toBeUndefined();
+    await act(async () => current.resolve({ asset }));
+    act(() => captured.viewport!.onPlace!([0, 0, 0]));
+    expect(client.changeDirector).toHaveBeenCalledOnce();
+    expect(client.changeDirector.mock.calls[0][3]).toBe(
+      retirement === "epoch" ? "new-epoch" : "opening-epoch",
+    );
+  },
+);
+
+it("取消已有放置时终止后续在途的项目核验", async () => {
+  captured.embeddedAssets = true;
+  const asset = projectAsset();
+  const { client } = mount();
+  fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
+  const pending = pendingPreview();
+  fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
+  const signal = previewSignal();
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect.soft(signal?.aborted).toBe(true);
+  await act(async () => pending.resolve({ asset }));
+  expect(captured.viewport!.placement).toBeUndefined();
+  expect(client.changeDirector).not.toHaveBeenCalled();
+});
