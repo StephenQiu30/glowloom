@@ -7,6 +7,15 @@ import {
   containerDescendantIDs,
   hiddenContainerMemberIDs,
 } from "@/components/canvas-editor/lib/canvas-containers.ts";
+import {
+  applyGroupSelection,
+  applyUngroupSelection,
+} from "@/components/canvas-editor/lib/canvas-node-geometry.ts";
+import {
+  captureCanvasSelection,
+  instantiateCanvasClipboard,
+} from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state.ts";
 const node = (kind = "text", parent?: string) =>
   createCanvasNode(
     kind,
@@ -68,9 +77,7 @@ it("unstacking promotes direct children to its parent and preserves original coo
   });
 });
 
-it("copies a nested stack with distinct container identities and the same fixed content", async () => {
-  const { captureCanvasSelection, instantiateCanvasClipboard } =
-    await import("@/components/canvas-editor/lib/canvas-clipboard.ts");
+it("copies a nested stack with distinct container identities and the same fixed content", () => {
   const outer = node("group"),
     inner = node("group"),
     a = node(),
@@ -102,6 +109,64 @@ it("copies a nested stack with distinct container identities and the same fixed 
     copied.nodes.find((n) => n.title.startsWith(a.title) && n.type === "text")
       ?.position.x,
   ).toBe(a.position.x + 50);
+});
+
+it("keeps the internal edge through grouping, copying and releasing members, and removes it when deleting the group", () => {
+  const text = node("text");
+  const image = node("image");
+  const group = node("group");
+  const edge = {
+    id: crypto.randomUUID(),
+    fromNodeId: text.id,
+    toNodeId: image.id,
+  };
+  const grouped = applyGroupSelection(
+    new Set([text.id, image.id]),
+    [text, image],
+    [edge],
+    group,
+  )!;
+  expect(grouped.selectedIds).toEqual([group.id]);
+  expect(grouped.connections).toEqual([edge]);
+  const copied = instantiateCanvasClipboard(
+    captureCanvasSelection(
+      grouped.nodes,
+      grouped.connections,
+      new Set([group.id]),
+    ),
+    { x: 25, y: 25 },
+  );
+  const copiedGroup = copied.nodes.find((item) => item.type === "group")!;
+  const copiedText = copied.nodes.find((item) => item.type === "text")!;
+  const copiedImage = copied.nodes.find((item) => item.type === "image")!;
+  expect(copied.nodes).toHaveLength(3);
+  expect(copiedGroup.id).not.toBe(group.id);
+  expect([copiedText.metadata?.groupId, copiedImage.metadata?.groupId]).toEqual(
+    [copiedGroup.id, copiedGroup.id],
+  );
+  expect(copied.connections).toHaveLength(1);
+  expect(copied.connections[0].id).not.toBe(edge.id);
+  expect(copied.connections[0]).toMatchObject({
+    fromNodeId: copiedText.id,
+    toNodeId: copiedImage.id,
+  });
+
+  const ungrouped = applyUngroupSelection(
+    new Set([group.id]),
+    grouped.nodes,
+    grouped.connections,
+  )!;
+  expect(ungrouped.nodes.map((item) => item.id)).toEqual([text.id, image.id]);
+  expect(ungrouped.nodes.every((item) => !item.metadata?.groupId)).toBe(true);
+  expect(ungrouped.connections).toEqual([edge]);
+  expect(
+    removeCanvasReferences(grouped.nodes, grouped.connections, {
+      nodeIds: new Set([
+        group.id,
+        ...containerDescendantIDs(grouped.nodes, group.id),
+      ]),
+    }),
+  ).toEqual({ nodes: [], connections: [] });
 });
 
 it("never drops visible nodes into a hidden ordinary group inside a stack", async () => {

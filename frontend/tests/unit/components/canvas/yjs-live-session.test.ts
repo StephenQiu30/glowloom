@@ -30,6 +30,8 @@ import {
   composerEditorOptions,
 } from "@/components/generation/composer-session";
 import * as Y from "yjs";
+import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
+import { richTextSchema } from "@glowloom/canvas/rich-text";
 import {
   applyCanvasChanges,
   createCanvasDocument,
@@ -46,7 +48,10 @@ import {
   RequestError,
   setCreationScope,
 } from "@/lib/request";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import {
+  emptyPromptDraft,
+  type PromptDraft,
+} from "@/components/generation/prompt-document";
 import { webcrypto } from "node:crypto";
 import { changeCanvasColorTags } from "@/components/canvas-editor/lib/canvas-color-tags.ts";
 class Socket {
@@ -550,11 +555,63 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
 });
 
 it("keeps rejected input private, recovers only reviewed fields under a fresh immutable identity", async () => {
-  const { client, sockets, state, actorID } = setup();
+  const reference = {
+    id: "existing-binding",
+    source: {
+      kind: "media" as const,
+      sourceId: "fixed-asset",
+      sourceVersion: "3",
+    },
+    bindingGeneration: 2,
+    mediaKind: "image" as const,
+    role: "reference_image" as const,
+    order: 0,
+  };
+  const mention = {
+    type: "reference" as const,
+    attrs: { referenceId: reference.id },
+  };
+  const originalBody = emptyPromptDraft();
+  originalBody.document.content[0].content = [
+    { type: "text", text: "已保存正文" },
+    mention,
+    mention,
+  ];
+  originalBody.references = [reference];
+  originalBody.labelState.highWater.image = 1;
+  originalBody.labelState.allocations[reference.id] = {
+    labelKind: "image",
+    ordinal: 1,
+  };
+  const { client, sockets, state, actorID, nodeID } = setup(
+    false,
+    undefined,
+    (document) => {
+      document.nodes![0].config = {
+        format: "tiptap",
+        format_version: 1,
+        composer: originalBody as unknown as NonNullable<
+          API.CanvasDraft["composer"]
+        >,
+      };
+    },
+  );
   await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "被拒的标题";
   client.change(draft, true);
+  const changedBody = {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "待恢复正文" }, mention, mention],
+      },
+    ],
+  };
+  const binding = client.textBinding(nodeID)!;
+  prosemirrorJSONToYXmlFragment(richTextSchema, changedBody, binding.fragment);
+  binding.markChanged();
   await vi.waitFor(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
@@ -574,9 +631,18 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
   });
   await vi.waitFor(() => expect(client.getSnapshot().recovery).toHaveLength(1));
   expect(client.getSnapshot().document!.nodes[0].title).toBe("正文");
+  expect(client.getSnapshot().document!.nodes[0].metadata?.content).toContain(
+    "已保存正文",
+  );
   expect(client.getSnapshot().dirty).toBe(false);
   expect(client.getSnapshot().unsafeToLeave).toBe(true);
   const source = client.getSnapshot().recovery[0];
+  expect(
+    source.fields.find((field) => field.field === "textDocument")?.after.value,
+  ).toMatchObject({
+    schemaVersion: 1,
+    content: changedBody,
+  });
   await expect(
     client.applyRecovery(source.sourceId, source.fields, "9"),
   ).rejects.toThrow("服务器内容已变化");
@@ -596,7 +662,12 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
   const document = serviceProjection(
     readCanvasDocument(accepted),
     state.document as unknown as ServiceDocument,
-  );
+  ) as unknown as API.DocumentDTO;
+  const reopened = document.nodes![0].config!
+    .composer as unknown as PromptDraft;
+  expect(reopened.document).toEqual(changedBody);
+  expect(reopened.references).toEqual([reference]);
+  expect(reopened.labelState).toEqual(originalBody.labelState);
   sockets[0].receive({
     type: "yjs_snapshot",
     actor_id: actorID,

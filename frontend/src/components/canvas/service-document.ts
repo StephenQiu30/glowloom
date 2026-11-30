@@ -38,5 +38,3 @@ export function validateHistoricalSnapshot(dto: API.DocumentDTO) {
     edgeIDs.add(edge.id);
   }
 }
-
-/** Minimal contiguous edit in UTF-16 units; never splits surrogate pairs. */

@@ -75,3 +75,41 @@ it("accepts an empty historical graph without mutating the input", () => {
   validateHistoricalSnapshot(dto);
   expect(JSON.stringify(dto)).toBe(before);
 });
+
+it("rejects invalid node geometry and dangling relationships at the live and historical snapshot boundaries", () => {
+  const node: API.NodeDTO = {
+    id: "10000000-0000-4000-8000-000000000003",
+    node_type: "text",
+    node_action: "resource",
+    x: 10,
+    y: 20,
+    width: 320,
+    height: 180,
+  };
+  const cases = [
+    {
+      document: { ...dto, nodes: [{ ...node, width: -1 }] },
+      error: "画布节点身份或尺寸无效",
+    },
+    {
+      document: {
+        ...dto,
+        nodes: [node],
+        edges: [
+          {
+            id: "10000000-0000-4000-8000-000000000004",
+            source_node_id: node.id,
+            target_node_id: "10000000-0000-4000-8000-000000000005",
+          },
+        ],
+      },
+      error: "画布关系无效",
+    },
+  ];
+  for (const { document, error } of cases) {
+    expect(() => validateHistoricalSnapshot(document)).toThrow(error);
+    expect(() => serviceGraph(document, dto.id!, dto.project_id!)).toThrow(
+      error,
+    );
+  }
+});

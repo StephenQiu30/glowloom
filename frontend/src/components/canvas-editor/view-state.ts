@@ -1,6 +1,6 @@
 // Attribution and source revision are recorded in /licenses/canvas-sources.md.
 // See /licenses/canvas-sources.md.
-import type { ViewportTransform } from "./types.ts";
+import type { ViewportTransform } from "./types/canvas.ts";
 export type CanvasViewState = {
   viewport: ViewportTransform;
   size: { width: number; height: number };
