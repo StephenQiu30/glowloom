@@ -6,9 +6,10 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasLocationGate } from "@/components/canvas/canvas-location-gate";
+import { ServiceCanvasWorkspace } from "@/components/canvas/service-workspace";
 import { RequestError, setCreationScope } from "@/lib/request";
 
 const mock = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("@/api/canvases", () => ({ locateCanvas: mock.request }));
 vi.mock("@/components/spaces/space-context", () => ({
+  SpaceGate: ({ children }: { children: ReactNode }) => children,
   useSpace: () => ({
     selected: { id: mock.selected },
     pending: mock.pending,
@@ -32,6 +34,23 @@ vi.mock("@/components/spaces/space-context", () => ({
     select: mock.select,
     refresh: mock.refresh,
   }),
+}));
+vi.mock("@/components/auth/session", () => ({
+  useOptionalSession: () => ({ actor: { id: "fixture-actor" } }),
+  SessionGate: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/components/canvas/yjs-workspace", () => ({
+  YjsCanvasWorkspace: ({
+    canvasID,
+    projectID,
+  }: {
+    canvasID: string;
+    projectID: string;
+  }) => (
+    <span data-testid="navigated-workspace" data-project-id={projectID}>
+      {canvasID}
+    </span>
+  ),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mock.replace }),
@@ -254,4 +273,54 @@ it("aborts an unmounted identity-bound lookup", async () => {
   const signal = mock.request.mock.calls[0][1].signal;
   view.unmount();
   expect(signal.aborted).toBe(true);
+});
+
+it("drops a delayed location when navigation opens a newer canvas", async () => {
+  const later = "39d7f5dd-8d48-441b-ba72-0d7328466ad8";
+  const laterProject = "95afe5d5-42b1-4924-afdb-fd88dbc72ee0";
+  const earlierScope = "f8c252f4-9ddc-4272-8654-ff6eded9fb16";
+  const pending = Promise.withResolvers<typeof destination>();
+  mock.selected = team;
+  mock.spaces.push({ id: earlierScope });
+  setCreationScope(team);
+  mock.query = `canvas_id=${canvas}&project_id=${project}`;
+  mock.request.mockImplementation(async ({ id }: { id: string }) => {
+    if (id === canvas) return pending.promise;
+    if (id === later)
+      return { ...destination, canvas_id: later, project_id: laterProject };
+    throw new Error(`Unexpected canvas location request ${id}`);
+  });
+  const view = render(<ServiceCanvasWorkspace />);
+  await waitFor(() => expect(mock.request).toHaveBeenCalledOnce());
+  const signal = mock.request.mock.calls[0][1].signal as AbortSignal;
+  expect(mock.request).toHaveBeenNthCalledWith(1, { id: canvas }, { signal });
+
+  mock.query = `canvas_id=${later}&project_id=${project}`;
+  view.rerender(<ServiceCanvasWorkspace />);
+  const workspace = await screen.findByTestId("navigated-workspace");
+  expect(workspace.textContent).toBe(later);
+  expect(workspace.getAttribute("data-project-id")).toBe(laterProject);
+  expect(signal.aborted).toBe(true);
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  expect(mock.request).toHaveBeenNthCalledWith(
+    2,
+    { id: later },
+    { signal: expect.any(AbortSignal) },
+  );
+  await waitFor(() =>
+    expect(mock.replace).toHaveBeenCalledWith(
+      `/canvas?canvas_id=${later}&project_id=${laterProject}&scope_id=${team}`,
+      { scroll: false },
+    ),
+  );
+  const replacements = mock.replace.mock.calls.length;
+
+  await act(async () =>
+    pending.resolve({ ...destination, scope_id: earlierScope }),
+  );
+  const current = screen.getByTestId("navigated-workspace");
+  expect(current.textContent).toBe(later);
+  expect(current.getAttribute("data-project-id")).toBe(laterProject);
+  expect(mock.select).not.toHaveBeenCalled();
+  expect(mock.replace).toHaveBeenCalledTimes(replacements);
 });
