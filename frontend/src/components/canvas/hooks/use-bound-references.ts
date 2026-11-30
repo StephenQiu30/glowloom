@@ -22,10 +22,10 @@ import {
 } from "@/components/generation/prompt-document";
 import type { RichTextReference } from "@/components/canvas-editor/runtime/components/editor/types/rich-text.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-import { readCanvasProjectFilePreview } from "../lib/canvas-file-preview";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 
 type PreviewSource = { assetID: string; key: string };
-type PreviewGrant = Awaited<ReturnType<typeof readCanvasProjectFilePreview>>;
+type PreviewGrant = Awaited<ReturnType<typeof readProjectMediaPreview>>;
 
 function canRetryPreview(error: unknown) {
   return (
@@ -143,11 +143,7 @@ export function useBoundReferences(node: CanvasNodeData): RichTextReference[] {
       try {
         const grant = await recoverRead(
           ({ signal }) =>
-            readCanvasProjectFilePreview(
-              previewProjectID,
-              source.assetID,
-              signal,
-            ),
+            readProjectMediaPreview(previewProjectID, source.assetID, signal),
           {
             signal,
             retry: (error) => navigator.onLine && canRetryPreview(error),

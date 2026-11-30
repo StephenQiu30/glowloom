@@ -65,13 +65,17 @@ vi.mock("@/components/feedback/feedback-toast", () => ({
   ),
 }));
 registerBuiltinNodes();
-beforeEach(() => setCreationScope("scope"));
+beforeEach(() => {
+  setCreationScope("scope");
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+});
 afterEach(() => {
   cleanup();
   setCreationScope(null);
   vi.useRealTimers();
   for (const mock of Object.values(api)) mock.mockReset();
   success.mockReset();
+  vi.restoreAllMocks();
 });
 function setup(
   select: CanvasMediaSelection | null = vi.fn(

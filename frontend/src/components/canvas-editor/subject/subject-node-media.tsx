@@ -1,11 +1,19 @@
 "use client";
-import { useEffect, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import Image from "next/image";
-import { getMediaPreview } from "@/api/media";
 import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
 import { Button } from "@/components/ui/button";
-import { requirePreview } from "@/components/media/library";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
+import {
+  retainSubjectProjectPreview,
+  type SubjectPreviewGrant,
+} from "./subject-project-preview";
 import type {
   CanvasSubjectConfig,
   CanvasSubjectMedia,
@@ -74,72 +82,111 @@ function ProjectSubjectMedia({
 }) {
   const { context, current } = useRequestContextOwner(scopeID, scopeID);
   const available = current && context.scopeID === scopeID;
-  const [state, setState] = useState<{ url?: string; error?: string }>({});
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
+  const { asset_id, asset_revision, kind } = media;
+  const [state, setState] = useState<{
+    grant?: SubjectPreviewGrant;
+    error?: string;
+  }>({});
+  const retry = useRef<(failed?: SubjectPreviewGrant) => void>(null);
+  const position = useRef(0);
+  const previewURL = state.error ? undefined : state.grant?.url;
+  const bindPreview = useCallback(
+    (element: HTMLImageElement | HTMLMediaElement | null) => {
+      if (!element || !previewURL || !context.isCurrent()) return;
+      if (element.getAttribute("src") !== previewURL) element.src = previewURL;
+      return () => {
+        element.removeAttribute("src");
+        if (element instanceof HTMLMediaElement) element.load();
+      };
+    },
+    [context, previewURL],
+  );
+  useLayoutEffect(() => {
     if (!available || !context.isCurrent()) return;
-    const controller = new AbortController();
-    const { signal, isCurrent } = context.withSignal(controller.signal);
-    getMediaPreview({ pid: projectID, asset_id: media.asset_id }, { signal })
-      .then((value) => {
-        if (
-          value.asset?.project_id !== projectID ||
-          value.asset.revision !== media.asset_revision ||
-          value.asset.kind !== media.kind
-        )
-          throw new Error("素材版本已变化");
-        return requirePreview(value, media.asset_id);
-      })
-      .then((url) => {
-        if (isCurrent()) setState({ url });
-      })
-      .catch(() => {
-        if (isCurrent()) setState({ error: "素材已失效或无权读取" });
-      });
-    return () => controller.abort();
-  }, [
-    available,
-    context,
-    projectID,
-    media.asset_id,
-    media.asset_revision,
-    media.kind,
-    retry,
-  ]);
+    const preview = retainSubjectProjectPreview(context, projectID, {
+      asset_id,
+      asset_revision,
+      kind,
+    });
+    let mounted = true;
+    function load(failed?: SubjectPreviewGrant) {
+      if (!mounted || !context.isCurrent()) return;
+      setState((value) => (value.grant || value.error ? {} : value));
+      void preview.read(failed).then(
+        (grant) => {
+          if (mounted && context.isCurrent()) setState({ grant });
+        },
+        () => {
+          if (mounted && context.isCurrent())
+            setState({ error: "素材已失效或无权读取" });
+        },
+      );
+    }
+    retry.current = load;
+    queueMicrotask(() => load());
+    return () => {
+      mounted = false;
+      retry.current = null;
+      preview.release();
+    };
+  }, [available, context, projectID, asset_id, asset_revision, kind]);
   if (!available) return null;
   if (state.error)
     return (
       <div role="status">
         {state.error}
         {interactive && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              if (!context.isCurrent()) return;
-              setState({});
-              setRetry((value) => value + 1);
-            }}
-          >
+          <Button variant="ghost" onClick={() => retry.current?.(state.grant)}>
             重试
           </Button>
         )}
       </div>
     );
-  if (!state.url) return <p role="status">正在读取素材…</p>;
-  if (media.kind === "audio")
+  const grant = state.grant;
+  if (!grant) return <p role="status">正在读取素材…</p>;
+  const failPreview = (error: string, expired: string) => {
+    if (!context.isCurrent()) return;
+    const message = grant.expiresAt <= Date.now() ? expired : error;
+    setState((value) =>
+      value.grant === grant ? { grant, error: message } : value,
+    );
+  };
+  const playback = {
+    ref: bindPreview,
+    onSeeking: (event: SyntheticEvent<HTMLMediaElement>) => {
+      position.current = event.currentTarget.currentTime;
+    },
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const player = event.currentTarget;
+      if (player.readyState >= 2) position.current = player.currentTime;
+    },
+    onError: (event: SyntheticEvent<HTMLMediaElement>) => {
+      if (event.currentTarget.currentTime > 0)
+        position.current = event.currentTarget.currentTime;
+      failPreview("素材暂时无法播放", "播放地址已过期，请重试");
+    },
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      const time = position.current;
+      position.current = 0;
+      if (time > 0 && Number.isFinite(element.duration))
+        element.currentTime = Math.min(time, element.duration);
+    },
+  };
+  if (kind === "audio")
     return (
       <audio
-        src={state.url}
+        {...playback}
         controls
         preload="metadata"
         aria-label={label}
         className="w-full"
       />
     );
-  if (media.kind === "video")
+  if (kind === "video")
     return (
       <video
-        src={state.url}
+        {...playback}
         controls={interactive}
         playsInline
         preload="metadata"
@@ -149,11 +196,13 @@ function ProjectSubjectMedia({
     );
   return (
     <Image
-      src={state.url}
+      ref={bindPreview}
+      src={grant.url}
       alt={label}
       width={640}
       height={640}
       unoptimized
+      onError={() => failPreview("素材暂时无法预览", "预览地址已过期，请重试")}
       className="size-full object-contain"
     />
   );
