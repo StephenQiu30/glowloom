@@ -2,7 +2,7 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { captureRequestContext } from "@/lib/request";
+import { getRequestContext } from "@/lib/request";
 import {
   useCallback,
   useEffect,
@@ -330,7 +330,7 @@ function DirectorWorkspace({
   onExpand,
   onClose,
 }: Props) {
-  const [assetContext] = useState(captureRequestContext);
+  const [assetContext] = useState(getRequestContext);
   const view = useSyncExternalStore(
       client.subscribe,
       client.getSnapshot,
@@ -1256,6 +1256,7 @@ function DirectorWorkspace({
               <DirectorAssetLibrary
                 projectID={projectID}
                 context={assetContext}
+                previewsVisible={showAssets}
                 refreshKey={assetRefresh}
                 tab={tab as "actors" | "objects" | "backgrounds"}
                 disabled={readOnly || !!motionPreview}

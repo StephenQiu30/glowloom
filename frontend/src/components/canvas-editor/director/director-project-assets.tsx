@@ -4,7 +4,7 @@ import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getMediaPreview, listMediaLibrary } from "@/api/media";
-import { captureRequestContext } from "@/lib/request";
+import type { RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   directorProjectQuery,
@@ -16,7 +16,8 @@ export type DirectorAssetObjectKind =
   "actor" | "model" | "billboard" | "panorama";
 export type DirectorProjectAssetsProps = {
   projectID: string;
-  context: ReturnType<typeof captureRequestContext>;
+  context: RequestContext;
+  previewsVisible: boolean;
   kind: "model" | "image";
   objectKind: DirectorAssetObjectKind;
   search: string;
@@ -38,6 +39,7 @@ export function DirectorProjectAssets(props: DirectorProjectAssetsProps) {
 function ProjectAssets({
   projectID,
   context,
+  previewsVisible,
   kind,
   objectKind,
   search,
@@ -95,7 +97,7 @@ function ProjectAssets({
   useEffect(() => {
     if (!context.isCurrent()) return;
     const controller = new AbortController();
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     active.current = controller;
     busy.current = true;
     const timer = setTimeout(
@@ -125,7 +127,7 @@ function ProjectAssets({
     busy.current = true;
     setLoading(true);
     const controller = new AbortController();
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     active.current = controller;
     try {
       await load(page + 1, signal);
@@ -143,7 +145,7 @@ function ProjectAssets({
     if (action.current || latest.current.disabled || !context.isCurrent())
       return;
     const controller = new AbortController();
-    const { signal, isCurrent } = captureRequestContext(controller.signal);
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     action.current = controller;
     setSelecting(true);
     setError("");
@@ -199,12 +201,14 @@ function ProjectAssets({
       <div className="director-library-grid">
         {items.map((asset) => (
           <div key={asset.id} className="director-library-card">
-            <DirectorProjectAssetPreview
-              key={`${projectID}/${asset.id}/${asset.revision}`}
-              projectID={projectID}
-              context={context}
-              asset={asset}
-            />
+            {previewsVisible && (
+              <DirectorProjectAssetPreview
+                key={`${projectID}/${asset.id}/${asset.revision}`}
+                projectID={projectID}
+                context={context}
+                asset={asset}
+              />
+            )}
             <Button
               className="director-library-card-label"
               variant="ghost"

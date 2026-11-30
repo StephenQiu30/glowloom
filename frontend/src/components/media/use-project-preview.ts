@@ -18,7 +18,12 @@ import {
 type PreviewResult = {
   context: RequestContext;
   grant?: ProjectPreviewGrant;
+  url?: string;
   error?: "read" | "unavailable" | "expired";
+};
+
+type PreviewOptions = ProjectPreviewSelection & {
+  renderSource?: (url: string, signal: AbortSignal) => Promise<string>;
 };
 
 /** Owns one mounted consumer and the browser source assigned to that consumer. */
@@ -27,7 +32,7 @@ export function useProjectPreview(
   available: boolean,
   projectID: string,
   assetID: string,
-  { expected, allowDevelopmentURL }: ProjectPreviewSelection,
+  { expected, allowDevelopmentURL, renderSource }: PreviewOptions,
 ) {
   const revision = expected?.revision;
   const kind = expected?.kind;
@@ -35,7 +40,7 @@ export function useProjectPreview(
   const state = available && result?.context === context ? result : undefined;
   const grant = state?.grant;
   const error = state?.error;
-  const url = error ? undefined : grant?.url;
+  const url = error ? undefined : state?.url;
   const load = useRef<(failed?: ProjectPreviewGrant) => void>(null);
   const position = useRef(0);
 
@@ -66,25 +71,27 @@ export function useProjectPreview(
           : { revision, kind },
       allowDevelopmentURL,
     });
-    let mounted = true;
+    const controller = new AbortController();
+    const { signal, isCurrent } = context.withSignal(controller.signal);
     position.current = 0;
-    function read(failed?: ProjectPreviewGrant) {
-      if (!mounted || !context.isCurrent()) return;
+    async function read(failed?: ProjectPreviewGrant) {
+      if (!isCurrent()) return;
       setResult(undefined);
-      void lease.read(failed).then(
-        (currentGrant) => {
-          if (mounted && context.isCurrent())
-            setResult({ context, grant: currentGrant });
-        },
-        () => {
-          if (mounted && context.isCurrent())
-            setResult({ context, error: "read" });
-        },
-      );
+      let grant: ProjectPreviewGrant | undefined;
+      try {
+        grant = await lease.read(failed);
+        signal.throwIfAborted();
+        const url = renderSource
+          ? await renderSource(grant.url, signal)
+          : grant.url;
+        if (isCurrent()) setResult({ context, grant, url });
+      } catch {
+        if (isCurrent()) setResult({ context, grant, error: "read" });
+      }
     }
     load.current = read;
     return () => {
-      mounted = false;
+      controller.abort();
       load.current = null;
       lease.release();
     };
@@ -96,6 +103,7 @@ export function useProjectPreview(
     revision,
     kind,
     allowDevelopmentURL,
+    renderSource,
   ]);
 
   useEffect(() => {
@@ -110,6 +118,7 @@ export function useProjectPreview(
     revision,
     kind,
     allowDevelopmentURL,
+    renderSource,
   ]);
 
   const retry = useCallback(() => load.current?.(grant), [grant]);

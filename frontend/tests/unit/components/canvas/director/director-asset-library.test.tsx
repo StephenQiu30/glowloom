@@ -10,7 +10,7 @@ import {
   DirectorAssetLibrary,
   type DirectorAssetLibraryProps,
 } from "@/components/canvas-editor/director/director-asset-library.tsx";
-import { captureRequestContext, setCreationScope } from "@/lib/request";
+import { getRequestContext, setCreationScope } from "@/lib/request";
 vi.mock(
   "@/components/canvas-editor/director/director-project-assets.tsx",
   () => ({
@@ -35,7 +35,8 @@ function mount(
 ) {
   const props: DirectorAssetLibraryProps = {
     projectID: "project",
-    context: captureRequestContext(),
+    context: getRequestContext(),
+    previewsVisible: true,
     tab,
     disabled,
     guard: vi.fn(),

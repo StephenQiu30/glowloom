@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DirectorProjectAssets } from "@/components/canvas-editor/director/director-project-assets.tsx";
-import { captureRequestContext, setCreationScope } from "@/lib/request";
+import { getRequestContext, setCreationScope } from "@/lib/request";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn() }));
 vi.mock("@/api/media", () => ({
   listMediaLibrary: mocks.list,
@@ -50,7 +50,8 @@ function page(items = [asset], index = 1, total = items.length) {
 function mount() {
   const props = {
     projectID,
-    context: captureRequestContext(),
+    context: getRequestContext(),
+    previewsVisible: true,
     kind: "model" as const,
     objectKind: "actor" as const,
     search: "",
@@ -117,6 +118,33 @@ it("deduplicates later pages and preserves the server page progression", async (
   await screen.findByRole("button", { name: /第二模型/ });
   expect(screen.getAllByText("真实预览入口")).toHaveLength(2);
   expect(mocks.list.mock.calls[1][0].page).toBe(2);
+});
+it("收起只卸载预览，保留加载后的列表及页码", async () => {
+  mocks.list.mockResolvedValueOnce(page([asset], 1, 41)).mockResolvedValueOnce(
+    page(
+      [
+        {
+          ...asset,
+          id: "10000000-0000-4000-8000-000000000003",
+          file_name: "第二模型",
+        },
+      ],
+      2,
+      41,
+    ),
+  );
+  const { props, rerender } = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "加载更多" }));
+  await screen.findByRole("button", { name: /第二模型/ });
+  expect(screen.getAllByText("真实预览入口")).toHaveLength(2);
+
+  rerender(<DirectorProjectAssets {...props} previewsVisible={false} />);
+  expect(screen.queryByText("真实预览入口")).toBeNull();
+  rerender(<DirectorProjectAssets {...props} />);
+
+  expect(screen.getAllByText("真实预览入口")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /第二模型/ })).toBeTruthy();
+  expect(mocks.list).toHaveBeenCalledTimes(2);
 });
 it("a list retry does not cancel an independent asset selection", async () => {
   const more = Promise.withResolvers<unknown>();

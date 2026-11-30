@@ -1,6 +1,6 @@
 "use client";
 import { useState, useSyncExternalStore } from "react";
-import { captureRequestContext, subscribeContextChange } from "@/lib/request";
+import { subscribeContextChange, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,7 +28,8 @@ import "./director-asset-library.css";
 
 export type DirectorAssetLibraryProps = {
   projectID: string;
-  context: ReturnType<typeof captureRequestContext>;
+  context: RequestContext;
+  previewsVisible: boolean;
   tab: "actors" | "objects" | "backgrounds";
   disabled?: boolean;
   refreshKey?: number;
@@ -146,6 +147,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
           key={props.refreshKey ?? 0}
           projectID={projectID}
           context={context}
+          previewsVisible={props.previewsVisible}
           kind={tab === "backgrounds" ? "image" : "model"}
           objectKind={objectKind}
           search={search}
