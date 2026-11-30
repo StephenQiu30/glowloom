@@ -67,13 +67,16 @@ export type YjsPeer = {
   cursor: { x: number; y: number } | null;
   updatedAt: string;
 };
-export type YjsVersion = {
+type YjsVersion = {
   id: string;
   epoch: string;
   revision: string;
   createdAt: string;
   reason: string;
 };
+type VersionReadRequest =
+  | { type: "yjs_history"; body: { before: string } }
+  | { type: "yjs_version"; body: { id: string } };
 type Packet = {
   presence?: YjsPeer[];
   yjs_versions?: YjsVersion[];
@@ -324,19 +327,14 @@ export class CanvasYjsLiveSession {
         );
     }, 100);
   };
-  private controls = new Map<
+  private versionReads = new Map<
     string,
     {
       resolve: (packet: Packet) => void;
       reject: (error: Error) => void;
-      timer?: ReturnType<typeof setTimeout>;
+      timer: ReturnType<typeof setTimeout>;
     }
   >();
-  private restoreCommand: {
-    type: string;
-    op_id: string;
-    body: Record<string, unknown>;
-  } | null = null;
   private pendingRPC?: {
     id: string;
     resolve: (receipt: DurableReceipt | null) => void;
@@ -1153,7 +1151,6 @@ export class CanvasYjsLiveSession {
       this.uploads.size > 0 ||
       this.uploadErrors.size > 0 ||
       this.gesture ||
-      !!this.restoreCommand ||
       Object.keys(inputDrafts).length > 0;
     this.view = {
       ...this.view,
@@ -1161,7 +1158,6 @@ export class CanvasYjsLiveSession {
         !!this.closingDraftProtection ||
         this.gesture ||
         hasLocalMedia ||
-        !!this.restoreCommand ||
         this.uploads.size > 0 ||
         this.uploadErrors.size > 0 ||
         ((dirty || recovery.length > 0) &&
@@ -1182,7 +1178,6 @@ export class CanvasYjsLiveSession {
       connected: this.online,
       writable:
         this.permitted &&
-        !this.restoreCommand &&
         !this.epochPending &&
         !session?.sealed &&
         session?.status !== "REJECTED",
@@ -1367,7 +1362,6 @@ export class CanvasYjsLiveSession {
       this.socket === socket &&
       !this.disposed &&
       socket.readyState === WebSocket.OPEN;
-    let restoreReply: Packet | undefined;
     let latestWriteRestriction: symbol | undefined;
     socket.onmessage = (event) => {
       if (!isOpen()) return;
@@ -1384,13 +1378,6 @@ export class CanvasYjsLiveSession {
         )
           throw problem("账号已变更");
         if (isAccessRevocation(packet)) {
-          if (restoreReply && restoreReply.op_id === this.restoreCommand?.op_id)
-            this.settleControl(
-              restoreReply,
-              restoreReply.type === "error"
-                ? problem(restoreReply.code ?? "Control rejected")
-                : undefined,
-            );
           this.receiveError(packet);
           return;
         }
@@ -1399,14 +1386,6 @@ export class CanvasYjsLiveSession {
           latestWriteRestriction = Symbol();
           this.suspendWrites();
         }
-        if (
-          packet.op_id &&
-          packet.op_id === this.restoreCommand?.op_id &&
-          packet.op_id !== restoreReply?.op_id &&
-          (packet.type === "yjs_restore_ack" ||
-            (packet.type === "error" && (packet.status ?? 503) < 500))
-        )
-          restoreReply = packet;
       } catch (cause) {
         rejectFrame(cause);
         return;
@@ -1427,9 +1406,9 @@ export class CanvasYjsLiveSession {
             return;
           await this.receive(
             packet,
-            isOpen() && writeRestrictionAtArrival === latestWriteRestriction
-              ? writePermission
-              : undefined,
+            isOpen() &&
+              writeRestrictionAtArrival === latestWriteRestriction &&
+              writePermission === true,
           );
         })
         .catch(rejectFrame);
@@ -1604,29 +1583,30 @@ export class CanvasYjsLiveSession {
     this.undoManager.on("stack-item-added", recordFrame);
     this.undoManager.on("stack-item-updated", recordFrame);
   }
-  private settleControl(packet: Packet, error?: Error) {
+  private settleVersionRead(packet: Packet, error?: Error) {
     const id = packet.op_id;
     if (!id) return false;
-    const control = this.controls.get(id);
-    if (!control) return false;
-    clearTimeout(control.timer);
-    this.controls.delete(id);
-    if (this.restoreCommand?.op_id === id) this.restoreCommand = null;
-    if (error) control.reject(error);
-    else control.resolve(packet);
+    const read = this.versionReads.get(id);
+    if (!read) return false;
+    clearTimeout(read.timer);
+    this.versionReads.delete(id);
+    if (error) read.reject(error);
+    else read.resolve(packet);
     return true;
   }
   private receiveError(packet: Packet) {
-    const control = packet.op_id && this.controls.has(packet.op_id);
+    const versionRead = packet.op_id && this.versionReads.has(packet.op_id);
     const message = packet.code ?? "协作暂不可用";
-    if (control && (packet.status ?? 503) >= 500) {
-      // A transient history/control failure must not reject an unrelated
-      // in-flight business update. Restore keeps its original command ID.
+    if (versionRead && (packet.status ?? 503) >= 500) {
+      // A transient version read failure leaves an unrelated save pending.
       this.emit({ message });
       return;
     }
-    if (control)
-      this.settleControl(packet, problem(packet.code ?? "Control rejected"));
+    if (versionRead)
+      this.settleVersionRead(
+        packet,
+        problem(packet.code ?? "Control rejected"),
+      );
     if (isAccessRevocation(packet)) {
       this.stop("access_revoked");
       return;
@@ -1637,7 +1617,7 @@ export class CanvasYjsLiveSession {
       this.renewAccess();
       return;
     }
-    if (control) this.emit();
+    if (versionRead) this.emit();
     else {
       this.rejectRPC(problem(message));
       this.emit({ message });
@@ -1669,7 +1649,7 @@ export class CanvasYjsLiveSession {
       throw problem("画布协作身份无效");
     return state.document.permissions?.write === true;
   }
-  private async receive(packet: Packet, writePermission: boolean | undefined) {
+  private async receive(packet: Packet, writePermission: boolean) {
     if (packet.type === "error") {
       this.receiveError(packet);
       return;
@@ -1679,8 +1659,8 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (
-      ["yjs_history", "yjs_version", "yjs_restore_ack"].includes(packet.type) &&
-      this.settleControl(packet)
+      (packet.type === "yjs_history" || packet.type === "yjs_version") &&
+      this.settleVersionRead(packet)
     ) {
       this.emit();
       return;
@@ -1689,7 +1669,7 @@ export class CanvasYjsLiveSession {
       const state = packet.yjs_state!;
       this.dto = state.document;
       this.online = true;
-      this.permitted = writePermission === true;
+      this.permitted = writePermission;
       this.emit({
         migration: true,
         dto: state.document,
@@ -1707,7 +1687,7 @@ export class CanvasYjsLiveSession {
       const state = packet.yjs_state!;
       this.dto = state.document;
       this.online = true;
-      this.permitted = writePermission === true;
+      this.permitted = writePermission;
       this.failures = 0;
       this.interruptedAt = undefined;
       this.closeReason = "peer_close";
@@ -1770,13 +1750,7 @@ export class CanvasYjsLiveSession {
     }
     if (packet.type === "heartbeat") {
       this.online = true;
-      this.permitted = writePermission === true;
-      if (
-        writePermission !== undefined &&
-        this.restoreCommand &&
-        this.socket?.readyState === WebSocket.OPEN
-      )
-        this.socket.send(JSON.stringify(this.restoreCommand));
+      this.permitted = writePermission;
       this.emit();
       this.schedule();
       return;
@@ -2356,37 +2330,32 @@ export class CanvasYjsLiveSession {
     this.render();
     this.schedule();
   }
-  private control(
-    type: string,
-    body: Record<string, unknown>,
-    persistent = false,
-  ): Promise<Packet> {
+  private requestVersionRead(request: VersionReadRequest): Promise<Packet> {
     if (!this.online || this.socket?.readyState !== WebSocket.OPEN)
       return Promise.reject(problem("Canvas is disconnected"));
-    const id = crypto.randomUUID(),
-      command = {
-        type,
-        op_id: id,
-        body: persistent ? { ...body, id, sessionId: this.clientID } : body,
-      };
-    if (persistent) this.restoreCommand = command;
+    const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = persistent
-        ? undefined
-        : setTimeout(() => {
-            this.controls.delete(id);
-            reject(problem("Request timed out"));
-          }, 12000);
-      this.controls.set(id, { resolve, reject, timer });
-      this.socket!.send(JSON.stringify(command));
+      const timer = setTimeout(() => {
+        this.versionReads.delete(id);
+        reject(problem("Request timed out"));
+      }, 12000);
+      this.versionReads.set(id, { resolve, reject, timer });
+      this.socket!.send(JSON.stringify({ ...request, op_id: id }));
       this.emit();
     });
   }
   async versions(before = "0"): Promise<YjsVersion[]> {
-    return (await this.control("yjs_history", { before })).yjs_versions ?? [];
+    const result = await this.requestVersionRead({
+      type: "yjs_history",
+      body: { before },
+    });
+    return result.yjs_versions ?? [];
   }
   async version(id: string): Promise<API.DocumentDTO> {
-    const result = await this.control("yjs_version", { id });
+    const result = await this.requestVersionRead({
+      type: "yjs_version",
+      body: { id },
+    });
     if (!result.document) throw problem("Version unavailable");
     return result.document;
   }
@@ -2413,20 +2382,6 @@ export class CanvasYjsLiveSession {
     )
       throw problem("原提交历史版本身份不符");
     return serviceSnapshot(asShared(document));
-  }
-  async restoreVersion(versionId: string, reviewSeq: string) {
-    if (
-      this.view.dirty ||
-      !this.view.writable ||
-      !this.session ||
-      reviewSeq !== this.commitSeq
-    )
-      throw problem("Canvas changed; review the version again");
-    await this.control(
-      "yjs_restore",
-      { versionId, epoch: this.session.confirmed.epoch, commitSeq: reviewSeq },
-      true,
-    );
   }
   retry = () => {
     if (!this.view.document) this.emit({ message: "", phase: "正在连接" });
@@ -2493,12 +2448,11 @@ export class CanvasYjsLiveSession {
     this.journalReady = false;
     this.disposed = true;
     clearTimeout(this.cursorTimer);
-    for (const control of this.controls.values()) {
-      clearTimeout(control.timer);
-      control.reject(problem("Canvas closed"));
+    for (const read of this.versionReads.values()) {
+      clearTimeout(read.timer);
+      read.reject(problem("Canvas closed"));
     }
-    this.controls.clear();
-    this.restoreCommand = null;
+    this.versionReads.clear();
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.deadline);
     this.renewal?.abort();

@@ -561,8 +561,8 @@ it("does not undo a node creation after another collaborator has edited that nod
   remote.destroy();
 });
 
-it("presence never enters autosave and restore retries retain the original immutable control identity", async () => {
-  const { client, sockets, state, actorID } = setup();
+it("presence never enters autosave", async () => {
+  const { client, sockets, actorID } = setup();
   await vi.waitFor(() => expect(client.getSnapshot().connected).toBe(true));
   sockets[0].receive({
     type: "yjs_presence",
@@ -582,29 +582,6 @@ it("presence never enters autosave and restore retries retain the original immut
     expect(sockets[0].sent.some((p) => p.type === "yjs_presence")).toBe(true),
   );
   expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
-  const restored = client.restoreVersion(crypto.randomUUID(), "0");
-  const original = sockets[0].sent.find((p) => p.type === "yjs_restore")!;
-  expect(client.getSnapshot().dirty).toBe(true);
-  expect(client.getSnapshot().writable).toBe(false);
-  sockets[0].receive({
-    type: "heartbeat",
-    permissions: { read: true, write: true },
-  });
-  await vi.waitFor(() =>
-    expect(
-      sockets[0].sent.filter((p) => p.type === "yjs_restore"),
-    ).toHaveLength(2),
-  );
-  expect(sockets[0].sent.filter((p) => p.type === "yjs_restore")[1]).toEqual(
-    original,
-  );
-  sockets[0].receive({
-    type: "yjs_restore_ack",
-    op_id: original.op_id,
-    yjs_restore: { epoch: state.epoch, revision: "2" },
-  });
-  await restored;
-  expect(client.getSnapshot().dirty).toBe(false);
 });
 
 it.each([false, true])(
@@ -3076,69 +3053,13 @@ it.each([
     expect(client.getSnapshot().document).not.toBeNull();
   },
 );
-it.each(["accepted", "version_unavailable"])(
-  "preserves the first arrived restore result before a later revocation (%s)",
-  async (outcome) => {
-    const f = await durableSessionFixture();
-    const { client, sockets } = await f.open();
-    const restored = client.restoreVersion(crypto.randomUUID(), "0").then(
-      () => "accepted",
-      (cause: Error) => cause.message,
-    );
-    const settled = vi.fn();
-    void restored.then(settled);
-    const command = sockets[0].sent.find(
-      (packet) => packet.type === "yjs_restore",
-    )!;
-    const blocked = f.pauseWrites();
-    try {
-      sockets[0].receive({
-        type: "yjs_snapshot",
-        actor_id: f.actorID,
-        yjs_state: f.state,
-      });
-      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
-      if (outcome === "version_unavailable")
-        sockets[0].receive({
-          type: "error",
-          status: 409,
-          code: outcome,
-          actor_id: f.actorID,
-          op_id: command.op_id,
-        });
-      sockets[0].receive({
-        type: "yjs_restore_ack",
-        actor_id: f.actorID,
-        op_id: command.op_id,
-      });
-      await Promise.resolve();
-      expect(settled).not.toHaveBeenCalled();
-      sockets[0].receive({
-        type: "error",
-        status: 403,
-        code: "forbidden",
-        actor_id: f.actorID,
-      });
-      await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
-      expect(await restored).toBe(outcome);
-    } finally {
-      blocked.release();
-    }
-    await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
-  },
-);
-it("ordinary disconnect keeps arrived control results without reopening queued view state", async () => {
+it("ordinary disconnect keeps arrived version reads without reopening queued view state", async () => {
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
-  const restore = vi.fn();
   const history = vi.fn();
   void client.versions().then(history, history);
-  void client.restoreVersion(crypto.randomUUID(), "0").then(restore, restore);
   const historyOp = sockets[0].sent.find(
     (packet) => packet.type === "yjs_history",
-  )!.op_id;
-  const restoreOp = sockets[0].sent.find(
-    (packet) => packet.type === "yjs_restore",
   )!.op_id;
   const snapshot = {
     type: "yjs_snapshot",
@@ -3155,13 +3076,11 @@ it("ordinary disconnect keeps arrived control results without reopening queued v
       op_id: historyOp,
       yjs_versions: [],
     });
-    sockets[0].receive({ type: "yjs_restore_ack", op_id: restoreOp });
     sockets[0].close();
   } finally {
     blocked.release();
   }
-  await vi.waitFor(() => expect(restore).toHaveBeenCalledWith(undefined));
-  expect(history).toHaveBeenCalledWith([]);
+  await vi.waitFor(() => expect(history).toHaveBeenCalledWith([]));
   expect(client.getSnapshot().connected).toBe(false);
   await f.close(client);
 });
@@ -3293,54 +3212,6 @@ it("keeps a newer write grant queued behind a snapshot still being persisted", a
     expect(client.getSnapshot().writable).toBe(false);
     blocked.release();
     await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
-  } finally {
-    blocked.release();
-    await f.close(client);
-  }
-});
-it("checks the original restore result on a current read-only heartbeat, skipping older grants", async () => {
-  const f = await durableSessionFixture();
-  const { client, sockets } = await f.open();
-  const socket = sockets[0];
-  const completed = vi.fn();
-  void client
-    .restoreVersion(crypto.randomUUID(), "0")
-    .then(completed, completed);
-  const original = socket.sent.find((packet) => packet.type === "yjs_restore")!;
-  const blocked = f.pauseWrites();
-  const restores = () =>
-    socket.sent.filter((packet) => packet.type === "yjs_restore");
-  try {
-    socket.receive({
-      type: "yjs_snapshot",
-      actor_id: f.actorID,
-      yjs_state: f.state,
-    });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
-    socket.receive({
-      type: "heartbeat",
-      permissions: { read: true, write: true },
-    });
-    socket.receive({ type: "error", status: 409, code: "canvas_read_only" });
-    const history = client.versions();
-    const read = socket.sent.find((packet) => packet.type === "yjs_history")!;
-    socket.receive({
-      type: "yjs_history",
-      op_id: read.op_id,
-      yjs_versions: [],
-    });
-    blocked.release();
-    await history;
-    expect(restores()).toEqual([original]);
-
-    socket.receive({
-      type: "heartbeat",
-      permissions: { read: true, write: false },
-    });
-    await vi.waitFor(() => expect(restores()).toEqual([original, original]));
-    socket.receive({ type: "yjs_restore_ack", op_id: original.op_id });
-    await vi.waitFor(() => expect(completed).toHaveBeenCalledWith(undefined));
-    expect(client.getSnapshot().writable).toBe(false);
   } finally {
     blocked.release();
     await f.close(client);
