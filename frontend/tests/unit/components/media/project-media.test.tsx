@@ -1,0 +1,228 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
+import { ProjectMediaPreview } from "@/components/media/project-media";
+import { SpaceContext } from "@/components/spaces/space-context";
+import { installDevelopmentTransport } from "@/lib/development-transport";
+import { setCreationScope, setCSRFToken } from "@/lib/request";
+
+const api = vi.hoisted(() => ({ preview: vi.fn(), download: vi.fn() }));
+vi.mock("@/api/media", () => ({
+  getMediaPreview: api.preview,
+  downloadDocumentAsset: api.download,
+}));
+
+const url = "https://fixture.test/first";
+function receipt(src = url) {
+  return {
+    asset: { id: "asset", project_id: "project" },
+    url: src,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+}
+
+function preview(kind = "audio") {
+  return (
+    <ProjectMediaPreview projectID="project" id="asset" kind={kind} large />
+  );
+}
+
+function inSpace(id?: string) {
+  return (
+    <SpaceContext.Provider
+      value={{
+        spaces: [],
+        selected: id
+          ? {
+              id,
+              kind: "personal",
+              name: "个人空间",
+              role: "owner",
+              team_id: "",
+              writable: true,
+            }
+          : null,
+        pending: !id,
+        error: "",
+        refresh: async () => {},
+        select: async () => {},
+      }}
+    >
+      {preview()}
+    </SpaceContext.Provider>
+  );
+}
+
+beforeEach(() => {
+  setCreationScope("first");
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  setCSRFToken(null);
+  setCreationScope(null);
+  api.preview.mockReset();
+  api.download.mockReset();
+  vi.restoreAllMocks();
+});
+
+it("多个项目预览共用读取，空间退休同步移除仍挂载的媒体地址", async () => {
+  const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
+  api.preview.mockReturnValue(pending.promise);
+  const first = render(preview());
+  render(preview());
+  await waitFor(() => expect(api.preview).toHaveBeenCalled());
+  expect(api.preview).toHaveBeenCalledOnce();
+  const signal = api.preview.mock.calls[0][1].signal as AbortSignal;
+  await act(async () => pending.resolve(receipt()));
+  const [left, right] = screen.getAllByLabelText("音频素材");
+  first.unmount();
+  expect(left.getAttribute("src")).toBeNull();
+  expect(signal.aborted).toBe(false);
+  act(() => {
+    setCreationScope("second");
+    expect(right.getAttribute("src")).toBeNull();
+  });
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByLabelText("音频素材")).toBeNull();
+  act(() => setCreationScope("first"));
+  expect(api.preview).toHaveBeenCalledOnce();
+});
+
+it("会话退休拒绝仍返回的旧项目回执", async () => {
+  const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
+  api.preview.mockReturnValue(pending.promise);
+  render(preview("image"));
+  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  act(() => setCSRFToken("next-session"));
+  await act(async () => pending.resolve(receipt()));
+  expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
+  expect(api.preview.mock.calls[0][1].signal.aborted).toBe(true);
+});
+
+it("StrictMode 首次挂载只申请一次签名，播放源仍绑定", async () => {
+  api.preview.mockResolvedValue(receipt());
+  render(<StrictMode>{preview()}</StrictMode>);
+  const player = await screen.findByLabelText("音频素材");
+  expect(player.getAttribute("src")).toBe(url);
+  expect(api.preview).toHaveBeenCalledOnce();
+});
+
+it("首个空间绑定前不读取预览，随后切换时不重绑", async () => {
+  setCreationScope(null);
+  const current = "https://fixture.test/current";
+  api.preview.mockResolvedValueOnce(receipt(current));
+  const view = render(inSpace());
+  await act(async () => {});
+  expect(api.preview).not.toHaveBeenCalled();
+  expect(screen.getByRole("status").textContent).toBe("正在读取预览…");
+  act(() => setCreationScope("first"));
+  view.rerender(inSpace("first"));
+  expect((await screen.findByLabelText("音频素材")).getAttribute("src")).toBe(
+    current,
+  );
+  act(() => setCreationScope("second"));
+  view.rerender(inSpace("second"));
+  expect(screen.queryByLabelText("音频素材")).toBeNull();
+  expect(api.preview).toHaveBeenCalledOnce();
+});
+
+it("等待匹配空间的视图不接受下一个会话的同名空间", () => {
+  setCreationScope(null);
+  const view = render(inSpace("first"));
+  act(() => {
+    setCSRFToken("new-actor");
+    setCreationScope("first");
+  });
+  view.rerender(inSpace("first"));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(api.preview).not.toHaveBeenCalled();
+});
+
+it("项目视频重试时恢复上次播放位置", async () => {
+  const renewed = "https://fixture.test/renewed";
+  api.preview
+    .mockResolvedValueOnce(receipt())
+    .mockResolvedValueOnce(receipt(renewed));
+  render(preview("video"));
+  const player = await screen.findByLabelText<HTMLVideoElement>("视频素材");
+  expect(player.getAttribute("src")).toBe(url);
+  Object.defineProperty(player, "readyState", { value: 2 });
+  player.currentTime = 8;
+  fireEvent.timeUpdate(player);
+  player.currentTime = 0;
+  fireEvent.error(player);
+  expect(player.getAttribute("src")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  const next = await screen.findByLabelText<HTMLVideoElement>("视频素材");
+  expect(next.getAttribute("src")).toBe(renewed);
+  Object.defineProperty(next, "duration", { value: 20 });
+  fireEvent.loadedMetadata(next);
+  expect(next.currentTime).toBe(8);
+});
+
+it("仅在已安装且匹配的开发传输中接受同源 blob 预览", async () => {
+  const localURL = `blob:${window.location.origin}/preview`;
+  api.preview.mockResolvedValue(receipt(localURL));
+  const rejected = render(preview("image"));
+  await screen.findByText("预览暂时不可用");
+  rejected.unmount();
+  setCreationScope(null);
+  const uninstall = installDevelopmentTransport({
+    matches: (path) => path === window.location.pathname,
+    request: async () => undefined,
+  });
+  try {
+    render(preview("image"));
+    expect(
+      (await screen.findByRole("img", { name: "素材预览" })).getAttribute(
+        "src",
+      ),
+    ).toBe(localURL);
+  } finally {
+    uninstall();
+  }
+});
+
+it("拒绝缺少绝对地址前缀的 HTTP 预览回执", async () => {
+  api.preview.mockResolvedValue(receipt("https:fixture.test/preview"));
+  render(preview("image"));
+  await screen.findByText("预览暂时不可用");
+  expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
+});
+
+it("首个空间尚未绑定时文档不开放下载", () => {
+  setCreationScope(null);
+  render(preview("document"));
+  expect(screen.getByText("小说文档").textContent).toBe("小说文档");
+  expect(screen.queryByRole("button", { name: "下载原件" })).toBeNull();
+  expect(api.download).not.toHaveBeenCalled();
+});
+
+it("文档保持原件下载入口，并在授权退休时取消下载", async () => {
+  const pending = Promise.withResolvers<Blob>();
+  api.download.mockReturnValue(pending.promise);
+  render(preview("document"));
+  fireEvent.click(screen.getByRole("button", { name: "下载原件" }));
+  expect(api.preview).not.toHaveBeenCalled();
+  expect(api.download).toHaveBeenCalledWith(
+    { pid: "project", asset_id: "asset" },
+    { responseType: "blob", signal: expect.any(AbortSignal) },
+  );
+  const signal = api.download.mock.calls[0][1].signal as AbortSignal;
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
+  const save = vi.spyOn(URL, "createObjectURL");
+  act(() => setCreationScope("second"));
+  await act(async () => pending.resolve(new Blob(["document"])));
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByRole("button", { name: "下载原件" })).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  expect(click).not.toHaveBeenCalled();
+});

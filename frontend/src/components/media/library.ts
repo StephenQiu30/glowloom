@@ -1,4 +1,5 @@
 import { RequestError } from "@/lib/request";
+import { developmentMediaURL } from "@/lib/development-transport";
 import { isProjectID } from "@/components/projects/project";
 export type LibraryItem = API.LibraryItemSummary & {
   id: string;
@@ -94,7 +95,11 @@ export function requireLibraryReceipt(
     throw new RequestError("invalid_receipt");
   return r;
 }
-export function requirePreview(value: API.LibraryMediaPreview, id: string) {
+export function requirePreview(
+  value: API.LibraryMediaPreview,
+  id: string,
+  allowDevelopmentURL = false,
+) {
   const u = value.url;
   if (
     value.asset?.id !== id ||
@@ -103,6 +108,8 @@ export function requirePreview(value: API.LibraryMediaPreview, id: string) {
     Date.parse(value.expires_at!) <= Date.now()
   )
     throw new RequestError("invalid_receipt");
+  if (allowDevelopmentURL && developmentMediaURL(u)) return u;
+  if (!/^https?:\/\//.test(u)) throw new RequestError("invalid_receipt");
   const url = new URL(u);
   if (!["http:", "https:"].includes(url.protocol))
     throw new RequestError("invalid_receipt");
