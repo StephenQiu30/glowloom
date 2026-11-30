@@ -123,7 +123,10 @@ export function parseStoredGraph(input: string): any {
     if (Array.isArray(value)) return value.map(convert);
     if (value && typeof value === "object")
       return Object.fromEntries(
-        Object.entries(value).map(([key, item]: [string, any]) => [key, convert(item)]),
+        Object.entries(value).map(([key, item]: [string, any]) => [
+          key,
+          convert(item),
+        ]),
       );
     return value;
   };

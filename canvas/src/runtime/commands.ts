@@ -74,7 +74,10 @@ export function prepareCommands(request: any, state: Uint8Array) {
     // A sorted SQL read does not request changes to committed shared order.
     for (const collection of ["nodes", "connections"] as const) {
       const order = new Map<string, number>(
-        (before.graph as any)[collection].map((item: any, index: number) => [item.id, index]),
+        (before.graph as any)[collection].map((item: any, index: number) => [
+          item.id,
+          index,
+        ]),
       );
       (target.graph as any)[collection].sort(
         (a: any, b: any) =>

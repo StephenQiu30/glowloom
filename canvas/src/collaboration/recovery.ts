@@ -39,8 +39,9 @@ export function archiveRecovery(record: any, initial: any) {
     (source: any) => source.id === record.recoverySelection?.sourceId,
   );
   const selectedKeys = new Set(
-    record.recoverySelection?.mappings.map((mapping: any) => mapping.targetKey) ??
-      [],
+    record.recoverySelection?.mappings.map(
+      (mapping: any) => mapping.targetKey,
+    ) ?? [],
   );
   const onlySelectedAttempt =
     attemptSource &&
@@ -221,7 +222,12 @@ function remapNode(node: any, locations: any, alive: any) {
   return result;
 }
 
-export function planRecovery(source: any, current: any, selected: any[], allocations: any = {}) {
+export function planRecovery(
+  source: any,
+  current: any,
+  selected: any[],
+  allocations: any = {},
+) {
   if (!selected.length) throw fail("RECOVERY_SELECTION_EMPTY");
   const actual = new Map<
     string,
@@ -322,7 +328,12 @@ export function planRecovery(source: any, current: any, selected: any[], allocat
 }
 
 /** Only the original accepted batch can release its selected generations. */
-export function settleRecovery(sources: any, selection: any, unapplied: any[], verified: any) {
+export function settleRecovery(
+  sources: any,
+  selection: any,
+  unapplied: any[],
+  verified: any,
+) {
   const result = copy(sources),
     source = result.find((value: any) => value.id === selection.sourceId);
   if (!source || !verified) return result;

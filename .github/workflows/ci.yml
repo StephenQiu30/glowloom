@@ -116,6 +116,7 @@ jobs:
         working-directory: canvas
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
+          pnpm check
           pnpm test
       - name: Install media probe tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg

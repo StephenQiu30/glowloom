@@ -9,7 +9,9 @@ export const unbase64 = (text: string): Uint8Array => {
   return bytes;
 };
 export async function sha256(bytes: Uint8Array): Promise<string> {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as any))]
+  return [
+    ...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as any)),
+  ]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 }

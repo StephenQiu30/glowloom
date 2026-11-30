@@ -113,7 +113,10 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array) {
 }
 
 /** No database, mutable room, or pre-acceptance broadcast is owned by this process. */
-export async function computeCandidate(action: string, request: any): Promise<any> {
+export async function computeCandidate(
+  action: string,
+  request: any,
+): Promise<any> {
   const bound = binding(request);
   if (action === "initialize") {
     const doc = createCanvasDocument(serviceSnapshot(request.document));
@@ -280,9 +283,7 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       if (!previous.has(node.id) || !previous.get(node.id)) continue;
       // Undoing the first promotion may remove the registry container marker.
       // Keep an empty registry and its accepted label tombstones in Yjs itself.
-      (doc
-        .getMap("canvas")
-        .get("nodes") as any)
+      (doc.getMap("canvas").get("nodes") as any)
         .get(node.id)
         .get("data")
         .set("referencesPresent", true);
@@ -317,9 +318,7 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       }
     }
     if (canonicalJson(labels) !== canonicalJson(node.labelState ?? {}))
-      (doc
-        .getMap("canvas")
-        .get("nodes") as any)
+      (doc.getMap("canvas").get("nodes") as any)
         .get(node.id)
         .get("data")
         .set("labelState", labels);
@@ -330,13 +329,15 @@ function normalizeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
 // registries. Both public editor paths receive server-assigned display numbers.
 function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
   const graph = readCanvasDocument(doc).graph,
-    byId = new Map<string, { type: string }>(graph.nodes.map((n: any) => [n.id, n]));
+    byId = new Map<string, { type: string }>(
+      graph.nodes.map((n: any) => [n.id, n]),
+    );
   for (const target of graph.nodes) {
     // The trusted inverse owns every restored field, including legacy nodes
     // whose pre-deletion version did not yet allocate display labels.
     if (transition?.nodes.includes(target.id)) continue;
-    const previous = base.nodes.find((n: any) => n.id === target.id)?.config?.editor
-      ?.metadata?.referenceLabels;
+    const previous = base.nodes.find((n: any) => n.id === target.id)?.config
+      ?.editor?.metadata?.referenceLabels;
     const labels: Record<string, { kind: string; ordinal: number }> =
         structuredClone(previous ?? {}),
       high: Record<string, number> = { image: 0, video: 0, audio: 0, text: 0 };
@@ -363,7 +364,9 @@ function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
     }
     if (Object.keys(labels).length > 10000)
       throw failure("REFERENCE_LABEL_LIMIT");
-    const shared: any = (doc.getMap("canvas").get("nodes") as any)?.get(target.id);
+    const shared: any = (doc.getMap("canvas").get("nodes") as any)?.get(
+      target.id,
+    );
     const labelPrefix: Record<string, string> = {
       image: "图片",
       video: "参考视频",
@@ -389,9 +392,7 @@ function normalizeNodeReferenceLabels(doc: Y.Doc, base: any, transition: any) {
       (Object.keys(labels).length || target.referenceLabels) &&
       canonicalJson(labels) !== canonicalJson(target.referenceLabels ?? {})
     )
-      (doc
-        .getMap("canvas")
-        .get("nodes") as any)
+      (doc.getMap("canvas").get("nodes") as any)
         ?.get(target.id)
         ?.get("data")
         ?.set("referenceLabels", labels);

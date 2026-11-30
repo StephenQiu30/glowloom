@@ -369,7 +369,9 @@ export class CollaborationSession {
     ) {
       throw problem("RECOVERY_REQUIRED");
     }
-    const source = this.recoverySources.find((value: any) => value.id === sourceId);
+    const source = this.recoverySources.find(
+      (value: any) => value.id === sourceId,
+    );
     if (!source) throw problem("RECOVERY_SOURCE_MISSING");
     const before = this.snapshot,
       allocations: Record<string, string> = {};
@@ -436,7 +438,13 @@ export class CollaborationSession {
     this.changed(this);
   }
 
-  retainSourceText(scope: any, nodeId: string, document: any, sourceNode?: any, sourceId?: string) {
+  retainSourceText(
+    scope: any,
+    nodeId: string,
+    document: any,
+    sourceNode?: any,
+    sourceId?: string,
+  ) {
     if (this.closed || !document) return false;
     const source = this.recoverySources.find(
       (value: any) =>
@@ -452,7 +460,9 @@ export class CollaborationSession {
     source.textGenerations ??= {};
     source.textGenerations[nodeId] = ++this.generation;
     if (
-      !source.sealed.snapshot.graph.nodes.some((node: any) => node.id === nodeId) &&
+      !source.sealed.snapshot.graph.nodes.some(
+        (node: any) => node.id === nodeId,
+      ) &&
       sourceNode
     ) {
       source.sealed.snapshot.graph.nodes.push(structuredClone(sourceNode));
@@ -462,7 +472,12 @@ export class CollaborationSession {
     return true;
   }
 
-  retainDetachedText(record: any, nodeId: string, document: any, sourceNode?: any) {
+  retainDetachedText(
+    record: any,
+    nodeId: string,
+    document: any,
+    sourceNode?: any,
+  ) {
     if (
       this.closed ||
       !document ||
@@ -511,7 +526,9 @@ export class CollaborationSession {
     if (this.closed || this.recoverySelection?.sourceId === sourceId)
       throw problem("ORIGINAL_UNCONFIRMED");
     const previous = this.recoverySources;
-    this.recoverySources = previous.filter((value: any) => value.id !== sourceId);
+    this.recoverySources = previous.filter(
+      (value: any) => value.id !== sourceId,
+    );
     this.generation++;
     try {
       await this.persist();
@@ -818,7 +835,9 @@ export class CollaborationSession {
     } else this.confirmed = { ...this.confirmed, update: committedUpdate };
     this.generation++;
     const alive = new Set(
-      readCanvasDocument(this.committed).graph.nodes.map((node: any) => node.id),
+      readCanvasDocument(this.committed).graph.nodes.map(
+        (node: any) => node.id,
+      ),
     );
     const previousNodes = new Map(
       previous.graph.nodes.map((node: any) => [node.id, node]),

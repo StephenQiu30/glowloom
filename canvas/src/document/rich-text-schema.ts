@@ -78,7 +78,8 @@ export function persistentRichText(value: any) {
       }
       if (!Object.keys(item.attrs).length) delete item.attrs;
     }
-    if (item.content) item.content.forEach((child: any) => walk(child, depth + 1));
+    if (item.content)
+      item.content.forEach((child: any) => walk(child, depth + 1));
     if (item.marks) item.marks.forEach((mark: any) => walk(mark, depth + 1));
   };
   walk(node);
