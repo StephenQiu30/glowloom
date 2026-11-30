@@ -10,21 +10,18 @@ import {
   Pipette,
   ImagePlus,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CinemaCameraPicker } from "./cinema-camera-picker.tsx";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   Popover,
   PopoverTrigger,

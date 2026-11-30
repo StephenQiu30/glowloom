@@ -1,4 +1,4 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 export function SettingsSkeleton({
   label = "正在读取账号设置",
 }: {

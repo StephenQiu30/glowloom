@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { CreditPopover } from "@/components/billing/credit-popover";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { NotificationBell } from "@/components/notifications/notification-bell";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Separator } from "@/components/ui/separator";
 import { AccountMenu } from "./account-menu";
 

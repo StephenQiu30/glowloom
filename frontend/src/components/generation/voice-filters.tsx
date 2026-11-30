@@ -1,13 +1,11 @@
 "use client";
 import { Field, FieldLabel } from "@/components/ui/field";
+import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
 import {
-  SelectGroup,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { useId } from "react";
 export const voiceCategories = {
   gender: { label: "性别", values: ["未标注", "男声", "女声"] },

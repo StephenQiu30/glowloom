@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listAgentSessions } from "@/api/agent";
 import { useOptionalSession } from "@/components/auth/session";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { SidebarMenu } from "@/components/ui/sidebar";
 import {
   SidebarEmpty,

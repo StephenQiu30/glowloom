@@ -43,18 +43,18 @@ import {
 import { useOptionalSession } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
 import { useSpace } from "@/components/spaces/space-context";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Badge } from "@/components/ui/badge";
 
 import {
@@ -65,15 +65,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import {
   loadAiServiceConfiguration,
   setCredentialState,
@@ -295,20 +291,19 @@ function AiServiceConfigurationPage({
   const showListing = !inDetail && !billingAction && !candidate;
 
   function reload() {
+    setReadError(false);
     setLoading(true);
     refresh();
   }
 
   const toolbarActions = showListing && (
     <>
-      {!readError && (
-        <AiServiceAction
-          label="刷新配置"
-          icon={RefreshCw}
-          disabled={busy || loading}
-          onClick={reload}
-        />
-      )}
+      <AiServiceAction
+        label="刷新配置"
+        icon={RefreshCw}
+        disabled={busy || loading}
+        onClick={reload}
+      />
       {entry === "models" && (
         <ArkVideoEstimate presets={configuration?.model_presets} />
       )}
@@ -358,7 +353,7 @@ function AiServiceConfigurationPage({
         className="admin-toolbar"
       >
         {entry === "billing" ? (
-          <TabsList variant="secondary" aria-label="账务管理">
+          <TabsList variant="line" aria-label="账务管理">
             {billingTabs.map(([value, label]) => (
               <TabsTrigger key={value} value={value} disabled={!configuration}>
                 {label}
@@ -366,7 +361,7 @@ function AiServiceConfigurationPage({
             ))}
           </TabsList>
         ) : (
-          <nav aria-label="AI 服务管理" className="flex gap-1">
+          <nav aria-label="AI 服务管理" className="flex flex-wrap gap-1">
             {serviceLinks.map(([key, href, label]) => (
               <Button
                 key={key}
@@ -385,23 +380,26 @@ function AiServiceConfigurationPage({
           </nav>
         )}
       </div>
-      {readError && (
-        <Alert variant="destructive">
-          <AlertTitle>AI 服务配置暂时无法读取</AlertTitle>
-          <AlertDescription>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={loading}
-              onClick={reload}
-            >
-              刷新配置
+      {readError && configuration && (
+        <FeedbackToast message="AI 服务刷新失败" />
+      )}
+      {readError && !configuration && (
+        <ContentState
+          state="error"
+          title="暂时无法读取 AI 服务"
+          actions={
+            <Button variant="outline" size="feedback" onClick={reload}>
+              重试
             </Button>
-          </AlertDescription>
-        </Alert>
+          }
+        />
       )}
       {!configuration && loading && (
-        <Skeleton className="h-48 w-full" aria-label="读取AI 服务配置" />
+        <ContentState
+          state="loading"
+          title="正在读取 AI 服务…"
+          loadingLayout="table"
+        />
       )}
       {configuration &&
         wrapContent(
@@ -591,26 +589,6 @@ function AiServiceConfigurationPage({
         </AlertDialog>
       </div>
     </TooltipProvider>
-  );
-}
-
-function ListEmpty({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) {
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Layers aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
   );
 }
 
@@ -1062,7 +1040,8 @@ function EntityDetail({
           </CardContent>
         </Card>
       ) : (
-        <ListEmpty
+        <ContentState
+          icon={Layers}
           title="未找到此版本"
           description="返回列表查看可用模型或供应商路由。"
         />

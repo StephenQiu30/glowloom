@@ -7,12 +7,16 @@ import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import {
   prepareQuickOnboarding,
   type AiServiceConfiguration,
@@ -312,8 +316,7 @@ export function ModelOnboardingDialog({
               </h3>
               <TabsList
                 aria-label="供应商"
-                variant="notification"
-                className="h-auto w-full flex-col gap-1 bg-transparent p-0"
+                className="h-auto w-full flex-col gap-1"
               >
                 {providers.map(({ id, name }) => (
                   <TabsTrigger

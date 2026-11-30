@@ -7,11 +7,11 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 
 export function AccountLogoutDialog({
   open,

@@ -124,6 +124,25 @@ async function chooseOption(label: string, name: string | RegExp) {
   fireEvent.keyDown(option, { key: "Enter" });
 }
 
+it("keeps a first-load retry in the content state and uses Sonner for a failed refresh", async () => {
+  send.mockRejectedValueOnce(new RequestError("temporarily_unavailable", 503));
+  render(<AiServiceAdmin />);
+
+  const failure = await screen.findByRole("alert");
+  expect(failure.querySelector('[data-slot="empty-title"]')?.textContent).toBe(
+    "暂时无法读取 AI 服务",
+  );
+  fireEvent.click(within(failure).getByRole("button", { name: "重试" }));
+  expect(await screen.findByText(/暂无(?:已接入|可用)模型/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  send.mockRejectedValueOnce(new RequestError("temporarily_unavailable", 503));
+  fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
+  expect(await findFeedback("AI 服务刷新失败")).toBeTruthy();
+  expect(screen.getByText(/暂无(?:已接入|可用)模型/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "刷新配置" })).toBeTruthy();
+});
+
 it("opens a prepared model at API Key verification without requesting manual pricing", async () => {
   send.mockResolvedValueOnce({
     models: [{ model, enabled: false, draft: true }],

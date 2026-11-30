@@ -9,7 +9,11 @@ import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import {
   Table,
   TableHeader,
@@ -18,7 +22,7 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -122,7 +126,7 @@ function CreationView({
             </Notice>
           ) : null}
           <Tabs value={view} onValueChange={setView}>
-            <TabsList variant="secondary" aria-label="创作分析视图">
+            <TabsList variant="line" aria-label="创作分析视图">
               <TabsTrigger value="overview">创作概览</TabsTrigger>
               <TabsTrigger value="retention">转化与留存</TabsTrigger>
             </TabsList>
@@ -346,7 +350,7 @@ function AnalyticsContent() {
         />
         <Tabs value={tab} onValueChange={setTab}>
           <HeaderNavigation label="分析导航" active={tab}>
-            <TabsList variant="workspace" aria-label="分析类型">
+            <TabsList variant="line" aria-label="分析类型">
               <TabsTrigger value="creation">
                 {admin ? "创作" : "数据分析"}
               </TabsTrigger>

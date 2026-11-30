@@ -10,12 +10,8 @@ import {
 } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { PromptEditor } from "@/components/generation/prompt-editor";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import type { ComposerSession } from "@/components/generation/composer-session";

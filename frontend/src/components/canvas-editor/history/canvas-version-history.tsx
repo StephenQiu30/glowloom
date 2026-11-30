@@ -9,20 +9,20 @@ import { unwrap } from "@/components/canvas/runtime/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import {
   notifyError,
   useErrorNotification,

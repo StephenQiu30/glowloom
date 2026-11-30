@@ -56,7 +56,7 @@ it("validates the media type and clears the local preview on unmount", async () 
       files: [new File(["video"], "sample.mp4", { type: "video/mp4" })],
     },
   });
-  expect(screen.getByText("文件类型与此工具不匹配。")).toBeTruthy();
+  expect(await findFeedback("文件类型与此工具不匹配。")).toBeTruthy();
   fireEvent.change(input, {
     target: {
       files: [new File(["image"], "sample.png", { type: "image/png" })],

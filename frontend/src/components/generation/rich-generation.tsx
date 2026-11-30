@@ -15,7 +15,7 @@ import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
 import {
@@ -26,15 +26,14 @@ import {
   Minimize2,
   RefreshCw,
 } from "lucide-react";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import {
   useCallback,
   useEffect,
@@ -44,14 +43,14 @@ import {
   useId,
   type ReactNode,
 } from "react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { getSession, getMyPreferences } from "@/api/identity";
 import { listProjectModels } from "@/api/models";
 import { getMediaPreview } from "@/api/media";

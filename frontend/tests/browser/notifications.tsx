@@ -6,7 +6,7 @@ import { SpaceProvider } from "@/components/spaces/space-context";
 import { BasicLayout } from "@/components/layout/basic-layout";
 import { PageLayout } from "@/components/layout/page-layout";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { NotificationProvider } from "@/components/notifications/notification-provider";
 import { NotificationInboxRoute } from "@/components/notifications/notification-inbox-route";
 import { AnnouncementList } from "@/components/notifications/announcement-list";

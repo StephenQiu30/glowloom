@@ -15,12 +15,12 @@ import {
 } from "@/components/ui/popover";
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalNotifications } from "./notification-provider";
 import { NotificationInbox } from "./notification-inbox";

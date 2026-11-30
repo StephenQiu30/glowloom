@@ -7,11 +7,11 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { useProjectCommand } from "@/components/canvas/hooks/use-projects";
 import { commandFor } from "@/components/canvas/hooks/use-projects";
 import { CommandRecovery } from "./project-feedback";

@@ -1,19 +1,12 @@
 "use client";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { toast } from "@/components/feedback/notification";
-import {
-  createCanvas,
-  getCanvas,
-  listCanvases,
-} from "@/api/canvases";
+import { createCanvas, getCanvas, listCanvases } from "@/api/canvases";
 import { useSession } from "@/components/auth/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,11 +14,11 @@ import { Label } from "@/components/ui/label";
 import { RequestError } from "@/lib/request";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasClipboard } from "../lib/canvas-clipboard.ts";
 import {

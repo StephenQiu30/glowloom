@@ -13,11 +13,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { isProjectID } from "@/components/projects/project";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";

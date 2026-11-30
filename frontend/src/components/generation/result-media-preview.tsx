@@ -6,7 +6,7 @@ import { parseAspectRatio } from "@/components/canvas/runtime/lib/media/media-si
 import { NearViewport } from "@/components/media/near-viewport";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 
 export function ResultFrame({
   kind,
@@ -47,7 +47,7 @@ export function ResultMediaPreview({
         type="button"
         variant="secondary"
         size="icon-lg"
-        className="min-h-11 min-w-11 rounded-full"
+        className="min-h-11 min-w-11"
         aria-label="播放生成视频"
         onClick={() => setPlay(true)}
       >

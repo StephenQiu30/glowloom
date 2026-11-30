@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Coins, Sparkle } from "lucide-react";
 import { RequestError } from "@/lib/request";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { payerLabel } from "./wallet-presentation";
 import { useCreditWallet } from "./use-credit-wallet";
 import {

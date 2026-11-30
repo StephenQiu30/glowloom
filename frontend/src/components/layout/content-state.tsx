@@ -17,7 +17,6 @@ export function ContentState({
   description,
   icon,
   state = "empty",
-  variant = "default",
   heading = "h2",
   actions,
   className,
@@ -27,7 +26,6 @@ export function ContentState({
   description?: ReactNode;
   icon?: LucideIcon | null;
   state?: "empty" | "error" | "loading";
-  variant?: "default" | "workspace";
   heading?: "h1" | "h2";
   actions?: ReactNode;
   className?: string;
@@ -47,7 +45,7 @@ export function ContentState({
   const Heading = heading;
   return (
     <Empty
-      className={cn("workspace-content-state min-h-64", className)}
+      className={cn("workspace-content-state min-h-48", className)}
       role={state === "error" ? "alert" : undefined}
     >
       <EmptyHeader>
@@ -56,7 +54,7 @@ export function ContentState({
             <Icon />
           </EmptyMedia>
         ) : null}
-        <EmptyTitle variant={state === "empty" ? variant : "default"}>
+        <EmptyTitle>
           <Heading>{title}</Heading>
         </EmptyTitle>
         {description ? (

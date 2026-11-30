@@ -1,14 +1,14 @@
 import Image from "next/image";
 import { cn } from "cn";
 import { ArrowUpRight, Check } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
-  Card,
   CardAction,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AppCard as Card } from "@/components/shared-ui/card";
 import type { ConversationSkillPin } from "./conversation-context";
 import { isSameSkillVersion, isVersionedSkill } from "./conversation-state";
 import styles from "./conversation-welcome.module.css";

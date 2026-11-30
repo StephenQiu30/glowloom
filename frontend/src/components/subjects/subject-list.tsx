@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { Plus, Search, UserRound, MapPin, Box } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Separator } from "@/components/ui/separator";
 import { PageHeader } from "@/components/layout/page-header";
 import {
@@ -23,14 +23,14 @@ import {
   InputGroupAddon,
 } from "@/components/ui/input-group";
 import {
-  Card,
   CardContent,
   CardHeader,
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
+import { AppCard as Card } from "@/components/shared-ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 
 import { listBibleEntries, getBibleEntry } from "@/api/bible";
 import { ProjectMediaPreview } from "@/components/media/project-media";

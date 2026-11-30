@@ -44,34 +44,12 @@
   margin: 0 auto clamp(1.25rem, 2.8cqi, 2rem);
   padding: 0.125rem;
   gap: 0.125rem;
-  border: 0;
-  border-radius: calc(infinity * 1px);
-  background: var(--muted);
 }
 
 .creation-toggle [data-slot="toggle-group-item"] {
   flex: 1;
   min-width: 0;
   height: 100%;
-  border-radius: inherit;
-  font-size: var(--ui-text-body);
-  line-height: var(--ui-leading-body);
-  color: var(--muted-foreground);
-}
-
-.creation-toggle [data-slot="toggle-group-item"][data-state="on"] {
-  background: var(--primary);
-  color: var(--primary-foreground);
-}
-
-.home-page .creation-input-surface {
-  background: var(--card);
-  box-shadow: inset 0 0 0 1px var(--creation-border);
-}
-
-.home-page .creation-submit:disabled {
-  background: var(--secondary);
-  color: var(--muted-foreground);
 }
 
 .home-canvas-launch {
@@ -139,14 +117,8 @@
   min-width: 0;
   height: 5.625rem;
   padding: 0.5rem 0.75rem 0.5rem 0.5rem;
-  border-radius: var(--radius-xl);
-  background: var(--card);
   transition: background-color var(--ui-motion-duration-standard)
     var(--ui-motion-ease);
-}
-
-.home-destination-link[data-slot="button"]:hover {
-  background: var(--accent);
 }
 
 .home-destination-link > svg {

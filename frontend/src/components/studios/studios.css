@@ -46,7 +46,6 @@
   min-height: 64px;
   width: clamp(68px, 8cqi, 94px);
   flex-shrink: 0;
-  border-radius: 10px;
   white-space: normal;
   overflow: hidden;
   overflow-wrap: anywhere;

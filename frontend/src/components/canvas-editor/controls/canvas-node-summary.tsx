@@ -11,7 +11,7 @@ import {
   Box,
   Layers,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   Popover,
   PopoverContent,

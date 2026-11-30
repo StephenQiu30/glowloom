@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import { ArrowUpRight, Store } from "lucide-react";

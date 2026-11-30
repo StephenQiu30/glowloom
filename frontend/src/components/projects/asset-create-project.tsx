@@ -7,11 +7,11 @@ import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 

@@ -8,17 +8,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { isFixedCanvasMedia } from "../lib/canvas-media-source.ts";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@/components/ui/toggle-group";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
   TooltipContent,

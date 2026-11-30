@@ -24,20 +24,16 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,

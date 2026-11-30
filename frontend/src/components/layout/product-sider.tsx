@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -42,19 +42,21 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import {
+  ProductSidebar as Sidebar,
+  ProductSidebarMenuButton as SidebarMenuButton,
+} from "@/components/layout/product-sidebar";
 
 const links = [
   { id: "home", label: "创作", icon: Sparkles, href: "/" },

@@ -4,15 +4,15 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Folder, History } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import {
   Dialog,
   DialogTrigger,
-  DialogContent,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { cn } from "cn";
 import { PageToolbar } from "@/components/layout/page-toolbar";

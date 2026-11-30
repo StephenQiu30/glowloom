@@ -14,18 +14,14 @@ import {
 } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NativeSelectOption } from "@/components/ui/native-select";
+import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 export type RunMutation = (

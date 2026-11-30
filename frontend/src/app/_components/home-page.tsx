@@ -5,7 +5,8 @@ import { InspirationGallery } from "@/components/inspiration/gallery";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import type { CreationType } from "@/components/generation/creation-types";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AppCard as Card } from "@/components/shared-ui/card";
 import { HomeCreation } from "./home-creation";
 import "./home-page.css";
 

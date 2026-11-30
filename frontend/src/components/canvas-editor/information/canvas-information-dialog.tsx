@@ -1,32 +1,21 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { useEffect, useState } from "react";
 import "./information.css";
 import { getCanvasInformation } from "@/api/canvases";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { flowError } from "@/components/generation/contracts";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-} from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import { canvasNodeStatistics, formatCanvasCharge } from "./node-statistics.ts";
 function requiredInformation(

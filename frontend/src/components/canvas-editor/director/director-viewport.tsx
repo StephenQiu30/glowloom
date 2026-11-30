@@ -1,8 +1,5 @@
 "use client";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import type { DirectorNodePoses } from "./director-workspaces.ts";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -348,7 +345,7 @@ export function DirectorViewport(props: Props) {
               key={view}
               variant="ghost"
               size="icon"
-              className="absolute h-6 w-6 rounded-full bg-secondary text-xs"
+              className="absolute size-6"
               aria-label={`切换${label}视图`}
               onClick={() => runtime.current?.standardView(view)}
             >

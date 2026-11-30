@@ -5,12 +5,12 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { type DisplayAnnouncement, safeNotificationAction } from "./contracts";
 import {
   useAnnouncementCountdown,
@@ -74,7 +74,7 @@ export function TimedAnnouncementDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle ref={title} tabIndex={-1} size="lg" className="pr-10">
+          <DialogTitle ref={title} tabIndex={-1} className="pr-10">
             {announcement.title}
           </DialogTitle>
           <DialogDescription className="sr-only">

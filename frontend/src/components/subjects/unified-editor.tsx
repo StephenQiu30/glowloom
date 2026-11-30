@@ -11,14 +11,14 @@ import {
   X,
 } from "lucide-react";
 import { createSubject, getSubject, updateSubject } from "@/api/subjects";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -26,14 +26,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { subjectTypes, type SubjectType } from "./unified-contracts";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -414,7 +412,7 @@ export function UnifiedSubjectEditor({
             close();
           }}
         >
-          <DialogTitle size="lg">设置主体</DialogTitle>
+          <DialogTitle>设置主体</DialogTitle>
 
           {(["primary", "reference", "voice"] as const).map((target) => (
             <Input

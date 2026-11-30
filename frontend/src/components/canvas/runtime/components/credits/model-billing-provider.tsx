@@ -13,12 +13,12 @@ import { accountScope } from "@/components/canvas/runtime/store/account-slice";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { creditFormat, creditTime } from "./lib/credit-format";
 import { validateModelQuote } from "./lib/model-quote";

@@ -10,15 +10,6 @@
 .collection-filter-bar [data-slot="toggle-group-item"] {
   padding-inline: var(--secondary-tab-padding-inline);
 }
-.collection-filter-bar [data-slot="toggle-group-item"]:focus-visible {
-  outline: 1px solid var(--ring);
-  outline-offset: -2px;
-}
-.collection-filter-bar
-  :is([data-slot="toggle-group-item"], [data-slot="button"]) {
-  font-size: var(--workspace-navigation-label-size);
-  line-height: var(--workspace-navigation-label-line-height);
-}
 .collection-filter-bar > [data-slot="separator"] {
   block-size: var(--ui-icon-size);
   align-self: center;

@@ -8,13 +8,13 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ChevronRight,
@@ -195,7 +195,7 @@ export function CanvasSidePanel({
         </CanvasToolbarButton>
       </div>
       <TabsList
-        variant="pill"
+        variant="line"
         className="canvas-asset-tabs"
         aria-label="资产来源"
       >

@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { getMediaPreview } from "@/api/media";
 import { getOperation } from "@/api/operations";
 import {

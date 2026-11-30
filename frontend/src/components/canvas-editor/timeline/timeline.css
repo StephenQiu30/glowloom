@@ -563,21 +563,14 @@
   min-height: 40px;
 }
 .timeline-assets [data-slot="tabs-list"] {
-  background: transparent;
   height: 36px;
 }
 .timeline-assets [data-slot="tabs-trigger"] {
-  font-size: 13px;
   height: 36px;
   padding: 8px 16px;
-  border: 0;
-}
-.timeline-assets [data-slot="tabs-trigger"][data-state="active"] {
-  background: var(--canvas-timeline-lane);
 }
 .timeline-assets [data-variant="line"] [data-slot="tabs-trigger"] {
   padding: 4px 8px;
-  background: transparent;
 }
 .timeline-add-audio {
   opacity: 0;

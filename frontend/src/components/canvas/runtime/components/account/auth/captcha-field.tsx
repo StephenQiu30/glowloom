@@ -7,8 +7,8 @@ import * as api from "@/components/canvas/runtime/api/account-captcha";
 import { unwrap } from "@/components/canvas/runtime/lib/request";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription } from "@/components/ui/field";
-import { Slider } from "@/components/ui/slider";
-import { Skeleton } from "@/components/ui/skeleton";
+import { VerificationSlider } from "./verification-slider";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import {
   Empty,
   EmptyHeader,
@@ -228,8 +228,7 @@ export function CaptchaField({ scene, disabled, onVerified }: CaptchaProps) {
         </Empty>
       )}
       <div className="relative" ref={slider}>
-        <Slider
-          variant="verification"
+        <VerificationSlider
           value={[position]}
           min={0}
           max={100}

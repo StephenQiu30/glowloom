@@ -5,19 +5,17 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-} from "@/components/ui/select";
+  AppSelectTrigger as SelectTrigger,
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+} from "@/components/shared-ui/select";
 import type { CanvasNodeData, CanvasConnection } from "../types/canvas.ts";
 import {
   canvasInputPort,

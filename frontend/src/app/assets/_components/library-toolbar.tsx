@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   CanvasToolbarButton,
   CanvasToolbarGroup,
@@ -24,18 +24,21 @@ import {
   type CanvasAssetLayout,
 } from "@/components/canvas-editor/controls/canvas-asset-toolbar";
 import { PageHeader } from "@/components/layout/page-header";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  AppToggleGroup as ToggleGroup,
+  AppToggleGroupItem as ToggleGroupItem,
+} from "@/components/shared-ui/toggle";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "@/components/ui/dropdown-menu";
+import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 
 export const mediaKinds = [
   { id: "image", label: "图片" },
@@ -300,8 +303,7 @@ export function LibraryToolbar({
         )}
         <CollectionFilterBar aria-label="参考素材筛选" className="w-full">
           <ToggleGroup
-            variant="text"
-            size="toolbar"
+            density="toolbar"
             spacing={1}
             type="single"
             value={filter.kind}

@@ -9,8 +9,13 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import { PageLayout } from "@/components/layout/page-layout";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
+import { Dialog, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { ContentState } from "@/components/layout/content-state";
 
@@ -76,7 +81,7 @@ export function PersonalSpace() {
           </Button>
         </aside>
         <Tabs defaultValue="works" className="personal-content">
-          <TabsList variant="secondary" aria-label="个人内容">
+          <TabsList variant="line" aria-label="个人内容">
             <TabsTrigger value="works">作品</TabsTrigger>
             <TabsTrigger value="favorites">收藏</TabsTrigger>
             <TabsTrigger value="canvases">画布</TabsTrigger>

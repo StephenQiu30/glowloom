@@ -15,14 +15,12 @@ import {
   InputGroupInput,
   InputGroupAddon,
 } from "@/components/ui/input-group";
+import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-} from "@/components/ui/select";
+  AppSelectTrigger as SelectTrigger,
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+} from "@/components/shared-ui/select";
 import {
   Popover,
   PopoverContent,

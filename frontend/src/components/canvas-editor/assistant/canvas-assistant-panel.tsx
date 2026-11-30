@@ -10,7 +10,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { History, Plus, Minimize2, WandSparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Popover,

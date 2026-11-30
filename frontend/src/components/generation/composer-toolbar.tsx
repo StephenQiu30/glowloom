@@ -3,9 +3,9 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
-import { SelectTrigger } from "@/components/ui/select";
+import { AppSelectTrigger as SelectTrigger } from "@/components/shared-ui/select";
 import {
   Popover,
   PopoverContent,

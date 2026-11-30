@@ -20,7 +20,8 @@ import {
 import { AuthDialog, type AuthMode } from "@/components/auth/auth-dialog";
 import { authenticationReturn } from "@/components/auth/auth-return";
 import { pendingInvitation } from "@/components/auth/invitation-continuity";
-import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { useSidebar } from "@/components/ui/sidebar";
+import { ProductSidebarProvider as SidebarProvider } from "@/components/layout/product-sidebar";
 import { ProductNavigation } from "./product-navigation";
 import { PageOptionsContext, type PageOptions } from "./page-layout";
 import { resolveAdminSection, type Screen } from "./routes";

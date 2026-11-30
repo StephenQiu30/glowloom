@@ -3,12 +3,8 @@
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { useState, type ComponentProps } from "react";
 
 type MediaPreviewProps = ComponentProps<"img"> & {

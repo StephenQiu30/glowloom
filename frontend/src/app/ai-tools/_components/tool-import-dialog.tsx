@@ -13,14 +13,15 @@ import {
   type LibraryItem,
 } from "@/components/media/library";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Input } from "@/components/ui/input";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { ToolAssetPicker } from "./tool-asset-picker";
@@ -250,9 +251,7 @@ export function ToolImportDialog({
               </div>
             )}
             {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
+              <FeedbackToast message={error} onDismiss={() => setError("")} />
             )}
             <Alert>
               <AlertDescription>{tool.unavailable}</AlertDescription>

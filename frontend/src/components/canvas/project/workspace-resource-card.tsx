@@ -37,10 +37,7 @@ export function WorkspaceResourceCard({
 }) {
   const id = useId();
   return (
-    <Card
-      size="sm"
-      className="min-w-0 gap-3 overflow-visible rounded-none bg-transparent py-0 ring-0"
-    >
+    <Card size="sm" className="min-w-0 gap-3 pt-0">
       <CardContent className="relative px-0">
         <Link
           href={resource.href}
@@ -71,7 +68,7 @@ export function WorkspaceResourceCard({
           </Field>
         )}
       </CardContent>
-      <CardHeader className="min-h-14 items-center gap-y-2 px-0">
+      <CardHeader className="min-h-14 items-center gap-y-2">
         <CardTitle
           title={resource.title}
           className="min-w-0 self-center truncate"

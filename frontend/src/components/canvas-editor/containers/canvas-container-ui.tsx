@@ -1,13 +1,9 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- These are authorized short-lived canvas media previews. */
 import { Toolbar } from "@/components/ui/toolbar";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DropdownMenuGroup,
   DropdownMenu,

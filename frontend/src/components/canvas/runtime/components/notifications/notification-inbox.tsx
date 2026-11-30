@@ -21,15 +21,16 @@ import {
   notifyError,
   useErrorNotification,
 } from "@/components/canvas/runtime/components/feedback/error-notification";
-import { Tabs, TabsTrigger } from "@/components/ui/tabs";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TabsTrigger } from "@/components/ui/tabs";
+import { AppTabs as Tabs } from "@/components/shared-ui/tabs";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import { useNotifications } from "./notification-provider";
 import { ContentState } from "@/components/layout/content-state";
 import {

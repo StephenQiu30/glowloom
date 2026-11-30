@@ -1,6 +1,6 @@
 "use client";
 import { Toolbar } from "@/components/ui/toolbar";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Square, PanelLeft, Plus, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useState } from "react";
@@ -13,14 +13,12 @@ import { workspaceActions } from "@/components/canvas/runtime/store/app-store";
 import { CanvasListEmptyState } from "@/components/projects/canvas-list-empty-state";
 import { Input } from "@/components/ui/input";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { useProjects } from "@/components/canvas/hooks/use-projects";
 import { ProjectReadEmpty } from "./project-feedback";
 import { useProjectActions } from "./project-action-provider";

@@ -29,12 +29,16 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   InputGroup,
@@ -42,14 +46,14 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { AppCard as Card } from "@/components/shared-ui/card";
 
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import {
   getMediaPreview,

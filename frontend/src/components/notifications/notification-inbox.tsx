@@ -6,8 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import useSWR from "swr";
 import { listNotifications } from "@/api/notifications";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -95,7 +99,7 @@ export function NotificationInbox() {
           setCursors([undefined]);
         }}
       >
-        <TabsList variant="notification" aria-label="消息分类">
+        <TabsList aria-label="消息分类">
           <TabsTrigger value="interaction">互动</TabsTrigger>
           <TabsTrigger value="official">官方消息</TabsTrigger>
         </TabsList>

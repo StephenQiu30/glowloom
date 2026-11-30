@@ -6,7 +6,7 @@ import {
 import { createElement, type ReactNode } from "react";
 import { afterEach } from "vitest";
 import { toast } from "sonner";
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 
 afterEach(() => {
   toast.dismiss();

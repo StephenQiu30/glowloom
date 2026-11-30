@@ -8,7 +8,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { AuthView } from "@/components/auth/auth-view";
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { request, RequestError } from "@/lib/request";
 
 vi.mock("next/navigation", () => ({

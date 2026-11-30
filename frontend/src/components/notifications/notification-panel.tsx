@@ -1,12 +1,8 @@
 "use client";
 
 import { Suspense, useRef } from "react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PageLoading } from "@/components/layout/loading-state";
 import { NotificationInbox } from "./notification-inbox";
@@ -24,7 +20,8 @@ export function NotificationPanel({
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={mobile}>
       <SheetContent
-        variant="notification"
+        className="notification-panel"
+        data-variant="notification"
         aria-describedby={undefined}
         onOpenAutoFocus={() => {
           returnFocus.current =

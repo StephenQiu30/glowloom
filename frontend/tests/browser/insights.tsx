@@ -12,7 +12,7 @@ import { SessionProvider } from "@/components/auth/session";
 import { SpaceProvider } from "@/components/spaces/space-context";
 import { BasicLayout } from "@/components/layout/basic-layout";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
 import { Diagnostics } from "@/app/health/_components/diagnostics";

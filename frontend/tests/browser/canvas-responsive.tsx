@@ -7,7 +7,7 @@ import { SessionContext } from "@/components/auth/session";
 import { SpaceContext } from "@/components/spaces/space-context";
 import { CanvasProviders } from "@/components/canvas/editor";
 import { Button } from "@/components/ui/button";
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { ReferenceAssetsPanel } from "@/app/assets/_components/assets-page";

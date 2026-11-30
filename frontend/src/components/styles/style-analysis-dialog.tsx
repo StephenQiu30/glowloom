@@ -22,13 +22,9 @@ import {
 } from "@/components/generation/prompt-document";
 import { mediaBinding } from "@/components/generation/reference-controls";
 import { mediaError } from "@/components/media/library";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { RequestError } from "@/lib/request";

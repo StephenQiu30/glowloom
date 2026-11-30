@@ -22,7 +22,6 @@ import { Separator } from "@/components/ui/separator";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
@@ -30,6 +29,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import {
   Collapsible,
   CollapsibleTrigger,

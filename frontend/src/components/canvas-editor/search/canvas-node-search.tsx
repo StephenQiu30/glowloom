@@ -43,7 +43,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import {
   canvasNodeName,
@@ -172,7 +176,7 @@ export function CanvasNodeSearch({
                 variant="ghost"
                 size="icon-xs"
                 aria-label="下一组节点类型"
-                className="absolute top-1 right-0 bg-popover"
+                className="absolute top-1 right-0"
                 onClick={() =>
                   categories.current?.scrollBy?.({
                     left: 160,

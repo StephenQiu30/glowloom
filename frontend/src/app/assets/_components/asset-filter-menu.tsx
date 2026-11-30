@@ -1,15 +1,15 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 import type { AssetFilters, AssetKind } from "./asset-query";
 
 type Choice = { value: string; label: string };

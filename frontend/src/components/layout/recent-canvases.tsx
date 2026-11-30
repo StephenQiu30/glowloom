@@ -17,8 +17,8 @@ import {
   CanvasListEmptyState,
   canvasListEmptyCopy,
 } from "@/components/projects/canvas-list-empty-state";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { SidebarMenu } from "@/components/ui/sidebar";
 
 /** Mounted with an actor/space key. Never retain another scope's private list. */

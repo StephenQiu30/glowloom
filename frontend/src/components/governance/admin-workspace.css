@@ -47,25 +47,6 @@
   line-height: var(--ui-leading-body);
 }
 
-.admin-workspace [data-slot="table-container"] {
-  min-width: 0;
-  border-radius: var(--radius-control);
-}
-
-.admin-workspace [data-slot="table-header"] {
-  background: var(--surface-2);
-}
-
-.admin-workspace [data-slot="table-head"] {
-  height: var(--ui-control-size-default);
-  font-size: var(--ui-text-caption);
-  line-height: var(--ui-leading-caption);
-}
-
-.admin-workspace [data-slot="table-body"] > [data-slot="table-row"] {
-  height: var(--ui-control-size-touch);
-}
-
 .admin-workspace .workspace-pagination {
   min-height: var(--ui-control-size-default);
 }
@@ -85,10 +66,6 @@
 
   .admin-page {
     gap: calc(var(--spacing) * 4);
-  }
-
-  .admin-workspace :is([data-slot="table-head"], [data-slot="table-cell"]) {
-    padding-inline-start: calc(var(--spacing) * 2);
   }
 
   .admin-workspace .workspace-pagination > div {

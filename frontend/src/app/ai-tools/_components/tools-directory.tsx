@@ -20,7 +20,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { useSpace } from "@/components/spaces/space-context";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -29,7 +29,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { categories, featuredToolIds, type Tool } from "./catalog";
 
 const ToolImportDialog = dynamic(() =>
@@ -71,19 +75,17 @@ export function ToolsDirectory() {
   const [active, setActive] = useState("全部");
   const [opened, setOpened] = useState<Tool | null>(null);
   const [locked, setLocked] = useState(false);
-  const [error, setError] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
   const focusOpener = () => opener.current?.focus();
 
   function launch(tool: Tool, trigger: HTMLButtonElement) {
-    setError("");
     if ("template" in tool) {
       if (!session) {
         login();
         return;
       }
       if (pending || !selected?.writable) {
-        setError("请选择可写的创作空间后再打开 3D导演台。");
+        toast.error("请选择可写的创作空间", { id: "tool-workspace" });
         return;
       }
     }
@@ -95,14 +97,9 @@ export function ToolsDirectory() {
     <PageLayout screen="ai-tools" fullBleed>
       <div className="tool-directory">
         <PageHeader title="AI 工具" hideTitle />
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
         <Tabs value={active} onValueChange={setActive} className="gap-8">
           <HeaderNavigation label="工具分类" active={active}>
-            <TabsList aria-label="分类" variant="workspace">
+            <TabsList aria-label="分类" variant="line">
               {tabs.map((name) => (
                 <TabsTrigger key={name} value={name}>
                   {name}

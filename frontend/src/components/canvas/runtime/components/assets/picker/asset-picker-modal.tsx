@@ -1,12 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   LibraryPickerContent,
   canvasAssetPayload,

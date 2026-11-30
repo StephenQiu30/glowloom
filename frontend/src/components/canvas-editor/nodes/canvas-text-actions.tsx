@@ -4,7 +4,7 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { useRef, useState } from "react";
 import { Download, Maximize2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -122,7 +122,7 @@ export function CanvasTextActions({
           <DropdownMenuContent
             aria-label="背景色"
             align="center"
-            className="canvas-text-color-menu z-[120] h-10 w-[214px] min-w-[214px] overflow-visible rounded-xl bg-(--canvas-text-menu) px-2 py-1.5 text-(--canvas-reference-foreground)"
+            className="canvas-text-color-menu h-10 w-[214px] min-w-[214px] overflow-visible"
             data-canvas-no-zoom
             data-canvas-text-action
             onPointerDown={(event) => event.stopPropagation()}

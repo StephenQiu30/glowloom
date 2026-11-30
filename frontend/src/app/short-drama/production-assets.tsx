@@ -22,7 +22,11 @@ import { Input } from "@/components/ui/input";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 
 const kinds = [
   { id: "character", label: "角色" },
@@ -107,7 +111,7 @@ export function ProductionAssets({
           }
         }}
       >
-        <TabsList variant="secondary" aria-label="制作资产分类">
+        <TabsList variant="line" aria-label="制作资产分类">
           <TabsTrigger value="media" disabled={write.locked}>
             项目素材
           </TabsTrigger>

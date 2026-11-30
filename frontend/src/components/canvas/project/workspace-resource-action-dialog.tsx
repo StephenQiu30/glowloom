@@ -7,14 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
@@ -22,6 +21,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { useWorkspaceCommand } from "../hooks/use-workspace-command";

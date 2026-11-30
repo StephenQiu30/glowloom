@@ -113,16 +113,6 @@
     min-height: 44px;
   }
 }
-
-.unified-subject-settings [data-slot="field-label"] {
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--foreground);
-}
-.unified-subject-settings [data-slot="input"],
-.unified-subject-settings [data-slot="textarea"] {
-  background: var(--background);
-}
 @media (max-width: 639px) {
   .unified-subject-library [data-slot="button"],
   .unified-subject-library [data-slot="dropdown-menu-trigger"],

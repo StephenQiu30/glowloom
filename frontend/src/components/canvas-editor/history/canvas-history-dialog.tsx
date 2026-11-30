@@ -25,12 +25,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { CanvasMediaContext } from "../lib/canvas-media-context.ts";
 
 const categories = {
@@ -286,7 +285,7 @@ function HistoryItem({
               disabled={!onLocate || !nodeID}
               onClick={() => nodeID && onLocate?.(nodeID)}
               aria-label={`定位${item.model_name ?? ""}结果 ${i + 1} 的节点`}
-              className="relative aspect-square h-auto overflow-hidden bg-muted p-0"
+              className="relative aspect-square h-auto overflow-hidden p-0"
             >
               <ProjectMediaPreview
                 projectID={projectID}

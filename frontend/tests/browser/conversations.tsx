@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ConversationWorkspace } from "../../src/components/conversations/conversation-workspace";
 import { emptyPromptDraft } from "../../src/components/generation/prompt-document";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
-import { Toaster } from "../../src/components/ui/sonner";
+import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
 import { setCSRFToken, setCreationScope } from "../../src/lib/request";
 import "../../src/app/globals.css";
 setCSRFToken("fixture-only");

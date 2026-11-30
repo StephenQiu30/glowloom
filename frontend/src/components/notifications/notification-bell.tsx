@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useNotificationCenter } from "./notification-provider";
 

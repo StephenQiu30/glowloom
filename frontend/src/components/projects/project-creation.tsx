@@ -27,11 +27,11 @@ import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   getSessionGeneration,
   getScopeGeneration,

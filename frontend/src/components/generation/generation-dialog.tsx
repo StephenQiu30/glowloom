@@ -8,7 +8,7 @@ import {
 import { QuoteCostDetail } from "./quote-cost-detail";
 import { AudioSubtitles } from "./audio-subtitles";
 import { ResultFrame, ResultMediaPreview } from "./result-media-preview";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { ResultMediaActions } from "./result-media-actions";
 import { ContentState } from "@/components/layout/content-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -23,13 +23,9 @@ import { useEffect, useRef, useState } from "react";
 import { History, RotateCw, ChevronDown, FileText } from "lucide-react";
 import { GenerationPlaceholder } from "./generation-placeholder";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { type Project } from "@/components/projects/project";

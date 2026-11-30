@@ -23,12 +23,8 @@ import {
   type DataTableColumn,
 } from "@/components/canvas/runtime/components/account/list/data-table";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import {
   Collapsible,
   CollapsibleContent,
@@ -59,14 +55,12 @@ import {
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 export function PlatformTeamsPage() {
   const session = useSession();
   if (session.actor.platform_role !== "platform_admin")

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import type { PageSearch } from "./product-search";
 

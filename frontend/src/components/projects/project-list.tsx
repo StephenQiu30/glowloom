@@ -18,20 +18,18 @@ import {
   DropdownMenuItem,
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   DataPagination,
   type PageSize,
 } from "@/components/media/data-pagination";
 
+import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
 import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  SelectGroup,
-} from "@/components/ui/select";
+  AppSelectTrigger as SelectTrigger,
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+} from "@/components/shared-ui/select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ProjectActionsDialog } from "@/components/projects/project-actions-dialog";

@@ -13,7 +13,11 @@ import { ProjectPicker } from "@/components/projects/project-picker";
 import type { Project } from "@/components/projects/project";
 import { kinds } from "@/components/subjects/contracts";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 
 const SubjectList = dynamic(() =>
   import("@/components/subjects/subject-list").then(
@@ -35,7 +39,7 @@ function ProjectHistory() {
         }}
       >
         <HeaderNavigation label="历史主体分类" active={kind}>
-          <TabsList variant="workspace" aria-label="历史主体类型">
+          <TabsList variant="line" aria-label="历史主体类型">
             {(Object.keys(kinds) as API.Kind[]).map((value) => (
               <TabsTrigger key={value} value={value}>
                 {kinds[value]}

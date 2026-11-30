@@ -22,7 +22,8 @@ import {
 } from "@/components/canvas-editor/lib/workspace-resources.ts";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
-import { Tabs, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AppTabs as Tabs } from "@/components/shared-ui/tabs";
 import {
   useAppDispatch,
   useAppSelector,
@@ -48,25 +49,23 @@ import {
 import { Button } from "@/components/ui/button";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasListEmptyState } from "@/components/projects/canvas-list-empty-state";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   Field,
   FieldDescription,

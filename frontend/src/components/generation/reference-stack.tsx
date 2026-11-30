@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { Plus, X, ImageIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { cn } from "cn";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 export interface ReferenceStackEntry {

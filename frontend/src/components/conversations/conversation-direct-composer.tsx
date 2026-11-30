@@ -18,8 +18,9 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 import type { Project } from "@/components/projects/project";
-import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
 
 const RichGeneration = dynamic(() =>
   import("@/components/generation/rich-generation").then(

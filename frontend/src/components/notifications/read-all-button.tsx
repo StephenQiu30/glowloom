@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { useNotificationCenter } from "./notification-provider";
 
 export function ReadAllButton() {

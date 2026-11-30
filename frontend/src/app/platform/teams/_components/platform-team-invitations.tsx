@@ -14,14 +14,12 @@ import type { ConfirmAction } from "@/components/governance/confirmation";
 import { useReadBoundary } from "@/components/governance/use-read-boundary";
 import { Item } from "@/components/ui/item";
 import { Button } from "@/components/ui/button";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 export function PlatformTeamInvitations({
   teamID,
   reload,

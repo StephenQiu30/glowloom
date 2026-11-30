@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { batchSubjects, exportSubjects } from "@/api/subjects";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -31,12 +31,12 @@ import {
 } from "@/components/ui/context-menu";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
 import {
@@ -592,7 +592,6 @@ export function UnifiedSubjectLibrary({
           </div>
           {!page?.items.length && (searching || filter.favorite) ? (
             <ContentState
-              variant="workspace"
               className="unified-subject-empty"
               title={
                 filter.favorite

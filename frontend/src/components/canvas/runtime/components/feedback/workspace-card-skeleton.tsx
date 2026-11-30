@@ -1,5 +1,5 @@
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 
 export function WorkspaceCardSkeleton({
   compact = false,
@@ -21,11 +21,7 @@ export function WorkspaceCardSkeleton({
       </Card>
     );
   return (
-    <Card
-      size="sm"
-      className="gap-2 border-0 bg-transparent py-0 shadow-none ring-0"
-      aria-hidden="true"
-    >
+    <Card size="sm" className="gap-2 pt-0" aria-hidden="true">
       <Skeleton className="workspace-media" />
       <CardHeader className="gap-2 px-2">
         <Skeleton className="h-4 w-3/4" />

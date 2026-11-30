@@ -6,12 +6,12 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -45,8 +45,6 @@ export function CanvasDeleteConfirmation({
       }}
     >
       <AlertDialogContent
-        className="canvas-delete-dialog"
-        overlayClassName="canvas-delete-overlay"
         aria-busy={pending}
         {...(!description ? { "aria-describedby": undefined } : {})}
         onOpenAutoFocus={(event) => {
@@ -82,13 +80,13 @@ export function CanvasDeleteConfirmation({
         </AlertDialogFooter>
         {!locked && (
           <Button
-            className="canvas-delete-close"
+            className="absolute top-2 right-2 max-md:size-11"
             variant="ghost"
             size="icon"
             onClick={onClose}
             aria-label="关闭对话框"
           >
-            <X size={20} className="size-5" aria-hidden="true" />
+            <X aria-hidden="true" />
           </Button>
         )}
       </AlertDialogContent>

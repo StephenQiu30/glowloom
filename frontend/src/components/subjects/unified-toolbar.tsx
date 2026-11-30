@@ -3,19 +3,22 @@ import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import type { Ref } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
+import {
+  AppToggleGroup as ToggleGroup,
+  AppToggleGroupItem as ToggleGroupItem,
+} from "@/components/shared-ui/toggle";
 import {
   subjectTypes,
   type SubjectType,
@@ -59,8 +62,7 @@ export function UnifiedSubjectToolbar({
     <FilterBar role="group" aria-label="主体筛选" className="flex-wrap">
       {showTypes && (
         <ToggleGroup
-          variant="text"
-          size="toolbar"
+          density="toolbar"
           spacing={1}
           type="single"
           value={value.type || "all"}

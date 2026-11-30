@@ -1,6 +1,6 @@
 "use client";
 import { NearViewport } from "@/components/media/near-viewport";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import dynamic from "next/dynamic";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import { validatePromptDraft } from "@/components/generation/prompt-document";

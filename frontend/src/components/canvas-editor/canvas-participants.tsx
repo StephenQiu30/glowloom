@@ -28,7 +28,7 @@ import {
   PopoverContent,
   PopoverTitle,
 } from "@/components/ui/popover";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import type {
   CanvasYjsLiveSession,
   YjsPeer,

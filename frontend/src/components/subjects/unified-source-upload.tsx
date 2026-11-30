@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { UploadDropzone } from "@/components/media/upload-dropzone";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
@@ -9,11 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { validateUpload } from "@/components/media/library";
@@ -77,6 +77,7 @@ export function UnifiedSubjectSourceUpload({
   const [uncertain, setUncertain] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const [feedbackAttempt, setFeedbackAttempt] = useState(0);
   const accepted = entries.length > 0 && entries.every((entry) => entry.media);
   const busy = useRef(false);
   const request = useRef<AbortController | null>(null);
@@ -109,6 +110,7 @@ export function UnifiedSubjectSourceUpload({
     setEntries(files.map((file) => ({ file, key: crypto.randomUUID() })));
     setReviewed(false);
     setError(validateBatch(files));
+    setFeedbackAttempt((attempt) => attempt + 1);
     setProgress(null);
   }
   function choose(value?: File) {
@@ -263,6 +265,7 @@ export function UnifiedSubjectSourceUpload({
             className="sr-only"
             accept={allowedKinds.map((k) => extensions[k]).join(",")}
             aria-label={audio ? "选择音色文件" : "选择主体参考文件"}
+            aria-invalid={!!invalid || undefined}
             disabled={locked}
             multiple={selectionLimit > 1 && !audio}
             onChange={(event) => {
@@ -276,7 +279,10 @@ export function UnifiedSubjectSourceUpload({
             describedBy={`${id}-limits`}
             onBrowse={() => input.current?.click()}
             onChoose={choose}
-            onError={setError}
+            onError={(message) => {
+              setError(message);
+              setFeedbackAttempt((attempt) => attempt + 1);
+            }}
           />
           {entries.length > 1 ? (
             <ul
@@ -325,9 +331,7 @@ export function UnifiedSubjectSourceUpload({
             结果待确认，重试不会重复上传。
           </p>
         ) : error || invalid ? (
-          <Alert variant="destructive">
-            <AlertDescription>{error || invalid}</AlertDescription>
-          </Alert>
+          <FeedbackToast message={error || invalid} attempt={feedbackAttempt} />
         ) : null}
         <DialogFooter>
           <Button

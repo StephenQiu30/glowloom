@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 
 const guides = {

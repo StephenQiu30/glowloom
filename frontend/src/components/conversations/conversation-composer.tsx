@@ -41,7 +41,7 @@ import {
   ComposerPopoverContent,
 } from "@/components/generation/composer-toolbar";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -445,7 +445,7 @@ export function ConversationComposer({
         {inlineReferences && !canvasPanel && modelPicker}
         {headerActions ?? (
           <span
-            className="flex h-(--toolbar-control-size) items-center gap-1.5 px-2 text-sm data-[welcome=true]:text-[var(--navigation-accent)]"
+            className="flex h-(--toolbar-control-size) items-center gap-1.5 px-2 text-sm"
             data-welcome={welcome}
           >
             <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />

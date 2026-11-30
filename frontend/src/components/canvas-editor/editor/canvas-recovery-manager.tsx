@@ -6,20 +6,20 @@ import { useAccount } from "@/components/canvas/runtime/components/account/accou
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { collaborationJournal } from "@glowloom/canvas/journal";
 type CanvasRecoveryUsage = Awaited<

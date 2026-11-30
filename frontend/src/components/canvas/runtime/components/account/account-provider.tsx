@@ -26,7 +26,6 @@ import {
 import { accountActions } from "@/components/canvas/runtime/store/account-slice";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
@@ -34,6 +33,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 
 type AccountContextValue = {
   account: CanvasContract.AccountVO | null;

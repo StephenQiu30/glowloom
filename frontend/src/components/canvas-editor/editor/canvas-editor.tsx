@@ -50,12 +50,12 @@ import { PreviewImage } from "@/components/canvas/runtime/components/media/previ
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { useRouter } from "next/navigation";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { workspaceRoutes } from "@/components/canvas/runtime/components/layout/lib/workspace-routes";

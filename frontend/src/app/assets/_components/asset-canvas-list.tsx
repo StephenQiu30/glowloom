@@ -21,17 +21,17 @@ import { useSpace } from "@/components/spaces/space-context";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -460,9 +460,7 @@ export function AssetCanvasList({
         !error &&
         !page?.items.length &&
         collection === "legacy" &&
-        !hasAssetFilters(filters) && (
-          <ContentState variant="workspace" title="暂无历史画布" />
-        )}
+        !hasAssetFilters(filters) && <ContentState title="暂无历史画布" />}
       {pending && !page && (
         <ContentState
           state="loading"
@@ -497,7 +495,6 @@ export function AssetCanvasList({
         !page?.items.length &&
         hasAssetFilters(filters) && (
           <ContentState
-            variant="workspace"
             title="当前已开启筛选，部分内容可能被隐藏"
             actions={
               <Button variant="ghost" onClick={onClear}>

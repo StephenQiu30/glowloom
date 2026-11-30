@@ -1,14 +1,9 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useRef, useState } from "react";
 import { UnifiedSubjectSourceUpload } from "@/components/subjects/unified-source-upload";
 import { RequestError } from "@/lib/request";
+import { findFeedback, render } from "../../../feedback";
 const api = vi.hoisted(() => ({ upload: vi.fn(), scope: 0 }));
 vi.mock("@/lib/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/request")>()),
@@ -113,7 +108,7 @@ it("未知上传可以返回设置再恢复，同一File与key保留且恢复不
     api.upload.mock.calls[1][2].headers["Idempotency-Key"],
   );
 });
-it("补充图片预筛阻止音频文件上传，主参考支持图片/视频", () => {
+it("补充图片预筛阻止音频文件上传，主参考支持图片/视频", async () => {
   render(
     <UnifiedSubjectSourceUpload
       allowedKinds={["image"]}
@@ -122,14 +117,14 @@ it("补充图片预筛阻止音频文件上传，主参考支持图片/视频", 
       onUploaded={vi.fn()}
     />,
   );
-  expect(screen.getByRole("alert").textContent).toContain("补充参考仅支持图片");
+  expect(await findFeedback("补充参考仅支持图片")).toBeTruthy();
   expect(screen.getByRole("button", { name: "上传" })).toHaveProperty(
     "disabled",
     true,
   );
   expect(api.upload).not.toHaveBeenCalled();
 });
-it("重复素材的选择错误在当前上传框显示，允许换文件", async () => {
+it("重复素材通过 Sonner 提示，允许换文件", async () => {
   api.upload.mockResolvedValue({ asset });
   render(
     <UnifiedSubjectSourceUpload
@@ -141,7 +136,7 @@ it("重复素材的选择错误在当前上传框显示，允许换文件", asyn
   );
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "上传" }));
-  await screen.findByText("此图片已经在参考主体中。");
+  expect(await findFeedback("此图片已经在参考主体中。")).toBeTruthy();
   expect(screen.getByLabelText("选择主体参考文件")).toHaveProperty(
     "disabled",
     false,
@@ -169,7 +164,7 @@ it("拖入文件显示反馈，移出清除，放下只选择而不自动上传"
   expect(api.upload).not.toHaveBeenCalled();
 });
 
-it("多文件拖入报错且不替换已有文件", () => {
+it("多文件拖入报错且不替换已有文件", async () => {
   render(
     <UnifiedSubjectSourceUpload
       allowedKinds={["image"]}
@@ -181,7 +176,7 @@ it("多文件拖入报错且不替换已有文件", () => {
   fireEvent.drop(screen.getByRole("group", { name: "文件上传区域" }), {
     dataTransfer: { files: [file, file] },
   });
-  expect(screen.getByRole("alert").textContent).toContain("请每次上传一个文件");
+  expect(await findFeedback("请每次上传一个文件")).toBeTruthy();
   expect(screen.getByText("参考.png")).toBeTruthy();
   expect(api.upload).not.toHaveBeenCalled();
 });
@@ -311,7 +306,7 @@ it.each([
   },
 ])(
   "不提交混合媒体或超出剩余额度的批次 $message",
-  ({ files, maxFiles, message }) => {
+  async ({ files, maxFiles, message }) => {
     render(
       <UnifiedSubjectSourceUpload
         allowedKinds={["image", "video"]}
@@ -322,7 +317,7 @@ it.each([
         onUploadedMany={vi.fn()}
       />,
     );
-    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(await findFeedback(message)).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox"));
     expect(screen.getByRole("button", { name: "上传" })).toHaveProperty(
       "disabled",

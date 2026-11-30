@@ -1,7 +1,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
+import { SidebarMenuItem } from "@/components/ui/sidebar";
+import { ProductSidebarMenuButton as SidebarMenuButton } from "@/components/layout/product-sidebar";
 import { Badge } from "@/components/ui/badge";
 
 type MenuButtonProps = ComponentProps<typeof SidebarMenuButton>;

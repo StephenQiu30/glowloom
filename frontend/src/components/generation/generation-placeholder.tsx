@@ -1,11 +1,11 @@
 "use client";
 import { Progress } from "@ui-sdk/react/progress";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 export function GenerationPlaceholder() {
   return (
     <Progress value={null} aria-label="生成中" className="size-full">
       <Skeleton
-        variant="canvas-generation"
+        data-variant="canvas-generation"
         className="canvas-generation-shimmer size-full animate-none overflow-hidden rounded-[inherit]"
         aria-hidden
       >

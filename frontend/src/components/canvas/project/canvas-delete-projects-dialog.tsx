@@ -7,11 +7,11 @@ import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { useProjectCommand } from "@/components/canvas/hooks/use-projects";
 import {
   commandFor,

@@ -3,14 +3,12 @@
 import { useId } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { PAGE_SIZE_OPTIONS as pageSizes } from "@/lib/pagination";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 
 export type PageSize = (typeof pageSizes)[number];
 

@@ -1,5 +1,5 @@
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { CanvasColorTags } from "./canvas-color-tags.tsx";
 import type { CanvasColorTag } from "../lib/canvas-color-tags.ts";
 import {

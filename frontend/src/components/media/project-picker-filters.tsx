@@ -1,6 +1,6 @@
 "use client";
 import { CalendarDays, ListFilter } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -10,14 +10,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
 import {
-  SelectGroup,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import {
   defaultProjectPickerFilter,
   type ProjectPickerFilter,

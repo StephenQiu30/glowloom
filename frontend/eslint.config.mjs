@@ -36,6 +36,7 @@ export default defineConfig([
     ignores: [
       "src/components/feedback/notification.ts",
       "src/components/ui/sonner.tsx",
+      "src/components/shared-ui/toaster.tsx",
     ],
     rules: {
       "no-restricted-imports": [
@@ -46,7 +47,7 @@ export default defineConfig([
               name: "sonner",
               importNames: ["toast", "Toaster"],
               message:
-                "消息通知使用统一的 feedback/notification 与根级 ui/sonner。",
+                "消息通知使用统一的 feedback/notification 与根级共享 Toaster。",
             },
           ],
           patterns: [
@@ -70,7 +71,7 @@ export default defineConfig([
               name: "sonner",
               importNames: ["toast", "Toaster"],
               message:
-                "消息通知使用统一的 feedback/notification 与根级 ui/sonner。",
+                "消息通知使用统一的 feedback/notification 与根级共享 Toaster。",
             },
           ],
         },

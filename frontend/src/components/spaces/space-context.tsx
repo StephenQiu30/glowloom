@@ -25,14 +25,12 @@ import {
   setScopeSwitching,
   subscribeScopeDenied,
 } from "@/lib/request";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 export const SpaceContext = createContext<{
   spaces: API.SpaceView[];
   selected: API.SpaceView | null;

@@ -4,20 +4,21 @@ import { ReferenceCover } from "./reference-cover";
 import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { AppCard as Card } from "@/components/shared-ui/card";
 import {
   InputGroup,
   InputGroupInput,
   InputGroupAddon,
 } from "@/components/ui/input-group";
 import { ContentState } from "@/components/layout/content-state";
+import { Dialog, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 const homeCategories = [
   "精选",
   "广告营销",
@@ -132,7 +133,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
       <Tabs value={category} onValueChange={setCategory} className="gap-0">
         <div className="gallery-toolbar">
           <div className="gallery-categories">
-            <TabsList variant="secondary" aria-label="创作灵感分类">
+            <TabsList variant="line" aria-label="创作灵感分类">
               {homeCategories.map((c) => (
                 <TabsTrigger key={c} value={c}>
                   {c}

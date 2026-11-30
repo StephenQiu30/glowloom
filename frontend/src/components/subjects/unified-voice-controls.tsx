@@ -1,6 +1,6 @@
 "use client";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { useSubjectVoiceJob } from "./unified-voice-job";
 type Owner = ReturnType<typeof useSubjectVoiceJob>;

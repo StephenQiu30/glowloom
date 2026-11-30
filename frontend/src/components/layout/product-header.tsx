@@ -3,7 +3,7 @@
 import type { Ref } from "react";
 import { Menu } from "lucide-react";
 import { Brand } from "@/components/brand/brand";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   ProductHeaderActions,
   type ProductHeaderActionsProps,

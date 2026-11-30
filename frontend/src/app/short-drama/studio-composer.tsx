@@ -10,13 +10,11 @@ import {
   Plus,
   SlidersHorizontal,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+import { NativeSelectOption } from "@/components/ui/native-select";
+import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
 import {
   Popover,
   PopoverContent,
@@ -272,7 +270,7 @@ export function StudioComposer({
             <Textarea
               ref={editor}
               aria-label={creative ? "剧本创作要求" : "剧本文本"}
-              className="h-full min-h-28 resize-y rounded-xl bg-muted/40 p-3 md:min-h-40"
+              className="h-full min-h-28 resize-y md:min-h-40"
               value={text}
               placeholder={
                 creative ? "输入短剧想法" : "粘贴剧本文本，可按「第1集」分集…"
@@ -378,7 +376,7 @@ export function StudioComposer({
               key={label}
               variant="secondary"
               size="sm"
-              className="rounded-full"
+
               onClick={() => {
                 setText((previous) =>
                   [previous.trim(), starter].filter(Boolean).join("\n"),

@@ -13,11 +13,11 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { UploadDropzone } from "./upload-dropzone";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { uploadPersonalMediaAsset } from "@/api/media";

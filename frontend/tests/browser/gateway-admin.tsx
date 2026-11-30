@@ -2,7 +2,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { AiServiceAdmin } from "../../src/components/ai-service/ai-service-admin";
-import { Toaster } from "../../src/components/ui/sonner";
+import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
 import { RequestError } from "../../src/lib/request";
 import { SpaceContext } from "../../src/components/spaces/space-context";
 import { installDevelopmentTransport } from "../../src/lib/development-transport";

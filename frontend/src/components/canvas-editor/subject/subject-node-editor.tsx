@@ -4,22 +4,19 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { CanvasMediaSelectionContext } from "../lib/canvas-media-selection.ts";
 import dynamic from "next/dynamic";
 import { getMediaPreview } from "@/api/media";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { canonical } from "@/components/generation/draft-save";
-import {
-  getScopeGeneration,
-  getSessionGeneration,
-} from "@/lib/request";
+import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasNodeData } from "../types/canvas.ts";

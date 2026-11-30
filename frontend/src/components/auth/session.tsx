@@ -33,7 +33,7 @@ import {
   ensureSessionFresh,
 } from "./session-renewal";
 export { ensureSessionFresh, disposeSessionRenewal } from "./session-renewal";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   ApplicationLoading,
   ApplicationState,

@@ -6,7 +6,6 @@ import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
@@ -14,6 +13,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { Copy, Trash2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { DataTable } from "@/components/canvas/runtime/components/account/list/data-table";

@@ -2,12 +2,12 @@ import { SelectGroup } from "@/components/ui/select";
 import { Cpu } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
+import { Select } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import { cn } from "@/lib/utils";
 import {
   modelOptionLabel,

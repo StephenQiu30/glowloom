@@ -5,7 +5,7 @@ import {
 } from "./canvas-toolbar-primitives.tsx";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/controls/theme-controls";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { CanvasGuideDialog } from "./canvas-guide-dialog.tsx";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {

@@ -4,12 +4,8 @@ import { useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import { BrandMark } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { AuthView } from "./auth-view";
 
 export type AuthMode = "login" | "register";
@@ -86,7 +82,7 @@ function OpenAuthDialog({
             <span>织光</span>
           </div>
           <DialogHeader>
-            <DialogTitle size="auth">
+            <DialogTitle>
               {mode === "login" ? "欢迎登录织光" : "创建织光账号"}
             </DialogTitle>
           </DialogHeader>

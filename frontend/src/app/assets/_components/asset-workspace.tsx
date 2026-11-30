@@ -12,22 +12,29 @@ import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
+import {
+  AppToggleGroup as ToggleGroup,
+  AppToggleGroupItem as ToggleGroupItem,
+} from "@/components/shared-ui/toggle";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
@@ -241,7 +248,7 @@ function WorkspaceScope({
       >
         <HeaderNavigation label="资产分类" active={view}>
           <TabsList
-            variant="workspace"
+            variant="line"
             aria-label="资产来源"
             className="gap-(--secondary-tab-gap)"
           >
@@ -263,8 +270,7 @@ function WorkspaceScope({
               view === "motion" ||
               view === "marketing") && (
               <ToggleGroup
-                variant="text"
-                size="toolbar"
+                density="toolbar"
                 spacing={1}
                 type="single"
                 value={kind}
@@ -298,8 +304,7 @@ function WorkspaceScope({
             )}
             {view === "canvas" && (
               <ToggleGroup
-                variant="text"
-                size="toolbar"
+                density="toolbar"
                 spacing={1}
                 type="single"
                 value={collection}
@@ -431,7 +436,6 @@ function WorkspaceScope({
             )
           ) : view === "motion" || view === "marketing" ? (
             <ContentState
-              variant="workspace"
               title="暂无相关资产"
               description={`${view === "motion" ? "动效" : "营销"}生成暂未开放`}
               actions={

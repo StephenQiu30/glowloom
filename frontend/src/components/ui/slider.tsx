@@ -3,7 +3,6 @@
 import * as React from "react";
 import { cn } from "cn";
 import { Slider as SliderPrimitive } from "radix-ui";
-import { ChevronsRight } from "lucide-react";
 
 function Slider({
   className,
@@ -11,10 +10,10 @@ function Slider({
   value,
   min = 0,
   max = 100,
-  variant = "default",
+  thumbContent,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root> & {
-  variant?: "default" | "verification";
+  thumbContent?: React.ReactNode;
 }) {
   const _values = React.useMemo(
     () =>
@@ -29,7 +28,6 @@ function Slider({
   return (
     <SliderPrimitive.Root
       data-slot="slider"
-      data-variant={variant}
       defaultValue={defaultValue}
       value={value}
       min={min}
@@ -57,9 +55,9 @@ function Slider({
           aria-labelledby={props["aria-labelledby"]}
           aria-describedby={props["aria-describedby"]}
           aria-valuetext={props["aria-valuetext"]}
-          className="relative block size-3 shrink-0 rounded-full border border-ring bg-background ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-1 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
+          className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
         >
-          {variant === "verification" && <ChevronsRight aria-hidden="true" />}
+          {thumbContent}
         </SliderPrimitive.Thumb>
       ))}
     </SliderPrimitive.Root>

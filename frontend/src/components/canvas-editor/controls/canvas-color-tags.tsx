@@ -1,5 +1,5 @@
 import { Tag } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Popover,

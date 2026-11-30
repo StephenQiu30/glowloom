@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { uploadProviderLogo } from "@/api/media";
 import { ProviderLogo } from "@/components/providers/provider-logo";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
@@ -50,7 +50,7 @@ export function ProviderLogoPicker({
       failedFile.current = null;
       onChange(result.id);
     } catch {
-      if (!controller.signal.aborted) setError("Logo 上传失败，请重试。");
+      if (!controller.signal.aborted) setError("Logo 上传失败");
     } finally {
       if (!controller.signal.aborted) {
         flight.current = null;
@@ -101,25 +101,21 @@ export function ProviderLogoPicker({
             清除 Logo
           </Button>
         ) : null}
+        {error && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="feedback"
+            disabled={disabled || uploading}
+            onClick={() => {
+              if (failedFile.current) void upload(failedFile.current);
+            }}
+          >
+            重试上传
+          </Button>
+        )}
       </div>
-      {error ? (
-        <Alert variant="destructive">
-          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-            {error}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled || uploading}
-              onClick={() => {
-                if (failedFile.current) void upload(failedFile.current);
-              }}
-            >
-              重试上传
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {error && <FeedbackToast message={error} />}
     </Field>
   );
 }

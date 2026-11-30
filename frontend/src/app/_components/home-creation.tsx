@@ -35,11 +35,15 @@ import { ComposerToolbar } from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ProjectRequiredPopover } from "@/components/generation/project-required-popover";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Field, FieldGroup } from "@/components/ui/field";
-import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
+import {
+  AppToggleGroup as ToggleGroup,
+  AppToggleGroupItem as ToggleGroupItem,
+} from "@/components/shared-ui/toggle";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ReferenceControls } from "@/components/generation/reference-controls";
@@ -291,8 +295,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       ) : null}
       <ToggleGroup
         type="single"
-        variant="pill"
-        size="hero"
+        density="hero"
         value={mode}
         disabled={locked || switching}
         onValueChange={(value) => {

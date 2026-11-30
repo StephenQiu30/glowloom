@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Scan } from "lucide-react";
 import { listCanvasAssetTemplates } from "@/api/canvases";
 import { AssetCardCover, AssetCardTitle } from "./asset-card-parts";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ContentState } from "@/components/layout/content-state";
 import { RequestError } from "@/lib/request";

@@ -4,11 +4,11 @@ import dynamic from "next/dynamic";
 import { ArrowUpToLine, Plus, Sparkles, X } from "lucide-react";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   Field,
   FieldDescription,

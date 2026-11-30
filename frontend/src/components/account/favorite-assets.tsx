@@ -16,7 +16,8 @@ import {
   type PageSize,
 } from "@/components/media/data-pagination";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
 import { Heart } from "lucide-react";
 

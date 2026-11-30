@@ -19,22 +19,20 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
 import { AssetGrantedPreview } from "../review/asset-granted-preview";
@@ -220,7 +218,7 @@ export function PublicAssetBrowser({
               <CardContent>
                 <Button
                   variant="outline"
-                  className="workspace-media h-auto w-full bg-muted/30"
+                  className="workspace-media h-auto w-full"
                   disabled={busy}
                   onClick={() => void open(asset)}
                   aria-label={`查看公共素材 ${asset.title}`}

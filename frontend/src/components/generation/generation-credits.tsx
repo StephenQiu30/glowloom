@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CircleHelp, LoaderCircle, Sparkle } from "lucide-react";
-import { InputGroupButton } from "@/components/ui/input-group";
+import { AppInputGroupButton as InputGroupButton } from "@/components/shared-ui/input-group";
 import {
   Popover,
   PopoverContent,

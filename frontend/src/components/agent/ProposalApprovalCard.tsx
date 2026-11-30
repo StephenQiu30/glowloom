@@ -96,7 +96,6 @@ export function ProposalApprovalCard({
               placeholder="请输入修改意见或驳回原因..."
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              className="w-full rounded border bg-background px-2.5 py-1.5 text-xs"
             />
           </div>
         )}

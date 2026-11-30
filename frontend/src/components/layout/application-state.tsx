@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Brand, BrandMark } from "@/components/brand/brand";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { ContentState } from "./content-state";
 import { PageLoading, type LoadingLayout } from "./loading-state";
 

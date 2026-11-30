@@ -15,10 +15,14 @@ import { defaultAssetFilters } from "@/app/assets/_components/asset-query";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Card } from "@/components/ui/card";
 import { Toolbar } from "@/components/ui/toolbar";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 
 import { StudioComposer } from "./studio-composer";
 import { saveStudioInput, type StudioInput } from "./studio-input";

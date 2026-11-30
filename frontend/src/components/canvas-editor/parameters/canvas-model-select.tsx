@@ -4,22 +4,18 @@ import { useEffect, useId, useRef, useState } from "react";
 import useSWR from "swr";
 import { RefreshCw } from "lucide-react";
 import * as models from "@/components/canvas/runtime/api/generation-bff";
-import {
-  ApiError,
-  unwrap,
-} from "@/components/canvas/runtime/lib/request";
+import { ApiError, unwrap } from "@/components/canvas/runtime/lib/request";
 import { accountScope } from "@/components/canvas/runtime/store/account-slice";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
 import {
   notifyError,
   useErrorNotification,
 } from "@/components/canvas/runtime/components/feedback/error-notification";
+import { Select, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 
 import {
   ModelSelectList,

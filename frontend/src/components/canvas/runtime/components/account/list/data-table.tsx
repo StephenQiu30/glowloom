@@ -11,8 +11,8 @@ import {
 import type { Dispatch, SetStateAction } from "react";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ContentState } from "@/components/layout/content-state";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import {
   Table,
   TableBody,
@@ -37,7 +37,6 @@ type Props<TData extends { id?: string | number }> = {
   data: TData[];
   label: string;
   loading?: boolean;
-  density?: "default" | "comfortable";
   columnVisibility?: Record<string, boolean>;
   emptyTitle?: string;
   selection?: {
@@ -55,7 +54,6 @@ export function DataTable<TData extends { id?: string | number }>({
   data,
   label,
   loading = false,
-  density = "default",
   columnVisibility,
   emptyTitle = "暂无记录",
   selection,
@@ -130,18 +128,14 @@ export function DataTable<TData extends { id?: string | number }>({
       }),
   });
 
+  const rows = table.getRowModel().rows;
+
   return (
-    <div
-      className="min-w-0 shrink-0 overflow-hidden rounded-md"
-      aria-busy={loading}
-    >
+    <div className="min-w-0" aria-busy={loading}>
       <Table aria-label={label}>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow
-              key={headerGroup.id}
-              className={density === "comfortable" ? "h-12" : undefined}
-            >
+            <TableRow key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
                 <TableHead key={header.id} scope="col">
                   {header.isPlaceholder ? null : (
@@ -161,11 +155,10 @@ export function DataTable<TData extends { id?: string | number }>({
                 </TableCell>
               ))}
             </TableRow>
-          ) : table.getRowModel().rows.length ? (
-            table.getRowModel().rows.map((row) => (
+          ) : (
+            rows.map((row) => (
               <TableRow
                 key={row.id}
-                className={density === "comfortable" ? "h-18" : undefined}
                 data-state={row.getIsSelected() ? "selected" : undefined}
               >
                 {row.getVisibleCells().map((cell) => (
@@ -175,19 +168,12 @@ export function DataTable<TData extends { id?: string | number }>({
                 ))}
               </TableRow>
             ))
-          ) : (
-            <TableRow>
-              <TableCell colSpan={table.getVisibleLeafColumns().length}>
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{emptyTitle}</EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              </TableCell>
-            </TableRow>
           )}
         </TableBody>
       </Table>
+      {!loading && rows.length === 0 ? (
+        <ContentState title={emptyTitle} icon={null} className="min-h-0" />
+      ) : null}
     </div>
   );
 }

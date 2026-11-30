@@ -11,12 +11,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DataTable,
   type DataTableColumn,
@@ -25,13 +25,13 @@ import type { BatchEntry, BatchStatus } from "./batch-execution";
 import type { useBatchOperation } from "./use-batch-operation";
 import {
   AlertDialog,
-  AlertDialogContent,
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 const labels: Record<BatchStatus, string> = {
   ready: "将执行",
   running: "处理中",

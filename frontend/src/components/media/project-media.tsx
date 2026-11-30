@@ -7,7 +7,7 @@ import { DownloadButton } from "./download-button";
 import { RequestError } from "@/lib/request";
 import { developmentMediaURL } from "@/lib/development-transport";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import dynamic from "next/dynamic";
 type PreviewProps = {
   projectID: string;

@@ -35,22 +35,21 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
 import {
-  SelectGroup,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -59,7 +58,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Download, ChevronDown, LoaderCircle, Pencil, X } from "lucide-react";
+import { Download, ChevronDown, LoaderCircle, X } from "lucide-react";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 
 import {
@@ -622,108 +621,82 @@ function TimelineExportSession({
           sideOffset={8}
           data-canvas-shortcuts-ignore
           aria-labelledby={`${fieldID}-title`}
-          className="w-80 gap-0 rounded-2xl border-0 bg-popover p-4 text-[13px] text-white ring-0"
+          className="w-80 max-w-[calc(100vw-2rem)]"
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <PopoverHeader className="gap-1.5">
+          <PopoverHeader>
             <PopoverTitle id={`${fieldID}-title`}>导出设置</PopoverTitle>
-            <PopoverDescription className="text-xs text-white/60">
-              选择导出位置、分辨率和格式
-            </PopoverDescription>
+            <PopoverDescription>选择导出位置、分辨率和格式</PopoverDescription>
           </PopoverHeader>
-          <div className="flex h-16 items-center justify-between gap-5">
-            <Label
-              className="shrink-0 font-normal text-white/80"
-              htmlFor={`${fieldID}-name`}
-            >
-              文件名
-            </Label>
-            <div className="flex min-w-0 items-center gap-1">
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor={`${fieldID}-name`}>文件名</FieldLabel>
               <Input
                 id={`${fieldID}-name`}
                 value={fileName}
                 maxLength={120}
                 onChange={(event) => setFileName(event.target.value)}
-                className="h-8 min-w-0 border-transparent bg-transparent px-0 text-right text-xs shadow-none dark:bg-transparent"
               />
-              <Pencil
-                className="size-3 shrink-0 text-white/70"
-                aria-hidden="true"
-              />
-            </div>
-          </div>
-          <div className="flex h-14 items-center justify-between border-b border-white/[0.06] pb-1">
-            <Label
-              className="font-normal text-white/80"
-              htmlFor={`${fieldID}-destination`}
-            >
-              导出位置
-            </Label>
-            <Select
-              value={destination}
-              onValueChange={(value) =>
-                setDestination(value as "canvas" | "local")
-              }
-            >
-              <SelectTrigger
-                id={`${fieldID}-destination`}
-                className="h-8 w-auto gap-1 border-0 bg-transparent p-0 text-xs shadow-none dark:bg-transparent"
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${fieldID}-destination`}>
+                导出位置
+              </FieldLabel>
+              <Select
+                value={destination}
+                onValueChange={(value) =>
+                  setDestination(value as "canvas" | "local")
+                }
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="canvas">添加到画布</SelectItem>
-                  <SelectItem value="local">下载到本地</SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex h-16 items-center justify-between">
-            <Label
-              className="font-normal text-white/80"
-              htmlFor={`${fieldID}-resolution`}
-            >
-              分辨率
-            </Label>
-            <Select
-              value={String(resolution)}
-              onValueChange={(value) => setResolution(Number(value))}
-            >
-              <SelectTrigger
-                id={`${fieldID}-resolution`}
-                className="h-8 w-auto gap-1 border-0 bg-transparent p-0 text-xs shadow-none dark:bg-transparent"
+                <SelectTrigger id={`${fieldID}-destination`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    <SelectItem value="canvas">添加到画布</SelectItem>
+                    <SelectItem value="local">下载到本地</SelectItem>
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${fieldID}-resolution`}>分辨率</FieldLabel>
+              <Select
+                value={String(resolution)}
+                onValueChange={(value) => setResolution(Number(value))}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {[
-                    [480, "480P"],
-                    [720, "720P"],
-                    [1080, "1080P"],
-                    [1440, "2K"],
-                    [2160, "4K"],
-                  ].map(([value, label]) => (
-                    <SelectItem key={value} value={String(value)}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
+                <SelectTrigger id={`${fieldID}-resolution`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {[
+                      [480, "480P"],
+                      [720, "720P"],
+                      [1080, "1080P"],
+                      [1440, "2K"],
+                      [2160, "4K"],
+                    ].map(([value, label]) => (
+                      <SelectItem key={value} value={String(value)}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+          </FieldGroup>
           {error && <FeedbackToast message={error} />}
-          <div className="flex justify-end gap-3 pt-1">
+          <div className="flex justify-end gap-2">
             <Button
               variant="secondary"
-              className="h-9 w-20 rounded-lg bg-white/[0.07] text-white hover:bg-white/10"
+              className="min-w-20"
               onClick={() => setOpen(false)}
             >
               取消
             </Button>
             <Button
-              className="h-9 w-20 rounded-lg bg-white text-black hover:bg-white/90"
+              className="min-w-20"
               disabled={busy || running || !hasVisual || !fileName.trim()}
               onClick={() => void start("video")}
             >

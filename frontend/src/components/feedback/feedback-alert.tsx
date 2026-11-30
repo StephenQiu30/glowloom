@@ -17,8 +17,12 @@ export function FeedbackAlert({
 }) {
   const Icon = tone === "error" ? CircleX : Info;
   return (
-    <Alert role={tone === "error" ? "alert" : "status"} className={className}>
-      <Icon data-tone={tone} />
+    <Alert
+      variant={tone === "error" ? "destructive" : "default"}
+      role={tone === "error" ? "alert" : "status"}
+      className={className}
+    >
+      <Icon />
       <AlertTitle>{title}</AlertTitle>
       {description ? (
         <AlertDescription className="col-span-full">

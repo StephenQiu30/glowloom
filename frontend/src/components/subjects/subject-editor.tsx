@@ -3,12 +3,8 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldSet, Field, FieldLabel, FieldGroup } from "@/components/ui/field";
 import { useRef, useState, useId } from "react";
 import { ImagePlus } from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";

@@ -23,13 +23,12 @@ import {
   useThemeMenuSelection,
 } from "@/components/controls/theme-controls";
 import { adminDestinations } from "@/components/governance/admin-destinations";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
@@ -37,6 +36,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 
 import "./account-menu.css";
 
@@ -212,7 +212,7 @@ export function AccountMenu({
         align="end"
         sideOffset={8}
         collisionPadding={16}
-        className="w-80 max-w-[calc(100vw-2rem)] rounded-xl p-1 duration-(--ui-motion-duration-standard)"
+        className="w-80 max-w-[calc(100vw-2rem)] p-1"
       >
         {inlineSections && section ? (
           <>

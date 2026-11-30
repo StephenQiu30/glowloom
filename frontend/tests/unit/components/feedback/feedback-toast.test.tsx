@@ -77,20 +77,21 @@ it("严格模式不堆叠同一条通知，错误可在关闭后重新触发", (
 });
 
 it("操作提示不会被 Dialog 当作外部点击关闭表单", async () => {
-  const { Dialog, DialogContent, DialogTitle, DialogDescription } =
+  const { Dialog, DialogTitle, DialogDescription } =
     await import("@/components/ui/dialog");
+  const { AppDialogContent } = await import("@/components/shared-ui/dialog");
   const close = vi.fn();
   const retry = vi.fn();
   render(
     <Dialog open onOpenChange={close}>
-      <DialogContent>
+      <AppDialogContent>
         <DialogTitle>测试表单</DialogTitle>
         <DialogDescription>保留当前输入</DialogDescription>
         <FeedbackToast
           message="读取失败"
           action={{ label: "重试", onClick: retry }}
         />
-      </DialogContent>
+      </AppDialogContent>
     </Dialog>,
   );
   showFeedback();

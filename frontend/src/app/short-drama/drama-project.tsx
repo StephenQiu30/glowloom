@@ -12,8 +12,12 @@ import { PageHeader } from "@/components/layout/page-header";
 import { ContentState } from "@/components/layout/content-state";
 import { canvasHref, requireProject } from "@/components/projects/project";
 import { useSpace } from "@/components/spaces/space-context";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { RequestError } from "@/lib/request";
 import { ScriptPanel } from "./script-panel";
 import { ProductionAssets } from "./production-assets";
@@ -208,7 +212,7 @@ function ProjectWorkspace({
           if (!locked) selectTab(value as Tab);
         }}
       >
-        <TabsList variant="secondary" aria-label="短剧项目阶段">
+        <TabsList variant="line" aria-label="短剧项目阶段">
           <TabsTrigger value="script" disabled={locked}>
             剧本
           </TabsTrigger>

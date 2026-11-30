@@ -9,12 +9,12 @@ import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   Field,
@@ -46,7 +46,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useOptionalSession } from "@/components/auth/session";
 import { RequestError } from "@/lib/request";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   CanvasAssetSearch,
   type CanvasAssetLayout,
@@ -64,22 +64,22 @@ import {
 import { DataPagination } from "@/components/media/data-pagination";
 import { Input } from "@/components/ui/input";
 import {
-  Card,
   CardContent,
   CardHeader,
   CardAction,
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppCard as Card } from "@/components/shared-ui/card";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogContent,
   DialogTitle,
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   listMediaLibrary,
   applyMediaLibraryCommand,

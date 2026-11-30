@@ -7,7 +7,7 @@ import { ProviderLogo } from "@/components/providers/provider-logo";
 import { useState, type ComponentProps } from "react";
 import { providerConnectionName } from "@/lib/provider-connection-name";
 import { Box, ChevronDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   ComposerSelectTrigger,
   ComposerPopoverContent,
@@ -21,13 +21,11 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+} from "@/components/shared-ui/select";
 
 export function ModelSelectList({
   compact,

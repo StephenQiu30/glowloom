@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { TabsList } from "@/components/ui/tabs";
+import { AppTabsList as TabsList } from "@/components/shared-ui/tabs";
 import { cn } from "@/lib/utils";
 
 /** Page navigation uses the official Tabs keyboard and focus behavior. */

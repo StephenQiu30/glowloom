@@ -25,7 +25,7 @@ import { useConversation, type ConversationOptions } from "./use-conversation";
 import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
 

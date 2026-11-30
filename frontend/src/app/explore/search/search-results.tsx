@@ -5,8 +5,12 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { ExploreSearch } from "@/components/layout/explore-search";
 import styles from "./search-results.module.css";
 const types = [
@@ -48,7 +52,7 @@ export function ExploreSearchResults({
         <ExploreSearch search={search} />
       </div>
       <Tabs value={type} onValueChange={(next) => navigate(query, next)}>
-        <TabsList variant="secondary" aria-label="搜索类型">
+        <TabsList variant="line" aria-label="搜索类型">
           {types.map((item) => (
             <TabsTrigger key={item.id} value={item.id}>
               {item.label}

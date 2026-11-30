@@ -8,12 +8,12 @@ import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { safeNotificationAction, type DisplayAnnouncement } from "./contracts";
 
 export function GlobalAnnouncement({
@@ -84,9 +84,7 @@ export function AnnouncementDetail({
         }}
       >
         <DialogHeader>
-          <DialogTitle size="lg" className="pr-10">
-            {announcement.title}
-          </DialogTitle>
+          <DialogTitle className="pr-10">{announcement.title}</DialogTitle>
           <DialogDescription>系统公告</DialogDescription>
         </DialogHeader>
         <p className="break-words whitespace-pre-wrap">{announcement.body}</p>

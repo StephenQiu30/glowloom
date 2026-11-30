@@ -1,4 +1,4 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 
 export function CanvasRefreshShell() {
   return (

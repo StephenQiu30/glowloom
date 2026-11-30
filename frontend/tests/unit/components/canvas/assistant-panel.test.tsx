@@ -1,4 +1,4 @@
-import { Toaster } from "@/components/ui/sonner";
+import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { useEffect, type ReactNode } from "react";
 import {
   cleanup,

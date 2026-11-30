@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Action } from "sonner";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { FeedbackToast } from "./feedback-toast";
 import { FeedbackAlert } from "./feedback-alert";
 

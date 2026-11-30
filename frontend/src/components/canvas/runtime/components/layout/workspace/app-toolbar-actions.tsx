@@ -1,7 +1,7 @@
 "use client";
 
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Keyboard, Moon, Puzzle, Sun } from "lucide-react";
 import type { CSSProperties } from "react";
 

@@ -158,7 +158,6 @@ export function AdminTable<T extends Row, FilterKey extends string>({
         <div className="flex min-w-0 flex-col gap-3">
           {selection?.inToolbar ? null : selectionBar}
           <DataTable
-            density="comfortable"
             label={label}
             columns={columns}
             data={rows}

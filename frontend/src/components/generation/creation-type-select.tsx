@@ -9,13 +9,11 @@ import {
   ScanFace,
   Sparkles,
 } from "lucide-react";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectValue,
-} from "@/components/ui/select";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+} from "@/components/shared-ui/select";
 import { creationTypes, type CreationType } from "./creation-types";
 import { ComposerSelectTrigger } from "./composer-toolbar";
 
@@ -48,7 +46,7 @@ export function CreationTypeSelect({
         aria-label="创作类型"
         variant="quiet"
         size="toolbar"
-        className="w-auto shrink-0 text-[var(--navigation-accent)] max-md:min-h-11 [&_svg]:text-[var(--navigation-accent)]"
+        className="w-auto shrink-0 max-md:min-h-11"
       >
         <Icon aria-hidden="true" />
         <SelectValue>

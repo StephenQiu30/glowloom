@@ -20,11 +20,11 @@ import useSWR from "@/components/canvas/runtime/lib/use-live-query";
 import { FileUp, RefreshCw } from "lucide-react";
 import {
   Dialog,
-  DialogContent,
   DialogHeader,
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { toast } from "@/components/feedback/notification";
 import * as api from "@/components/canvas/runtime/api/file-bff";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";

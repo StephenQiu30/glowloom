@@ -10,15 +10,15 @@ import {
 } from "react";
 import useSWR from "swr";
 import { getNotification, readNotification } from "@/api/notifications";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
 import { PageLoading } from "@/components/layout/loading-state";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
@@ -118,7 +118,7 @@ export function NotificationDetail({
         }}
       >
         <DialogHeader>
-          <DialogTitle size="lg" className="pr-10">
+          <DialogTitle className="pr-10">
             {item?.title ?? "通知详情"}
           </DialogTitle>
           {item ? (

@@ -6,12 +6,16 @@ import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   ExploreReferenceExamples,
   getExploreReferenceExamples,
 } from "@/components/inspiration/gallery";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { exploreCategories, featuredCategory } from "./explore-categories";
 import { OverflowNavigation } from "./overflow-navigation";
@@ -94,7 +98,7 @@ export function ExplorePage({
         }}
       >
         <HeaderNavigation label="探索导航" active={category.id}>
-          <TabsList variant="workspace" aria-label="探索分类">
+          <TabsList variant="line" aria-label="探索分类">
             {exploreCategories.map((item) => (
               <Fragment key={item.id}>
                 {item.id === "skill" && (
@@ -126,7 +130,7 @@ export function ExplorePage({
               className="min-w-0 gap-(--layout-gap)"
             >
               <OverflowNavigation label={sceneLabel}>
-                <TabsList variant="secondary" aria-label={sceneLabel}>
+                <TabsList variant="line" aria-label={sceneLabel}>
                   {category.scenes.map((item) => (
                     <TabsTrigger key={item.id} value={item.id}>
                       {item.label}

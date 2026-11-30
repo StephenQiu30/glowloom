@@ -14,12 +14,12 @@ import { notifyError } from "@/components/canvas/runtime/components/feedback/err
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { AssetLibrarySelect, assetLibraryTarget } from "./asset-library-select";
 
 type Pending =

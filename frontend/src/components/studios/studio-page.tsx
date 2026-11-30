@@ -7,25 +7,23 @@ import Link from "next/link";
 import { Plus, X } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { ContentState } from "@/components/layout/content-state";
+import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+  AppSelectContent as SelectContent,
+  AppSelectItem as SelectItem,
+  AppSelectTrigger as SelectTrigger,
+} from "@/components/shared-ui/select";
+import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
@@ -84,10 +82,7 @@ function Parameter({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger
-        aria-label={label}
-        className="w-auto border-0 bg-transparent shadow-none"
-      >
+      <SelectTrigger aria-label={label} className="w-auto">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -299,7 +294,7 @@ function StudioWorkspace({
             className="min-w-0"
           >
             <TabsList
-              variant="secondary"
+              variant="line"
               aria-label={marketing ? "营销模板分类" : "参考风格分类"}
             >
               {categories.map((value) => (

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 import {
   InputGroup,
   InputGroupAddon,

@@ -15,7 +15,11 @@ import { SessionGate } from "@/components/auth/session";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import {
   Table,
   TableHeader,
@@ -26,11 +30,11 @@ import {
 } from "@/components/ui/table";
 import {
   Sheet,
-  SheetContent,
   SheetHeader,
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
+import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import {
   Filters,
@@ -380,7 +384,7 @@ function DiagnosticsContent() {
       <section className="admin-page">
         <h1 className="sr-only">运行诊断</h1>
         <Tabs value={tab} onValueChange={setTab} className="admin-page">
-          <TabsList variant="secondary" aria-label="运行诊断视图">
+          <TabsList variant="line" aria-label="运行诊断视图">
             <TabsTrigger value="overview">概览</TabsTrigger>
             <TabsTrigger value="logs">日志</TabsTrigger>
           </TabsList>

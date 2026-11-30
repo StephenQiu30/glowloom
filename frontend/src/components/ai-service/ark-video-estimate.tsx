@@ -12,12 +12,12 @@ import { Button } from "@/components/ui/button";
 import { FieldSet } from "@/components/ui/field";
 import {
   Dialog,
-  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { InputField, SelectField } from "./admin-fields";
 
 type ArkPreset = GatewayPreset & { video_estimate: ArkVideoEstimateSpec };

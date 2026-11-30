@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasLoading } from "@/components/layout/loading-state";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
 
 /** Presentation only: never converts an unconfirmed write into a success. */
 export function canvasConnectionMessage(message: string): string {

@@ -1,8 +1,5 @@
 "use client";
-import {
-  Alert,
-  AlertDescription,
-} from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Toolbar } from "@/components/ui/toolbar";
 import { toast } from "@/components/feedback/notification";
@@ -44,18 +41,15 @@ import {
   FolderOpen,
   MousePointer2,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AppButton as Button } from "@/components/shared-ui/button";
+import { TabsTrigger } from "@/components/ui/tabs";
 import {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs";
+  AppTabs as Tabs,
+  AppTabsList as TabsList,
+} from "@/components/shared-ui/tabs";
 import { Slider } from "@/components/ui/slider";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogTitle } from "@/components/ui/dialog";
+import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1221,7 +1215,7 @@ function TimelineWorkspace({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 bg-transparent text-[13px]"
+
                   disabled={readOnly || busy}
                 >
                   <Plus />
