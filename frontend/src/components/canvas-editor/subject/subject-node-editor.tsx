@@ -37,7 +37,11 @@ import {
   type CanvasSubjectLocal,
 } from "./subject-node-state.ts";
 import { reconcileSubjectSourceRelations } from "../lib/canvas-subject-connections.ts";
-import { SubjectNodeVoice } from "./subject-node-voice.tsx";
+import {
+  finishSubjectNodeVoiceRecovery,
+  SubjectNodeVoice,
+  type SubjectNodeVoiceRecovery,
+} from "./subject-node-voice.tsx";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
 const ProjectAssetDialog = dynamic(
   () =>
@@ -65,6 +69,7 @@ export function SubjectNodeEditor({
   projectID,
   actorID,
   scopeID,
+  voiceRecovery,
   initialSelection,
   onClose,
 }: {
@@ -75,6 +80,7 @@ export function SubjectNodeEditor({
   projectID: string;
   actorID: string;
   scopeID: string;
+  voiceRecovery: SubjectNodeVoiceRecovery;
   initialSelection?: Selection;
   onClose: () => void;
 }) {
@@ -111,6 +117,7 @@ export function SubjectNodeEditor({
   const [busy, setBusy] = useState(false);
   const [applied, setApplied] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [adoptedVoiceAssetID, setAdoptedVoiceAssetID] = useState<string>();
   const lock = useRef(false);
   const currentConfig = { ...baseline.config, local };
   const epochChanged = "画布、账号或空间已变化，请重新打开主体编辑";
@@ -118,7 +125,12 @@ export function SubjectNodeEditor({
     return client.getDocumentEpoch() === baseline.epoch;
   }
   function canAdoptVoice() {
-    return sameEpoch() && client.getSnapshot().writable;
+    return (
+      baseline.epoch !== null &&
+      sameEpoch() &&
+      context.isCurrent() &&
+      client.getSnapshot().writable
+    );
   }
   function checkEpoch() {
     if (!sameEpoch()) throw new Error(epochChanged);
@@ -193,6 +205,10 @@ export function SubjectNodeEditor({
       await client.waitForSaved(checkEpoch, request.signal);
       if (!request.isCurrent()) return;
       checkEpoch();
+      finishSubjectNodeVoiceRecovery(
+        voiceRecovery,
+        adoptedVoiceAssetID ?? nextLocal.voice?.media.asset_id,
+      );
       onClose();
     } catch (cause) {
       if (request.isCurrent()) {
@@ -484,9 +500,14 @@ export function SubjectNodeEditor({
               disabled={!local.primary || busy || applied || !canAdoptVoice()}
               canAdopt={canAdoptVoice}
               subscribeCanvas={client.subscribe}
+              recovery={voiceRecovery}
+              appliedVoiceAssetID={
+                adoptedVoiceAssetID ?? local.voice?.media.asset_id
+              }
               onReady={(name, media) => {
                 active();
                 change({ ...local, voice: { name, media } });
+                setAdoptedVoiceAssetID(media.asset_id);
               }}
             />
             {local.voice && (

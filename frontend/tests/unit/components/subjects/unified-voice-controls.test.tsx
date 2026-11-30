@@ -27,6 +27,7 @@ function owner(phase: Owner["phase"]): Owner {
     generate: vi.fn(),
     recover: vi.fn(),
     retryOriginal: vi.fn(),
+    pause: vi.fn(),
     reset: vi.fn(),
   };
 }

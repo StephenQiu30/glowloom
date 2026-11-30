@@ -7,8 +7,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ComponentProps } from "react";
-import { SubjectNodeVoice } from "@/components/canvas-editor/subject/subject-node-voice";
+import { useState, type ComponentProps } from "react";
+import {
+  createSubjectNodeVoiceRecovery,
+  SubjectNodeVoice,
+} from "@/components/canvas-editor/subject/subject-node-voice";
 import { getRequestContext, setCreationScope } from "@/lib/request";
 
 const api = vi.hoisted(() => ({
@@ -18,7 +21,7 @@ const api = vi.hoisted(() => ({
   preview: vi.fn(),
   project: vi.fn(),
   read: vi.fn(),
-  reset: vi.fn(),
+  reconcile: vi.fn(),
 }));
 
 vi.mock("@/api/media", () => ({
@@ -27,25 +30,39 @@ vi.mock("@/api/media", () => ({
   getMediaPreview: api.preview,
   getMediaTransfer: api.read,
   listMediaLibrary: api.list,
+  reconcileMediaTransfer: api.reconcile,
 }));
 vi.mock("@/api/projects", () => ({ getProject: api.project }));
-vi.mock("@/components/subjects/unified-voice-job", () => ({
+vi.mock("@/components/subjects/unified-voice-job", async (original) => ({
+  ...(await original<
+    typeof import("@/components/subjects/unified-voice-job")
+  >()),
   useSubjectVoiceJob: ({
-    onReady,
+    recovery,
   }: {
-    onReady: (name: string, media: object) => void;
-  }) => ({
-    active: false,
-    phase: "idle",
-    begin: () =>
-      onReady("生成音色", {
-        asset_id: sourceAsset,
-        asset_revision: 2,
-        kind: "audio",
-        library_item_id: sourceItem,
-      }),
-    reset: api.reset,
-  }),
+    recovery: { operation: { job: object } | null };
+  }) => {
+    const [job, setJob] = useState(() => recovery.operation?.job);
+    return {
+      active: false,
+      phase: job ? "ready" : "idle",
+      job,
+      begin: () => {
+        const next = {
+          name: "生成音色",
+          result: {
+            asset_id: sourceAsset,
+            asset_revision: 2,
+            kind: "audio",
+            library_item_id: sourceItem,
+          },
+        };
+        recovery.operation = { job: next };
+        setJob(next);
+      },
+      pause: () => {},
+    };
+  },
 }));
 vi.mock("@/components/feedback/feedback-toast", () => ({
   FeedbackToast: ({ message }: { message: string }) => (
@@ -115,6 +132,7 @@ function start(overrides?: Partial<ComponentProps<typeof SubjectNodeVoice>>) {
     projectID: project,
     disabled: false,
     canAdopt: () => true,
+    recovery: createSubjectNodeVoiceRecovery(),
     subscribeCanvas: () => () => {},
     onReady,
     ...overrides,
@@ -127,6 +145,8 @@ function start(overrides?: Partial<ComponentProps<typeof SubjectNodeVoice>>) {
     onReady,
     update: (propsUpdate: Partial<ComponentProps<typeof SubjectNodeVoice>>) =>
       view.rerender(<SubjectNodeVoice {...props} {...propsUpdate} />),
+    reopen: (onReady: typeof props.onReady) =>
+      render(<SubjectNodeVoice {...props} onReady={onReady} />),
   };
 }
 
@@ -167,6 +187,17 @@ it("关闭设置会结束正在读取的转存预览", async () => {
     });
   });
   expect(view.onReady).not.toHaveBeenCalled();
+  const latest = vi.fn();
+  api.read.mockResolvedValueOnce(succeeded);
+  view.reopen(latest);
+  expect(api.read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
+  await waitFor(() => expect(latest).toHaveBeenCalledOnce());
+  expect(api.read).toHaveBeenCalledWith(
+    { job_id: transfer },
+    expect.anything(),
+  );
+  expect(api.create).toHaveBeenCalledOnce();
 });
 
 it("画布在转存回执到达前失去写权限，跳过预览和回写", async () => {
@@ -239,8 +270,12 @@ it("转存受理结果未知后使用同一请求体和永久键恢复", async (
   api.create
     .mockRejectedValueOnce(new Error("模拟转存受理结果未知"))
     .mockResolvedValueOnce(succeeded);
-  const { onReady } = start();
+  const view = start();
   await screen.findByRole("alert");
+  view.unmount();
+  const onReady = vi.fn();
+  view.reopen(onReady);
+  expect(api.create).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
   await waitFor(() =>
     expect(onReady).toHaveBeenCalledWith("生成音色", {
@@ -255,5 +290,34 @@ it("转存受理结果未知后使用同一请求体和永久键恢复", async (
     api.create.mock.calls[1][1].headers,
   );
   expect(api.list).toHaveBeenCalledTimes(2);
-  expect(api.reset).toHaveBeenCalledOnce();
+});
+
+it("转存核验受理中关闭设置后，以原控制命令和版本恢复", async () => {
+  api.create.mockResolvedValueOnce({
+    ...succeeded,
+    status: "needs_reconciliation",
+  });
+  const reply = Promise.withResolvers<typeof succeeded>();
+  api.reconcile
+    .mockReturnValueOnce(reply.promise)
+    .mockResolvedValueOnce({ ...succeeded, revision: 2 });
+  const view = start();
+  fireEvent.click(await screen.findByRole("button", { name: "核验音频转移" }));
+  await waitFor(() => expect(api.reconcile).toHaveBeenCalledOnce());
+  view.unmount();
+  expect(api.reconcile.mock.calls[0][2].signal.aborted).toBe(true);
+  const onReady = vi.fn();
+  view.reopen(onReady);
+  await act(async () => reply.resolve({ ...succeeded, revision: 2 }));
+  expect(view.onReady).not.toHaveBeenCalled();
+  expect(onReady).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
+  await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  expect(api.reconcile).toHaveBeenCalledTimes(2);
+  const [first, second] = api.reconcile.mock.calls;
+  expect(first.slice(0, 2)).toEqual([{ job_id: transfer }, { revision: 1 }]);
+  expect(second.slice(0, 2)).toEqual(first.slice(0, 2));
+  expect(second[2].headers).toEqual(first[2].headers);
+  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.read).not.toHaveBeenCalled();
 });

@@ -23,20 +23,40 @@ import type {
   CanvasYjsLiveSession,
   YjsView,
 } from "@/components/canvas/yjs-live-session";
-import { setCreationScope } from "@/lib/request";
+import { RequestError, setCreationScope } from "@/lib/request";
 const api = vi.hoisted(() => ({
   preview: vi.fn(),
   list: vi.fn(),
   version: vi.fn(),
+  voiceOptions: vi.fn(),
+  createVoice: vi.fn(),
+  voiceCommand: vi.fn(),
+  readVoice: vi.fn(),
+  createTransfer: vi.fn(),
+  readTransfer: vi.fn(),
+  mediaList: vi.fn(),
+  mediaItem: vi.fn(),
+  project: vi.fn(),
 }));
 const success = vi.hoisted(() => vi.fn());
 vi.mock("@/components/feedback/notification", () => ({ toast: { success } }));
-vi.mock("@/api/media", () => ({ getMediaPreview: api.preview }));
+vi.mock("@/api/media", () => ({
+  getMediaPreview: api.preview,
+  createMediaTransfer: api.createTransfer,
+  getMediaTransfer: api.readTransfer,
+  listMediaLibrary: api.mediaList,
+  getMediaLibraryItem: api.mediaItem,
+}));
+vi.mock("@/api/projects", () => ({ getProject: api.project }));
 vi.mock("@/api/subjects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/subjects")>()),
   listSubjects: api.list,
   getSubjectVersion: api.version,
   getSubjectMedia: vi.fn(async () => new Blob(["fixture"])),
+  listSubjectVoiceOptions: api.voiceOptions,
+  createSubjectVoiceJob: api.createVoice,
+  getSubjectVoiceCommand: api.voiceCommand,
+  getSubjectVoiceJob: api.readVoice,
 }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("@/components/feedback/feedback-toast", () => ({
@@ -50,9 +70,7 @@ afterEach(() => {
   cleanup();
   setCreationScope(null);
   vi.useRealTimers();
-  api.preview.mockReset();
-  api.list.mockReset();
-  api.version.mockReset();
+  for (const mock of Object.values(api)) mock.mockReset();
   success.mockReset();
 });
 function setup(
@@ -124,6 +142,10 @@ function setup(
     epoch: () => {
       epoch = "second";
     },
+    loseWrite: () => {
+      view = { ...view, writable: false };
+      listeners.forEach((f) => f());
+    },
     addSource: (source: ReturnType<typeof createCanvasNode>) => {
       view = {
         ...view,
@@ -137,6 +159,229 @@ function setup(
     current: () => view.document!.nodes[0],
   };
 }
+const voiceModel = "44444444-4444-4444-8444-444444444444";
+const voiceJobID = "55555555-5555-4555-8555-555555555555";
+const voiceItemID = "66666666-6666-4666-8666-666666666666";
+function setupVoice() {
+  const h = setup();
+  const asset = "22222222-2222-4222-8222-222222222222";
+  const release = "33333333-3333-4333-8333-333333333333";
+  api.preview.mockResolvedValue({
+    asset: { id: asset, project_id: h.pid, kind: "image", revision: 1 },
+    url: "https://fixture.example/image",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  act(() =>
+    h.client.change({
+      ...h.client.getSnapshot().document!,
+      nodes: [
+        setSubjectConfig(h.current(), {
+          version: 1,
+          local: {
+            description: "",
+            primary: { asset_id: asset, asset_revision: 1, kind: "image" },
+            references: [],
+          },
+        }),
+      ],
+    }),
+  );
+  h.client.change.mockClear();
+  api.voiceOptions.mockResolvedValue({
+    current_actor_id: "actor",
+    current_scope_id: "scope",
+    available: true,
+    models: [
+      {
+        release_id: release,
+        model_version_id: voiceModel,
+        model_key: "speech",
+        display_name: "测试语音",
+        default_voice_key: "speaker",
+        voices: [{ key: "speaker", name: "默认音色" }],
+      },
+    ],
+  });
+  return h;
+}
+function voiceReceipt(body: API.CreateVoiceJobInput, ready = false) {
+  return {
+    ...body,
+    id: voiceJobID,
+    current_actor_id: "actor",
+    current_scope_id: "scope",
+    model_version_id: voiceModel,
+    revision: 1,
+    status: ready ? "succeeded" : "queued",
+    created_at: "2026-11-30T00:00:00Z",
+    updated_at: "2026-11-30T00:00:00Z",
+    ...(ready
+      ? {
+          result: {
+            asset_id: voiceItemID,
+            asset_revision: 1,
+            kind: "audio",
+            library_item_id: voiceItemID,
+            library_source: "subject",
+            file_name: "配音.mp3",
+            mime_type: "audio/mpeg",
+          },
+        }
+      : {}),
+  };
+}
+function openSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
+}
+function closeSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+}
+it.each([false, true])(
+  "关闭设置后仅在原画布代次恢复原配音命令（代次变化 %s）",
+  async (changeEpoch) => {
+    const h = setupVoice();
+    const pending = Promise.withResolvers<unknown>();
+    api.createVoice.mockReturnValue(pending.promise);
+    api.voiceCommand.mockResolvedValue({ state: "unrecorded" });
+    openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
+    await waitFor(() => expect(api.createVoice).toHaveBeenCalledOnce());
+    const [body, request] = api.createVoice.mock.calls[0];
+    closeSettings();
+    expect(request.signal.aborted).toBe(true);
+    if (changeEpoch) h.epoch();
+    openSettings();
+    await act(async () => pending.resolve({}));
+    if (changeEpoch) {
+      expect(screen.queryByRole("button", { name: "查看状态" })).toBeNull();
+      expect(api.voiceCommand).not.toHaveBeenCalled();
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
+      await screen.findByRole("button", { name: "重试生成" });
+      expect(api.voiceCommand).toHaveBeenCalledWith(
+        { key: request.headers["Idempotency-Key"] },
+        expect.anything(),
+      );
+      expect(api.createVoice).toHaveBeenCalledOnce();
+      closeSettings();
+      openSettings();
+      fireEvent.click(screen.getByRole("button", { name: "重试生成" }));
+      expect(api.voiceCommand).toHaveBeenCalledOnce();
+      await waitFor(() => expect(api.createVoice).toHaveBeenCalledTimes(2));
+      expect(api.createVoice.mock.calls[1][0]).toEqual(body);
+      expect(api.createVoice.mock.calls[1][1].headers).toEqual(request.headers);
+    }
+    expect(h.client.change).not.toHaveBeenCalled();
+  },
+);
+it("重开时以已知配音任务 ID 查证，失去写权限同步中断读取", async () => {
+  const h = setupVoice();
+  api.createVoice.mockImplementation(async (body) => voiceReceipt(body));
+  const pending = Promise.withResolvers<unknown>();
+  api.readVoice.mockReturnValue(pending.promise);
+  openSettings();
+  fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
+  await waitFor(() => expect(api.createVoice).toHaveBeenCalledOnce());
+  closeSettings();
+  openSettings();
+  expect(api.readVoice).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
+  const [input, request] = api.readVoice.mock.calls[0];
+  expect(input).toEqual({ job_id: voiceJobID });
+  await act(async () => {
+    h.loseWrite();
+    expect(request.signal.aborted).toBe(true);
+    pending.resolve(voiceReceipt(api.createVoice.mock.calls[0][0], true));
+  });
+  expect(api.voiceCommand).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "使用生成音色" })).toBeNull();
+  expect(h.client.change).not.toHaveBeenCalled();
+});
+it("重开保留配音的明确拒绝，重新生成才创建新命令", async () => {
+  setupVoice();
+  api.createVoice.mockRejectedValue(new RequestError("forbidden", 403));
+  openSettings();
+  fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
+  await screen.findByRole("button", { name: "重新生成" });
+  closeSettings();
+  openSettings();
+  expect(screen.queryByRole("button", { name: "查看状态" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重新生成" }));
+  await waitFor(() => expect(api.createVoice).toHaveBeenCalledTimes(2));
+  expect(api.createVoice.mock.calls[1][1].headers).not.toEqual(
+    api.createVoice.mock.calls[0][1].headers,
+  );
+  expect(api.voiceCommand).not.toHaveBeenCalled();
+});
+it("关闭未保存的草稿后显式恢复音频，删除并保存会结束已采用的命令", async () => {
+  const h = setupVoice();
+  const target = "77777777-7777-4777-8777-777777777777";
+  api.createVoice.mockImplementation(async (body) => voiceReceipt(body, true));
+  api.project.mockResolvedValue({ id: h.pid, revision: 1 });
+  api.mediaList.mockImplementation(async ({ scope: kind }) => ({
+    current_actor_id: "actor",
+    scope: { kind, project_id: kind === "project" ? h.pid : undefined },
+    revision: 1,
+  }));
+  api.mediaItem.mockResolvedValue({
+    id: voiceItemID,
+    asset_id: voiceItemID,
+    kind: "audio",
+    revision: 1,
+    media: { revision: 1 },
+  });
+  const transfer = {
+    id: "88888888-8888-4888-8888-888888888888",
+    revision: 1,
+    current_actor_id: "actor",
+    source: { kind: "personal" },
+    target: { kind: "project", project_id: h.pid },
+    status: "succeeded",
+    items: [
+      {
+        index: 0,
+        status: "succeeded",
+        source_item_id: voiceItemID,
+        target_item_id: "99999999-9999-4999-8999-999999999999",
+        target_asset_id: target,
+      },
+    ],
+  };
+  api.createTransfer.mockResolvedValue(transfer);
+  api.readTransfer.mockResolvedValue(transfer);
+  const originalPreview = api.preview.getMockImplementation();
+  api.preview.mockImplementation(async (params) =>
+    params.asset_id === target
+      ? {
+          asset: { id: target, project_id: h.pid, kind: "audio", revision: 1 },
+          url: "https://fixture.example/voice",
+          expires_at: new Date(Date.now() + 60_000).toISOString(),
+        }
+      : originalPreview?.(params),
+  );
+  openSettings();
+  fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
+  fireEvent.click(await screen.findByRole("button", { name: "使用生成音色" }));
+  await screen.findByRole("textbox", { name: "音色名称" });
+  closeSettings();
+  openSettings();
+  expect(screen.queryByRole("textbox", { name: "音色名称" })).toBeNull();
+  expect(api.readTransfer).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
+  fireEvent.click(await screen.findByRole("button", { name: "删除音色" }));
+  expect(
+    screen.queryByRole("button", { name: "恢复读取原音频转移" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  openSettings();
+  expect(
+    screen.queryByRole("button", { name: "恢复读取原音频转移" }),
+  ).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "音色名称" })).toBeNull();
+  expect(api.createVoice).toHaveBeenCalledOnce();
+  expect(api.createTransfer).toHaveBeenCalledOnce();
+});
 it.each([
   ["改名", "空间退休"],
   ["清除引用", "空间退休"],

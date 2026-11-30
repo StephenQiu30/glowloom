@@ -27,6 +27,10 @@ import {
 } from "./subject-node-editor.tsx";
 import { CanvasSubjectImport } from "./canvas-subject-import";
 import { SubjectNodeMedia } from "./subject-node-media.tsx";
+import {
+  createSubjectNodeVoiceRecovery,
+  type SubjectNodeVoiceRecovery,
+} from "./subject-node-voice.tsx";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -83,11 +87,18 @@ export function CanvasSubjectNode({
   const [open, setOpen] = useState(false);
   const [editorDraft, setEditorDraft] = useState<{
     owner: typeof owner;
+    voiceRecovery: SubjectNodeVoiceRecovery;
     initialSelection?: {
       target: SubjectMediaTarget;
       upload?: boolean;
       canvas?: boolean;
     };
+  } | null>(null);
+  const voiceSession = useRef<{
+    context: typeof context;
+    owner: typeof owner;
+    epoch: string | null;
+    recovery: SubjectNodeVoiceRecovery;
   } | null>(null);
   const editing = editorDraft?.owner === owner ? editorDraft : null;
   const canvasButton = useRef<HTMLButtonElement>(null);
@@ -124,6 +135,7 @@ export function CanvasSubjectNode({
     return () => {
       lifetime.abort();
       cardLifetime.current = null;
+      voiceSession.current = null;
       if (inlineLock.current === lifetime.signal) inlineLock.current = null;
     };
   }, [context, owner]);
@@ -190,6 +202,31 @@ export function CanvasSubjectNode({
     const card = cardLifetime.current;
     if (card?.owner === owner && !card.signal.aborted && context.isCurrent())
       return card.signal;
+  }
+  function openEditor(
+    initialSelection?: NonNullable<typeof editorDraft>["initialSelection"],
+  ) {
+    if (!canEdit || !activeCardSignal()) return;
+    const epoch = client.getDocumentEpoch();
+    let session = voiceSession.current;
+    if (
+      session?.owner !== owner ||
+      session.context !== context ||
+      session.epoch !== epoch
+    ) {
+      session = {
+        owner,
+        context,
+        epoch,
+        recovery: createSubjectNodeVoiceRecovery(),
+      };
+      voiceSession.current = session;
+    }
+    setEditorDraft({
+      owner,
+      initialSelection,
+      voiceRecovery: session.recovery,
+    });
   }
   function beginInline(field: "title" | "description") {
     if (!canEdit || !activeCardSignal() || inlineLock.current) return;
@@ -405,7 +442,7 @@ export function CanvasSubjectNode({
           size="icon-sm"
           aria-label="编辑主体"
           disabled={!canEdit}
-          onClick={() => setEditorDraft({ owner })}
+          onClick={() => openEditor()}
         >
           <Settings2 data-icon="inline-start" />
         </Button>
@@ -482,10 +519,7 @@ export function CanvasSubjectNode({
                   size="sm"
                   disabled={!canEdit}
                   onClick={() =>
-                    setEditorDraft({
-                      owner,
-                      initialSelection: { target: "primary", canvas: true },
-                    })
+                    openEditor({ target: "primary", canvas: true })
                   }
                 >
                   <MousePointer2 data-icon="inline-start" />
@@ -495,12 +529,7 @@ export function CanvasSubjectNode({
                   variant="ghost"
                   size="sm"
                   disabled={!canEdit}
-                  onClick={() =>
-                    setEditorDraft({
-                      owner,
-                      initialSelection: { target: "primary" },
-                    })
-                  }
+                  onClick={() => openEditor({ target: "primary" })}
                 >
                   <FolderOpen data-icon="inline-start" />
                   从资产库选择
@@ -510,10 +539,7 @@ export function CanvasSubjectNode({
                   size="sm"
                   disabled={!canEdit}
                   onClick={() =>
-                    setEditorDraft({
-                      owner,
-                      initialSelection: { target: "primary", upload: true },
-                    })
+                    openEditor({ target: "primary", upload: true })
                   }
                 >
                   <Upload data-icon="inline-start" />
@@ -608,6 +634,7 @@ export function CanvasSubjectNode({
           node={node}
           subject={subject}
           projectID={projectID}
+          voiceRecovery={editing.voiceRecovery}
           initialSelection={editing.initialSelection}
           onClose={() => {
             const signal = activeCardSignal();

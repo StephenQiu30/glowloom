@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   createSubjectVoiceJob,
   getSubjectVoiceCommand,
@@ -38,7 +44,43 @@ type Operation = {
   context: AbortSignal;
   input: SubjectVoiceInput;
   modelVersion: string;
+  job: SubjectVoiceJob | null;
+  submission?: { state: "unrecorded" } | { state: "rejected"; code: string };
 };
+type SubjectVoiceRecovery = { operation: Operation | null };
+export function createSubjectVoiceRecovery(): SubjectVoiceRecovery {
+  return { operation: null };
+}
+const unknownSubmission = "音色任务提交结果尚未确认，请恢复读取。";
+const importPending = "音频已生成，保存尚未完成。重试保存音频不会重新合成。";
+const unrecorded = "暂未查到任务记录。可重试原请求，原意图和请求标识保持不变。";
+type Feedback = { phase: Phase; error: string };
+function jobFeedback(job: SubjectVoiceJob): Feedback | undefined {
+  if (job.status === "succeeded") return { phase: "ready", error: "" };
+  if (job.status === "failed")
+    return { phase: "failed", error: subjectVoiceError(job.error_code) };
+  if (job.status === "unknown")
+    return {
+      phase: "unknown",
+      error: "音色生成结果尚未确认，请恢复读取；不会自动重新生成。",
+    };
+  if (job.status === "ingesting" && job.error_code === "media_import_pending")
+    return { phase: "import_pending", error: importPending };
+}
+function resumeFeedback(op: Operation | null): Feedback {
+  if (!op || op.context.aborted) return { phase: "idle", error: "" };
+  if (op.submission?.state === "unrecorded")
+    return { phase: "unrecorded", error: unrecorded };
+  if (op.submission?.state === "rejected")
+    return { phase: "failed", error: subjectVoiceError(op.submission.code) };
+  if (!op.job) return { phase: "unknown", error: unknownSubmission };
+  return (
+    jobFeedback(op.job) ?? {
+      phase: "read_error",
+      error: "配音任务已有记录，请恢复读取。",
+    }
+  );
+}
 const isActive = (phase: Phase) =>
   [
     "options",
@@ -54,19 +96,23 @@ export function useSubjectVoiceJob({
   actorID,
   scopeID,
   onReady,
+  recovery,
 }: {
   actorID: string;
   scopeID: string;
-  onReady: (name: string, media: SelectedSubjectMedia) => void;
+  onReady?: (name: string, media: SelectedSubjectMedia) => void;
+  recovery?: SubjectVoiceRecovery;
 }) {
-  const [phase, setPhase] = useState<Phase>("idle");
+  const [record] = useState(() => recovery ?? createSubjectVoiceRecovery());
+  const [initial] = useState(() => resumeFeedback(record.operation));
+  const [phase, setPhase] = useState<Phase>(initial.phase);
   const [options, setOptions] = useState<SubjectVoiceOptions | null>(null);
-  const [job, setJob] = useState<SubjectVoiceJob | null>(null);
-  const [error, setError] = useState("");
-  const phaseRef = useRef<Phase>("idle");
+  const [job, setJob] = useState(() =>
+    initial.phase === "idle" ? null : (record.operation?.job ?? null),
+  );
+  const [error, setError] = useState(initial.error);
+  const phaseRef = useRef<Phase>(initial.phase);
   const optionRef = useRef<SubjectVoiceOptions | null>(null);
-  const operation = useRef<Operation | null>(null);
-  const jobRef = useRef<SubjectVoiceJob | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const request = useRef<AbortController | null>(null);
   const mounted = useRef(true);
@@ -78,7 +124,7 @@ export function useSubjectVoiceJob({
   useEffect(() => {
     callback.current = onReady;
   }, [onReady]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -112,42 +158,33 @@ export function useSubjectVoiceJob({
       scopeID,
       op.input,
       op.modelVersion,
-      jobRef.current ?? undefined,
+      op.job ?? undefined,
     );
-    jobRef.current = next;
+    op.submission = undefined;
+    op.job = next;
     setJob(next);
-    setError("");
+    const feedback = jobFeedback(next) ?? { phase: "waiting", error: "" };
+    change(feedback.phase);
+    setError(feedback.error);
     if (next.status === "succeeded") {
-      change("ready");
       if (accepted.current !== next.id) {
         accepted.current = next.id;
-        callback.current(next.name, next.result!);
+        callback.current?.(next.name, next.result!);
       }
-    } else if (next.status === "failed") {
-      change("failed");
-      setError(subjectVoiceError(next.error_code));
-    } else if (next.status === "unknown") {
-      change("unknown");
-      setError("音色生成结果尚未确认，请恢复读取；不会自动重新生成。");
-    } else if (
-      next.status === "ingesting" &&
-      next.error_code === "media_import_pending"
-    ) {
-      change("import_pending");
-      setError("音频已生成，保存尚未完成。重试保存音频不会重新合成。");
-    } else {
-      change("waiting");
+    } else if (feedback.phase === "waiting") {
       timer.current = setTimeout(() => {
         if (!signal.aborted) void read(op);
       }, 1500);
     }
   }
   async function read(op: Operation) {
-    if (!jobRef.current || op.context.aborted) return;
+    if (!op.job || op.context.aborted) return;
     const task = flight();
+    change("waiting");
+    setError("");
     try {
       const value = await getSubjectVoiceJob(
-        { job_id: jobRef.current.id },
+        { job_id: op.job.id },
         { signal: task.signal },
       );
       if (task.current()) accept(value, op, task.signal);
@@ -165,6 +202,7 @@ export function useSubjectVoiceJob({
   async function submit(op: Operation) {
     if (op.context.aborted) return;
     const task = flight();
+    op.submission = undefined;
     change("submitting");
     setError("");
     try {
@@ -179,12 +217,10 @@ export function useSubjectVoiceJob({
           reason instanceof RequestError &&
           reason.status >= 400 &&
           reason.status < 500;
+        if (rejected && !op.job)
+          op.submission = { state: "rejected", code: reason.code };
         change(rejected ? "failed" : "unknown");
-        setError(
-          rejected
-            ? subjectVoiceError(reason.code)
-            : "音色任务提交结果尚未确认，请恢复读取。",
-        );
+        setError(rejected ? subjectVoiceError(reason.code) : unknownSubmission);
       }
     }
   }
@@ -209,10 +245,11 @@ export function useSubjectVoiceJob({
       setError("请选择模型与音色，名称最多20字，试听文本最多500字。");
       return;
     }
-    const op = {
+    const op: Operation = {
       key: crypto.randomUUID(),
       context: captureRequestContext().signal,
       modelVersion: model.model_version_id,
+      job: null,
       input: {
         draft_intent_id: crypto.randomUUID(),
         release_id: releaseID,
@@ -221,8 +258,7 @@ export function useSubjectVoiceJob({
         text: text.trim(),
       },
     };
-    operation.current = op;
-    jobRef.current = null;
+    record.operation = op;
     setJob(null);
     await submit(op);
   }
@@ -270,9 +306,9 @@ export function useSubjectVoiceJob({
     }
   }
   async function recover() {
-    const op = operation.current;
+    const op = record.operation;
     if (!op || op.context.aborted || !isActive(phaseRef.current)) return;
-    if (jobRef.current) {
+    if (op.job) {
       await read(op);
       return;
     }
@@ -288,8 +324,9 @@ export function useSubjectVoiceJob({
       if (receipt.state === "recorded" && receipt.job)
         accept(receipt.job, op, task.signal);
       else if (receipt.state === "unrecorded" && !receipt.job) {
+        op.submission = { state: "unrecorded" };
         change("unrecorded");
-        setError("暂未查到任务记录。可重试原请求，原意图和请求标识保持不变。");
+        setError(unrecorded);
       } else throw new RequestError("invalid_receipt");
     } catch (reason) {
       if (task.current()) {
@@ -303,19 +340,27 @@ export function useSubjectVoiceJob({
     }
   }
   async function retryOriginal() {
+    const op = record.operation;
     if (
+      op &&
       (phaseRef.current === "unrecorded" ||
         (phaseRef.current === "import_pending" &&
-          jobRef.current?.status === "ingesting" &&
-          jobRef.current.error_code === "media_import_pending")) &&
-      operation.current
+          op.job?.status === "ingesting" &&
+          op.job.error_code === "media_import_pending"))
     )
-      await submit(operation.current);
+      await submit(op);
+  }
+  function pause() {
+    if (!["options", "submitting", "waiting"].includes(phaseRef.current))
+      return;
+    stop();
+    const next = resumeFeedback(record.operation);
+    change(next.phase);
+    setError(next.error);
   }
   function reset() {
     stop();
-    operation.current = null;
-    jobRef.current = null;
+    record.operation = null;
     optionRef.current = null;
     setJob(null);
     setOptions(null);
@@ -332,6 +377,7 @@ export function useSubjectVoiceJob({
     generate,
     recover,
     retryOriginal,
+    pause,
     reset,
   };
 }
