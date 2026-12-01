@@ -12,9 +12,11 @@ description: 项目知识按 requirement → design → prd → plan 维护当�
 
 ## 领域入口
 
-AI 短剧制作多 Agent 编排：[需求34](requirement/34-AI短剧制作多Agent编排需求.md) → [设计49](design/49-AI短剧制作三层Agent与六阶段Workflow设计.md) → [PRD35](prd/35-AI短剧制作多Agent编排.md) → [Plan44](plan/44-AI短剧制作多Agent编排执行计划.md)。面向 9:16 竖屏 AI 漫剧/动画短剧，参考 Toonflow 与 BeefTV 落地三层 5 角色、六阶段 HITL Workflow、双模式画布副驾驶、2x2 宫格一致性与 5 组 Go MCP 短剧工具集。可复查的开源依据见[短剧 Skill 套件调研](research/02-短剧开源Skill套件接入调研.md)。
+**通用创作 Agent。** 创作者在同一会话提出目标，主 Agent 可以直接使用 Skill，也可以将需要独立判断的任务委派给领域子 Agent。平台统一校验项目权限、作品修订、收费清单和交付。先用一部短剧验证创作、审稿和批量制作，再用商品广告检验领域接入。[产品总览](design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](design/32-完整创作AgentHarness与Skill多Agent架构设计.md#domain-extension-contract) · [产品方向与 BeefTV 对照方法](research/12-Agent与项目RAG产品方向决策报告.md)
 
-Agent 新服务采用 Pi 执行角色，Vercel AI SDK 接模型，Mastra MCP 连接受权工具，Temporal 推进需要持久等待的流程。PostgreSQL 保存会话、记忆和业务记录，pgvector 服务项目证据召回，Go 校验授权并写入正式作品和钱包。[问题与解决方向](requirement/33-Agent服务架构重构与技术选型需求.md#agent-problem-to-design) · [PRD34](prd/34-Agent服务架构重构与技术选型.md#agent-product-scope) · [设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · [上下文与记忆](design/48-Agent服务Pi架构与技术选型设计.md#agent-context-and-memory) · [框架对照](research/01-Agent服务架构与技术选型调研.md#pi-langchain-langgraph) · [向量检索调研](research/11-创作项目知识库向量检索技术选型调研.md) · [实施与 PoC](plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
+**短剧工作室。** 按剧本、创作想法、原片或商品资料确定起点。三层五种制作职责、六阶段人工确认流程及画布副驾驶用于短剧领域。工作室保留逐镜编辑、局部重做、成片导出与工程回开。[需求34](requirement/34-AI短剧制作多Agent编排需求.md) · [工作室入口](design/38-短剧工作室一致性设计.md#drama-studio-entry) · [短剧领域流程](design/49-AI短剧制作三层Agent与六阶段Workflow设计.md#drama-domain-workflow) · [PRD35](prd/35-AI短剧制作多Agent编排.md) · [Plan44](plan/44-AI短剧制作多Agent编排执行计划.md)
+
+**Agent 运行与项目知识。** 既有选型使用 Pi 执行角色、Vercel AI SDK 接模型、Mastra MCP 连接受权工具、Temporal 恢复长任务。已知作品版本按正式引用直读，跨集判断检索获准原文，实际声画按绑定媒体核对。pgvector 用于语义补充，其相对直接读原文和词法检索的收益待测。[需求33](requirement/33-Agent服务架构重构与技术选型需求.md#agent-problem-to-design) · [设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · [设计50](design/50-创作项目知识库设计.md) · [PRD34](prd/34-Agent服务架构重构与技术选型.md#agent-product-scope) · [实施与 PoC](plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 通知中心与公告管理：[需求31](requirement/31-通知中心与公告管理需求.md) → [设计46](design/46-通知中心与公告管理设计.md) → [PRD32](prd/32-通知中心与公告管理.md) → [Plan41](plan/41-通知中心与公告管理执行计划.md)。覆盖顶部公告、5秒消息弹窗、Header一键已读、管理筛选和启停；实现与验证依据Plan41。
 

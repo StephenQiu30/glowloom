@@ -1,6 +1,6 @@
 ---
 title: 01 · 织光总体架构设计
-description: Glowloom 的部署拓扑、业务权威、跨服务链路及创作项目知识库设计入口。
+description: Glowloom 的通用创作 Agent、领域子 Agent 与 Skill、业务权威、部署拓扑及项目知识设计入口。
 ---
 
 本文是织光的项目级架构入口。运行命令、工具链与质量门禁见[项目工程规范](./PROJECT.md)。产品范围和交付边界见[产品总览](./content/design/24-产品总览与交付边界设计.md)。当前拓扑根据仓库源码和 Compose 配置整理，项目知识库扩展为待评审设计。
@@ -71,6 +71,8 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 
 ### 5.1 通用创作服务的目标架构
 
+通用主 Agent 对用户的目标和最终交付负责。领域包声明适用任务、输入、可加载的 Skill、可委派的专家及返回的产物。短剧工作室可以直接收剧本、创作意图、待转绘原片或电商素材；商品广告可收 SKU、已批准卖点和包装版本。各领域把输入绑定到同一项目、选区与作品修订，主 Agent 因而可以统一处理接续、审批、局部修改和交付。[产品边界](./content/design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md#domain-extension-contract)
+
 创作者可以直接解析剧本、评一张分镜，或选定 Skill 生成素材，也可以把这些动作连接成流程。每次创作自动使用或新建作者的私有画布。业务后端、Agent 服务和协作计算沿用 §3 的部署边界。下图展示目标职责。Glowloom 自有接口按业务命名，客户端共用一个合同。Agent 服务统一采用 Pi。主 Agent 和专家由 `pi-agent-core` 决定下一步并执行受权工具。每次模型请求交给织光 Agent 网关，由 Vercel AI SDK 的 Provider 发起单次调用。需要跨请求等待、定时或中断后续跑的创作流程由 Temporal 调度。Worker 在 Activity 中调用 Pi、模型网关或已授权的业务命令。Temporal 保留执行历史，业务 PostgreSQL 保存创作记录、审批、操作回执及面向用户的进度。现有 Mastra 运行由原执行者收尾。Mastra 的工作流适配器、评分器与工具库分别评估。完整组件与一致性约定见[Agent 技术选型](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。[运行时网关分工](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [Pi 能力与服务分工](./content/research/01-Agent服务架构与技术选型调研.md#parse-harness-trial) · [BeefTV 源码与服务接入对照](./content/research/01-Agent服务架构与技术选型调研.md#beeftv-service-integration)
 
 ```mermaid
@@ -84,7 +86,10 @@ flowchart TB
   subgraph Runtime["一个 Node.js + Pi Agent 服务"]
     Intake["Agent 服务入口 · 受理与运行授权"]
     Run["Temporal Worker · 冻结的流程图与 Activity"]
-    Task["Pi 主 Agent 与专家 · Skill、工具、评审"]
+    Task["通用主 Agent · 目标、选区、共享预算、汇总交付"]
+    Expert["按需委派的领域子 Agent · 独立取证与判断"]
+    Pack["登记的领域能力 · 适用任务、专家、Skill 与产物类型"]
+    Tools["受权工具 · 来源读取、提交候选、请求执行"]
     Gateway["织光 Agent 网关 · Vercel AI SDK 模型调用 / 异步媒体适配"]
   end
   UI <-->|"请求、进度、协作更新"| API
@@ -94,8 +99,15 @@ flowchart TB
   Intake -->|"启动长流程或转交审批信号"| Temporal["Temporal 服务 · 执行历史、定时器与等待"]
   Temporal <-->|"任务队列与执行结果"| Run
   Run -->|"需要推理的 Activity"| Task
-  Task <-->|"Go 工具：读取证据、提交候选"| Project
-  Task -->|"单次模型调用或已批准的媒体任务"| Gateway
+  Pack -->|"发现能力，按需加载 Skill"| Task
+  Pack -->|"选择本任务的方法"| Expert
+  Task <-->|"限定范围委派，返回候选与依据"| Expert
+  Task --> Tools
+  Expert --> Tools
+  Tools <-->|"校验项目、权限与目标修订"| Project
+  Task -->|"受权模型调用"| Gateway
+  Expert -->|"共享预算内的模型调用"| Gateway
+  Tools -->|"具体清单经批准后派发"| Gateway
   API -->|"已确认的普通生成"| Gateway
   Gateway <-->|"已发布合同、冻结与结算回执"| Wallet
   Gateway <-->|"模型结果与用量"| Provider["模型供应商"]
@@ -107,6 +119,8 @@ flowchart TB
 **什么会写入作品。** 建议每个节点交付可校验的候选成果，随附成果类型、运行与节点、来源版本、证据位置和目标画布对象。Go 验证权限与预期修订，按稳定操作身份写入画布并返回修订号。重试可找回原卡片，局部更新保留创作者已有布局。显式采纳产生正式作品修订。分享参照 BeefTV 的工程交接体验，由织光独立实现导出和导入。接收者获得可编辑副本，可分享的素材与引用按权限重新绑定。付费生成前展示可编辑的提示词、参考素材、参数、任务清单与报价；一次确认可覆盖明确列出的多个任务。超出已批内容的新任务或重抽另行确认。[画布与分享基线](./content/research/03-短剧制作平台源码与发行包对照调研.md) · [费用与确认](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
 
 **一次跨集评审。** 分集解析先保存首次输出。Go 按项目整理人物、道具、事件和关系，每条保留适用集场、原文、版本、可见范围与确认状态。选中第四集第七镜询问「戒指刻字是否提前揭示」时，只读评审 Agent 通过项目证据工具回读该镜和第六集首次揭示安排。若第四集只写「戒面特写」，在镜头旁标「朝向待核」；若分镜明确写「内圈刻字可读」，则展示两处依据及调整角度的候选改文。创作者展开能回到原文，接受改文后按新镜头版本复评。第六集未获授权时，返回可判断的范围和缺少的依据。[跨集评审 SOP](./content/design/50-创作项目知识库设计.md#episode-agent-rag)
+
+**接入第二个领域。** 注册商品分镜专家、品牌卖点核对 Skill 和读取已授权商品版本的工具后，复用同一主 Agent 与任务恢复流程。用“三镜广告只换第二镜包装”核对首尾镜、音轨和手改是否保留，断线后是否取回同一份收费结果。验收时记录通用调度是否需要增加短剧或广告专属分支。声明式 Skill 发布、第三方独立专家托管和供应商代调用具有不同的授权范围。[接入与对照方法](./content/research/12-Agent与项目RAG产品方向决策报告.md)
 
 **Pi 与 Temporal 的实施和验收顺序**
 
@@ -124,8 +138,10 @@ flowchart TB
 
 创作项目知识库首版拟覆盖已采用剧本、项目设定、共享约定及显式纳入的 TXT／Markdown。维护者发布就绪版本后可查；撤回先阻断读取，再清理派生索引。创作者与 Agent 共享项目证据范围，检索、入模与打开引用根据当前授权和版本复核。接口、数据、降级和验收见[创作项目知识库设计](./content/design/50-创作项目知识库设计.md)。
 
-- [Archify · 资料入库、版本发布与撤回](/design/project-knowledge/knowledge-intake.html)
-- [Archify · 检索、Agent 引用与回源](/design/project-knowledge/knowledge-retrieval.html)
+用户问“这一镜采用哪件外套”时按镜头引用读取正式形象版本；问“为什么这时换装”时从获准剧本检索事件及反证；问“样片中实际穿了什么”时检查绑定媒体的版本和时间码。词法检索、pgvector 语义补充及重排的增益用同一份中文材料分别测量。角色记忆和自动摘要保留来源关系，撤权后重新装配子任务上下文时也要复核。[项目证据与向量检索](./content/design/50-创作项目知识库设计.md#project-vector-retrieval)
+
+- [Archify · 文本资料入库、版本发布与撤回](/design/project-knowledge/knowledge-intake.html)
+- [Archify · 文本证据检索、Agent 引用与回源](/design/project-knowledge/knowledge-retrieval.html)
 - [入库图源](/design/project-knowledge/knowledge-intake.workflow.json) · [检索图源](/design/project-knowledge/knowledge-retrieval.workflow.json) · [Archify 许可](/design/project-knowledge/archify-license.txt)
 
 ## 7. 关键取舍
