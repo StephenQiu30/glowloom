@@ -42,7 +42,7 @@ temp/
 
 data/
 logs/
-!/frontend/src/app/platform/logs/
+!/frontend/src/app/admin/logs/
 
 # Go
 /backend/bin/

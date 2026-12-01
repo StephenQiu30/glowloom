@@ -198,10 +198,10 @@ const [
   { PlatformSettingsPage },
   { setCSRFToken },
 ] = await Promise.all([
-  import("../../src/app/users/_components/users-page"),
-  import("../../src/app/providers/_components/providers-page"),
-  import("../../src/app/models/_components/models-page"),
-  import("../../src/app/platform/settings/_components/platform-settings-page"),
+  import("../../src/app/admin/users/_components/users-page"),
+  import("../../src/app/admin/providers/_components/providers-page"),
+  import("../../src/app/admin/models/_components/models-page"),
+  import("../../src/app/admin/settings/_components/platform-settings-page"),
   import("../../src/lib/request"),
 ]);
 setCSRFToken("fixture-only");

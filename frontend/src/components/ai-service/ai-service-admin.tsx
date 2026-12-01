@@ -97,9 +97,9 @@ const billingTabs = [
 type Entry = "models" | "providers" | "suppliers" | "billing";
 type BillingTab = (typeof billingTabs)[number][0];
 const serviceLinks = [
-  ["models", "/models", "已接入模型"],
-  ["providers", "/providers", "接入渠道"],
-  ["suppliers", "/models/suppliers", "供应商与服务"],
+  ["models", "/admin/models", "已接入模型"],
+  ["providers", "/admin/providers", "接入渠道"],
+  ["suppliers", "/admin/models/suppliers", "供应商与服务"],
 ] as const;
 
 export function AiServiceAdmin({
@@ -647,10 +647,10 @@ function EntityDetail({
         icon={ArrowLeft}
         href={
           entry === "models"
-            ? "/models"
+            ? "/admin/models"
             : routeRow
-              ? `/providers?provider=${encodeURIComponent(routeRow.provider_key || "custom")}#channel-${routeRow.route.supplier}`
-              : "/providers"
+              ? `/admin/providers?provider=${encodeURIComponent(routeRow.provider_key || "custom")}#channel-${routeRow.route.supplier}`
+              : "/admin/providers"
         }
       />
       {model || route ? (

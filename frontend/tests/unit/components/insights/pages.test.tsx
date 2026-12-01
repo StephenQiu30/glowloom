@@ -60,9 +60,9 @@ jest.doMock("@/components/insights/creation-chart", () => ({
 const { Analytics } =
   require("@/app/analytics/_components/analytics") as typeof import("@/app/analytics/_components/analytics");
 const { Diagnostics } =
-  require("@/app/health/_components/diagnostics") as typeof import("@/app/health/_components/diagnostics");
+  require("@/app/admin/health/_components/diagnostics") as typeof import("@/app/admin/health/_components/diagnostics");
 const { AuditEvents } =
-  require("@/app/audit/_components/audit-events") as typeof import("@/app/audit/_components/audit-events");
+  require("@/app/admin/audit/_components/audit-events") as typeof import("@/app/admin/audit/_components/audit-events");
 
 const now = "2026-11-13T10:00:00Z";
 const coverage = {
@@ -146,8 +146,17 @@ it("creator gets personal analysis with no management or business/export links a
   expect(screen.queryByText("有效创作用户")).toBeNull();
   expect(mocks.creation.mock.calls[0][0]).toEqual({ scope: "personal" });
 });
+it("keeps the personal page personal for an administrator and gates the platform page for creators", async () => {
+  const view = render(<Analytics />);
+  await screen.findByRole("tab", { name: "数据分析" });
+  expect(screen.queryByRole("tab", { name: "经营" })).toBeNull();
+  mocks.role = "creator";
+  view.rerender(<Analytics management />);
+  expect(screen.getByText("无权访问")).toBeTruthy();
+});
+
 it("does not apply draft filters until submit, then all requests use the applied source/scope", async () => {
-  render(<Analytics />);
+  render(<Analytics management />);
   await screen.findByText("已受理任务");
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
   fireEvent.change(screen.getByLabelText("创作来源"), {
@@ -168,7 +177,7 @@ it("does not apply draft filters until submit, then all requests use the applied
   expect(mocks.creation.mock.calls[2][0]).toEqual({ scope: "personal" });
 });
 it("business exposes unavailable capability only, with disabled export and unknown profit", async () => {
-  render(<Analytics />);
+  render(<Analytics management />);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "经营" }), {
     button: 0,
     ctrlKey: false,
@@ -234,9 +243,9 @@ it("identity switch immediately drops private analytics and ignores late old res
         }),
     )
     .mockResolvedValue({ ...creation, accepted_operations: 9 });
-  const view = render(<Analytics />);
+  const view = render(<Analytics management />);
   mocks.actor = "actor-2";
-  view.rerender(<Analytics />);
+  view.rerender(<Analytics management />);
   await screen.findByText("9");
   await act(async () => oldResolve({ ...creation, accepted_operations: 888 }));
   expect(screen.queryByText("888")).toBeNull();
@@ -250,7 +259,7 @@ it("same-scope refresh retains content and marks the region busy until the new d
         resolve = r;
       }),
   );
-  render(<Analytics />);
+  render(<Analytics management />);
   await screen.findByText("已受理任务");
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));
   await waitFor(() => expect(mocks.creation).toHaveBeenCalledTimes(2));
@@ -266,7 +275,7 @@ it("same-scope refresh retains content and marks the region busy until the new d
   ).toBe("false");
 });
 it("mobile filter sheet keeps unsubmitted draft when dismissed and applies explicitly", async () => {
-  render(<Analytics />);
+  render(<Analytics management />);
   await screen.findByText("已受理任务");
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
   let dialog = await screen.findByRole("dialog");
@@ -319,7 +328,7 @@ it("403 refresh closes audit private detail, and retry cannot reopen the old aut
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 it("keeps advanced fields in the filter sheet and exposes only an applied summary in the page", async () => {
-  render(<Analytics />);
+  render(<Analytics management />);
   await screen.findByText("已受理任务");
   expect(screen.queryByLabelText("模型版本 UUID")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
@@ -333,7 +342,7 @@ it("keeps advanced fields in the filter sheet and exposes only an applied summar
 });
 
 it("keeps applied platform filters and datetime drafts consistent after business tab round-trip", async () => {
-  render(<Analytics />);
+  render(<Analytics management />);
   await screen.findByText("已受理任务");
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
   fireEvent.change(screen.getByLabelText("分析范围"), {
@@ -389,7 +398,7 @@ it("keeps applied platform filters and datetime drafts consistent after business
   expect(screen.queryByText(/已应用 \d+ 项条件/)).toBeNull();
 });
 it("keeps unsubmitted drafts through tab round-trip but clears them synchronously on identity change", async () => {
-  const view = render(<Analytics />);
+  const view = render(<Analytics management />);
   await screen.findByText("已受理任务");
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));
   fireEvent.change(screen.getByLabelText("分析范围"), {
@@ -429,7 +438,7 @@ it("keeps unsubmitted drafts through tab round-trip but clears them synchronousl
     "platform",
   );
   mocks.actor = "actor-2";
-  view.rerender(<Analytics />);
+  view.rerender(<Analytics management />);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText(/已应用 \d+ 项条件/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "筛选条件" }));

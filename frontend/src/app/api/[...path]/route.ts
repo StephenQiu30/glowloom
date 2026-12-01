@@ -285,8 +285,27 @@ const identityRoutes: {
     methods: ["POST"],
     query: [],
   },
-  { pattern: "platform/log-center(/export)?", methods: ["GET"], query: ["environment","lookup","group","from","to","service","outcome","min_ms","q","cursor"] },
-  { pattern: "platform/log-center/investigations", methods: ["POST"], query: [] },
+  {
+    pattern: "platform/log-center(/export)?",
+    methods: ["GET"],
+    query: [
+      "environment",
+      "lookup",
+      "group",
+      "from",
+      "to",
+      "service",
+      "outcome",
+      "min_ms",
+      "q",
+      "cursor",
+    ],
+  },
+  {
+    pattern: "platform/log-center/investigations",
+    methods: ["POST"],
+    query: [],
+  },
   {
     pattern: "platform/diagnostics/overview",
     methods: ["GET"],
@@ -722,11 +741,13 @@ async function proxy(
     !process.env.GLOWLOOM_LOG_INGEST_TOKEN ||
     resource.startsWith("platform/log-center") ||
     resource.startsWith("platform/diagnostics")
-  ) return forward(request, resource);
+  )
+    return forward(request, resource);
   const started = Date.now();
   const incomingID = request.headers.get("X-Request-Id") ?? "";
-  const validID = new RegExp("^" + identityUUID + "$", "i").test(incomingID)
-    && incomingID !== "00000000-0000-0000-0000-000000000000";
+  const validID =
+    new RegExp("^" + identityUUID + "$", "i").test(incomingID) &&
+    incomingID !== "00000000-0000-0000-0000-000000000000";
   const requestID = validID ? incomingID : crypto.randomUUID();
   const result = await forward(request, resource, requestID);
   recordBffResponse(requestID, started, result.status);
@@ -1242,7 +1263,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
       const value = request.headers.get(key);
       if (value) headers.set(key, value);
     }
-    if (requestID) headers.set("X-Request-Id",requestID);
+    if (requestID) headers.set("X-Request-Id", requestID);
     if (
       resource === "me/avatar/uploads" ||
       resource === "admin/provider-logos" ||

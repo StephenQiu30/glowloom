@@ -67,6 +67,8 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "audit":
     case "health":
     case "analytics":
+    case "platform/analytics":
+    case "platform/logs":
     case "platform/teams":
     case "platform/notifications":
     case "teams":

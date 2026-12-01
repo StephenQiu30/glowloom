@@ -108,8 +108,8 @@ axios.defaults.adapter = async (config) => {
   return { data, status: 200, statusText: "OK", headers: {}, config };
 };
 const [{ ModelsPage }, { ProvidersPage }] = await Promise.all([
-  import("../../src/app/models/_components/models-page"),
-  import("../../src/app/providers/_components/providers-page"),
+  import("../../src/app/admin/models/_components/models-page"),
+  import("../../src/app/admin/providers/_components/providers-page"),
 ]);
 function Acceptance() {
   const [mode, setMode] = useState("text2image");

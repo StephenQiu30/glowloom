@@ -17,13 +17,13 @@ jest.doMock("@/components/ai-service/ai-service-admin", () => ({
 }));
 
 const { default: Models } =
-  require("@/app/models/page") as typeof import("@/app/models/page");
+  require("@/app/admin/models/page") as typeof import("@/app/admin/models/page");
 const { default: Suppliers } =
-  require("@/app/models/suppliers/page") as typeof import("@/app/models/suppliers/page");
+  require("@/app/admin/models/suppliers/page") as typeof import("@/app/admin/models/suppliers/page");
 const { default: Providers } =
-  require("@/app/providers/page") as typeof import("@/app/providers/page");
+  require("@/app/admin/providers/page") as typeof import("@/app/admin/providers/page");
 const { default: PlatformBilling } =
-  require("@/app/platform/billing/page") as typeof import("@/app/platform/billing/page");
+  require("@/app/admin/billing/page") as typeof import("@/app/admin/billing/page");
 
 afterEach(cleanup);
 

@@ -188,7 +188,7 @@ export function AnnouncementEditor({
         );
       toast.success(publish ? "通知已发布" : "草稿已保存");
       void center?.refresh().catch(() => {});
-      router.push(`/platform/notifications/${saved.id}`);
+      router.push(`/admin/notifications/${saved.id}`);
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         setConflict(true);
@@ -237,8 +237,8 @@ export function AnnouncementEditor({
               onClick={() =>
                 router.push(
                   announcement
-                    ? `/platform/notifications/${announcement.id}`
-                    : "/platform/notifications",
+                    ? `/admin/notifications/${announcement.id}`
+                    : "/admin/notifications",
                 )
               }
             >
@@ -553,7 +553,7 @@ export function AnnouncementEditor({
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => router.push("/platform/notifications")}
+                onClick={() => router.push("/admin/notifications")}
               >
                 取消
               </Button>

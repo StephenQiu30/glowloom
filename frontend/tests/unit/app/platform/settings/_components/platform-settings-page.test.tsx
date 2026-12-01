@@ -22,7 +22,7 @@ jest.doMock("@/components/auth/session", () => ({
 const { render } =
   require("../../../../../feedback") as typeof import("../../../../../feedback");
 const { PlatformSettingsPage } =
-  require("@/app/platform/settings/_components/platform-settings-page") as typeof import("@/app/platform/settings/_components/platform-settings-page");
+  require("@/app/admin/settings/_components/platform-settings-page") as typeof import("@/app/admin/settings/_components/platform-settings-page");
 const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
 afterEach(() => {

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { UserActions } from "@/app/users/_components/user-actions";
+import { UserActions } from "@/app/admin/users/_components/user-actions";
 
 import { afterEach, expect, it } from "@jest/globals";
 

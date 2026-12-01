@@ -15,8 +15,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/feedback/toaster";
 import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
-import { Diagnostics } from "@/app/health/_components/diagnostics";
-import { AuditEvents } from "@/app/audit/_components/audit-events";
+import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
+import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
 import { Analytics } from "@/app/analytics/_components/analytics";
 import "@/app/globals.css";
 const params = new URLSearchParams(location.search),
@@ -177,7 +177,9 @@ const screen =
   page === "audit"
     ? "audit"
     : page === "creation" || page === "business"
-      ? "analytics"
+      ? role === "admin"
+        ? "platform/analytics"
+        : "analytics"
       : "health";
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" defaultTheme="dark">
@@ -187,8 +189,8 @@ createRoot(document.getElementById("root")!).render(
           <BasicLayout screen={screen}>
             {page === "audit" ? (
               <AuditEvents />
-            ) : screen === "analytics" ? (
-              <Analytics />
+            ) : screen === "analytics" || screen === "platform/analytics" ? (
+              <Analytics management={screen === "platform/analytics"} />
             ) : (
               <Diagnostics />
             )}

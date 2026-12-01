@@ -37,7 +37,7 @@ const { ConversationHistory } =
 const { listAgentSessions } =
   require("@/api/agent") as typeof import("@/api/agent");
 
-const context = { path: "/users", revision: 0, sessionId: "session" };
+const context = { path: "/admin/users", revision: 0, sessionId: "session" };
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ it("换页保留已确认的空列表，业务刷新保留布局，切换登录�
   const history = () => <ConversationHistory onNavigate={() => {}} />;
   const view = render(history());
   const placeholder = await screen.findByText("暂无历史对话");
-  for (const path of ["/platform/teams", "/conversations", "/models"]) {
+  for (const path of ["/admin/teams", "/conversations", "/admin/models"]) {
     context.path = path;
     view.rerender(history());
     expect(screen.getByText("暂无历史对话")).toBe(placeholder);

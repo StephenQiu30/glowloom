@@ -1,5 +1,6 @@
 import {
   Activity,
+  ChartNoAxesCombined,
   Bell,
   Building2,
   ClipboardList,
@@ -30,6 +31,7 @@ export const adminDestinations = [
   adminDestination("platform/billing", Coins),
   adminDestination("platform/settings", SlidersHorizontal),
   adminDestination("platform/notifications", Bell),
+  adminDestination("platform/analytics", ChartNoAxesCombined),
   adminDestination("platform/logs", Activity),
   adminDestination("health", Activity),
   adminDestination("audit", ClipboardList),

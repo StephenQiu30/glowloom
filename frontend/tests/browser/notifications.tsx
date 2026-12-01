@@ -12,13 +12,13 @@ import { NotificationInboxRoute } from "@/components/notifications/notification-
 import { AnnouncementList } from "@/components/notifications/announcement-list";
 import { AnnouncementEditor } from "@/components/notifications/announcement-editor";
 import { AnnouncementAdministration } from "@/components/notifications/announcement-administration";
-import { UsersPage } from "@/app/users/_components/users-page";
-import { ModelsPage } from "@/app/models/_components/models-page";
-import { ProvidersPage } from "@/app/providers/_components/providers-page";
-import { PlatformTeamsPage } from "@/app/platform/teams/_components/platform-teams-page";
-import { PlatformSettingsPage } from "@/app/platform/settings/_components/platform-settings-page";
-import { Diagnostics } from "@/app/health/_components/diagnostics";
-import { AuditEvents } from "@/app/audit/_components/audit-events";
+import { UsersPage } from "@/app/admin/users/_components/users-page";
+import { ModelsPage } from "@/app/admin/models/_components/models-page";
+import { ProvidersPage } from "@/app/admin/providers/_components/providers-page";
+import { PlatformTeamsPage } from "@/app/admin/teams/_components/platform-teams-page";
+import { PlatformSettingsPage } from "@/app/admin/settings/_components/platform-settings-page";
+import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
+import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
 import { Analytics } from "@/app/analytics/_components/analytics";
 import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
@@ -321,8 +321,8 @@ document.addEventListener(
 );
 const screen = resolveScreen(route)?.id ?? "home";
 let content;
-if (route === "/platform/notifications") content = <AnnouncementList />;
-else if (route === "/platform/notifications/new")
+if (route === "/admin/notifications") content = <AnnouncementList />;
+else if (route === "/admin/notifications/new")
   content = (
     <PageLayout screen="platform/notifications">
       <AnnouncementEditor />
@@ -334,40 +334,41 @@ else if (route.endsWith("/edit"))
       <AnnouncementEditor announcement={requireAnnouncement(announcement)} />
     </PageLayout>
   );
-else if (route.startsWith("/platform/notifications/"))
+else if (route.startsWith("/admin/notifications/"))
   content = (
     <PageLayout screen="platform/notifications">
       <AnnouncementAdministration id={uuid(700)} />
     </PageLayout>
   );
 else if (route === "/notifications") content = <NotificationInboxRoute />;
-else if (route === "/users") content = <UsersPage />;
-else if (route === "/models")
+else if (route === "/admin/users") content = <UsersPage />;
+else if (route === "/admin/models")
   content = (
     <PageLayout screen="models">
       <ModelsPage />
     </PageLayout>
   );
-else if (route === "/providers")
+else if (route === "/admin/providers")
   content = (
     <PageLayout screen="providers">
       <ProvidersPage />
     </PageLayout>
   );
-else if (route === "/platform/teams")
+else if (route === "/admin/teams")
   content = (
     <PageLayout screen="platform/teams">
       <PlatformTeamsPage />
     </PageLayout>
   );
-else if (route === "/platform/settings")
+else if (route === "/admin/settings")
   content = (
     <PageLayout screen="platform/settings">
       <PlatformSettingsPage />
     </PageLayout>
   );
-else if (route === "/health") content = <Diagnostics />;
-else if (route === "/audit") content = <AuditEvents />;
+else if (route === "/admin/health") content = <Diagnostics />;
+else if (route === "/admin/audit") content = <AuditEvents />;
+else if (route === "/admin/analytics") content = <Analytics management />;
 else if (route === "/analytics") content = <Analytics />;
 else
   content = (

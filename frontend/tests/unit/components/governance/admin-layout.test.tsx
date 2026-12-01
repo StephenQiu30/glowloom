@@ -15,15 +15,16 @@ it("管理导航在日志与审计之间保留全部管理入口及当前项语�
       .getAllByRole("link")
       .map((link) => [link.textContent, link.getAttribute("href")]),
   ).toEqual([
-    ["用户管理", "/users"],
-    ["平台团队", "/platform/teams"],
-    ["AI 服务", "/models"],
-    ["平台账务", "/platform/billing"],
-    ["平台设置", "/platform/settings"],
-    ["通知管理", "/platform/notifications"],
-    ["日志服务中心", "/platform/logs"],
-    ["运行诊断", "/health"],
-    ["审计日志", "/audit"],
+    ["用户管理", "/admin/users"],
+    ["平台团队", "/admin/teams"],
+    ["AI 服务", "/admin/models"],
+    ["平台账务", "/admin/billing"],
+    ["平台设置", "/admin/settings"],
+    ["通知管理", "/admin/notifications"],
+    ["平台分析", "/admin/analytics"],
+    ["日志服务中心", "/admin/logs"],
+    ["运行诊断", "/admin/health"],
+    ["审计日志", "/admin/audit"],
   ]);
   expect(
     screen.getByRole("link", { name: "运行诊断" }).getAttribute("aria-current"),

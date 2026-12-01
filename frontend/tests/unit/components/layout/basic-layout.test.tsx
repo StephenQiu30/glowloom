@@ -659,7 +659,7 @@ it("首页不挂载搜索，切页保留外壳并启用探索搜索", async () =
 });
 
 it("管理页切换与路由加载保留同一导航节点和焦点，正文按页面独立替换", async () => {
-  mocks.pathname = "/users";
+  mocks.pathname = "/admin/users";
   const view = render(
     <ApplicationLayout>
       <PageLayout screen="users">
@@ -670,7 +670,7 @@ it("管理页切换与路由加载保留同一导航节点和焦点，正文按�
   const nav = await screen.findByRole("navigation", { name: "管理页面" });
   const teamLink = within(nav).getByRole("link", { name: "平台团队" });
   teamLink.focus();
-  mocks.pathname = "/platform/teams";
+  mocks.pathname = "/admin/teams";
   view.rerender(
     <ApplicationLayout>
       <RouteLoading />
@@ -694,7 +694,7 @@ it("管理页切换与路由加载保留同一导航节点和焦点，正文按�
     nav,
   ]);
   expect(document.activeElement).toBe(teamLink);
-  mocks.pathname = "/models";
+  mocks.pathname = "/admin/models";
   view.rerender(
     <ApplicationLayout>
       <PageLayout screen="models">

@@ -87,10 +87,10 @@ it("仅向平台管理员提供管理入口", async () => {
   await screen.findByRole("menuitem", { name: "用户管理" });
   expect(
     screen.getByRole("menuitem", { name: "用户管理" }).getAttribute("href"),
-  ).toBe("/users");
+  ).toBe("/admin/users");
   for (const [name, href] of [
-    ["平台团队", "/platform/teams"],
-    ["平台设置", "/platform/settings"],
+    ["平台团队", "/admin/teams"],
+    ["平台设置", "/admin/settings"],
   ]) {
     expect(screen.getByRole("menuitem", { name }).getAttribute("href")).toBe(
       href,
@@ -106,7 +106,7 @@ it("平台管理员从账号菜单进入统一 AI 服务", async () => {
   await screen.findByRole("menuitem", { name: "用户管理" });
   expect(
     screen.getByRole("menuitem", { name: "AI 服务" }).getAttribute("href"),
-  ).toBe("/models");
+  ).toBe("/admin/models");
 });
 it("历史 admin role 不授予平台管理入口", async () => {
   const legacy = { ...actor, role: "admin", login_name: "legacy-admin" };

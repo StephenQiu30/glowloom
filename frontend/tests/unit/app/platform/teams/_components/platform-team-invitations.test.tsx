@@ -16,7 +16,7 @@ jest.doMock("@/lib/request", () => ({
 const { render } =
   require("../../../../../feedback") as typeof import("../../../../../feedback");
 const { PlatformTeamInvitations } =
-  require("@/app/platform/teams/_components/platform-team-invitations") as typeof import("@/app/platform/teams/_components/platform-team-invitations");
+  require("@/app/admin/teams/_components/platform-team-invitations") as typeof import("@/app/admin/teams/_components/platform-team-invitations");
 const { request } = require("@/lib/request") as typeof import("@/lib/request");
 
 afterEach(() => {

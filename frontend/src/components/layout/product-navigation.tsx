@@ -1,6 +1,5 @@
 "use client";
 
-import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { resolveAdminSection, type Screen } from "./routes";
 import { ProductHeader } from "./product-header";
@@ -24,10 +23,7 @@ export function ProductNavigation({
     typeof ProductSider
   >["onMobileCloseAutoFocus"];
 }) {
-  const adminSection = resolveAdminSection(
-    screen,
-    isPlatformAdmin(header.actor?.platform_role),
-  );
+  const adminSection = resolveAdminSection(screen);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (

@@ -98,6 +98,12 @@ export const screens = [
     adminSection: true,
   },
   { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
+  {
+    id: "platform/analytics",
+    name: "平台分析",
+    group: "管理",
+    adminSection: "analytics",
+  },
   { id: "analytics", name: "数据分析", node: "3993:119616", group: "创作" },
 ] as const;
 type ScreenDefinition = (typeof screens)[number];
@@ -107,8 +113,26 @@ export type AdminNavigationScreen = Extract<
   { adminSection: string | true }
 >["id"];
 const screensById = new Map(screens.map((screen) => [screen.id, screen]));
-export const screenHref = (screen: string) =>
-  screen === "home" ? "/" : `/${screen}`;
+export function screenHref(screen: Screen) {
+  if (screen === "home") return "/";
+  if (screensById.get(screen)?.group === "管理") {
+    return `/admin/${screen.replace(/^platform\//, "")}`;
+  }
+  return `/${screen}`;
+}
+
+export const adminRedirects = [
+  { source: "/admin", destination: screenHref("users"), permanent: true },
+  ...screens
+    .filter(
+      (screen) => screen.group === "管理" && screen.id !== "platform/analytics",
+    )
+    .map(({ id }) => ({
+      source: `/${id}/:path*`,
+      destination: `${screenHref(id)}/:path*`,
+      permanent: true,
+    })),
+];
 
 /** Match exact routes before nested routes; never treat / as a prefix of every page. */
 export function resolveScreen(pathname: string) {
@@ -128,14 +152,13 @@ export function requiresPlatformAdmin(screen: Screen) {
   return !!route && ("adminSection" in route || "adminAliasFor" in route);
 }
 
-/** Analytics uses the management layout only in its platform-admin view. */
-export function resolveAdminSection(screen: Screen, platformAdmin = false) {
+export function resolveAdminSection(screen: Screen) {
   const route = screensById.get(screen);
   if (route && "adminSection" in route) {
     return route.adminSection === true ? route.id : route.adminSection;
   }
   if (route && "adminAliasFor" in route) return route.adminAliasFor;
-  return screen === "analytics" && platformAdmin ? screen : undefined;
+  return undefined;
 }
 
 export type AdminSection = NonNullable<ReturnType<typeof resolveAdminSection>>;

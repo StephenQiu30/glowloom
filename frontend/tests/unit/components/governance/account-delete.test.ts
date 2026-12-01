@@ -10,7 +10,7 @@ jest.doMock("@/lib/request", () => ({
 const { userBatchAction } =
   require("@/components/governance/batch-actions") as typeof import("@/components/governance/batch-actions");
 const { teamBatchAction } =
-  require("@/app/platform/teams/_components/team-batch-actions") as typeof import("@/app/platform/teams/_components/team-batch-actions");
+  require("@/app/admin/teams/_components/team-batch-actions") as typeof import("@/app/admin/teams/_components/team-batch-actions");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 

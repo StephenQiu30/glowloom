@@ -210,7 +210,7 @@ export function ChannelCatalog({
                 key="open"
                 label={`查看 ${nameOf(key)}`}
                 icon={Eye}
-                href={`/providers?provider=${encodeURIComponent(key)}`}
+                href={`/admin/providers?provider=${encodeURIComponent(key)}`}
               />,
             ],
           }))}
@@ -244,7 +244,7 @@ export function ChannelCatalog({
         <AiServiceAction
           label="返回供应商"
           icon={ArrowLeft}
-          href="/providers"
+          href="/admin/providers"
         />
         <ItemTitle role="heading" aria-level={2}>
           {nameOf(provider)}
@@ -390,7 +390,7 @@ function RoutesList({
               <AiServiceAction
                 label="查看路由"
                 icon={Eye}
-                href={`/providers/${route.id}`}
+                href={`/admin/providers/${route.id}`}
               />
             ),
           ],

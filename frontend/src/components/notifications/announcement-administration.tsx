@@ -121,7 +121,7 @@ export function AnnouncementAdministration({ id }: { id: string }) {
       if (action === "delete") {
         setDeleteOpen(false);
         toast.success("草稿已删除");
-        router.push("/platform/notifications");
+        router.push("/admin/notifications");
         return;
       }
       await detail.mutate(requireAnnouncement(next), false);
@@ -147,7 +147,7 @@ export function AnnouncementAdministration({ id }: { id: string }) {
     <div className="admin-page">
       <AdminHeading title={content.title ?? "通知详情"} detail>
         <Button variant="outline" asChild>
-          <Link href={`/platform/notifications/${id}/edit`}>编辑</Link>
+          <Link href={`/admin/notifications/${id}/edit`}>编辑</Link>
         </Button>
         {unpublished ? (
           <Button
@@ -158,7 +158,7 @@ export function AnnouncementAdministration({ id }: { id: string }) {
           </Button>
         ) : null}
         <Button variant="ghost" asChild>
-          <Link href="/platform/notifications">返回列表</Link>
+          <Link href="/admin/notifications">返回列表</Link>
         </Button>
         {!value.published ? (
           <Button

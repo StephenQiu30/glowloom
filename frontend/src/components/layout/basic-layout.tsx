@@ -1,5 +1,4 @@
 "use client";
-import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { AccountLogoutDialog } from "@/components/account/account-logout-dialog";
 import {
   createContext,
@@ -90,10 +89,7 @@ function Shell({
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [contentKey, screen]);
   const session = useOptionalSession();
-  const adminSection = resolveAdminSection(
-    screen,
-    isPlatformAdmin(session?.actor.platform_role),
-  );
+  const adminSection = resolveAdminSection(screen);
   const page = (
     <SpaceGate
       loading={<ScreenLoading screen={screen} message="正在确认创作归属…" />}

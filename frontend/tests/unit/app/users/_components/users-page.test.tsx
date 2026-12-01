@@ -24,7 +24,7 @@ jest.doMock("@/components/auth/session", () => ({
 const { render } =
   require("../../../../feedback") as typeof import("../../../../feedback");
 const { UserDirectory } =
-  require("@/app/users/_components/users-page") as typeof import("@/app/users/_components/users-page");
+  require("@/app/admin/users/_components/users-page") as typeof import("@/app/admin/users/_components/users-page");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 

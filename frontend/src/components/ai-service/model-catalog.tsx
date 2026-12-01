@@ -140,7 +140,7 @@ export function ModelCatalog({
         className="h-auto justify-start p-0 whitespace-normal"
       >
         <Link
-          href={`/providers?provider=${encodeURIComponent(provider)}#channel-${route.supplier}`}
+          href={`/admin/providers?provider=${encodeURIComponent(provider)}#channel-${route.supplier}`}
         >
           {channel}
         </Link>
@@ -157,7 +157,7 @@ export function ModelCatalog({
       <AiServiceAction
         label={available ? "配置售价" : "查看型号"}
         icon={Eye}
-        href={`/models/${model.id}`}
+        href={`/admin/models/${model.id}`}
       />
     );
 

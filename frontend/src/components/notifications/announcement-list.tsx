@@ -160,7 +160,7 @@ export function AnnouncementList() {
               label="新建通知"
               icon={Plus}
               variant="default"
-              href="/platform/notifications/new"
+              href="/admin/notifications/new"
               className="ml-auto"
             />
           </SelectionToolbar>
@@ -229,7 +229,7 @@ export function AnnouncementList() {
                     <TableCell className="text-right">
                       <IconAction
                         label={`查看 ${item.draft.title}`}
-                        href={`/platform/notifications/${item.id}`}
+                        href={`/admin/notifications/${item.id}`}
                         icon={Eye}
                       />
                     </TableCell>

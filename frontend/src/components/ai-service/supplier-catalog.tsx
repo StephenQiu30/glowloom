@@ -197,7 +197,7 @@ export function SupplierCatalog({
                   ) : (
                     <Button asChild variant="secondary" className="w-fit">
                       <Link
-                        href={`/providers?provider=${encodeURIComponent(preset.adapter)}`}
+                        href={`/admin/providers?provider=${encodeURIComponent(preset.adapter)}`}
                       >
                         前往接入渠道
                       </Link>

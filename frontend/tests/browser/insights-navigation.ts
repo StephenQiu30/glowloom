@@ -1,14 +1,15 @@
 const pages: Record<string, string> = {
-  diagnostics: "/health",
-  audit: "/audit",
+  diagnostics: "/admin/health",
+  audit: "/admin/audit",
   creation: "/analytics",
-  business: "/analytics",
+  business: "/admin/analytics",
 };
 export function usePathname() {
-  return (
-    pages[new URLSearchParams(location.search).get("page") ?? "diagnostics"] ??
-    "/health"
-  );
+  const params = new URLSearchParams(location.search);
+  const page = params.get("page") ?? "diagnostics";
+  if (page === "creation" && params.get("role") !== "creator")
+    return "/admin/analytics";
+  return pages[page] ?? "/admin/health";
 }
 export function useRouter() {
   return {
@@ -17,9 +18,9 @@ export function useRouter() {
       const path = new URL(url, location.origin).pathname;
       next.searchParams.set(
         "page",
-        path === "/audit"
+        path === "/admin/audit"
           ? "audit"
-          : path === "/analytics"
+          : path === "/analytics" || path === "/admin/analytics"
             ? "creation"
             : "diagnostics",
       );

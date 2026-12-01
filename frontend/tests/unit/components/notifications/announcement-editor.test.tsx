@@ -113,7 +113,7 @@ it("新通知先保存再发布，默认5秒并跳转真实详情", async () => 
     { id: "notice-a" },
     expect.objectContaining({ expected_version: "1" }),
   );
-  expect(router.push).toHaveBeenCalledWith("/platform/notifications/notice-a");
+  expect(router.push).toHaveBeenCalledWith("/admin/notifications/notice-a");
 });
 
 it("发布失败后重试复用保存和发布命令，不创建第二条公告", async () => {

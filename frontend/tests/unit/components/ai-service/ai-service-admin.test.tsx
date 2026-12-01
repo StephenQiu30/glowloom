@@ -356,7 +356,7 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
     within(table)
       .getByRole("link", { name: "查看 火山方舟" })
       .getAttribute("href"),
-  ).toBe("/providers?provider=volcengine_ark");
+  ).toBe("/admin/providers?provider=volcengine_ark");
   expect(within(table).getAllByRole("row")).toHaveLength(2);
   const nav = screen.getByRole("navigation", { name: "AI 服务管理" });
   expect(
@@ -378,7 +378,7 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   const routes = await screen.findByRole("table", { name: "供应商路由" });
   expect(
     within(routes).getByRole("link", { name: "查看路由" }).getAttribute("href"),
-  ).toBe(`/providers/${verificationID}`);
+  ).toBe(`/admin/providers/${verificationID}`);
   expect(screen.getByRole("table", { name: "接入记录" })).toBeTruthy();
   expect(screen.getByText("pending-model")).toBeTruthy();
   expect(screen.getByRole("button", { name: "查看回执" })).toBeTruthy();
@@ -1223,7 +1223,7 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
     within(imageRow)
       .getByRole("link", { name: "配置售价" })
       .getAttribute("href"),
-  ).toBe(`/models/${modelID}`);
+  ).toBe(`/admin/models/${modelID}`);
   expect(
     within(imageRow)
       .getByRole("cell", { name: "Image model" })
@@ -1237,7 +1237,7 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
     within(imageRow)
       .getByRole("link", { name: "火山方舟" })
       .getAttribute("href"),
-  ).toBe(`/providers?provider=volcengine_ark#channel-${supplier}`);
+  ).toBe(`/admin/providers?provider=volcengine_ark#channel-${supplier}`);
   expect(within(table).queryByText("unfinished-upstream")).toBeNull();
   expect(within(table).queryByText("Pending model")).toBeNull();
   expect(

@@ -299,8 +299,9 @@ function BusinessView({ revision }: { revision: number }) {
     </section>
   );
 }
-function AnalyticsContent() {
-  const admin = isPlatformAdmin(useSession().actor.platform_role);
+function AnalyticsContent({ management }: { management: boolean }) {
+  const session = useSession();
+  const admin = management && isPlatformAdmin(session.actor.platform_role);
   const [query, setQuery] = useState<Record<string, string>>({
     scope: "personal",
   });
@@ -332,7 +333,7 @@ function AnalyticsContent() {
     { key: "project_id", label: "项目 UUID" },
   ];
   return (
-    <PageLayout screen="analytics">
+    <PageLayout screen={management ? "platform/analytics" : "analytics"}>
       <section className="insights">
         <InsightsHeading
           active="analytics"
@@ -386,13 +387,15 @@ function AnalyticsContent() {
     </PageLayout>
   );
 }
-export function Analytics() {
+export function Analytics({ management = false }: { management?: boolean }) {
   return (
-    <SessionGate>
-      <AnalyticsIdentity />
+    <SessionGate admin={management}>
+      <AnalyticsIdentity management={management} />
     </SessionGate>
   );
 }
-function AnalyticsIdentity() {
-  return <AnalyticsContent key={useInsightIdentity()} />;
+function AnalyticsIdentity({ management }: { management: boolean }) {
+  return (
+    <AnalyticsContent key={useInsightIdentity()} management={management} />
+  );
 }

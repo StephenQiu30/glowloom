@@ -13,7 +13,7 @@ jest.doMock("@/lib/request", () => ({
 const { render } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { AccountGovernanceLists } =
-  require("@/app/users/_components/account-governance-lists") as typeof import("@/app/users/_components/account-governance-lists");
+  require("@/app/admin/users/_components/account-governance-lists") as typeof import("@/app/admin/users/_components/account-governance-lists");
 const { GovernanceLists } =
   require("@/components/teams/governance-lists") as typeof import("@/components/teams/governance-lists");
 import type { ConfirmAction } from "@/components/governance/confirmation";

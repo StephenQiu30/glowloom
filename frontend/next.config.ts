@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { adminRedirects } from "./src/components/layout/routes";
 import type { NextConfig } from "next";
 import { getBackendOrigin } from "./src/server/backend-origin";
 
@@ -39,6 +40,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1", "[::1]"],
   async redirects() {
     return [
+      ...adminRedirects,
       {
         source: "/subjects",
         destination: "/assets?view=subjects",
