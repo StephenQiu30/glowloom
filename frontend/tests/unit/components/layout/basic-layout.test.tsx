@@ -744,16 +744,22 @@ it("asset header options stay stable under the shared login context", async () =
   expect(
     within(header).getByRole("button", { name: "搜索本人生成历史" }),
   ).toBeTruthy();
-  const batch = within(header).getByRole("button", { name: "批量操作" });
+  const tools = within(header).getByRole("group", { name: "页面工具" });
+  const batch = within(tools).getByRole("button", { name: "批量操作" });
+  expect(tools.getAttribute("data-slot")).toBe("button-group");
+  expect(Array.from(tools.children)).toEqual([
+    within(tools).getByRole("button", { name: "搜索本人生成历史" }),
+    batch,
+  ]);
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
   expect(cancel.closest("main")).toBeTruthy();
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
-  expect(document.activeElement).toBe(
-    within(header).getByRole("button", { name: "批量操作" }),
-  );
+  const restored = within(header).getByRole("button", { name: "批量操作" });
+  expect(document.activeElement).toBe(restored);
+  expect(tools.lastElementChild).toBe(restored);
   expect(
     within(header).getByRole("button", { name: "搜索本人生成历史" }),
   ).toBeTruthy();

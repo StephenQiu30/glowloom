@@ -331,94 +331,91 @@ export function AssetCanvasList({
   }
   const toolbar = (
     <Toolbar
-      ref={batchToolbar}
-      data-asset-batch={batch || undefined}
-      data-selection-toolbar={batch || undefined}
+      data-asset-batch
+      data-selection-toolbar
       className="flex-wrap"
       aria-label="画布操作"
     >
-      {batch ? (
-        <>
-          <span
-            role="status"
-            className="text-sm text-muted-foreground tabular-nums"
-          >
-            已选择{chosen.length}项内容
-          </span>
-          <Button
-            size="sm"
-            data-size="toolbar"
-            onPointerDown={rememberDialogTrigger}
-            onFocus={rememberDialogTrigger}
-            variant="ghost"
-            disabled={
-              locked || !writable || !chosen.length || chosen.length > 100
-            }
-            onClick={() => {
-              setNotice("");
-              setDeleting(chosen);
-            }}
-          >
-            <Trash2 data-icon="inline-start" />
-            删除
-          </Button>
-          <Button
-            size="sm"
-            data-size="toolbar"
-            variant="ghost"
-            disabled={locked || !chosen.length || chosen.length > 100}
-            onClick={() =>
-              void command(
-                "favorite",
-                chosen,
-                !chosen.every((item) => item.favorite),
-              )
-            }
-          >
-            <Star data-icon="inline-start" />
-            {chosen.length && chosen.every((item) => item.favorite)
-              ? "取消收藏"
-              : "收藏"}
-          </Button>
-          <Button
-            size="sm"
-            data-size="toolbar"
-            data-batch-focus
-            variant="ghost"
-            disabled={locked}
-            onClick={() => {
-              setBatch(false);
-              onBatchMode(false);
-              setSelected([]);
-            }}
-          >
-            <X data-icon="inline-start" />
-            取消选择
-          </Button>
-        </>
-      ) : (
-        <>
-          <AssetToolbarButton
-            data-batch-focus
-            label="批量操作"
-            icon={ListChecks}
-            disabled={locked || pending || !page || !!error}
-            onClick={() => {
-              setBatch(true);
-              onBatchMode(true);
-            }}
-          />
-        </>
-      )}
+      <span
+        role="status"
+        className="text-sm text-muted-foreground tabular-nums"
+      >
+        已选择{chosen.length}项内容
+      </span>
+      <Button
+        size="sm"
+        data-size="toolbar"
+        onPointerDown={rememberDialogTrigger}
+        onFocus={rememberDialogTrigger}
+        variant="ghost"
+        disabled={locked || !writable || !chosen.length || chosen.length > 100}
+        onClick={() => {
+          setNotice("");
+          setDeleting(chosen);
+        }}
+      >
+        <Trash2 data-icon="inline-start" />
+        删除
+      </Button>
+      <Button
+        size="sm"
+        data-size="toolbar"
+        variant="ghost"
+        disabled={locked || !chosen.length || chosen.length > 100}
+        onClick={() =>
+          void command(
+            "favorite",
+            chosen,
+            !chosen.every((item) => item.favorite),
+          )
+        }
+      >
+        <Star data-icon="inline-start" />
+        {chosen.length && chosen.every((item) => item.favorite)
+          ? "取消收藏"
+          : "收藏"}
+      </Button>
+      <Button
+        size="sm"
+        data-size="toolbar"
+        ref={batchToolbar}
+        variant="ghost"
+        disabled={locked}
+        onClick={() => {
+          setBatch(false);
+          onBatchMode(false);
+          setSelected([]);
+        }}
+      >
+        <X data-icon="inline-start" />
+        取消选择
+      </Button>
     </Toolbar>
+  );
+  const batchAction = (
+    <AssetToolbarButton
+      ref={batchToolbar}
+      label="批量操作"
+      icon={ListChecks}
+      disabled={locked || pending || !page || !!error}
+      onClick={() => {
+        setBatch(true);
+        onBatchMode(true);
+      }}
+    />
   );
   return (
     <div className="grid min-w-0 gap-5">
-      {!recent && (
-        <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
-          {toolbar}
-        </PageToolbar>
-      )}
+      {!recent &&
+        (batch ? (
+          toolbar
+        ) : (
+          <Toolbar aria-label="画布操作" className="empty:hidden">
+            <PageToolbar inHeader={toolbarInHeader} slot="actions">
+              {batchAction}
+            </PageToolbar>
+          </Toolbar>
+        ))}
       {intent && !deleting && !renaming && (
         <Button
           className="justify-self-start"

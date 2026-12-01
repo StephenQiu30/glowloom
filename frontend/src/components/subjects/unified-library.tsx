@@ -503,7 +503,7 @@ function SubjectLibrary({
                   asChild
                   disabled={batch || !!onSelect || locked}
                 >
-                  <article className="unified-subject-card group relative min-w-0">
+                  <article className="unified-subject-card relative min-w-0">
                     <div className="relative">
                       <Button
                         variant="ghost"
@@ -530,7 +530,8 @@ function SubjectLibrary({
                       </Button>
                       {!onSelect ? (
                         <Checkbox
-                          className={`absolute top-2 left-2 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 ${batch ? "opacity-100" : "opacity-0"}`}
+                          className="unified-subject-action unified-subject-select"
+                          data-persistent={batch || undefined}
                           aria-label={`选择主体 ${subject.name}`}
                           checked={selected.some((s) => s.id === subject.id)}
                           disabled={locked}
@@ -542,7 +543,8 @@ function SubjectLibrary({
                           variant="secondary"
                           size="icon"
                           data-size="toolbar-icon"
-                          className={`absolute top-2 right-2 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 ${subject.favorite ? "text-[var(--favorite-foreground)] opacity-100" : "opacity-0"}`}
+                          className="unified-subject-action unified-subject-favorite"
+                          data-persistent={subject.favorite || undefined}
                           aria-label={`${subject.favorite ? "取消收藏" : "收藏"} ${subject.name}`}
                           aria-pressed={subject.favorite}
                           disabled={locked}
@@ -593,7 +595,7 @@ function SubjectLibrary({
                             variant="secondary"
                             size="icon"
                             data-size="toolbar-icon"
-                            className="absolute right-1 bottom-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100"
+                            className="unified-subject-action unified-subject-more"
                             aria-label={`更多 ${subject.name}`}
                             disabled={locked}
                           >

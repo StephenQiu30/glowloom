@@ -53,7 +53,7 @@ export function ProductHeader({
     <ProductHeaderActions
       key="common"
       search={search}
-      pageActions={stackMobileActions ? undefined : pageActions}
+      pageActionsRef={stackMobileActions ? undefined : pageActionsRef}
       showSearch={showSearch && !replaceBase}
       showUtilities={showUtilities}
       showCanvasHistory={showCanvasHistory}

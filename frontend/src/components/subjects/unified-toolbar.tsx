@@ -69,8 +69,8 @@ export function UnifiedSubjectToolbar({
           spacing={1}
           type="single"
           value={value.type || "all"}
-          className="max-w-full justify-start gap-0 overflow-x-auto"
           aria-label="主体类型"
+          className="unified-subject-types"
           onValueChange={(type) => {
             if (type)
               onChange({

@@ -1,18 +1,17 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useRef } from "react";
 
-/** A mode change removes its trigger: move focus to the safe exit, then back. */
+/** Restore focus when the new control attaches, including after a header portal moves. */
 export function useBatchToolbarFocus(batch: boolean) {
-  const toolbar = useRef<HTMLDivElement>(null);
   const previous = useRef(batch);
-  useLayoutEffect(() => {
-    if (previous.current !== batch) {
-      toolbar.current
-        ?.querySelector<HTMLButtonElement>("[data-batch-focus]")
-        ?.focus();
-      previous.current = batch;
-    }
-  }, [batch]);
-  return toolbar;
+  return useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (button && previous.current !== batch) {
+        previous.current = batch;
+        button.focus();
+      }
+    },
+    [batch],
+  );
 }

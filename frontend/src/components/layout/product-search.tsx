@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import {
   Tooltip,
   TooltipContent,
@@ -49,18 +48,30 @@ const getPlatformKey = () =>
 const getServerPlatformKey = () => "Ctrl";
 
 /** One command palette per BasicLayout; result data stays in its owning page. */
-export function ProductSearch({ search }: { search?: PageSearch }) {
+export function ProductSearch({
+  search,
+  hidden = false,
+}: {
+  search?: PageSearch;
+  hidden?: boolean;
+}) {
   return !search || search.mode === "hidden" ? null : search?.mode ===
     "explore" ? (
     <ExploreSearch search={search} />
   ) : search?.mode === "inline" ? (
     <ProductInlineSearch search={search} />
   ) : (
-    <ProductCommandSearch search={search} />
+    <ProductCommandSearch search={search} hidden={hidden} />
   );
 }
 
-function ProductCommandSearch({ search: current }: { search: PageSearch }) {
+function ProductCommandSearch({
+  search: current,
+  hidden,
+}: {
+  search: PageSearch;
+  hidden: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +81,8 @@ function ProductCommandSearch({ search: current }: { search: PageSearch }) {
     getPlatformKey,
     getServerPlatformKey,
   );
-  const disabled = Boolean(current.disabled);
+  const disabled = hidden || Boolean(current.disabled);
+  if (hidden && open) setOpen(false);
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (
@@ -113,34 +125,33 @@ function ProductCommandSearch({ search: current }: { search: PageSearch }) {
   return (
     <>
       <TooltipProvider>
-        <ButtonGroup>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon-lg"
-                className="max-md:size-11"
-                aria-label={current.label}
-                aria-haspopup="dialog"
-                aria-expanded={open}
-                aria-keyshortcuts="Meta+K Control+K"
-                disabled={disabled}
-                ref={triggerRef}
-                onClick={(event) => {
-                  returnFocusRef.current = event.currentTarget;
-                  setOpen(true);
-                }}
-              >
-                <Search />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {current.label}（{modifier}+K）
-            </TooltipContent>
-          </Tooltip>
-        </ButtonGroup>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon-lg"
+              className={hidden ? "hidden" : "max-md:size-11"}
+              hidden={hidden}
+              aria-label={current.label}
+              aria-haspopup="dialog"
+              aria-expanded={open}
+              aria-keyshortcuts="Meta+K Control+K"
+              disabled={disabled}
+              ref={triggerRef}
+              onClick={(event) => {
+                returnFocusRef.current = event.currentTarget;
+                setOpen(true);
+              }}
+            >
+              <Search />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {current.label}（{modifier}+K）
+          </TooltipContent>
+        </Tooltip>
       </TooltipProvider>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open && !hidden} onOpenChange={setOpen}>
         <DialogContent
           showCloseButton
           className="top-1/2 max-h-[calc(100dvh-2rem)] -translate-y-1/2 overflow-hidden rounded-xl! p-0"

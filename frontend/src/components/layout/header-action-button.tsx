@@ -3,7 +3,6 @@
 import type { ComponentProps } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import {
   Tooltip,
   TooltipContent,
@@ -11,7 +10,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-/** Header action icon button wrapped in a ButtonGroup and Tooltip so top-right action bars stay consistent across tabs and pages. */
 export function HeaderActionButton({
   label,
   icon: Icon,
@@ -24,16 +22,20 @@ export function HeaderActionButton({
 }) {
   return (
     <TooltipProvider>
-      <ButtonGroup>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant={variant} size={size} aria-label={label} {...props}>
-              <Icon aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
-        </Tooltip>
-      </ButtonGroup>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant={variant}
+            size={size}
+            className="max-md:size-11"
+            aria-label={label}
+            {...props}
+          >
+            <Icon aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
     </TooltipProvider>
   );
 }

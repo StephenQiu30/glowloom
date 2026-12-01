@@ -451,149 +451,150 @@ export function PersonalHistoryList({
     kind === "document" && formatTargets.some(hasDocumentBody);
   const toolbar = (
     <Toolbar
-      ref={batchToolbar}
-      data-asset-batch={batch || undefined}
-      data-selection-toolbar={batch || undefined}
+      data-asset-batch
+      data-selection-toolbar
       className="flex-wrap"
       aria-label="生成历史操作"
     >
-      {batch ? (
-        <>
-          <span
-            role="status"
-            className="text-sm text-muted-foreground tabular-nums"
-          >
-            已选择{selected.length}项内容
-          </span>
-          <Button
-            size="sm"
-            data-size="toolbar"
-            variant="ghost"
-            disabled={
-              locked || !selected.length || selected.length > smallActionLimit
-            }
-            onClick={() => {
-              setNotice("");
-              setDeleting(selected);
-            }}
-          >
-            <Trash2 data-icon="inline-start" />
-            删除
-          </Button>
-          {canChooseFormat ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  size="sm"
-                  data-size="toolbar"
-                  variant="ghost"
-                  disabled={locked || !canBatchDownload(selected, kind)}
-                >
-                  <Download data-icon="inline-start" />
-                  下载
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuGroup>
-                  {(["pdf", "md"] as const).map((format) => (
-                    <DropdownMenuItem
-                      key={format}
-                      onSelect={() => void download(selected, format)}
-                    >
-                      {format === "pdf" ? "下载 PDF" : "下载 Markdown"}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
+      <span
+        role="status"
+        className="text-sm text-muted-foreground tabular-nums"
+      >
+        已选择{selected.length}项内容
+      </span>
+      <Button
+        size="sm"
+        data-size="toolbar"
+        variant="ghost"
+        disabled={
+          locked || !selected.length || selected.length > smallActionLimit
+        }
+        onClick={() => {
+          setNotice("");
+          setDeleting(selected);
+        }}
+      >
+        <Trash2 data-icon="inline-start" />
+        删除
+      </Button>
+      {canChooseFormat ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
             <Button
               size="sm"
               data-size="toolbar"
               variant="ghost"
               disabled={locked || !canBatchDownload(selected, kind)}
-              onClick={() => void download(selected)}
             >
               <Download data-icon="inline-start" />
-              {originalOnly ? "下载原件" : "下载"}
+              下载
             </Button>
-          )}
-          {(kind === "image" || kind === "video") && (
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              disabled={locked || !canPublish}
-              title={
-                kind === "image" && selected.length > 7
-                  ? "最多选择7项发布"
-                  : undefined
-              }
-              onClick={() => setPublishing(selected)}
-            >
-              <Send data-icon="inline-start" />
-              发布
-            </Button>
-          )}
-          <Button
-            size="sm"
-            data-size="toolbar"
-            variant="ghost"
-            disabled={locked || !canFavorite}
-            title={
-              kind === "document" && selected.length > 50
-                ? "文档一次最多收藏50项"
-                : undefined
-            }
-            onClick={() =>
-              void command(
-                "favorite",
-                selected,
-                !selected.every((card) => card.favorite),
-              )
-            }
-          >
-            <Star data-icon="inline-start" />
-            {selected.length > 0 && selected.every((card) => card.favorite)
-              ? "取消收藏"
-              : "收藏"}
-          </Button>
-          <Button
-            size="sm"
-            data-size="toolbar"
-            data-batch-focus
-            variant="ghost"
-            disabled={locked}
-            onClick={() => {
-              setBatch(false);
-              onBatchMode(false);
-              setChosen([]);
-            }}
-          >
-            <X data-icon="inline-start" />
-            取消选择
-          </Button>
-        </>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              {(["pdf", "md"] as const).map((format) => (
+                <DropdownMenuItem
+                  key={format}
+                  onSelect={() => void download(selected, format)}
+                >
+                  {format === "pdf" ? "下载 PDF" : "下载 Markdown"}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : (
-        <AssetToolbarButton
-          data-batch-focus
-          label="批量操作"
-          icon={ListChecks}
+        <Button
+          size="sm"
+          data-size="toolbar"
           variant="ghost"
-          disabled={locked || !page || (!!error && !tailError)}
-          onClick={() => {
-            setBatch(true);
-            onBatchMode(true);
-          }}
-        />
+          disabled={locked || !canBatchDownload(selected, kind)}
+          onClick={() => void download(selected)}
+        >
+          <Download data-icon="inline-start" />
+          {originalOnly ? "下载原件" : "下载"}
+        </Button>
       )}
+      {(kind === "image" || kind === "video") && (
+        <Button
+          size="sm"
+          data-size="toolbar"
+          variant="ghost"
+          disabled={locked || !canPublish}
+          title={
+            kind === "image" && selected.length > 7
+              ? "最多选择7项发布"
+              : undefined
+          }
+          onClick={() => setPublishing(selected)}
+        >
+          <Send data-icon="inline-start" />
+          发布
+        </Button>
+      )}
+      <Button
+        size="sm"
+        data-size="toolbar"
+        variant="ghost"
+        disabled={locked || !canFavorite}
+        title={
+          kind === "document" && selected.length > 50
+            ? "文档一次最多收藏50项"
+            : undefined
+        }
+        onClick={() =>
+          void command(
+            "favorite",
+            selected,
+            !selected.every((card) => card.favorite),
+          )
+        }
+      >
+        <Star data-icon="inline-start" />
+        {selected.length > 0 && selected.every((card) => card.favorite)
+          ? "取消收藏"
+          : "收藏"}
+      </Button>
+      <Button
+        size="sm"
+        data-size="toolbar"
+        ref={batchToolbar}
+        variant="ghost"
+        disabled={locked}
+        onClick={() => {
+          setBatch(false);
+          onBatchMode(false);
+          setChosen([]);
+        }}
+      >
+        <X data-icon="inline-start" />
+        取消选择
+      </Button>
     </Toolbar>
+  );
+  const batchAction = (
+    <AssetToolbarButton
+      ref={batchToolbar}
+      label="批量操作"
+      icon={ListChecks}
+      disabled={locked || !page || (!!error && !tailError)}
+      onClick={() => {
+        setBatch(true);
+        onBatchMode(true);
+      }}
+    />
   );
   return (
     <div className="grid min-w-0 gap-5">
-      <PageToolbar inHeader={!batch} slot="actions">
-        {toolbar}
-      </PageToolbar>
+      {batch ? (
+        toolbar
+      ) : (
+        <Toolbar aria-label="生成历史操作" className="empty:hidden">
+          <PageToolbar inHeader slot="actions">
+            {batchAction}
+          </PageToolbar>
+        </Toolbar>
+      )}
       {intent && !deleting && (
         <Button
           disabled={writing}

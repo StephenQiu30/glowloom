@@ -257,7 +257,6 @@ function WorkspaceScope({
                   }
                 }}
                 aria-label="生成内容类型"
-                className="max-w-full gap-0"
               >
                 {assetKinds
                   .filter((item) => view !== "motion" || item.id !== "document")
@@ -282,7 +281,6 @@ function WorkspaceScope({
                   if (value) setCollection(value as "current" | "legacy");
                 }}
                 aria-label="画布类型"
-                className="gap-0"
               >
                 <ToggleGroupItem value="current" disabled={locked}>
                   画布
