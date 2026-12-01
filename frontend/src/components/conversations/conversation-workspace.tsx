@@ -261,7 +261,7 @@ export function ConversationWorkspace({
       c.error ||
       c.connection !== "connected" ||
       c.unresolved.length > 0 ? (
-        <div className="mx-auto mb-3 w-full max-w-[800px] empty:hidden">
+        <div className="mx-auto mb-3 w-full max-w-[860px] empty:hidden">
           <FeedbackNotice
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}
             message={
@@ -307,7 +307,7 @@ export function ConversationWorkspace({
         className={cn(
           "mx-auto w-full shrink-0",
           alternateComposer && "conversation-direct-surface",
-          welcome ? "max-w-[800px]" : "max-w-[1014px]",
+          welcome ? "max-w-[860px]" : "max-w-[1014px]",
         )}
       >
         {c.modelCatalogError && !alternateComposer && (

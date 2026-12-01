@@ -70,7 +70,7 @@ export function ConversationWelcome({
       <div
         className={cn(
           styles.content,
-          "mx-auto flex w-full max-w-[880px] flex-col",
+          "mx-auto flex w-full max-w-[740px] flex-col",
           showStarters
             ? styles.withStarters
             : "md:pt-[clamp(4rem,calc(30dvh-2.5rem),18rem)]",
@@ -78,7 +78,10 @@ export function ConversationWelcome({
       >
         <h1
           id="conversation-welcome-title"
-          className={cn(styles.heading, "text-center font-medium")}
+          className={cn(
+            styles.heading,
+            "text-center font-medium tracking-tight",
+          )}
         >
           你好，想创作什么？
         </h1>
@@ -101,51 +104,57 @@ export function ConversationWelcome({
                 <li key={name} className="min-w-0">
                   <Card
                     data-variant="media"
-                    className="h-full gap-0 rounded-2xl border border-border/60 bg-card/60 p-2 transition-colors hover:border-border hover:bg-accent/40"
+                    className="group/starter h-full gap-0 overflow-hidden rounded-2xl border border-border/60 bg-card/75 p-0 transition-colors hover:border-border hover:bg-accent/40"
                   >
                     <div
                       className={cn(
                         styles.cover,
-                        "relative overflow-hidden rounded-xl bg-muted",
+                        "relative overflow-hidden bg-muted",
                       )}
                     >
                       <Image
                         src={cover}
                         alt=""
                         fill
-                        sizes="(min-width: 1060px) 280px, (min-width: 768px) 30vw, 46vw"
-                        className="object-cover"
+                        sizes="(min-width: 1060px) 240px, (min-width: 768px) 30vw, 46vw"
+                        className="object-cover transition-transform duration-300 group-hover/starter:scale-[1.03]"
                       />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-card via-card/55 to-transparent"
+                      />
+                      <Badge
+                        variant="secondary"
+                        className="absolute bottom-2 left-3 z-10 h-5 rounded-md bg-background/70 px-1.5 text-[11px] font-normal text-foreground/90 backdrop-blur-xs"
+                      >
+                        热门技能
+                      </Badge>
                       {hasVideo ? (
                         <span
                           aria-hidden="true"
-                          className="absolute top-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-background/60 text-foreground backdrop-blur-xs"
+                          className="absolute top-2.5 right-2.5 z-10 inline-flex size-6 items-center justify-center rounded-full bg-background/55 text-foreground backdrop-blur-xs"
                         >
                           <Play className="size-3 fill-current" />
                         </span>
                       ) : null}
                     </div>
-                    <CardHeader className={cn(styles.details, "px-1 pt-2.5")}>
-                      <Badge
-                        variant="secondary"
-                        className="col-span-full mb-1 h-5 w-fit px-1.5 text-[11px] font-normal"
-                      >
-                        热门技能
-                      </Badge>
+                    <CardHeader
+                      className={cn(
+                        styles.details,
+                        "gap-y-1.5 px-3.5 pt-2 pb-3.5",
+                      )}
+                    >
                       <CardTitle className="truncate text-sm font-medium">
                         {name}
                       </CardTitle>
-                      <CardDescription className="col-span-full line-clamp-2 text-xs">
-                        {description}
-                      </CardDescription>
                       <CardAction
-                        className={cn(styles.action, "col-start-2 row-start-2")}
+                        className={cn(styles.action, "col-start-2 row-start-1")}
                       >
                         <Button
                           type="button"
                           variant={chosen ? "secondary" : "outline"}
                           size="sm"
-                          className="h-7 rounded-full px-3 text-xs"
+                          className="h-7 rounded-full border-border/80 bg-background/40 px-3 text-xs"
                           disabled={disabled}
                           aria-label={`${action}：${name}`}
                           aria-pressed={skill ? Boolean(chosen) : undefined}
@@ -156,6 +165,9 @@ export function ConversationWelcome({
                           {chosen ? <Check data-icon="inline-end" /> : null}
                         </Button>
                       </CardAction>
+                      <CardDescription className="col-span-full line-clamp-2 text-xs leading-relaxed">
+                        {description}
+                      </CardDescription>
                     </CardHeader>
                   </Card>
                 </li>
