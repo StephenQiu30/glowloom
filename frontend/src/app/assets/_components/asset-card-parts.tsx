@@ -4,9 +4,14 @@ import { cn } from "cn";
 import { Scan } from "lucide-react";
 
 const coverVariants = cva(
-  "relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[var(--radius-panel)] text-workspace-muted-foreground",
+  "relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl text-workspace-muted-foreground transition-colors",
   {
-    variants: { variant: { default: "bg-muted", create: "bg-card" } },
+    variants: {
+      variant: {
+        default: "bg-card ring-1 ring-border/70",
+        create: "border border-dashed border-border/70 bg-card/90",
+      },
+    },
     defaultVariants: { variant: "default" },
   },
 );

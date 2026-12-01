@@ -107,7 +107,10 @@ export function ApplicationLoading({
             <Skeleton className="size-6" />
             <BrandMark />
           </div>
-          <Skeleton className="h-9 w-28 rounded-xl md:w-36" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 w-24 rounded-lg max-xl:hidden" />
+            <Skeleton className="h-9 w-28 rounded-lg" />
+          </div>
         </div>
         <div className="product-main application-loading-body">
           <PageLoading

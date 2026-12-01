@@ -69,9 +69,10 @@ export function ProductNavigation({
           showSearch={
             !hideSearch &&
             screen !== "home" &&
+            screen !== "ai-tools" &&
             (!adminSection || !header.isMobile || Boolean(header.search))
           }
-          showUtilities={!adminSection || screen === "analytics"}
+          showUtilities
           showCanvasHistory={screen !== "assets" && screen !== "conversations"}
         />
         {children}

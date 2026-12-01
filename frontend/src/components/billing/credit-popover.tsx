@@ -71,7 +71,7 @@ export function CreditPopover({
             canvasScopeID
               ? "canvas-toolbar-button tabular-nums"
               : navigation
-                ? "product-credit-action tabular-nums max-md:h-11 max-md:w-11 max-md:px-0"
+                ? "product-credit-action tabular-nums max-md:h-11 max-md:w-11 max-md:px-0 md:min-w-[4.75rem] md:justify-center"
                 : "max-[359px]:hidden max-md:size-11 max-md:p-0"
           }
         >

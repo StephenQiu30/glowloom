@@ -84,12 +84,16 @@ export function HistoryResultCard({
     >
       <Button
         variant="ghost"
+        data-variant="asset-card"
         disabled={disabled}
         aria-pressed={batch ? checked : undefined}
         className="h-auto w-full min-w-0 flex-col items-stretch gap-2 overflow-hidden p-0 text-left font-normal"
         onClick={batch ? onToggle : onOpen}
       >
-        <span className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-muted">
+        <span
+          data-asset-cover
+          className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-card ring-1 ring-border/70"
+        >
           {media ? (
             <ProjectMediaPreview
               projectID={card.task.project_id}
@@ -102,16 +106,14 @@ export function HistoryResultCard({
             <Icon className="size-8 text-muted-foreground" aria-hidden="true" />
           )}
         </span>
-        <span className="line-clamp-2 w-full text-sm break-words whitespace-normal">
+        <span className="line-clamp-1 w-full truncate text-xs font-medium text-foreground">
           {title}
         </span>
-        <span className="w-full truncate text-xs text-muted-foreground">
+        <span className="w-full truncate text-[11px] text-muted-foreground">
           {[generationStatusLabel(card.task), metadata]
             .filter(Boolean)
-            .join(" · ")}
-        </span>
-        <span className="w-full truncate text-xs text-muted-foreground">
-          {new Date(card.task.create_time).toLocaleString("zh-CN")}
+            .join(" · ") ||
+            new Date(card.task.create_time).toLocaleString("zh-CN")}
         </span>
       </Button>
       {batch ? (

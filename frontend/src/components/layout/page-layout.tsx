@@ -4,11 +4,15 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
 } from "react";
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import { cn } from "cn";
 import type { PageSearch } from "./product-search";
 import { resolveAdminSection, type Screen } from "./routes";
@@ -42,7 +46,7 @@ export function PageLayout({
 }) {
   const setOptions = useContext(PageOptionsContext);
   const owner = useRef(Symbol("page"));
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     if (!setOptions) return;
     const id = owner.current;
     setOptions({ owner: id, screen, search, hideSearch });

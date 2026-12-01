@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import type { PageSearch } from "./product-search";
 
@@ -55,25 +56,26 @@ export function ProductInlineSearch({ search }: { search: PageSearch }) {
   }, [search.disabled]);
   if (!expanded && !search.value)
     return (
-      <Button
-        ref={trigger}
-        variant="ghost"
-        size="icon"
-        data-size="toolbar-icon"
-        aria-label={search.label}
-        aria-keyshortcuts="Meta+K Control+K"
-        disabled={search.disabled}
-        onClick={() => setExpanded(true)}
-      >
-        <Search />
-      </Button>
+      <ButtonGroup>
+        <Button
+          ref={trigger}
+          variant="outline"
+          size="icon-lg"
+          aria-label={search.label}
+          aria-keyshortcuts="Meta+K Control+K"
+          disabled={search.disabled}
+          onClick={() => setExpanded(true)}
+        >
+          <Search aria-hidden="true" />
+        </Button>
+      </ButtonGroup>
     );
   return (
     <InputGroup
       role="search"
       data-inline-page-search
       aria-label={search.label}
-      className="h-(--toolbar-control-size) w-[min(240px,45vw)] gap-1 px-2 max-[360px]:w-[calc(100vw-180px)] min-[361px]:max-md:w-[min(240px,calc(100vw-224px))]"
+      className="h-9 w-[min(240px,45vw)] gap-1 rounded-full px-3 max-[360px]:w-[calc(100vw-180px)] min-[361px]:max-md:w-[min(240px,calc(100vw-224px))]"
     >
       <Search
         className="size-4 shrink-0 text-muted-foreground"

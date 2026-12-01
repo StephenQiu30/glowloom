@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { batchSubjects, exportSubjects } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -414,20 +415,21 @@ function SubjectLibrary({
             </Button>
           </ToolbarGroup>
         ) : toolbarInHeader ? (
-          <Button
-            size="icon"
-            data-size="toolbar-icon"
-            aria-label="批量操作"
-            ref={batchTrigger}
-            variant="ghost"
-            disabled={locked}
-            onClick={() => {
-              setBatch(true);
-              setSelected([]);
-            }}
-          >
-            <ListChecks />
-          </Button>
+          <ButtonGroup>
+            <Button
+              size="icon-lg"
+              aria-label="批量操作"
+              ref={batchTrigger}
+              variant="outline"
+              disabled={locked}
+              onClick={() => {
+                setBatch(true);
+                setSelected([]);
+              }}
+            >
+              <ListChecks aria-hidden="true" />
+            </Button>
+          </ButtonGroup>
         ) : null}
       </PageToolbar>
       {writeError ? (

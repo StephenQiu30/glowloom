@@ -3,6 +3,7 @@
 import type { ComponentProps } from "react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   Tooltip,
   TooltipContent,
@@ -12,25 +13,23 @@ import {
 export function AssetToolbarButton({
   label,
   icon: Icon,
+  variant = "outline",
+  size = "icon-lg",
   ...props
 }: Omit<ComponentProps<typeof Button>, "children"> & {
   label: string;
   icon: LucideIcon;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          data-size="toolbar-icon"
-          aria-label={label}
-          {...props}
-        >
-          <Icon data-icon="inline-start" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <ButtonGroup>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant={variant} size={size} aria-label={label} {...props}>
+            <Icon aria-hidden="true" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </ButtonGroup>
   );
 }

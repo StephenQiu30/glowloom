@@ -38,6 +38,7 @@ export function ProductHeader({
   navigationTriggerRef?: Ref<HTMLButtonElement>;
   onOpenNavigation: () => void;
 } & ProductHeaderActionsProps) {
+  const stackMobileActions = isMobile && !inlineNavigation;
   const navigation = (
     <div key="navigation" className="product-header-toolbar" ref={toolbarRef} />
   );
@@ -52,6 +53,7 @@ export function ProductHeader({
     <ProductHeaderActions
       key="common"
       search={search}
+      pageActions={stackMobileActions ? undefined : pageActions}
       showSearch={showSearch && !replaceBase}
       showUtilities={showUtilities}
       showCanvasHistory={showCanvasHistory}
@@ -87,9 +89,9 @@ export function ProductHeader({
           </>
         ) : null}
       </div>
-      {isMobile && !inlineNavigation
+      {stackMobileActions
         ? [common, navigation, pageActions]
-        : [navigation, pageActions, common]}
+        : [navigation, common]}
     </div>
   );
 }

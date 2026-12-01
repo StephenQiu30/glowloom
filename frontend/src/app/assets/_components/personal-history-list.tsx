@@ -584,7 +584,7 @@ export function PersonalHistoryList({
     </Toolbar>
   );
   return (
-    <div className="grid min-w-0 gap-6">
+    <div className="grid min-w-0 gap-5">
       <PageToolbar inHeader={!batch} slot="actions">
         {toolbar}
       </PageToolbar>
@@ -665,7 +665,7 @@ export function PersonalHistoryList({
                 清除全部条件
               </Button>
             ) : (
-              <Button asChild>
+              <Button asChild className="rounded-full px-5">
                 <Link href="/">开始创作</Link>
               </Button>
             )
@@ -676,15 +676,15 @@ export function PersonalHistoryList({
         <section
           key={group.date}
           aria-labelledby={`history-date-${group.date}`}
-          className="grid min-w-0 gap-4"
+          className="grid min-w-0 gap-3"
         >
           <h2
             id={`history-date-${group.date}`}
-            className="text-2xl leading-8 font-normal"
+            className="text-xl leading-7 font-medium tracking-[-0.01em]"
           >
             {group.title}
           </h2>
-          <div className="resource-card-grid">
+          <div className="resource-card-grid asset-history-grid">
             {group.cards.map((card) => (
               <HistoryResultCard
                 key={card.key}

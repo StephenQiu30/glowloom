@@ -1,21 +1,40 @@
 .collection-filter-bar {
-  --toolbar-control-size: var(--ui-control-size-default);
+  --toolbar-control-size: var(--ui-control-size-standard);
   display: flex;
   min-width: 0;
   min-height: var(--toolbar-control-size);
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--secondary-tab-gap);
+  gap: var(--spacing);
 }
 .collection-filter-bar [data-slot="toggle-group-item"] {
+  height: var(--toolbar-control-size);
   padding-inline: var(--secondary-tab-padding-inline);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-control);
+  font-weight: 400;
+  transition: color var(--ui-motion-duration-fast) var(--ui-motion-ease);
+}
+.collection-filter-bar [data-slot="toggle-group-item"]:hover {
+  background: transparent;
+  color: var(--foreground);
+}
+.collection-filter-bar
+  [data-slot="toggle-group-item"]:is([data-state="on"], [aria-checked="true"]) {
+  background: transparent;
+  color: var(--foreground);
+  font-weight: 500;
 }
 .collection-filter-bar > [data-slot="separator"] {
-  block-size: var(--ui-icon-size);
+  block-size: 14px;
+  margin-inline: calc(var(--spacing) * 2);
   align-self: center;
 }
 .collection-filter-bar > [data-slot="toolbar-group"] {
   max-inline-size: 100%;
+  gap: var(--spacing);
 }
 @media (max-width: 767px), (pointer: coarse) {
   .collection-filter-bar {
