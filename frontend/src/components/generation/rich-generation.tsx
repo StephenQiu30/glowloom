@@ -5,7 +5,6 @@ import { GenerationCredits, useGenerationCredits } from "./generation-credits";
 import dynamic from "next/dynamic";
 import { modelsForCreation, creationModeLabel } from "./creation-contract";
 import { creationTypes } from "./creation-types";
-import { ComposerSurface } from "./composer-surface";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 
@@ -17,14 +16,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
-import {
-  ArrowUp,
-  AtSign,
-  LoaderCircle,
-  Maximize2,
-  Minimize2,
-  RefreshCw,
-} from "lucide-react";
+import { ArrowUp, AtSign, LoaderCircle, RefreshCw } from "lucide-react";
 import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
 
 import {
@@ -567,7 +559,6 @@ function EditorWorkspace({
         ? (initialCurrent.submission.operation_id ?? null)
         : null,
     ),
-    [full, setFull] = useState(false),
     [revision, setRevision] = useState(snapshot.revision),
     [saveState, setSaveState] = useState("已保存"),
     [suspended, setSuspended] = useState(false),
@@ -1491,7 +1482,6 @@ function EditorWorkspace({
         authorized={sourceReady}
         compact={compact}
         canvasLayout={presentation === "canvas"}
-        expanded={full}
         home={presentation === "home"}
         assistant={presentation === "assistant"}
         canvasSources={canvas?.referenceSources ?? referenceSources}
@@ -1818,221 +1808,382 @@ function EditorWorkspace({
       />
     );
   return (
-    <ComposerSurface
-      expanded={full}
-      onExpandedChange={(open) => {
-        if (!open && sessionRef.current?.composing) return;
-        setFull(open);
-      }}
-      title={editorLabel}
+    <div
+      role="region"
+      aria-label={editorLabel}
+      data-presentation={presentation}
+      className={cn(
+        "mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4",
+        compact && "gap-2",
+      )}
     >
-      <div
-        role="region"
-        aria-label={editorLabel}
-        data-expanded={full || undefined}
-        data-presentation={presentation}
-        className={cn(
-          "mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4",
-          compact && "gap-2",
-          full && (compact ? "flex-1" : "max-h-full overflow-y-auto p-4"),
-        )}
-      >
-        {presentation === "home" && result}
-        {canvasToolbar}
-        {(!compact || (presentation === "home" && full)) && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span role="status" className="text-sm text-muted-foreground">
-              {canvas ? "随画布保存" : saveState} · r{revision}
-            </span>
-            {!compact && (
-              <Button variant="ghost" onClick={() => setFull((v) => !v)}>
-                {full ? "收起编辑器" : "展开编辑器"}
-              </Button>
-            )}
+      {presentation === "home" && result}
+      {canvasToolbar}
+      {!compact && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span role="status" className="text-sm text-muted-foreground">
+            {canvas ? "随画布保存" : saveState} · r{revision}
+          </span>
+          <Button
+            variant="outline"
+            disabled={pending || (presentation === "home" && frozen)}
+            onClick={() =>
+              void run(async () => {
+                await flush();
+              })
+            }
+          >
+            保存草稿
+          </Button>
+          {!canvas && (
             <Button
-              variant="outline"
-              disabled={pending || (presentation === "home" && frozen)}
+              variant="ghost"
+              disabled={pending || frozen}
+              onClick={() => void loadDrafts()}
+            >
+              找回草稿
+            </Button>
+          )}
+        </div>
+      )}
+      {draftsLoaded && !compact && (
+        <div className="rounded border p-3" aria-label="服务端草稿">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              {drafts.length ? "选择要恢复的草稿" : "暂无保存草稿"}
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDraftsLoaded(false)}
+            >
+              收起草稿
+            </Button>
+          </div>
+          {draftCursor && (
+            <Button
               onClick={() =>
                 void run(async () => {
-                  await flush();
+                  const page = await listPromptDrafts({
+                    pid: projectID,
+                    cursor: draftCursor,
+                  });
+                  setDrafts((v) => [...v, ...(page.items ?? [])]);
+                  setDraftCursor(page.next_cursor);
                 })
               }
             >
-              保存草稿
+              更多草稿
             </Button>
-            {!canvas && (
-              <Button
-                variant="ghost"
-                disabled={pending || frozen}
-                onClick={() => void loadDrafts()}
-              >
-                找回草稿
-              </Button>
-            )}
-          </div>
-        )}
-        {draftsLoaded && (presentation !== "home" || full) && (
-          <div className="rounded border p-3" aria-label="服务端草稿">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm text-muted-foreground">
-                {drafts.length ? "选择要恢复的草稿" : "暂无保存草稿"}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDraftsLoaded(false)}
-              >
-                收起草稿
-              </Button>
-            </div>
-            {draftCursor && (
-              <Button
-                onClick={() =>
-                  void run(async () => {
-                    const page = await listPromptDrafts({
-                      pid: projectID,
-                      cursor: draftCursor,
-                    });
-                    setDrafts((v) => [...v, ...(page.items ?? [])]);
-                    setDraftCursor(page.next_cursor);
-                  })
-                }
-              >
-                更多草稿
-              </Button>
-            )}
-            {drafts.map((d) => (
-              <Button
-                key={d.draft_id}
-                variant="ghost"
-                disabled={frozen || pending}
-                onClick={() =>
-                  void run(async () => {
-                    await flush();
-                    onOpen(d.draft_id!);
-                  })
-                }
-              >
-                草稿 {d.draft_id?.slice(0, 8)} · r{d.revision}
-              </Button>
-            ))}
-          </div>
-        )}
-        {branches.length > 0 && (
-          <div className="space-y-2 rounded border p-3">
-            <p>发现 {branches.length} 份本地分支；请选择，不会自动覆盖。</p>
-            {branches.map((b) => (
-              <div key={b.replicaId} className="flex flex-wrap gap-2">
-                <span>
-                  {b.inputRecovery
-                    ? "登录过期前的文字（参考素材与生成设置需重新选择）"
-                    : `分支 ${b.replicaId.slice(0, 8)} · 基线 r${b.serverRevision}`}
-                </span>
-                <Button disabled={frozen} onClick={() => void recover(b)}>
-                  恢复此分支
-                </Button>
-                <Button
-                  disabled={frozen || !!canvas || b.inputRecovery}
-                  onClick={() => void run(() => copyDraft(b.snapshot.draft))}
-                >
-                  保留为副本
-                </Button>
-                <Button
-                  disabled={frozen}
-                  variant="ghost"
-                  onClick={() =>
-                    void run(async () => {
-                      if (!(await branchJournal.remove(b)))
-                        throw new Error(
-                          "此分支刚有新修改，未删除。请重新读取。",
-                        );
-                      setBranches((v) =>
-                        v.filter((x) => x.replicaId !== b.replicaId),
-                      );
-                    })
-                  }
-                >
-                  丢弃此分支
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-        {presentation === "assistant" ? (
-          <InputGroup
-            data-variant="composer"
-            className="creation-input-surface canvas-assistant-composer"
-          >
-            <div
-              data-slot="input-group-control"
-              className="canvas-assistant-prompt"
+          )}
+          {drafts.map((d) => (
+            <Button
+              key={d.draft_id}
+              variant="ghost"
+              disabled={frozen || pending}
+              onClick={() =>
+                void run(async () => {
+                  await flush();
+                  onOpen(d.draft_id!);
+                })
+              }
             >
-              {promptControl}
+              草稿 {d.draft_id?.slice(0, 8)} · r{d.revision}
+            </Button>
+          ))}
+        </div>
+      )}
+      {branches.length > 0 && (
+        <div className="space-y-2 rounded border p-3">
+          <p>发现 {branches.length} 份本地分支；请选择，不会自动覆盖。</p>
+          {branches.map((b) => (
+            <div key={b.replicaId} className="flex flex-wrap gap-2">
+              <span>
+                {b.inputRecovery
+                  ? "登录过期前的文字（参考素材与生成设置需重新选择）"
+                  : `分支 ${b.replicaId.slice(0, 8)} · 基线 r${b.serverRevision}`}
+              </span>
+              <Button disabled={frozen} onClick={() => void recover(b)}>
+                恢复此分支
+              </Button>
+              <Button
+                disabled={frozen || !!canvas || b.inputRecovery}
+                onClick={() => void run(() => copyDraft(b.snapshot.draft))}
+              >
+                保留为副本
+              </Button>
+              <Button
+                disabled={frozen}
+                variant="ghost"
+                onClick={() =>
+                  void run(async () => {
+                    if (!(await branchJournal.remove(b)))
+                      throw new Error("此分支刚有新修改，未删除。请重新读取。");
+                    setBranches((v) =>
+                      v.filter((x) => x.replicaId !== b.replicaId),
+                    );
+                  })
+                }
+              >
+                丢弃此分支
+              </Button>
             </div>
-            <ComposerToolbar
-              aria-label="生成工具"
-              className="canvas-assistant-tools"
+          ))}
+        </div>
+      )}
+      {presentation === "assistant" ? (
+        <InputGroup
+          data-variant="composer"
+          className="creation-input-surface canvas-assistant-composer"
+        >
+          <div
+            data-slot="input-group-control"
+            className="canvas-assistant-prompt"
+          >
+            {promptControl}
+          </div>
+          <ComposerToolbar
+            aria-label="生成工具"
+            className="canvas-assistant-tools"
+          >
+            {referenceControls}
+            {voiceControls}
+            {headerActions}
+            <ComposerToolbarButton
+              aria-label="引用参考"
+              size="icon"
+              disabled={frozen || !session}
+              onClick={() =>
+                session?.editor
+                  .chain()
+                  .focus(undefined, { scrollIntoView: false })
+                  .insertContent("@")
+                  .run()
+              }
+            >
+              <AtSign />
+            </ComposerToolbarButton>
+            {modelControl}
+            {toolbarParameters}
+            <ComposerToolbarActions>
+              {creditDisplay}
+              <ComposerToolbarButton
+                className="rounded-full"
+                size="icon"
+                variant="default"
+                aria-label={
+                  current.submission
+                    ? current.submission.state === "accepted"
+                      ? "继续创作"
+                      : "查看报价"
+                    : "发送消息"
+                }
+                title={
+                  current.submission?.state === "accepted"
+                    ? "继续创作"
+                    : current.submission
+                      ? "查看费用"
+                      : "检查费用并发送"
+                }
+                disabled={
+                  pending ||
+                  confirmUnknown ||
+                  (!current.submission &&
+                    (!session ||
+                      frozen ||
+                      !draft.document.content.some((p) =>
+                        p.content?.some(
+                          (n) =>
+                            n.type === "reference" ||
+                            (n.type === "text" && n.text.trim()),
+                        ),
+                      )))
+                }
+                onClick={() =>
+                  current.submission
+                    ? current.submission.state === "accepted"
+                      ? void resolve("acknowledge_result")
+                      : setQuoteReviewOpen(true)
+                    : void getQuote()
+                }
+              >
+                {pending ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <ArrowUp />
+                )}
+              </ComposerToolbarButton>
+            </ComposerToolbarActions>
+          </ComposerToolbar>
+        </InputGroup>
+      ) : compact ? (
+        <InputGroup
+          data-variant="composer"
+          className={
+            presentation === "home"
+              ? "creation-input-surface creation-composer creation-composer-ready"
+              : "flex-col items-stretch gap-1"
+          }
+        >
+          <div
+            className={cn(
+              presentation === "home" ? "creation-ready-body" : "min-w-0",
+              presentation === "canvas" && "flex min-h-0 flex-1 flex-col",
+            )}
+          >
+            <InputGroupAddon
+              align="block-start"
+              className={
+                presentation === "home"
+                  ? "creation-reference-tools"
+                  : "items-start px-4 pt-4"
+              }
             >
               {referenceControls}
               {voiceControls}
-              {headerActions}
-              <ComposerToolbarButton
-                aria-label="引用参考"
-                size="icon"
-                disabled={frozen || !session}
-                onClick={() =>
-                  session?.editor
-                    .chain()
-                    .focus(undefined, { scrollIntoView: false })
-                    .insertContent("@")
-                    .run()
+              {presentation !== "home" && headerActions}
+            </InputGroupAddon>
+            <div
+              data-slot="input-group-control"
+              className={cn(
+                presentation === "home"
+                  ? "creation-ready-prompt"
+                  : "min-h-20 w-full flex-1 px-4 py-2 [&_.tiptap]:min-h-16 [&_.tiptap]:outline-none",
+                presentation === "canvas" &&
+                  "max-h-80 min-h-0 [scrollbar-width:none] overflow-y-auto overscroll-contain",
+              )}
+            >
+              {promptControl}
+            </div>
+          </div>
+          <ComposerToolbar
+            aria-label="生成工具"
+            className={
+              presentation === "home"
+                ? "creation-tools"
+                : "flex-wrap gap-1 px-3 pt-1 pb-3"
+            }
+          >
+            <div
+              className={
+                presentation === "home" ? "creation-option-tools" : "contents"
+              }
+            >
+              <div
+                className={
+                  presentation === "home"
+                    ? "creation-primary-tools"
+                    : "contents"
                 }
               >
-                <AtSign />
-              </ComposerToolbarButton>
-              {modelControl}
+                {presentation === "home" && headerActions}
+                {modelControl}
+              </div>
               {toolbarParameters}
-              <ComposerToolbarActions>
-                {creditDisplay}
+              {seed.creationType === "music" && model ? (
+                <Select
+                  value={draft.mode ?? "music_song"}
+                  disabled={frozen || !session}
+                  onValueChange={(mode) =>
+                    selectMode(draft.modelVersion!, mode)
+                  }
+                >
+                  <ComposerSelectTrigger
+                    aria-label="音乐模式"
+                    className="w-auto"
+                  >
+                    <SelectValue />
+                  </ComposerSelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
+                    <SelectGroup>
+                      {availableModelModes(model).map((mode) => (
+                        <SelectItem key={mode} value={mode}>
+                          {creationModeLabel(mode)}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              ) : seed.creationType === "music" ? (
+                <span className="px-2 text-xs text-muted-foreground">
+                  {creationModeLabel(draft.mode ?? "music_song")}
+                </span>
+              ) : seed.creationType === "audio" ? (
+                <span className="px-2 text-xs text-muted-foreground">
+                  {creationModeLabel(draft.mode ?? "text2audio")}
+                </span>
+              ) : (
+                presentation !== "home" &&
+                draft.mode && (
+                  <Badge variant="secondary">
+                    {creationModeLabel(draft.mode)}
+                  </Badge>
+                )
+              )}
+              {!textOnlyAudio &&
+                !["avatar", "motion"].includes(seed.creationType ?? "") && (
+                  <ComposerToolbarButton
+                    aria-label="提及素材或主体"
+                    size="icon"
+                    disabled={frozen || !session}
+                    onClick={() =>
+                      session?.editor
+                        .chain()
+                        .focus(undefined, { scrollIntoView: false })
+                        .insertContent("@")
+                        .run()
+                    }
+                  >
+                    <AtSign />
+                  </ComposerToolbarButton>
+                )}
+              {presentation === "home" && projectControl}
+            </div>
+            <ComposerToolbarActions>
+              {creditDisplay}
+              {current.submission ? (
+                <ComposerToolbarButton
+                  size="sm"
+                  className="shrink-0"
+                  variant="default"
+                  disabled={pending}
+                  onClick={() =>
+                    current.submission?.state === "accepted"
+                      ? void resolve("acknowledge_result")
+                      : setQuoteReviewOpen(true)
+                  }
+                >
+                  {current.submission.state === "accepted"
+                    ? "继续创作"
+                    : presentation === "canvas"
+                      ? "确认生成"
+                      : "查看报价"}
+                </ComposerToolbarButton>
+              ) : (
                 <ComposerToolbarButton
                   className="rounded-full"
                   size="icon"
                   variant="default"
-                  aria-label={
-                    current.submission
-                      ? current.submission.state === "accepted"
-                        ? "继续创作"
-                        : "查看报价"
-                      : "发送消息"
-                  }
+                  aria-label={presentation === "canvas" ? "生成" : "检查费用"}
                   title={
-                    current.submission?.state === "accepted"
-                      ? "继续创作"
-                      : current.submission
-                        ? "查看费用"
-                        : "检查费用并发送"
+                    presentation === "canvas"
+                      ? "生成"
+                      : presentation === "home" && !canQuote
+                        ? (issues[0] ?? "请等待素材及费用可用")
+                        : "检查费用并继续"
                   }
                   disabled={
                     pending ||
                     confirmUnknown ||
-                    (!current.submission &&
-                      (!session ||
-                        frozen ||
-                        !draft.document.content.some((p) =>
-                          p.content?.some(
-                            (n) =>
-                              n.type === "reference" ||
-                              (n.type === "text" && n.text.trim()),
-                          ),
-                        )))
+                    ((presentation === "canvas" || presentation === "home") &&
+                      !canQuote)
                   }
-                  onClick={() =>
-                    current.submission
-                      ? current.submission.state === "accepted"
-                        ? void resolve("acknowledge_result")
-                        : setQuoteReviewOpen(true)
-                      : void getQuote()
-                  }
+                  onClick={() => void getQuote()}
                 >
                   {pending ? (
                     <LoaderCircle className="animate-spin" />
@@ -2040,568 +2191,359 @@ function EditorWorkspace({
                     <ArrowUp />
                   )}
                 </ComposerToolbarButton>
-              </ComposerToolbarActions>
-            </ComposerToolbar>
-          </InputGroup>
-        ) : compact ? (
-          <InputGroup
-            data-variant="composer"
-            className={cn(
-              presentation === "home"
-                ? "creation-input-surface creation-composer creation-composer-ready"
-                : "flex-col items-stretch gap-1",
-              full && "flex-1",
-            )}
-          >
-            <div
-              className={cn(
-                presentation === "home" ? "creation-ready-body" : "min-w-0",
-                presentation !== "home" &&
-                  (full
-                    ? "flex flex-1 flex-col"
-                    : presentation === "canvas" &&
-                      "flex min-h-0 flex-1 flex-col"),
               )}
-            >
-              {presentation === "home" && (
-                <ComposerToolbarButton
-                  aria-label={full ? "收起编辑器" : "展开编辑器"}
-                  title={full ? "收起编辑器" : "展开编辑器"}
-                  size="icon"
-                  className="creation-expand"
-                  onClick={() => setFull((value) => !value)}
-                >
-                  {full ? <Minimize2 /> : <Maximize2 />}
-                </ComposerToolbarButton>
-              )}
-              <InputGroupAddon
-                align="block-start"
-                className={
-                  presentation === "home"
-                    ? "creation-reference-tools"
-                    : "items-start px-4 pt-4"
-                }
-              >
-                {referenceControls}
-                {voiceControls}
-                {presentation !== "home" && headerActions}
-                {presentation !== "home" && (
-                  <ComposerToolbarButton
-                    aria-label={full ? "收起编辑器" : "展开编辑器"}
-                    size="icon"
-                    className="ml-auto"
-                    onClick={() => setFull((value) => !value)}
-                  >
-                    {full ? <Minimize2 /> : <Maximize2 />}
-                  </ComposerToolbarButton>
-                )}
-              </InputGroupAddon>
-              <div
-                data-slot="input-group-control"
-                className={cn(
-                  presentation === "home"
-                    ? "creation-ready-prompt"
-                    : "min-h-20 w-full flex-1 px-4 py-2 [&_.tiptap]:min-h-16 [&_.tiptap]:outline-none",
-                  presentation === "canvas" &&
-                    "max-h-80 min-h-0 [scrollbar-width:none] overflow-y-auto overscroll-contain",
-                  full &&
-                    "max-h-none min-h-20 flex-1 overflow-y-auto [&_.tiptap]:max-h-none [&_.tiptap]:min-h-full [&_.tiptap]:overflow-visible",
-                )}
-              >
-                {promptControl}
-              </div>
-            </div>
-            <ComposerToolbar
-              aria-label="生成工具"
-              className={
-                presentation === "home"
-                  ? "creation-tools"
-                  : "flex-wrap gap-1 px-3 pt-1 pb-3"
-              }
-            >
-              <div
-                className={
-                  presentation === "home" ? "creation-option-tools" : "contents"
-                }
-              >
-                <div
-                  className={
-                    presentation === "home"
-                      ? "creation-primary-tools"
-                      : "contents"
-                  }
-                >
-                  {presentation === "home" && headerActions}
-                  {modelControl}
-                </div>
-                {toolbarParameters}
-                {seed.creationType === "music" && model ? (
-                  <Select
-                    value={draft.mode ?? "music_song"}
-                    disabled={frozen || !session}
-                    onValueChange={(mode) =>
-                      selectMode(draft.modelVersion!, mode)
-                    }
-                  >
-                    <ComposerSelectTrigger
-                      aria-label="音乐模式"
-                      className="w-auto"
-                    >
-                      <SelectValue />
-                    </ComposerSelectTrigger>
-                    <SelectContent
-                      position="popper"
-                      align="start"
-                      sideOffset={4}
-                      collisionPadding={8}
-                    >
-                      <SelectGroup>
-                        {availableModelModes(model).map((mode) => (
-                          <SelectItem key={mode} value={mode}>
-                            {creationModeLabel(mode)}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                ) : seed.creationType === "music" ? (
-                  <span className="px-2 text-xs text-muted-foreground">
-                    {creationModeLabel(draft.mode ?? "music_song")}
-                  </span>
-                ) : seed.creationType === "audio" ? (
-                  <span className="px-2 text-xs text-muted-foreground">
-                    {creationModeLabel(draft.mode ?? "text2audio")}
-                  </span>
-                ) : (
-                  presentation !== "home" &&
-                  draft.mode && (
-                    <Badge variant="secondary">
-                      {creationModeLabel(draft.mode)}
-                    </Badge>
-                  )
-                )}
-                {!textOnlyAudio &&
-                  !["avatar", "motion"].includes(seed.creationType ?? "") && (
-                    <ComposerToolbarButton
-                      aria-label="提及素材或主体"
-                      size="icon"
-                      disabled={frozen || !session}
-                      onClick={() =>
-                        session?.editor
-                          .chain()
-                          .focus(undefined, { scrollIntoView: false })
-                          .insertContent("@")
-                          .run()
-                      }
-                    >
-                      <AtSign />
-                    </ComposerToolbarButton>
-                  )}
-                {presentation === "home" && projectControl}
-              </div>
-              <ComposerToolbarActions>
-                {creditDisplay}
-                {current.submission ? (
-                  <ComposerToolbarButton
-                    size="sm"
-                    className="shrink-0"
-                    variant="default"
-                    disabled={pending}
-                    onClick={() =>
-                      current.submission?.state === "accepted"
-                        ? void resolve("acknowledge_result")
-                        : setQuoteReviewOpen(true)
-                    }
-                  >
-                    {current.submission.state === "accepted"
-                      ? "继续创作"
-                      : presentation === "canvas"
-                        ? "确认生成"
-                        : "查看报价"}
-                  </ComposerToolbarButton>
-                ) : (
-                  <ComposerToolbarButton
-                    className="rounded-full"
-                    size="icon"
-                    variant="default"
-                    aria-label={presentation === "canvas" ? "生成" : "检查费用"}
-                    title={
-                      presentation === "canvas"
-                        ? "生成"
-                        : presentation === "home" && !canQuote
-                          ? (issues[0] ?? "请等待素材及费用可用")
-                          : "检查费用并继续"
-                    }
-                    disabled={
-                      pending ||
-                      confirmUnknown ||
-                      ((presentation === "canvas" || presentation === "home") &&
-                        !canQuote)
-                    }
-                    onClick={() => void getQuote()}
-                  >
-                    {pending ? (
-                      <LoaderCircle className="animate-spin" />
-                    ) : (
-                      <ArrowUp />
-                    )}
-                  </ComposerToolbarButton>
-                )}
-              </ComposerToolbarActions>
-            </ComposerToolbar>
-          </InputGroup>
-        ) : (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field data-disabled={frozen || !session}>
-                <FieldLabel htmlFor={`${formFieldId}-field-1`}>
-                  <span>生成模型</span>
-                </FieldLabel>
-                <Select
-                  disabled={frozen || !session}
-                  value={draft.modelVersion ?? ""}
-                  onValueChange={(selectedValue) => {
-                    const m = models.find(
-                      (m) => m.current_version?.id === selectedValue,
+            </ComposerToolbarActions>
+          </ComposerToolbar>
+        </InputGroup>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field data-disabled={frozen || !session}>
+              <FieldLabel htmlFor={`${formFieldId}-field-1`}>
+                <span>生成模型</span>
+              </FieldLabel>
+              <Select
+                disabled={frozen || !session}
+                value={draft.modelVersion ?? ""}
+                onValueChange={(selectedValue) => {
+                  const m = models.find(
+                    (m) => m.current_version?.id === selectedValue,
+                  );
+                  if (m?.current_version?.id)
+                    selectMode(
+                      m.current_version.id,
+                      availableModelModes(m)[0] ?? "",
                     );
-                    if (m?.current_version?.id)
-                      selectMode(
-                        m.current_version.id,
-                        availableModelModes(m)[0] ?? "",
-                      );
-                  }}
-                >
-                  <SelectTrigger
-                    id={`${formFieldId}-field-1`}
-                    aria-label="生成模型"
-                    className="w-full"
-                  >
-                    <SelectValue placeholder={"请选择模型"} />
-                  </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
-                    <SelectGroup>
-                      {models
-                        .filter((m) => modelAvailableForMode(m, draft.mode))
-                        .map((m) =>
-                          m.current_version?.id ? (
-                            <SelectItem
-                              key={m.id}
-                              value={m.current_version?.id}
-                              disabled={!modelAvailableForMode(m, draft.mode)}
-                            >
-                              {m.display_name}
-                              {!modelAvailableForMode(m, draft.mode)
-                                ? " · 当前不可用"
-                                : ""}
-                            </SelectItem>
-                          ) : null,
-                        )}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <Field data-disabled={frozen || !model || !session}>
-                <FieldLabel htmlFor={`${formFieldId}-field-2`}>
-                  <span>生成模式</span>
-                </FieldLabel>
-                <Select
-                  disabled={frozen || !model || !session}
-                  value={draft.mode ?? ""}
-                  onValueChange={(selectedValue) =>
-                    selectMode(draft.modelVersion!, selectedValue)
-                  }
-                >
-                  <SelectTrigger
-                    id={`${formFieldId}-field-2`}
-                    aria-label="生成模式"
-                    className="w-full"
-                  >
-                    <SelectValue placeholder={"请选择模式"}>
-                      {draft.mode ? creationModeLabel(draft.mode) : undefined}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
-                    <SelectGroup>
-                      {availableModelModes(model).map((m) => (
-                        <SelectItem key={m} value={m}>
-                          {creationModeLabel(m)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-            <InputGroup
-              data-variant="composer"
-              className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
-            >
-              {promptControl}
-            </InputGroup>
-            {session && (
-              <>
-                <div className="flex gap-2">
-                  <Button
-                    variant="ghost"
-                    disabled={frozen}
-                    onClick={() => session.undo()}
-                  >
-                    撤销
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={frozen}
-                    onClick={() => session.redo()}
-                  >
-                    重做
-                  </Button>
-                </div>
-                {referenceControls}
-                {voiceControls}
-              </>
-            )}
-            {parameterControls}
-          </>
-        )}
-        {modelError && (
-          <FeedbackToast
-            message="模型暂不可用"
-            attempt={modelRetryAttempt}
-            action={{ label: "重试", onClick: () => void retryModels() }}
-          />
-        )}
-        {!compact && issuesPanel}
-        {error && <FeedbackToast message={error} />}
-        {saveState === "保存冲突" && !canvas && (
-          <div className="flex gap-2">
-            <Button
-              onClick={() =>
-                void run(async () =>
-                  setServerConflict(
-                    requireSaved(
-                      await readPromptDraft({
-                        pid: projectID,
-                        id: snapshot.draft_id,
-                      }),
-                    ),
-                  ),
-                )
-              }
-            >
-              读取服务端版本
-            </Button>
-            <Button onClick={() => void run(() => copyDraft(draft))}>
-              保留当前为副本
-            </Button>
-          </div>
-        )}
-        {serverConflict && (
-          <Dialog open onOpenChange={() => setServerConflict(null)}>
-            <DialogContent>
-              <DialogTitle>草稿发生冲突</DialogTitle>
-              <DialogDescription>
-                服务端 r{serverConflict.revision}
-                ；本地正文、引用和参数仍保留。采用服务端会打开新的编辑实例；本地分支继续可找回。
-              </DialogDescription>
-              <pre className="max-h-60 overflow-auto text-xs">
-                {JSON.stringify(
-                  { local: draft, server: serverConflict.draft },
-                  null,
-                  2,
-                )}
-              </pre>
-              <Button
-                disabled={pending}
-                onClick={() => void run(() => resolveDraftConflict(false))}
-              >
-                采用服务端
-              </Button>
-              <p className="text-sm">
-                覆盖前编号调整：
-                {reconcileLabels(draft, serverConflict.draft).changes.join(
-                  "；",
-                ) || "无需改号"}
-                。原本地分支保留。
-              </p>
-              <Button
-                disabled={pending}
-                onClick={() => void run(() => resolveDraftConflict(true))}
-              >
-                确认编号调整并覆盖此修订
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => void run(() => copyDraft(draft))}
-              >
-                保留本地副本
-              </Button>
-            </DialogContent>
-          </Dialog>
-        )}
-        {conversion && (
-          <Dialog open onOpenChange={() => setConversion(null)}>
-            <DialogContent>
-              <DialogTitle>确认参数转换</DialogTitle>
-              <DialogDescription>
-                仅删除当前模式不认识的参数，并补充默认值。参考素材及角色需在卡片中明确修复；不会自动删除。
-              </DialogDescription>
-              <pre className="max-h-64 overflow-auto text-xs">
-                {JSON.stringify(
-                  { before: draft.params, after: conversion.params },
-                  null,
-                  2,
-                )}
-              </pre>
-              <Button
-                disabled={seq !== conversion.seq}
-                onClick={() => {
-                  if (
-                    !session?.applyConversion(
-                      conversion.seq,
-                      conversion.params,
-                      draft.references,
-                    )
-                  )
-                    setError("输入已变化，请重新检查转换。");
-                  setConversion(null);
                 }}
               >
-                应用转换
-              </Button>
-              <Button variant="outline" onClick={() => setConversion(null)}>
-                取消
-              </Button>
-            </DialogContent>
-          </Dialog>
-        )}
-        {compact ? (
-          <Dialog
-            open={
-              quoteReviewOpen &&
-              !!current.submission &&
-              current.submission.state !== "accepted"
-            }
-            onOpenChange={(open) => {
-              if (!pending && !confirmUnknown) setQuoteReviewOpen(open);
-            }}
-          >
-            <DialogContent
-              {...(presentation === "canvas"
-                ? { "aria-describedby": undefined }
-                : {})}
-              data-canvas-no-zoom={presentation === "assistant" || undefined}
-              data-canvas-shortcuts-ignore={
-                presentation === "assistant" || undefined
-              }
-              showCloseButton={
-                presentation !== "canvas" && !pending && !confirmUnknown
-              }
-              className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]"
-            >
-              <DialogTitle>确认生成</DialogTitle>
-              {presentation === "canvas" ? (
-                <DialogFooter>
-                  <Button
-                    variant="ghost"
-                    disabled={pending || confirmUnknown}
-                    onClick={() => void resolve("discard_quote")}
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    disabled={
-                      pending ||
-                      (!confirmUnknown &&
-                        (frozen ||
-                          !sourceReady ||
-                          !!pendingMode ||
-                          issues.length > 0 ||
-                          (!needsQuoteRefresh &&
-                            (!quoteAmountKnown ||
-                              activeQuote?.confirmable !== true))))
-                    }
-                    onClick={() => {
-                      if (confirmUnknown) void reconcileConfirmation();
-                      else if (needsQuoteRefresh)
-                        void run(async () => {
-                          await resolveSubmission("discard_quote");
-                          await prepareQuote(true);
-                        });
-                      else void confirm();
-                    }}
-                  >
-                    确认
-                  </Button>
-                </DialogFooter>
-              ) : (
-                <>
-                  <DialogDescription>
-                    确认本次消耗后开始生成。
-                  </DialogDescription>
-                  {submissionPanel}
-                </>
-              )}
-            </DialogContent>
-          </Dialog>
-        ) : (
-          submissionPanel
-        )}
-        {!sourceReady && compact && sourceCheck?.key === sourceKey && (
-          <FeedbackToast
-            message="参考暂时无法核验"
-            action={{
-              label: "重新核验",
-              onClick: () => setSourceEpoch((epoch) => epoch + 1),
-            }}
-          />
-        )}
-        {!sourceReady && !compact && (
-          <div>
-            <p role="status">
-              {sourceCheck?.key === sourceKey
-                ? "参考已失效或暂时无法核验，请重新选择或重新核验。"
-                : "正在核验参考权限与版本…"}
-            </p>
-            {sourceCheck?.key === sourceKey && (
-              <Button
-                variant="outline"
-                onClick={() => setSourceEpoch((epoch) => epoch + 1)}
+                <SelectTrigger
+                  id={`${formFieldId}-field-1`}
+                  aria-label="生成模型"
+                  className="w-full"
+                >
+                  <SelectValue placeholder={"请选择模型"} />
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
+                  <SelectGroup>
+                    {models
+                      .filter((m) => modelAvailableForMode(m, draft.mode))
+                      .map((m) =>
+                        m.current_version?.id ? (
+                          <SelectItem
+                            key={m.id}
+                            value={m.current_version?.id}
+                            disabled={!modelAvailableForMode(m, draft.mode)}
+                          >
+                            {m.display_name}
+                            {!modelAvailableForMode(m, draft.mode)
+                              ? " · 当前不可用"
+                              : ""}
+                          </SelectItem>
+                        ) : null,
+                      )}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field data-disabled={frozen || !model || !session}>
+              <FieldLabel htmlFor={`${formFieldId}-field-2`}>
+                <span>生成模式</span>
+              </FieldLabel>
+              <Select
+                disabled={frozen || !model || !session}
+                value={draft.mode ?? ""}
+                onValueChange={(selectedValue) =>
+                  selectMode(draft.modelVersion!, selectedValue)
+                }
               >
-                重新核验参考
-              </Button>
-            )}
+                <SelectTrigger
+                  id={`${formFieldId}-field-2`}
+                  aria-label="生成模式"
+                  className="w-full"
+                >
+                  <SelectValue placeholder={"请选择模式"}>
+                    {draft.mode ? creationModeLabel(draft.mode) : undefined}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
+                  <SelectGroup>
+                    {availableModelModes(model).map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {creationModeLabel(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
-        )}
-        {!compact && !current.submission && (
-          <div className="flex items-center justify-end gap-2">
-            {creditDisplay}
+          <InputGroup
+            data-variant="composer"
+            className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
+          >
+            {promptControl}
+          </InputGroup>
+          {session && (
+            <>
+              <div className="flex gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={frozen}
+                  onClick={() => session.undo()}
+                >
+                  撤销
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={frozen}
+                  onClick={() => session.redo()}
+                >
+                  重做
+                </Button>
+              </div>
+              {referenceControls}
+              {voiceControls}
+            </>
+          )}
+          {parameterControls}
+        </>
+      )}
+      {modelError && (
+        <FeedbackToast
+          message="模型暂不可用"
+          attempt={modelRetryAttempt}
+          action={{ label: "重试", onClick: () => void retryModels() }}
+        />
+      )}
+      {!compact && issuesPanel}
+      {error && <FeedbackToast message={error} />}
+      {saveState === "保存冲突" && !canvas && (
+        <div className="flex gap-2">
+          <Button
+            onClick={() =>
+              void run(async () =>
+                setServerConflict(
+                  requireSaved(
+                    await readPromptDraft({
+                      pid: projectID,
+                      id: snapshot.draft_id,
+                    }),
+                  ),
+                ),
+              )
+            }
+          >
+            读取服务端版本
+          </Button>
+          <Button onClick={() => void run(() => copyDraft(draft))}>
+            保留当前为副本
+          </Button>
+        </div>
+      )}
+      {serverConflict && (
+        <Dialog open onOpenChange={() => setServerConflict(null)}>
+          <DialogContent>
+            <DialogTitle>草稿发生冲突</DialogTitle>
+            <DialogDescription>
+              服务端 r{serverConflict.revision}
+              ；本地正文、引用和参数仍保留。采用服务端会打开新的编辑实例；本地分支继续可找回。
+            </DialogDescription>
+            <pre className="max-h-60 overflow-auto text-xs">
+              {JSON.stringify(
+                { local: draft, server: serverConflict.draft },
+                null,
+                2,
+              )}
+            </pre>
             <Button
-              disabled={
-                pending ||
-                issues.length > 0 ||
-                !!pendingMode ||
-                confirmUnknown ||
-                !sourceReady
-              }
-              onClick={() => void getQuote()}
+              disabled={pending}
+              onClick={() => void run(() => resolveDraftConflict(false))}
             >
-              {pending ? "正在保存并检查…" : "检查费用"}
+              采用服务端
             </Button>
-          </div>
-        )}
-        {presentation !== "home" && result}
-      </div>
-    </ComposerSurface>
+            <p className="text-sm">
+              覆盖前编号调整：
+              {reconcileLabels(draft, serverConflict.draft).changes.join(
+                "；",
+              ) || "无需改号"}
+              。原本地分支保留。
+            </p>
+            <Button
+              disabled={pending}
+              onClick={() => void run(() => resolveDraftConflict(true))}
+            >
+              确认编号调整并覆盖此修订
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => void run(() => copyDraft(draft))}
+            >
+              保留本地副本
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
+      {conversion && (
+        <Dialog open onOpenChange={() => setConversion(null)}>
+          <DialogContent>
+            <DialogTitle>确认参数转换</DialogTitle>
+            <DialogDescription>
+              仅删除当前模式不认识的参数，并补充默认值。参考素材及角色需在卡片中明确修复；不会自动删除。
+            </DialogDescription>
+            <pre className="max-h-64 overflow-auto text-xs">
+              {JSON.stringify(
+                { before: draft.params, after: conversion.params },
+                null,
+                2,
+              )}
+            </pre>
+            <Button
+              disabled={seq !== conversion.seq}
+              onClick={() => {
+                if (
+                  !session?.applyConversion(
+                    conversion.seq,
+                    conversion.params,
+                    draft.references,
+                  )
+                )
+                  setError("输入已变化，请重新检查转换。");
+                setConversion(null);
+              }}
+            >
+              应用转换
+            </Button>
+            <Button variant="outline" onClick={() => setConversion(null)}>
+              取消
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
+      {compact ? (
+        <Dialog
+          open={
+            quoteReviewOpen &&
+            !!current.submission &&
+            current.submission.state !== "accepted"
+          }
+          onOpenChange={(open) => {
+            if (!pending && !confirmUnknown) setQuoteReviewOpen(open);
+          }}
+        >
+          <DialogContent
+            {...(presentation === "canvas"
+              ? { "aria-describedby": undefined }
+              : {})}
+            data-canvas-no-zoom={presentation === "assistant" || undefined}
+            data-canvas-shortcuts-ignore={
+              presentation === "assistant" || undefined
+            }
+            showCloseButton={
+              presentation !== "canvas" && !pending && !confirmUnknown
+            }
+            className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]"
+          >
+            <DialogTitle>确认生成</DialogTitle>
+            {presentation === "canvas" ? (
+              <DialogFooter>
+                <Button
+                  variant="ghost"
+                  disabled={pending || confirmUnknown}
+                  onClick={() => void resolve("discard_quote")}
+                >
+                  取消
+                </Button>
+                <Button
+                  disabled={
+                    pending ||
+                    (!confirmUnknown &&
+                      (frozen ||
+                        !sourceReady ||
+                        !!pendingMode ||
+                        issues.length > 0 ||
+                        (!needsQuoteRefresh &&
+                          (!quoteAmountKnown ||
+                            activeQuote?.confirmable !== true))))
+                  }
+                  onClick={() => {
+                    if (confirmUnknown) void reconcileConfirmation();
+                    else if (needsQuoteRefresh)
+                      void run(async () => {
+                        await resolveSubmission("discard_quote");
+                        await prepareQuote(true);
+                      });
+                    else void confirm();
+                  }}
+                >
+                  确认
+                </Button>
+              </DialogFooter>
+            ) : (
+              <>
+                <DialogDescription>确认本次消耗后开始生成。</DialogDescription>
+                {submissionPanel}
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
+      ) : (
+        submissionPanel
+      )}
+      {!sourceReady && compact && sourceCheck?.key === sourceKey && (
+        <FeedbackToast
+          message="参考暂时无法核验"
+          action={{
+            label: "重新核验",
+            onClick: () => setSourceEpoch((epoch) => epoch + 1),
+          }}
+        />
+      )}
+      {!sourceReady && !compact && (
+        <div>
+          <p role="status">
+            {sourceCheck?.key === sourceKey
+              ? "参考已失效或暂时无法核验，请重新选择或重新核验。"
+              : "正在核验参考权限与版本…"}
+          </p>
+          {sourceCheck?.key === sourceKey && (
+            <Button
+              variant="outline"
+              onClick={() => setSourceEpoch((epoch) => epoch + 1)}
+            >
+              重新核验参考
+            </Button>
+          )}
+        </div>
+      )}
+      {!compact && !current.submission && (
+        <div className="flex items-center justify-end gap-2">
+          {creditDisplay}
+          <Button
+            disabled={
+              pending ||
+              issues.length > 0 ||
+              !!pendingMode ||
+              confirmUnknown ||
+              !sourceReady
+            }
+            onClick={() => void getQuote()}
+          >
+            {pending ? "正在保存并检查…" : "检查费用"}
+          </Button>
+        </div>
+      )}
+      {presentation !== "home" && result}
+    </div>
   );
 }
 

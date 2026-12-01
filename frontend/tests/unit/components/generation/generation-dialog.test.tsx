@@ -350,7 +350,7 @@ it("动作模仿用已发布模型的角色图片和驱动视频检查费用", a
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
-it("首页内联富文本保存正文并保留草稿找回入口，不触发报价", async () => {
+it("首页内联富文本保存正文且不提供放大弹窗，不触发报价", async () => {
   const onDraftReady = mockFn();
   api.drafts.mockResolvedValue({ items: [] });
   render(
@@ -371,22 +371,12 @@ it("首页内联富文本保存正文并保留草稿找回入口，不触发报�
     },
   });
   expect(screen.queryByRole("button", { name: "更多工具" })).toBeNull();
-  const expand = screen.getByRole("button", { name: "展开编辑器" });
-  const toolbar = screen.getByRole("group", { name: "生成工具" });
-  expect(toolbar.contains(expand)).toBe(false);
-  fireEvent.click(expand);
-  fireEvent.click(await screen.findByRole("button", { name: "保存草稿" }));
+  expect(screen.queryByRole("button", { name: "展开编辑器" })).toBeNull();
   await waitFor(() =>
     expect(
       JSON.stringify(api.save.mock.calls.at(-1)?.[1].draft.document),
     ).toContain("首页补充正文"),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "找回草稿" }));
-  expect(await screen.findByText("暂无保存草稿")).toBeTruthy();
-  expect(api.drafts).toHaveBeenCalledWith({ pid: project.id });
-  expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
-  fireEvent.click(screen.getByRole("button", { name: "收起编辑器" }));
-  expect(screen.queryByText("暂无保存草稿")).toBeNull();
   expect(api.quote).not.toHaveBeenCalled();
   expect(api.confirm).not.toHaveBeenCalled();
 });
@@ -848,7 +838,7 @@ it("空上游只显示禁用占位，移除真实参考同时清除正文标签"
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
-it("紧凑引用默认缩略，详情内提及写入同一富文本会话且展开不重建", async () => {
+it("紧凑引用默认缩略，详情内提及写入同一富文本会话", async () => {
   const { canvas } = await compactWorkspace(true);
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
   expect(screen.queryByLabelText("图片1角色")).toBeNull();
@@ -862,16 +852,9 @@ it("紧凑引用默认缩略，详情内提及写入同一富文本会话且展�
     ).toContain('"type":"reference"'),
   );
   expect(screen.queryByRole("dialog", { name: "参考详情" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "展开编辑器" }));
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
   expect(editor.textContent).toContain("保留同一富文本会话");
   expect(editor.textContent).toContain("图片1");
-  expect(editor.closest("[data-expanded]")?.getAttribute("data-expanded")).toBe(
-    "true",
-  );
-  fireEvent.keyDown(editor, { key: "Escape" });
-  expect(screen.getByRole("button", { name: "展开编辑器" })).toBeTruthy();
-  expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
 });
 
 it("紧凑上传进入同一审核与恢复流程，失败重试复用引用身份和幂等键", async () => {
@@ -2012,8 +1995,8 @@ it.each(["过期", "不可确认"])("画布报价%s时不提交", async (reason)
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
-it("展开保留导演工具与编辑器，参考筛选不改草稿，Escape恢复原入口", async () => {
-  const { props, canvas, rerender } = await compactWorkspace(true);
+it("紧凑画布工作区直接展示导演工具栏与编辑器且无放大入口", async () => {
+  const { props, rerender } = await compactWorkspace(true);
   rerender(
     <RichGeneration
       {...props}
@@ -2025,29 +2008,9 @@ it("展开保留导演工具与编辑器，参考筛选不改草稿，Escape恢�
     />,
   );
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
-  const expand = screen.getByRole("button", { name: "展开编辑器" });
-  expand.focus();
-  fireEvent.click(expand);
-  const dialog = await screen.findByRole("dialog", {
-    name: "多参考创作编辑器",
-  });
-  expect(
-    dialog.contains(screen.getByRole("toolbar", { name: "导演工具箱" })),
-  ).toBe(true);
-  const before = JSON.stringify(canvas.onChange.mock.calls.at(-1)?.[0]);
-  fireEvent.pointerDown(editor, { button: 0, pointerType: "mouse" });
-  expect(screen.getByRole("dialog", { name: "多参考创作编辑器" })).toBe(dialog);
-  fireEvent.click(screen.getByRole("radio", { name: "图片" }));
-  expect(JSON.stringify(canvas.onChange.mock.calls.at(-1)?.[0])).toBe(before);
+  expect(screen.queryByRole("button", { name: "展开编辑器" })).toBeNull();
+  expect(screen.getByRole("toolbar", { name: "导演工具箱" })).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
-  fireEvent.keyDown(editor, { key: "Escape" });
-  await waitFor(() =>
-    expect(
-      screen.queryByRole("dialog", { name: "多参考创作编辑器" }),
-    ).toBeNull(),
-  );
-  expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
-  expect(document.activeElement).toBe(expand);
 });
 
 function defaultCanvasOwner(readOnly = false) {

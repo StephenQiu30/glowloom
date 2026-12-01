@@ -1306,34 +1306,8 @@ button:not(:disabled),
 }
 .creation-ready-body > .creation-ready-prompt {
   flex: 1;
-  padding: 0 44px 0 0;
+  padding: 0;
   min-width: 0;
-}
-.creation-expand[data-slot="button"] {
-  position: absolute;
-  inset: -4px -4px auto auto;
-  z-index: 1;
-  opacity: 0.65;
-  transition: opacity var(--ui-motion-duration-fast) var(--ui-motion-ease);
-}
-.creation-expand[data-slot="button"]:is(:hover, :focus-visible) {
-  opacity: 1;
-}
-.conversation-composer[data-home-generation] .creation-expand {
-  inset: 8px 8px auto auto;
-}
-.conversation-composer[data-home-generation] [data-slot="conversation-prompt"] {
-  padding-inline-end: 40px;
-}
-@media (max-width: 767px) {
-  .creation-expand[data-slot="button"] {
-    width: 44px;
-    height: 44px;
-  }
-  .conversation-composer[data-home-generation]
-    [data-slot="conversation-prompt"] {
-    padding-inline-end: 48px;
-  }
 }
 .creation-option-tools {
   display: contents;
@@ -1350,12 +1324,6 @@ button:not(:disabled),
 .creation-ready-prompt .tiptap {
   min-height: var(--creation-prompt-min-height);
   padding: 0 4px 0 0;
-}
-[data-expanded] .creation-ready-prompt,
-[data-expanded] .creation-ready-prompt .tiptap {
-  height: auto;
-  min-height: 100%;
-  max-height: none;
 }
 .home-canvas-list {
   display: grid;

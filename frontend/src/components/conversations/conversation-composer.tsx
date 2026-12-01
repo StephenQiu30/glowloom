@@ -14,8 +14,6 @@ import {
   ArrowUp,
   AtSign,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -103,8 +101,7 @@ export function ConversationComposer({
   homeGeneration?: boolean;
   textReference?: DraftTextReference;
 }) {
-  const [session, setSession] = useState<ComposerSession | null>(null),
-    [expanded, setExpanded] = useState(false);
+  const [session, setSession] = useState<ComposerSession | null>(null);
   const [skillSearch, setSkillSearch] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(false);
   const skillsFromEditor = useRef(false);
@@ -198,17 +195,6 @@ export function ConversationComposer({
         ? !c.canSend
         : !hasInput;
   const inlineReferences = compactEntry || !!textReference;
-  const expandButton = !welcome && !inlineReferences && (
-    <ComposerToolbarButton
-      aria-label={expanded ? "收起输入" : "展开输入"}
-      title={expanded ? "收起输入" : "展开输入"}
-      size="icon"
-      className={homeGeneration ? "creation-expand" : undefined}
-      onClick={() => setExpanded((value) => !value)}
-    >
-      {expanded ? <Minimize2 /> : <Maximize2 />}
-    </ComposerToolbarButton>
-  );
   const modelPicker = (
     <ModelPicker
       compact
@@ -272,16 +258,7 @@ export function ConversationComposer({
       data-compact-entry={compactEntry || undefined}
       data-home-generation={homeGeneration || undefined}
       aria-label="创作输入"
-      onKeyDown={(event) => {
-        if (
-          event.key === "Escape" &&
-          !event.defaultPrevented &&
-          !event.nativeEvent.isComposing
-        )
-          setExpanded(false);
-      }}
     >
-      {homeGeneration && expandButton}
       {c.quote ? (
         <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
           <div className="min-w-0 flex-1">
@@ -333,7 +310,6 @@ export function ConversationComposer({
       )}
       <div
         data-slot="conversation-reference-input"
-        data-expanded={expanded}
         className="flex min-w-0 items-start gap-3"
       >
         {!inlineReferences && referenceControls}
@@ -341,11 +317,9 @@ export function ConversationComposer({
           data-slot="conversation-prompt"
           className={cn(
             "min-w-0 flex-1 overflow-y-auto",
-            expanded
-              ? "h-[50dvh]"
-              : textReference
-                ? "max-h-60 min-h-12"
-                : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
+            textReference
+              ? "max-h-60 min-h-12"
+              : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
           )}
           onKeyDownCapture={(event) => {
             const selection = session?.editor.state.selection;
@@ -487,16 +461,6 @@ export function ConversationComposer({
           >
             <PopoverTitle>创作设置</PopoverTitle>
             {projectSetting}
-            {(welcome || inlineReferences) && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setExpanded((value) => !value)}
-              >
-                {expanded ? "收起输入" : "展开输入"}
-              </Button>
-            )}
             <Field>
               <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
               <Input
@@ -643,7 +607,6 @@ export function ConversationComposer({
           </ComposerToolbarButton>
         )}
         {homeGeneration && projectControl}
-        {!homeGeneration && expandButton}
         <ComposerToolbarActions
           appearance="plain"
           aria-label="模型与发送"
