@@ -30,6 +30,7 @@ export const adminDestinations = [
   adminDestination("platform/billing", Coins),
   adminDestination("platform/settings", SlidersHorizontal),
   adminDestination("platform/notifications", Bell),
+  adminDestination("platform/logs", Activity),
   adminDestination("health", Activity),
   adminDestination("audit", ClipboardList),
 ] as const;

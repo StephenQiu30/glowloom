@@ -4,6 +4,7 @@
 
 | 待办 | 完成条件 | 来源 |
 | --- | --- | --- |
+| 管理后台数据与日志中心 | 日志中心已完成本地实现与前后端联调，待试点峰值和真人定位验收。数据管理中心仍处于设计阶段，跨中心发起端联验随 Plan45 执行。 | [Plan45](workspace/content/plan/45-管理后台数据管理中心实施计划.md) · [Plan46](workspace/content/plan/46-管理后台日志服务中心实施计划.md) |
 | 首条真实云模型接入：方舟 Seedance | 校准运行镜像与数据库目录，验证一个获授权的 720p 文生视频型号。交付可选择的模型、原任务回执、可播放视频及按实际 Token 核对的流水。 | [Plan29 首条真实线路](workspace/content/plan/29-模型与供应商接入扩展实施计划.md#first-live-seedance) |
 | 内置模型预设覆盖 | 按型号与账号验证真实渠道，核对图像用量回执和即梦两款视频的采购账单，确认供应商对非整秒时长的计费口径。 | [Plan36 预设与结算验收](workspace/content/plan/36-模型销售定价与结算执行计划.md#official-media-presets) |
 | 积分钱包发放与充值 | T-CREDIT-15 补齐来源批次、模型适用范围、有效期和冻结分摊。T-CREDIT-17 验收单一支付渠道、幂等到账和原单退款。 | [Plan32 统一钱包](workspace/content/plan/32-模型商业计费与积分系统实施计划.md#credit-service-foundation) |

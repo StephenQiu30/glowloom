@@ -31,6 +31,7 @@ type Config struct {
 	CodexHome                      string
 	CodexWorkRoot                  string
 	Env                            string
+	LogIngestToken                 string `json:"-" yaml:"-"`
 	HTTPAddr                       string
 	PublicOrigin                   string
 	WorkerHealthAddr               string
@@ -168,6 +169,7 @@ func Load() (Config, error) {
 		IdentityJWTVerifyKeys:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS")),
 		IdentityJWTActiveKID:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID")),
 		IdentityRefreshReceiptKey:      strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY")),
+		LogIngestToken:                 strings.TrimSpace(v.GetString("GLOWLOOM_LOG_INGEST_TOKEN")),
 		IdentityKey:                    strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_KEY")),
 		IdentityTermsVersion:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_TERMS_VERSION")),
 		IdentityMailSourceHourlyLimit:  v.GetInt("GLOWLOOM_IDENTITY_MAIL_SOURCE_HOURLY_LIMIT"),
@@ -213,6 +215,9 @@ func (c Config) validate() error {
 		return err
 	}
 
+	if n := len(c.LogIngestToken); n != 0 && (n < 32 || n > 256) {
+		return fmt.Errorf("%w: log ingest token must contain 32 to 256 bytes", ErrInvalid)
+	}
 	if len(c.IdentityKey) > 4096 {
 		return fmt.Errorf("%w: identity key configuration too large", ErrInvalid)
 	}

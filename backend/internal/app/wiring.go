@@ -113,34 +113,41 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		stopStorageRuntime()
 		return nil, nil, err
 	}
-	router, err := NewBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, storage, sessions, ctx)
+	logConn, err := db.OpenDiagnostics(ctx, cfg.DBDSN, tracerProvider)
 	if err != nil {
 		stopStorageRuntime()
 		return nil, nil, err
 	}
+	runtimeCtx, stopRouter := context.WithCancel(ctx)
+	stopRuntimes := func() { stopRouter(); _ = logConn.Close(); stopStorageRuntime() }
+	router, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, storage, sessions, runtimeCtx)
+	if err != nil {
+		stopRuntimes()
+		return nil, nil, err
+	}
 	cleanup, err := identityruntime.StartMailLoop(ctx, dbConn.DB, cfg, logger)
 	if err != nil {
-		stopStorageRuntime()
+		stopRuntimes()
 		return nil, nil, err
 	}
 	stopExports, err := identityruntime.StartDirectoryExportLoop(ctx, dbConn.DB, cfg, storage, logger)
 	if err != nil {
 		cleanup()
-		stopStorageRuntime()
+		stopRuntimes()
 		return nil, nil, err
 	}
 	stopReceipts, err := identityruntime.StartSessionReceiptCleanupLoop(ctx, identityapp.NewSessionReceiptCleanup(pgidentity.NewStore(dbConn.DB), time.Now), logger, 30*time.Second)
 	if err != nil {
 		stopExports()
 		cleanup()
-		stopStorageRuntime()
+		stopRuntimes()
 		return nil, nil, err
 	}
 	stopIdentity := func() {
 		stopReceipts()
 		stopExports()
 		cleanup()
-		stopStorageRuntime()
+		stopRuntimes()
 	}
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,

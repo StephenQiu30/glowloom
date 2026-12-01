@@ -7,6 +7,9 @@ import (
 	"net/url"
 	"time"
 
+	obshttp "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/http"
+	obspg "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/postgres"
+
 	"github.com/google/uuid"
 
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
@@ -77,6 +80,9 @@ import (
 // @description Glowloom local workspace API for projects, canvases, media, scripts, bible, model catalog and operations.
 // @BasePath /
 func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
+	return newBusinessRouter(logger, ready, tp, cfg, database, database, storage, sessions, lifetime...)
+}
+func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
 	if database == nil {
 		return nil, fmt.Errorf("public API requires database")
 	}
@@ -101,7 +107,9 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return nil, fmt.Errorf("%w: current workspace API requires loopback listener and browser origin", config.ErrInvalid)
 	}
 	diagnostics := memory.NewBuffer(4096, 24*time.Hour, time.Now)
-	router := NewRouter(logger, ready, tp, diagnostics)
+	collector := obspg.NewCollector(logDatabase, cfg.Env)
+	router := NewRouter(logger, ready, tp, diagnostics, collector)
+	obshttp.RegisterWebSource(router, collector, cfg.LogIngestToken, time.Now)
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, err
 	}
@@ -138,6 +146,7 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	registerSelf(protected)
 	notifications.Register(protected)
 	insightswire.Register(protected, database, diagnostics, time.Now)
+	obshttp.RegisterCenter(protected, obspg.NewCenter(logDatabase, cfg.Env, time.Now), time.Now)
 	creditLimiter := billingredis.NewCreditCommandLimiter(sessions.RedisClient, cfg.CreditCommandRequestsPerMinute, cfg.CreditCommandMaxAmountMicros, cfg.CreditCommandMaxDailyMicros)
 	identityProtected := protected.Group("")
 	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg)
@@ -259,6 +268,7 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	operationhttp.NewPersonalHistoryCommandHandler(operationapp.NewPersonalHistoryCommander(rebuiltHistory)).Register(protected)
 	operationhttp.NewHistoryPublicationHandler(operationapp.NewHistoryPublisher(rebuiltHistory), operationapp.NewPublishedWorkQuery(rebuiltHistory, operationwire.PublicationMedia(subjectObjects.Routed))).Register(protected, api)
 	if len(lifetime) > 0 {
+		go collector.Run(socketLifetime)
 		stopLaunchCleanup := mediawire.StartExportLaunchCleanup(socketLifetime, exports, logger)
 		context.AfterFunc(socketLifetime, stopLaunchCleanup)
 	}

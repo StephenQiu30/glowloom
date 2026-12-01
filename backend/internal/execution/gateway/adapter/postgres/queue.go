@@ -94,7 +94,7 @@ func (s *Store) ClaimQueued(ctx context.Context, call domain.Call) (application.
 		}
 		out.Route.KeyID = a.KeyID
 		out.Route.Ciphertext = a.Ciphertext
-		if err := tx.Exec("UPDATE ai.attempt SET state='sending' WHERE id=?", a.ID).Error; err != nil {
+		if err := tx.Exec("UPDATE ai.attempt SET state='sending',claimed_at=clock_timestamp() WHERE id=?", a.ID).Error; err != nil {
 			return err
 		}
 		out.Send = true

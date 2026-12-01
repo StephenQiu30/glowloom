@@ -27,6 +27,14 @@ type Connection struct {
 
 // Open establishes a PostgreSQL connection and confirms it is usable.
 func Open(ctx context.Context, dsn string, tracerProvider trace.TracerProvider) (*Connection, error) {
+	return open(ctx, dsn, tracerProvider, false)
+}
+
+// OpenDiagnostics reserves a small independent pool. The first diagnostic operation establishes the connection.
+func OpenDiagnostics(ctx context.Context, dsn string, tracerProvider trace.TracerProvider) (*Connection, error) {
+	return open(ctx, dsn, tracerProvider, true)
+}
+func open(ctx context.Context, dsn string, tracerProvider trace.TracerProvider, diagnostic bool) (*Connection, error) {
 	if strings.TrimSpace(dsn) == "" {
 		return nil, ErrDSNRequired
 	}
@@ -60,6 +68,12 @@ func Open(ctx context.Context, dsn string, tracerProvider trace.TracerProvider) 
 			return nil, errors.Join(fmt.Errorf("instrument PostgreSQL: %w", err), fmt.Errorf("close PostgreSQL pool: %w", closeErr))
 		}
 		return nil, fmt.Errorf("instrument PostgreSQL: %w", err)
+	}
+	if diagnostic {
+		pool.SetMaxOpenConns(4)
+		pool.SetMaxIdleConns(2)
+		pool.SetConnMaxLifetime(30 * time.Minute)
+		return &Connection{DB: orm, pool: pool}, nil
 	}
 	pool.SetMaxOpenConns(10)
 	pool.SetMaxIdleConns(5)

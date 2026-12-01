@@ -23,12 +23,9 @@ type ReadyCheck func(context.Context) error
 func NewRouter(logger *zap.Logger, ready ReadyCheck, tracerProvider trace.TracerProvider, recorders ...obshttp.Recorder) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	var recorder obshttp.Recorder
-	if len(recorders) > 0 {
-		recorder = recorders[0]
-	}
+
 	router.Use(
-		obshttp.RequestCompletion(logger, recorder),
+		obshttp.RequestCompletion(logger, recorders...),
 		otelgin.Middleware("glowloom-backend-api",
 			otelgin.WithTracerProvider(tracerProvider),
 			otelgin.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/api/media-export-launch" }),

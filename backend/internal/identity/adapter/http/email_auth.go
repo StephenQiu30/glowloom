@@ -219,7 +219,7 @@ func (h *EmailAuthHandler) authenticated() gin.HandlerFunc {
 			return
 		}
 		u := result.User
-		if strings.HasPrefix(c.FullPath(), "/api/platform/") && u.PlatformRole != "platform_admin" {
+		if requiresPlatformRole(c.FullPath()) && u.PlatformRole != "platform_admin" {
 			httpapi.WriteProblem(c, 403, "forbidden", nil)
 			return
 		}
@@ -233,6 +233,15 @@ func (h *EmailAuthHandler) authenticated() gin.HandlerFunc {
 			}
 		}
 	}
+}
+
+// These three diagnostic endpoints recheck delegated scope or platform authority inside their data transaction.
+func requiresPlatformRole(route string) bool {
+	switch route {
+	case "/api/platform/log-center", "/api/platform/log-center/export", "/api/platform/log-center/investigations":
+		return false
+	}
+	return strings.HasPrefix(route, "/api/platform/")
 }
 func requestSource(c *gin.Context) string {
 	// Forwarded headers are not accepted as trusted ingress configuration.

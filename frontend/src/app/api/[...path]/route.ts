@@ -1,3 +1,4 @@
+import { recordBffResponse } from "./log-center-emitter";
 import { getBackendOrigin } from "@/server/backend-origin";
 
 const identityUUID =
@@ -284,6 +285,8 @@ const identityRoutes: {
     methods: ["POST"],
     query: [],
   },
+  { pattern: "platform/log-center(/export)?", methods: ["GET"], query: ["environment","lookup","group","from","to","service","outcome","min_ms","q","cursor"] },
+  { pattern: "platform/log-center/investigations", methods: ["POST"], query: [] },
   {
     pattern: "platform/diagnostics/overview",
     methods: ["GET"],
@@ -715,6 +718,21 @@ async function proxy(
 ) {
   const { path } = await context.params;
   const resource = path.join("/");
+  if (
+    !process.env.GLOWLOOM_LOG_INGEST_TOKEN ||
+    resource.startsWith("platform/log-center") ||
+    resource.startsWith("platform/diagnostics")
+  ) return forward(request, resource);
+  const started = Date.now();
+  const incomingID = request.headers.get("X-Request-Id") ?? "";
+  const validID = new RegExp("^" + identityUUID + "$", "i").test(incomingID)
+    && incomingID !== "00000000-0000-0000-0000-000000000000";
+  const requestID = validID ? incomingID : crypto.randomUUID();
+  const result = await forward(request, resource, requestID);
+  recordBffResponse(requestID, started, result.status);
+  return result;
+}
+async function forward(request: Request, resource: string, requestID?: string) {
   const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
   const matches = (pattern: string) =>
     new RegExp(`^${pattern}$`, "i").test(resource);
@@ -1224,6 +1242,7 @@ async function proxy(
       const value = request.headers.get(key);
       if (value) headers.set(key, value);
     }
+    if (requestID) headers.set("X-Request-Id",requestID);
     if (
       resource === "me/avatar/uploads" ||
       resource === "admin/provider-logos" ||

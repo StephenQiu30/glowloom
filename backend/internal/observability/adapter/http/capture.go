@@ -31,7 +31,7 @@ func SnapshotTraceID() gin.HandlerFunc {
 type Recorder interface{ Append(domain.DiagnosticRecord) }
 
 // RequestCompletion preserves structured logging and replaces raw Gin recovery output.
-func RequestCompletion(logger *zap.Logger, recorder Recorder) gin.HandlerFunc {
+func RequestCompletion(logger *zap.Logger, recorders ...Recorder) gin.HandlerFunc {
 	if logger == nil {
 		logger = zap.NewNop()
 	}
@@ -52,7 +52,7 @@ func RequestCompletion(logger *zap.Logger, recorder Recorder) gin.HandlerFunc {
 				c.Abort()
 			}
 			route := c.FullPath()
-			if route == "/healthz" || route == "/readyz" || strings.HasPrefix(route, "/api/platform/diagnostics") {
+			if route == "/healthz" || route == "/readyz" || strings.HasPrefix(route, "/api/platform/diagnostics") || strings.HasPrefix(route, "/api/platform/log-center") || strings.HasPrefix(route, "/internal/log-center") {
 				return
 			}
 			if route == "" {
@@ -69,8 +69,10 @@ func RequestCompletion(logger *zap.Logger, recorder Recorder) gin.HandlerFunc {
 			default:
 				r.Method = "OTHER"
 			}
-			if recorder != nil {
-				appendRecord(recorder, r)
+			for _, recorder := range recorders {
+				if recorder != nil {
+					appendRecord(recorder, r)
+				}
 			}
 			fields := []zap.Field{zap.String("method", r.Method), zap.String("path", r.Route), zap.Int("status", r.Status), zap.Float64("elapsed_ms", r.ElapsedMS), zap.String("request_id", r.RequestID), zap.Bool("panic", r.Panic)}
 			if r.TraceID != "" {

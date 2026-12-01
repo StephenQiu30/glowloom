@@ -17,6 +17,7 @@ import * as mediaDepths from "./mediaDepths";
 import * as mediaExports from "./mediaExports";
 import * as models from "./models";
 import * as diagnostics from "./diagnostics";
+import * as logCenter from "./logCenter";
 import * as projectCopies from "./projectCopies";
 import * as agent from "./agent";
 import * as bible from "./bible";
@@ -44,6 +45,7 @@ export default {
   mediaExports,
   models,
   diagnostics,
+  logCenter,
   projectCopies,
   agent,
   bible,

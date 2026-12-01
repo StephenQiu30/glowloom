@@ -628,6 +628,96 @@ declare namespace API {
     voice_key?: string;
   };
 
+  type CenterAction = {
+    action: string;
+    actor_id: string;
+    at: string;
+    observed_from?: string;
+    observed_to?: string;
+    required_successes?: number;
+    successes?: number;
+  };
+
+  type CenterAlert = {
+    failed: number;
+    fingerprint: string;
+    from_time: string;
+    to_time: string;
+    total: number;
+  };
+
+  type CenterCommand = {
+    group: string;
+    revision?: number;
+    state: string;
+  };
+
+  type CenterEvent = {
+    attempt_id?: string;
+    attempt_number?: number;
+    duration_ms?: number;
+    instance_id?: string;
+    location?: string;
+    occurred_at: string;
+    operation: string;
+    outcome: string;
+    release_id?: string;
+    request_id?: string;
+    run_id?: string;
+    seq: number;
+    service: string;
+    status_code?: number;
+    task_id?: string;
+    trace_id?: string;
+  };
+
+  type CenterIssue = {
+    attempts: number;
+    comparison?: string;
+    events: number;
+    fingerprint: string;
+    first_at: string;
+    last_at: string;
+    operation: string;
+    outcome: string;
+    owner_id?: string;
+    revision: number;
+    sample?: string;
+    service: string;
+    state: string;
+    tasks: number;
+  };
+
+  type CenterPage = {
+    alerts?: CenterAlert[];
+    anchor?: string;
+    cursor?: string;
+    environment: string;
+    events: CenterEvent[];
+    from: string;
+    history?: CenterAction[];
+    issues: CenterIssue[];
+    retained_from: string;
+    role: string;
+    slow?: CenterSlowPair;
+    sources: CenterSource[];
+    to: string;
+  };
+
+  type CenterSlowPair = {
+    comparison?: string;
+    operation: string;
+    sample: string;
+  };
+
+  type CenterSource = {
+    checked_at?: string;
+    drops: number;
+    indexed_at?: string;
+    service: string;
+    status: string;
+  };
+
   type changeAiCredentialStateParams = {
     /** 标识 */
     id: string;
@@ -1954,6 +2044,29 @@ declare namespace API {
     stage?: ExportStage;
     status?: MediatoolStatus;
     updated_at?: string;
+  };
+
+  type exportLogCenterParams = {
+    /** environment */
+    environment?: string;
+    /** lookup */
+    lookup?: string;
+    /** group */
+    group?: string;
+    /** from */
+    from?: string;
+    /** to */
+    to?: string;
+    /** service */
+    service?: string;
+    /** outcome */
+    outcome?: string;
+    /** Minimum observed step duration in milliseconds */
+    min_ms?: string;
+    /** q */
+    q?: string;
+    /** cursor */
+    cursor?: string;
   };
 
   type exportMediaLibraryPackageParams = {
@@ -5032,6 +5145,29 @@ declare namespace API {
     id: string;
     /** 导演节点UUID */
     nid: string;
+  };
+
+  type readLogCenterParams = {
+    /** environment */
+    environment?: string;
+    /** lookup */
+    lookup?: string;
+    /** group */
+    group?: string;
+    /** from */
+    from?: string;
+    /** to */
+    to?: string;
+    /** service */
+    service?: string;
+    /** outcome */
+    outcome?: string;
+    /** Minimum observed step duration in milliseconds */
+    min_ms?: string;
+    /** q */
+    q?: string;
+    /** cursor */
+    cursor?: string;
   };
 
   type readMediaExportLaunchParams = {
