@@ -11,7 +11,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 已确认规则保留：邮箱 + 密码、注册验证邮箱；个人与团队创作者共用账号，平台管理与团队管理权限分别校验；账号注销采用即时软删除并撤权。当前实施进度、下一步与剩余接受统一见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md)，历史证据保留在[用户系统设计](./content/design/01-用户系统总体设计.md)和[测试与运行设计](./content/design/04-用户系统测试与运行设计.md)。
 
-[文档索引](./content/index.mdx) 为文档入口。原始需求与确认在 workspace/content/requirement 独立保留；按 design → PRD → Plan 分层，技术合同在 design，用户价值、范围及验收在 PRD，实施步骤和实际验证证据在 Plan。每份 PRD 显式指定唯一来源设计，每份 Plan 显式指定唯一来源 PRD；专项技术依赖通过链接展开。设计使用[八节模板](./content/templates/01-设计模板.md)，故事与场景按模板进入对应主题。当前实施进度与调度只在 BACKLOG。已有长期调研保留来源、适用版本与采用边界，研究不等于采用或验收。AGENTS 负责长期协作规则，根 DESIGN 负责共享视觉与交互。完整候选范围见[原始产品范围](./content/requirement/01-产品范围.md)和[总 PRD](./content/prd/10-产品总览与交付边界.md)，不据目录承诺排期或完成。
+[文档索引](./content/index.mdx)提供 Requirement → Design → PRD → Plan 的入口。Requirement 记录问题推导、功能与非功能规格和生命周期追溯。Design 维护技术合同，PRD 维护用户目标、交付与产品验收，Plan 维护执行、验证与实际证据。每份 PRD 指定一个主设计，每份 Plan 指定一个主 PRD，专项依赖用章节链接表达。按[四层模板](./content/templates/00-模板导航.md)和[编写规范](./content/templates/05-编写规范.md)组织正文。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](./content/requirement/01-产品范围.md)与[总 PRD](./content/prd/10-产品总览与交付边界.md)核对。
 
 ## 2. 可继续使用的工具
 
@@ -21,7 +21,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 同仓独立的 `agent/` 使用 Node.js 24 和 TypeScript strict ESM。已确定以 Pi 构建整个 Agent 服务。制作人与专家用 `@earendil-works/pi-agent-core` 执行模型和工具循环，模型经宿主的调用适配器进入 Agent 网关，由 Vercel AI SDK 与获准 Provider 执行。Compose 已接入 Temporal，当前长审批任务采用原生 TypeScript SDK。现有 Mastra 承接旧工作流，Pi 复用已接入 Go 网关的 Vercel AI SDK Provider 与预算中间件。迁移次序和协议边界见[设计48 完整选型表](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。
 
-`agent/`、Compose 服务与 CI 作业均使用 `agent`，镜像为 `glowloom/agent`。Go 通过内部 gRPC（`:4402`）启动运行，健康探针沿用 `:4401`。Agent 通过 Go 内部 MCP 访问受权业务工具。目标架构由 Temporal 保存长流程执行历史。Agent 经 Kysely 和 `pg` 在受限的 `agent` schema 中保存会话、资源快照、事件投影以及 Go 审批和业务回执的引用。织光应用表统一由 `backend/db/schema.sql` 定义。Temporal 基础设施的持久化由 Temporal 部署管理。内容质量与恢复使用独立评分器和 Vitest 验证，运行追踪接入 OTel 与自托管 Langfuse。目录和编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
+`agent/`、Compose 服务与 CI 作业均使用 `agent`，镜像为 `glowloom/agent`。Go 通过内部 gRPC（`:4402`）启动运行，健康探针沿用 `:4401`。Agent 通过 Go 内部 MCP 访问受权业务工具。目标架构由 Temporal 保存长流程执行历史。Agent 经 Kysely 和 `pg` 在受限的 `agent` schema 中保存会话、资源快照、事件投影以及 Go 审批和业务回执的引用。织光应用表统一由 `backend/db/schema.sql` 定义。Temporal 基础设施的持久化由 Temporal 部署管理。内容质量与恢复使用独立评分器和 Jest 验证，运行追踪接入 OTel 与自托管 Langfuse。目录和编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
 
 `canvas` 服务对应 `canvas/`、Compose 内部地址 `canvas:4402`（gRPC）/ `canvas:4400`（HTTP 健康）、镜像 `glowloom/canvas` 与私有包 `@glowloom/canvas`。服务定位为**纯协作引擎（前后端同构 Yjs/Tiptap 协议内核 + 无状态 Node 24 gRPC 候选计算边车）**，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
 

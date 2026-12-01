@@ -3,7 +3,7 @@ title: 织光知识库
 description: 项目知识按 requirement → design → prd → plan 维护当前有效知识
 ---
 
-项目知识按 **requirement → design → prd → plan** 维护当前有效知识：为什么需要、如何设计、交付什么、如何实施。读者不必沿历史补丁推断当前规则。
+项目知识按 **Requirement → Design → PRD → Plan** 组织。Requirement 记录问题推导与软件需求规格（SRS），Design 说明如何解决，PRD 定义产品交付和验收，Plan 维护实施与实际证据。
 
 ## 项目架构与工程
 
@@ -14,7 +14,7 @@ description: 项目知识按 requirement → design → prd → plan 维护当�
 
 AI 短剧制作多 Agent 编排：[需求34](requirement/34-AI短剧制作多Agent编排需求.md) → [设计49](design/49-AI短剧制作三层Agent与六阶段Workflow设计.md) → [PRD35](prd/35-AI短剧制作多Agent编排.md) → [Plan44](plan/44-AI短剧制作多Agent编排执行计划.md)。面向 9:16 竖屏 AI 漫剧/动画短剧，参考 Toonflow 与 BeefTV 落地三层 5 角色、六阶段 HITL Workflow、双模式画布副驾驶、2x2 宫格一致性与 5 组 Go MCP 短剧工具集。可复查的开源依据见[短剧 Skill 套件调研](research/02-短剧开源Skill套件接入调研.md)。
 
-Agent 服务采用 Pi，模型网关保留 Vercel AI SDK。Node.js 和 TypeScript 承载制作人、专家和 Skill 执行，Temporal 调度需要持久等待的流程，PostgreSQL 保存作品、审批与回执。Go 通过 gRPC 和内部 MCP 核验授权并写入作品和钱包。架构依据与实施入口见[需求33](requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-10)、[设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)、[PRD34](prd/34-Agent服务架构重构与技术选型.md)、[Plan43](plan/43-Agent服务Pi架构重构执行计划.md)和[研究01](research/01-Agent服务架构与技术选型调研.md)。
+Agent 新服务采用 Pi 执行角色，Vercel AI SDK 接模型，Mastra MCP 连接受权工具，Temporal 推进需要持久等待的流程。PostgreSQL 保存会话、记忆和业务记录，pgvector 服务项目证据召回，Go 校验授权并写入正式作品和钱包。[问题与解决方向](requirement/33-Agent服务架构重构与技术选型需求.md#agent-problem-to-design) · [PRD34](prd/34-Agent服务架构重构与技术选型.md#agent-product-scope) · [设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · [上下文与记忆](design/48-Agent服务Pi架构与技术选型设计.md#agent-context-and-memory) · [框架对照](research/01-Agent服务架构与技术选型调研.md#pi-langchain-langgraph) · [向量检索调研](research/11-创作项目知识库向量检索技术选型调研.md) · [实施与 PoC](plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 通知中心与公告管理：[需求31](requirement/31-通知中心与公告管理需求.md) → [设计46](design/46-通知中心与公告管理设计.md) → [PRD32](prd/32-通知中心与公告管理.md) → [Plan41](plan/41-通知中心与公告管理执行计划.md)。覆盖顶部公告、5秒消息弹窗、Header一键已读、管理筛选和启停；实现与验证依据Plan41。
 
@@ -44,7 +44,7 @@ Workspace 知识库：[需求30](requirement/30-Workspace官方Fumadocs接入需
 
 ## 内容板块分类
 
-- [需求分析 (requirement)](requirement/00-需求导航.md)：有效需求、确认、业务规则、来源与稳定 ID。
+- [需求与软件规格 (requirement)](requirement/00-需求导航.md)记录问题、解决方向、功能和非功能规格及生命周期追溯。
 - [方案设计 (design)](design/00-设计导航.md)：当前方案、模块职责、状态、权限、数据、接口、取舍及技术验收条件。
 - [产品规格 (prd)](prd/00-PRD导航.md)：用户价值、功能范围、非目标、故事与产品验收条件。
 - [实施计划 (plan)](plan/00-Plan导航.md)：依赖、步骤、任务、验证方法、退出条件、迁移与回退。

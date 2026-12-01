@@ -1,7 +1,7 @@
 # Agent 服务架构与技术选型调研
 
-> 观察日期：2026-11-25 ～ 2026-11-30\
-> 研究对象：Agent 框架与执行内核（Mastra、Pi、DeepSeek Harness、Vercel AI SDK）、AI 网关（Bifrost / LiteLLM / Portkey / New-API）、同赛道开源项目（[`glanderness/BeefTV`](https://github.com/glanderness/BeefTV) / [`HBAI-Ltd/Toonflow-app`](https://github.com/HBAI-Ltd/Toonflow-app)）、异步编排引擎（Temporal / Restate / DBOS）与双轨 Evals\
+> 观察日期：2026-11-25 ～ 2026-12-01\
+> 研究对象：Agent 框架与执行内核（Mastra、Pi、DeepSeek Harness、Vercel AI SDK、LangChain、LangGraph）、AI 网关（Bifrost / LiteLLM / Portkey / New-API）、同赛道开源项目（[`glanderness/BeefTV`](https://github.com/glanderness/BeefTV) / [`HBAI-Ltd/Toonflow-app`](https://github.com/HBAI-Ltd/Toonflow-app)）、异步编排引擎（Temporal / Restate / DBOS）与双轨 Evals\
 > 关联文档：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) · [设计48](../design/48-Agent服务Pi架构与技术选型设计.md) · [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md)\
 > 适用边界：本文记录公开源码事实、架构对比与选型依据，不替代用户确认，不作为工程实现或验收证明。
 
@@ -153,3 +153,21 @@ Go 受理已批准的业务操作并返回稳定任务身份。长流程由 Temp
 **首轮对标的验收样例。** 使用相同输入准备两镜。第一镜需首帧和视频，第二镜沿用已有道具。记录实际节点、行与素材的关联。准备结束应可预览、编辑且没有付费任务。确认列出的生成项后模拟断线并重放，核对一份原任务、一张原卡及正确素材。接着只改第二镜，刷新并检查第一镜的内容与布局。两端用同一验收表记录准备、授权、绑定和局部编辑。Glowloom 的跨集审稿额外要求从意见跳回原文和复评，并在获准剧本上报告作品数、题数和实质错例。此次验证覆盖上游源码和本地 Skill 加载。两产品同模型实跑及真实付费、视觉质量仍待对照。
 
 [调研导航](00-调研导航.md) · [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) · [设计48](../design/48-Agent服务Pi架构与技术选型设计.md)
+
+<a id="pi-langchain-langgraph"></a>
+
+## 11. Pi、LangChain 与 LangGraph 对照
+
+**观察日期 2026-12-01。** 按全新服务的业务边界对照 TypeScript 方案。框架能力依据上游文档，工程代价从项目权限、业务回执、用户编辑的流程图和资金控制要求推导。本轮未做不同框架的吞吐或生成质量排名。
+
+| 方案 | SDK 已提供的能力 | 全新服务的落地代价和取舍 |
+| --- | --- | --- |
+| Pi Agent Core + Vercel AI SDK + Temporal | Pi 提供可替换模型流、工具循环、事件、取消和上下文转换钩子。网关统一模型协议和用量。Temporal 管长流程调度、持久等待、重放和 Activity 重试。 | 能分别实现独立角色、Go 工具授权及资金回执。宿主需要实现会话查询、上下文预算、压缩和角色隔离。开发维护成本主要在这一层。优先基线。[Pi Core](https://raw.githubusercontent.com/earendil-works/pi/main/packages/agent/README.md) · [AI SDK 模型调用](https://ai-sdk.dev/docs/ai-sdk-core/generating-text) · [Temporal Activity](https://docs.temporal.io/activity-definition) |
+| LangChain JS `createAgent` | 组合模型、工具、Prompt 与 middleware，内置历史摘要 middleware，可接 checkpointer 保存线程状态。工具和模型集成丰富。 | 可作为 Agent 循环的备选。选用后需装配 Vercel Provider、原生工具事件、Go 工具授权、历史恢复、计量和追踪。摘要 middleware 能减少实现量，业务事实、访问权限和来源撤回仍由织光处理。[LangChain 概览](https://docs.langchain.com/oss/javascript/langchain/overview) · [短期记忆与摘要](https://docs.langchain.com/oss/javascript/langchain/short-term-memory) |
+| LangGraph JS | 显式图状态、边、子图、按线程检查点、interrupt、状态回查和恢复。可独立于 LangChain 使用。 | 适用于图状态和人机中断为主要运行模型的系统。接入本项目的同一长流程会与 Temporal 重叠，需要重新定义哪方推进节点，哪方负责等待、取消、恢复和状态查询。图可视化可借鉴其节点、状态和中断的展示方式，画布 DAG 依旧由织光定义。若将来做对照，为同一流程实例指定唯一调度者。[LangGraph 概览](https://docs.langchain.com/oss/javascript/langgraph/overview) · [持久化](https://docs.langchain.com/oss/javascript/langgraph/persistence) · [故障恢复](https://docs.langchain.com/oss/javascript/langgraph/fault-tolerance) |
+
+Pi 自动压缩的参考实现位于 `coding-agent` 宿主，包含保留最近消息、摘要旧消息和分支摘要。当前使用的 Core 提供上下文转换能力，织光需自行定义何时压缩、摘要怎么持久化、怎样审查证据访问权限。采用 LangChain 或 LangGraph 同样需要这些业务规则。[Pi Core 消息流](https://raw.githubusercontent.com/earendil-works/pi/main/packages/agent/README.md) · [Pi 压缩参考](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/compaction.md)
+
+**Mastra 的选择。** 新服务用 Mastra MCP 作为受控的工具连接适配，Skill 的发布、授权与冻结归织光。历史工作流和数据的承接独立验证。上游 Observational Memory 用 Observer 记录较早对话并由 Reflector 再压缩。可把此方法当作长对话质量对照，统一用织光控制的会话存储、模型网关和评测样本衡量。可选的 Memory、Workflow 和向量组件各自按需要复评，当前落地由[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-context-and-memory)定责。[Mastra MCP](https://mastra.ai/docs/connections/mcp) · [Observational Memory](https://mastra.ai/docs/memory/observational-memory)
+
+**复评条件。** 用同一模型、Prompt、Skill、工具权限、样本和预期回执比较。Pi 在长对话中若持续无法满足上下文质量或维护成本要求，才做 LangChain 摘要和循环的窄范围对照。只有产品明确要求当前流程图与 Temporal 无法合理表达的持久图语义时，再立项比较 LangGraph。判断依据为关键约束保留、内容正确率、重复业务效果、故障恢复和改造量。数据与向量存储依据见[研究11](11-创作项目知识库向量检索技术选型调研.md)。

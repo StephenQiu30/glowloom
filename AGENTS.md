@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件只记录长期稳定的 Codex 协作规则。业务范围与产品功能在需求和 PRD 维护，架构在设计维护，技术版本以 [PROJECT](workspace/PROJECT.md) 及实际包清单为准，不得写入本文件形成隐性需求。
+本文件只记录长期稳定的 Codex 协作规则。软件规格归 Requirement，产品范围与验收归 PRD，架构归 Design。技术版本以 [PROJECT](workspace/PROJECT.md) 及实际包清单为准。
 
 ## 工作原则
 
@@ -13,8 +13,12 @@
 
 ## 设计与实现
 
-1. 文档按原始需求 → design → PRD → Plan 分层组织。原始需求与确认独立保留在 workspace/content/requirement，技术设计在 workspace/content/design，人读需求与验收在 workspace/content/prd，AI 实施步骤与证据在 workspace/content/plan。每份 PRD 指定唯一来源设计，每份 Plan 指定唯一来源 PRD；跨领域依赖用链接表达，不合并来源正文。
-2. 设计按 [workspace/content/templates](workspace/content/templates/00-模板导航.md) 采用八节结构，用户故事与测试场景按对应模板组织。保留需求原文、稳定 ID、确认结论和实际证据；已确认、建议、待定分别标注。BACKLOG 维护当前未完成事项、优先级和阻塞；已完成事项的验收证据归对应 Plan，提交与构建记录归 Git 和 GitHub Actions；统一模板不得删除 PRD、Plan 或原始需求，评审通过不代表实现或验收完成。
+1. 文档按 **Requirement → Design → PRD → Plan** 组织。新建或整理文档时采用[模板导航](workspace/content/templates/00-模板导航.md)中的必备章节和顺序，专项内容按主题补充。
+   - [Requirement](workspace/content/templates/06-需求分析与软件需求规格模板.md) 写问题、证据、解决思路和对应设计，维护功能与非功能需求、外部接口、数据、约束及全生命周期的验证和变更追溯。
+   - [Design](workspace/content/templates/01-设计模板.md) 写目标、约束与对应规格，覆盖场景流程、方案取舍、详细设计、异常恢复与技术验证。
+   - [PRD](workspace/content/templates/07-产品需求文档模板.md) 指定一个主设计，写产品目标、用户旅程、交付范围、业务行为、产品验收与上线后验证。
+   - [Plan](workspace/content/templates/08-实施计划模板.md) 指定一个主 PRD，写前置依赖、实施任务、验证步骤与证据、交付检查。涉及发布、迁移或兼容切换时写明回退。
+2. 用稳定编号和章节链接串起 SRS → 设计 → 产品验收 → 任务及证据。跨领域引用所属文档。统一结构时保留原文件编号、有效确认、历史验收证据和可用链接，缺项标为待确认或待验证。BACKLOG 维护实施进度、优先级和阻塞。执行证据归 Plan，提交与构建记录归 Git 和 GitHub Actions。评审、实现、测试与发布分别记录。
 3. 核心业务逻辑默认遵循 Red → Green → Refactor；无法先写测试时说明原因，并给出最接近的可执行验收。
 4. 业务模块按职责组织并显式声明依赖，避免全局 `utils`、重复 DTO、重复异常体系和仅转发调用的空层。
 5. 复用已接受的架构与工具链；设计发生变化时先更新事实来源，再继续实现。
