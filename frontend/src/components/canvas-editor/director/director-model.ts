@@ -645,7 +645,7 @@ export function editDirector(value: Director, edit: DirectorEdit): Director {
   return readDirector(next);
 }
 
-/** Go RFC3339Nano trims fractional trailing zeros in authoritative readback. */
+/** Compares a director scene against its canonical Go readback. */
 export function directorFingerprint(value: unknown): string {
   if (!value || typeof value !== "object") return canvasGraphFingerprint(value);
   const copy = structuredClone(value) as Record<string, unknown>;
@@ -692,8 +692,9 @@ export function directorFingerprint(value: unknown): string {
         continue;
       }
       for (const image of shot.screenshots) {
+        if (!image) continue;
+        if (image.kind === "" || image.kind === "image") delete image.kind;
         if (
-          image &&
           typeof image.created_at === "string" &&
           Number.isFinite(Date.parse(image.created_at))
         ) {

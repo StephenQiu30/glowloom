@@ -1,13 +1,10 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Camera, ImageIcon, Star, Trash2, Download, Plus } from "lucide-react";
-import {
-  getMediaPreview,
-  downloadMediaOriginal,
-  uploadMediaAsset,
-} from "@/api/media";
+import { downloadMediaOriginal, uploadMediaAsset } from "@/api/media";
+import { RequestError, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -16,9 +13,12 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { ProjectMediaPreview } from "@/components/media/project-media";
+import { mediaError } from "@/components/media/library";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { isProjectID } from "@/components/projects/project";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
@@ -347,11 +347,43 @@ export function DirectorCapture({
     </>
   );
 }
+function galleryShotKey(
+  scene: Pick<Director, "id" | "mode" | "active_shot_id">,
+) {
+  return `${scene.id}:${scene.mode}:${scene.active_shot_id}`;
+}
+
+function galleryDirectorConfig(
+  view: ReturnType<CanvasYjsLiveSession["getSnapshot"]> | undefined,
+  nodeID: string | undefined,
+) {
+  return view?.document?.nodes.find((node) => node.id === nodeID)?.serviceData
+    ?.config?.director;
+}
+
+function readGalleryScene(config: API.DirectorConfig | undefined) {
+  if (!config) return null;
+  try {
+    return activeDirectorScene(migrateDirectorDocument(config));
+  } catch {
+    return null;
+  }
+}
+
+function sameShotAsset(a: API.DirectorScreenshot, b: API.DirectorScreenshot) {
+  return (
+    a.id === b.id &&
+    a.asset_id === b.asset_id &&
+    (a.kind || "image") === (b.kind || "image")
+  );
+}
+
 export function DirectorGallery({
   client,
   nodeID,
   scene,
   projectID,
+  context,
   disabled,
   onChange,
 }: {
@@ -359,69 +391,188 @@ export function DirectorGallery({
   nodeID?: string;
   scene: Director;
   projectID: string;
+  context: RequestContext;
   disabled: boolean;
-  onChange: (scene: Director) => void;
+  onChange: (
+    scene: Director,
+    baseline: API.DirectorConfig,
+    epoch: string,
+  ) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState<{
+    controller: AbortController;
+    epoch?: string | null;
+    shotKey: string;
+    client?: CanvasYjsLiveSession;
+    context: RequestContext;
+    projectID: string;
+    nodeID?: string;
+  } | null>(null);
   const shot = scene.shots.find((s) => s.id === scene.active_shot_id)!;
+  const shotKey = galleryShotKey(scene);
+  const visible =
+    !!opening &&
+    !opening.controller.signal.aborted &&
+    opening.shotKey === shotKey &&
+    opening.client === client &&
+    opening.context === context &&
+    opening.projectID === projectID &&
+    opening.nodeID === nodeID &&
+    context.isCurrent();
+  const [selectionShot, setSelectionShot] = useState(shotKey);
   const [selection, setSelection] = useState<string[]>([]),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const request = useRef<AbortController | null>(null),
-    nodeIDs = useRef(new Map<string, string>());
-  useEffect(() => () => request.current?.abort(), []);
+  if (selectionShot !== shotKey) {
+    setSelectionShot(shotKey);
+    setSelection([]);
+  }
+  if (opening && !visible) {
+    setOpening(null);
+    setBusy(false);
+  }
+  const request = useRef<{
+    controller: AbortController;
+    action: "add" | "download";
+  } | null>(null);
+  const closeGallery = () => opening?.controller.abort();
+  useLayoutEffect(() => {
+    if (!opening) return;
+    const { client, context, nodeID } = opening;
+    const close = () => opening.controller.abort();
+    const retire = () => {
+      request.current = null;
+      setOpening(null);
+      setBusy(false);
+    };
+    opening.controller.signal.addEventListener("abort", retire, { once: true });
+    let lastConfig: API.DirectorConfig | undefined;
+    const inspect = () => {
+      if (!client) return;
+      const view = client.getSnapshot();
+      const config = galleryDirectorConfig(view, nodeID);
+      if (client.getDocumentEpoch() !== opening.epoch || !config) {
+        close();
+        return;
+      }
+      if (config !== lastConfig) {
+        const current = readGalleryScene(config);
+        if (!current || galleryShotKey(current) !== opening.shotKey) {
+          close();
+          return;
+        }
+        lastConfig = config;
+      }
+      const operation = request.current;
+      if (operation?.action === "add" && (!view.writable || view.migration)) {
+        request.current = null;
+        operation.controller.abort();
+        setBusy(false);
+      }
+    };
+    const unsubscribe = client?.subscribe(inspect);
+    context.signal.addEventListener("abort", close, { once: true });
+    if (context.isCurrent()) inspect();
+    else close();
+    return () => {
+      unsubscribe?.();
+      context.signal.removeEventListener("abort", close);
+      opening.controller.signal.removeEventListener("abort", retire);
+      request.current = null;
+      close();
+    };
+  }, [opening]);
+
   const chosen = (shot.screenshots ?? []).filter((image) =>
     selection.includes(image.id!),
   );
-  async function act(add: boolean) {
-    if (busy || !chosen.length || (add && disabled)) return;
+  async function run(action: "add" | "download") {
+    if (
+      !opening ||
+      opening.controller.signal.aborted ||
+      client?.getDocumentEpoch() !== opening.epoch ||
+      !context.isCurrent() ||
+      request.current ||
+      !chosen.length ||
+      (action === "add" && disabled)
+    )
+      return;
     const controller = new AbortController();
-    request.current = controller;
+    const operation = { controller, action };
+    request.current = operation;
+    const signal = AbortSignal.any([
+      context.signal,
+      opening.controller.signal,
+      controller.signal,
+    ]);
     setBusy(true);
     setError("");
     try {
-      const baseline = client
-          ?.getSnapshot()
-          .document?.nodes.find((node) => node.id === nodeID)?.serviceData
-          ?.config?.director,
-        epoch = client?.getDocumentEpoch();
-      if (add) {
-        if (!client || !nodeID || !baseline || !epoch)
+      const view = client?.getSnapshot();
+      const baseline = galleryDirectorConfig(view, nodeID);
+      const current = readGalleryScene(baseline);
+      if (client && (!current || galleryShotKey(current) !== opening.shotKey)) {
+        closeGallery();
+        return;
+      }
+      const currentShot = current?.shots.find(
+        (shot) => shot.id === current.active_shot_id,
+      );
+      if (
+        currentShot &&
+        chosen.some(
+          (chosenImage) =>
+            !currentShot.screenshots?.some((image) =>
+              sameShotAsset(chosenImage, image),
+            ),
+        )
+      )
+        throw new Error("镜头素材已变化，请重新选择");
+      if (action === "add") {
+        const { epoch } = opening;
+        if (
+          !client ||
+          !nodeID ||
+          !baseline ||
+          !epoch ||
+          !view?.writable ||
+          view.migration
+        )
           throw new Error("画布当前不可写");
-        const assets = await Promise.all(
-          chosen.map(async (image) => {
-            const preview = await getMediaPreview(
-              { pid: projectID, asset_id: image.asset_id! },
-              { signal: controller.signal },
-            );
-            if (
-              !preview.asset ||
-              preview.asset.id !== image.asset_id ||
-              preview.asset.kind !== (image.kind || "image")
-            )
-              throw new Error("素材读取失败");
-            if (!nodeIDs.current.has(image.id!))
-              nodeIDs.current.set(image.id!, crypto.randomUUID());
-            return {
-              asset: preview.asset,
-              nodeID: nodeIDs.current.get(image.id!)!,
-            };
-          }),
+        const grants = await Promise.all(
+          chosen.map((image) =>
+            readProjectMediaPreview(projectID, image.asset_id!, signal, {
+              expected: { kind: image.kind || "image" },
+              allowDevelopmentURL: true,
+            }),
+          ),
         );
-        controller.signal.throwIfAborted();
-        addDirectorOutputs(client, nodeID, projectID, baseline, epoch, assets);
-        await client.waitForSaved(() => {
-          if (client.getDocumentEpoch() !== epoch)
-            throw new Error("画布版本已变化");
-        });
+        signal.throwIfAborted();
+        await addDirectorOutputs(
+          client,
+          {
+            context,
+            nodeID,
+            projectID,
+            baseline,
+            epoch,
+            shotKey: opening.shotKey,
+          },
+          grants.map(({ asset }, index) => ({
+            asset,
+            outputID: chosen[index].id!,
+          })),
+          signal,
+        );
+        signal.throwIfAborted();
         setSelection([]);
       } else
         for (const image of chosen) {
           const blob = await downloadMediaOriginal(
             { pid: projectID, asset_id: image.asset_id! },
-            { signal: controller.signal, responseType: "blob" },
+            { signal, responseType: "blob" },
           );
-          controller.signal.throwIfAborted();
+          signal.throwIfAborted();
           const url = URL.createObjectURL(blob),
             link = document.createElement("a");
           link.href = url;
@@ -429,24 +580,98 @@ export function DirectorGallery({
             image.name || "镜头素材",
             blob.type,
           );
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          try {
+            link.click();
+          } finally {
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+          }
         }
     } catch (cause) {
-      if (!controller.signal.aborted)
-        setError(cause instanceof Error ? cause.message : "操作失败");
+      if (!signal.aborted)
+        setError(
+          cause instanceof RequestError
+            ? mediaError(cause)
+            : cause instanceof Error
+              ? cause.message
+              : "操作失败",
+        );
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
-      request.current = null;
+      if (request.current === operation) {
+        request.current = null;
+        setBusy(false);
+      }
+      controller.abort();
     }
   }
+  function editShotAsset(
+    selected: API.DirectorScreenshot,
+    action: "cover" | "remove",
+  ) {
+    if (
+      !opening?.epoch ||
+      opening.controller.signal.aborted ||
+      !context.isCurrent() ||
+      !client ||
+      disabled ||
+      client.getDocumentEpoch() !== opening.epoch
+    )
+      return;
+    const view = client.getSnapshot();
+    if (!view.writable || view.migration) return;
+    const baseline = galleryDirectorConfig(view, nodeID);
+    const current = readGalleryScene(baseline);
+    if (!baseline || !current || galleryShotKey(current) !== opening.shotKey)
+      return;
+    const shot = current.shots.find(
+      (shot) => shot.id === current.active_shot_id,
+    );
+    if (!shot?.screenshots?.some((image) => sameShotAsset(image, selected))) {
+      setError("镜头素材已变化，请重新选择");
+      return;
+    }
+    if (action === "cover") {
+      if (selected.kind === "video") return;
+      current.cover = { shot_id: shot.id, asset_id: selected.asset_id };
+    } else {
+      shot.screenshots = shot.screenshots.filter(
+        (image) => image.id !== selected.id,
+      );
+      if (
+        current.cover?.shot_id === shot.id &&
+        current.cover.asset_id === selected.asset_id
+      )
+        delete current.cover;
+    }
+    onChange(current, baseline, opening.epoch);
+  }
+
   return (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
-        <ImageIcon />
-        镜头素材
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={visible}
+      onOpenChange={(open) => {
+        if (!open) closeGallery();
+        else if (context.isCurrent()) {
+          setBusy(false);
+          setError("");
+          setOpening({
+            controller: new AbortController(),
+            epoch: client?.getDocumentEpoch(),
+            shotKey,
+            client,
+            context,
+            projectID,
+            nodeID,
+          });
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" aria-disabled={!context.isCurrent()}>
+          <ImageIcon />
+          镜头素材
+        </Button>
+      </DialogTrigger>
+      {opening && visible && (
         <DialogContent
           aria-describedby={undefined}
           data-canvas-no-zoom
@@ -475,14 +700,14 @@ export function DirectorGallery({
             <Button
               variant="outline"
               disabled={busy || !chosen.length}
-              onClick={() => void act(false)}
+              onClick={() => void run("download")}
             >
               <Download />
               下载
             </Button>
             <Button
               disabled={disabled || busy || !chosen.length || !client}
-              onClick={() => void act(true)}
+              onClick={() => void run("add")}
             >
               <Plus />
               添加到画布
@@ -507,11 +732,12 @@ export function DirectorGallery({
                   />
                   {image.name}
                 </Label>
-                <div className="aspect-video overflow-hidden rounded-md bg-[var(--canvas-director-background)]">
+                <div className="relative aspect-video overflow-hidden rounded-md bg-[var(--canvas-director-background)]">
                   <ProjectMediaPreview
                     projectID={projectID}
                     id={image.asset_id!}
                     kind={image.kind === "video" ? "video" : "image"}
+                    owner={{ context, signal: opening.controller.signal }}
                     large
                   />
                 </div>
@@ -525,12 +751,7 @@ export function DirectorGallery({
                     aria-label={`设为封面 ${image.name}`}
                     aria-pressed={scene.cover?.asset_id === image.asset_id}
                     disabled={disabled || image.kind === "video"}
-                    onClick={() =>
-                      onChange({
-                        ...scene,
-                        cover: { shot_id: shot.id, asset_id: image.asset_id },
-                      })
-                    }
+                    onClick={() => editShotAsset(image, "cover")}
                   >
                     <Star />
                   </Button>
@@ -539,17 +760,7 @@ export function DirectorGallery({
                     variant="ghost"
                     aria-label={`移除素材 ${image.name}`}
                     disabled={disabled}
-                    onClick={() => {
-                      const next = readDirector(scene);
-                      next.shots.find((s) => s.id === shot.id)!.screenshots =
-                        shot.screenshots?.filter((s) => s.id !== image.id);
-                      if (
-                        next.cover?.shot_id === shot.id &&
-                        next.cover.asset_id === image.asset_id
-                      )
-                        delete next.cover;
-                      onChange(next);
-                    }}
+                    onClick={() => editShotAsset(image, "remove")}
                   >
                     <Trash2 />
                   </Button>
@@ -563,7 +774,7 @@ export function DirectorGallery({
             </p>
           )}
         </DialogContent>
-      </Dialog>
-    </>
+      )}
+    </Dialog>
   );
 }
