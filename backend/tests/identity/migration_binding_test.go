@@ -90,7 +90,7 @@ func TestMigrationBindingRequiresProofAndKeepsID(t *testing.T) {
 
 func TestRevokedProofMailIsNotSent(t *testing.T) {
 	tx := existingIdentityTransaction(t)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	protector, err := credentialproof.New("test-only", []byte(strings.Repeat("h", 32)), []byte(strings.Repeat("e", 32)))
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestRevokedProofMailIsNotSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(time.Minute)
+	now = now.Add(time.Duration(op.RetryAfterSeconds) * time.Second)
 	if _, err := auth.ResendRegistration(t.Context(), op.OperationID, op.FlowSecret); err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,12 @@ import (
 func mediatoolFixtureDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := mediaStoreDB(t)
+	activateMediaToolStorage(t, db)
+	return db
+}
+
+func activateMediaToolStorage(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	_, cfg := mediaFixtureRegistry(t)
 	routes := pgmedia.NewStorageRoutes(db)
 	for id, p := range cfg.Profiles {
@@ -29,7 +35,6 @@ func mediatoolFixtureDB(t *testing.T) *gorm.DB {
 	if _, err := routes.ApplyEnvironment(t.Context(), storageEnvironmentFixture(t, db, "tool-fixture-"+uuid.NewString(), cfg.DefaultWriteProfile)); err != nil {
 		t.Fatal(err)
 	}
-	return db
 }
 
 func mediatoolStorageLedger(tx *gorm.DB) toolapp.ToolStorageLedger {

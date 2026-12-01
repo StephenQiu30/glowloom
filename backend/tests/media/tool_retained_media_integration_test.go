@@ -23,11 +23,8 @@ import (
 
 func retainedToolDatabase(t *testing.T) (*gorm.DB, identityapp.Principal, uuid.UUID) {
 	t.Helper()
-	database := mediatoolFixtureDB(t)
-	var name string
-	if err := database.Raw(`SELECT current_database()`).Scan(&name).Error; err != nil || name != "glowloom_library" {
-		t.Fatal("isolated reference database required", err)
-	}
+	database := libraryOwnerDB(t)
+	activateMediaToolStorage(t, database)
 	actor, project := mediaStoreProject(t, database)
 	return database, actor, project
 }
