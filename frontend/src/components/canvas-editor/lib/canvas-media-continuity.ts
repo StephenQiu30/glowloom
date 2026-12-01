@@ -1,9 +1,13 @@
 import type { CanvasNodeData } from "../types/canvas.ts";
 
-export function canvasContentReferenceIdentity(node: CanvasNodeData) {
-  const ref = node.documentData?.fileReferences?.find(
+export function canvasContentReference(node: CanvasNodeData) {
+  return node.documentData?.fileReferences?.find(
     (value) => value.purpose === "CONTENT",
   );
+}
+
+export function canvasContentReferenceIdentity(node: CanvasNodeData) {
+  const ref = canvasContentReference(node);
   return (
     ref &&
     JSON.stringify([

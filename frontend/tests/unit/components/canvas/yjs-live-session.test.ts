@@ -2881,12 +2881,26 @@ it("a 15-second save confirmation timeout keeps in-flight connection admission c
   }
 });
 
-async function imageDerivationFixture() {
+async function imageDerivationFixture(pinned = false) {
   const f = setup(false, undefined, (document) => {
+    const assetID = crypto.randomUUID();
     Object.assign(document.nodes![0], {
       node_type: "image",
-      config: {},
-      media_ref: { asset_id: crypto.randomUUID() },
+      config: pinned
+        ? {
+            editor: {
+              files: [
+                {
+                  purpose: "CONTENT",
+                  referenceKey: "primary",
+                  fileId: assetID,
+                  version: "7",
+                },
+              ],
+            },
+          }
+        : {},
+      media_ref: { asset_id: assetID },
     });
   });
   await retryAssertion(() =>
@@ -2913,8 +2927,156 @@ async function imageDerivationFixture() {
   const upload = jest.spyOn(mediaAPI, "uploadMediaAsset");
   const submissions = () =>
     f.sockets[0].sent.filter((packet) => packet.type === "yjs_submit");
-  return { ...f, source, children, assets, upload, submissions };
+  const assetID = source.documentData!.fileReferences![0].fileId;
+  const preview = (revision: number, path: string) => ({
+    asset: {
+      id: assetID,
+      project_id: f.state.document.project_id,
+      kind: "image",
+      revision,
+    },
+    url: "https://storage.example.test/" + path,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  function retireSource(
+    reason: "close" | "access_revoked" | "source_replaced",
+    controller: AbortController,
+  ) {
+    if (reason === "close") controller.abort();
+    else if (reason === "access_revoked") {
+      f.sockets[0].receive({
+        type: "error",
+        status: 403,
+        code: "access_revoked",
+      });
+    } else {
+      const latest = structuredClone(f.state.document);
+      latest.nodes![0].config = {};
+      latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
+      const remote = new Y.Doc();
+      try {
+        Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
+        applyCanvasChanges(
+          remote,
+          serviceSnapshot(f.state.document as unknown as ServiceDocument),
+          serviceSnapshot(latest as unknown as ServiceDocument),
+          "remote",
+        );
+        f.sockets[0].receive({
+          type: "yjs_snapshot",
+          actor_id: f.actorID,
+          yjs_state: {
+            ...f.state,
+            commitSeq: "1",
+            state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString(
+              "base64",
+            ),
+            document: { ...latest, revision: "2" },
+          },
+        });
+      } finally {
+        remote.destroy();
+      }
+    }
+  }
+  return {
+    ...f,
+    source,
+    children,
+    assets,
+    upload,
+    submissions,
+    preview,
+    retireSource,
+  };
 }
+
+it.each([true, false])(
+  "re-signs the same source revision after storage denies a stale signature (pinned: %s)",
+  async (pinned) => {
+    const f = await imageDerivationFixture(pinned);
+    const sign = jest
+      .spyOn(mediaAPI, "getMediaPreview")
+      .mockResolvedValueOnce(f.preview(7, "old"))
+      .mockResolvedValueOnce(f.preview(7, "fresh"));
+    const bytes = new Blob(["pixels"], { type: "image/png" });
+    const fetch = mockFn()
+      .mockResolvedValueOnce({ status: 403, ok: false })
+      .mockResolvedValueOnce({
+        status: 200,
+        ok: true,
+        blob: async () => bytes,
+      });
+    stubGlobal("fetch", fetch);
+    const controller = new AbortController();
+    try {
+      const read = f.client
+        .beginImageDerivation(f.source, controller.signal)
+        .readSource();
+      await expect(read.bytes).resolves.toBe(bytes);
+      expect(sign).toHaveBeenCalledTimes(2);
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        "https://storage.example.test/old",
+        "https://storage.example.test/fresh",
+      ]);
+      expect(read.signal.aborted).toBe(false);
+    } finally {
+      controller.abort();
+    }
+  },
+);
+
+it("blocks source bytes when a renewed signature points to a newer asset revision", async () => {
+  const f = await imageDerivationFixture(true);
+  const sign = jest
+    .spyOn(mediaAPI, "getMediaPreview")
+    .mockResolvedValueOnce(f.preview(7, "old"))
+    .mockResolvedValueOnce(f.preview(8, "changed"));
+  const fetch = mockFn().mockResolvedValueOnce({ status: 403, ok: false });
+  stubGlobal("fetch", fetch);
+  const controller = new AbortController();
+  try {
+    const read = f.client
+      .beginImageDerivation(f.source, controller.signal)
+      .readSource();
+    await expect(read.bytes).rejects.toThrow("invalid_receipt");
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(f.submissions()).toEqual([]);
+  } finally {
+    controller.abort();
+  }
+});
+
+it.each(["close", "access_revoked", "source_replaced"] as const)(
+  "retires a pending source body without publishing pixels after %s",
+  async (reason) => {
+    const f = await imageDerivationFixture();
+    const controller = new AbortController();
+    const body = Promise.withResolvers<Blob>();
+    const blob = mockFn(() => body.promise);
+    jest
+      .spyOn(mediaAPI, "getMediaPreview")
+      .mockResolvedValue(f.preview(5, "valid"));
+    const fetch = mockFn().mockResolvedValue({ ok: true, status: 200, blob });
+    stubGlobal("fetch", fetch);
+    try {
+      const source = f.client
+        .beginImageDerivation(f.source, controller.signal)
+        .readSource();
+      const rejected = expect(source.bytes).rejects.toThrow();
+      await retryAssertion(() => expect(blob).toHaveBeenCalledTimes(1));
+      f.retireSource(reason, controller);
+      await retryAssertion(() => expect(source.signal.aborted).toBe(true));
+      expect(fetch.mock.calls[0][1].signal).toBe(source.signal);
+      body.resolve(new Blob(["old pixels"], { type: "image/png" }));
+      await rejected;
+      expect(f.submissions()).toEqual([]);
+    } finally {
+      controller.abort();
+    }
+  },
+);
 
 it("publishes no partial derivation, reuses prepared receipts, and commits every node and source edge together", async () => {
   const f = await imageDerivationFixture();
@@ -3051,41 +3213,7 @@ it.each(["close", "access_revoked", "source_replaced"] as const)(
     const rejects = expect(result).rejects.toThrow();
     await retryAssertion(() => expect(f.upload).toHaveBeenCalledTimes(1));
     const uploadSignal = f.upload.mock.calls[0][3]!.signal!;
-    if (reason === "close") controller.abort();
-    else if (reason === "access_revoked") {
-      f.sockets[0].receive({
-        type: "error",
-        status: 403,
-        code: "access_revoked",
-      });
-    } else {
-      const latest = structuredClone(f.state.document);
-      latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
-      const remote = new Y.Doc();
-      try {
-        Y.applyUpdate(remote, Buffer.from(f.state.state, "base64"));
-        applyCanvasChanges(
-          remote,
-          serviceSnapshot(f.state.document as unknown as ServiceDocument),
-          serviceSnapshot(latest as unknown as ServiceDocument),
-          "remote",
-        );
-        f.sockets[0].receive({
-          type: "yjs_snapshot",
-          actor_id: f.actorID,
-          yjs_state: {
-            ...f.state,
-            commitSeq: "1",
-            state: Buffer.from(Y.encodeStateAsUpdate(remote)).toString(
-              "base64",
-            ),
-            document: { ...latest, revision: "2" },
-          },
-        });
-      } finally {
-        remote.destroy();
-      }
-    }
+    f.retireSource(reason, controller);
     await retryAssertion(() => expect(uploadSignal.aborted).toBe(true));
     finish(f.assets[0]);
     await rejects;

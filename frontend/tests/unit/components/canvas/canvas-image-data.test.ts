@@ -1,5 +1,6 @@
 import {
   cropCanvasImage,
+  decodeCanvasImage,
   resolveUpscaleSize,
   splitCanvasImage,
   upscaleCanvasImage,
@@ -33,31 +34,19 @@ it("无法解码的图片明确失败", async () => {
       }
     },
   );
-  await expect(cropCanvasImage("broken", wholeImage)).rejects.toThrow(
-    "图片无法解码",
-  );
+  await expect(decodeCanvasImage("broken")).rejects.toThrow("图片无法解码");
 });
 
-it("缺少 Canvas 2D 时各入口拒绝输出", async () => {
-  stubGlobal(
-    "Image",
-    class {
-      width = 800;
-      height = 400;
-      onload?: () => void;
-      set src(_source: string) {
-        this.onload?.();
-      }
-    },
-  );
+it("缺少 Canvas 2D 时各入口拒绝输出", () => {
+  const image = new Image(800, 400);
   jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  await expect(cropCanvasImage("fixture", wholeImage)).rejects.toThrow(
+  expect(() => cropCanvasImage(image, wholeImage)).toThrow(
     "浏览器无法处理图片",
   );
-  await expect(
-    splitCanvasImage("fixture", { columns: 2, rows: 1 }),
-  ).rejects.toThrow("浏览器无法处理图片");
-  await expect(
-    upscaleCanvasImage("fixture", { targetLongEdge: 2048, algorithm: "high" }),
-  ).rejects.toThrow("浏览器无法处理图片");
+  expect(() => splitCanvasImage(image, { columns: 2, rows: 1 })).toThrow(
+    "浏览器无法处理图片",
+  );
+  expect(() =>
+    upscaleCanvasImage(image, { targetLongEdge: 2048, algorithm: "high" }),
+  ).toThrow("浏览器无法处理图片");
 });

@@ -11,7 +11,7 @@ import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ImagePlus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 
 import {
   MAX_UPSCALE_LONG_EDGE,
@@ -19,7 +19,6 @@ import {
   type ImageUpscaleAlgorithm,
   type ImageUpscaleParams,
 } from "../lib/canvas-image-data.ts";
-import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
 const algorithms: ImageUpscaleAlgorithm[] = ["high", "bilinear", "nearest"];
 const algorithmLabels = {
@@ -34,13 +33,9 @@ const targetOptions = [
   { label: "4K", value: MAX_UPSCALE_LONG_EDGE },
 ];
 
-const defaultParams: ImageUpscaleParams = {
-  targetLongEdge: 2048,
-  algorithm: "high",
-};
-
 export function CanvasNodeUpscaleDialog({
   dataUrl,
+  image,
   open,
   onClose,
   onConfirm,
@@ -48,53 +43,29 @@ export function CanvasNodeUpscaleDialog({
   awaitingSave,
 }: {
   dataUrl: string;
+  image: { width: number; height: number };
   open: boolean;
   onClose: () => void;
   pending?: boolean;
   awaitingSave?: boolean;
   onConfirm: (params: ImageUpscaleParams) => void;
 }) {
-  const [params, setParams] = useState<ImageUpscaleParams>(defaultParams);
-  const [image, setImage] = useState<{ width: number; height: number } | null>(
-    null,
+  const sourceLongEdge = Math.max(image.width, image.height);
+  const [params, setParams] = useState<ImageUpscaleParams>(() => ({
+    targetLongEdge:
+      targetOptions.find((option) => sourceLongEdge < option.value)?.value ??
+      MAX_UPSCALE_LONG_EDGE,
+    algorithm: "high",
+  }));
+  const outputSize = resolveUpscaleSize(
+    image.width,
+    image.height,
+    params.targetLongEdge,
   );
-  const sourceLongEdge = image ? Math.max(image.width, image.height) : 0;
-  const outputSize = useMemo(
-    () =>
-      image
-        ? resolveUpscaleSize(image.width, image.height, params.targetLongEdge)
-        : null,
-    [image, params.targetLongEdge],
-  );
-  const canUpscale = Boolean(
-    image &&
+  const canUpscale =
     sourceLongEdge < params.targetLongEdge &&
-    params.targetLongEdge <= MAX_UPSCALE_LONG_EDGE,
-  );
-  const reachedMax = Boolean(image && sourceLongEdge >= MAX_UPSCALE_LONG_EDGE);
-
-  useEffect(() => {
-    if (!open) return;
-    // 选中的节点或编辑弹窗改变时重置本地草稿，避免沿用上一张素材的输入。
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setParams(defaultParams);
-    setImage(null);
-  }, [dataUrl, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    void readImageMeta(dataUrl).then(setImage);
-  }, [dataUrl, open]);
-
-  useEffect(() => {
-    if (!image) return;
-    const nextTarget =
-      targetOptions.find((option) => sourceLongEdge < option.value)?.value ||
-      MAX_UPSCALE_LONG_EDGE;
-    // 选中的节点或编辑弹窗改变时重置本地草稿，避免沿用上一张素材的输入。
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setParams((current) => ({ ...current, targetLongEdge: nextTarget }));
-  }, [image, sourceLongEdge]);
+    params.targetLongEdge <= MAX_UPSCALE_LONG_EDGE;
+  const reachedMax = sourceLongEdge >= MAX_UPSCALE_LONG_EDGE;
 
   return (
     <Dialog

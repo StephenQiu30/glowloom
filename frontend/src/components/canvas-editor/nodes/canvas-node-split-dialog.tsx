@@ -33,7 +33,6 @@ import {
 
 import { useImageEditorViewport } from "../hooks/use-image-editor-viewport.ts";
 import type { ImageSplitParams } from "../lib/canvas-image-data.ts";
-import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
 const defaultParams: ImageSplitParams = {
   rows: 2,
@@ -46,6 +45,7 @@ type ActiveLine = { axis: "horizontal" | "vertical"; index: number } | null;
 
 export function CanvasNodeSplitDialog({
   dataUrl,
+  image,
   open,
   onClose,
   onConfirm,
@@ -53,6 +53,7 @@ export function CanvasNodeSplitDialog({
   awaitingSave,
 }: {
   dataUrl: string;
+  image: { width: number; height: number };
   open: boolean;
   onClose: () => void;
   pending?: boolean;
@@ -60,9 +61,6 @@ export function CanvasNodeSplitDialog({
   onConfirm: (params: ImageSplitParams) => void;
 }) {
   const [params, setParams] = useState(defaultParams);
-  const [image, setImage] = useState<{ width: number; height: number } | null>(
-    null,
-  );
   const [active, setActive] = useState<ActiveLine>(null);
   const historyRef = useRef<ImageSplitParams[]>([]);
   const redoRef = useRef<ImageSplitParams[]>([]);
@@ -105,16 +103,10 @@ export function CanvasNodeSplitDialog({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setParams(defaultParams);
     setActive(null);
-    setImage(null);
     historyRef.current = [];
     redoRef.current = [];
     setHistorySize(0);
     setRedoSize(0);
-  }, [dataUrl, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    void readImageMeta(dataUrl).then(setImage);
   }, [dataUrl, open]);
 
   useEffect(() => {

@@ -7645,14 +7645,14 @@ function InfiniteCanvasPage({
           onClose={() => setInfoNodeId(null)}
         />
 
-        {imageDerivation && derivationSource?.metadata?.content ? (
+        {imageDerivation &&
+        derivationSource &&
+        (documentIntegration?.beginImageDerivation ||
+          derivationSource.metadata?.content) ? (
           <CanvasImageDerivation
             key={`${imageDerivation.kind}:${derivationSource.id}`}
             kind={imageDerivation.kind}
-            source={{
-              ...derivationSource,
-              content: derivationSource.metadata.content,
-            }}
+            source={derivationSource}
             begin={documentIntegration?.beginImageDerivation}
             readOnly={documentIntegration?.frozen}
             onClose={() => setImageDerivation(null)}

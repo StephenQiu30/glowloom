@@ -11,8 +11,6 @@ import { fitNodeSize } from "./canvas-node-size.ts";
 import type { CanvasGraphResult } from "./canvas-graph-commit.ts";
 import type { CanvasNodeData } from "../types/canvas.ts";
 
-export type CanvasImageSource = CanvasNodeData & { content: string };
-
 export type CanvasImageOperation =
   | { kind: "crop"; params: ImageCropRect }
   | { kind: "split"; params: ImageSplitParams }
@@ -20,12 +18,11 @@ export type CanvasImageOperation =
 
 export type CanvasImageDerivationKind = CanvasImageOperation["kind"];
 
-export async function deriveCanvasImages(
-  source: CanvasImageSource,
+export function deriveCanvasImages(
+  source: CanvasNodeData,
+  image: HTMLImageElement,
   derivation: CanvasImageOperation,
-  signal: AbortSignal,
 ) {
-  const dataUrl = source.content;
   const start = {
     x: source.position.x + source.width + 96,
     y: source.position.y,
@@ -53,33 +50,29 @@ export async function deriveCanvasImages(
 
   switch (derivation.kind) {
     case "crop": {
-      const image = await cropCanvasImage(dataUrl, derivation.params, signal);
-      const width = Math.min(source.width, Math.max(220, image.width));
+      const pixels = cropCanvasImage(image, derivation.params);
+      const width = Math.min(source.width, Math.max(220, pixels.width));
       return [
-        imageNode(image, "Cropped Image", start, {
+        imageNode(pixels, "Cropped Image", start, {
           width,
-          height: (width * image.height) / image.width,
+          height: (width * pixels.height) / pixels.width,
         }),
       ];
     }
     case "upscale": {
-      const image = await upscaleCanvasImage(
-        dataUrl,
-        derivation.params,
-        signal,
-      );
+      const pixels = upscaleCanvasImage(image, derivation.params);
       return [
         imageNode(
-          image,
+          pixels,
           "Upscaled Image",
           start,
-          fitNodeSize(image.width, image.height),
+          fitNodeSize(pixels.width, pixels.height),
         ),
       ];
     }
     case "split": {
       const { columns, rows } = derivation.params;
-      const pieces = await splitCanvasImage(dataUrl, derivation.params, signal);
+      const pieces = splitCanvasImage(image, derivation.params);
       const width = source.width / columns;
       const height = source.height / rows;
       const gap = 16;

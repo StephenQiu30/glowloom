@@ -23,7 +23,6 @@ import {
 } from "react";
 
 import { useImageEditorViewport } from "../hooks/use-image-editor-viewport.ts";
-import { readImageMeta } from "@/components/canvas/runtime/lib/media/image-utils";
 
 import type { ImageCropRect } from "../lib/canvas-image-data.ts";
 
@@ -35,6 +34,7 @@ const minSize = 0.06;
 const defaultCrop = { x: 0.12, y: 0.12, width: 0.76, height: 0.76 };
 export function CanvasNodeCropDialog({
   dataUrl,
+  image,
   open,
   onClose,
   onConfirm,
@@ -42,6 +42,7 @@ export function CanvasNodeCropDialog({
   awaitingSave,
 }: {
   dataUrl: string;
+  image: { width: number; height: number };
   open: boolean;
   onClose: () => void;
   pending?: boolean;
@@ -51,9 +52,6 @@ export function CanvasNodeCropDialog({
   const [crop, setCrop] = useState<ImageCropRect>(defaultCrop);
   const [ratioPreset, setRatioPreset] = useState("free");
   const [fixedRatio, setFixedRatio] = useState<number | null>(null);
-  const [image, setImage] = useState<{ width: number; height: number } | null>(
-    null,
-  );
   const dragAbortRef = useRef<AbortController | null>(null);
   const {
     stageRef: editorStageRef,
@@ -88,11 +86,6 @@ export function CanvasNodeCropDialog({
       setRatioPreset("free");
       setFixedRatio(null);
     }
-  }, [dataUrl, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    void readImageMeta(dataUrl).then(setImage);
   }, [dataUrl, open]);
 
   useEffect(() => {

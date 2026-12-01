@@ -10,6 +10,7 @@ export type BeginCanvasImageDerivation = (
   signal: AbortSignal,
 ) => {
   signal: AbortSignal;
+  readSource: () => { signal: AbortSignal; bytes: Promise<Blob> };
   submit: (images: CanvasNodeData[]) => Promise<() => Promise<void>>;
 };
 

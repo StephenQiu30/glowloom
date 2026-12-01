@@ -55,7 +55,11 @@ import { serviceDocumentFromEditor, serviceGraph } from "./service-graph";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import { publishCanvasMedia, type CanvasMediaReceipt } from "./publish-media";
 import { appendCanvasDerivedImages } from "@/components/canvas-editor/lib/canvas-image-derivation.ts";
-import { canvasContentReferenceIdentity } from "@/components/canvas-editor/lib/canvas-media-continuity.ts";
+import {
+  canvasContentReference,
+  canvasContentReferenceIdentity,
+} from "@/components/canvas-editor/lib/canvas-media-continuity.ts";
+import { readProjectImageBytes } from "./lib/canvas-file-preview";
 import type { BeginCanvasImageDerivation } from "@/components/canvas-editor/types/canvas-document-integration.ts";
 import {
   validatePromptDraft,
@@ -2189,6 +2193,33 @@ export class CanvasYjsLiveSession {
       return graph;
     };
     currentGraph();
+    const readSource = () => {
+      const node = requireSource(currentGraph());
+      const reference = canvasContentReference(node);
+      const stored = node.serviceData?.config?.editor?.files?.find(
+        (file) => file.purpose === "CONTENT",
+      );
+      if (
+        !reference?.fileId ||
+        (stored
+          ? !stored.version ||
+            stored.fileId !== reference.fileId ||
+            stored.version !== reference.version
+          : node.serviceData?.media_ref?.asset_id !== reference.fileId)
+      )
+        throw problem("来源图片尚未确认，请重新选择");
+      const request = this.beginResultRead(currentGraph, signal);
+      request.signal.addEventListener("abort", request.release, { once: true });
+      return {
+        signal: request.signal,
+        bytes: readProjectImageBytes(
+          this.config.projectID,
+          reference.fileId,
+          stored?.version,
+          request.signal,
+        ),
+      };
+    };
     const submit: ReturnType<BeginCanvasImageDerivation>["submit"] = async (
       images,
     ) => {
@@ -2313,7 +2344,7 @@ export class CanvasYjsLiveSession {
         );
       };
     };
-    return { signal, submit };
+    return { signal, readSource, submit };
   };
 
   private commitEditorChange(state: CanvasEditorState, base: API.DocumentDTO) {

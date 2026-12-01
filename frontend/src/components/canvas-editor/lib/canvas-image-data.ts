@@ -33,12 +33,7 @@ type ImageSplitPiece = CanvasImagePixels & {
   column: number;
 };
 
-export async function cropCanvasImage(
-  dataUrl: string,
-  crop: ImageCropRect,
-  signal?: AbortSignal,
-) {
-  const image = await loadImage(dataUrl, signal);
+export function cropCanvasImage(image: HTMLImageElement, crop: ImageCropRect) {
   return drawCrop(
     image,
     Math.floor(crop.x * image.width),
@@ -48,12 +43,10 @@ export async function cropCanvasImage(
   );
 }
 
-export async function splitCanvasImage(
-  dataUrl: string,
+export function splitCanvasImage(
+  image: HTMLImageElement,
   params: ImageSplitParams,
-  signal?: AbortSignal,
-): Promise<ImageSplitPiece[]> {
-  const image = await loadImage(dataUrl, signal);
+): ImageSplitPiece[] {
   const xCuts = buildSplitCuts(
     params.verticalLines,
     image.width,
@@ -98,12 +91,10 @@ function buildSplitCuts(
   ];
 }
 
-export async function upscaleCanvasImage(
-  dataUrl: string,
+export function upscaleCanvasImage(
+  image: HTMLImageElement,
   params: ImageUpscaleParams,
-  signal?: AbortSignal,
 ) {
-  const image = await loadImage(dataUrl, signal);
   const { width, height } = resolveUpscaleSize(
     image.width,
     image.height,
@@ -239,7 +230,7 @@ function drawResizeCanvas(
   return canvas;
 }
 
-function loadImage(dataUrl: string, signal?: AbortSignal) {
+export function decodeCanvasImage(dataUrl: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
   return new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
