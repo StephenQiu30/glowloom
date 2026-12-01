@@ -106,7 +106,8 @@ export function LibraryToolbar({
           </CanvasToolbarButton>
         ) : (
           <Button
-            variant={filterActive ? "secondary" : "ghost"}
+            variant="ghost"
+            data-variant="filter"
             size="sm"
             data-size="toolbar"
             disabled={inactive}
@@ -126,7 +127,7 @@ export function LibraryToolbar({
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={panel ? "end" : "start"}
-        className="library-filter-menu w-56"
+        className="collection-filter-menu library-filter-menu w-56"
       >
         {panel && (
           <DropdownMenuGroup>
@@ -313,7 +314,6 @@ export function LibraryToolbar({
               if (kind) onFilter({ ...filter, kind });
             }}
             aria-label="素材类型"
-            className="max-w-full justify-start gap-0 overflow-x-auto"
           >
             {mediaKinds.map((kind) => (
               <ToggleGroupItem
@@ -330,6 +330,8 @@ export function LibraryToolbar({
             {filterMenu}
             <Button
               variant="ghost"
+              data-variant="filter"
+              data-active={filter.recent || undefined}
               size="sm"
               data-size="toolbar"
               className="library-desktop-filter"
@@ -343,6 +345,7 @@ export function LibraryToolbar({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
+                  data-variant="filter"
                   size="sm"
                   data-size="toolbar"
                   className="library-desktop-filter"
@@ -353,7 +356,10 @@ export function LibraryToolbar({
                   <ChevronDown data-icon="inline-end" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent>
+              <DropdownMenuContent
+                align="start"
+                className="collection-filter-menu"
+              >
                 <DropdownMenuGroup>
                   <DropdownMenuRadioGroup
                     value={filter.order}

@@ -121,25 +121,6 @@
 .unified-subject-more {
   inset-block-end: var(--spacing);
 }
-.unified-subject-types [data-slot="toggle-group-item"] {
-  transition-property: background-color, color;
-  transition-duration: var(--ui-motion-duration-fast);
-  transition-timing-function: var(--ui-motion-ease);
-}
-.unified-subject-types [data-state="off"] {
-  color: var(--muted-foreground);
-}
-.unified-subject-types [data-state="off"]:hover {
-  background: color-mix(in srgb, var(--muted) 50%, transparent);
-  color: var(--foreground);
-}
-.unified-subject-types [data-state="on"] {
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-}
-.unified-subject-types [data-state="on"]:hover {
-  background: color-mix(in srgb, var(--secondary), var(--foreground) 5%);
-}
 .unified-subject-cover {
   position: relative;
   display: block;
@@ -173,7 +154,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .unified-subject-action,
-  .unified-subject-types [data-slot="toggle-group-item"],
   .unified-subject-cover,
   .unified-subject-cover img,
   .unified-subject-cover video {

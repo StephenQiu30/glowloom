@@ -14,7 +14,6 @@ import {
   DialogContent,
 } from "@/components/ui/dialog";
 
-import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { cn } from "cn";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import { useOptionalSession } from "@/components/auth/session";
@@ -100,48 +99,44 @@ export function ConversationPage({
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
       <PageToolbar inHeader slot="actions">
-        <Toolbar density="navigation">
-          <ToolbarGroup aria-label="对话工具">
-            {session && !sessionID && (
-              <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-                <DialogTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    data-size="toolbar-icon"
-                    aria-label="查看项目对话"
-                    title="查看项目对话"
-                  >
-                    <History />
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogTitle>项目对话</DialogTitle>
-                  <DialogDescription>选择项目查看已有对话。</DialogDescription>
-                  <ProjectPicker
-                    value={projectID ? (selectedProject ?? null) : null}
-                    onChange={(next) => {
-                      setHistoryOpen(false);
-                      router.push(`/conversations?projectId=${next.id}`);
-                    }}
-                  />
-                </DialogContent>
-              </Dialog>
-            )}
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              data-size="toolbar-icon"
-              aria-label="资产库"
-              title="资产库"
-            >
-              <Link href="/assets?view=reference">
-                <Folder aria-hidden="true" />
-              </Link>
-            </Button>
-          </ToolbarGroup>
-        </Toolbar>
+        {session && !sessionID && (
+          <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+            <DialogTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon-lg"
+                className="max-md:size-11"
+                aria-label="查看项目对话"
+                title="查看项目对话"
+              >
+                <History aria-hidden="true" />
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogTitle>项目对话</DialogTitle>
+              <DialogDescription>选择项目查看已有对话。</DialogDescription>
+              <ProjectPicker
+                value={projectID ? (selectedProject ?? null) : null}
+                onChange={(next) => {
+                  setHistoryOpen(false);
+                  router.push(`/conversations?projectId=${next.id}`);
+                }}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
+        <Button
+          asChild
+          variant="outline"
+          size="icon-lg"
+          className="max-md:size-11"
+          aria-label="资产库"
+          title="资产库"
+        >
+          <Link href="/assets?view=reference">
+            <Folder aria-hidden="true" />
+          </Link>
+        </Button>
       </PageToolbar>
       {scope.error && (
         <div

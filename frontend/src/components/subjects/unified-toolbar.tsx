@@ -70,7 +70,6 @@ export function UnifiedSubjectToolbar({
           type="single"
           value={value.type || "all"}
           aria-label="主体类型"
-          className="unified-subject-types"
           onValueChange={(type) => {
             if (type)
               onChange({

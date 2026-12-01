@@ -119,15 +119,15 @@ function ExploreSearchControl({
       <Button
         ref={trigger}
         variant="outline"
-        size="icon"
-        data-size="toolbar-icon"
+        size="icon-lg"
+        className="max-md:size-11"
         aria-label={search.label}
         aria-expanded={false}
         aria-keyshortcuts="Meta+K Control+K"
         onClick={show}
         disabled={search.disabled}
       >
-        <Search />
+        <Search aria-hidden="true" />
       </Button>
     );
   return (
