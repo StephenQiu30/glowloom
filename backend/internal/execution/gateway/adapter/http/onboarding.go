@@ -289,6 +289,7 @@ func (h *Handler) sealProviderKey(key string) func(uuid.UUID, uuid.UUID) ([]byte
 	}
 }
 
+// SupplierAccountInput selects the models to enable for one supplier account.
 type SupplierAccountInput struct {
 	pg.AccountOnboarding
 	Key string `json:"key,omitempty"`
@@ -320,6 +321,7 @@ func (h *Handler) onboardAccount(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// RotateAccountInput supplies the replacement key for an existing account.
 type RotateAccountInput struct {
 	PreviousCredential uuid.UUID `json:"previous_credential"`
 	Key                string    `json:"key"`

@@ -1,10 +1,11 @@
 package postgres
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
 func bindAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, sel AccountSelection, granted bool) (AccountBinding, error) {
@@ -98,7 +99,8 @@ func publishAccountPreset(tx *gorm.DB, a managedAccount, p accountPreset, snapsh
 
 func (p accountPreset) initialModel(route domain.Route, price domain.Price) (domain.Model, error) {
 	m := domain.Model{ID: uuid.New(), Name: p.Name, Protocol: route.Protocol, PresetKey: p.Key, Price: price}
-	if p.Video != nil {
+	switch {
+	case p.Video != nil:
 		if p.VideoDefaults == nil {
 			return m, domain.ErrInvalid
 		}
@@ -109,14 +111,14 @@ func (p accountPreset) initialModel(route domain.Route, price domain.Price) (dom
 		m = draft
 		m.Price = price
 		m.ID = uuid.New()
-	} else if route.Protocol == "media" {
+	case route.Protocol == "media":
 		m.Capability = p.Capability
 		m.Modes = p.Modes
 		m.MaxInput, m.MaxOutput = 1, 1
 		if price.MediaTariff != nil && price.MediaTariff.UsesAuthorizedCeiling() {
 			return m, domain.ErrBudget
 		}
-	} else {
+	default:
 		// Use the same conservative release limits as the individual onboarding form.
 		m.MaxInput, m.MaxOutput = 32768, 4096
 		if price.TextTariff != nil && price.TextTariff.MaxInput > 0 {

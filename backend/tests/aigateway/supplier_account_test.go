@@ -3,13 +3,15 @@ package aigateway_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-	"net/http"
-	"testing"
 )
 
 func TestSupplierAccountSharesCredentialAndRequiresModelEvidence(t *testing.T) {
@@ -25,7 +27,7 @@ func TestSupplierAccountSharesCredentialAndRequiresModelEvidence(t *testing.T) {
 		checks++
 		return []string{catalog[0].Upstream}, nil
 	}
-	seal := func(supplier, credential uuid.UUID) ([]byte, string, error) {
+	seal := func(supplier, _ uuid.UUID) ([]byte, string, error) {
 		seals++
 		require.Equal(t, account, supplier)
 		return []byte("sealed"), "test", nil

@@ -6,9 +6,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
 // RotateAccount switches all serving bindings atomically. In-flight attempts retain their original credential.

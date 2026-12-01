@@ -22,6 +22,8 @@ type AccountSelection struct {
 	Key      string `json:"key"`
 	Snapshot string `json:"snapshot,omitempty"`
 }
+
+// AccountOnboarding binds a selection of model presets to a supplier account.
 type AccountOnboarding struct {
 	ID         uuid.UUID          `json:"id"`
 	Name       string             `json:"name"`
@@ -29,6 +31,8 @@ type AccountOnboarding struct {
 	QuotaGroup string             `json:"quota_group,omitempty"`
 	Presets    []AccountSelection `json:"presets"`
 }
+
+// AccountBinding reports the activation state and route of one selected preset.
 type AccountBinding struct {
 	Key     string     `json:"key" binding:"required"`
 	State   string     `json:"state" binding:"required"`
