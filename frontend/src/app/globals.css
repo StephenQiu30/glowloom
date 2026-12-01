@@ -1404,6 +1404,10 @@ button:not(:disabled),
   border-radius: 2px;
   background: var(--creation-track);
 }
+[data-prompt-reference].ProseMirror-selectednode {
+  outline: 1.5px solid var(--ring);
+  background: var(--accent);
+}
 .creation-editor-body {
   display: flex;
   align-items: flex-start;
@@ -3283,8 +3287,14 @@ button:not(:disabled),
   vertical-align: middle;
   border-radius: 6px;
   border: 1px solid var(--creation-border);
+  background: var(--background);
+  color: var(--foreground);
   pointer-events: auto;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 .prompt-inline-hint button:hover {
   background: var(--creation-track);

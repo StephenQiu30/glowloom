@@ -38,6 +38,7 @@ import {
   ComposerToolbarButton,
   ComposerPopoverContent,
 } from "@/components/generation/composer-toolbar";
+import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { InputGroup } from "@/components/ui/input-group";
@@ -426,7 +427,7 @@ export function ConversationComposer({
         {inlineReferences && !canvasPanel && modelPicker}
         {headerActions ?? (
           <span
-            className="flex h-(--toolbar-control-size) items-center gap-1.5 px-2 text-sm"
+            className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
             data-welcome={welcome}
           >
             <Sparkles aria-hidden="true" className="size-(--ui-icon-size)" />
@@ -538,50 +539,76 @@ export function ConversationComposer({
                 没有匹配的技能或专家
               </p>
             ) : (
-              matchingSkills.map((skill) => {
-                const selected = c.settings.skills.some((pin) =>
-                  isSameSkillVersion(pin, skill),
-                );
-                return (
-                  <Label
-                    key={`${skill.skill_id}/${skill.version}`}
-                    className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-sm"
-                  >
-                    <Checkbox
-                      checked={selected}
-                      disabled={!skill.enabled && !selected}
-                      onCheckedChange={(checked) =>
-                        c.changeSettings({
-                          ...c.settings,
-                          skills:
-                            checked === true
-                              ? selectSkillVersion(c.settings.skills, skill)
-                              : c.settings.skills.filter(
-                                  (pin) => pin.skill_id !== skill.skill_id,
-                                ),
-                        })
-                      }
-                    />
-                    <span className="min-w-0">
-                      <span className="block truncate">
-                        {skill.name ?? "创作技能"}
+              <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+                {matchingSkills.map((skill) => {
+                  const selected = c.settings.skills.some((pin) =>
+                    isSameSkillVersion(pin, skill),
+                  );
+                  return (
+                    <Label
+                      key={`${skill.skill_id}/${skill.version}`}
+                      className={cn(
+                        "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent/60",
+                        selected && "bg-accent/50",
+                      )}
+                    >
+                      <Checkbox
+                        className="mt-0.5 shrink-0"
+                        checked={selected}
+                        disabled={!skill.enabled && !selected}
+                        onCheckedChange={(checked) =>
+                          c.changeSettings({
+                            ...c.settings,
+                            skills:
+                              checked === true
+                                ? selectSkillVersion(c.settings.skills, skill)
+                                : c.settings.skills.filter(
+                                    (pin) => pin.skill_id !== skill.skill_id,
+                                  ),
+                          })
+                        }
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate font-medium">
+                            {skill.name ?? "创作技能"}
+                          </span>
+                          {skill.builtin_name ? (
+                            <Badge
+                              variant="secondary"
+                              className="h-4 shrink-0 px-1.5 text-[10px] font-normal"
+                            >
+                              官方
+                            </Badge>
+                          ) : null}
+                          {skill.domain_kind === "expert" ? (
+                            <Badge
+                              variant="outline"
+                              className="h-4 shrink-0 px-1.5 text-[10px] font-normal"
+                            >
+                              专家
+                            </Badge>
+                          ) : null}
+                        </span>
+                        {skill.domain_kind || !skill.builtin_name ? (
+                          <span className="mt-0.5 block text-xs text-muted-foreground">
+                            {skill.domain_kind === "expert"
+                              ? "领域专家 · "
+                              : ""}
+                            {skill.version}
+                            {!skill.enabled ? " · 当前不可用" : ""}
+                          </span>
+                        ) : null}
+                        {skill.description ? (
+                          <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">
+                            {skill.description}
+                          </span>
+                        ) : null}
                       </span>
-                      {skill.domain_kind || !skill.builtin_name ? (
-                        <span className="text-xs text-muted-foreground">
-                          {skill.domain_kind === "expert" ? "领域专家 · " : ""}
-                          {skill.version}
-                          {!skill.enabled ? " · 当前不可用" : ""}
-                        </span>
-                      ) : null}
-                      {skill.description ? (
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {skill.description}
-                        </span>
-                      ) : null}
-                    </span>
-                  </Label>
-                );
-              })
+                    </Label>
+                  );
+                })}
+              </div>
             )}
             {c.settings.skills.length ? (
               <Button

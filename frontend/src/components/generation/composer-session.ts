@@ -418,7 +418,7 @@ function referenceToken(
         dom.setAttribute("data-prompt-reference", "");
         dom.contentEditable = "false";
         dom.className =
-          "inline-flex h-6 items-center rounded-md border bg-muted px-1.5 align-middle text-sm text-foreground";
+          "inline-flex h-6 items-center gap-1 rounded-md border border-border/80 bg-accent/70 px-1.5 mx-0.5 align-middle text-[13px] font-medium text-foreground select-none transition-colors";
         const update = (
           current: PMNode,
           currentDecorations: readonly PMDecoration[],
@@ -448,7 +448,7 @@ function referenceToken(
           "data-prompt-reference": "",
           contenteditable: "false",
           class:
-            "inline-flex h-6 items-center rounded-md border bg-muted px-1.5 align-middle text-sm text-foreground",
+            "inline-flex h-6 items-center gap-1 rounded-md border border-border/80 bg-accent/70 px-1.5 mx-0.5 align-middle text-[13px] font-medium text-foreground select-none transition-colors",
         },
         display(
           node.attrs.referenceId,

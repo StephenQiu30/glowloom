@@ -84,7 +84,10 @@ export function ConversationWelcome({
               const action = chosen ? "已选用" : "试一试";
               return (
                 <li key={name} className="min-w-0">
-                  <Card data-variant="media" className="h-full gap-0">
+                  <Card
+                    data-variant="media"
+                    className="h-full gap-0 rounded-2xl border border-border/60 bg-card/60 p-2 transition-colors hover:border-border hover:bg-accent/40"
+                  >
                     <div
                       className={cn(
                         styles.cover,
@@ -137,21 +140,32 @@ export function ConversationWelcome({
             aria-label="推荐技能"
             role="group"
           >
-            {recommended.map((skill) => (
-              <Button
-                key={skill.skill_id}
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                aria-pressed={selected.some((pin) =>
-                  isSameSkillVersion(pin, skill),
-                )}
-                onClick={() => onSelect("", skill)}
-              >
-                {skill.name}
-              </Button>
-            ))}
+            {recommended.map((skill) => {
+              const isSelected = selected.some((pin) =>
+                isSameSkillVersion(pin, skill),
+              );
+              return (
+                <Button
+                  key={skill.skill_id}
+                  type="button"
+                  size="sm"
+                  variant={isSelected ? "secondary" : "outline"}
+                  className={cn(
+                    "rounded-full px-3.5",
+                    !isSelected &&
+                      "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                  disabled={disabled}
+                  aria-pressed={isSelected}
+                  onClick={() => onSelect("", skill)}
+                >
+                  <span>
+                    <span aria-hidden="true">/ </span>
+                    {skill.name}
+                  </span>
+                </Button>
+              );
+            })}
           </div>
         ) : null}
       </div>

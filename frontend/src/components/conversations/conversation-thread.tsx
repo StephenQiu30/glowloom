@@ -167,7 +167,7 @@ export function ConversationThread({
                         <Bubble align="end" variant="muted">
                           <BubbleContent className="px-4 py-3">
                             {skillLabels.length > 0 ? (
-                              <p className="mb-2 text-xs text-muted-foreground">
+                              <p className="mb-2 inline-flex items-center rounded-md bg-background/60 px-2 py-0.5 text-xs text-muted-foreground">
                                 技能 · {skillLabels.join("、")}
                               </p>
                             ) : null}

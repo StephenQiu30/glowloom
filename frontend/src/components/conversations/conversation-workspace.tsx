@@ -394,7 +394,11 @@ export function ConversationWorkspace({
                   variant={selected ? "secondary" : "outline"}
                   size="sm"
                   data-size="skill"
-                  className="max-md:min-h-11"
+                  className={cn(
+                    "rounded-full px-3.5 max-md:min-h-11",
+                    !selected &&
+                      "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
                   aria-pressed={selected}
                   disabled={c.active || c.phase !== "idle"}
                   onClick={() => {
