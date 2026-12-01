@@ -204,7 +204,7 @@ it("shows the available starters without a project and fills a real prompt witho
   const c = setup();
   render(<ConversationWorkspace {...props} enabled={false} />);
   expect(screen.getByText("创作输入")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(2);
+  expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
   const draft = mockedFunction(c.changeDraft).mock.calls[0]![0];
   expect(draftText(draft)).toContain("图片方案");

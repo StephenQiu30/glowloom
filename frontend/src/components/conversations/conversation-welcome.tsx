@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { cn } from "cn";
-import { ArrowUpRight, Check } from "lucide-react";
+import { Check, Play } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   CardAction,
@@ -16,8 +17,18 @@ import styles from "./conversation-welcome.module.css";
 
 const starters = [
   {
+    name: "叙事短片导演分镜",
+    cover: "/design/reference/alpine-road.png",
+    hasVideo: true,
+    description:
+      "以导演分镜方法论产出叙事短片：导演意图书、九宫分镜表与镜头节奏。",
+    prompt:
+      "请根据我提供的故事大纲或主题，按导演分镜方法论输出叙事短片方案，包含导演意图书、九宫分镜表与镜头时长规划。先给出方案，等待我确认。",
+  },
+  {
     name: "系列套图生成",
     cover: "/design/reference/amber-perfume.png",
+    hasVideo: false,
     description: "围绕同一角色或产品，制作风格一致的系列图片。",
     prompt:
       "请根据我提供的产品或参考图，设计一组风格统一的图片方案，说明共同的视觉风格及每张图的构图和提示词。先给出方案，等待我确认。",
@@ -25,6 +36,7 @@ const starters = [
   {
     name: "爆款电商短视频题材创意",
     cover: "/design/reference/cobalt-headphones.png",
+    hasVideo: true,
     description: "整理商品卖点，生成短视频创意与拍摄提纲。",
     prompt:
       "请根据我提供的商品与目标受众，提出三组电商短视频创意，分别给出开场钩子、主卖点和镜头结构。若信息不足，请先向我提问。",
@@ -58,7 +70,7 @@ export function ConversationWelcome({
       <div
         className={cn(
           styles.content,
-          "mx-auto flex w-full max-w-[800px] flex-col",
+          "mx-auto flex w-full max-w-[880px] flex-col",
           showStarters
             ? styles.withStarters
             : "md:pt-[clamp(4rem,calc(30dvh-2.5rem),18rem)]",
@@ -72,10 +84,13 @@ export function ConversationWelcome({
         </h1>
         {showStarters && (
           <ul
-            className={cn(styles.starters, "grid grid-cols-2")}
+            className={cn(
+              styles.starters,
+              "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3",
+            )}
             aria-label="创作示例"
           >
-            {starters.map(({ name, cover, description, prompt }) => {
+            {starters.map(({ name, cover, hasVideo, description, prompt }) => {
               const matches = available.filter((skill) => skill.name === name);
               const chosen = matches.find((skill) =>
                 selected.some((pin) => isSameSkillVersion(pin, skill)),
@@ -98,33 +113,45 @@ export function ConversationWelcome({
                         src={cover}
                         alt=""
                         fill
-                        sizes="(min-width: 1060px) 394px, (min-width: 768px) 33vw, 46vw"
+                        sizes="(min-width: 1060px) 280px, (min-width: 768px) 30vw, 46vw"
                         className="object-cover"
                       />
+                      {hasVideo ? (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 right-2 inline-flex size-6 items-center justify-center rounded-full bg-background/60 text-foreground backdrop-blur-xs"
+                        >
+                          <Play className="size-3 fill-current" />
+                        </span>
+                      ) : null}
                     </div>
-                    <CardHeader className={cn(styles.details, "px-1 pt-3")}>
-                      <CardTitle>{name}</CardTitle>
-                      <CardDescription className="line-clamp-2">
+                    <CardHeader className={cn(styles.details, "px-1 pt-2.5")}>
+                      <Badge
+                        variant="secondary"
+                        className="col-span-full mb-1 h-5 w-fit px-1.5 text-[11px] font-normal"
+                      >
+                        热门技能
+                      </Badge>
+                      <CardTitle className="truncate text-sm font-medium">
+                        {name}
+                      </CardTitle>
+                      <CardDescription className="col-span-full line-clamp-2 text-xs">
                         {description}
                       </CardDescription>
                       <CardAction className={styles.action}>
                         <Button
                           type="button"
-                          variant="ghost"
-                          size="default"
-                          data-size="toolbar-adaptive"
+                          variant={chosen ? "secondary" : "outline"}
+                          size="sm"
+                          className="h-7 rounded-full px-3 text-xs"
                           disabled={disabled}
                           aria-label={`${action}：${name}`}
                           aria-pressed={skill ? Boolean(chosen) : undefined}
                           title={action}
                           onClick={() => onSelect(prompt, skill)}
                         >
-                          <span className="max-md:sr-only">{action}</span>
-                          {chosen ? (
-                            <Check data-icon="inline-end" />
-                          ) : (
-                            <ArrowUpRight data-icon="inline-end" />
-                          )}
+                          <span>{action}</span>
+                          {chosen ? <Check data-icon="inline-end" /> : null}
                         </Button>
                       </CardAction>
                     </CardHeader>

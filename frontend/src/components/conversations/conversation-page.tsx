@@ -3,7 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Folder, History } from "lucide-react";
+import { Folder, History, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import {
@@ -99,6 +99,26 @@ export function ConversationPage({
     >
       {sessionID && <h1 className="sr-only">对话</h1>}
       <PageToolbar inHeader slot="actions">
+        {sessionID && (
+          <Button
+            asChild
+            variant="outline"
+            size="icon-lg"
+            className="max-md:size-11"
+            aria-label="新建对话"
+            title="新建对话"
+          >
+            <Link
+              href={
+                projectID
+                  ? `/conversations?projectId=${projectID}`
+                  : "/conversations"
+              }
+            >
+              <SquarePen aria-hidden="true" />
+            </Link>
+          </Button>
+        )}
         {session && !sessionID && (
           <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
             <DialogTrigger asChild>
