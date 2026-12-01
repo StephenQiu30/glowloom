@@ -16,7 +16,7 @@ description: 项目知识按 requirement → design → prd → plan 维护当�
 
 **短剧工作室。** 按剧本、创作想法、原片或商品资料确定起点。三层五种制作职责、六阶段人工确认流程及画布副驾驶用于短剧领域。工作室保留逐镜编辑、局部重做、成片导出与工程回开。[需求34](requirement/34-AI短剧制作多Agent编排需求.md) · [工作室入口](design/38-短剧工作室一致性设计.md#drama-studio-entry) · [短剧领域流程](design/49-AI短剧制作三层Agent与六阶段Workflow设计.md#drama-domain-workflow) · [PRD35](prd/35-AI短剧制作多Agent编排.md) · [Plan44](plan/44-AI短剧制作多Agent编排执行计划.md)
 
-**Agent 运行与项目知识。** 既有选型使用 Pi 执行角色、Vercel AI SDK 接模型、Mastra MCP 连接受权工具、Temporal 恢复长任务。已知作品版本按正式引用直读，跨集判断检索获准原文，实际声画按绑定媒体核对。pgvector 用于语义补充，其相对直接读原文和词法检索的收益待测。[需求33](requirement/33-Agent服务架构重构与技术选型需求.md#agent-problem-to-design) · [设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · [设计50](design/50-创作项目知识库设计.md) · [PRD34](prd/34-Agent服务架构重构与技术选型.md#agent-product-scope) · [实施与 PoC](plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
+**Agent 运行与项目知识。** 既有选型使用 Pi 执行角色、Vercel AI SDK 接模型、Mastra MCP 连接受权工具、Temporal 恢复长任务。已知作品版本按正式引用直读，跨集判断检索获准原文，实际声画按绑定媒体核对。PostgreSQL 保存来源版本和授权。项目开启语义检索后，Go 从 Milvus 召回候选，核对原文后与词法结果合并。真实作品的收益待同题验证。[需求33](requirement/33-Agent服务架构重构与技术选型需求.md#agent-problem-to-design) · [设计48](design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract) · [设计50](design/50-创作项目知识库设计.md) · [PRD34](prd/34-Agent服务架构重构与技术选型.md#agent-product-scope) · [实施与 PoC](plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 通知中心与公告管理：[需求31](requirement/31-通知中心与公告管理需求.md) → [设计46](design/46-通知中心与公告管理设计.md) → [PRD32](prd/32-通知中心与公告管理.md) → [Plan41](plan/41-通知中心与公告管理执行计划.md)。覆盖顶部公告、5秒消息弹窗、Header一键已读、管理筛选和启停；实现与验证依据Plan41。
 
