@@ -21,7 +21,7 @@ import (
 )
 
 func runRAG(args []string) error {
-	usage := errors.New("usage: glowloom rag status|disable --project UUID | enable --project UUID --actor UUID --credits N | eval --project UUID --actor UUID --trial UUID --cases FILE")
+	usage := errors.New("usage: glowloom rag status|disable --project UUID | enable --project UUID --actor UUID --credits N | rebuild --project UUID --actor UUID | eval --project UUID --actor UUID --trial UUID --cases FILE")
 	if len(args) == 0 {
 		return usage
 	}
@@ -35,6 +35,8 @@ func runRAG(args []string) error {
 	case "enable":
 		f.TextVar(&actor, "actor", uuid.Nil, "authorized indexing actor")
 		f.Int64Var(&credits, "credits", 0, "cumulative embedding credit allowance")
+	case "rebuild":
+		f.TextVar(&actor, "actor", uuid.Nil, "current indexing actor")
 	case "eval":
 		f.TextVar(&actor, "actor", uuid.Nil, "authorized project indexing actor")
 		f.TextVar(&trial, "trial", uuid.Nil, "unique evaluation trial")
@@ -65,6 +67,9 @@ func runRAG(args []string) error {
 	defer func() { _ = conn.Close() }()
 	if args[0] == "eval" {
 		return runRAGEval(ctx, conn.DB, project, actor, trial, casesFile)
+	}
+	if args[0] == "rebuild" {
+		return aigateway.RebuildEvidence(ctx, conn.DB, project, actor)
 	}
 	if args[0] != "status" {
 		return aigateway.ConfigureEvidence(ctx, conn.DB, project, actor, credits, args[0] == "enable")

@@ -79,7 +79,7 @@ func TestSchemaInitializesEmptyDatabaseAndRejectsReplay(t *testing.T) {
 	if err := tx.QueryRowContext(ctx, `SELECT has_column_privilege('glowloom_app','workspace.evidence_semantic_policy','enabled','UPDATE'),
  has_column_privilege('glowloom_app','workspace.evidence_semantic_policy','limit_credits','UPDATE'),
  has_column_privilege('glowloom_app','workspace.evidence_semantic_policy','active_release_id','UPDATE'),
- has_table_privilege('glowloom_agent','workspace.evidence_embedding','SELECT')`).Scan(&mayEnable, &mayRaiseLimit, &mayCutOver, &agentCanRead); err != nil {
+ has_table_privilege('glowloom_agent','workspace.evidence_vector_manifest','SELECT')`).Scan(&mayEnable, &mayRaiseLimit, &mayCutOver, &agentCanRead); err != nil {
 		t.Fatal(err)
 	}
 	if mayEnable || mayRaiseLimit || !mayCutOver || agentCanRead {

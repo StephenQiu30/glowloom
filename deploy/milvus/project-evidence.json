@@ -1,0 +1,80 @@
+{
+  "collectionName": "project_evidence_v1",
+  "schema": {
+    "autoId": false,
+    "enableDynamicField": false,
+    "fields": [
+      {
+        "fieldName": "id",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "36"
+        },
+        "isPrimary": true
+      },
+      {
+        "fieldName": "org_id",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "36"
+        }
+      },
+      {
+        "fieldName": "project_id",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "36"
+        }
+      },
+      {
+        "fieldName": "generation",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "36"
+        }
+      },
+      {
+        "fieldName": "release_id",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "36"
+        }
+      },
+      {
+        "fieldName": "profile",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "128"
+        }
+      },
+      {
+        "fieldName": "kind",
+        "dataType": "VarChar",
+        "elementTypeParams": {
+          "max_length": "48"
+        }
+      },
+      {
+        "fieldName": "embedding",
+        "dataType": "FloatVector",
+        "elementTypeParams": {
+          "dim": "1024"
+        }
+      }
+    ]
+  },
+  "indexParams": [
+    {
+      "fieldName": "embedding",
+      "indexName": "evidence_cosine",
+      "metricType": "COSINE",
+      "indexType": "FLAT",
+      "params": {
+        "index_type": "FLAT"
+      }
+    }
+  ],
+  "params": {
+    "consistencyLevel": "Strong"
+  }
+}

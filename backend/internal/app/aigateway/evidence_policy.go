@@ -18,7 +18,16 @@ import (
 
 // ConfigureEvidence is an offline operator command; the service role cannot publish policy.
 func ConfigureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUID, credits int64, enabled bool) error {
-	if project == uuid.Nil || enabled && (actor == uuid.Nil || credits <= 0) {
+	return configureEvidence(ctx, db, project, actor, credits, enabled, false)
+}
+
+// RebuildEvidence replaces an enabled index generation using the same actor and allowance.
+func RebuildEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUID) error {
+	return configureEvidence(ctx, db, project, actor, 0, true, true)
+}
+
+func configureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUID, credits int64, enabled, rebuild bool) error {
+	if project == uuid.Nil || enabled && (actor == uuid.Nil || (!rebuild && credits <= 0)) {
 		return domain.ErrInvalid
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -35,6 +44,19 @@ func ConfigureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, identity.Principal{ID: actor, OrgID: org}, project, true)
 		if err != nil {
 			return err
+		}
+		if rebuild {
+			previous, err := evidencepg.ReadPolicy(tx, project)
+			if err != nil {
+				return err
+			}
+			if previous.ActorID != actor || previous.Generation == uuid.Nil {
+				return domain.ErrForbidden
+			}
+			credits = previous.LimitCredits
+			if err := evidencepg.DisablePolicy(tx, project); err != nil {
+				return err
+			}
 		}
 		if err := evidencepg.EnablePolicy(tx, project, actor, credits); err != nil {
 			return err

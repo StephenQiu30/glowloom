@@ -112,7 +112,7 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 				return err
 			}
 		}
-		if p.ReleaseID == uuid.Nil {
+		if p.ReleaseID == uuid.Nil || r.Vectors == nil {
 			return nil
 		}
 		passages, err = evidencepg.MissingPassages(tx, p)
@@ -155,6 +155,7 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 			next = time.Now().Add(time.Minute)
 			continue
 		}
+		var id uuid.UUID
 		err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := check(tx); err != nil {
 				return err
@@ -166,10 +167,23 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 			if err != nil || live.Generation != generation || live.ReleaseID != p.ReleaseID {
 				return err
 			}
-			return evidencepg.PublishVector(tx, p, passage.Reference, v)
+			id, err = evidencepg.StageVector(tx, p, passage.Reference)
+			return err
 		})
 		if err != nil {
 			return time.Time{}, err
+		}
+		if id != uuid.Nil {
+			err = r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				return evidencepg.CompleteVector(tx, id, func() error { return r.Vectors.Upsert(ctx, p.VectorScope(), id, passage.Kind, v) })
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return time.Time{}, ctx.Err()
+				}
+				// Keep the pending manifest and settled embedding receipt for the next sweep.
+				next = time.Now().Add(time.Minute)
+			}
 		}
 	}
 	// Advance past unavailable passages so they cannot starve later sources.

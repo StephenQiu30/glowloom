@@ -8,9 +8,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/milvus"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -96,6 +99,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.NoError(t, admin.Grant(ctx, actor.ScopeID, project.String(), 100))
 	sends := 0
 	invalidReply := false
+	var outageQuery string
 	transport := embeddingTransport(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "ark.cn-beijing.volces.com", req.Host)
 		require.Equal(t, "/api/v3/embeddings/multimodal", req.URL.Path)
@@ -116,7 +120,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 		} else {
 			vector[1] = 1
 		}
-		if in.Input[0].Text == "看不清远岸的那幕" || in.Input[0].Text == "完全无关" {
+		if in.Input[0].Text == "看不清远岸的那幕" || in.Input[0].Text == "完全无关" || in.Input[0].Text == outageQuery {
 			require.Contains(t, in.Instructions, "Target_modality")
 		} else {
 			require.Contains(t, in.Instructions, "Compress")
@@ -128,7 +132,9 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"model": in.Model, "id": uuid.NewString(), "data": map[string]any{"embedding": vector}, "usage": map[string]int{"prompt_tokens": 22, "total_tokens": 22}})
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
 	})
-	runtime := &aigateway.Runtime{DB: db, Provider: provider.New(arkKeys{}, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
+	index, err := milvus.New(os.Getenv("GLOWLOOM_TEST_MILVUS_ORIGIN"), "")
+	require.NoError(t, err, "the RAG integration fixture needs its isolated, provisioned Milvus collection")
+	runtime := &aigateway.Runtime{DB: db, Vectors: index, Provider: provider.New(arkKeys{}, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
 	})}
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, actor.ID, 12, true))
@@ -196,7 +202,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
  FROM workspace.evidence_semantic_policy WHERE project_id=?`, policy.Generation, policy.BudgetID, project).Row().Scan(&retained))
 		require.True(t, retained)
 		var vectors int
-		require.NoError(t, tx.Raw("SELECT count(*) FROM workspace.evidence_embedding WHERE project_id=?", project).Row().Scan(&vectors))
+		require.NoError(t, tx.Raw("SELECT count(*) FROM workspace.evidence_vector_manifest WHERE project_id=?", project).Row().Scan(&vectors))
 		require.Zero(t, vectors)
 		return nil
 	}))
@@ -283,7 +289,22 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	_, err = runtime.EvaluateEvidence(ctx, project, actor.ID, trial, cases)
 	require.NoError(t, err)
 	require.Equal(t, 6, sends)
+	var vectorID uuid.UUID
+	require.NoError(t, db.Raw("SELECT vector_id FROM workspace.evidence_vector_manifest WHERE id=? AND project_id=? AND indexed", target, project).Row().Scan(&vectorID))
+	queryVec := make([]float32, gd.EmbeddingDimensions)
+	queryVec[0] = 1
+	hits, err := index.Search(ctx, policy.VectorScope(), []string{"canvas_node"}, queryVec)
+	require.NoError(t, err)
+	require.Contains(t, hits, vectorID)
+	foreignScope := policy.VectorScope()
+	foreignScope.ProjectID = uuid.New()
+	outside, err := index.Search(ctx, foreignScope, nil, queryVec)
+	require.NoError(t, err)
+	require.Empty(t, outside)
 	lifecycleFixtureSQL(t, db, "UPDATE canvas.node SET is_delete=true WHERE id=?", target)
+	stale, err := ep.HybridSearch(db, policy, evidence.Query{Text: "看不清远岸的那幕", Kinds: []string{"canvas_node"}}, hits)
+	require.NoError(t, err)
+	require.Empty(t, stale.Items, "a live Milvus hit is not enough after withdrawal")
 	status, _ := invoke("看不清远岸的那幕", "semantic")
 	require.NotEqual(t, 200, status)
 	raw, _ := json.Marshal(evidence.Query{Text: "看不清远岸的那幕", Kinds: []string{"canvas_node"}})
@@ -293,8 +314,23 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	_, err = runtime.IndexEvidence(ctx, *job)
 	require.NoError(t, err)
 	var count int
-	require.NoError(t, db.Raw("SELECT count(*) FROM workspace.evidence_embedding WHERE project_id=? AND id=?", project, target).Row().Scan(&count))
+	require.NoError(t, db.Raw("SELECT count(*) FROM workspace.evidence_vector_manifest WHERE project_id=? AND id=?", project, target).Row().Scan(&count))
 	require.Zero(t, count)
+	deletions := taskruntime.NewStore(db).ForBusiness(vectorID.String())
+	cleanup, err := deletions.Claim(ctx, []string{ep.DeleteVectorTask}, "rag-cleanup", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, cleanup)
+	handlers := map[string]taskruntime.Handler{}
+	runtime.RegisterWorker(handlers)
+	for range 2 {
+		next, err := handlers[ep.DeleteVectorTask](ctx, *cleanup)
+		require.NoError(t, err)
+		require.True(t, next.IsZero())
+	}
+	require.NoError(t, deletions.Complete(ctx, *cleanup))
+	remaining, err := index.Search(ctx, policy.VectorScope(), []string{"canvas_node"}, queryVec)
+	require.NoError(t, err)
+	require.NotContains(t, remaining, vectorID)
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, uuid.Nil, 0, false))
 	check("看不清远岸的那幕", "disabled", false)
 	require.Equal(t, 6, sends)
@@ -359,5 +395,47 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	_, err = runtime.IndexEvidence(ctx, *nextJob)
 	require.NoError(t, err)
 	require.Equal(t, 8, sends)
+	nextRoute.ID, nextRoute.Credential = uuid.New(), uuid.New()
+	require.NoError(t, admin.PublishRoute(ctx, nextRoute, []byte("fixture"), "fixture", 8, 300))
+	require.True(t, readPolicy().QueryReady())
+	var title string
+	require.NoError(t, db.Raw("SELECT name FROM workspace.project WHERE id=?", project).Row().Scan(&title))
+	outageQuery = title[:12]
+	beforeOutage := sends
+	// The index fails after embedding. Users still receive the current lexical excerpt.
+	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	t.Cleanup(offline.Close)
+	runtime.Vectors, err = milvus.New(offline.URL, "")
+	require.NoError(t, err)
+	fallbackStatus, fallback := invokeQuery(evidence.Query{Text: outageQuery, Kinds: []string{"brief"}}, "index-outage")
+	require.Equal(t, http.StatusOK, fallbackStatus)
+	require.Equal(t, "lexical", fallback.RetrievalMode)
+	require.Len(t, fallback.Items, 1)
+	require.Equal(t, project, fallback.Items[0].ID)
+	require.Equal(t, beforeOutage+1, sends)
+	runtime.Vectors = index
+	// Model-default edits advanced the project brief revision. Index that new content
+	// first so the recovery below replays exactly the same revision and release.
+	for range 2 {
+		_, err = runtime.IndexEvidence(ctx, *nextJob)
+		require.NoError(t, err)
+	}
+	require.NoError(t, aigateway.RebuildEvidence(ctx, db, project, actor.ID))
+	after, err := ep.ReadPolicyStatus(db, project)
+	require.NoError(t, err)
+	require.NotEqual(t, &live.Generation, after.Generation)
+	require.False(t, after.Ready)
+	rebuildJob, err := taskruntime.NewStore(db).ForBusiness(after.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-restore", time.Minute)
+	require.NoError(t, err)
+	require.NotNil(t, rebuildJob)
+	before := sends
+	for range 2 {
+		_, err = runtime.IndexEvidence(ctx, *rebuildJob)
+		require.NoError(t, err)
+	}
+	rebuilt, err := ep.ReadPolicyStatus(db, project)
+	require.NoError(t, err)
+	require.True(t, rebuilt.Ready)
+	require.Equal(t, before, sends)
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, uuid.Nil, 0, false))
 }

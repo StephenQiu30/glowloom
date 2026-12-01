@@ -5,6 +5,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/milvus"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -52,7 +55,8 @@ func projectScope(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID) er
 
 // Runtime shares only cryptography and protocol transport across new consumers.
 type Runtime struct {
-	Keys provider.Keys
+	Vectors evidence.VectorIndex
+	Keys    provider.Keys
 	// MediaArchive and VoiceMedia are optional byte-processing dependencies for isolated tests.
 	MediaArchive    GatewayArchiver
 	VoiceMedia      VoiceMediaPreparer
@@ -68,6 +72,13 @@ type Runtime struct {
 // New composes the gateway transport and credential cryptography.
 func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 	r := &Runtime{DB: database}
+	if cfg.MilvusOrigin != "" {
+		index, err := milvus.New(cfg.MilvusOrigin, cfg.MilvusToken)
+		if err != nil {
+			return nil, err
+		}
+		r.Vectors = index
+	}
 	if cfg.AgentVideoMeteringEnabled {
 		meter, err := runtimeclient.NewVideoTokenMeter(cfg.AgentOrigin, cfg.AgentServiceToken)
 		if err != nil {

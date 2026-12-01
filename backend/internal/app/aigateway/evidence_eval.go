@@ -203,6 +203,9 @@ func (r *Runtime) EvaluateEvidence(ctx context.Context, project, actor, trial uu
 		lexTime := time.Since(start)
 		hybrid = lexical
 		if !lexical.Exact && q.AllowsEmbedding() {
+			if r.Vectors == nil {
+				return out, domain.ErrUnavailable
+			}
 			key := "rag/eval/" + trial.String() + "/" + domain.Digest([]byte(c.ID))
 			callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			v, err := r.EmbedEvidence(callCtx, p, policyActor(p), p.ReleaseID, "query", q.Text, key, check)
@@ -210,12 +213,16 @@ func (r *Runtime) EvaluateEvidence(ctx context.Context, project, actor, trial uu
 			if err != nil {
 				return out, fmt.Errorf("case %s: query embedding unverified: %w", c.ID, err)
 			}
+			ids, err := r.Vectors.Search(ctx, p.VectorScope(), q.Kinds, v)
+			if err != nil {
+				return out, fmt.Errorf("case %s: Milvus query: %w", c.ID, err)
+			}
 			err = session.Transaction(func(tx *gorm.DB) error {
 				if err := check(tx); err != nil {
 					return err
 				}
 				var searchErr error
-				hybrid, searchErr = ep.HybridSearch(tx, p, q, v)
+				hybrid, searchErr = ep.HybridSearch(tx, p, q, ids)
 				return searchErr
 			})
 			if err != nil {

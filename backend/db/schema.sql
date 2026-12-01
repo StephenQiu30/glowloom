@@ -85,7 +85,6 @@ CREATE SCHEMA workspace;
 CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;
 
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
-CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
 -- Trusted service identity comes only from database memberships, never a GUC.
 -- Offline schema owner/superuser imports retain legacy ownership. Ordinary
@@ -10092,19 +10091,34 @@ CREATE TABLE workspace.evidence_semantic_policy (
     limit_credits bigint NOT NULL CHECK (limit_credits > 0),
     enabled boolean NOT NULL DEFAULT true
 );
-CREATE TABLE workspace.evidence_embedding (
+-- The manifest tracks acknowledged Milvus writes. PostgreSQL owns the live sources and authorizations.
+CREATE TABLE workspace.evidence_vector_manifest (
+    vector_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id uuid NOT NULL REFERENCES workspace.evidence_semantic_policy(project_id) ON DELETE CASCADE,
+    generation uuid NOT NULL,
     release_id uuid NOT NULL REFERENCES ai.model(id),
     profile text NOT NULL,
     kind text NOT NULL,
     id uuid NOT NULL,
     part integer NOT NULL CHECK (part>0),
     version text NOT NULL CHECK (length(version)=64),
-    embedding public.vector(1024) NOT NULL,
-    PRIMARY KEY(project_id,release_id,profile,kind,id,part,version)
+    indexed boolean NOT NULL DEFAULT false,
+    UNIQUE(project_id,generation,release_id,profile,kind,id,part,version)
 );
 GRANT SELECT,UPDATE(active_release_id,active_profile,scan_cursor) ON workspace.evidence_semantic_policy TO glowloom_app;
-GRANT SELECT,INSERT,DELETE ON workspace.evidence_embedding TO glowloom_app;
+GRANT SELECT,INSERT,DELETE,UPDATE(indexed) ON workspace.evidence_vector_manifest TO glowloom_app;
+
+-- Retiring an incarnation durably schedules deletion, including FK cascades. A later
+-- re-publication gets its own vector_id so old cleanup cannot remove a new write.
+CREATE FUNCTION workspace.retire_evidence_vector() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO infra.task_work(kind,business_id,next_run_at,reference)
+    VALUES ('project.evidence_vector_delete',OLD.vector_id::text,clock_timestamp(),to_jsonb(OLD.vector_id))
+    ON CONFLICT DO NOTHING;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER retire_evidence_vector AFTER DELETE ON workspace.evidence_vector_manifest
+    FOR EACH ROW EXECUTE FUNCTION workspace.retire_evidence_vector();
 -- Short-lived diagnostic projections. Access grants and investigation history are separately retained.
 CREATE FUNCTION ai.mark_receipt_time() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

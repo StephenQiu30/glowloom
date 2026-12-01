@@ -41,7 +41,7 @@ jobs:
           --health-timeout 10s
           --health-retries 10
       postgres:
-        image: pgvector/pgvector:0.8.6-pg18
+        image: postgres:18
         env:
           POSTGRES_DB: postgres
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -53,6 +53,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      GLOWLOOM_TEST_MILVUS_ORIGIN: http://127.0.0.1:19530
       GLOWLOOM_TEST_ANALYTICS_DSN: postgres://postgres@127.0.0.1:5432/glowloom_logs_ci?sslmode=disable
       # Metadata and worker-recovery tests share this isolated local COS protocol fixture.
       GLOWLOOM_OBJECT_STORAGE_CONFIG: >-
@@ -125,6 +126,11 @@ jobs:
           pnpm test
       - name: Install media probe tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Start the isolated Milvus evidence index
+        working-directory: .
+        run: |
+          docker compose -f docker-compose.rag.yml up -d --wait --wait-timeout 150
+          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" deploy/milvus/provision.sh
       - name: Initialize isolated test databases
         run: |
           admin_dsn='postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable'
@@ -210,7 +216,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: pgvector/pgvector:0.8.6-pg18
+        image: postgres:18
         env:
           POSTGRES_DB: postgres
           POSTGRES_HOST_AUTH_METHOD: trust

@@ -126,7 +126,7 @@ flowchart LR
     BE --- M_AG[agent 业务授权与工具适配]
   end
 
-  BE <-->|本地 ACID 事务 / 队列| PG[(PostgreSQL + pgvector)]
+  BE <-->|本地 ACID 事务 / 队列| PG[(PostgreSQL)]
   BE <-->|异步事件解耦| KF[(Kafka)]
   BE <-->|缓存 / 限流 / 短期状态| RD[(Redis)]
   BE <-->|对象读写| COS[(对象存储 COS)]

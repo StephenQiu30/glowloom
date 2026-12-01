@@ -32,18 +32,25 @@ func (b *Boundary) searchEvidence(ctx context.Context, in domain.CallInput) (dom
 			return err
 		}
 		lexical, err := lexicalEvidence(ctx, tx, s, q)
-		if err != nil || lexical.Exact || !q.AllowsEmbedding() || b.gateway == nil || b.gateway.Provider == nil {
+		if err != nil || lexical.Exact || !q.AllowsEmbedding() || b.gateway == nil || b.gateway.Provider == nil || b.gateway.Vectors == nil {
 			return err
 		}
 		p, err = evidencepg.ReadPolicy(tx, s.ProjectID)
 		return err
 	}
 	execute := func(ctx context.Context, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
-		var vec []float32
+		var candidates []uuid.UUID
 		if p.QueryReady() {
 			callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			vec, _ = b.gateway.EmbedEvidence(callCtx, p, app.Principal(s), *p.ActiveReleaseID, "query", q.Text, "rag/query/"+key.String(), guard)
+			vec, err := b.gateway.EmbedEvidence(callCtx, p, app.Principal(s), *p.ActiveReleaseID, "query", q.Text, "rag/query/"+key.String(), guard)
 			cancel()
+			if err == nil && len(vec) > 0 {
+				// A nil candidate list selects the authorized lexical path on index failure.
+				ids, searchErr := b.gateway.Vectors.Search(ctx, p.VectorScope(), q.Kinds, vec)
+				if searchErr == nil {
+					candidates = ids
+				}
+			}
 		}
 		var result evidence.Result
 		err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -54,13 +61,13 @@ func (b *Boundary) searchEvidence(ctx context.Context, in domain.CallInput) (dom
 				return err
 			}
 			var err error
-			if len(vec) > 0 {
+			if candidates != nil {
 				live, err := evidencepg.ReadPolicy(tx, s.ProjectID)
 				if err != nil {
 					return err
 				}
 				if live.Generation == p.Generation && live.QueryReady() && *live.ActiveReleaseID == *p.ActiveReleaseID {
-					result, err = evidencepg.HybridSearch(tx, live, q, vec)
+					result, err = evidencepg.HybridSearch(tx, live, q, candidates)
 					if err != nil {
 						return err
 					}

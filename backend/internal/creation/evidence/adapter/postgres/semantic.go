@@ -13,6 +13,9 @@ import (
 // Profile identifies the pinned text representation, vector model, dimensions and instructions.
 const Profile = "ark-251215-text-1024-asymmetric-v1"
 
+// DeleteVectorTask retires one immutable external vector incarnation.
+const DeleteVectorTask = "project.evidence_vector_delete"
+
 // IndexTask is the durable provider queue task for one project policy generation.
 const IndexTask = "project.evidence_embedding"
 
@@ -50,7 +53,11 @@ func ReadPolicy(tx *gorm.DB, project uuid.UUID) (Policy, error) {
 func EnablePolicy(tx *gorm.DB, project, actor uuid.UUID, credits int64) error {
 	return tx.Exec(`INSERT INTO workspace.evidence_semantic_policy(project_id,actor_id,limit_credits,generation,budget_id) VALUES(?,?,?,?,?)
  ON CONFLICT(project_id) DO UPDATE SET generation=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id
- THEN evidence_semantic_policy.generation ELSE excluded.generation END,enabled=true,actor_id=excluded.actor_id,limit_credits=excluded.limit_credits`,
+ THEN evidence_semantic_policy.generation ELSE excluded.generation END,
+ active_release_id=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id THEN evidence_semantic_policy.active_release_id END,
+ active_profile=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id THEN evidence_semantic_policy.active_profile ELSE '' END,
+ scan_cursor=CASE WHEN evidence_semantic_policy.enabled AND evidence_semantic_policy.actor_id=excluded.actor_id THEN evidence_semantic_policy.scan_cursor ELSE '' END,
+ enabled=true,actor_id=excluded.actor_id,limit_credits=excluded.limit_credits`,
 		project, actor, credits, uuid.New(), uuid.New()).Error
 }
 
@@ -94,7 +101,7 @@ func AdvancePolicyCursor(tx *gorm.DB, p Policy, cursor string) error {
 }
 
 func deleteProjectVectors(tx *gorm.DB, project uuid.UUID) error {
-	return tx.Exec("DELETE FROM workspace.evidence_embedding WHERE project_id=?", project).Error
+	return tx.Exec("DELETE FROM workspace.evidence_vector_manifest WHERE project_id=?", project).Error
 }
 
 // Passage contains the live evidence locator and the deterministic text to encode.
@@ -116,32 +123,54 @@ func MissingPassages(tx *gorm.DB, p Policy) ([]Passage, error) {
 	var out []Passage
 	const cursor = "e.kind||'/'||e.id::text||'/'||lpad(e.part::text,5,'0')"
 	err := tx.Raw(`SELECT e.kind,e.id,e.part,e.version,`+cursor+` AS cursor,`+passageText+` AS text FROM workspace.current_project_evidence e
- WHERE project_id=? AND `+eligible+` AND NOT EXISTS(SELECT 1 FROM workspace.evidence_embedding v WHERE `+currentJoin+` AND v.release_id=? AND v.profile=?)
- ORDER BY ((`+cursor+`) <= ?),cursor LIMIT 16`, p.ProjectID, evidence.EmbeddingKinds(), p.ReleaseID, Profile, p.ScanCursor).Scan(&out).Error
+ WHERE project_id=? AND `+eligible+` AND NOT EXISTS(SELECT 1 FROM workspace.evidence_vector_manifest v WHERE `+currentJoin+` AND v.generation=? AND v.release_id=? AND v.profile=? AND v.indexed)
+ ORDER BY ((`+cursor+`) <= ?),cursor LIMIT 16`, p.ProjectID, evidence.EmbeddingKinds(), p.Generation, p.ReleaseID, Profile, p.ScanCursor).Scan(&out).Error
 	return out, err
 }
 
-// PublishVector rechecks the source fingerprint in the statement that writes its derived vector.
-func PublishVector(tx *gorm.DB, p Policy, ref evidence.Reference, vector []float32) error {
-	encoded, err := json.Marshal(vector)
+// VectorScope identifies the external collection subset for a current policy.
+func (p Policy) VectorScope() evidence.VectorScope {
+	return evidence.VectorScope{OrgID: p.OrgID, ProjectID: p.ProjectID, Generation: p.Generation, ReleaseID: p.ReleaseID, Profile: Profile}
+}
+
+// StageVector records a recoverable write before any external I/O. A retry keeps its original ID.
+func StageVector(tx *gorm.DB, p Policy, ref evidence.Reference) (uuid.UUID, error) {
+	var row struct{ VectorID uuid.UUID }
+	args := []any{p.Generation, p.ReleaseID, Profile, p.ProjectID, ref.Kind, ref.ID, ref.Part, ref.Version, evidence.EmbeddingKinds()}
+	err := tx.Exec(`INSERT INTO workspace.evidence_vector_manifest(project_id,generation,release_id,profile,kind,id,part,version)
+ SELECT project_id,?,?,?,kind,id,part,version FROM workspace.current_project_evidence
+ WHERE project_id=? AND kind=? AND id=? AND part=? AND version=? AND `+eligible+` ON CONFLICT DO NOTHING`, args...).Error
 	if err != nil {
+		return row.VectorID, err
+	}
+	err = tx.Raw(`SELECT vector_id FROM workspace.evidence_vector_manifest WHERE project_id=? AND generation=? AND release_id=? AND profile=? AND kind=? AND id=? AND part=? AND version=? AND NOT indexed`,
+		p.ProjectID, p.Generation, p.ReleaseID, Profile, ref.Kind, ref.ID, ref.Part, ref.Version).Scan(&row).Error
+	return row.VectorID, err
+}
+
+// CompleteVector serializes one bounded external write with the retirement of that
+// incarnation. This transaction holds only the manifest row, never the worker fence or project lock.
+func CompleteVector(tx *gorm.DB, id uuid.UUID, write func() error) error {
+	var pending struct{ VectorID uuid.UUID }
+	row := tx.Raw("SELECT vector_id FROM workspace.evidence_vector_manifest WHERE vector_id=? AND NOT indexed FOR UPDATE", id).Scan(&pending)
+	if row.Error != nil || row.RowsAffected == 0 {
+		return row.Error
+	}
+	if err := write(); err != nil {
 		return err
 	}
-	return tx.Exec(`INSERT INTO workspace.evidence_embedding(project_id,release_id,profile,kind,id,part,version,embedding)
- SELECT project_id,?,?,kind,id,part,version,?::public.vector FROM workspace.current_project_evidence
- WHERE project_id=? AND kind=? AND id=? AND part=? AND version=? AND `+eligible+` ON CONFLICT DO NOTHING`,
-		p.ReleaseID, Profile, string(encoded), p.ProjectID, ref.Kind, ref.ID, ref.Part, ref.Version, evidence.EmbeddingKinds()).Error
+	return tx.Exec("UPDATE workspace.evidence_vector_manifest SET indexed=true WHERE vector_id=?", id).Error
 }
 
 // PruneVectors removes dropped sources and generations outside an active cutover.
 func PruneVectors(tx *gorm.DB, p Policy) error {
-	return tx.Exec(`DELETE FROM workspace.evidence_embedding v WHERE project_id=? AND
- (((release_id,profile)<>(?,?) AND (release_id,profile) IS DISTINCT FROM (?,?)) OR NOT EXISTS(SELECT 1 FROM workspace.current_project_evidence e WHERE `+currentJoin+`))`,
-		p.ProjectID, p.ReleaseID, Profile, p.ActiveReleaseID, p.ActiveProfile).Error
+	return tx.Exec(`DELETE FROM workspace.evidence_vector_manifest v WHERE project_id=? AND
+ (generation<>? OR ((release_id,profile)<>(?,?) AND (release_id,profile) IS DISTINCT FROM (?,?)) OR NOT EXISTS(SELECT 1 FROM workspace.current_project_evidence e WHERE `+currentJoin+`))`,
+		p.ProjectID, p.Generation, p.ReleaseID, Profile, p.ActiveReleaseID, p.ActiveProfile).Error
 }
 
 // HybridSearch returns current sources only. Exact names and ambiguity take precedence.
-func HybridSearch(tx *gorm.DB, p Policy, q evidence.Query, vector []float32) (evidence.Result, error) {
+func HybridSearch(tx *gorm.DB, p Policy, q evidence.Query, ids []uuid.UUID) (evidence.Result, error) {
 	q, err := q.Normalize()
 	if err != nil {
 		return evidence.Result{}, err
@@ -149,26 +178,28 @@ func HybridSearch(tx *gorm.DB, p Policy, q evidence.Query, vector []float32) (ev
 	lexical, err := search(tx, p.ProjectID, q, 20)
 	original := lexical
 	original.Items = original.Items[:min(q.Limit, len(original.Items))]
-	if err != nil || lexical.Exact || !p.QueryReady() || len(vector) == 0 {
+	if err != nil || lexical.Exact || !p.QueryReady() || ids == nil {
 		return original, err
 	}
 	if !q.AllowsEmbedding() {
 		return original, nil
 	}
-	data, err := json.Marshal(vector)
+	data, err := json.Marshal(ids)
 	if err != nil {
 		return original, err
 	}
-	base := tx.Table("workspace.current_project_evidence AS e").Joins("JOIN workspace.evidence_embedding AS v ON "+currentJoin).
-		Where("e.project_id=? AND v.release_id=? AND v.profile=? AND e.kind IN ?", p.ProjectID, *p.ActiveReleaseID, Profile, evidence.EmbeddingKinds())
-	if len(q.Kinds) > 0 {
-		base = base.Where("e.kind IN ?", q.Kinds)
+	// Candidate IDs alone confer no authority. Recheck scope, current source version,
+	// embedding policy and the caller's requested kinds before returning any text.
+	kinds := q.Kinds
+	if len(kinds) == 0 {
+		kinds = evidence.EmbeddingKinds()
 	}
 	var rows []row
-	// The cosine floor is an initial abstention threshold, calibrated by the project eval.
-	err = base.Select("e.*,v.embedding OPERATOR(public.<=>) ?::public.vector AS distance", string(data)).
-		Where("v.embedding OPERATOR(public.<=>) ?::public.vector <= 0.60", string(data)).
-		Order("distance,e.kind,e.id,e.part").Limit(20).Scan(&rows).Error
+	err = tx.Raw(`SELECT e.* FROM jsonb_array_elements_text(?::jsonb) WITH ORDINALITY AS hit(id,pos)
+ JOIN workspace.evidence_vector_manifest v ON v.vector_id=hit.id::uuid
+ JOIN workspace.current_project_evidence e ON `+currentJoin+`
+ WHERE v.project_id=? AND v.generation=? AND v.release_id=? AND v.profile=? AND v.indexed AND e.kind IN ?
+ ORDER BY hit.pos`, string(data), p.ProjectID, p.Generation, p.ReleaseID, Profile, kinds).Scan(&rows).Error
 	if err == nil {
 		original.RetrievalMode = "hybrid"
 		lexical.RetrievalMode = "hybrid"

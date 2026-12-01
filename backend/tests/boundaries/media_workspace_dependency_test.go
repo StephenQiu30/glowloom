@@ -144,7 +144,7 @@ func TestGatewayProjectAuthorizationUsesWorkspace(t *testing.T) {
 func TestSemanticIndexUsesEvidencePersistence(t *testing.T) {
 	for _, directory := range []string{"internal/app/aigateway", "cmd/glowloom"} {
 		assertNoPackageTableReferences(t, directory, "workspace.evidence_semantic_policy")
-		assertNoPackageTableReferences(t, directory, "workspace.evidence_embedding")
+		assertNoPackageTableReferences(t, directory, "workspace.evidence_vector_manifest")
 	}
 }
 

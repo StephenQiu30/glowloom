@@ -21,6 +21,8 @@ var ErrInvalid = errors.New("invalid configuration")
 
 // Config is the validated configuration shared by every backend role.
 type Config struct {
+	MilvusOrigin                   string
+	MilvusToken                    string
 	AgentOrigin                    string
 	AgentServiceToken              string
 	AgentVideoMeteringEnabled      bool
@@ -125,6 +127,8 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
+		MilvusOrigin:                   strings.TrimSpace(v.GetString("GLOWLOOM_MILVUS_ORIGIN")),
+		MilvusToken:                    strings.TrimSpace(v.GetString("GLOWLOOM_MILVUS_TOKEN")),
 		AgentOrigin:                    strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_ORIGIN")),
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
 		AgentVideoMeteringEnabled:      v.GetBool("GLOWLOOM_AGENT_VIDEO_METERING_ENABLED"),
