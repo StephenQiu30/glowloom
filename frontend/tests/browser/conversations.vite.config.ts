@@ -50,6 +50,7 @@ const videoExport = "11111111-1111-4111-8111-111111111151",
   projectExport = "11111111-1111-4111-8111-111111111152",
   timeline = "11111111-1111-4111-8111-111111111153",
   canvasID = "11111111-1111-4111-8111-111111111154";
+let sessionCanvasID: string | undefined;
 function exportBytes(id: string) {
   const directory = process.env.GLOWLOOM_AGENT_SHOT_ARTIFACT_DIR;
   if (!directory) throw new Error("Actual D1 test artifacts must be provided");
@@ -122,6 +123,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
       project_id: pid,
       title: "隔离测试对话",
       execution_revision: revision,
+      ...(sessionCanvasID ? { canvas_id: sessionCanvasID } : {}),
       ...(latest ? { run: latest } : {}),
     };
   if (route === "/api/fixture/feedback") {
@@ -374,6 +376,15 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (route.endsWith("/agent/skills"))
     return reply([
       {
+        skill_id: "11111111-1111-4111-8111-111111111165",
+        version: "builtin",
+        builtin_name: "episode-script-analysis",
+        resource_hash: "d".repeat(64),
+        name: "剧本解析",
+        description: "按集和场次整理动作、对白与原文出处。",
+        enabled: true,
+      },
+      {
         skill_id: "11111111-1111-4111-8111-111111111141",
         version: "2",
         resource_hash: "a".repeat(64),
@@ -398,10 +409,16 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
         enabled: true,
       },
     ]);
-  if (route.endsWith("/agent/sessions"))
-    return reply(
-      req.method === "POST" ? session : { items: runs.length ? [session] : [] },
-    );
+  if (route.endsWith("/agent/sessions")) {
+    if (req.method === "POST") {
+      if (body.create_private_canvas === true) sessionCanvasID = canvasID;
+      return reply({
+        ...session,
+        ...(sessionCanvasID ? { canvas_id: sessionCanvasID } : {}),
+      });
+    }
+    return reply({ items: runs.length ? [session] : [] });
+  }
   if (route.endsWith(`/sessions/${sid}`)) return reply(session);
   if (route.endsWith("/submissions/current"))
     return reply(
@@ -434,6 +451,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
           input_excerpt: "隔离测试输入",
         })),
       });
+    if (sessionCanvasID && body.canvas_id !== sessionCanvasID)
+      return reply({ code: "invalid_canvas_binding" }, 400);
     const draft = body.input as Record<string, unknown>,
       doc = draft.document as {
         content: { content?: { type: string; text?: string }[] }[];

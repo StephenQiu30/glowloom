@@ -19,6 +19,7 @@ export interface ConversationSkillPin {
   skill_id: string;
   version: string;
   resource_hash: string;
+  builtin_name?: string;
 }
 export interface ConversationSettings {
   modelKey?: string;

@@ -271,7 +271,7 @@ export async function getCurrentAgentSubmission(
   );
 }
 
-/** 列出项目创作空间内我的 Skill 版本 GET /api/projects/${param0}/agent/skills */
+/** 列出项目创作空间可用的 Skill GET /api/projects/${param0}/agent/skills */
 export async function listAgentSkills(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.listAgentSkillsParams,

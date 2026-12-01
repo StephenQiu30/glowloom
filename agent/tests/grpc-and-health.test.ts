@@ -5,6 +5,8 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InMemoryEventBus } from '../src/sessions/event-bus.js';
+import { builtinSkillCatalog } from '../src/skills/catalog.js';
+import { SkillRegistry } from '../src/skills/loader.js';
 import type {
   AgentApplication,
   RunEvent,
@@ -58,6 +60,9 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
   const stubService: AgentApplication = {
     async ready() {
       return true;
+    },
+    async listBuiltinSkills() {
+      return builtinSkillCatalog(await new SkillRegistry().discover());
     },
     async createSession(input): Promise<SessionView> {
       return {
@@ -212,6 +217,47 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { status: string; service: string };
     expect(body).toEqual({ status: 'ok', service: 'agent' });
+  });
+
+  it('publishes the digest of the installed script Skill only through authenticated gRPC', async () => {
+    const client = loadRuntimeClient(
+      grpcServer.address,
+    ) as unknown as grpc.Client & {
+      ListBuiltinSkills(
+        input: Record<string, never>,
+        metadata: grpc.Metadata,
+        callback: grpc.requestCallback<{
+          skills: Array<{ name: string; title: string; digest: string }>;
+        }>,
+      ): void;
+    };
+    const request = (metadata: grpc.Metadata) =>
+      new Promise((resolve, reject) => {
+        client.ListBuiltinSkills({}, metadata, (error, response) =>
+          error ? reject(error) : resolve(response?.skills),
+        );
+      });
+    try {
+      await expect(request(new grpc.Metadata())).rejects.toMatchObject({
+        code: grpc.status.UNAUTHENTICATED,
+      });
+      const metadata = new grpc.Metadata();
+      metadata.set('authorization', `Bearer ${serviceToken}`);
+      metadata.set('x-agent-audience', 'agent');
+      const skill = (await new SkillRegistry().discover()).find(
+        ({ name }) => name === 'episode-script-analysis',
+      );
+      expect(skill).toBeDefined();
+      await expect(request(metadata)).resolves.toContainEqual(
+        expect.objectContaining({
+          name: 'episode-script-analysis',
+          title: '剧本解析',
+          digest: skill?.digest,
+        }),
+      );
+    } finally {
+      client.close();
+    }
   });
 
   it('meters a Seedance video without opening an Agent run', async () => {

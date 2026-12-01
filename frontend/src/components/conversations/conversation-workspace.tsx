@@ -155,6 +155,17 @@ export function ConversationWorkspace({
           正在读取对话…
         </span>
       ) : null}
+      {authorized && !options.canvasID && c.session?.canvas_id ? (
+        <div className="flex justify-end px-2">
+          <Button asChild variant="ghost" size="sm">
+            <a
+              href={`/canvas?${new URLSearchParams({ project_id: options.projectID, canvas_id: c.session.canvas_id })}`}
+            >
+              打开画布
+            </a>
+          </Button>
+        </div>
+      ) : null}
       {hasMessages ? (
         <ConversationThread
           conversation={c}

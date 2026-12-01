@@ -46,6 +46,9 @@ export function ConversationWelcome({
   const available = skills
     .filter(isVersionedSkill)
     .filter((skill) => skill.enabled);
+  const recommended = available
+    .filter((skill) => skill.builtin_name)
+    .slice(0, 3);
   return (
     <section
       className="min-h-0 flex-1 overflow-y-auto"
@@ -69,7 +72,7 @@ export function ConversationWelcome({
         {showStarters && (
           <ul
             className={cn(styles.starters, "grid grid-cols-2")}
-            aria-label="推荐技能"
+            aria-label="创作示例"
           >
             {starters.map(({ name, cover, description, prompt }) => {
               const matches = available.filter((skill) => skill.name === name);
@@ -126,6 +129,29 @@ export function ConversationWelcome({
             })}
           </ul>
         )}
+        {showStarters && recommended.length > 0 ? (
+          <div
+            className="flex flex-wrap justify-center gap-2 pb-2"
+            aria-label="推荐技能"
+            role="group"
+          >
+            {recommended.map((skill) => (
+              <Button
+                key={skill.skill_id}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                aria-pressed={selected.some((pin) =>
+                  isSameSkillVersion(pin, skill),
+                )}
+                onClick={() => onSelect("", skill)}
+              >
+                {skill.name}
+              </Button>
+            ))}
+          </div>
+        ) : null}
       </div>
     </section>
   );

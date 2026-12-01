@@ -92,7 +92,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
       );
       const invoke = tool && resource && !hasToolOutput;
       const output = extracting
-        ? extractionOutput
+        ? JSON.stringify({ reply: extractionOutput, cards: [] })
         : hasUpstreamResult
           ? secondOutput
           : firstOutput;
@@ -185,6 +185,21 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
 
   it('pins a selected Glowloom Skill and reads its bundled reference in a conversation', async () => {
     const { identity, session } = await createSession();
+    const skill = (await new SkillRegistry().discover()).find(
+      ({ name }) => name === extractionSkill,
+    )!;
+    await expect(
+      service.startRun({
+        identity,
+        sessionId: session.id,
+        requestId: randomUUID(),
+        expectedExecutionRevision: 0,
+        goal: extractionGoal,
+        manifest: {
+          builtin_skills: [{ name: extractionSkill, digest: '0'.repeat(64) }],
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
     const accepted = await service.startRun({
       identity,
       sessionId: session.id,
@@ -193,7 +208,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
       goal: extractionGoal,
       manifest: {
         model_key: 'test-model',
-        skill_names: [extractionSkill],
+        builtin_skills: [{ name: extractionSkill, digest: skill.digest }],
       },
     });
     const runId = String(accepted.root_run_id);
@@ -212,7 +227,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
     expect(pinned[0]?.tree.entries).toHaveProperty([
       'references/candidate-review.md',
     ]);
-    expect(pinned[0]?.digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(pinned[0]?.digest).toBe(skill.digest);
     expect(requests).toHaveLength(2);
     expect(requests[1]?.messages).toContainEqual(
       expect.objectContaining({
@@ -220,6 +235,26 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
         content: expect.stringContaining('正文无颜色描述时，颜色留待确定'),
       }),
     );
+  });
+
+  it('reuses the same canvas-bound session when the original creation is submitted concurrently', async () => {
+    const input = {
+      identity: { actorId: randomUUID(), projectId: randomUUID() },
+      canvasId: randomUUID(),
+      requestId: randomUUID(),
+      title: '同一创作请求',
+    };
+    const sessions = await Promise.all([
+      service.createSession(input),
+      service.createSession(input),
+    ]);
+    expect(sessions[0].id).toBe(sessions[1].id);
+    expect(sessions[0].canvas_id).toBe(input.canvasId);
+    await expect(
+      service.createSession({ ...input, canvasId: randomUUID() }),
+    ).rejects.toMatchObject({
+      code: 'idempotency_conflict',
+    });
   });
 
   it('persists each pinned canvas step and passes its output to the dependent reviewer', async () => {

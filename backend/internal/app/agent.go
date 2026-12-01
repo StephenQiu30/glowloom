@@ -18,6 +18,7 @@ import (
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
+	agentdomain "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/config"
 )
@@ -74,9 +75,13 @@ func RegisterAgentBoundary(ctx context.Context, router *gin.Engine, protected *g
 	if runtime != nil {
 		quotes = runtime
 	}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithCanvasAccess(boundary.CheckCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
 	boundary.BusinessHandler(options.BusinessToken).Register(router)
-	agenthttp.RegisterSkillManagement(protected, boundary.Store)
+	var builtinSkills func(context.Context) ([]agentdomain.SkillVersion, error)
+	if runtime != nil {
+		builtinSkills = runtime.ListBuiltinSkills
+	}
+	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
 	if runtime != nil {
 		go runtime.DeliverControls(ctx, boundary.Store, func(err error) {
 			if logger != nil {

@@ -68,6 +68,30 @@ func realCanvasBoundary(t *testing.T, runtimes ...canvas.YjsCommandRuntime) (*go
 	b.BusinessHandler(businessToken).Register(router)
 	return db, b, router, actor, grant
 }
+
+func TestPersonalConversationCanvasIsStableAndPrivate(t *testing.T) {
+	db, boundary, _, actor, grant := realCanvasBoundary(t, nil)
+	project, request := grant.Scope.ProjectID, uuid.New()
+	first, err := boundary.CreatePersonalCanvas(t.Context(), actor, project, request, "分镜草稿")
+	if err != nil || first == nil {
+		t.Fatal("create private canvas", first, err)
+	}
+	replayed, err := boundary.CreatePersonalCanvas(t.Context(), actor, project, request, "分镜草稿")
+	if err != nil || replayed == nil || *replayed != *first {
+		t.Fatal("same request changed the canvas", first, replayed, err)
+	}
+	var count int64
+	if err := db.Raw(`SELECT count(*) FROM canvas.document WHERE project_id=? AND name='分镜草稿'`, project).Scan(&count).Error; err != nil || count != 1 {
+		t.Fatal("private canvas was duplicated", count, err)
+	}
+	other, _ := agentfixture.CreationProject(t, db)
+	if err := boundary.CheckCanvas(t.Context(), other, project, *first); err == nil {
+		t.Fatal("personal canvas was readable outside its owner's scope")
+	}
+	if existing, err := boundary.CreatePersonalCanvas(t.Context(), other, project, uuid.New(), "越权"); err == nil || existing != nil {
+		t.Fatal("canvas was admitted outside its owner's project", existing, err)
+	}
+}
 func businessToolRequest(t *testing.T, router http.Handler, g domain.Grant, name, callID string, input any) (int, domain.CallReceipt, string) {
 	t.Helper()
 	raw, err := json.Marshal(input)

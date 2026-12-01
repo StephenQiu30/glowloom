@@ -41,6 +41,7 @@ type PublicHandler struct {
 	access            ProjectAccess
 	runtime           Runtime
 	canvas            func(context.Context, identity.Principal, uuid.UUID, uuid.UUID) error
+	privateCanvas     func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) (*uuid.UUID, error)
 	controls          app.ControlStatusReader
 	inputs            app.ConversationInputFreezer
 	storyboardTargets func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) ([]app.StoryboardTarget, error)
@@ -57,6 +58,12 @@ func NewPublicHandler(store app.BusinessStore, access ProjectAccess, runtime Run
 // WithCanvasAccess injects current access checks for an optional canvas scope.
 func (h *PublicHandler) WithCanvasAccess(check func(context.Context, identity.Principal, uuid.UUID, uuid.UUID) error) *PublicHandler {
 	h.canvas = check
+	return h
+}
+
+// WithPrivateCanvas attaches new personal conversations to an idempotent canvas creation.
+func (h *PublicHandler) WithPrivateCanvas(create func(context.Context, identity.Principal, uuid.UUID, uuid.UUID, string) (*uuid.UUID, error)) *PublicHandler {
+	h.privateCanvas = create
 	return h
 }
 
@@ -270,9 +277,10 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 
 // CreateRequest is public input; identity and scope are supplied by Go.
 type CreateRequest struct {
-	RequestID uuid.UUID  `json:"request_id"`
-	Title     string     `json:"title"`
-	CanvasID  *uuid.UUID `json:"canvas_id,omitempty"`
+	RequestID           uuid.UUID  `json:"request_id"`
+	Title               string     `json:"title"`
+	CanvasID            *uuid.UUID `json:"canvas_id,omitempty"`
+	CreatePrivateCanvas bool       `json:"create_private_canvas,omitempty"`
 }
 
 // Create opens an actor-private session in the independent Agent service.
@@ -299,6 +307,18 @@ func (h *PublicHandler) Create(c *gin.Context) {
 		return
 	}
 	scope.CanvasID = in.CanvasID
+	if in.CreatePrivateCanvas && scope.CanvasID == nil {
+		if h.privateCanvas == nil {
+			send(c, nil, domain.ErrUnavailable)
+			return
+		}
+		canvasID, err := h.privateCanvas(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, in.RequestID, in.Title)
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+		scope.CanvasID = canvasID
+	}
 	if !h.checkCanvas(c, scope) {
 		return
 	}

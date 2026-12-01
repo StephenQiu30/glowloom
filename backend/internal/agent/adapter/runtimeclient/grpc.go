@@ -13,10 +13,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
@@ -51,6 +53,33 @@ func (g *grpcTransport) outgoingContext(ctx context.Context) context.Context {
 		"authorization", "Bearer "+g.token,
 		"x-agent-audience", "agent",
 	))
+}
+
+// ListBuiltinSkills reads the selectable package catalog from the serving Agent.
+func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context) ([]domain.SkillVersion, error) {
+	if c.grpc == nil {
+		return nil, domain.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := c.grpc.dial()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), &agentpb.ListBuiltinSkillsRequest{})
+	if err != nil {
+		return nil, err
+	}
+	skills := make([]domain.SkillVersion, 0, len(response.Skills))
+	for _, skill := range response.Skills {
+		skills = append(skills, domain.SkillVersion{
+			SkillID:     uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
+			BuiltinName: skill.Name, Name: skill.Title, Description: skill.Description,
+			Version: "builtin", ResourceHash: skill.Digest, Enabled: true,
+		})
+	}
+	return skills, nil
 }
 
 func identityFromQuery(query url.Values) *agentpb.Identity {

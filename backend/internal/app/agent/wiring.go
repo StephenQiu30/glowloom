@@ -177,6 +177,9 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 	if name == "canvas_commands" {
 		return b.executeCanvasCommands(ctx, in)
 	}
+	if name == appendCanvasDraftsTool {
+		return b.appendCanvasDrafts(ctx, in)
+	}
 	if name == storyboardWriteTool {
 		return b.executeStoryboardWrite(ctx, in)
 	}
@@ -224,7 +227,7 @@ func (b *Boundary) BusinessHandler(token string) *agenthttp.BusinessHandler {
 func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, project, id uuid.UUID) error {
 	document, err := canvasService(b.db).Get(ctx, a, id)
 	if err != nil {
-		return err
+		return businessError(err)
 	}
 	if document.ProjectID != project {
 		return domain.ErrNotFound

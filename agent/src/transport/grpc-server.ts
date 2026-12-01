@@ -26,6 +26,10 @@ interface PayloadResponse {
   payload_json: Buffer;
 }
 
+interface BuiltinSkillsResponse {
+  skills: Awaited<ReturnType<AgentApplication['listBuiltinSkills']>>;
+}
+
 interface RunEventFrame {
   id: string;
   event: string;
@@ -242,6 +246,25 @@ export async function startAgentGrpcServer(options: {
   }
 
   server.addService(protoDescriptor.glowloom.agent.AgentRuntime.service, {
+    ListBuiltinSkills(
+      call: grpc.ServerUnaryCall<unknown, BuiltinSkillsResponse>,
+      callback: grpc.sendUnaryData<BuiltinSkillsResponse>,
+    ) {
+      const authError = verifyMetadata(call.metadata, expectedAuth);
+      if (authError) {
+        callback(authError);
+        return;
+      }
+      void options.service
+        .listBuiltinSkills()
+        .then((skills) => callback(null, { skills }))
+        .catch(() =>
+          callback({
+            code: grpc.status.UNAVAILABLE,
+            details: 'SKILL_CATALOG_UNAVAILABLE',
+          }),
+        );
+    },
     CreateSession: guardUnary<{
       identity?: ProtoIdentity;
       request_id?: string;

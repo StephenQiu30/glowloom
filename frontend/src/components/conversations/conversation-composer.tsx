@@ -601,10 +601,12 @@ export function ConversationComposer({
                       <span className="block truncate">
                         {skill.name ?? "创作技能"}
                       </span>
-                      <span className="text-xs text-muted-foreground">
-                        {skill.version}
-                        {!skill.enabled ? " · 当前不可用" : ""}
-                      </span>
+                      {!skill.builtin_name ? (
+                        <span className="text-xs text-muted-foreground">
+                          {skill.version}
+                          {!skill.enabled ? " · 当前不可用" : ""}
+                        </span>
+                      ) : null}
                       {skill.description ? (
                         <span className="mt-0.5 block text-xs text-muted-foreground">
                           {skill.description}

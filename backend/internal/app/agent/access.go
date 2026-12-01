@@ -20,11 +20,11 @@ type controlAccess struct{ request, worker projectAuthorizer }
 
 func (a controlAccess) AuthorizeRequest(ctx context.Context, actor identity.Principal, pid uuid.UUID, write bool) error {
 	_, err := a.request.Authorize(ctx, actor, pid, write)
-	return err
+	return businessError(err)
 }
 func (a controlAccess) AuthorizeWorker(ctx context.Context, actor identity.Principal, pid uuid.UUID) error {
 	_, err := a.worker.Authorize(ctx, actor, pid, true)
-	return err
+	return businessError(err)
 }
 
 // ProvideControlAccess binds permission checks to the consuming transaction.

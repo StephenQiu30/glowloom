@@ -145,18 +145,49 @@ export function isSameSkillVersion(
   return (
     a.skill_id === b.skill_id &&
     a.version === b.version &&
-    a.resource_hash === b.resource_hash
+    a.resource_hash === b.resource_hash &&
+    a.builtin_name === b.builtin_name
   );
 }
 
 export function selectSkillVersion(
   pins: ConversationSkillPin[],
-  { skill_id, version, resource_hash }: ConversationSkillPin,
+  { skill_id, version, resource_hash, builtin_name }: ConversationSkillPin,
 ) {
   return [
     ...pins.filter((pin) => pin.skill_id !== skill_id),
-    { skill_id, version, resource_hash },
+    {
+      skill_id,
+      version,
+      resource_hash,
+      ...(builtin_name ? { builtin_name } : {}),
+    },
   ];
+}
+
+export function skillManifest(pins: readonly ConversationSkillPin[]) {
+  const skills = [];
+  const builtin = [];
+  for (const { skill_id, version, resource_hash, builtin_name } of pins) {
+    if (builtin_name) {
+      builtin.push({ name: builtin_name, digest: resource_hash });
+    } else {
+      skills.push({ skill_id, version, resource_hash });
+    }
+  }
+  return { skills, ...(builtin.length ? { builtin_skills: builtin } : {}) };
+}
+
+export function runBuiltinSkillLabels(
+  manifest: unknown,
+  catalog: readonly API.SkillVersion[],
+) {
+  if (!record(manifest) || !Array.isArray(manifest.builtin_skills)) return [];
+  return manifest.builtin_skills.flatMap((pin) => {
+    if (!record(pin) || typeof pin.name !== "string") return [];
+    const name = catalog.find((skill) => skill.builtin_name === pin.name)?.name;
+    return name ? [name] : [];
+  });
 }
 
 export interface SubmitCheck {

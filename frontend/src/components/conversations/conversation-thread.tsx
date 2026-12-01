@@ -37,6 +37,7 @@ import {
   operationBatchCandidateKind,
   readOperationBatch,
   readShotDeliveryProposal,
+  runBuiltinSkillLabels,
   shotDeliveryCandidateKind,
 } from "./conversation-state";
 import { ConversationProduction } from "./conversation-production";
@@ -108,6 +109,7 @@ export function ConversationThread({
               const s = run.snapshot,
                 state = s.state,
                 latest = c.activeRunID === s.root_run_id;
+              const skillLabels = runBuiltinSkillLabels(s.manifest, c.skills);
               const delivery = readShotDeliveryProposal(
                 state.proposal?.candidate,
               );
@@ -164,6 +166,11 @@ export function ConversationThread({
                       <MessageContent>
                         <Bubble align="end" variant="muted">
                           <BubbleContent className="px-4 py-3">
+                            {skillLabels.length > 0 ? (
+                              <p className="mb-2 text-xs text-muted-foreground">
+                                技能 · {skillLabels.join("、")}
+                              </p>
+                            ) : null}
                             {s.retry_of_run_id ? (
                               <p className="mb-2 text-xs text-muted-foreground">
                                 重新生成 · 保留原尝试

@@ -1,4 +1,5 @@
 import type { RunStatus } from '../database/schema.js';
+import type { BuiltinSkill } from '../skills/catalog.js';
 
 export interface Identity {
   actorId: string;
@@ -108,6 +109,7 @@ export interface ApplyDecisionInput {
 
 export interface AgentApplication {
   ready(): Promise<boolean>;
+  listBuiltinSkills(): Promise<BuiltinSkill[]>;
   createSession(input: CreateSessionInput): Promise<SessionView>;
   listSessions(
     identity: Identity,

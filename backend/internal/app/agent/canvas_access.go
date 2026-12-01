@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 
 	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 
@@ -22,6 +25,35 @@ import (
 
 	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
 )
+
+// CreatePersonalCanvas binds standalone Agent creation to an owner-only project canvas.
+func (b *Boundary) CreatePersonalCanvas(ctx context.Context, actor identity.Principal, project, request uuid.UUID, title string) (*uuid.UUID, error) {
+	var canvasID *uuid.UUID
+	err := b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		scope, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, actor.ScopeID, true)
+		if err != nil {
+			return businessError(err)
+		}
+		if scope.PhysicalScopeID != actor.OrgID {
+			return domain.ErrNotFound
+		}
+		if scope.Kind != "personal" {
+			return nil
+		}
+		name := []rune(strings.TrimSpace(title))
+		if len(name) > 128 {
+			name = name[:128]
+		}
+		key := uuid.NewSHA1(request, []byte("agent:personal-canvas"))
+		doc, err := canvasService(tx).Create(ctx, actor, project, key.String(), canvas.CreateInput{Name: string(name)})
+		if err != nil {
+			return businessError(err)
+		}
+		canvasID = &doc.ID
+		return nil
+	})
+	return canvasID, err
+}
 
 type workerNavigationScope struct{ tx *gorm.DB }
 

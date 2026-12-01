@@ -23,6 +23,7 @@ const (
 	AgentRuntime_ListSessions_FullMethodName         = "/glowloom.agent.AgentRuntime/ListSessions"
 	AgentRuntime_GetSession_FullMethodName           = "/glowloom.agent.AgentRuntime/GetSession"
 	AgentRuntime_UpdateSession_FullMethodName        = "/glowloom.agent.AgentRuntime/UpdateSession"
+	AgentRuntime_ListBuiltinSkills_FullMethodName    = "/glowloom.agent.AgentRuntime/ListBuiltinSkills"
 	AgentRuntime_StartRun_FullMethodName             = "/glowloom.agent.AgentRuntime/StartRun"
 	AgentRuntime_ListRuns_FullMethodName             = "/glowloom.agent.AgentRuntime/ListRuns"
 	AgentRuntime_GetRun_FullMethodName               = "/glowloom.agent.AgentRuntime/GetRun"
@@ -45,6 +46,7 @@ type AgentRuntimeClient interface {
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
 	GetSession(ctx context.Context, in *GetSessionRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
 	UpdateSession(ctx context.Context, in *UpdateSessionRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
+	ListBuiltinSkills(ctx context.Context, in *ListBuiltinSkillsRequest, opts ...grpc.CallOption) (*ListBuiltinSkillsResponse, error)
 	StartRun(ctx context.Context, in *StartRunRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*RunPayloadResponse, error)
@@ -99,6 +101,16 @@ func (c *agentRuntimeClient) UpdateSession(ctx context.Context, in *UpdateSessio
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SessionPayloadResponse)
 	err := c.cc.Invoke(ctx, AgentRuntime_UpdateSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentRuntimeClient) ListBuiltinSkills(ctx context.Context, in *ListBuiltinSkillsRequest, opts ...grpc.CallOption) (*ListBuiltinSkillsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListBuiltinSkillsResponse)
+	err := c.cc.Invoke(ctx, AgentRuntime_ListBuiltinSkills_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +236,7 @@ type AgentRuntimeServer interface {
 	ListSessions(context.Context, *ListSessionsRequest) (*SessionPayloadResponse, error)
 	GetSession(context.Context, *GetSessionRequest) (*SessionPayloadResponse, error)
 	UpdateSession(context.Context, *UpdateSessionRequest) (*SessionPayloadResponse, error)
+	ListBuiltinSkills(context.Context, *ListBuiltinSkillsRequest) (*ListBuiltinSkillsResponse, error)
 	StartRun(context.Context, *StartRunRequest) (*RunPayloadResponse, error)
 	ListRuns(context.Context, *ListRunsRequest) (*RunPayloadResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*RunPayloadResponse, error)
@@ -255,6 +268,9 @@ func (UnimplementedAgentRuntimeServer) GetSession(context.Context, *GetSessionRe
 }
 func (UnimplementedAgentRuntimeServer) UpdateSession(context.Context, *UpdateSessionRequest) (*SessionPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateSession not implemented")
+}
+func (UnimplementedAgentRuntimeServer) ListBuiltinSkills(context.Context, *ListBuiltinSkillsRequest) (*ListBuiltinSkillsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListBuiltinSkills not implemented")
 }
 func (UnimplementedAgentRuntimeServer) StartRun(context.Context, *StartRunRequest) (*RunPayloadResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StartRun not implemented")
@@ -375,6 +391,24 @@ func _AgentRuntime_UpdateSession_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(AgentRuntimeServer).UpdateSession(ctx, req.(*UpdateSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentRuntime_ListBuiltinSkills_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListBuiltinSkillsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRuntimeServer).ListBuiltinSkills(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRuntime_ListBuiltinSkills_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRuntimeServer).ListBuiltinSkills(ctx, req.(*ListBuiltinSkillsRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -574,6 +608,10 @@ var AgentRuntime_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateSession",
 			Handler:    _AgentRuntime_UpdateSession_Handler,
+		},
+		{
+			MethodName: "ListBuiltinSkills",
+			Handler:    _AgentRuntime_ListBuiltinSkills_Handler,
 		},
 		{
 			MethodName: "StartRun",

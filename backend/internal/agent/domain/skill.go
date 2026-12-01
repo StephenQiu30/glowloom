@@ -13,7 +13,7 @@ type SkillInput struct {
 	Resources   map[string][]byte `json:"resources" swaggertype:"object,string"` // Base64 attachments by path
 }
 
-// SkillVersion is the safe metadata projection of a private immutable skill version.
+// SkillVersion is the safe metadata projection of an immutable skill version.
 type SkillVersion struct {
 	SkillID      uuid.UUID `json:"skill_id"`
 	Name         string    `json:"name"`
@@ -21,6 +21,7 @@ type SkillVersion struct {
 	Description  string    `json:"description"`
 	ResourceHash string    `json:"resource_hash"`
 	Enabled      bool      `json:"enabled"`
+	BuiltinName  string    `json:"builtin_name,omitempty"`
 }
 
 // SkillContent contains a pinned skill resource and its version metadata.

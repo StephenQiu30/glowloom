@@ -11,6 +11,7 @@ import (
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	scriptdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/domain"
 	subject "github.com/StephenQiu30/glowloom-server/backend/internal/creation/subject/application"
+	workspacesource "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application/source"
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	operationdomain "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
@@ -50,7 +51,7 @@ func businessError(err error) error {
 	if errors.As(err, &revision) || errors.Is(err, canvas.ErrYjsContention) || errors.Is(err, canvas.ErrIdempotencyConflict) || errors.Is(err, bible.ErrConflict) || errors.Is(err, bible.ErrIdempotencyConflict) || errors.Is(err, script.ErrConflict) || errors.Is(err, script.ErrIdempotencyConflict) || errors.Is(err, operation.ErrQuoteStale) || errors.Is(err, operation.ErrQuoteSourceStale) || errors.Is(err, operation.ErrQuoteKeyReused) || errors.Is(err, operation.ErrConfirmationKeyReused) || errors.Is(err, operationdomain.ErrQuoteNotConfirmable) {
 		return errors.Join(domain.ErrConflict, err)
 	}
-	if errors.Is(err, canvas.ErrNotFound) || errors.Is(err, bible.ErrNotFound) || errors.Is(err, script.ErrNotFound) || errors.Is(err, subject.ErrNotFound) || errors.Is(err, media.ErrNotFound) || errors.Is(err, operation.ErrPublicNotFound) {
+	if errors.Is(err, canvas.ErrNotFound) || errors.Is(err, bible.ErrNotFound) || errors.Is(err, script.ErrNotFound) || errors.Is(err, subject.ErrNotFound) || errors.Is(err, media.ErrNotFound) || errors.Is(err, operation.ErrPublicNotFound) || errors.Is(err, workspacesource.ErrProjectNotFound) || errors.Is(err, workspacesource.ErrScopeNotFound) {
 		return errors.Join(domain.ErrNotFound, err)
 	}
 	if errors.Is(err, canvasdomain.ErrInvalidCommand) || errors.Is(err, bibledomain.ErrInvalidContent) || errors.Is(err, scriptdomain.ErrInvalidSource) || errors.Is(err, scriptdomain.ErrInvalidStructure) || errors.Is(err, scriptdomain.ErrInvalidSpan) || errors.Is(err, operation.ErrInvalidFreeQuote) || errors.Is(err, operation.ErrInvalidConfirmSingleQuote) {

@@ -38,6 +38,9 @@ func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary
 	binding := tool("canvas_commands", "按当前revision原子写入结构化分镜、导演台镜头、时间线与真实媒体绑定。复用canvas operations闭集；覆盖需当前版本，媒体只接受项目正式asset_id。成功回执给出真实revision和commit_seq。", "write", commandSchema(CanvasCommandsInput{}), nil)
 	b.bindings = append(b.bindings, binding)
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: binding.descriptor})
+	drafts := tool(appendCanvasDraftsTool, "宿主把本轮结构化草稿新增为画布卡片。", "write", commandSchema(appendCanvasDraftsInput{}), nil)
+	drafts.descriptor.Roles = []string{"host"}
+	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: drafts.descriptor})
 	snapshot := tool("canvas_snapshot", "读取画布文档与同一事务的Yjs协作revision，作为下一写入的并发基线。", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"}},"required":["canvas_id"],"additionalProperties":false}`, func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 		var input struct {
 			CanvasID uuid.UUID `json:"canvas_id"`

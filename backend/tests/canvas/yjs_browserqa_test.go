@@ -92,9 +92,14 @@ func TestYjsBrowserFixture(t *testing.T) {
 	if os.Getenv("GLOWLOOM_BROWSER_QA_ADMIN_COPY") == "true" {
 		text.Config.Editor = &domain.EditorConfig{SchemaVersion: 1, Parameters: &domain.EditorParameters{Mode: "MANUAL"}}
 	}
-	_, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &text}, {Type: "create_node", Node: &sourceA}, {Type: "create_node", Node: &sourceB}}})
-	if err != nil {
-		t.Fatal(err)
+	var retryDrafts func(context.Context) error
+	if os.Getenv("GLOWLOOM_BROWSER_QA_AGENT_DRAFTS") == "true" {
+		retryDrafts = browserAgentDrafts(t, database, yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), actor, project, document.ID)
+	} else {
+		_, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, document.ID, uuid.NewString(), canvasfixture.EditInput{ClientID: canvasfixture.ClientID, OperationVersion: 1, BaseRevision: 1, Operations: []domain.Operation{{Type: "create_node", Node: &text}, {Type: "create_node", Node: &sourceA}, {Type: "create_node", Node: &sourceB}}})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := database.Exec(`UPDATE workspace.project SET initial_canvas_id=? WHERE id=?`, document.ID, project).Error; err != nil {
 		t.Fatal(err)
@@ -155,6 +160,14 @@ func TestYjsBrowserFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if retryDrafts != nil && r.Method == http.MethodPost && r.URL.Path == "/api/__qa/agent-drafts/retry" {
+			if err := retryDrafts(r.Context()); err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/__qa/login/") {
 			index := 0
 			if strings.HasSuffix(r.URL.Path, "/b") {
@@ -169,6 +182,12 @@ func TestYjsBrowserFixture(t *testing.T) {
 	address := os.Getenv("GLOWLOOM_BROWSER_QA_ADDR")
 	if address == "" {
 		address = "127.0.0.1:1125"
+	}
+	if retryDrafts != nil {
+		host, _, splitErr := net.SplitHostPort(address)
+		if splitErr != nil || !net.ParseIP(host).IsLoopback() {
+			t.Fatal("draft browser fixture requires a loopback listener")
+		}
 	}
 	listener, err := (&net.ListenConfig{}).Listen(life, "tcp", address)
 	if err != nil {

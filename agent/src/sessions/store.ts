@@ -137,6 +137,27 @@ export class SessionStore {
       title: input.title,
       canvasId: input.canvasId ?? null,
     });
+    const inserted = await this.db
+      .insertInto('agent.service_sessions')
+      .values({
+        id: randomUUID(),
+        actor_id: input.identity.actorId,
+        org_id: input.identity.orgId ?? input.identity.actorId,
+        scope_id: input.identity.scopeId ?? input.identity.projectId,
+        project_id: input.identity.projectId,
+        canvas_id: input.canvasId ?? null,
+        title: input.title,
+        request_id: input.requestId,
+        content_hash: contentHash,
+        execution_revision: 0,
+      })
+      .onConflict((conflict) =>
+        conflict.columns(['actor_id', 'project_id', 'request_id']).doNothing(),
+      )
+      .returningAll()
+      .executeTakeFirst();
+    if (inserted) return this.toSessionView(inserted);
+
     const existing = await this.db
       .selectFrom('agent.service_sessions')
       .selectAll()
@@ -151,35 +172,13 @@ export class SessionStore {
       .where('request_id', '=', input.requestId)
       .executeTakeFirst();
 
-    if (existing) {
-      if (existing.content_hash !== contentHash) {
-        throw new AgentError(
-          'idempotency_conflict',
-          'Session request_id reused with different content',
-        );
-      }
-      return this.toSessionView(existing);
+    if (!existing || existing.content_hash !== contentHash) {
+      throw new AgentError(
+        'idempotency_conflict',
+        'Session request_id reused with different content',
+      );
     }
-
-    const id = randomUUID();
-    const inserted = await this.db
-      .insertInto('agent.service_sessions')
-      .values({
-        id,
-        actor_id: input.identity.actorId,
-        org_id: input.identity.orgId ?? input.identity.actorId,
-        scope_id: input.identity.scopeId ?? input.identity.projectId,
-        project_id: input.identity.projectId,
-        canvas_id: input.canvasId ?? null,
-        title: input.title,
-        request_id: input.requestId,
-        content_hash: contentHash,
-        execution_revision: 0,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    return this.toSessionView(inserted);
+    return this.toSessionView(existing);
   }
 
   async listSessions(
@@ -545,6 +544,27 @@ export class SessionStore {
         throw new Error('Pinned Skill revision unavailable');
       return skill;
     });
+  }
+
+  async canvasDraftTarget(
+    runId: string,
+  ): Promise<{ canvas_id: string; source_run_id: string } | undefined> {
+    const result = await sql<{ canvas_id: string; source_run_id: string }>`
+      WITH RECURSIVE lineage AS (
+        SELECT id, session_id, retry_of_run_id, accepted_revision
+        FROM agent.service_runs WHERE id = ${runId}
+        UNION ALL
+        SELECT older.id, older.session_id, older.retry_of_run_id, older.accepted_revision
+        FROM agent.service_runs older
+        JOIN lineage newer ON newer.retry_of_run_id = older.id
+          AND newer.session_id = older.session_id
+          AND older.accepted_revision < newer.accepted_revision
+      )
+      SELECT session.canvas_id, lineage.id AS source_run_id
+      FROM lineage JOIN agent.service_sessions session ON session.id = lineage.session_id
+      WHERE lineage.retry_of_run_id IS NULL AND session.canvas_id IS NOT NULL
+    `.execute(this.db);
+    return result.rows[0];
   }
 
   async promptsForRun(runId: string): Promise<PromptSnapshot> {

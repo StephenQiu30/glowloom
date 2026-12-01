@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { loadPrivateSkills } from '../skills/run-skills.js';
+import {
+  builtinSkillCatalog,
+  resolveBuiltinSkills,
+} from '../skills/catalog.js';
 import { wrapMcpToolsetWithHarness } from '../business/canvas-bridge.js';
 import {
   createBusinessMcpClient,
@@ -23,6 +27,12 @@ import {
   type TemporalRunGateway,
 } from '../temporal/contracts.js';
 import { AgentError } from './errors.js';
+import {
+  draftInstructions,
+  parseDraftResult,
+  selectedDraftKinds,
+  writeCanvasDrafts,
+} from './canvas-drafts.js';
 import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
 import {
   filterToolsByAllowlist,
@@ -76,6 +86,10 @@ export class SessionService implements AgentApplication {
     return this.options.store.ready();
   }
 
+  async listBuiltinSkills() {
+    return builtinSkillCatalog(await this.options.skills.discover());
+  }
+
   createSession(input: CreateSessionInput): Promise<SessionView> {
     return this.options.store.createSession(input);
   }
@@ -117,6 +131,12 @@ export class SessionService implements AgentApplication {
         parsedWorkflow.error.issues.map((issue) => issue.message).join(', '),
       );
     const graph = parsedWorkflow.data;
+    if (
+      input.manifest.builtin_skills !== undefined &&
+      (graph || input.manifest.skill_names !== undefined)
+    ) {
+      throw new AgentError('invalid_request', 'Conflicting Skill selections');
+    }
     const admitted = await this.options.store.admitRun(
       input,
       this.ownerId,
@@ -148,11 +168,19 @@ export class SessionService implements AgentApplication {
             input.manifest.skills,
           ),
         ]);
+        const explicitBuiltin = resolveBuiltinSkills(
+          all,
+          input.manifest.builtin_skills,
+        );
+        if ('error' in explicitBuiltin) {
+          throw new AgentError('invalid_request', explicitBuiltin.error);
+        }
         const selected =
           names === undefined
-            ? privateSkills.length === 0
+            ? privateSkills.length === 0 &&
+              input.manifest.builtin_skills === undefined
               ? all
-              : []
+              : explicitBuiltin.skills
             : [...new Set(names)].map((name) => {
                 const skill =
                   privateSkills.find((pkg) => pkg.name === name) ??
@@ -169,7 +197,7 @@ export class SessionService implements AgentApplication {
           ...privateSkills.filter((pkg) => !selected.includes(pkg)),
         ];
         if (new Set(packages.map((pkg) => pkg.name)).size !== packages.length)
-          throw new Error('Duplicate Skill in run');
+          throw new AgentError('invalid_request', 'Duplicate Skill in run');
         return {
           skills: packages,
           prompts: await this.options.agentTeam.snapshotPrompts(),
@@ -756,6 +784,7 @@ export class SessionService implements AgentApplication {
       const workspace = await skillWorkspace(packages);
       const explicitlySelected =
         input.manifest.skill_names !== undefined ||
+        input.manifest.builtin_skills !== undefined ||
         (Array.isArray(input.manifest.skills) &&
           input.manifest.skills.length > 0);
       const skillInstructions = explicitlySelected
@@ -765,6 +794,11 @@ export class SessionService implements AgentApplication {
       const graph = canvasWorkflowSchema
         .optional()
         .parse(input.manifest.workflow);
+      const draftKinds = selectedDraftKinds(input.manifest, packages);
+      const draftTarget =
+        !graph && draftKinds.size
+          ? await this.options.store.canvasDraftTarget(runId)
+          : undefined;
       const modelKey =
         typeof input.manifest.model_key === 'string'
           ? input.manifest.model_key
@@ -883,7 +917,7 @@ export class SessionService implements AgentApplication {
         Array.isArray(storyboardTargets) && storyboardTargets.length
           ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
           : input.goal;
-      const assistantText = graph
+      let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
             runId,
             graph,
@@ -947,7 +981,11 @@ export class SessionService implements AgentApplication {
                 identity,
                 prompts,
                 modelOptions,
-                skillInstructions,
+                draftTarget
+                  ? [skillInstructions, draftInstructions(draftKinds)]
+                      .filter(Boolean)
+                      .join('\n\n')
+                  : skillInstructions,
                 workspace,
               )
             ).generate(userGoal, {
@@ -967,13 +1005,50 @@ export class SessionService implements AgentApplication {
             })
           ).text ?? '');
 
+      let draftStatus: string | undefined;
+      if (draftTarget) {
+        const result = parseDraftResult(assistantText, draftKinds);
+        if (result) {
+          assistantText = result.reply;
+          if (result.cards.length) {
+            const write = await writeCanvasDrafts(
+              discoveredTools,
+              runId,
+              draftTarget.source_run_id,
+              result.cards,
+              controller.signal,
+            );
+            draftStatus = write.status;
+            if (write.status === 'written')
+              assistantText += '\n\n草稿已写入画布。';
+            if (write.status === 'pending') {
+              assistantText += '\n\n画布写入结果待确认，可在此轮重试。';
+              assistantText += result.cards
+                .map((card) => `\n\n### ${card.title}\n\n${card.text}`)
+                .join('');
+            }
+            if (write.status === 'reused')
+              assistantText += '\n\n已保留这轮原有的画布草稿。';
+          }
+        } else {
+          draftStatus = 'unstructured';
+          assistantText += '\n\n未收到可写入画布的结构化草稿。';
+        }
+      }
       await this.publishEvents(
         await this.options.store.transitionRun(
           runId,
           ['running'],
           'completed',
           'run.completed',
-          {},
+          draftStatus
+            ? {
+                canvas_draft: {
+                  status: draftStatus,
+                  canvas_id: draftTarget?.canvas_id,
+                },
+              }
+            : {},
           { assistantText },
         ),
       );

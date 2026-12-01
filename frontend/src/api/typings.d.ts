@@ -974,6 +974,7 @@ declare namespace API {
 
   type CreateRequest = {
     canvas_id?: string;
+    create_private_canvas?: boolean;
     request_id?: string;
     title?: string;
   };
@@ -5684,6 +5685,7 @@ declare namespace API {
   };
 
   type SkillVersion = {
+    builtin_name?: string;
     description?: string;
     enabled?: boolean;
     name?: string;

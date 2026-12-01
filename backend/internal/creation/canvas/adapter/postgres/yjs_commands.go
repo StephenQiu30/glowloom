@@ -3,11 +3,23 @@ package postgres
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
+
+// HasAcceptedYjsCommand checks the stable writer and command across epochs.
+// The caller has already authorized the canvas. The receipt outlives its nodes.
+func (s *Store) HasAcceptedYjsCommand(ctx context.Context, actor, document, writer, command uuid.UUID) (bool, error) {
+	var accepted bool
+	err := s.db.WithContext(ctx).Raw(`SELECT EXISTS (
+		SELECT 1 FROM canvas.collab_receipt WHERE document_id=? AND actor_id=? AND session_id=? AND update_id=?
+		AND response_body->>'status'='accepted'
+	)`, document, actor, writer, command).Scan(&accepted).Error
+	return accepted, err
+}
 
 // CommitYjsCommands preserves atomicity for both independent callers and a
 // transaction-bound Agent receipt adapter. No runtime RPC occurs under the lock.

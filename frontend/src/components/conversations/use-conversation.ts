@@ -46,6 +46,7 @@ import {
   mergeMessages,
   mergeRun,
   readMessageParts,
+  skillManifest,
   terminalStatuses,
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
@@ -746,7 +747,7 @@ export function useConversation({
           title: command.title,
           ...(command.body.canvas_id
             ? { canvas_id: command.body.canvas_id }
-            : {}),
+            : { create_private_canvas: true }),
         },
         { signal: signal.current ?? undefined },
       );
@@ -759,6 +760,7 @@ export function useConversation({
         throw new Error("invalid_session_receipt");
       command.sessionID = session.id;
       sid.current = session.id;
+      if (session.canvas_id) command.body.canvas_id = session.canvas_id;
       command.body.expected_execution_revision = session.execution_revision;
       patch((old) => ({ ...old, session, sessionID: session.id }));
     }
@@ -833,7 +835,7 @@ export function useConversation({
             model_key: model.key,
             max_micros: budgetMicros(settings.budget)!,
             params: {},
-            skills: settings.skills,
+            ...skillManifest(settings.skills),
           },
           ...(selectedQuote ? { quoted_from: selectedQuote } : {}),
         },

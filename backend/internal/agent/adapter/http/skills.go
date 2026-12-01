@@ -29,7 +29,10 @@ func (h *BusinessHandler) registerSkills(g *gin.RouterGroup) {
 }
 
 // SkillManagementHandler manages private immutable package versions.
-type SkillManagementHandler struct{ store SkillStore }
+type SkillManagementHandler struct {
+	store    SkillStore
+	builtins func(context.Context) ([]domain.SkillVersion, error)
+}
 
 // SkillEnabledRequest requests a versioned skill availability change.
 type SkillEnabledRequest struct {
@@ -37,15 +40,15 @@ type SkillEnabledRequest struct {
 }
 
 // RegisterSkillManagement keeps install/version/enable authority in Go.
-func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore) {
-	h := &SkillManagementHandler{store: store}
+func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore, builtins func(context.Context) ([]domain.SkillVersion, error)) {
+	h := &SkillManagementHandler{store: store, builtins: builtins}
 	g.GET("/projects/:pid/agent/skills", h.List)
 	g.POST("/projects/:pid/agent/skills", h.Install)
 	g.POST("/projects/:pid/agent/skills/:id/versions/:version/enabled", h.SetEnabled)
 }
 
-// List reads the authenticated actor's private installed Skill versions.
-// @Summary 列出项目创作空间内我的 Skill 版本
+// List reads selectable builtin and installed Skill versions after project authorization.
+// @Summary 列出项目创作空间可用的 Skill
 // @ID listAgentSkills
 // @Tags Agent
 // @Produce json
@@ -58,7 +61,17 @@ func (h *SkillManagementHandler) List(c *gin.Context) {
 		return
 	}
 	out, err := h.store.ListSkills(c.Request.Context(), identityhttp.Principal(c), pid)
-	send(c, out, err)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	if h.builtins != nil {
+		builtins, err := h.builtins(c.Request.Context())
+		if err == nil {
+			out = append(builtins, out...)
+		}
+	}
+	send(c, out, nil)
 }
 
 // Install validates and installs a private immutable Skill package version.
