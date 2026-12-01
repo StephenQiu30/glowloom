@@ -649,7 +649,7 @@ export function ConversationComposer({
             aria-label={label}
             aria-describedby={hintID}
             disabled={disabled}
-            className="rounded-full"
+            className="rounded-full!"
             onClick={() => {
               if (!authorized) {
                 onChooseProject();
