@@ -95,7 +95,7 @@ export function ExplorePage({
         }}
       >
         <HeaderNavigation label="探索导航" active={category.id}>
-          <TabsList variant="line" aria-label="探索分类">
+          <TabsList aria-label="探索分类">
             {exploreCategories.map((item) => (
               <Fragment key={item.id}>
                 {item.id === "skill" && (

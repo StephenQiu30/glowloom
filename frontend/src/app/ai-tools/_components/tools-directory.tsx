@@ -96,7 +96,7 @@ export function ToolsDirectory() {
         <PageHeader title="AI 工具" hideTitle />
         <Tabs value={active} onValueChange={setActive} className="gap-8">
           <HeaderNavigation label="工具分类" active={active}>
-            <TabsList aria-label="分类" variant="line">
+            <TabsList aria-label="分类">
               {tabs.map((name) => (
                 <TabsTrigger key={name} value={name}>
                   {name}

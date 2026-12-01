@@ -112,8 +112,8 @@ function NavigationSection({
           <CollapsibleTrigger asChild aria-controls={contentId}>
             <Button
               variant="ghost"
-              data-variant="navigation"
-              className="sidebar-section-toggle"
+              size="sm"
+              className="sidebar-section-toggle text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-sidebar-accent aria-expanded:hover:text-sidebar-foreground"
             >
               {title}
               <ChevronDown aria-hidden="true" data-icon="inline-end" />

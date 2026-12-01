@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   Tooltip,
   TooltipContent,
@@ -112,30 +113,32 @@ function ProductCommandSearch({ search: current }: { search: PageSearch }) {
   return (
     <>
       <TooltipProvider>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              data-size="toolbar-icon"
-              aria-label={current.label}
-              aria-haspopup="dialog"
-              aria-expanded={open}
-              aria-keyshortcuts="Meta+K Control+K"
-              disabled={disabled}
-              ref={triggerRef}
-              onClick={(event) => {
-                returnFocusRef.current = event.currentTarget;
-                setOpen(true);
-              }}
-            >
-              <Search />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {current.label}（{modifier}+K）
-          </TooltipContent>
-        </Tooltip>
+        <ButtonGroup>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="outline"
+                size="icon-lg"
+                className="max-md:size-11"
+                aria-label={current.label}
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                aria-keyshortcuts="Meta+K Control+K"
+                disabled={disabled}
+                ref={triggerRef}
+                onClick={(event) => {
+                  returnFocusRef.current = event.currentTarget;
+                  setOpen(true);
+                }}
+              >
+                <Search />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {current.label}（{modifier}+K）
+            </TooltipContent>
+          </Tooltip>
+        </ButtonGroup>
       </TooltipProvider>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent

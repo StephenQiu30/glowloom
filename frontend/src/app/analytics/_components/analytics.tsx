@@ -348,7 +348,7 @@ function AnalyticsContent() {
         />
         <Tabs value={tab} onValueChange={setTab}>
           <HeaderNavigation label="分析导航" active={tab}>
-            <TabsList variant="line" aria-label="分析类型">
+            <TabsList aria-label="分析类型">
               <TabsTrigger value="creation">
                 {admin ? "创作" : "数据分析"}
               </TabsTrigger>

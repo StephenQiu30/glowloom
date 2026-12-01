@@ -79,8 +79,11 @@ export function HeaderLinks({
         <Button
           key={id}
           variant={id === active ? "secondary" : "ghost"}
-          size="sm"
-          data-size="workspace"
+          size="lg"
+          className={cn(
+            "rounded-full px-3.5 max-md:h-11",
+            id !== active && "text-muted-foreground",
+          )}
           asChild
         >
           <Link

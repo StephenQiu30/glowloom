@@ -242,11 +242,7 @@ function WorkspaceScope({
         className="asset-workspace-tabs"
       >
         <HeaderNavigation label="资产分类" active={view}>
-          <TabsList
-            variant="line"
-            aria-label="资产来源"
-            className="gap-(--secondary-tab-gap)"
-          >
+          <TabsList aria-label="资产来源" className="gap-(--secondary-tab-gap)">
             {sources.map((source) => (
               <TabsTrigger
                 key={source.id}

@@ -62,7 +62,7 @@ it("搜索入口使用共享图标按钮，保留可访问名称", () => {
   const trigger = screen.getByRole("button", { name: "搜索画布" });
   expect(trigger.textContent).toBe("");
   expect(trigger.querySelector("svg.lucide-search")).toBeTruthy();
-  expect(trigger.getAttribute("data-size")).toBe("toolbar-icon");
+  expect(trigger.getAttribute("data-size")).toBe("icon-lg");
   expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+K Control+K");
 });
 it("官方 Command 输入不请求，选择搜索去除空白，清除恢复列表", async () => {
