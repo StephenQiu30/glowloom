@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
+import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { InspirationGallery } from "@/components/inspiration/gallery";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import type { CreationType } from "@/components/generation/creation-types";
@@ -49,7 +50,7 @@ export function HomePage({
   return (
     <PageLayout screen="home" fullBleed>
       <div className="home-page">
-        <div className="home-atmosphere motion-breathe" aria-hidden="true" />
+        <TopAtmosphere className="home-atmosphere motion-breathe" />
         <HomeCreation initialType={initialType} />
         <section
           aria-labelledby="home-destinations"

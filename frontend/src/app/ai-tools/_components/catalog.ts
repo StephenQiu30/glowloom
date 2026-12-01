@@ -1,6 +1,6 @@
 export type MediaKind = "image" | "video";
 
-type Entry = { id: string; name: string; summary: string };
+type Entry = { id: string; name: string; summary: string; badge?: "New" };
 export type ImportTool = Entry & {
   description: string;
   media: readonly MediaKind[];
@@ -77,7 +77,8 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
       {
         id: "video-remake",
         name: "视频复刻",
-        summary: "从参考视频构思新版本",
+        summary: "爆款视频，全新演绎",
+        badge: "New",
         media: video,
         description: "选择要参考的视频。",
         unavailable: "视频复刻暂未开放。",
@@ -203,12 +204,13 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
 ];
 
 export const featuredToolIds = [
+  "video-remake",
   "smart-edit",
   "super-resolution",
-  "video-remake",
+  "video-partial-reshoot",
+  "prompt-reverse",
   "motion-depth-capture",
   "3d-director",
   "image-relight",
-  "prompt-reverse",
   "3d-render-plugin",
 ];

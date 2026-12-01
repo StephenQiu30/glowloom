@@ -53,7 +53,10 @@
   --ui-motion-duration-layout: 200ms;
   --ui-motion-duration-emphasis: 320ms;
   --ui-motion-ease: ease;
+  --ui-motion-ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+  --ui-motion-ease-cover: cubic-bezier(0.4, 0.95, 0.6, 1.1);
   --ui-motion-scale-subtle: 1.045;
+  --ui-motion-scale-cover: 1.02;
   --ui-motion-breathe: ui-breathe 20s ease-in-out infinite;
   --ui-ambient-strength: 5%;
 }

@@ -55,7 +55,9 @@ export function ProductNavigation({
       >
         <ProductHeader
           {...header}
-          floating={screen === "home" && !header.isMobile}
+          floating={
+            (screen === "home" || screen === "ai-tools") && !header.isMobile
+          }
           inlineNavigation={[
             "billing",
             "conversations",

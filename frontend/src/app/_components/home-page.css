@@ -11,17 +11,10 @@
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
-  block-size: clamp(20rem, 40cqi, 34rem);
+  block-size: 25rem;
   pointer-events: none;
-  background: radial-gradient(
-    ellipse 64% 100% at 50% 0%,
-    color-mix(
-      in srgb,
-      var(--foreground) var(--ui-ambient-strength),
-      transparent
-    ),
-    transparent 92%
-  );
+  overflow: hidden;
+  user-select: none;
 }
 
 .creation-hero {
