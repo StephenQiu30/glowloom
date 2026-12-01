@@ -18,7 +18,7 @@ import styles from "./conversation-welcome.module.css";
 const starters = [
   {
     name: "叙事短片导演分镜",
-    cover: "/design/reference/alpine-road.png",
+    cover: "/design/reference/moonlight-whale.png",
     hasVideo: true,
     description:
       "以导演分镜方法论产出叙事短片：导演意图书、九宫分镜表与镜头节奏。",
@@ -138,7 +138,9 @@ export function ConversationWelcome({
                       <CardDescription className="col-span-full line-clamp-2 text-xs">
                         {description}
                       </CardDescription>
-                      <CardAction className={styles.action}>
+                      <CardAction
+                        className={cn(styles.action, "col-start-2 row-start-2")}
+                      >
                         <Button
                           type="button"
                           variant={chosen ? "secondary" : "outline"}
