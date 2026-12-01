@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { z } from 'zod';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
@@ -247,7 +248,10 @@ export async function startAgentGrpcServer(options: {
 
   server.addService(protoDescriptor.glowloom.agent.AgentRuntime.service, {
     ListBuiltinSkills(
-      call: grpc.ServerUnaryCall<unknown, BuiltinSkillsResponse>,
+      call: grpc.ServerUnaryCall<
+        { project_id?: string },
+        BuiltinSkillsResponse
+      >,
       callback: grpc.sendUnaryData<BuiltinSkillsResponse>,
     ) {
       const authError = verifyMetadata(call.metadata, expectedAuth);
@@ -255,8 +259,16 @@ export async function startAgentGrpcServer(options: {
         callback(authError);
         return;
       }
+      const projectId = call.request.project_id || undefined;
+      if (projectId && !z.uuid().safeParse(projectId).success) {
+        callback({
+          code: grpc.status.INVALID_ARGUMENT,
+          details: 'Invalid project ID',
+        });
+        return;
+      }
       void options.service
-        .listBuiltinSkills()
+        .listBuiltinSkills(projectId)
         .then((skills) => callback(null, { skills }))
         .catch(() =>
           callback({

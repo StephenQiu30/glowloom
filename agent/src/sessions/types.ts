@@ -109,7 +109,7 @@ export interface ApplyDecisionInput {
 
 export interface AgentApplication {
   ready(): Promise<boolean>;
-  listBuiltinSkills(): Promise<BuiltinSkill[]>;
+  listBuiltinSkills(projectId?: string): Promise<BuiltinSkill[]>;
   createSession(input: CreateSessionInput): Promise<SessionView>;
   listSessions(
     identity: Identity,

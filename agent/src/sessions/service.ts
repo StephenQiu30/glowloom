@@ -101,9 +101,9 @@ export class SessionService implements AgentApplication {
     return this.options.store.ready();
   }
 
-  async listBuiltinSkills() {
+  async listBuiltinSkills(projectId?: string) {
     const [methods, skills] = await Promise.all([
-      this.domains.publicMethods(),
+      this.domains.catalogEntries(projectId),
       this.options.skills.discover(),
     ]);
     const catalog = [...methods, ...builtinSkillCatalog(skills)];

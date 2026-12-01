@@ -69,13 +69,18 @@ message UpdateSessionRequest {
   optional bool archived = 5;
 }
 
-message ListBuiltinSkillsRequest {}
+message ListBuiltinSkillsRequest {
+  // Set by Go after checking access to the project. Omitted for the public catalog.
+  string project_id = 1;
+}
 
 message BuiltinSkill {
   string name = 1;
   string title = 2;
   string description = 3;
   string digest = 4;
+  string domain_kind = 5;
+  string version = 6;
 }
 
 message ListBuiltinSkillsResponse {

@@ -26,6 +26,16 @@ import (
 )
 
 func TestPublicMaterialExpertReadsCanvasWithoutWriting(t *testing.T) {
+	for _, fromCatalog := range []bool{false, true} {
+		name := "explicit"
+		if fromCatalog {
+			name = "project_catalog"
+		}
+		t.Run(name, func(t *testing.T) { testMaterialExpert(t, fromCatalog) })
+	}
+}
+
+func testMaterialExpert(t *testing.T, fromCatalog bool) {
 	env := boundaryEnvironment(t)
 	actor, project := agentfixture.CreationProject(t, env.db)
 	db := agentfixture.BusinessDatabase(t, env.adminURL)
@@ -107,11 +117,19 @@ func TestPublicMaterialExpertReadsCanvasWithoutWriting(t *testing.T) {
 	runtime, err := runtimeclient.New(env.start(t, business.URL, runtimeToken, businessToken), runtimeToken)
 	require.NoError(t, err)
 	publicRouter := gin.New()
-	group := publicRouter.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
+	other, _ := agentfixture.CreationProject(t, env.db)
+	group := publicRouter.Group("/api", func(c *gin.Context) {
+		if c.GetHeader("X-Fixture-Actor") == "other" {
+			c.Set("principal", other)
+			return
+		}
+		c.Set("principal", actor)
+	})
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).
 		WithCanvasAccess(boundary.CheckCanvas).
 		WithConversationInputs(fixtureInputs{scope: scope}).Register(group)
+	agenthttp.RegisterSkillManagement(group, boundary.Store, runtime.ListBuiltinSkills)
 	public := httptest.NewServer(publicRouter)
 	t.Cleanup(public.Close)
 	client := public.Client()
@@ -120,10 +138,27 @@ func TestPublicMaterialExpertReadsCanvasWithoutWriting(t *testing.T) {
 	create := map[string]any{"request_id": uuid.NewString(), "title": "素材核查", "canvas_id": before.ID}
 	decode(t, requestJSON(t, client, http.MethodPost, sessions, create, nil, http.StatusCreated), &session)
 	pin := map[string]string{"id": "material-check", "version": "1.0.0"}
+	manifest := map[string]any{"model_key": "boundary-fixture", "domain_package": pin}
+	var expertDigest string
+	if fromCatalog {
+		var catalog []domain.SkillVersion
+		endpoint := public.URL + "/api/projects/" + project.String() + "/agent/skills"
+		requestJSON(t, client, http.MethodGet, endpoint, nil, map[string]string{"X-Fixture-Actor": "other"}, http.StatusNotFound)
+		decode(t, requestJSON(t, client, http.MethodGet, endpoint, nil, nil, http.StatusOK), &catalog)
+		for _, entry := range catalog {
+			if entry.BuiltinName == pin["id"] {
+				require.Equal(t, "expert", entry.DomainKind)
+				require.Equal(t, pin["version"], entry.Version)
+				expertDigest = entry.ResourceHash
+			}
+		}
+		require.Len(t, expertDigest, 64)
+		manifest = map[string]any{"model_key": "boundary-fixture", "skills": []any{}, "builtin_skills": []map[string]string{{"name": pin["id"], "digest": expertDigest}}}
+	}
 	body := map[string]any{
 		"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": before.ID,
 		"input": boundaryDraft("请委派素材专家核查当前画布名称并注明来源。"), "budget_micros": 1000000,
-		"manifest": map[string]any{"model_key": "boundary-fixture", "domain_package": pin},
+		"manifest": manifest,
 	}
 	runs := sessions + "/" + session.Id + "/runs"
 	var run runtimeclient.AcceptedRun
@@ -131,7 +166,11 @@ func TestPublicMaterialExpertReadsCanvasWithoutWriting(t *testing.T) {
 	snapshot := waitState(t, client, runs+"/"+run.RootRunId, "completed")
 	require.EqualValues(t, 4, calls.Load())
 	require.Contains(t, fmt.Sprint(snapshot.MessagesPage), "已核查。画布核查凭据："+before.Name)
-	require.Subset(t, snapshot.Manifest["domain_package"], map[string]any{"id": pin["id"], "version": pin["version"]})
+	if fromCatalog {
+		require.Contains(t, fmt.Sprint(snapshot.Manifest["builtin_skills"]), expertDigest)
+	} else {
+		require.Subset(t, snapshot.Manifest["domain_package"], map[string]any{"id": pin["id"], "version": pin["version"]})
+	}
 	type receipt struct{ Name, Status string }
 	var receipts []receipt
 	require.NoError(t, env.db.Table("agent_business.call_receipt").Select("name, status").

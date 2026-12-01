@@ -22,6 +22,7 @@ type SkillVersion struct {
 	ResourceHash string    `json:"resource_hash"`
 	Enabled      bool      `json:"enabled"`
 	BuiltinName  string    `json:"builtin_name,omitempty"`
+	DomainKind   string    `json:"domain_kind,omitempty" gorm:"-"`
 }
 
 // SkillContent contains a pinned skill resource and its version metadata.

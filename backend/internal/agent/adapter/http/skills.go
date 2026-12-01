@@ -31,7 +31,7 @@ func (h *BusinessHandler) registerSkills(g *gin.RouterGroup) {
 // SkillManagementHandler manages private immutable package versions.
 type SkillManagementHandler struct {
 	store    SkillStore
-	builtins func(context.Context) ([]domain.SkillVersion, error)
+	builtins func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)
 }
 
 // SkillEnabledRequest requests a versioned skill availability change.
@@ -40,7 +40,7 @@ type SkillEnabledRequest struct {
 }
 
 // RegisterSkillManagement keeps install/version/enable authority in Go.
-func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore, builtins func(context.Context) ([]domain.SkillVersion, error)) {
+func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore, builtins func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)) {
 	h := &SkillManagementHandler{store: store, builtins: builtins}
 	g.GET("/projects/:pid/agent/skills", h.List)
 	g.POST("/projects/:pid/agent/skills", h.Install)
@@ -66,7 +66,7 @@ func (h *SkillManagementHandler) List(c *gin.Context) {
 		return
 	}
 	if h.builtins != nil {
-		builtins, err := h.builtins(c.Request.Context())
+		builtins, err := h.builtins(c.Request.Context(), pid)
 		if err == nil {
 			out = append(builtins, out...)
 		}

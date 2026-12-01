@@ -61,8 +61,8 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     async ready() {
       return true;
     },
-    async listBuiltinSkills() {
-      return new DomainRegistry().publicMethods();
+    async listBuiltinSkills(projectId) {
+      return new DomainRegistry().catalogEntries(projectId);
     },
     async createSession(input): Promise<SessionView> {
       return {
@@ -224,16 +224,19 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       grpcServer.address,
     ) as unknown as grpc.Client & {
       ListBuiltinSkills(
-        input: Record<string, never>,
+        input: { project_id?: string },
         metadata: grpc.Metadata,
         callback: grpc.requestCallback<{
           skills: Array<{ name: string; title: string; digest: string }>;
         }>,
       ): void;
     };
-    const request = (metadata: grpc.Metadata) =>
+    const request = (
+      metadata: grpc.Metadata,
+      input: { project_id?: string } = {},
+    ) =>
       new Promise((resolve, reject) => {
-        client.ListBuiltinSkills({}, metadata, (error, response) =>
+        client.ListBuiltinSkills(input, metadata, (error, response) =>
           error ? reject(error) : resolve(response?.skills),
         );
       });
@@ -244,7 +247,24 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       const metadata = new grpc.Metadata();
       metadata.set('authorization', `Bearer ${serviceToken}`);
       metadata.set('x-agent-audience', 'agent');
-      const skill = (await new DomainRegistry().publicMethods()).find(
+      await expect(
+        request(metadata, { project_id: 'invalid' }),
+      ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
+      await expect(request(metadata)).resolves.not.toContainEqual(
+        expect.objectContaining({ name: 'material-check' }),
+      );
+      await expect(
+        request(metadata, {
+          project_id: '11111111-1111-4111-8111-111111111111',
+        }),
+      ).resolves.toContainEqual(
+        expect.objectContaining({
+          name: 'material-check',
+          domain_kind: 'expert',
+          version: '1.0.0',
+        }),
+      );
+      const skill = (await new DomainRegistry().catalogEntries()).find(
         ({ name }) => name === 'proposal-questions',
       );
       expect(skill).toBeDefined();

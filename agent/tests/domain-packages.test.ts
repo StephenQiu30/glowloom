@@ -65,6 +65,58 @@ it('validates standalone packages, referenced Skills, expert IDs and conflicting
   }
 });
 
+it('discovers an opt-in expert only for an authorized project and pins its displayed digest', async () => {
+  const temp = await mkdtemp(path.join(tmpdir(), 'agent-domain-catalog-'));
+  try {
+    await cp(root, temp, { recursive: true });
+    const file = path.join(temp, expert.id, 'domain.json');
+    const item = JSON.parse(await readFile(file, 'utf8'));
+    item.access.projects = [project];
+    await writeFile(file, JSON.stringify(item));
+    const registry = new DomainRegistry([temp]);
+    const catalog = await registry.catalogEntries(project);
+    const entry = catalog.find(({ name }) => name === expert.id);
+    expect(entry).toMatchObject({
+      domain_kind: 'expert',
+      version: expert.version,
+    });
+    if (!entry) throw new Error('Missing authorized catalog entry');
+    const pins = [{ name: expert.id, digest: entry.digest }];
+    const other = randomUUID();
+    for (const scope of [undefined, other]) {
+      expect(
+        (await registry.catalogEntries(scope)).map((x) => x.name),
+      ).not.toContain(expert.id);
+    }
+    const selected = await registry.selectBuiltin(pins, project, '请核查素材');
+    expect(selected?.domain.contract.experts[0]?.id).toBe('material_reviewer');
+    await expect(
+      registry.selectBuiltin(pins, other, '请核查素材'),
+    ).rejects.toThrow();
+    await expect(
+      registry.selectBuiltin(
+        [{ ...pins[0], digest: '0'.repeat(64) }],
+        project,
+        '素材',
+      ),
+    ).rejects.toThrow();
+    item.access.revokedVersions = [expert.version];
+    await writeFile(file, JSON.stringify(item));
+    expect(
+      (await registry.catalogEntries(project)).map((x) => x.name),
+    ).not.toContain(expert.id);
+    await expect(
+      registry.selectBuiltin(pins, project, '素材'),
+    ).rejects.toThrow();
+    if (!selected) throw new Error('Missing catalog selection');
+    await expect(
+      registry.reauthorize(selected.domain, project),
+    ).rejects.toThrow();
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 it('intersects live schema, effect, domain grant and optional delivery consent', async () => {
   const registry = new DomainRegistry([root]);
   const { domain } = await registry.select(expert, project, '核查');

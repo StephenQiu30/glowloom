@@ -21,7 +21,7 @@
 
 ### 首批领域接入验证（2026-12-01）
 
-`proposal-questions` 验证直接使用 Skill，`material-check` 验证按领域声明委派专家。正常会话验证项目授权、受理时固定资源、重试使用原版本、重复选择和依赖不满足时的处理。公开方法使用已有 Skill 目录及摘要选择。`TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime` 通过 Go 公共入口使用本轮文本方法，并检查模型看不到绑定画布编号。`TestPublicMaterialExpertReadsCanvasWithoutWriting` 让受控主模型从自己的消息取得当前画布编号，再委派专家通过正式 Go MCP 的 `canvas_get` 读取随机作品名。回执只有一次已完成的读取，作品内容及修订保持一致。两项均连接编译后的 Node Agent 与隔离 PostgreSQL。工作室推荐、创作者手选专家、付费工具审批与两种路由的同题质量比较分别跟随 AG-04、AG-09 和 AG-15。
+`proposal-questions` 验证直接使用 Skill，`material-check` 验证按领域声明委派专家。正常会话验证项目授权、受理时固定资源、重试使用原版本、重复选择和依赖不满足时的处理。公开方法使用已有 Skill 目录及摘要选择。`TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime` 通过 Go 公共入口使用本轮文本方法，并检查模型看不到绑定画布编号。`TestPublicMaterialExpertReadsCanvasWithoutWriting` 让受控主模型从自己的消息取得当前画布编号，再委派专家通过正式 Go MCP 的 `canvas_get` 读取随机作品名。回执只有一次已完成的读取，作品内容及修订保持一致。两项均连接编译后的 Node Agent 与隔离 PostgreSQL。创作者可在会话的「技能与专家」中手选项目允许的专家。浏览器夹具验证实际提交了所选摘要。公共 API 集成分别验证显式指名和从项目目录选择，两条路径均由主 Agent 委派并回传画布证据。跨项目、旧摘要和撤权另有回归。意图推荐、付费工具审批与不同路由的同题质量比较分别跟随 AG-04、AG-09 和 AG-15。
 
 产品对标资料由评测方在仓库外管理。前期用四部原创作品验证分组、修订和撤权。正式封存、人工标注及双侧运行由评测方另行登记。
 

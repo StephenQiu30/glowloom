@@ -491,12 +491,12 @@ export function ConversationComposer({
             <ComposerToolbarButton
               type="button"
               variant="ghost"
-              aria-label="选择技能"
+              aria-label="选择技能或专家"
               size="sm"
             >
               <WandSparkles aria-hidden="true" />
               <span className={canvasPanel ? "sr-only" : "max-sm:sr-only"}>
-                技能
+                技能与专家
                 {c.settings.skills.length ? ` ${c.settings.skills.length}` : ""}
               </span>
             </ComposerToolbarButton>
@@ -514,28 +514,28 @@ export function ConversationComposer({
               session.editor.commands.focus();
             }}
           >
-            <PopoverTitle className="mb-3">技能</PopoverTitle>
+            <PopoverTitle className="mb-3">技能与专家</PopoverTitle>
             {skills.length > 0 ? (
               <Input
                 type="search"
                 className="mb-2"
-                aria-label="搜索技能"
-                placeholder="搜索技能"
+                aria-label="搜索技能或专家"
+                placeholder="搜索技能或专家"
                 value={skillSearch}
                 onChange={(event) => setSkillSearch(event.target.value)}
               />
             ) : null}
             {c.skillsLoading ? (
               <p role="status" className="text-sm text-muted-foreground">
-                正在读取技能…
+                正在读取技能和专家…
               </p>
             ) : !skills.length ? (
               <p className="text-sm text-muted-foreground">
-                暂未读取到可用技能，可刷新连接后重试。
+                暂未读取到可用技能或专家，可刷新连接后重试。
               </p>
             ) : matchingSkills.length === 0 ? (
               <p role="status" className="py-2 text-sm text-muted-foreground">
-                没有匹配的技能
+                没有匹配的技能或专家
               </p>
             ) : (
               matchingSkills.map((skill) => {
@@ -566,8 +566,9 @@ export function ConversationComposer({
                       <span className="block truncate">
                         {skill.name ?? "创作技能"}
                       </span>
-                      {!skill.builtin_name ? (
+                      {skill.domain_kind || !skill.builtin_name ? (
                         <span className="text-xs text-muted-foreground">
+                          {skill.domain_kind === "expert" ? "领域专家 · " : ""}
                           {skill.version}
                           {!skill.enabled ? " · 当前不可用" : ""}
                         </span>

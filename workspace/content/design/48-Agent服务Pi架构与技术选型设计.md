@@ -328,7 +328,7 @@ Go 管理供应商、凭据、模型目录和计价合同，以 MCP 和 gRPC 提
 | 资源 | 默认来源 | 扩展与版本规则 |
 | --- | --- | --- |
 | 角色指令 | 宿主默认角色指令，可选 Langfuse 发布版本 | 受理时固定实际正文、摘要和可用的发布版本。 |
-| 领域包 | `capabilities/<id>/domain.json`、同包 `skills/<name>/SKILL.md` 及附件 | `GLOWLOOM_AGENT_DOMAINS_DIRS` 追加只读包根目录。包标识唯一。公开、仅读本轮文本的方法由公共 Skill 目录发现。显式领域选择按项目、版本及当前授权解析。 |
+| 领域包 | `capabilities/<id>/domain.json`、同包 `skills/<name>/SKILL.md` 及附件 | `GLOWLOOM_AGENT_DOMAINS_DIRS` 追加只读包根目录。包标识唯一。无项目上下文的目录仅展示已公开的本轮文本方法。运营方可在 `access.discoverable` 开启领域目录展示，`access.projects` 限制可见项目。Go 核验当前用户的项目访问权后请求该项目目录，返回类型、版本与内容摘要。发起任务时重新校验项目、版本及撤权状态。 |
 | 独立 Skill 与外部工作流 | 运营部署按需挂载 | 分别用 `GLOWLOOM_AGENT_SKILLS_DIRS` 和 `GLOWLOOM_AGENT_PIPELINES_DIRS` 配置。未配置时两项均为空。 |
 | 项目私有 Skill | Go MCP `skill_load_bundle` | 按项目授权及 `skill_id / version / resource_hash` 读取并固定原始附件。业务操作时再由 Go 校验当前授权 |
 

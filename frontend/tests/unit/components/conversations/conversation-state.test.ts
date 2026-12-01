@@ -4,9 +4,33 @@ import {
   mergeMessages,
   mergeRun,
   budgetMicros,
+  selectSkillVersion,
+  skillManifest,
 } from "@/components/conversations/conversation-state";
 
 import { expect, it } from "@jest/globals";
+
+it("选择领域专家时固定目录摘要，切换回普通技能时保留其组合能力", () => {
+  const a = { skill_id: "a", version: "1", resource_hash: "aa" };
+  const b = { skill_id: "b", version: "1", resource_hash: "bb" };
+  const expert = {
+    skill_id: "c",
+    version: "1.0.0",
+    resource_hash: "cc",
+    builtin_name: "material-check",
+    domain_kind: "expert",
+  };
+  const selected = selectSkillVersion([a, b], expert);
+  expect(selected).toEqual([expert]);
+  expect(skillManifest(selected)).toEqual({
+    skills: [],
+    builtin_skills: [{ name: "material-check", digest: "cc" }],
+  });
+  expect(selectSkillVersion(selectSkillVersion(selected, a), b)).toEqual([
+    a,
+    b,
+  ]);
+});
 
 const model = {
   key: "planner",

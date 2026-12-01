@@ -123,13 +123,13 @@ it("searches available skill descriptions and keeps a selected version while fil
       onChooseProject={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "选择技能" }));
-  const search = screen.getByRole("searchbox", { name: "搜索技能" });
+  fireEvent.click(screen.getByRole("button", { name: "选择技能或专家" }));
+  const search = screen.getByRole("searchbox", { name: "搜索技能或专家" });
   fireEvent.change(search, { target: { value: "  商品  " } });
   expect(screen.getByText("海报设计")).toBeTruthy();
   expect(screen.queryByText("创作分镜")).toBeNull();
   fireEvent.change(search, { target: { value: "无匹配" } });
-  expect(screen.getByText("没有匹配的技能")).toBeTruthy();
+  expect(screen.getByText("没有匹配的技能或专家")).toBeTruthy();
   fireEvent.change(search, { target: { value: "" } });
   expect(
     screen

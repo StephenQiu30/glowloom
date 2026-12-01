@@ -70,10 +70,27 @@ const contractSchema = z
 const registration = z.strictObject({
   contract: contractSchema,
   access: z.strictObject({
+    discoverable: z.boolean().optional(),
     projects: z.array(z.uuid()).refine(unique).optional(),
     revokedVersions: z.array(version).refine(unique).default([]),
   }),
 });
+function canDiscover(
+  { contract, access }: z.infer<typeof registration>,
+  projectId?: string,
+) {
+  if (access.revokedVersions.includes(contract.version)) return false;
+  if (access.projects && (!projectId || !access.projects.includes(projectId)))
+    return false;
+  const publicMethod =
+    !access.projects &&
+    !contract.experts.length &&
+    contract.scope === 'submitted-text';
+  return projectId
+    ? (access.discoverable ?? publicMethod)
+    : publicMethod && access.discoverable !== false;
+}
+
 const selection = z.strictObject({
   id: name,
   version,
@@ -264,22 +281,18 @@ export class DomainRegistry {
       await this.readSkills(directory, contract);
   }
 
-  async publicMethods() {
+  async catalogEntries(projectId?: string) {
     const catalog = [];
     for (const { access, contract, directory } of (
       await this.definitions()
     ).values()) {
-      if (
-        access.projects ||
-        access.revokedVersions.includes(contract.version) ||
-        contract.experts.length ||
-        contract.scope !== 'submitted-text'
-      )
-        continue;
+      if (!canDiscover({ contract, access }, projectId)) continue;
       const skills = await this.readSkills(directory, contract);
       catalog.push({
         name: contract.id,
         title: contract.title,
+        domain_kind: contract.experts.length ? 'expert' : 'method',
+        version: contract.version,
         description: contract.appliesTo,
         digest: digest([contract, skills.map((s) => s.digest)]),
       });
@@ -294,16 +307,10 @@ export class DomainRegistry {
     if (!ids.data.some((entry) => packages.has(entry.name))) return;
     const id = ids.data[0]?.name ?? '';
     const item = packages.get(id);
-    if (
-      !item ||
-      item.access.projects ||
-      item.access.revokedVersions.includes(item.contract.version) ||
-      item.contract.experts.length ||
-      item.contract.scope !== 'submitted-text'
-    )
+    if (!item || !canDiscover(item, projectId))
       throw new DomainError(
         'domain_contract_mismatch',
-        'Select a public method with its current digest',
+        'Select a listed domain package with its current digest',
       );
     const result = await this.select(
       { id, version: item.contract.version },
@@ -317,7 +324,7 @@ export class DomainRegistry {
     if (!matchesCatalogPin(request, id, catalogDigest))
       throw new DomainError(
         'domain_contract_mismatch',
-        'Select one public method with its current digest',
+        'Select one listed domain package with its current digest',
       );
     return { ...result, domain: { ...result.domain, catalogDigest } };
   }

@@ -56,7 +56,7 @@ func (g *grpcTransport) outgoingContext(ctx context.Context) context.Context {
 }
 
 // ListBuiltinSkills reads the selectable package catalog from the serving Agent.
-func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context) ([]domain.SkillVersion, error) {
+func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UUID) ([]domain.SkillVersion, error) {
 	if c.grpc == nil {
 		return nil, domain.ErrUnavailable
 	}
@@ -67,16 +67,20 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context) ([]domain.SkillVe
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), &agentpb.ListBuiltinSkillsRequest{})
+	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), &agentpb.ListBuiltinSkillsRequest{ProjectId: projectID.String()})
 	if err != nil {
 		return nil, err
 	}
 	skills := make([]domain.SkillVersion, 0, len(response.Skills))
 	for _, skill := range response.Skills {
+		version := skill.Version
+		if version == "" {
+			version = "builtin"
+		}
 		skills = append(skills, domain.SkillVersion{
 			SkillID:     uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
 			BuiltinName: skill.Name, Name: skill.Title, Description: skill.Description,
-			Version: "builtin", ResourceHash: skill.Digest, Enabled: true,
+			Version: version, DomainKind: skill.DomainKind, ResourceHash: skill.Digest, Enabled: true,
 		})
 	}
 	return skills, nil

@@ -18,6 +18,8 @@ export interface BuiltinSkill {
   title: string;
   description: string;
   digest: string;
+  domain_kind?: string;
+  version?: string;
 }
 
 export function builtinSkillCatalog(
