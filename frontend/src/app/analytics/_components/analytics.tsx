@@ -347,15 +347,26 @@ function AnalyticsContent({ management }: { management: boolean }) {
           }
           refresh={() => setRevision((n) => n + 1)}
         />
-        <Tabs value={tab} onValueChange={setTab}>
-          <HeaderNavigation label="分析导航" active={tab}>
-            <TabsList aria-label="分析类型">
+        <Tabs value={tab} onValueChange={setTab} className="gap-4">
+          {management ? (
+            <TabsList aria-label="分析类型" className="w-fit">
               <TabsTrigger value="creation">
                 {admin ? "创作" : "数据分析"}
               </TabsTrigger>
               {admin ? <TabsTrigger value="business">经营</TabsTrigger> : null}
             </TabsList>
-          </HeaderNavigation>
+          ) : (
+            <HeaderNavigation label="分析导航" active={tab}>
+              <TabsList aria-label="分析类型">
+                <TabsTrigger value="creation">
+                  {admin ? "创作" : "数据分析"}
+                </TabsTrigger>
+                {admin ? (
+                  <TabsTrigger value="business">经营</TabsTrigger>
+                ) : null}
+              </TabsList>
+            </HeaderNavigation>
+          )}
           <TabsContent value="creation">
             <div className="flex flex-col gap-5">
               <Filters

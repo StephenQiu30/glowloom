@@ -20,6 +20,10 @@
   padding: 0;
 }
 
+.admin-navigation > a {
+  padding-inline: calc(var(--spacing) * 3);
+}
+
 .admin-page {
   display: flex;
   width: 100%;
