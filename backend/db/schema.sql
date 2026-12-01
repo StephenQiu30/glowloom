@@ -10125,6 +10125,57 @@ CREATE INDEX log_event_request_id ON log_center.event(environment,request_id,occ
 CREATE INDEX log_event_run_id ON log_center.event(environment,run_id,occurred_at) WHERE run_id IS NOT NULL;
 CREATE INDEX log_event_attempt_id ON log_center.event(environment,attempt_id,occurred_at) WHERE attempt_id IS NOT NULL;
 CREATE INDEX log_event_trace_id ON log_center.event(environment,trace_id,occurred_at) WHERE trace_id IS NOT NULL;
+-- The following deployment templates target the separate vendor database. The operator
+-- binds the two validated source UUIDs offline; business database initialization skips them.
+/* LOGFLARE_PREPARE
+CREATE SCHEMA IF NOT EXISTS log_data;
+CREATE SCHEMA IF NOT EXISTS glowloom_read;
+*/
+/* LOGFLARE_BIND
+SET LOCAL lock_timeout='5s';
+SET LOCAL statement_timeout='90s';
+DO $bind$
+DECLARE source_rel regclass;
+BEGIN
+ FOREACH source_rel IN ARRAY ARRAY['__BACKEND_TABLE__'::regclass,'__WEB_TABLE__'::regclass] LOOP
+  EXECUTE format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS glowloom_tx xid8 NOT NULL DEFAULT pg_current_xact_id()',source_rel);
+  EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s(glowloom_tx,id)', 'gl_cursor_' || replace(split_part(source_rel::text,'log_events_',2),'_',''),source_rel);
+ END LOOP;
+END $bind$;
+CREATE OR REPLACE VIEW glowloom_read.events AS
+ SELECT service,source_uuid,glowloom_tx AS ingest_tx,id AS raw_id,body->>'environment' AS environment,
+   jsonb_build_object('event_message',event_message,'event_id',body->'event_id','request_id',body->'request_id',
+     'trace_id',body->'trace_id','occurred_at',body->'occurred_at','duration_ms',body->'duration_ms',
+     'status',body->'status','panic',body->'panic','location',body->'location','source_drops',body->'source_drops',
+     'instance_id',body->'instance_id','release_id',body->'release_id') AS payload
+ FROM (
+  SELECT 'backend'::text AS service,'__BACKEND_UUID__'::uuid AS source_uuid,glowloom_tx,id,event_message,body FROM __BACKEND_TABLE__
+  UNION ALL
+  SELECT 'web'::text,'__WEB_UUID__'::uuid,glowloom_tx,id,event_message,body FROM __WEB_TABLE__
+ ) sources WHERE event_message IN ('glowloom.http','glowloom.probe');
+GRANT USAGE ON SCHEMA glowloom_read TO glowloom_log_reader;
+GRANT SELECT ON glowloom_read.events TO glowloom_log_reader;
+CREATE OR REPLACE FUNCTION glowloom_read.prune() RETURNS integer
+LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $prune$
+DECLARE source_rel regclass; removed integer; total integer:=0;
+BEGIN
+ FOREACH source_rel IN ARRAY ARRAY['__BACKEND_TABLE__'::regclass,'__WEB_TABLE__'::regclass] LOOP
+  EXECUTE format('DELETE FROM %s WHERE id IN (SELECT id FROM %s WHERE timestamp <
+   (clock_timestamp() AT TIME ZONE ''UTC'') - interval ''7 days'' ORDER BY timestamp LIMIT 5000)',source_rel,source_rel);
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  total := total + removed;
+ END LOOP;
+ RETURN total;
+END $prune$;
+REVOKE ALL ON FUNCTION glowloom_read.prune() FROM PUBLIC;
+*/
+-- The reader advances only after safe projections and their cursor commit together.
+CREATE TABLE log_center.logflare_cursor (
+ environment text NOT NULL, service text NOT NULL CHECK (service IN ('backend','web')),
+ source_uuid uuid NOT NULL, seen_tx xid8 NOT NULL, seen_id text NOT NULL,
+ PRIMARY KEY(environment,service)
+);
+GRANT SELECT,INSERT,UPDATE ON log_center.logflare_cursor TO glowloom_app;
 CREATE TABLE log_center.source_health(environment text NOT NULL,service text NOT NULL,checked_at timestamptz NOT NULL,
  healthy_since timestamptz NOT NULL DEFAULT clock_timestamp(),backlog boolean NOT NULL,drops bigint NOT NULL DEFAULT 0, PRIMARY KEY(environment,service));
 CREATE TABLE log_center.access_grant(account_id uuid NOT NULL REFERENCES identity."user"(id),

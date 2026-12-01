@@ -108,8 +108,25 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	diagnostics := memory.NewBuffer(4096, 24*time.Hour, time.Now)
 	collector := obspg.NewCollector(logDatabase, cfg.Env)
-	router := NewRouter(logger, ready, tp, diagnostics, collector)
-	obshttp.RegisterWebSource(router, collector, cfg.LogIngestToken, time.Now)
+	mode := cfg.DiagnosticMode()
+	recorders := []obshttp.Recorder{diagnostics}
+	var stream *obshttp.Stream
+	switch mode {
+	case "legacy":
+		recorders = append(recorders, collector)
+	case "vector":
+		stream = obshttp.NewStream()
+		recorders = append(recorders, stream)
+	}
+	router := NewRouter(logger, ready, tp, recorders...)
+	monitor := obshttp.NewMonitor()
+	if cfg.MetricsToken != "" {
+		router.Use(monitor.Middleware())
+		router.GET("/internal/metrics", gin.WrapH(monitor.Handler(cfg.MetricsToken)))
+	}
+	if mode == "legacy" {
+		obshttp.RegisterWebSource(router, collector, cfg.LogIngestToken, time.Now)
+	}
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, err
 	}
@@ -146,7 +163,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	registerSelf(protected)
 	notifications.Register(protected)
 	insightswire.Register(protected, database, diagnostics, time.Now)
-	obshttp.RegisterCenter(protected, obspg.NewCenter(logDatabase, cfg.Env, time.Now), time.Now)
+	center := obspg.NewCenter(logDatabase, cfg.Env, time.Now)
+	center.SetMode(mode)
+	obshttp.RegisterCenter(protected, center, time.Now)
 	creditLimiter := billingredis.NewCreditCommandLimiter(sessions.RedisClient, cfg.CreditCommandRequestsPerMinute, cfg.CreditCommandMaxAmountMicros, cfg.CreditCommandMaxDailyMicros)
 	identityProtected := protected.Group("")
 	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg)
@@ -268,7 +287,16 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	operationhttp.NewPersonalHistoryCommandHandler(operationapp.NewPersonalHistoryCommander(rebuiltHistory)).Register(protected)
 	operationhttp.NewHistoryPublicationHandler(operationapp.NewHistoryPublisher(rebuiltHistory), operationapp.NewPublishedWorkQuery(rebuiltHistory, operationwire.PublicationMedia(subjectObjects.Routed))).Register(protected, api)
 	if len(lifetime) > 0 {
-		go collector.Run(socketLifetime)
+		switch mode {
+		case "legacy":
+			go collector.Run(socketLifetime)
+		case "vector":
+			go stream.Run(socketLifetime)
+			go collector.RunFacts(socketLifetime)
+			go collector.RunLogflare(socketLifetime, cfg.LogReadDSN, monitor)
+		default:
+			go collector.RunRetention(socketLifetime)
+		}
 		stopLaunchCleanup := mediawire.StartExportLaunchCleanup(socketLifetime, exports, logger)
 		context.AfterFunc(socketLifetime, stopLaunchCleanup)
 	}

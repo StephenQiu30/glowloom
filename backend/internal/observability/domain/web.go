@@ -2,6 +2,7 @@ package domain
 
 import (
 	"regexp"
+	"runtime/debug"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +14,18 @@ var revisionPattern = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 func SafeRelease(s string) string {
 	if revisionPattern.MatchString(s) {
 		return s
+	}
+	return ""
+}
+
+// BuildRevision returns the safe VCS revision embedded in this executable, when available.
+func BuildRevision() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" {
+				return SafeRelease(setting.Value)
+			}
+		}
 	}
 	return ""
 }

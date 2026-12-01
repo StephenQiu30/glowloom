@@ -1,0 +1,68 @@
+transforms:
+  request:
+    type: remap
+    inputs: [containers]
+    drop_on_abort: true
+    drop_on_error: true
+    source: |
+      service = .label."com.docker.compose.service"
+      if service != "backend" && service != "frontend" { abort }
+      row = parse_json!(string!(.message))
+      if row.event != "glowloom.http" { abort }
+      id = string!(row.event_id)
+      request = string!(row.request_id)
+      if !match(id, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') || !match(request, r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { abort }
+      status = int!(row.status)
+      ms = int!(row.duration_ms)
+      if status < 100 || status > 599 || ms < 0 || ms > 86400000 { abort }
+      . = {"event_message":"glowloom.http","event_id":id,"request_id":request,"environment":get_env_var!("GLOWLOOM_ENV"),"occurred_at":parse_timestamp!(string!(row.occurred_at),format:"%+"),"status":status,"duration_ms":ms,"stream":service}
+      if is_string(row.instance_id) && match(string!(row.instance_id), r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { .instance_id = row.instance_id }
+      if is_string(row.release_id) && match(string!(row.release_id), r'^[0-9a-f]{7,64}$') { .release_id = row.release_id }
+      if is_integer(row.source_drops) {
+        drops = int!(row.source_drops)
+        if drops < 0 || drops > 2147483647 { abort }
+        .source_drops = drops
+      }
+      if service == "backend" {
+        if is_boolean(row.panic) { .panic = row.panic }
+        if is_string(row.trace_id) && match(string!(row.trace_id), r'^[0-9a-f]{32}$') { .trace_id = row.trace_id }
+        if is_string(row.location) && match(string!(row.location), r'^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|TRACE|CONNECT|OTHER) (unmatched|/[A-Za-z0-9_:/.*-]{0,190})$') { .location = row.location }
+      }
+  routes:
+    type: route
+    inputs: [request]
+    reroute_unmatched: false
+    route:
+      backend: '.stream == "backend"'
+      web: '.stream == "frontend"'
+  heartbeat:
+    type: remap
+    inputs: [probe]
+    source: |
+      . = {"event_message":"glowloom.probe","environment":get_env_var!("GLOWLOOM_ENV"),"occurred_at":now(),"event_id":uuid_v4()}
+
+sinks:
+  backend:
+    type: http
+    inputs: [routes.backend, heartbeat]
+    uri: http://logflare:4000/api/logs?source=${LOG_BACKEND_SOURCE:?}
+    method: post
+    request:
+      headers: {x-api-key: "${LOG_BACKEND_TOKEN:?}"}
+    encoding: {codec: json}
+    framing: {method: character_delimited, character_delimited: {delimiter: ","}}
+    batch: {max_events: 100, timeout_secs: 1}
+    buffer: {type: disk, max_size: 268435488, when_full: block}
+    healthcheck: {enabled: false}
+  web:
+    type: http
+    inputs: [routes.web, heartbeat]
+    uri: http://logflare:4000/api/logs?source=${LOG_WEB_SOURCE:?}
+    method: post
+    request:
+      headers: {x-api-key: "${LOG_WEB_TOKEN:?}"}
+    encoding: {codec: json}
+    framing: {method: character_delimited, character_delimited: {delimiter: ","}}
+    batch: {max_events: 100, timeout_secs: 1}
+    buffer: {type: disk, max_size: 268435488, when_full: block}
+    healthcheck: {enabled: false}

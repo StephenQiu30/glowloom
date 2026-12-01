@@ -52,7 +52,7 @@ func RequestCompletion(logger *zap.Logger, recorders ...Recorder) gin.HandlerFun
 				c.Abort()
 			}
 			route := c.FullPath()
-			if route == "/healthz" || route == "/readyz" || strings.HasPrefix(route, "/api/platform/diagnostics") || strings.HasPrefix(route, "/api/platform/log-center") || strings.HasPrefix(route, "/internal/log-center") {
+			if route == "/internal/metrics" || route == "/healthz" || route == "/readyz" || strings.HasPrefix(route, "/api/platform/diagnostics") || strings.HasPrefix(route, "/api/platform/log-center") || strings.HasPrefix(route, "/internal/log-center") {
 				return
 			}
 			if route == "" {

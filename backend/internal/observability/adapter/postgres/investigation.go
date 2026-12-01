@@ -65,7 +65,7 @@ func (s *Center) Change(ctx context.Context, p identity.Principal, c domain.Cent
 				return domain.ErrConflict
 			}
 		case "resolved":
-			if current.State != "verifying" || last.OccurredAt.After(current.ChangedAt) {
+			if s.mode == "off" || current.State != "verifying" || last.OccurredAt.After(current.ChangedAt) {
 				return domain.ErrConflict
 			}
 			if err := s.recovery(tx, a, last.Service, last.Operation, last.Location, current.ChangedAt, &proof); err != nil {

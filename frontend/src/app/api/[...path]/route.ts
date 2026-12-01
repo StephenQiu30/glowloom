@@ -1,4 +1,4 @@
-import { recordBffResponse } from "./log-center-emitter";
+import { bffLoggingEnabled, recordBffResponse } from "./log-center-emitter";
 import { getBackendOrigin } from "@/server/backend-origin";
 
 const identityUUID =
@@ -738,7 +738,7 @@ async function proxy(
   const { path } = await context.params;
   const resource = path.join("/");
   if (
-    !process.env.GLOWLOOM_LOG_INGEST_TOKEN ||
+    !bffLoggingEnabled() ||
     resource.startsWith("platform/log-center") ||
     resource.startsWith("platform/diagnostics")
   )
@@ -748,8 +748,9 @@ async function proxy(
   const validID =
     new RegExp("^" + identityUUID + "$", "i").test(incomingID) &&
     incomingID !== "00000000-0000-0000-0000-000000000000";
-  const requestID = validID ? incomingID : crypto.randomUUID();
+  const requestID = validID ? incomingID.toLowerCase() : crypto.randomUUID();
   const result = await forward(request, resource, requestID);
+  result.headers.set("X-Request-Id", requestID);
   recordBffResponse(requestID, started, result.status);
   return result;
 }

@@ -3,7 +3,7 @@ package postgres
 
 import (
 	"context"
-	"runtime/debug"
+
 	"sync/atomic"
 	"time"
 
@@ -26,16 +26,7 @@ type Collector struct {
 
 // NewCollector allocates a bounded request queue for one API process.
 func NewCollector(db *gorm.DB, env string) *Collector {
-	release := ""
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, setting := range info.Settings {
-			if setting.Key == "vcs.revision" {
-				release = domain.SafeRelease(setting.Value)
-				break
-			}
-		}
-	}
-	return &Collector{instance: uuid.New(), release: release, db: db, env: env, queue: make(chan domain.DiagnosticRecord, 4096)}
+	return &Collector{instance: uuid.New(), release: domain.BuildRevision(), db: db, env: env, queue: make(chan domain.DiagnosticRecord, 4096)}
 }
 
 // Append enqueues completion metadata without waiting on database I/O.
@@ -144,7 +135,18 @@ func (c *Collector) collectHTTP(ctx context.Context) {
 
 // Run periodically reconciles the entire retention window, including late commits and restarts.
 func (c *Collector) Run(ctx context.Context) {
-	go c.collectHTTP(ctx)
+	c.run(ctx, true)
+}
+
+// RunFacts reconciles authoritative business receipts without recording a second HTTP copy.
+func (c *Collector) RunFacts(ctx context.Context) { c.run(ctx, false) }
+
+func (c *Collector) run(ctx context.Context, legacy bool) {
+	if legacy {
+		done := make(chan struct{})
+		go func() { defer close(done); c.collectHTTP(ctx) }()
+		defer func() { <-done }()
+	}
 	tick := time.NewTicker(4 * time.Second)
 	defer tick.Stop()
 	round := 0
@@ -162,10 +164,7 @@ func (c *Collector) Run(ctx context.Context) {
 			cancel()
 		}
 		if round%15 == 0 && ctx.Err() == nil {
-			limited, cancel := context.WithTimeout(ctx, 3*time.Second)
-			c.db.WithContext(limited).Exec(`DELETE FROM log_center.event WHERE seq IN (SELECT seq FROM log_center.event WHERE environment=? AND occurred_at<clock_timestamp()-interval '7 days' LIMIT 10000)`, c.env)
-			c.db.WithContext(limited).Exec("DELETE FROM log_center.alert WHERE environment=? AND to_time<clock_timestamp()-interval '7 days'", c.env)
-			cancel()
+			c.prune(ctx)
 		}
 		limited, done := context.WithTimeout(ctx, 3*time.Second)
 		_ = c.EvaluateAlerts(limited, time.Now())
@@ -177,6 +176,27 @@ func (c *Collector) Run(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// RunRetention expires historical diagnostics while collection is disabled.
+func (c *Collector) RunRetention(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		c.prune(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (c *Collector) prune(ctx context.Context) {
+	limited, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	c.db.WithContext(limited).Exec(`DELETE FROM log_center.event WHERE seq IN (SELECT seq FROM log_center.event WHERE environment=? AND occurred_at<clock_timestamp()-interval '7 days' LIMIT 10000)`, c.env)
+	c.db.WithContext(limited).Exec("DELETE FROM log_center.alert WHERE environment=? AND to_time<clock_timestamp()-interval '7 days'", c.env)
 }
 
 // StoreWeb accepts only metadata from the separately authenticated BFF emitter.

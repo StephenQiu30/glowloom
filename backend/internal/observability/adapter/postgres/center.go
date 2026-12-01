@@ -18,6 +18,7 @@ import (
 
 // Center evaluates scoped diagnostic queries and investigation commands.
 type Center struct {
+	mode  string
 	db    *gorm.DB
 	env   string
 	clock func() time.Time
@@ -25,8 +26,11 @@ type Center struct {
 
 // NewCenter binds the read model to its deployment environment and clock.
 func NewCenter(db *gorm.DB, env string, clock func() time.Time) *Center {
-	return &Center{db, env, clock}
+	return &Center{db: db, env: env, clock: clock, mode: "legacy"}
 }
+
+// SetMode configures the displayed collection state without changing access to historical events.
+func (s *Center) SetMode(mode string) { s.mode = mode }
 
 type access struct {
 	Role    string
@@ -265,10 +269,10 @@ func (s *Center) coverage(tx *gorm.DB, a access, out *domain.CenterPage) error {
 	catalog, _ := json.Marshal(domain.Sources)
 	latest := s.visible(tx, a).Where("e.service=x.service").Select("e.indexed_at").Order("e.indexed_at DESC").Limit(1)
 	return tx.Raw(`SELECT x.service,h.checked_at,last_event.indexed_at,
- CASE WHEN h.checked_at IS NULL THEN 'missing' WHEN h.checked_at<? THEN 'stale' WHEN h.backlog THEN 'lagging' ELSE 'healthy' END AS status,
+ CASE WHEN ?='off' THEN 'disabled' WHEN h.checked_at IS NULL THEN 'missing' WHEN h.checked_at<? THEN 'stale' WHEN h.backlog THEN 'lagging' ELSE 'healthy' END AS status,
  CASE WHEN ? THEN coalesce(h.drops,0) ELSE 0 END AS drops
  FROM json_array_elements_text(?::json) WITH ORDINALITY AS x(service,ord)
  LEFT JOIN log_center.source_health h ON h.environment=? AND h.service=x.service
  LEFT JOIN LATERAL (?) AS last_event ON true
- WHERE (x.service='audit')=? ORDER BY x.ord`, s.clock().Add(-time.Minute), a.Role == "platform", string(catalog), s.env, latest, a.Role == "auditor").Scan(&out.Sources).Error
+ WHERE (x.service='audit')=? ORDER BY x.ord`, s.mode, s.clock().Add(-time.Minute), a.Role == "platform", string(catalog), s.env, latest, a.Role == "auditor").Scan(&out.Sources).Error
 }

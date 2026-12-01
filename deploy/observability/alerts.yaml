@@ -1,0 +1,18 @@
+groups:
+  - name: glowloom-log-center
+    rules:
+      - alert: GlowloomLogSourceStale
+        expr: time() - max by (job, source) (glowloom_log_probe_timestamp_seconds) > 60
+        for: 1m
+        annotations:
+          summary: "{{ $labels.source }} 的日志未及时进入调查索引"
+          description: "在 /admin/logs 的采集覆盖中核对来源、最近检查和索引时间。"
+      - alert: GlowloomLogProjectionBehind
+        expr: min by (job, source) (glowloom_log_projection_backlog) > 0
+        for: 2m
+        annotations:
+          summary: "{{ $labels.source }} 的日志读取失败或持续积压"
+      - alert: GlowloomLogProjectionRejected
+        expr: sum by (job, source) (increase(glowloom_log_rejected_total[5m])) > 0
+        annotations:
+          summary: "{{ $labels.source }} 有事件未通过日志字段校验"

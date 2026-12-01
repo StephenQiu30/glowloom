@@ -152,6 +152,19 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
     }
   }
   const events = data?.events ?? [];
+  const coverage = (data?.sources ?? []).filter(
+    (source) => !q.service || source.service === q.service,
+  );
+  let coverageMessage: string | undefined;
+  if (
+    coverage.length &&
+    coverage.every((source) => source.status === "disabled")
+  ) {
+    coverageMessage = "采集已停用。可检索保留期内已入库的记录。";
+  } else if (coverage.some((source) => source.status !== "healthy")) {
+    coverageMessage =
+      "部分来源的采集覆盖不完整，请查看「采集覆盖」中的最近检查时间。";
+  }
   const tasks = [
     ...new Set(events.map((e) => e.task_id).filter((v): v is string => !!v)),
   ];
@@ -304,7 +317,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                         )}
                       </div>
                     ) : (
-                      <p>可见时段内没有匹配记录。可调整时间或核对来源覆盖。</p>
+                      <p>{coverageMessage ?? "可见时段内没有匹配记录。"}</p>
                     )}
                   </Panel>
                 )}
@@ -388,7 +401,9 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                         />
                       ))
                     ) : (
-                      <p className="lc-empty">此时段没有匹配的异常组。</p>
+                      <p className="lc-empty">
+                        {coverageMessage ?? "此时段没有匹配的异常组。"}
+                      </p>
                     )}
                     {q.group &&
                       data.issues[0]?.sample &&
@@ -473,7 +488,9 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                         inspect={inspect}
                       />
                     ) : (
-                      <p className="lc-empty">没有匹配的可见事件。</p>
+                      <p className="lc-empty">
+                        {coverageMessage ?? "没有匹配的可见事件。"}
+                      </p>
                     )}
                     <div className="lc-actions">
                       {pages.length > 0 && (

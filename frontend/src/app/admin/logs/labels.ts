@@ -67,6 +67,7 @@ export const states: Record<string, string> = {
   investigating: "调查中",
   verifying: "待验证恢复",
   resolved: "已恢复",
+  disabled: "采集已停用",
   healthy: "采集正常",
   missing: "尚无采集记录",
   stale: "采集状态待核查",

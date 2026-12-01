@@ -31,6 +31,9 @@ type Config struct {
 	CodexHome                      string
 	CodexWorkRoot                  string
 	Env                            string
+	LogMode                        string
+	LogReadDSN                     string `json:"-" yaml:"-"`
+	MetricsToken                   string `json:"-" yaml:"-"`
 	LogIngestToken                 string `json:"-" yaml:"-"`
 	HTTPAddr                       string
 	PublicOrigin                   string
@@ -169,6 +172,9 @@ func Load() (Config, error) {
 		IdentityJWTVerifyKeys:          strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_VERIFY_KEYS")),
 		IdentityJWTActiveKID:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID")),
 		IdentityRefreshReceiptKey:      strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY")),
+		LogMode:                        strings.TrimSpace(v.GetString("GLOWLOOM_LOG_MODE")),
+		LogReadDSN:                     strings.TrimSpace(v.GetString("GLOWLOOM_LOG_READ_DSN")),
+		MetricsToken:                   strings.TrimSpace(v.GetString("GLOWLOOM_METRICS_TOKEN")),
 		LogIngestToken:                 strings.TrimSpace(v.GetString("GLOWLOOM_LOG_INGEST_TOKEN")),
 		IdentityKey:                    strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_KEY")),
 		IdentityTermsVersion:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_TERMS_VERSION")),
@@ -200,7 +206,27 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
+// DiagnosticMode preserves the explicitly credentialed legacy ingestion path during cutover.
+func (c Config) DiagnosticMode() string {
+	if c.LogMode != "" {
+		return c.LogMode
+	}
+	if c.LogIngestToken != "" {
+		return "legacy"
+	}
+	return "off"
+}
+
 func (c Config) validate() error {
+	switch c.DiagnosticMode() {
+	case "off", "legacy":
+	case "vector":
+	default:
+		return fmt.Errorf("%w: invalid GLOWLOOM_LOG_MODE", ErrInvalid)
+	}
+	if n := len(c.MetricsToken); n != 0 && (n < 32 || n > 256) {
+		return fmt.Errorf("%w: metrics token must contain 32 to 256 bytes", ErrInvalid)
+	}
 	if c.CredentialPublicKeyPEM != "" && c.CredentialPublicKeyFile != "" || c.CredentialPrivateKeyPEM != "" && c.CredentialPrivateKeyFile != "" || len(c.CredentialPublicKeyPEM) > 16384 || len(c.CredentialPrivateKeyPEM) > 16384 {
 		return fmt.Errorf("%w: conflicting or oversized credential key source", ErrInvalid)
 	}
