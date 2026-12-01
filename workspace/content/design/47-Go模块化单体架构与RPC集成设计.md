@@ -127,6 +127,7 @@ flowchart LR
   end
 
   BE <-->|本地 ACID 事务 / 队列| PG[(PostgreSQL)]
+  BE <-->|项目向量写入与检索| MV[(Milvus)]
   BE <-->|异步事件解耦| KF[(Kafka)]
   BE <-->|缓存 / 限流 / 短期状态| RD[(Redis)]
   BE <-->|对象读写| COS[(对象存储 COS)]
