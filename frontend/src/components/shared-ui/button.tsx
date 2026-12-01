@@ -18,10 +18,10 @@ const appButtonSizes = {
   "asset-card":
     "h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 rounded-lg border-0 p-0 text-left text-sm leading-5 font-normal [&_svg:not([class*='size-'])]:size-6",
   toolbar:
-    "h-(--toolbar-control-size) min-w-(--toolbar-control-size) gap-1.5 px-2.5",
-  "toolbar-icon": "size-(--toolbar-control-size) p-0",
+    "h-(--toolbar-control-size) min-w-(--toolbar-control-size) rounded-md gap-1 px-2 text-xs leading-5 font-medium",
+  "toolbar-icon": "size-(--toolbar-control-size) rounded-md p-0",
   "toolbar-adaptive":
-    "h-(--toolbar-control-size) min-w-(--toolbar-control-size) gap-1.5 px-2.5 max-md:w-(--toolbar-control-size) max-md:p-0",
+    "h-(--toolbar-control-size) min-w-(--toolbar-control-size) rounded-md gap-1 px-2 text-xs leading-5 font-medium max-md:w-(--toolbar-control-size) max-md:p-0",
   workspace:
     "h-8 gap-1.5 px-2.5 max-md:min-h-(--ui-control-size-touch) pointer-coarse:min-h-(--ui-control-size-touch)",
   reference: "h-16 w-12 rounded-md",

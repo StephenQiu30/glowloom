@@ -29,7 +29,10 @@ export function NotificationBell({ onLogin }: { onLogin: () => void }) {
     >
       <Bell data-icon="inline-start" aria-hidden="true" />
       {count ? (
-        <Badge variant="secondary" className="absolute -top-1 -right-1 px-1">
+        <Badge
+          variant="secondary"
+          className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[10px] leading-none"
+        >
           {count > 99 ? "99+" : count}
         </Badge>
       ) : null}

@@ -11,7 +11,7 @@ export function ProductUtilityNavigation({
 }) {
   return (
     <nav aria-label="快捷导航" className="product-utility-navigation">
-      <ToolbarGroup>
+      <ToolbarGroup className="[&_svg:not([class*='size-'])]:size-3.5">
         {showCanvasHistory && (
           <>
             <Button asChild size="toolbar" variant="ghost">

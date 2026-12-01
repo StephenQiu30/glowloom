@@ -10,7 +10,7 @@ const projectToggleSizes = {
     "h-(--toolbar-control-size) min-w-(--toolbar-control-size) px-2 text-xs leading-[18px] max-md:text-sm max-md:leading-5",
   workspace:
     "h-(--toolbar-control-size) min-w-0 px-2 text-xs leading-[18px] font-normal max-md:text-sm max-md:leading-5",
-  hero: "h-8 min-w-0 px-3 leading-5",
+  hero: "h-8 min-w-0 px-3 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) font-medium",
 } as const;
 
 export function AppToggle({

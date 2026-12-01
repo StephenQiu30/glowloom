@@ -33,7 +33,8 @@
   margin: 0 0 1.5rem;
   font-size: var(--ui-text-display);
   line-height: var(--ui-leading-display);
-  font-weight: 600;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   text-align: center;
   text-wrap: balance;
 }

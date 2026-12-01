@@ -42,7 +42,7 @@ import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-u
 import "./account-menu.css";
 
 const itemClassName =
-  "min-h-(--ui-control-size-large) gap-2 rounded-lg px-2 max-md:min-h-(--ui-control-size-touch)";
+  "min-h-9 gap-2 rounded-lg px-2.5 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) max-md:min-h-(--ui-control-size-touch)";
 
 type MenuLink = { label: string; href: string; icon: LucideIcon };
 
@@ -195,6 +195,7 @@ export function AccountMenu({
         <Button
           variant="ghost"
           size="toolbar-icon"
+          className="ml-0.5 rounded-md"
           aria-label="账号菜单"
           data-notification-trigger={utilityItems ? "" : undefined}
           disabled={disabled}
@@ -213,7 +214,7 @@ export function AccountMenu({
         align="end"
         sideOffset={8}
         collisionPadding={16}
-        className="w-80 max-w-[calc(100vw-2rem)] p-1"
+        className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1"
       >
         {inlineSections && section ? (
           <>
@@ -257,7 +258,7 @@ export function AccountMenu({
                 href="/account"
                 disabled={navigationDisabled}
                 label="个人空间"
-                className="min-h-[72px] gap-3 rounded-lg px-3 py-3"
+                className="min-h-16 gap-3 rounded-lg px-3 py-2.5"
               >
                 <AccountAvatar className="size-9" />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

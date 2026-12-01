@@ -245,6 +245,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-size: var(--ui-text-body);
+    line-height: var(--ui-leading-body);
   }
   html {
     @apply font-sans;
@@ -517,6 +519,9 @@ button:not(:disabled),
   --toolbar-group-padding: var(--product-toolbar-padding);
 }
 [data-toolbar-density="navigation"] .toolbar-group[data-appearance="surface"] {
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  background: color-mix(in srgb, var(--card) 72%, transparent);
   box-shadow: inset 0 0 0 1px var(--border);
 }
 @media (width >= 768px) {
@@ -614,7 +619,7 @@ button:not(:disabled),
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  font-size: var(--ui-text-title);
+  font-size: 0.9375rem;
   line-height: var(--ui-leading-title);
   font-weight: 500;
 }
@@ -707,8 +712,8 @@ button:not(:disabled),
 }
 .product-global-actions {
   position: absolute;
-  inset-block-start: 12px;
-  inset-inline-end: 20px;
+  inset-block-start: 1.25rem;
+  inset-inline-end: 1.25rem;
   z-index: 10;
   width: max-content;
 }
@@ -780,7 +785,8 @@ button:not(:disabled),
 .account-toolbar-divider {
   height: 0.75rem;
   align-self: center;
-  margin-inline: var(--spacing);
+  margin-inline: 2px;
+  opacity: 0.75;
 }
 @media (width < 1280px) {
   .product-utility-navigation {
@@ -972,7 +978,7 @@ button:not(:disabled),
   margin: 0;
   font-size: var(--ui-text-section);
   line-height: var(--ui-leading-section);
-  font-weight: 600;
+  font-weight: 500;
 }
 .product-main:has([data-conversation-welcome]) {
   scrollbar-gutter: auto;
@@ -3288,7 +3294,7 @@ button:not(:disabled),
   min-width: var(--toolbar-control-size);
   max-width: 100%;
   gap: 6px;
-  font-size: 14px;
+  font-size: var(--ui-text-control);
   font-weight: 400;
   line-height: 20px;
 }

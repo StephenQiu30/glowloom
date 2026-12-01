@@ -11,10 +11,10 @@
   --ui-leading-body: 1.25rem;
   --ui-text-title: 1rem;
   --ui-leading-title: 1.5rem;
-  --ui-text-section: 1.125rem;
+  --ui-text-section: 1rem;
   --ui-leading-section: 1.5rem;
-  --ui-text-display: clamp(1.625rem, 3.2cqi, 2rem);
-  --ui-leading-display: 1.25;
+  --ui-text-display: clamp(1.5rem, 2.8cqi, 1.875rem);
+  --ui-leading-display: 1.267;
 
   --ui-icon-size: 1rem;
   --workspace-navigation-icon-size: 1.25rem;
