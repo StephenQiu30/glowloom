@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
 import { reconcileLabels } from "@/components/generation/draft-resolution";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+
+import { expect, it } from "@jest/globals";
+
 it("explicit overwrite renumbers only local collisions above both high water marks", () => {
   const server = emptyPromptDraft(),
     local = emptyPromptDraft();

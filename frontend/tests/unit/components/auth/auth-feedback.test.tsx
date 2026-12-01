@@ -5,25 +5,34 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { AuthView } from "@/components/auth/auth-view";
-import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
-import { request, RequestError } from "@/lib/request";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn(), replace: mockFn() }),
 }));
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { AuthView } =
+  require("@/components/auth/auth-view") as typeof import("@/components/auth/auth-view");
+const { AppToaster: Toaster } =
+  require("@/components/shared-ui/toaster") as typeof import("@/components/shared-ui/toaster");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   toast.dismiss();
   cleanup();
 });
 it("登录失败通过全局提示展示，保留输入且不插入错误框", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("invalid_credentials", 401),
   );
   const { container } = render(
@@ -54,7 +63,7 @@ it("登录失败通过全局提示展示，保留输入且不插入错误框", a
 });
 
 it("关闭校验提示后再次提交，仍提示并聚焦无效字段", async () => {
-  vi.mocked(request).mockReset();
+  mockedFunction(request).mockReset();
   render(
     <>
       <Toaster />

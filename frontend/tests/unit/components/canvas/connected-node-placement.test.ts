@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
 import {
   createCanvasNode,
   connectedNodeCenter,
 } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("connected node placement", () => {
   const source = {

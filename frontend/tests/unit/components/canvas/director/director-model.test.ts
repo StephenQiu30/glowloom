@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   emptyDirectorConfig,
   directorFingerprint,
@@ -12,6 +11,9 @@ import {
   disposeDirectorObject,
 } from "@/components/canvas/director/director-scene";
 import { Box3, Mesh, Quaternion, Euler } from "three";
+
+import { expect, it } from "@jest/globals";
+
 const populated = () =>
   editDirector(emptyDirectorConfig(), { type: "add-object", primitive: "box" });
 it("creates the exact persistent empty scene with stable camera/shot identities", () => {

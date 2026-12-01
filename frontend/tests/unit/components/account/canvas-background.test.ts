@@ -1,16 +1,21 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getMyPreferences, updateMyPreferences } from "@/api/identity";
-import {
-  useCanvasBackground,
-  backgroundIdentity,
-} from "@/components/canvas/hooks/use-canvas-background";
-vi.mock("@/api/identity", () => ({
-  getMyPreferences: vi.fn(),
-  updateMyPreferences: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/identity", () => ({
+  getMyPreferences: mockFn(),
+  updateMyPreferences: mockFn(),
 }));
+
+const { getMyPreferences, updateMyPreferences } =
+  require("@/api/identity") as typeof import("@/api/identity");
+const { useCanvasBackground, backgroundIdentity } =
+  require("@/components/canvas/hooks/use-canvas-background") as typeof import("@/components/canvas/hooks/use-canvas-background");
+
 const initial: API.PreferencesView = {
   canvas_background: "dots",
   theme: "dark",
@@ -25,8 +30,8 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(getMyPreferences).mockResolvedValue(initial);
+  jest.clearAllMocks();
+  mockedFunction(getMyPreferences).mockResolvedValue(initial);
 });
 afterEach(cleanup);
 it("reads server preferences and saves only the background with CAS", async () => {
@@ -37,8 +42,8 @@ it("reads server preferences and saves only the background with CAS", async () =
     canvas_background: "lines" as const,
     revision: "2",
   };
-  vi.mocked(updateMyPreferences).mockResolvedValue(saved);
-  vi.mocked(getMyPreferences).mockResolvedValue(saved);
+  mockedFunction(updateMyPreferences).mockResolvedValue(saved);
+  mockedFunction(getMyPreferences).mockResolvedValue(saved);
   await act(() => result.current[1]("lines"));
   expect(updateMyPreferences).toHaveBeenCalledWith({
     expected_revision: "1",
@@ -49,7 +54,7 @@ it("reads server preferences and saves only the background with CAS", async () =
 it("retains the last confirmed value after a failed write", async () => {
   const { result } = renderHook(() => useCanvasBackground("a"), { wrapper });
   await waitFor(() => expect(result.current[2].data).toBeDefined());
-  vi.mocked(updateMyPreferences).mockRejectedValue(new Error("conflict"));
+  mockedFunction(updateMyPreferences).mockRejectedValue(new Error("conflict"));
   await act(async () => {
     await expect(result.current[1]("blank")).rejects.toThrow("conflict");
   });
@@ -61,7 +66,7 @@ it("revalidates a changed server value and isolates identities", async () => {
     initialProps: { id: "a" },
   });
   await waitFor(() => expect(result.current[2].data).toBeDefined());
-  vi.mocked(getMyPreferences).mockResolvedValue({
+  mockedFunction(getMyPreferences).mockResolvedValue({
     ...initial,
     canvas_background: "blank",
   });
@@ -69,7 +74,7 @@ it("revalidates a changed server value and isolates identities", async () => {
     await result.current[2].mutate();
   });
   expect(result.current[0]).toBe("blank");
-  vi.mocked(getMyPreferences).mockResolvedValue(initial);
+  mockedFunction(getMyPreferences).mockResolvedValue(initial);
   rerender({ id: "b" });
   await waitFor(() => expect(result.current[0]).toBe("dots"));
 });

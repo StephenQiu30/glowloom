@@ -1,10 +1,14 @@
-import { afterEach, expect, it, vi } from "vitest";
 import { AxiosHeaders } from "axios";
 import { sseAdapter } from "@/lib/request";
-afterEach(() => vi.unstubAllGlobals());
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../test-mocks";
+
+afterEach(() => restoreGlobals());
 it("uses the generated URL and current request scope, resumes the stored cursor, and parses complete SSE frames", async () => {
   const frames: unknown[] = [];
-  const fetcher = vi.fn(
+  const fetcher = mockFn(
     async (_input: RequestInfo | URL, _options?: RequestInit) => {
       void _input;
       void _options;
@@ -13,7 +17,7 @@ it("uses the generated URL and current request scope, resumes the stored cursor,
       });
     },
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const adapter = sseAdapter((frame) => frames.push(frame));
   await adapter({
     url: "/generated-current-path",

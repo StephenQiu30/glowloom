@@ -1,5 +1,4 @@
 import { render, findFeedback } from "../../../../feedback";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { DirectorTimeline } from "@/components/canvas-editor/director/director-timeline.tsx";
 import { createDirectorActor } from "@/components/canvas-editor/director/director-assets.ts";
@@ -8,9 +7,13 @@ import {
   emptyDirectorConfig,
 } from "@/components/canvas-editor/director/director-model.ts";
 
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
 beforeEach(() => {
-  vi.stubGlobal("PointerEvent", MouseEvent);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+  stubGlobal("PointerEvent", MouseEvent);
+  jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     width: 1000,
     height: 30,
     left: 0,
@@ -24,8 +27,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 function setup() {
   const scene = emptyDirectorConfig();
@@ -54,16 +57,16 @@ function setup() {
     },
   ];
   scene.objects = [actor];
-  const onChange = vi.fn();
+  const onChange = mockFn();
   const props = {
     scene,
     time: 0,
     duration: 10,
     fps: 10,
     disabled: false,
-    onTime: vi.fn(),
+    onTime: mockFn(),
     onChange,
-    onSelect: vi.fn(),
+    onSelect: mockFn(),
   };
   const result = render(<DirectorTimeline {...props} />);
   return { scene, actor, props, onChange, ...result };

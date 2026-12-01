@@ -1,9 +1,12 @@
-import { expect, it, vi } from "vitest";
 import {
   executeBatch,
   type BatchEntry,
 } from "@/components/governance/batch-execution";
 import { RequestError } from "@/lib/request";
+
+import { expect, it } from "@jest/globals";
+import { mockFn } from "../../../test-mocks";
+
 const item = (
   id: string,
   status: BatchEntry<{ id: string }>["status"] = "ready",
@@ -22,7 +25,7 @@ it("continues after a known failure, never reruns successful or unknown records"
     item("stale"),
     item("good"),
   ];
-  const run = vi.fn(async (entry: BatchEntry<{ id: string }>) => {
+  const run = mockFn(async (entry: BatchEntry<{ id: string }>) => {
     if (entry.id === "stale") throw new RequestError("revision_conflict", 409);
     return { message: "已保存" };
   });
@@ -54,7 +57,7 @@ it("network uncertainty keeps the same request identity and is not counted as fa
   });
 });
 it("stops queued writes when authorization is lost", async () => {
-  const run = vi.fn(async () => {
+  const run = mockFn(async () => {
     throw new RequestError("forbidden", 403);
   });
   const changed: BatchEntry<{ id: string }>[] = [];

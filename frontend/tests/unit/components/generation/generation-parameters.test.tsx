@@ -1,10 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { GenerationParameters } from "@/components/generation/generation-parameters";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 it("比例与清晰度只展示模型声明的选项，取消选中不清空草稿", () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <GenerationParameters
       fields={[
@@ -43,7 +46,7 @@ it("比例与清晰度只展示模型声明的选项，取消选中不清空草�
   });
 });
 it("Select 数字枚举通过真实选项交互，保留零值与参数类型", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <GenerationParameters
       fields={[
@@ -70,7 +73,7 @@ it("Select 数字枚举通过真实选项交互，保留零值与参数类型", 
 });
 
 it("时长用秒编辑而保留毫秒协议和模型边界", () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <GenerationParameters
       fields={[
@@ -133,7 +136,7 @@ it("朗读音色使用模型默认值但不向创作者暴露内部ID输入框",
 });
 
 it("毫秒枚举按秒展示但提交原毫秒值", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <GenerationParameters
       fields={[

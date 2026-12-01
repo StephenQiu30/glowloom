@@ -1,13 +1,14 @@
-import { expect, it, vi, beforeEach } from "vitest";
-import { projectPresentationStore } from "@/components/projects/project-presentation-store";
-import { RequestError } from "@/lib/request";
-import { manageProject } from "@/components/projects/project-management";
-const api = vi.hoisted(() => ({
-  read: vi.fn(),
-  write: vi.fn(),
-  list: vi.fn(),
-}));
-vi.mock("@/api/projects", () => ({
+import { expect, it, beforeEach, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  read: mockFn(),
+  write: mockFn(),
+  list: mockFn(),
+}))();
+
+jest.doMock("@/api/projects", () => ({
   getProject: api.read,
   listProjects: api.list,
   archiveProject: api.write,
@@ -15,6 +16,14 @@ vi.mock("@/api/projects", () => ({
   deleteProject: api.write,
   restoreProject: api.write,
 }));
+
+const { projectPresentationStore } =
+  require("@/components/projects/project-presentation-store") as typeof import("@/components/projects/project-presentation-store");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { manageProject } =
+  require("@/components/projects/project-management") as typeof import("@/components/projects/project-management");
+
 const p = {
   id: "00000000-0000-4000-8000-000000000001",
   canvas_id: null,
@@ -27,7 +36,7 @@ const p = {
   is_delete: false,
 };
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   projectPresentationStore.clear();
   api.read.mockResolvedValue(p);
 });

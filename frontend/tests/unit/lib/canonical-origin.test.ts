@@ -1,10 +1,14 @@
 import { readFileSync } from "node:fs";
-import { afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { canonicalNavigation } from "@/lib/canonical-origin";
 import { proxy } from "@/proxy";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { restoreEnv, stubEnv } from "../../test-mocks";
+
 const canonical = "http://127.0.0.1:3200";
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => restoreEnv());
 it.each(["GET", "HEAD"])("redirects safe alias %s", (method) => {
   expect(
     canonicalNavigation(
@@ -42,7 +46,7 @@ it("rejects arbitrary host", () =>
     canonicalNavigation(new URL("http://evil.test"), "GET", canonical),
   ).toThrow());
 it("validates actual Docker Host and ignores forwarded host and Origin", () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   const result = proxy(
     new NextRequest("http://0.0.0.0:3000/account", {
       headers: {
@@ -63,7 +67,7 @@ it("validates actual Docker Host and ignores forwarded host and Origin", () => {
   ).toBe(400);
 });
 it("alias POST returns trusted problem metadata without copying cookies", async () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   const result = proxy(
     new NextRequest("http://0.0.0.0:3000/api/session/refresh", {
       method: "POST",
@@ -80,7 +84,7 @@ it("alias POST returns trusted problem metadata without copying cookies", async 
   expect(result.headers.get("cache-control")).toBe("no-store");
 });
 it("canonical Docker Host proceeds preserving Origin", () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   const request = new NextRequest("http://0.0.0.0:3000/api/session", {
     headers: { host: "127.0.0.1:3200", origin: "https://evil.test" },
   });
@@ -88,7 +92,7 @@ it("canonical Docker Host proceeds preserving Origin", () => {
   expect(request.headers.get("origin")).toBe("https://evil.test");
 });
 it("only the exact internal health probe bypasses canonical Host", () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   const request = (path: string, host: string, method = "GET") =>
     new NextRequest(`http://127.0.0.1:3000${path}`, {
       method,
@@ -113,14 +117,14 @@ it("only the exact internal health probe bypasses canonical Host", () => {
     expect(proxy(request(path, host, method)).status).toBe(400);
 });
 it("requires an explicit public origin in every environment", () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", undefined);
-  vi.stubEnv("LV_PUBLIC_ORIGIN", undefined);
-  vi.stubEnv("NODE_ENV", "development");
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", undefined);
+  stubEnv("LV_PUBLIC_ORIGIN", undefined);
+  stubEnv("NODE_ENV", "development");
   const request = new NextRequest(`${canonical}/account`, {
     headers: { host: "127.0.0.1:3200" },
   });
   expect(proxy(request).status).toBe(503);
-  vi.stubEnv("NODE_ENV", "production");
+  stubEnv("NODE_ENV", "production");
   expect(proxy(request).status).toBe(503);
 });
 it.each([
@@ -130,7 +134,7 @@ it.each([
   "localhost:3000",
   "127.0.0.1:3200,evil.test",
 ])("rejects malformed or untrusted Host %s", (host) => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   const result = proxy(
     new NextRequest(`${canonical}/account`, { headers: { host } }),
   );
@@ -138,7 +142,7 @@ it.each([
   expect(result.headers.get("location")).toBeNull();
 });
 it("canonical rejects unsafe return_to through actual proxy", () => {
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", canonical);
   expect(
     proxy(
       new NextRequest(`${canonical}/login?return_to=https%3A%2F%2Fevil.test`, {
@@ -149,16 +153,16 @@ it("canonical rejects unsafe return_to through actual proxy", () => {
 });
 
 it("ignores a legacy public origin when the canonical origin is missing", () => {
-  vi.stubEnv("NODE_ENV", "production");
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", undefined);
-  vi.stubEnv("LV_PUBLIC_ORIGIN", canonical);
+  stubEnv("NODE_ENV", "production");
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", undefined);
+  stubEnv("LV_PUBLIC_ORIGIN", canonical);
   const request = new NextRequest(`${canonical}/account`, {
     headers: { host: "127.0.0.1:3200" },
   });
   expect(proxy(request).status).toBe(503);
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", "https://glowloom.example");
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", "https://glowloom.example");
   expect(proxy(request).status).toBe(400);
-  vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", "");
+  stubEnv("GLOWLOOM_PUBLIC_ORIGIN", "");
   expect(proxy(request).status).toBe(503);
 });
 
@@ -176,7 +180,7 @@ it("default Compose keeps frontend and backend on the actual localhost entry poi
 it.each(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])(
   "actual Compose origin serves localhost %s directly",
   (method) => {
-    vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", composeOrigins[0]);
+    stubEnv("GLOWLOOM_PUBLIC_ORIGIN", composeOrigins[0]);
     const result = proxy(
       new NextRequest("http://0.0.0.0:3000/api/session", {
         method,
@@ -194,7 +198,7 @@ it.each(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"])(
 it.each(["localhost:1123", "localhost:1122.evil.test", "evil.test"])(
   "actual Compose rejects untrusted Host %s",
   (host) => {
-    vi.stubEnv("GLOWLOOM_PUBLIC_ORIGIN", composeOrigins[0]);
+    stubEnv("GLOWLOOM_PUBLIC_ORIGIN", composeOrigins[0]);
     expect(
       proxy(new NextRequest("http://0.0.0.0:3000/", { headers: { host } }))
         .status,

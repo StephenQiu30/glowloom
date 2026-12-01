@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
 import { documentMarkdown } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-download.ts";
+
+import { expect, it } from "@jest/globals";
 
 it("exports headings, lists, marks and readable references without exposing private binding URLs", async () => {
   const markdown = await documentMarkdown(

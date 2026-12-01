@@ -1,7 +1,9 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { expect, it } from "vitest";
+
+import { expect, it } from "@jest/globals";
 
 it("both themes keep ordinary surfaces, selection and keyboard focus achromatic", async () => {
   const css = await readFile("src/app/globals.css", "utf8");
@@ -13,7 +15,7 @@ it("both themes keep ordinary surfaces, selection and keyboard focus achromatic"
       m[2],
     ]),
   );
-  for (const [, name, body] of themes) {
+  for (const [, , body] of themes) {
     const tokens = {
       ...base,
       ...Object.fromEntries(
@@ -42,7 +44,7 @@ it("both themes keep ordinary surfaces, selection and keyboard focus achromatic"
       const neutral = hex
         ? hex[1] === hex[2] && hex[2] === hex[3]
         : /^oklch\([\d.]+ 0 0(?: \/ [\d.]+%?)?\)$/.test(color);
-      expect(neutral, `${name} ${token}: ${color}`).toBe(true);
+      expect(neutral).toBe(true);
     }
   }
 });

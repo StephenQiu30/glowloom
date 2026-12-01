@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { expect, it } from 'vitest';
+
+import { expect, it } from '@jest/globals';
 
 const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 

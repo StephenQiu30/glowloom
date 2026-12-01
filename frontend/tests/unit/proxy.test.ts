@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { config } from "@/proxy";
+
+import { expect, it } from "@jest/globals";
 
 it("公开构建资源供 Next 图片优化器读取，其余页面和接口仍经过来源校验", () => {
   const matches = (url: string) =>

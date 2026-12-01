@@ -31,7 +31,7 @@
    - 声明式 Skill 存放于 `skills/*/SKILL.md` 并绑定 MCP 工具白名单；Agent 容器内严禁执行任何动态或第三方脚本。
 6. **可观测性与双轨 Evals**：
    - Pino 脱敏日志与 W3C `traceparent` 透传归 `observability/`；线上深度对接自托管 Langfuse（OTel Trace + Prompt 版本管理 + 本地 `prompts/` 缓存兜底）。
-   - 离线开发与 CI 回归门禁归 `evals/`，用 Vitest 和独立评分器测解析事实及出处、检索召回和分镜判断，运行回归覆盖工具轨迹、审批和恢复。
+   - 离线开发与 CI 回归门禁归 `evals/`，用 Jest 和独立评分器测解析事实及出处、检索召回和分镜判断，运行回归覆盖工具轨迹、审批和恢复。
 
 ## 质量门禁
 

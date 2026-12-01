@@ -1,10 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { ReferenceStack } from "@/components/generation/reference-stack";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(cleanup);
 it("adds from the empty card without changing a draft itself", () => {
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ReferenceStack
       entries={[]}
@@ -42,7 +46,7 @@ it("removes the selected identity and leaves the other reference intact", () => 
   expect(screen.getByRole("button", { name: "添加参考" })).toBeTruthy();
 });
 it("has touch and keyboard equivalents for hover expansion", () => {
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <ReferenceStack
       entries={[{ id: "one", label: "图片1", preview: <span>image</span> }]}

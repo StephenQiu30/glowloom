@@ -1,9 +1,13 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { cancelMediaExport, retryMediaExport } from "@/api/mediaExports";
 import { POST } from "@/app/api/[...path]/route";
+
+import { afterAll, beforeAll, expect, it } from "@jest/globals";
+
+import { restoreEnv, stubEnv } from "../../../../test-mocks";
 
 const jobID = "11111111-1111-4111-8111-111111111111";
 const projectID = "22222222-2222-4222-8222-222222222222";
@@ -30,7 +34,7 @@ beforeAll(async () => {
     res.writeHead(202, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ status: "cancel_requested" }));
   });
-  vi.stubEnv("GLOWLOOM_BACKEND_ORIGIN", await listen(upstream));
+  stubEnv("GLOWLOOM_BACKEND_ORIGIN", await listen(upstream));
   bff = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(Buffer.from(chunk));
@@ -53,7 +57,7 @@ beforeAll(async () => {
   baseURL = await listen(bff);
 });
 afterAll(async () => {
-  vi.unstubAllEnvs();
+  restoreEnv();
   for (const server of [bff, upstream]) {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>

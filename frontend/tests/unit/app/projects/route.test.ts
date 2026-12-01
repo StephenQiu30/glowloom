@@ -1,6 +1,8 @@
-// @vitest-environment node
-import { expect, it } from "vitest";
+/** @jest-environment node */
+
 import { GET } from "@/app/projects/route";
+
+import { expect, it } from "@jest/globals";
 
 it("旧画布入口统一到资产画布，不再打开归档和回收站管理页", () => {
   for (const query of ["", "?state=archived", "?state=deleted"]) {

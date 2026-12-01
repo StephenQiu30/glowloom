@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
 import { canvasPortsFor } from "@/components/canvas-editor/constants/canvas-input-ports.ts";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   connectCanvasDocumentSources,
   supportsCanvasConnection,
 } from "@/components/canvas-editor/lib/canvas-document-connections.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 function graph(types: string[]) {
   return {

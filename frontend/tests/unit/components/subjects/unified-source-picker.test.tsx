@@ -6,17 +6,27 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UnifiedSubjectSourcePicker } from "@/components/subjects/unified-source-picker";
-import { RequestError, setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ list: mockFn(), get: mockFn() }))();
+
+jest.doMock("@/api/subjects", () => ({
   listSubjectSources: api.list,
   getSubjectSource: api.get,
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: () => <span aria-hidden="true">预览</span>,
 }));
+
+const { UnifiedSubjectSourcePicker } =
+  require("@/components/subjects/unified-source-picker") as typeof import("@/components/subjects/unified-source-picker");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actor = "11111111-1111-4111-8111-111111111111",
   team = "22222222-2222-4222-8222-222222222222",
   personalOrg = "33333333-3333-4333-8333-333333333333",
@@ -55,7 +65,7 @@ const page = {
   },
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   setCreationScope(team);
   api.list.mockImplementation(async (query) =>
     query.kind === "image"
@@ -86,13 +96,13 @@ afterEach(() => {
   setCreationScope(null);
 });
 it("团队目标空间通过专用来源读取本人资产，确认使用正式asset事实", async () => {
-  const onSelect = vi.fn();
+  const onSelect = mockFn();
   render(
     <UnifiedSubjectSourcePicker
       actorID={actor}
       scopeID={team}
       allowedKinds={["image", "video"]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSelect={onSelect}
     />,
   );
@@ -126,8 +136,8 @@ it("图片/视频、收藏与真实超清分组均由服务器完整过滤", asy
       actorID={actor}
       scopeID={team}
       allowedKinds={["image", "video"]}
-      onClose={vi.fn()}
-      onSelect={vi.fn()}
+      onClose={mockFn()}
+      onSelect={mockFn()}
     />,
   );
   await screen.findByRole("button", { name: "香氛主图.png" });
@@ -184,13 +194,13 @@ it("生成结果由服务端来源ID确认，采纳保留真实project_id与媒�
   };
   api.list.mockResolvedValue({ ...page, items: [generated] });
   api.get.mockResolvedValue(generated);
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <UnifiedSubjectSourcePicker
       actorID={actor}
       scopeID={team}
       allowedKinds={["image"]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSelect={select}
     />,
   );
@@ -216,8 +226,8 @@ it("拒绝错误目标空间回执，不能显示其他空间来源", async () =
       actorID={actor}
       scopeID={team}
       allowedKinds={["image"]}
-      onClose={vi.fn()}
-      onSelect={vi.fn()}
+      onClose={mockFn()}
+      onSelect={mockFn()}
     />,
   );
   await screen.findByRole("heading", { name: "暂时无法读取资产" });
@@ -229,13 +239,13 @@ it("确认前来源项目或媒体版本变化时不把新内容静默绑定", a
     ...entry,
     media: { ...entry.media, revision: 8 },
   });
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <UnifiedSubjectSourcePicker
       actorID={actor}
       scopeID={team}
       allowedKinds={["image"]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSelect={select}
     />,
   );
@@ -253,8 +263,8 @@ function openPicker(
       actorID={actor}
       scopeID={team}
       allowedKinds={["image", "video"]}
-      onClose={vi.fn()}
-      onSelect={vi.fn()}
+      onClose={mockFn()}
+      onSelect={mockFn()}
       {...extra}
     />,
   );
@@ -304,8 +314,8 @@ it("图片跨分组保留多选并逐项核验后一次采纳，切换类型清�
   api.get.mockImplementation(async ({ item_id }) =>
     item_id === asset ? entry : second,
   );
-  const onSelect = vi.fn(),
-    onSelectMany = vi.fn();
+  const onSelect = mockFn(),
+    onSelectMany = mockFn();
   openPicker({ onSelect, onSelectMany });
   fireEvent.click(await screen.findByRole("button", { name: entry.title }));
   tab("收藏");
@@ -328,7 +338,7 @@ it("图片跨分组保留多选并逐项核验后一次采纳，切换类型清�
 });
 it("图片遵守调用方剩余参考容量，取消选中后可选择另一个", async () => {
   api.list.mockResolvedValue({ ...page, items: [entry, second], total: 2 });
-  openPicker({ onSelectMany: vi.fn(), maxSelection: 1 });
+  openPicker({ onSelectMany: mockFn(), maxSelection: 1 });
   const first = await screen.findByRole("button", { name: entry.title });
   const other = screen.getByRole("button", { name: second.title });
   fireEvent.click(first);
@@ -343,7 +353,7 @@ it("多选中任何一项版本变化，不部分采纳其它项", async () => {
   api.get.mockImplementation(async ({ item_id }) =>
     item_id === asset ? entry : { ...second, revision: 4 },
   );
-  const onSelectMany = vi.fn();
+  const onSelectMany = mockFn();
   openPicker({ onSelectMany });
   fireEvent.click(await screen.findByRole("button", { name: entry.title }));
   fireEvent.click(screen.getByRole("button", { name: second.title }));
@@ -360,7 +370,7 @@ it("切换空间立即隐藏旧选择并中止正在核验的请求", async () =
         resolve = done;
       }),
   );
-  const onSelect = vi.fn();
+  const onSelect = mockFn();
   const view = openPicker({ onSelect });
   fireEvent.click(await screen.findByRole("button", { name: entry.title }));
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
@@ -371,7 +381,7 @@ it("切换空间立即隐藏旧选择并中止正在核验的请求", async () =
       actorID={actor}
       scopeID={personalOrg}
       allowedKinds={["image"]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSelect={onSelect}
     />,
   );
@@ -390,7 +400,7 @@ it("请求空间切换后，旧素材核验错误不会覆盖尚未重挂的弹�
   setCreationScope(team);
   const detail = Promise.withResolvers<unknown>();
   api.get.mockReturnValueOnce(detail.promise);
-  const onSelect = vi.fn();
+  const onSelect = mockFn();
   try {
     openPicker({ onSelect });
     fireEvent.click(await screen.findByRole("button", { name: entry.title }));
@@ -419,7 +429,7 @@ it("列表内部触底追加，尾批失败保留已选素材并在原处重试"
     .mockResolvedValueOnce({ ...page, total: 31 })
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ ...page, page: 2, total: 31, items: [second] });
-  openPicker({ onSelectMany: vi.fn() });
+  openPicker({ onSelectMany: mockFn() });
   fireEvent.click(await screen.findByRole("button", { name: entry.title }));
   const list = screen.getByRole("region", { name: "资产列表" });
   Object.defineProperties(list, {
@@ -464,8 +474,8 @@ it.each(["video", "audio"] as const)(
       items: [first, other],
     });
     api.get.mockResolvedValue(other);
-    const onSelect = vi.fn(),
-      onSelectMany = vi.fn();
+    const onSelect = mockFn(),
+      onSelectMany = mockFn();
     openPicker({ allowedKinds: [kind], onSelect, onSelectMany });
     fireEvent.click(await screen.findByRole("button", { name: first.title }));
     fireEvent.click(screen.getByRole("button", { name: other.title }));
@@ -484,7 +494,7 @@ it.each(["video", "audio"] as const)(
   },
 );
 it("遮罩点击不关闭，显式关闭按钮仍可退出", async () => {
-  const onClose = vi.fn();
+  const onClose = mockFn();
   openPicker({ onClose });
   await screen.findByRole("button", { name: entry.title });
   const overlay = document.querySelector('[data-slot="dialog-overlay"]')!;

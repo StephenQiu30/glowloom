@@ -1,8 +1,9 @@
-import { expect, it } from "vitest";
 import { modelsForCreation } from "@/components/generation/creation-contract";
 import { referenceMode } from "@/components/generation/reference-mode";
 import { editorIssues } from "@/components/generation/editor-capabilities";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+
+import { expect, it } from "@jest/globals";
 
 const catalog = [
   "text2audio",

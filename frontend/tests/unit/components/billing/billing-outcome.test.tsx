@@ -1,9 +1,13 @@
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { BillingOutcomeView } from "@/components/billing/billing-outcome";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(cleanup);
 it("separates paid charge from pending supplier evidence and restores only original task", () => {
-  const recover = vi.fn();
+  const recover = mockFn();
   render(
     <BillingOutcomeView
       outcome={{
@@ -20,7 +24,7 @@ it("separates paid charge from pending supplier evidence and restores only origi
   expect(screen.getByText(/实扣：¥0.000019/)).toBeTruthy();
   expect(screen.getByText(/费用仍需核查/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "继续取回原任务" }));
-  expect(recover).toHaveBeenCalledOnce();
+  expect(recover).toHaveBeenCalledTimes(1);
   expect(screen.queryByText(/退款完成/)).toBeNull();
 });
 it("never infers refund from a failed or unreadable settlement", () => {

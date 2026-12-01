@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { ConnectionCreateMenu } from "@/components/canvas-editor/controls/canvas-create-menus.tsx";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 const node = (id: string, type: string) =>
@@ -11,9 +14,9 @@ const pending = (handleType: "source" | "target") => ({
   connection: { nodeId: "source", handleType },
 });
 it("blocks mixed sources when the selected audio model rejects any source without creating a node", () => {
-  const onCreate = vi.fn();
+  const onCreate = mockFn();
   const sources = [node("video", "video"), node("audio", "audio")];
-  const previewAudio = vi.fn(() => {
+  const previewAudio = mockFn(() => {
     throw new Error("当前模型不支持视频参考");
   });
   render(
@@ -34,7 +37,7 @@ it("blocks mixed sources when the selected audio model rejects any source withou
   expect(previewAudio).toHaveBeenCalledWith(sources);
 });
 it("allows a future audio model that explicitly accepts video references", () => {
-  const onCreate = vi.fn();
+  const onCreate = mockFn();
   render(
     <ConnectionCreateMenu
       pending={pending("source")}
@@ -50,7 +53,7 @@ it("allows a future audio model that explicitly accepts video references", () =>
 });
 it("checks a new source against the existing audio target draft for its left entry", () => {
   const target = node("source", "audio");
-  const previewAudio = vi.fn(
+  const previewAudio = mockFn(
     (sources: CanvasNodeData[], received?: CanvasNodeData) => {
       expect(received).toBe(target);
       if (sources[0].type === "video") throw new Error("此模型不支持视频");

@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
 import {
   fixtureDaily,
   fixtureTotals,
   fixtureStatuses,
 } from "../../../browser/insights-data";
+
+import { expect, it } from "@jest/globals";
+
 it("the isolated sample uses one accepted cohort across cards, trend and breakdown", () => {
   const daily = fixtureDaily(Date.parse("2026-11-13T10:00:00Z"));
   for (const key of [

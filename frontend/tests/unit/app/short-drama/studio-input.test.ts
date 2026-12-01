@@ -1,18 +1,17 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, jest } from "@jest/globals";
 
-const context = vi.hoisted(() => ({ changed: () => {} }));
-vi.mock("@/lib/request", () => ({
+const context = (() => ({ changed: () => {} }))();
+
+jest.doMock("@/lib/request", () => ({
   subscribeContextChange: (changed: () => void) => {
     context.changed = changed;
     return () => {};
   },
 }));
-import {
-  clearStudioInput,
-  readStudioInput,
-  saveStudioInput,
-  type StudioInput,
-} from "@/app/short-drama/studio-input";
+
+import type { StudioInput } from "@/app/short-drama/studio-input";
+const { clearStudioInput, readStudioInput, saveStudioInput } =
+  require("@/app/short-drama/studio-input") as typeof import("@/app/short-drama/studio-input");
 
 beforeEach(() => context.changed());
 

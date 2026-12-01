@@ -1,9 +1,18 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useTimelineMedia } from "@/components/canvas/timeline/use-timeline-media";
-import { RequestError, setCreationScope, setCSRFToken } from "@/lib/request";
-const fake = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/api/media", () => ({ getMediaPreview: fake.get }));
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const fake = (() => ({ get: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: fake.get }));
+
+const { useTimelineMedia } =
+  require("@/components/canvas/timeline/use-timeline-media") as typeof import("@/components/canvas/timeline/use-timeline-media");
+const { RequestError, setCreationScope, setCSRFToken } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = "11111111-1111-4111-8111-111111111111";
 const asset = "22222222-2222-4222-8222-222222222222";
 const receipt = (url = "https://media.example/one.png") => ({
@@ -12,7 +21,7 @@ const receipt = (url = "https://media.example/one.png") => ({
   expires_at: new Date(Date.now() + 100000).toISOString(),
 });
 beforeEach(() => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   fake.get.mockReset();
   setCreationScope("opening-space");
 });
@@ -20,7 +29,7 @@ afterEach(() => {
   cleanup();
   setCSRFToken(null);
   setCreationScope(null);
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 it("refreshes before expiration and clears failed media until an explicit retry succeeds", async () => {
   fake.get
@@ -32,7 +41,7 @@ it("refreshes before expiration and clears failed media until an explicit retry 
   await act(async () => {});
   expect(view.result.current.media[asset].url).toContain("one.png");
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(90000);
+    await jest.advanceTimersByTimeAsync(90000);
   });
   expect(fake.get).toHaveBeenCalledTimes(2);
   expect(view.result.current.media[asset]).toBeUndefined();
@@ -61,11 +70,11 @@ it.each(["space", "session"] as const)(
         setCSRFToken("next-session");
         setCreationScope("second");
       }
-      expect.soft(signal.aborted).toBe(true);
+      expect(signal.aborted).toBe(true);
     });
     await act(async () => pending.resolve(receipt()));
     await act(async () => view.result.current.retry());
-    expect(fake.get).toHaveBeenCalledOnce();
+    expect(fake.get).toHaveBeenCalledTimes(1);
     expect(view.result.current.media).toEqual({});
     expect(view.result.current.error).toBe("");
 
@@ -87,7 +96,7 @@ it("removes old assets immediately when the requested set changes and cleans up 
   await act(async () => {});
   view.unmount();
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(200000);
+    await jest.advanceTimersByTimeAsync(200000);
   });
   expect(fake.get).toHaveBeenCalledTimes(1);
 });
@@ -101,12 +110,12 @@ it("stops exposing an expired URL when its refresh has not returned", async () =
   await act(async () => {});
   const source = view.result.current.media[asset];
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(90000);
+    await jest.advanceTimersByTimeAsync(90000);
   });
   expect(source.signal?.aborted).toBe(false);
   expect(fake.get).toHaveBeenCalledTimes(2);
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(10000);
+    await jest.advanceTimersByTimeAsync(10000);
   });
   expect(source.signal?.aborted).toBe(true);
   expect(view.result.current.media).toEqual({});
@@ -129,7 +138,7 @@ it("退休时丢弃等待并发名额的旧素材，即使传输忽略中止", a
   await act(async () => pending.resolve(receipt()));
   await act(async () => {
     view.result.current.retry();
-    await vi.advanceTimersByTimeAsync(120000);
+    await jest.advanceTimersByTimeAsync(120000);
   });
   expect(fake.get).toHaveBeenCalledTimes(6);
   expect(view.result.current.media).toEqual({});
@@ -165,7 +174,7 @@ it("never retains an expired URL when an explicit retry is still pending", async
     view.result.current.retry();
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(100000);
+    await jest.advanceTimersByTimeAsync(100000);
   });
   expect(view.result.current.media[asset]).toBeUndefined();
 });

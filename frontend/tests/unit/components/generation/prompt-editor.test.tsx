@@ -1,12 +1,15 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { PromptEditor } from "@/components/generation/prompt-editor";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { ComposerSession } from "@/components/generation/composer-session";
 
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(cleanup);
 it("呈现属性更新保留同一编辑会话、正文与可访问名称", async () => {
-  const onReady = vi.fn<(s: ComposerSession) => void>();
+  const onReady = jest.fn<(s: ComposerSession) => void>();
   const props = {
     contextKey: "u/p/presentation",
     replicaId: "presentation",
@@ -21,7 +24,7 @@ it("呈现属性更新保留同一编辑会话、正文与可访问名称", asyn
       inputGroup
     />,
   );
-  await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
   const session = onReady.mock.calls[0][0];
   expect(session.editor.view.dom.getAttribute("data-placeholder")).toBe(
     "输入图片需求",
@@ -44,12 +47,12 @@ it("呈现属性更新保留同一编辑会话、正文与可访问名称", asyn
       "输入视频需求",
     ),
   );
-  expect(onReady).toHaveBeenCalledOnce();
+  expect(onReady).toHaveBeenCalledTimes(1);
   expect(session.editor.getText()).toBe("已输入正文");
 });
 it("同对象重渲染不以 seed 重置正文、模式或历史；换对象销毁旧会话", async () => {
-  const onReady = vi.fn<(s: ComposerSession) => void>();
-  const onDispose = vi.fn();
+  const onReady = jest.fn<(s: ComposerSession) => void>();
+  const onDispose = mockFn();
   const props = {
     contextKey: "u/p/d1",
     replicaId: "instance-a",
@@ -86,9 +89,9 @@ it("同对象重渲染不以 seed 重置正文、模式或历史；换对象销�
 });
 
 it("同实例更新保存回调时使用新回调，不重建正文", async () => {
-  const onReady = vi.fn<(s: ComposerSession) => void>();
-  const oldSave = vi.fn(),
-    newSave = vi.fn();
+  const onReady = jest.fn<(s: ComposerSession) => void>();
+  const oldSave = mockFn(),
+    newSave = mockFn();
   const props = {
     contextKey: "u/p/d",
     replicaId: "callback-test",

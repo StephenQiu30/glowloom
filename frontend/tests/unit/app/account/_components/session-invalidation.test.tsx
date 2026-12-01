@@ -1,4 +1,3 @@
-import { SessionProvider } from "@/components/auth/session";
 import {
   cleanup,
   fireEvent,
@@ -6,33 +5,52 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import axios from "axios";
-import { SessionGate } from "@/components/auth/session";
-import { Settings } from "@/app/account/_components/account-page";
-import { request, setCSRFToken, setCreationScope } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
+
+const mocks = (() => ({
+  replace: mockFn(),
+  clear: mockFn().mockResolvedValue(undefined),
+  theme: mockFn(),
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  clear: vi.fn().mockResolvedValue(undefined),
-  theme: vi.fn(),
-}));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => mocks,
 }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ setTheme: mocks.theme }) }));
-vi.mock("@/components/generation/draft-save", async (original) => ({
-  ...(await original<typeof import("@/components/generation/draft-save")>()),
+
+jest.doMock("next-themes", () => ({
+  useTheme: () => ({ setTheme: mocks.theme }),
+}));
+
+jest.doMock("@/components/generation/draft-save", () => ({
+  ...jest.requireActual<typeof import("@/components/generation/draft-save")>(
+    "@/components/generation/draft-save",
+  ),
   branchJournal: {
     clear: mocks.clear,
     checkpoint: async () => null,
     activateAccount: async () => {},
   },
 }));
+
+const { SessionProvider } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { SessionGate } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { Settings } =
+  require("@/app/account/_components/account-page") as typeof import("@/app/account/_components/account-page");
+const { request, setCSRFToken, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const profile = {
   id: "11111111-1111-4111-8111-111111111111",
   email: "private@example.com",
@@ -57,12 +75,12 @@ const session = {
 afterEach(() => {
   cleanup();
   setCSRFToken(null);
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("a loaded account mutation 401 clears identity and unmounts private fields", async () => {
   const actual =
-    await vi.importActual<typeof import("@/lib/request")>("@/lib/request");
-  vi.mocked(request).mockImplementation(async (url, options) => {
+    await jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (options?.method === "PATCH")
       return actual.request(url, {
         ...options,

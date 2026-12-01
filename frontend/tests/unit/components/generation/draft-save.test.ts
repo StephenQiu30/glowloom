@@ -1,10 +1,14 @@
-import { expect, it, vi } from "vitest";
 import {
   DraftSaver,
   type LocalBranch,
   type SavedDraft,
 } from "@/components/generation/draft-save";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+
+import { expect, it } from "@jest/globals";
+
+import { mockFn, retryAssertion } from "../../../test-mocks";
+
 const snapshot = (seq: number) => ({
   contextKey: "user/project/draft",
   replicaId: "a",
@@ -13,8 +17,7 @@ const snapshot = (seq: number) => ({
 });
 it("single flight acknowledges only captured input and drains the latest edit", async () => {
   let release!: (value: SavedDraft) => void;
-  const send = vi
-    .fn()
+  const send = mockFn()
     .mockImplementationOnce(() => new Promise<SavedDraft>((r) => (release = r)))
     .mockImplementationOnce(async (r) => ({
       draft_id: "d",
@@ -33,7 +36,7 @@ it("single flight acknowledges only captured input and drains the latest edit", 
     },
   });
   const first = saver.flush();
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await retryAssertion(() => expect(send).toHaveBeenCalledTimes(1));
   saver.edit(snapshot(2));
   const second = saver.flush();
   expect(send).toHaveBeenCalledTimes(1);
@@ -52,8 +55,7 @@ it("single flight acknowledges only captured input and drains the latest edit", 
   expect(persisted.some((b) => !!b.pendingSave)).toBe(true);
 });
 it("unknown result retries exactly the frozen key/body before newer edits", async () => {
-  const send = vi
-    .fn()
+  const send = mockFn()
     .mockRejectedValueOnce(new Error("offline"))
     .mockImplementation(async (r) => ({
       draft_id: "d",
@@ -94,7 +96,7 @@ it("rejects a receipt for another owner even when its content and revision match
 });
 it("stops draining newer edits after owner disposal", async () => {
   let release!: (value: SavedDraft) => void;
-  const send = vi.fn(
+  const send = mockFn(
     () =>
       new Promise<SavedDraft>((r) => {
         release = r;
@@ -107,7 +109,7 @@ it("stops draining newer edits after owner disposal", async () => {
     persist: async () => {},
   });
   const flight = saver.flush();
-  await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  await retryAssertion(() => expect(send).toHaveBeenCalledTimes(1));
   saver.edit(snapshot(2));
   saver.dispose();
   release({

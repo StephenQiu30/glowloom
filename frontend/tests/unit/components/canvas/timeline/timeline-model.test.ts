@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   emptyTimelineConfig,
   editTimeline,
@@ -8,6 +7,9 @@ import {
   timelineRulerTime,
   timelineMoveSnap,
 } from "@/components/canvas-editor/timeline/timeline-model.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const asset = (kind = "video"): API.AssetSummary => ({
   id: crypto.randomUUID(),
   project_id: crypto.randomUUID(),

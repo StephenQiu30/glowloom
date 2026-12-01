@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   containerKind,
@@ -16,6 +15,9 @@ import {
   instantiateCanvasClipboard,
 } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state.ts";
+
+import { expect, it } from "@jest/globals";
+
 const node = (kind = "text", parent?: string) =>
   createCanvasNode(
     kind,

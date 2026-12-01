@@ -1,4 +1,3 @@
-import { expect, it, vi } from "vitest";
 import {
   ProjectIntentStore,
   type IntentDatabase,
@@ -8,6 +7,10 @@ import {
   blankProjectInput,
   type ProjectCreationContext,
 } from "@/components/projects/project-creation-state";
+
+import { expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
 
 class MemoryTransactions implements IntentTransactions {
   state: IntentDatabase = { fence: 0, intents: [] };
@@ -177,10 +180,10 @@ it("a successful strong clear remains successful when passive expiry overlaps", 
 });
 
 it("the default backend retains same-page request identity and a fresh page has no intent", async () => {
-  const open = vi.fn(() => {
+  const open = mockFn(() => {
     throw new Error("IndexedDB forbidden");
   });
-  vi.stubGlobal("indexedDB", { open });
+  stubGlobal("indexedDB", { open });
   try {
     const generations = () => ({ sessionGeneration: 1, scopeGeneration: 1 });
     const page = new ProjectIntentStore(undefined, generations),
@@ -194,6 +197,6 @@ it("the default backend retains same-page request identity and a fresh page has 
     expect(await nextPage.readForActor(ctx)).toEqual([]);
     expect(open).not.toHaveBeenCalled();
   } finally {
-    vi.unstubAllGlobals();
+    restoreGlobals();
   }
 });

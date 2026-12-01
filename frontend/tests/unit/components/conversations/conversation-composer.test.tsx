@@ -1,18 +1,27 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { ConversationComposer } from "@/components/conversations/conversation-composer";
 import type { ConversationController } from "@/components/conversations/use-conversation";
-vi.mock("@/components/generation/prompt-editor", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/components/generation/prompt-editor", () => ({
   PromptEditor: ({ onRequestSubmit }: { onRequestSubmit: () => void }) => (
     <button onClick={onRequestSubmit}>模拟键盘提交</button>
   ),
 }));
-vi.mock("@/components/generation/model-picker", () => ({
+
+jest.doMock("@/components/generation/model-picker", () => ({
   ModelPicker: ({ onChooseProject }: { onChooseProject?: () => void }) => (
     <span>{onChooseProject ? "需要选择项目" : "使用当前项目目录"}</span>
   ),
 }));
+
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { ConversationComposer } =
+  require("@/components/conversations/conversation-composer") as typeof import("@/components/conversations/conversation-composer");
+
 afterEach(cleanup);
 function controller(active = false) {
   return {
@@ -25,11 +34,11 @@ function controller(active = false) {
     skills: [],
     settings: { budget: "1", skills: [] },
     quote: null,
-    changeDraft: vi.fn(),
-    changeSettings: vi.fn(),
-    clearQuote: vi.fn(),
-    send: vi.fn(),
-    stop: vi.fn(),
+    changeDraft: mockFn(),
+    changeSettings: mockFn(),
+    clearQuote: mockFn(),
+    send: mockFn(),
+    stop: mockFn(),
   } as unknown as ConversationController;
 }
 it("submits from the keyboard only when sending is eligible", () => {

@@ -1,20 +1,37 @@
-import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
 import { Blob as NodeBlob } from "node:buffer";
 import { webcrypto } from "node:crypto";
-import { ConversationProduction } from "@/components/conversations/conversation-production";
-import { RequestError } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  getMediaExport: vi.fn(),
-  previewMediaExport: vi.fn(),
-  reviewMediaExport: vi.fn(),
-  downloadMediaExport: vi.fn(),
-}));
-const files = vi.hoisted(() => ({ saveAs: vi.fn() }));
-vi.mock("@/api/mediaExports", () => api);
-vi.mock("file-saver", () => files);
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const api = (() => ({
+  getMediaExport: mockFn(),
+  previewMediaExport: mockFn(),
+  reviewMediaExport: mockFn(),
+  downloadMediaExport: mockFn(),
+}))();
+
+const files = (() => ({ saveAs: mockFn() }))();
+
+jest.doMock("@/api/mediaExports", () => api);
+
+jest.doMock("file-saver", () => files);
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ConversationProduction } =
+  require("@/components/conversations/conversation-production") as typeof import("@/components/conversations/conversation-production");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const pid = "11111111-1111-4111-8111-111111111111",
   canvas = "11111111-1111-4111-8111-111111111112",
   node = "11111111-1111-4111-8111-111111111113",
@@ -60,7 +77,7 @@ function mount(
     ],
   },
 ) {
-  const refresh = vi.fn();
+  const refresh = mockFn();
   render(
     <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
       <ConversationProduction
@@ -75,7 +92,7 @@ function mount(
   return refresh;
 }
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   api.getMediaExport.mockImplementation(async ({ job_id }) =>
     job_id === video
       ? job()
@@ -92,7 +109,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 
 it("requires the actual matching preview and explicit human confirmation, replaying a lost review response with the same key", async () => {
@@ -140,8 +157,8 @@ it("rejects another timeline's job and a changed preview without approving or do
 });
 
 it("verifies reviewed download bytes before saving the file", async () => {
-  vi.stubGlobal("Blob", NodeBlob);
-  vi.stubGlobal("crypto", webcrypto);
+  stubGlobal("Blob", NodeBlob);
+  stubGlobal("crypto", webcrypto);
   api.getMediaExport.mockResolvedValue({ ...job(), status: "succeeded" });
   api.downloadMediaExport.mockResolvedValue(
     new NodeBlob(["corrupt bytes"], { type: "video/mp4" }),

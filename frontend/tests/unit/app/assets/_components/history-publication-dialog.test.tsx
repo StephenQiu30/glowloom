@@ -1,14 +1,28 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render } from "../../../../feedback";
-import { HistoryPublicationDialog } from "@/app/assets/_components/history-publication-dialog";
-import { historyCardTargets } from "@/app/assets/_components/history-results";
-import { requirePersonalHistory } from "@/app/assets/_components/asset-query";
-import { RequestError } from "@/lib/request";
-const api = vi.hoisted(() => ({ publish: vi.fn() }));
-vi.mock("@/api/operations", () => ({ publishHistoryResults: api.publish }));
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const api = (() => ({ publish: mockFn() }))();
+
+jest.doMock("@/api/operations", () => ({ publishHistoryResults: api.publish }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { HistoryPublicationDialog } =
+  require("@/app/assets/_components/history-publication-dialog") as typeof import("@/app/assets/_components/history-publication-dialog");
+const { historyCardTargets } =
+  require("@/app/assets/_components/history-results") as typeof import("@/app/assets/_components/history-results");
+const { requirePersonalHistory } =
+  require("@/app/assets/_components/asset-query") as typeof import("@/app/assets/_components/asset-query");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(cleanup);
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 const id = "11111111-1111-4111-8111-111111111111";
 const pid = "22222222-2222-4222-8222-222222222222";
 const work = "33333333-3333-4333-8333-333333333333";
@@ -46,7 +60,7 @@ function cards(count: number) {
 }
 it("发布先明确公开范围，部分成功只对失败目标重试并展示真实站内链接", async () => {
   const selected = cards(2),
-    done = vi.fn();
+    done = mockFn();
   api.publish
     .mockImplementationOnce(async (body: API.HistoryPublicationInput) => ({
       items: body.targets!.map((target, index) => ({
@@ -104,7 +118,7 @@ it("未知发布回执保持标题和命令冻结，重试沿用同键同正文"
         work_id: work,
       })),
     }));
-  const lock = vi.fn();
+  const lock = mockFn();
   render(
     <HistoryPublicationDialog
       cards={cards(1)}

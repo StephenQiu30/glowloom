@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { AdminNavigation } from "@/components/governance/admin-layout";
 import { AdminTableFilters } from "@/components/governance/admin-table-filters";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
@@ -34,7 +37,7 @@ it("管理导航在日志与审计之间保留全部管理入口及当前项语�
 });
 
 it("折叠筛选保留未提交内容，回车提交条件并支持恢复默认", () => {
-  const apply = vi.fn();
+  const apply = mockFn();
   render(
     <AdminTableFilters
       label="模型筛选"

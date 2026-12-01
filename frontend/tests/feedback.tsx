@@ -4,9 +4,10 @@ import {
   type RenderOptions,
 } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { afterEach } from "vitest";
 import { toast } from "sonner";
 import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
+
+import { afterEach } from "@jest/globals";
 
 afterEach(() => {
   toast.dismiss();

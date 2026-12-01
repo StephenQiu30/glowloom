@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   assistantContinuation,
   assistantInitialDraft,
@@ -6,6 +5,9 @@ import {
 } from "@/components/canvas/assistant/assistant-state";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { draftRequest } from "@/components/generation/draft-save";
+
+import { describe, expect, it } from "@jest/globals";
+
 const id = "e4647966-7348-4a34-a677-bcb46cc23401",
   canvas = "e4647966-7348-4a34-a677-bcb46cc23402",
   project = "e4647966-7348-4a34-a677-bcb46cc23403",

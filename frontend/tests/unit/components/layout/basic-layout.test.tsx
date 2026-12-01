@@ -1,5 +1,3 @@
-import { SpaceProvider } from "@/components/spaces/space-context";
-import { SessionProvider } from "@/components/auth/session";
 import {
   cleanup,
   act,
@@ -8,18 +6,70 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { PageToolbar } from "@/components/layout/page-toolbar";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { AssetWorkspace } from "@/app/assets/_components/asset-workspace";
-import { BasicLayout } from "@/components/layout/basic-layout";
-import { ApplicationLayout } from "@/components/layout/application-layout";
-import { RouteLoading } from "@/components/layout/route-loading";
-import { PageLayout } from "@/components/layout/page-layout";
-import { request, RequestError } from "@/lib/request";
-import { NotificationProvider } from "@/components/notifications/notification-provider";
 import { SWRConfig } from "swr";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const mocks = (() => ({
+  push: mockFn(),
+  replace: mockFn(),
+  info: mockFn(),
+  success: mockFn(),
+  error: mockFn(),
+  pathname: "/",
+}))();
+
+jest.doMock("@/lib/request", () => {
+  const actual =
+    jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
+  return { ...actual, request: mockFn() };
+});
+
+jest.doMock("next/navigation", () => ({
+  usePathname: () => mocks.pathname,
+  useRouter: () => mocks,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+
+jest.doMock("@/components/feedback/notification", () => ({
+  toast: Object.assign(mockFn(), {
+    info: mocks.info,
+    success: mocks.success,
+    error: mocks.error,
+    dismiss: mockFn(),
+  }),
+}));
+
+const { SpaceProvider } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { SessionProvider } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { PageToolbar } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+const { AssetWorkspace } =
+  require("@/app/assets/_components/asset-workspace") as typeof import("@/app/assets/_components/asset-workspace");
+const { BasicLayout } =
+  require("@/components/layout/basic-layout") as typeof import("@/components/layout/basic-layout");
+const { ApplicationLayout } =
+  require("@/components/layout/application-layout") as typeof import("@/components/layout/application-layout");
+const { RouteLoading } =
+  require("@/components/layout/route-loading") as typeof import("@/components/layout/route-loading");
+const { PageLayout } =
+  require("@/components/layout/page-layout") as typeof import("@/components/layout/page-layout");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { NotificationProvider } =
+  require("@/components/notifications/notification-provider") as typeof import("@/components/notifications/notification-provider");
 
 it("restored identity leaves login and returns to the original canvas without submitting credentials", async () => {
   const destination =
@@ -42,7 +92,9 @@ it("restored identity leaves login and returns to the original canvas without su
     );
     expect(screen.queryByRole("dialog", { name: "欢迎登录织光" })).toBeNull();
     expect(
-      vi.mocked(request).mock.calls.some(([url]) => url === "/api/sessions"),
+      mockedFunction(request).mock.calls.some(
+        ([url]) => url === "/api/sessions",
+      ),
     ).toBe(false);
   } finally {
     window.history.replaceState(null, "", "/");
@@ -81,7 +133,7 @@ it.each([
 it("login dialog closes when a foreground session check restores the existing account", async () => {
   const active = await request("/api/session");
   let reads = 0;
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session" && ++reads === 1)
       throw new RequestError("unauthenticated", 401);
     return active;
@@ -107,15 +159,13 @@ it("login dialog closes when a foreground session check restores the existing ac
     );
     expect(screen.queryByRole("dialog", { name: "欢迎登录织光" })).toBeNull();
     expect(
-      vi.mocked(request).mock.calls.some(([url]) => url === "/api/sessions"),
+      mockedFunction(request).mock.calls.some(
+        ([url]) => url === "/api/sessions",
+      ),
     ).toBe(false);
   } finally {
     window.history.replaceState(null, "", "/");
   }
-});
-vi.mock("@/lib/request", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/request")>();
-  return { ...actual, request: vi.fn() };
 });
 function TestProviders({ children }: { children: ReactNode }) {
   return (
@@ -129,35 +179,14 @@ function TestProviders({ children }: { children: ReactNode }) {
 function render(children: ReactNode) {
   return renderUI(children, { wrapper: TestProviders });
 }
-const mocks = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-  info: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
-  pathname: "/",
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => mocks.pathname,
-  useRouter: () => mocks,
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
-vi.mock("@/components/feedback/notification", () => ({
-  toast: Object.assign(vi.fn(), {
-    info: mocks.info,
-    success: mocks.success,
-    error: mocks.error,
-    dismiss: vi.fn(),
-  }),
-}));
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   mocks.pathname = "/";
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -166,7 +195,7 @@ beforeEach(() => {
     },
   );
   document.cookie = "sidebar_state=; path=/; max-age=0";
-  vi.mocked(request)
+  mockedFunction(request)
     .mockReset()
     .mockResolvedValue({
       items: [
@@ -238,7 +267,7 @@ it("R6 主导航与画布入口指向真实路由，支持收起和展开", asyn
 });
 
 it("会话失效时不渲染工作台内容", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("session_invalid", 401),
   );
   render(
@@ -252,7 +281,7 @@ it("会话失效时不渲染工作台内容", async () => {
 });
 
 it("素材库允许未登录页面外壳，私人数据仍由页面会话边界控制", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("unauthenticated", 401),
   );
   render(
@@ -399,12 +428,12 @@ it("快捷键切换导航，编辑输入时不抢占快捷键", async () => {
 
 it("手机抽屉保持完整导航，同路由点击关闭抽屉且保留桌面偏好", async () => {
   document.cookie = "sidebar_state=false; path=/";
-  vi.stubGlobal(
+  stubGlobal(
     "matchMedia",
-    vi.fn().mockImplementation(() => ({
+    mockFn().mockImplementation(() => ({
       matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: mockFn(),
+      removeEventListener: mockFn(),
     })),
   );
   render(
@@ -421,15 +450,15 @@ it("手机抽屉保持完整导航，同路由点击关闭抽屉且保留桌面�
 });
 
 it("游客仅从顶栏登录，手机抽屉只展示导航，关闭认证后恢复登录按钮焦点", async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "matchMedia",
-    vi.fn().mockImplementation(() => ({
+    mockFn().mockImplementation(() => ({
       matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: mockFn(),
+      removeEventListener: mockFn(),
     })),
   );
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("session_invalid", 401),
   );
   render(
@@ -460,7 +489,7 @@ it("游客仅从顶栏登录，手机抽屉只展示导航，关闭认证后恢�
 
 it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会员促销", async () => {
   const session = await request("/api/session");
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/notifications/summary")
       return {
         data_epoch: "epoch",
@@ -476,12 +505,12 @@ it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会�
     if (url === "/api/notifications") return { items: [] };
     return session;
   });
-  vi.stubGlobal(
+  stubGlobal(
     "matchMedia",
-    vi.fn().mockImplementation(() => ({
+    mockFn().mockImplementation(() => ({
       matches: true,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
+      addEventListener: mockFn(),
+      removeEventListener: mockFn(),
     })),
   );
   render(
@@ -525,8 +554,8 @@ it("空间读取期间保留顶栏和侧栏，只阻止正文私有内容", asyn
   const pending = new Promise((resolve) => {
     finish = resolve;
   });
-  const original = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation((url, options) =>
+  const original = mockedFunction(request).getMockImplementation()!;
+  mockedFunction(request).mockImplementation((url, options) =>
     url === "/api/me/spaces" ? pending : original(url, options),
   );
   render(
@@ -560,7 +589,7 @@ it("空间读取期间保留顶栏和侧栏，只阻止正文私有内容", asyn
 });
 
 it("游客侧栏展开和收起均只保留顶栏登录入口", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("unauthenticated", 401),
   );
   render(
@@ -579,8 +608,8 @@ it("游客侧栏展开和收起均只保留顶栏登录入口", async () => {
 });
 
 it("首页不挂载搜索，切页保留外壳并启用探索搜索", async () => {
-  const oldSearch = vi.fn();
-  const nextSearch = vi.fn();
+  const oldSearch = mockFn();
+  const nextSearch = mockFn();
   const view = render(
     <ApplicationLayout>
       <PageLayout
@@ -588,7 +617,7 @@ it("首页不挂载搜索，切页保留外壳并启用探索搜索", async () =
         search={{
           value: "旧内容",
           label: "搜索首页",
-          onValueChange: vi.fn(),
+          onValueChange: mockFn(),
           onSearch: oldSearch,
         }}
       >
@@ -611,7 +640,7 @@ it("首页不挂载搜索，切页保留外壳并启用探索搜索", async () =
         search={{
           value: "新内容",
           label: "搜索探索",
-          onValueChange: vi.fn(),
+          onValueChange: mockFn(),
           onSearch: nextSearch,
         }}
       >
@@ -692,12 +721,12 @@ it("管理页切换与路由加载保留同一导航节点和焦点，正文按�
 
 it("asset header options stay stable under the shared login context", async () => {
   const fallback = await request("/api/session");
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/operations/history"
       ? { items: [], day_groups: [], next_cursor: null }
       : fallback,
   );
-  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const errors = jest.spyOn(console, "error").mockImplementation(() => {});
   render(
     <BasicLayout screen="assets">
       <AssetWorkspace />
@@ -774,10 +803,10 @@ function BatchHeaderPage({ batch }: { batch: boolean }) {
 it("replacing public actions closes its search portal and releases shortcuts; unmount restores the shell", async () => {
   const search = {
     value: "",
-    onValueChange: vi.fn(),
+    onValueChange: mockFn(),
     label: "Header search",
     placeholder: "Search",
-    onSearch: vi.fn(),
+    onSearch: mockFn(),
   };
   const view = render(
     <BasicLayout screen="subjects" search={search}>

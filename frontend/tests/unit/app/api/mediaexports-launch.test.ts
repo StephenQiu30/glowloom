@@ -1,9 +1,15 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET } from "@/app/api/mediaexports/launch/route";
 import config from "../../../../next.config";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
 const token = "a".repeat(64);
 const url = `http://localhost/api/mediaexports/launch?token=${token}`;
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 it("relays only the exact native capability, without browser credentials or upstream cookies", async () => {
   const body = {
     short_video_draft: {
@@ -11,12 +17,10 @@ it("relays only the exact native capability, without browser credentials or upst
       draft_url: "https://media.example/signed.zip",
     },
   };
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(
-      Response.json(body, { headers: { "Set-Cookie": "synthetic=ignored" } }),
-    );
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    Response.json(body, { headers: { "Set-Cookie": "synthetic=ignored" } }),
+  );
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(url, {
       headers: {
@@ -43,8 +47,8 @@ it("relays only the exact native capability, without browser credentials or upst
   expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 });
 it("rejects malformed, duplicate and extra capability selectors before network access", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const query of [
     "",
     "token=bad",
@@ -65,8 +69,8 @@ it("rejects malformed, duplicate and extra capability selectors before network a
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("never redirects a native capability and bounds unexpected upstream responses", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const response of [
     new Response(null, {
       status: 302,

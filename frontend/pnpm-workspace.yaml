@@ -1,5 +1,7 @@
 allowBuilds:
+  "@parcel/watcher": false
   es5-ext: false
+  protobufjs: false
   sharp: false
   unrs-resolver: false
 minimumReleaseAgeExclude:

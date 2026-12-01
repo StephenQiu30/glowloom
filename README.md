@@ -157,7 +157,7 @@ backend/
 
 总体架构和工程规范位于 `workspace/`，专题正文位于 `workspace/content/`。独立 Workspace 使用 Fumadocs 提供 Markdown 阅读、搜索和源码入口，启动与部署见[服务说明](workspace/README.md)。
 
-默认 CI 包含后端全量 Race、隔离 PostgreSQL 集成与协作运行时测试，以及前端全量 Vitest 和含 TypeScript 检查的生产构建。完整质量门禁见 [PROJECT](workspace/PROJECT.md#4-质量门禁)。CI 通过不代表真实邮件、供应商或生产环境已通过验收。
+默认 CI 包含后端全量 Race、隔离 PostgreSQL 集成与协作运行时测试，以及前端全量 Jest 测试 和含 TypeScript 检查的生产构建。完整质量门禁见 [PROJECT](workspace/PROJECT.md#4-质量门禁)。CI 通过不代表真实邮件、供应商或生产环境已通过验收。
 
 ## 许可
 

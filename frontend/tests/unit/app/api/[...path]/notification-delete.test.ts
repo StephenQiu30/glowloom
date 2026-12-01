@@ -1,7 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST } from "@/app/api/[...path]/route";
 
-afterEach(() => vi.unstubAllGlobals());
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 
 const path =
   "platform/notifications/11111111-1111-4111-8111-111111111111/delete";
@@ -12,13 +17,13 @@ it("公告草稿删除透传请求体、会话与并发命令头，保留后端�
     command_id: "22222222-2222-4222-8222-222222222222",
     expected_version: 3,
   });
-  const fetcher = vi.fn().mockResolvedValue(
+  const fetcher = mockFn().mockResolvedValue(
     new Response('{"error":"version_conflict"}', {
       status: 409,
       headers: { "Content-Type": "application/json" },
     }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const response = await POST(
     new Request(`http://localhost/api/${path}`, {
       method: "POST",
@@ -46,8 +51,8 @@ it("公告草稿删除透传请求体、会话与并发命令头，保留后端�
 });
 
 it("公告删除不开放读取方法或额外查询参数", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   expect(
     (await GET(new Request(`http://localhost/api/${path}`), context)).status,
   ).toBe(405);

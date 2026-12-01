@@ -5,13 +5,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
-import { CanvasHistoryDialog } from "@/components/canvas-editor/history/canvas-history-dialog.tsx";
-import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
-import { listProjectOperations } from "@/api/operations";
-vi.mock("@/api/operations", () => ({ listProjectOperations: vi.fn() }));
-vi.mock("@/components/feedback/feedback-toast", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
+
+jest.doMock("@/api/operations", () => ({ listProjectOperations: mockFn() }));
+
+jest.doMock("@/components/feedback/feedback-toast", () => ({
   FeedbackToast: ({
     message,
     action,
@@ -25,10 +27,19 @@ vi.mock("@/components/feedback/feedback-toast", () => ({
     </div>
   ),
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>图片预览</span>,
 }));
-const locate = vi.fn();
+
+const { CanvasHistoryDialog } =
+  require("@/components/canvas-editor/history/canvas-history-dialog.tsx") as typeof import("@/components/canvas-editor/history/canvas-history-dialog.tsx");
+const { CanvasMediaContext } =
+  require("@/components/canvas-editor/lib/canvas-media-context.ts") as typeof import("@/components/canvas-editor/lib/canvas-media-context.ts");
+const { listProjectOperations } =
+  require("@/api/operations") as typeof import("@/api/operations");
+
+const locate = mockFn();
 const projectId = "11111111-1111-4111-8111-111111111111",
   canvasId = "22222222-2222-4222-8222-222222222222",
   id = "33333333-3333-4333-8333-333333333333",
@@ -46,10 +57,12 @@ function History() {
     </SWRConfig>
   );
 }
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  resetTestMocks();
+});
 afterEach(cleanup);
 it("无需旧认证Provider即可打开当前画布真实历史，类型筛选透传并可读详情", async () => {
-  vi.mocked(listProjectOperations).mockResolvedValue({
+  mockedFunction(listProjectOperations).mockResolvedValue({
     items: [
       {
         id,
@@ -67,7 +80,7 @@ it("无需旧认证Provider即可打开当前画布真实历史，类型筛选�
   fireEvent.click(screen.getByRole("button", { name: "历史入口" }));
   fireEvent.click(await screen.findByRole("button", { name: "测试模型详情" }));
   expect(await screen.findByText("一只白色陶瓷杯")).toBeTruthy();
-  expect(vi.mocked(listProjectOperations).mock.calls[0][0]).toMatchObject({
+  expect(mockedFunction(listProjectOperations).mock.calls[0][0]).toMatchObject({
     pid: projectId,
     canvas_id: canvasId,
   });
@@ -76,13 +89,13 @@ it("无需旧认证Provider即可打开当前画布真实历史，类型筛选�
   fireEvent.click(screen.getByRole("button", { name: "历史入口" }));
   fireEvent.mouseDown(screen.getByRole("tab", { name: "视频" }));
   await waitFor(() =>
-    expect(vi.mocked(listProjectOperations).mock.lastCall?.[0].capability).toBe(
-      "video.generate",
-    ),
+    expect(
+      mockedFunction(listProjectOperations).mock.lastCall?.[0].capability,
+    ).toBe("video.generate"),
   );
 });
 it("读取失败不冒充空态，重试成功后显示空态", async () => {
-  vi.mocked(listProjectOperations)
+  mockedFunction(listProjectOperations)
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue({ items: [] });
   render(<History />);

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Mastra } from '@mastra/core';
 import { InMemoryStore } from '@mastra/core/storage';
-import { describe, expect, it } from 'vitest';
 import { resourceDirectory } from '../src/config.js';
 import {
   canvasStageStepId,
@@ -17,6 +16,8 @@ import {
   SkillRegistry,
   skillWorkspace,
 } from '../src/skills/loader.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 describe('canvas Skill execution', () => {
   it('discovers every packaged stage and reads the original reference, script, and image', async () => {

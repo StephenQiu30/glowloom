@@ -1,17 +1,30 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { getSubjectVersion } from "@/api/subjects";
-import { setSubjectConfig } from "@/components/canvas-editor/subject/subject-node-state.ts";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-import { getMediaPreview } from "@/api/media";
-import { createCanvasDomainConnector } from "@/components/canvas/lib/canvas-domain-connection";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 
-vi.mock("@/api/media", () => ({ getMediaPreview: vi.fn() }));
-vi.mock("@/api/subjects", () => ({ getSubjectVersion: vi.fn() }));
-afterEach(() => vi.resetAllMocks());
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: mockFn() }));
+
+jest.doMock("@/api/subjects", () => ({ getSubjectVersion: mockFn() }));
+
+const { getSubjectVersion } =
+  require("@/api/subjects") as typeof import("@/api/subjects");
+const { setSubjectConfig } =
+  require("@/components/canvas-editor/subject/subject-node-state.ts") as typeof import("@/components/canvas-editor/subject/subject-node-state.ts");
+const { getMediaPreview } =
+  require("@/api/media") as typeof import("@/api/media");
+const { createCanvasDomainConnector } =
+  require("@/components/canvas/lib/canvas-domain-connection") as typeof import("@/components/canvas/lib/canvas-domain-connection");
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+
+afterEach(() => {
+  resetTestMocks();
+});
 
 function fixture() {
   const projectID = crypto.randomUUID();
@@ -41,10 +54,10 @@ function fixture() {
   let epoch = "epoch-one";
   let writable = true;
   let connectionReady = true;
-  const change = vi.fn((next: CanvasEditorState) => {
+  const change = mockFn((next: CanvasEditorState) => {
     graph = next;
   });
-  const waitForSaved = vi.fn(async () => ({
+  const waitForSaved = mockFn(async () => ({
     nodes: graph.nodes.map((node) => ({ id: node.id })),
     edges: graph.connections.map((edge) => ({ id: edge.id })),
   }));
@@ -59,7 +72,7 @@ function fixture() {
   } as unknown as CanvasYjsLiveSession;
   const connector = createCanvasDomainConnector(client, projectID, scopeID);
   const request = { sourceNodeIds: [source.id], targetNodeId: target.id };
-  vi.mocked(getMediaPreview).mockResolvedValue({ asset });
+  mockedFunction(getMediaPreview).mockResolvedValue({ asset });
   return {
     connector,
     client,
@@ -101,7 +114,7 @@ it.each(["source", "target", "epoch", "permission", "dispose"])(
   "rejects %s changes during metadata lookup without publishing a prefix",
   async (kind) => {
     const f = fixture();
-    vi.mocked(getMediaPreview).mockImplementationOnce(async () => {
+    mockedFunction(getMediaPreview).mockImplementationOnce(async () => {
       if (kind === "source")
         f.setGraph({
           ...f.graph(),
@@ -125,7 +138,7 @@ it.each(["source", "target", "epoch", "permission", "dispose"])(
 it("preserves unrelated edits made while metadata is loading", async () => {
   const f = fixture();
   const unrelated = createCanvasNode("text", { x: 900, y: 0 });
-  vi.mocked(getMediaPreview).mockImplementationOnce(async () => {
+  mockedFunction(getMediaPreview).mockImplementationOnce(async () => {
     f.setGraph({ ...f.graph(), nodes: [...f.graph().nodes, unrelated] });
     return { asset: f.asset };
   });
@@ -200,7 +213,7 @@ it.each(["valid", "scope", "version"])(
       { version: 1, subject_id: subject.id, version_id: subject.version_id },
     );
     f.setGraph({ ...f.graph(), nodes: [f.source, target] });
-    vi.mocked(getSubjectVersion).mockResolvedValue({
+    mockedFunction(getSubjectVersion).mockResolvedValue({
       ...subject,
       ...(kind === "scope"
         ? { owner_scope_id: crypto.randomUUID() }
@@ -231,7 +244,7 @@ it.each(["valid", "scope", "version"])(
 
 it("freezes the intended source set during asynchronous resolution", async () => {
   const f = fixture();
-  vi.mocked(getMediaPreview).mockImplementationOnce(async () => {
+  mockedFunction(getMediaPreview).mockImplementationOnce(async () => {
     f.request.sourceNodeIds.length = 0;
     return { asset: f.asset };
   });

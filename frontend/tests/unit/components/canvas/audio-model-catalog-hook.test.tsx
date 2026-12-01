@@ -1,15 +1,24 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { SWRConfig, type Cache } from "swr";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setCreationScope } from "@/lib/request";
-const mocks = vi.hoisted(() => ({
-  read: vi.fn(),
-}));
-vi.mock("@/components/canvas/lib/canvas-audio-model-catalog", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
+  read: mockFn(),
+}))();
+
+jest.doMock("@/components/canvas/lib/canvas-audio-model-catalog", () => ({
   readCanvasAudioModelCatalog: mocks.read,
 }));
-import { useCanvasAudioModelCatalog } from "@/components/canvas/hooks/use-canvas-audio-model-catalog";
+
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { useCanvasAudioModelCatalog } =
+  require("@/components/canvas/hooks/use-canvas-audio-model-catalog") as typeof import("@/components/canvas/hooks/use-canvas-audio-model-catalog");
+
 afterEach(() => {
   cleanup();
   setCreationScope(null);
@@ -131,7 +140,7 @@ it("keeps the current catalog request through StrictMode effect replay", async (
     wrapper,
     reactStrictMode: true,
   });
-  await waitFor(() => expect(mocks.read).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1));
   expect(mocks.read.mock.calls[0][1].aborted).toBe(false);
   await waitFor(() => expect(result.current.catalog.status).toBe("ready"));
 });
@@ -141,7 +150,7 @@ it.each(["project change", "unmount", "unmount with a queued result"] as const)(
   async (retirement) => {
     const previous = Promise.withResolvers<unknown>();
     const cache: Cache = new Map();
-    const writeCache = vi.spyOn(cache, "set");
+    const writeCache = jest.spyOn(cache, "set");
     const oldCatalog = { ...identity, status: "ready", models: [] };
     mocks.read.mockReturnValueOnce(previous.promise).mockResolvedValueOnce({
       ...identity,
@@ -160,7 +169,7 @@ it.each(["project change", "unmount", "unmount with a queued result"] as const)(
         initialProps: { projectID: "p" },
       },
     );
-    await waitFor(() => expect(mocks.read).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(1));
     const signal: AbortSignal = mocks.read.mock.calls[0][1];
     const original = [...cache.keys()].find((key) =>
       key.includes("canvas-audio-model-catalog"),

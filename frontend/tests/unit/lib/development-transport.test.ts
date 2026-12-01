@@ -1,16 +1,20 @@
-import { afterEach, expect, it, vi } from "vitest";
 import {
   developmentMediaURL,
   developmentJournal,
   developmentResponse,
   installDevelopmentTransport,
 } from "@/lib/development-transport";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreEnv, stubEnv } from "../../test-mocks";
+
 afterEach(() => {
-  vi.unstubAllEnvs();
+  restoreEnv();
   window.history.replaceState({}, "", "/");
 });
 it("开发Mock仅匹配显式入口，离开或卸载后正式请求不受影响", async () => {
-  const handler = vi.fn(async () => ({ mock: true }));
+  const handler = mockFn(async () => ({ mock: true }));
   const journal = { checkpoint: async () => null };
   const remove = installDevelopmentTransport({
     matches: (path) => path === "/canvas/preview",
@@ -38,14 +42,14 @@ it("开发Mock仅匹配显式入口，离开或卸载后正式请求不受影响
   }
 });
 it("生产环境不能安装Mock；取消的预览请求不会返回迟到回执", async () => {
-  vi.stubEnv("NODE_ENV", "production");
+  stubEnv("NODE_ENV", "production");
   expect(() =>
     installDevelopmentTransport({
       matches: () => true,
       request: async () => null,
     }),
   ).toThrow("disabled");
-  vi.stubEnv("NODE_ENV", "test");
+  stubEnv("NODE_ENV", "test");
   const controller = new AbortController();
   const remove = installDevelopmentTransport({
     matches: () => true,

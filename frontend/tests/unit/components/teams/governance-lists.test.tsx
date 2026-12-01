@@ -1,18 +1,26 @@
-import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import { AccountGovernanceLists } from "@/app/users/_components/account-governance-lists";
-import { GovernanceLists } from "@/components/teams/governance-lists";
-import {
-  Confirmation,
-  type ConfirmAction,
-} from "@/components/governance/confirmation";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { AccountGovernanceLists } =
+  require("@/app/users/_components/account-governance-lists") as typeof import("@/app/users/_components/account-governance-lists");
+const { GovernanceLists } =
+  require("@/components/teams/governance-lists") as typeof import("@/components/teams/governance-lists");
+import type { ConfirmAction } from "@/components/governance/confirmation";
+const { Confirmation } =
+  require("@/components/governance/confirmation") as typeof import("@/components/governance/confirmation");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 function View({ teamID }: { teamID?: string }) {
   const [action, setAction] = useState<ConfirmAction | null>(null);
   return (
@@ -33,12 +41,12 @@ function View({ teamID }: { teamID?: string }) {
 }
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it.each([undefined, "team"])(
   "%s 邀请撤销收集5～500字原因并经生成客户端提交",
   async (teamID) => {
-    vi.mocked(request).mockImplementation(async (url) =>
+    mockedFunction(request).mockImplementation(async (url) =>
       url.endsWith("/invitations") || url.endsWith("/account-invitations")
         ? {
             items: [
@@ -75,7 +83,7 @@ it.each([undefined, "team"])(
   },
 );
 it("重发邀请保留只有版本的合同，不要求原因", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     items: [
       {
         id: "invite",

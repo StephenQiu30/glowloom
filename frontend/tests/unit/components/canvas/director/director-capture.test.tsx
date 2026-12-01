@@ -1,10 +1,4 @@
-import { render } from "../../../../feedback";
-import {
-  activeDirectorScene,
-  migrateDirectorDocument,
-} from "@/components/canvas-editor/director/director-workspaces.ts";
 import { createElement, type ImgHTMLAttributes } from "react";
-import { afterEach, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -12,29 +6,31 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { getRequestContext, setCreationScope } from "@/lib/request";
-import {
-  DirectorCapture,
-  DirectorGallery,
-  bindDirectorCapture,
-} from "@/components/canvas-editor/director/director-capture.tsx";
-import {
-  emptyDirectorConfig,
-  newDirectorShot,
-  type Director,
-} from "@/components/canvas-editor/director/director-model.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-const api = vi.hoisted(() => ({
-  downloadMediaOriginal: vi.fn(),
-  uploadMediaAsset: vi.fn(),
-  getMediaPreview: vi.fn(),
-}));
-vi.mock("@/api/media", () => api);
-vi.mock("@/components/media/project-media", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
+
+const api = (() => ({
+  downloadMediaOriginal: mockFn(),
+  uploadMediaAsset: mockFn(),
+  getMediaPreview: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => api);
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
-// jsdom does not decode Next images; pixel decoding is covered by browser acceptance.
-vi.mock("next/image", () => ({
+
+jest.doMock("next/image", () => ({
+  __esModule: true,
   default: ({
     unoptimized: _unoptimized,
     ...props
@@ -43,11 +39,24 @@ vi.mock("next/image", () => ({
     return createElement("img", props);
   },
 }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { activeDirectorScene, migrateDirectorDocument } =
+  require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { DirectorCapture, DirectorGallery, bindDirectorCapture } =
+  require("@/components/canvas-editor/director/director-capture.tsx") as typeof import("@/components/canvas-editor/director/director-capture.tsx");
+import type { Director } from "@/components/canvas-editor/director/director-model.ts";
+const { emptyDirectorConfig, newDirectorShot } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.resetAllMocks();
-  vi.unstubAllGlobals();
+  resetTestMocks();
+  restoreGlobals();
 });
 const projectID = "10000000-0000-4000-8000-000000000001",
   nodeID = "10000000-0000-4000-8000-000000000002",
@@ -67,11 +76,11 @@ const output = (): Required<Omit<API.DirectorScreenshot, "kind">> => ({
 });
 function mount(withHistory = false) {
   const ExistingURL = URL;
-  vi.stubGlobal(
+  stubGlobal(
     "URL",
     class extends ExistingURL {
-      static createObjectURL = vi.fn(() => "blob:http://localhost/capture");
-      static revokeObjectURL = vi.fn();
+      static createObjectURL = mockFn(() => "blob:http://localhost/capture");
+      static revokeObjectURL = mockFn();
     },
   );
   const baseline = emptyDirectorConfig();
@@ -86,19 +95,19 @@ function mount(withHistory = false) {
         nodes: [{ id: nodeID, serviceData: { config: { director: current } } }],
       },
     }),
-    waitForSaved: vi.fn(async (check?: () => void) => {
+    waitForSaved: mockFn(async (check?: () => void) => {
       check?.();
       return { revision: "2" };
     }),
-    changeDirector: vi.fn((_id: string, next: Director) => {
+    changeDirector: mockFn((_id: string, next: Director) => {
       current = next;
     }),
   };
-  const capture = vi
-      .fn()
-      .mockResolvedValue(new Blob(["mocked-png-bytes"], { type: "image/png" })),
-    onError = vi.fn();
-  const onCommit = vi.fn((next: API.DirectorConfig) => {
+  const capture = mockFn().mockResolvedValue(
+      new Blob(["mocked-png-bytes"], { type: "image/png" }),
+    ),
+    onError = mockFn();
+  const onCommit = mockFn((next: API.DirectorConfig) => {
     current = next as Director;
     return true;
   });
@@ -110,7 +119,7 @@ function mount(withHistory = false) {
       scene={baseline}
       capture={capture}
       disabled={false}
-      onPause={vi.fn()}
+      onPause={mockFn()}
       onError={onError}
       onCommit={withHistory ? onCommit : undefined}
     />,
@@ -270,10 +279,10 @@ function gallery() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    change: vi.fn((next: typeof document) => {
+    change: mockFn((next: typeof document) => {
       document = next;
     }),
-    waitForSavedSnapshot: vi.fn<CanvasYjsLiveSession["waitForSavedSnapshot"]>(
+    waitForSavedSnapshot: jest.fn<CanvasYjsLiveSession["waitForSavedSnapshot"]>(
       async () => ({ document: { revision: "2" }, graphHash: "accepted" }),
     ),
   };
@@ -282,7 +291,7 @@ function gallery() {
     client: client as unknown as CanvasYjsLiveSession,
     nodeID,
   };
-  const onChange = vi.fn();
+  const onChange = mockFn();
   const element = (scene: Director) => (
     <DirectorGallery
       {...scope}
@@ -353,9 +362,9 @@ it.each(["关闭弹窗", "切换空间"])("%s 即取消镜头原件下载", asyn
     fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
   else act(() => setCreationScope("new-space"));
 
-  expect.soft(signal.aborted).toBe(true);
-  expect.soft(screen.queryByRole("dialog")).toBeNull();
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click");
   try {
     await act(async () => result.resolve(new Blob(["original"])));
     expect(click).not.toHaveBeenCalled();
@@ -380,8 +389,8 @@ it("画布换代会取消添加核验，旧回执不得添加画布节点", asyn
   fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
   const signal = api.getMediaPreview.mock.calls[0][1].signal;
   act(setEpoch);
-  expect.soft(signal.aborted).toBe(true);
-  expect.soft(screen.queryByRole("dialog")).toBeNull();
+  expect(signal.aborted).toBe(true);
+  expect(screen.queryByRole("dialog")).toBeNull();
   await act(async () => result.resolve(previewGrant()));
   expect(client.change).not.toHaveBeenCalled();
 });
@@ -417,12 +426,10 @@ it("写权失效只取消添加，镜头素材仍可下载", async () => {
   fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
   const signal = api.getMediaPreview.mock.calls[0][1].signal;
   act(setReadOnly);
-  expect.soft(signal.aborted).toBe(true);
-  expect
-    .soft(
-      screen.getByRole<HTMLButtonElement>("button", { name: "下载" }).disabled,
-    )
-    .toBe(false);
+  expect(signal.aborted).toBe(true);
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "下载" }).disabled,
+  ).toBe(false);
   await act(async () => result.resolve(previewGrant()));
   expect(client.change).not.toHaveBeenCalled();
 });
@@ -543,7 +550,7 @@ it.each(["重开", "切换镜头后重开", "重新进入导演台"])(
         .getAttribute("aria-checked"),
     ).toBe("true");
     await act(async () => second.resolve(saved));
-    expect(client.change).toHaveBeenCalledOnce();
+    expect(client.change).toHaveBeenCalledTimes(1);
     expect(client.getSnapshot().document.nodes.map((node) => node.id)).toEqual(
       accepted,
     );
@@ -610,21 +617,21 @@ it.each([
   "downloads %s using actual %s without renaming the saved shot",
   async (name, mime, expected) => {
     const ExistingURL = URL;
-    vi.stubGlobal(
+    stubGlobal(
       "URL",
       class extends ExistingURL {
-        static createObjectURL = vi.fn(() => "blob:http://localhost/output");
-        static revokeObjectURL = vi.fn();
+        static createObjectURL = mockFn(() => "blob:http://localhost/output");
+        static revokeObjectURL = mockFn();
       },
     );
     const scene = emptyDirectorConfig();
     scene.shots[0].screenshots = [{ ...output(), name, kind: "video" }];
-    const onChange = vi.fn();
+    const onChange = mockFn();
     api.downloadMediaOriginal.mockResolvedValue(
       new Blob(["decoded media"], { type: mime }),
     );
     const names: string[] = [];
-    const click = vi
+    const click = jest
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(function (this: HTMLAnchorElement) {
         names.push(this.download);

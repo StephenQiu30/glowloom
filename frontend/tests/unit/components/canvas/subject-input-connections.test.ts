@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   connectCanvasSubjectSources,
   detachSubjectSources,
@@ -16,6 +15,8 @@ import {
   captureCanvasSelection,
   instantiateCanvasClipboard,
 } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 const projectID = "22222222-2222-4222-8222-222222222222";
 function fixture(kinds = ["image"]) {

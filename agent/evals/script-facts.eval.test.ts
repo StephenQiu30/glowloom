@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
 import { scoreScriptFacts } from './script-facts.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 const source = {
   id: '剧本',

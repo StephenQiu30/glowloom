@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
   canSubmitConversation,
@@ -6,6 +5,9 @@ import {
   mergeRun,
   budgetMicros,
 } from "@/components/conversations/conversation-state";
+
+import { expect, it } from "@jest/globals";
+
 const model = {
   key: "planner",
   status: "active",

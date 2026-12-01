@@ -1,5 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
@@ -7,11 +12,11 @@ const path = `operations/${id}/text`;
 const context = (value = path) => ({
   params: Promise.resolve({ path: value.split("/") }),
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 
 it("forwards the complete original text with its session and project authorization", async () => {
   const text = "完整正文".repeat(20000);
-  const fetcher = vi.fn().mockResolvedValue(
+  const fetcher = mockFn().mockResolvedValue(
     new Response(text, {
       headers: {
         "Content-Type": "text/plain; charset=utf-8",
@@ -20,7 +25,7 @@ it("forwards the complete original text with its session and project authorizati
       },
     }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(`http://localhost/api/${path}?project_id=${project}`, {
       headers: {
@@ -39,7 +44,7 @@ it("forwards the complete original text with its session and project authorizati
   expect(response.headers.get("Content-Type")).toContain("text/plain");
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher).toHaveBeenCalledTimes(1);
   const [url, options] = fetcher.mock.calls[0];
   expect((url as URL).pathname).toBe(`/api/${path}`);
   expect((url as URL).searchParams.toString()).toBe(`project_id=${project}`);
@@ -50,22 +55,22 @@ it("forwards the complete original text with its session and project authorizati
 });
 
 it("keeps backend authorization failures and never invents downloadable text", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response('{"code":"forbidden"}', { status: 403 }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response('{"code":"forbidden"}', { status: 403 }),
+  );
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(`http://localhost/api/${path}?project_id=${project}`),
     context(),
   );
   expect(response.status).toBe(403);
   expect(await response.json()).toEqual({ code: "forbidden" });
-  expect(fetcher).toHaveBeenCalledOnce();
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it("rejects extra query authority, duplicate project, writes and nested text routes locally", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const query of [
     `project_id=${project}&project_id=${id}`,
     `project_id=${project}&actor_id=${id}`,

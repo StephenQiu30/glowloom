@@ -6,31 +6,33 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Button } from "@/components/ui/button";
-import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
-import { ConversationProvider } from "@/components/conversations/conversation-context";
-import { HomeCreation } from "@/app/_components/home-creation";
 import type { RichGeneration } from "@/components/generation/rich-generation";
 
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const state = (() => ({
   session: null as { actor: { id: string } } | null,
-  save: vi.fn<() => Promise<boolean>>(),
+  save: jest.fn<() => Promise<boolean>>(),
   opened: [] as { capability: string; draftID?: string }[],
-  login: vi.fn(),
+  login: mockFn(),
   projectID: "test-project",
   generatedID: undefined as string | undefined,
-}));
-vi.mock("@/components/auth/session", () => ({
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     selected: { id: "22222222-2222-4222-8222-222222222222", writable: true },
   }),
 }));
-vi.mock("@/api/projects", () => ({
-  ensureIndependentCreation: vi.fn(async () => ({
+
+jest.doMock("@/api/projects", () => ({
+  ensureIndependentCreation: mockFn(async () => ({
     id: "33333333-3333-4333-8333-333333333333",
     canvas_id: null,
     name: "独立创作",
@@ -40,20 +42,28 @@ vi.mock("@/api/projects", () => ({
     update_time: "2026-11-06T00:00:00Z",
   })),
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
+
+jest.doMock("@/components/layout/basic-layout", () => ({
   useLoginDialog: () => state.login,
 }));
-vi.mock("@/components/projects/new-canvas-button", () => ({
+
+jest.doMock("@/components/projects/new-canvas-button", () => ({
   NewCanvasButton: () => <Button>新建画布</Button>,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
+}));
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: (loader: () => unknown) =>
     loader.toString().includes("conversation-workspace")
       ? ConversationWorkspace
       : WorkspaceStub,
 }));
-vi.mock("@/components/projects/project-picker", () => ({
+
+jest.doMock("@/components/projects/project-picker", () => ({
   ProjectPicker: ({
     onChange,
     disabled,
@@ -72,6 +82,16 @@ vi.mock("@/components/projects/project-picker", () => ({
     </Button>
   ),
 }));
+
+const { Button } =
+  require("@/components/ui/button") as typeof import("@/components/ui/button");
+const { ConversationWorkspace } =
+  require("@/components/conversations/conversation-workspace") as typeof import("@/components/conversations/conversation-workspace");
+const { ConversationProvider } =
+  require("@/components/conversations/conversation-context") as typeof import("@/components/conversations/conversation-context");
+const { HomeCreation } =
+  require("@/app/_components/home-creation") as typeof import("@/app/_components/home-creation");
+
 function WorkspaceStub(props: React.ComponentProps<typeof RichGeneration>) {
   const { onCloseGuard } = props;
   useEffect(() => {
@@ -153,7 +173,7 @@ it("使用紧凑类型菜单，游客切换输入不丢失且没有推荐技能�
   await tab("图片生成");
   expect(screen.getByLabelText("创作提示词").textContent).toBe("保留这段想法");
   fireEvent.click(screen.getByRole("button", { name: "开始生成" }));
-  expect(state.login).toHaveBeenCalledOnce();
+  expect(state.login).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText("推荐提示技能")).toBeNull();
   expect(state.opened).toEqual([]);
 });
@@ -166,7 +186,7 @@ it("访客发送 Agent 对话时打开登录", async () => {
     clipboardData: { files: [], getData: () => "海边海报" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
-  expect(state.login).toHaveBeenCalledOnce();
+  expect(state.login).toHaveBeenCalledTimes(1);
 });
 
 it("保存未确认禁止切换，确认后按类型恢复原草稿指针", async () => {
@@ -175,7 +195,7 @@ it("保存未确认禁止切换，确认后按类型恢复原草稿指针", asyn
   await screen.findByText("image 富文本编辑器");
   state.save.mockResolvedValue(false);
   await tab("视频生成");
-  await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+  await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
   expect(screen.getByText("image 富文本编辑器")).toBeTruthy();
   expect(state.opened).toHaveLength(1);
   state.save.mockResolvedValue(true);

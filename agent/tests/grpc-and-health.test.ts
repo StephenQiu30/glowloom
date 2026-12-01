@@ -3,7 +3,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { InMemoryEventBus } from '../src/sessions/event-bus.js';
 import { builtinSkillCatalog } from '../src/skills/catalog.js';
 import { SkillRegistry } from '../src/skills/loader.js';
@@ -21,6 +20,8 @@ import {
   startHealthServer,
   type HealthServer,
 } from '../src/transport/health-server.js';
+
+import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
 
 const serviceToken = 't'.repeat(32);
 

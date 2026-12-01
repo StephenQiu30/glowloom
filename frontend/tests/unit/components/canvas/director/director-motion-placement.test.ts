@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
 import { placeDirectorMotionClip } from "@/components/canvas-editor/director/director-motion-model.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const clip = (
   id: string,
   start: number,

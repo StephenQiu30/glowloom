@@ -6,17 +6,19 @@ import {
   screen,
 } from "@testing-library/react";
 import type { ComponentProps, ReactNode } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import { CanvasDirectorWorkspace } from "@/components/canvas-editor/director/canvas-director-workspace.tsx";
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
 import type { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
 
-const captured = vi.hoisted(() => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const captured = (() => ({
   viewport: null as ComponentProps<typeof DirectorViewport> | null,
-}));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
-// This regression exercises the workspace playback clock, not Radix focus layout.
-vi.mock("@/components/ui/dialog", () => ({
+}))();
+
+jest.doMock("@/hooks/use-mobile", () => ({ useIsMobile: () => true }));
+
+jest.doMock("@/components/ui/dialog", () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) =>
     open ? children : null,
   DialogContent: ({ children }: { children: ReactNode }) => (
@@ -27,35 +29,49 @@ vi.mock("@/components/ui/dialog", () => ({
     <p>{children}</p>
   ),
 }));
-vi.mock("@/api/canvases", () => ({
-  readDirectorRecovery: vi.fn().mockResolvedValue({ draft: null }),
+
+jest.doMock("@/api/canvases", () => ({
+  readDirectorRecovery: mockFn().mockResolvedValue({ draft: null }),
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-project-assets.tsx",
   () => ({
     DirectorProjectAssets: () => null,
   }),
 );
-vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
-  DirectorViewport: (props: ComponentProps<typeof DirectorViewport>) => {
-    captured.viewport = props;
-    return null;
-  },
-}));
-vi.mock("@/components/canvas-editor/director/director-capture.tsx", () => ({
+
+jest.doMock(
+  "@/components/canvas-editor/director/director-viewport.tsx",
+  () => ({
+    DirectorViewport: (props: ComponentProps<typeof DirectorViewport>) => {
+      captured.viewport = props;
+      return null;
+    },
+  }),
+);
+
+jest.doMock("@/components/canvas-editor/director/director-capture.tsx", () => ({
   DirectorCapture: () => null,
   DirectorGallery: () => null,
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-view-preferences.ts",
   () => ({
     directorHelpSeen: () => true,
     markDirectorHelpSeen: () => {},
   }),
 );
+
+const { CanvasDirectorWorkspace } =
+  require("@/components/canvas-editor/director/canvas-director-workspace.tsx") as typeof import("@/components/canvas-editor/director/canvas-director-workspace.tsx");
+const { emptyDirectorConfig } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 
 it.each([
@@ -66,14 +82,14 @@ it.each([
   "播放完整路径预演，取消或换代后还原正式场景（%j）",
   async ({ loop, restore }) => {
     let frame: FrameRequestCallback | undefined;
-    vi.spyOn(performance, "now").mockReturnValue(0);
-    vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(
-      (callback: FrameRequestCallback) => {
+    jest.spyOn(performance, "now").mockReturnValue(0);
+    jest
+      .spyOn(globalThis, "requestAnimationFrame")
+      .mockImplementation((callback: FrameRequestCallback) => {
         frame = callback;
         return 1;
-      },
-    );
-    vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
+      });
+    jest.spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => {});
     const scene = { ...emptyDirectorConfig(), mode: "dynamic" as const };
     scene.shots[0].duration = 1;
     let snapshot = {
@@ -95,7 +111,7 @@ it.each([
       getSnapshot: () => snapshot,
       getDocumentEpoch: () => epoch,
       retainedDirector: () => null,
-      changeDirector: vi.fn(),
+      changeDirector: mockFn(),
     };
     render(
       <CanvasDirectorWorkspace

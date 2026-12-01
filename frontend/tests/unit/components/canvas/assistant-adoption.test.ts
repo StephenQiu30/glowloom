@@ -1,11 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createCanvasAssistantAdoption } from "@/components/canvas/assistant/canvas-assistant-adoption";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
-import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { getRequestContext } from "@/lib/request";
-const api = vi.hoisted(() => ({ operation: vi.fn(), media: vi.fn() }));
-vi.mock("@/api/operations", () => ({ getOperation: api.operation }));
-vi.mock("@/api/media", () => ({ getMediaPreview: api.media }));
+
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ operation: mockFn(), media: mockFn() }))();
+
+jest.doMock("@/api/operations", () => ({ getOperation: api.operation }));
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: api.media }));
+
+const { createCanvasAssistantAdoption } =
+  require("@/components/canvas/assistant/canvas-assistant-adoption") as typeof import("@/components/canvas/assistant/canvas-assistant-adoption");
+const { CanvasYjsLiveSession } =
+  require("@/components/canvas/yjs-live-session") as typeof import("@/components/canvas/yjs-live-session");
+const { getRequestContext } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = "e4647966-7348-4a34-a677-bcb46cc23403",
   operation = "e4647966-7348-4a34-a677-bcb46cc23404",
   output = "e4647966-7348-4a34-a677-bcb46cc23405";
@@ -28,17 +39,17 @@ function client() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    canAccept: vi.fn(() => true),
-    change: vi.fn((next: CanvasEditorState) => {
+    canAccept: mockFn(() => true),
+    change: mockFn((next: CanvasEditorState) => {
       graph = next;
     }),
-    waitForSaved: vi.fn(async (check?: () => void) => {
+    waitForSaved: mockFn(async (check?: () => void) => {
       check?.();
       return {};
     }),
   };
   return {
-    port: port as unknown as CanvasYjsLiveSession,
+    port: port as unknown as InstanceType<typeof CanvasYjsLiveSession>,
     mocks: port,
     graph: () => graph,
     epoch: (value: string) => {
@@ -48,7 +59,7 @@ function client() {
   };
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   api.operation.mockResolvedValue({
     id: operation,
     project_id: project,

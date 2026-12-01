@@ -6,12 +6,20 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SubjectNodeMedia } from "@/components/canvas-editor/subject/subject-node-media";
-import { setCreationScope } from "@/lib/request";
 
-const api = vi.hoisted(() => ({ preview: vi.fn() }));
-vi.mock("@/api/media", () => ({ getMediaPreview: api.preview }));
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../../test-mocks";
+
+const api = (() => ({ preview: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: api.preview }));
+
+const { SubjectNodeMedia } =
+  require("@/components/canvas-editor/subject/subject-node-media") as typeof import("@/components/canvas-editor/subject/subject-node-media");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const projectID = "11111111-1111-4111-8111-111111111111";
 const assetID = "22222222-2222-4222-8222-222222222222";
 const base = Date.parse("2026-11-30T00:00:00Z");
@@ -47,14 +55,14 @@ function player(
 
 beforeEach(() => {
   setCreationScope("current");
-  vi.spyOn(Date, "now").mockReturnValue(base);
-  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  jest.spyOn(Date, "now").mockReturnValue(base);
+  jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
   setCreationScope(null);
   api.preview.mockReset();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 
 it("卡片和设置共享在途读取，最后一个消费者离开后结束授权", async () => {
@@ -62,7 +70,7 @@ it("卡片和设置共享在途读取，最后一个消费者离开后结束授�
   api.preview.mockReturnValueOnce(pending.promise);
   const card = render(player("卡片"));
   const dialog = render(player("设置"));
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   const signal = api.preview.mock.calls[0][1].signal;
   dialog.unmount();
   expect(signal.aborted).toBe(false);
@@ -71,7 +79,7 @@ it("卡片和设置共享在途读取，最后一个消费者离开后结束授�
   expect(screen.getByLabelText("卡片")).toHaveProperty("src", url);
   const reopened = render(player("重开的设置"));
   const reopenedPlayer = await screen.findByLabelText("重开的设置");
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
   card.unmount();
   expect(signal.aborted).toBe(false);
   reopened.unmount();
@@ -92,7 +100,7 @@ it("新设置不会使用已过期签名，原播放器仍可使用缓冲内容"
   render(player("卡片"));
   const card = await screen.findByLabelText("卡片");
   expect(card).toHaveProperty("src", oldURL);
-  vi.mocked(Date.now).mockReturnValue(base + 31_000);
+  mockedFunction(Date.now).mockReturnValue(base + 31_000);
   render(player("设置"));
   expect(await screen.findByLabelText("设置")).toHaveProperty("src", newURL);
   expect(card).toHaveProperty("src", oldURL);
@@ -146,7 +154,7 @@ it.each(["audio", "video"] as const)(
     render(player("项目音视频", kind));
     const first = await screen.findByLabelText<HTMLMediaElement>("项目音视频");
     expect(first.src).toBe(oldURL);
-    vi.mocked(Date.now).mockReturnValue(base + 31_000);
+    mockedFunction(Date.now).mockReturnValue(base + 31_000);
     first.currentTime = 12;
     if (kind === "audio") {
       Object.defineProperty(first, "readyState", { value: 2 });

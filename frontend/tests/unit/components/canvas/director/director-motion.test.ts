@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   AnimationClip,
   Bone,
@@ -18,6 +17,9 @@ import {
   readDirector,
   type DirectorObject,
 } from "@/components/canvas-editor/director/director-model.ts";
+
+import { expect, it } from "@jest/globals";
+
 function fixture() {
   const object = editDirector(emptyDirectorConfig(), {
     type: "add-object",

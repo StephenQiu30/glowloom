@@ -6,79 +6,99 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CanvasSubjectNode } from "@/components/canvas-editor/subject/canvas-subject-node.tsx";
-import {
-  CanvasMediaSelectionContext,
-  type CanvasMediaSelection,
-} from "@/components/canvas-editor/lib/canvas-media-selection.ts";
-import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
-import {
-  setSubjectConfig,
-  subjectConfig,
-} from "@/components/canvas-editor/subject/subject-node-state.ts";
-import { SubjectNodeMedia } from "@/components/canvas-editor/subject/subject-node-media.tsx";
 import type {
   CanvasYjsLiveSession,
   YjsView,
 } from "@/components/canvas/yjs-live-session";
-import { RequestError, setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  preview: vi.fn(),
-  list: vi.fn(),
-  version: vi.fn(),
-  voiceOptions: vi.fn(),
-  createVoice: vi.fn(),
-  voiceCommand: vi.fn(),
-  readVoice: vi.fn(),
-  createTransfer: vi.fn(),
-  readTransfer: vi.fn(),
-  mediaList: vi.fn(),
-  mediaItem: vi.fn(),
-  project: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, useFakeClock } from "../../../../test-mocks";
+
+const api = (() => ({
+  preview: mockFn(),
+  list: mockFn(),
+  version: mockFn(),
+  voiceOptions: mockFn(),
+  createVoice: mockFn(),
+  voiceCommand: mockFn(),
+  readVoice: mockFn(),
+  createTransfer: mockFn(),
+  readTransfer: mockFn(),
+  mediaList: mockFn(),
+  mediaItem: mockFn(),
+  project: mockFn(),
+}))();
+
+const success = (() => mockFn())();
+
+jest.doMock("@/components/feedback/notification", () => ({
+  toast: { success },
 }));
-const success = vi.hoisted(() => vi.fn());
-vi.mock("@/components/feedback/notification", () => ({ toast: { success } }));
-vi.mock("@/api/media", () => ({
+
+jest.doMock("@/api/media", () => ({
   getMediaPreview: api.preview,
   createMediaTransfer: api.createTransfer,
   getMediaTransfer: api.readTransfer,
   listMediaLibrary: api.mediaList,
   getMediaLibraryItem: api.mediaItem,
 }));
-vi.mock("@/api/projects", () => ({ getProject: api.project }));
-vi.mock("@/api/subjects", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/subjects")>()),
+
+jest.doMock("@/api/projects", () => ({ getProject: api.project }));
+
+jest.doMock("@/api/subjects", () => ({
+  ...jest.requireActual<typeof import("@/api/subjects")>("@/api/subjects"),
   listSubjects: api.list,
   getSubjectVersion: api.version,
-  getSubjectMedia: vi.fn(async () => new Blob(["fixture"])),
+  getSubjectMedia: mockFn(async () => new Blob(["fixture"])),
   listSubjectVoiceOptions: api.voiceOptions,
   createSubjectVoiceJob: api.createVoice,
   getSubjectVoiceCommand: api.voiceCommand,
   getSubjectVoiceJob: api.readVoice,
 }));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
-vi.mock("@/components/feedback/feedback-toast", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
+  default: () => () => null,
+}));
+
+jest.doMock("@/components/feedback/feedback-toast", () => ({
   FeedbackToast: ({ message }: { message: string }) => (
     <p role="alert">{message}</p>
   ),
 }));
+
+const { CanvasSubjectNode } =
+  require("@/components/canvas-editor/subject/canvas-subject-node.tsx") as typeof import("@/components/canvas-editor/subject/canvas-subject-node.tsx");
+import type { CanvasMediaSelection } from "@/components/canvas-editor/lib/canvas-media-selection.ts";
+const { CanvasMediaSelectionContext } =
+  require("@/components/canvas-editor/lib/canvas-media-selection.ts") as typeof import("@/components/canvas-editor/lib/canvas-media-selection.ts");
+const { registerBuiltinNodes } =
+  require("@/components/canvas-editor/nodes/builtin-nodes.tsx") as typeof import("@/components/canvas-editor/nodes/builtin-nodes.tsx");
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+const { setSubjectConfig, subjectConfig } =
+  require("@/components/canvas-editor/subject/subject-node-state.ts") as typeof import("@/components/canvas-editor/subject/subject-node-state.ts");
+const { SubjectNodeMedia } =
+  require("@/components/canvas-editor/subject/subject-node-media.tsx") as typeof import("@/components/canvas-editor/subject/subject-node-media.tsx");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 registerBuiltinNodes();
 beforeEach(() => {
   setCreationScope("scope");
-  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.useRealTimers();
+  jest.useRealTimers();
   for (const mock of Object.values(api)) mock.mockReset();
   success.mockReset();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 function setup(
-  select: CanvasMediaSelection | null = vi.fn(
+  select: CanvasMediaSelection | null = mockFn(
     async () => null as ReturnType<typeof createCanvasNode> | null,
   ),
 ) {
@@ -104,7 +124,7 @@ function setup(
       config: item.serviceData?.config,
     })),
   });
-  const waitForSaved = vi.fn<
+  const waitForSaved = jest.fn<
     (_check?: () => void, _signal?: AbortSignal) => Promise<API.DocumentDTO>
   >(async () => receipt());
   const client = {
@@ -116,7 +136,7 @@ function setup(
     getDocumentEpoch: () => epoch,
     canAccept: () => view.writable && !view.migration,
     waitForSaved,
-    waitForSavedSnapshot: vi.fn(
+    waitForSavedSnapshot: mockFn(
       async (
         check?: () => void,
         signal?: AbortSignal,
@@ -128,7 +148,7 @@ function setup(
         return { document, graphHash: "fixture" };
       },
     ),
-    change: vi.fn((document: NonNullable<YjsView["document"]>) => {
+    change: mockFn((document: NonNullable<YjsView["document"]>) => {
       view = { ...view, document };
       listeners.forEach((f) => f());
     }),
@@ -271,7 +291,7 @@ it.each([false, true])(
     api.voiceCommand.mockResolvedValue({ state: "unrecorded" });
     openSettings();
     fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
-    await waitFor(() => expect(api.createVoice).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.createVoice).toHaveBeenCalledTimes(1));
     const [body, request] = api.createVoice.mock.calls[0];
     closeSettings();
     expect(request.signal.aborted).toBe(true);
@@ -288,11 +308,11 @@ it.each([false, true])(
         { key: request.headers["Idempotency-Key"] },
         expect.anything(),
       );
-      expect(api.createVoice).toHaveBeenCalledOnce();
+      expect(api.createVoice).toHaveBeenCalledTimes(1);
       closeSettings();
       openSettings();
       fireEvent.click(screen.getByRole("button", { name: "重试生成" }));
-      expect(api.voiceCommand).toHaveBeenCalledOnce();
+      expect(api.voiceCommand).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(api.createVoice).toHaveBeenCalledTimes(2));
       expect(api.createVoice.mock.calls[1][0]).toEqual(body);
       expect(api.createVoice.mock.calls[1][1].headers).toEqual(request.headers);
@@ -307,7 +327,7 @@ it("重开时以已知配音任务 ID 查证，失去写权限同步中断读取
   api.readVoice.mockReturnValue(pending.promise);
   openSettings();
   fireEvent.click(screen.getByRole("button", { name: "智能配音" }));
-  await waitFor(() => expect(api.createVoice).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.createVoice).toHaveBeenCalledTimes(1));
   closeSettings();
   openSettings();
   expect(api.readVoice).not.toHaveBeenCalled();
@@ -405,8 +425,8 @@ it("关闭未保存的草稿后显式恢复音频，删除并保存会结束已�
     screen.queryByRole("button", { name: "恢复读取原音频转移" }),
   ).toBeNull();
   expect(screen.queryByRole("textbox", { name: "音色名称" })).toBeNull();
-  expect(api.createVoice).toHaveBeenCalledOnce();
-  expect(api.createTransfer).toHaveBeenCalledOnce();
+  expect(api.createVoice).toHaveBeenCalledTimes(1);
+  expect(api.createTransfer).toHaveBeenCalledTimes(1);
 });
 it.each([
   ["改名", "空间退休"],
@@ -449,8 +469,8 @@ it.each([
       screen.getByRole("button", { name: "移除主媒体并清除主体" }),
     );
   }
-  expect(h.client.change).toHaveBeenCalledOnce();
-  expect(h.client.waitForSaved).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
+  expect(h.client.waitForSaved).toHaveBeenCalledTimes(1);
   const signal = h.client.waitForSaved.mock.calls[0][1];
   await act(async () => {
     if (retirement === "空间退休") setCreationScope(null);
@@ -459,7 +479,7 @@ it.each([
     pending.resolve({});
   });
   expect(success).not.toHaveBeenCalled();
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   if (action === "改名") expect(h.current().title).toBe("新名称");
   else expect(subjectConfig(h.current())).toEqual({ version: 1 });
 });
@@ -472,7 +492,7 @@ it("画布 epoch 变化停止当前保存等待并保留输入，旧等待不报
   fireEvent.change(input, { target: { value: "新名称" } });
   fireEvent.keyDown(input, { key: "Enter" });
   const checkEpoch = h.client.waitForSaved.mock.calls[0][0];
-  expect(checkEpoch).toBeTypeOf("function");
+  expect(typeof checkEpoch).toBe("function");
   await act(async () => {
     h.epoch();
     try {
@@ -481,7 +501,7 @@ it("画布 epoch 变化停止当前保存等待并保留输入，旧等待不报
       pending.reject(error);
     }
   });
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("textbox", { name: "主体名称" })).toHaveProperty(
     "value",
@@ -503,7 +523,7 @@ it("空间退休同步中止主体卡片的固定版本读取", async () => {
     const document = h.client.getSnapshot().document!;
     h.client.change({ ...document, nodes: [setSubjectConfig(h.node, pin)] });
   });
-  await waitFor(() => expect(api.version).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.version).toHaveBeenCalledTimes(1));
   const signal = api.version.mock.calls[0][1].signal as AbortSignal;
   await act(async () => {
     setCreationScope(null);
@@ -547,10 +567,10 @@ it("空间退休同步撤下已经读到的项目媒体预览", async () => {
     expect(signal.aborted).toBe(true);
   });
   expect(screen.queryByRole("img", { name: "项目媒体" })).toBeNull();
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
 });
 it("主体导入在搜索消抖期间退休，关闭旧弹窗且不发查询", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  useFakeClock(["setTimeout", "clearTimeout"]);
   setCreationScope("scope");
   api.list.mockReturnValue(new Promise(() => {}));
   setup();
@@ -559,7 +579,7 @@ it("主体导入在搜索消抖期间退休，关闭旧弹窗且不发查询", a
   fireEvent.change(search, { target: { value: "旧空间关键词" } });
   await act(async () => {
     setCreationScope(null);
-    await vi.advanceTimersByTimeAsync(250);
+    await jest.advanceTimersByTimeAsync(250);
   });
   expect(api.list).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
@@ -610,8 +630,8 @@ it("已提交主体导入时，空间退休只取消本地保存等待", async (
   const h = await selectSubjectForImport();
   h.client.waitForSaved.mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("button", { name: "导入" }));
-  await waitFor(() => expect(h.client.waitForSaved).toHaveBeenCalledOnce());
-  expect(h.client.change).toHaveBeenCalledOnce();
+  await waitFor(() => expect(h.client.waitForSaved).toHaveBeenCalledTimes(1));
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
   const signal = h.client.waitForSaved.mock.calls[0][1];
   await act(async () => {
@@ -621,7 +641,7 @@ it("已提交主体导入时，空间退休只取消本地保存等待", async (
   });
   expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull();
   expect(screen.queryByText("fixture late save error")).toBeNull();
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).version_id).toBe(h.subject.version_id);
 });
 
@@ -650,7 +670,7 @@ it("保存恢复验原节点版本，旧图保持弹窗并且不重复写入", a
     fireEvent.click(submit);
   });
   await screen.findByText("保存尚未确认");
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(
     screen.getByRole("checkbox", { name: "选择主体 待导入主体" }),
   ).toHaveProperty("disabled", true);
@@ -661,7 +681,7 @@ it("保存恢复验原节点版本，旧图保持弹窗并且不重复写入", a
     expect(screen.queryByRole("dialog", { name: "主体导入" })).toBeNull(),
   );
   expect(h.client.waitForSaved).toHaveBeenCalledTimes(3);
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 it("卡片名称和描述各写入一次原节点，Escape不保存，输入法Enter不提交", async () => {
   const h = setup();
@@ -739,10 +759,10 @@ it("卡片直选不可用时打开设置并显示原因", async () => {
 it("空间退休同步取消主体设置的画布选择", async () => {
   const pending =
     Promise.withResolvers<Awaited<ReturnType<CanvasMediaSelection>>>();
-  const select = vi.fn<CanvasMediaSelection>(() => pending.promise);
+  const select = jest.fn<CanvasMediaSelection>(() => pending.promise);
   const h = setup(select);
   fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
-  await waitFor(() => expect(select).toHaveBeenCalledOnce());
+  await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
   const signal = select.mock.calls[0][2];
   await act(async () => {
     setCreationScope(null);
@@ -764,7 +784,7 @@ it.each(["空间退休", "卡片卸载"])(
       target: { value: "主体设置名称" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
-    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.client.change).toHaveBeenCalledTimes(1);
     const signal = h.client.waitForSaved.mock.calls[0][1];
     await act(async () => {
       if (retirement === "空间退休") setCreationScope(null);
@@ -772,7 +792,7 @@ it.each(["空间退休", "卡片卸载"])(
       expect(signal?.aborted).toBe(true);
       pending.resolve({});
     });
-    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.client.change).toHaveBeenCalledTimes(1);
     expect(h.current().title).toBe("主体设置名称");
     expect(screen.queryByRole("dialog", { name: "编辑画布主体" })).toBeNull();
   },
@@ -790,7 +810,7 @@ it("主体设置保存失败后只检查回执，成功后关闭", async () => {
   fireEvent.click(screen.getByRole("button", { name: "检查保存状态" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(h.client.waitForSaved).toHaveBeenCalledTimes(2);
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 
 it.each(["卡片改名", "设置标题", "设置主体配置"])(
@@ -809,7 +829,7 @@ it.each(["卡片改名", "设置标题", "设置主体配置"])(
     if (entry === "卡片改名") fireEvent.keyDown(input, { key: "Enter" });
     else fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
     const ownReceipt = h.receipt();
-    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.client.change).toHaveBeenCalledTimes(1);
     await act(async () => {
       if (entry === "设置主体配置") {
         const changed = h.receipt();
@@ -840,7 +860,7 @@ it.each(["卡片改名", "设置标题", "设置主体配置"])(
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "主体名称" })).toBeNull(),
     );
-    expect(h.client.change).toHaveBeenCalledOnce();
+    expect(h.client.change).toHaveBeenCalledTimes(1);
     expect(h.client.waitForSaved).toHaveBeenCalledTimes(2);
   },
 );
@@ -854,11 +874,11 @@ it("清除主媒体前的配置回执不能确认移除，检查原回执不再�
     "画布保存结果尚未确认",
   );
   expect(success).not.toHaveBeenCalled();
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "检查移除状态" }));
   await waitFor(() => expect(success).toHaveBeenCalledWith("主体引用已移除"));
   expect(screen.queryByRole("button", { name: "检查移除状态" })).toBeNull();
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 
 it("保存等待中按 Escape 保留原输入，等待结束后可关闭检查", async () => {
@@ -881,7 +901,7 @@ it("保存等待中按 Escape 保留原输入，等待结束后可关闭检查",
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "编辑主体名称" }),
   );
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 
 it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", async () => {
@@ -947,7 +967,7 @@ it("音色名称为空时仍可移除辅助媒体，校验留在保存入口", a
   fireEvent.change(name, { target: { value: "新的音色" } });
   fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).local).toMatchObject({
     references: [],
     voice: { name: "新的音色", media: voice.media },
@@ -971,12 +991,12 @@ it("主体设置在 epoch 变化后保留内容并忽略旧保存回执", async 
   });
   expect(screen.getByRole("alert").textContent).toContain("请重新打开主体编辑");
   expect((name as HTMLInputElement).value).toBe("主体设置名称");
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
 });
 
 it("设置内取消画布选择后恢复来源按钮焦点", async () => {
   const pending = Promise.withResolvers<null>();
-  const select = vi.fn<CanvasMediaSelection>(() => pending.promise);
+  const select = jest.fn<CanvasMediaSelection>(() => pending.promise);
   const h = setup(select);
   fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
   fireEvent.click(screen.getByRole("button", { name: "从画布添加" }));
@@ -996,7 +1016,7 @@ function setupCanvasImageSelection() {
     node_action: "resource",
     media_ref: { asset_id: assetID },
   };
-  const select = vi.fn<CanvasMediaSelection>(async () => source);
+  const select = jest.fn<CanvasMediaSelection>(async () => source);
   const h = setup(select);
   act(() => h.addSource(source));
   const asset = { id: assetID, project_id: h.pid, revision: 1, kind: "image" };
@@ -1008,7 +1028,7 @@ it("空间退休中止正在读取的画布素材预览并丢弃迟到回执", a
   const pending = Promise.withResolvers<{ asset: API.AssetSummary }>();
   api.preview.mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("button", { name: "从画布选择" }));
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   const signal = api.preview.mock.calls[0][1].signal;
   await act(async () => {
     setCreationScope(null);
@@ -1049,7 +1069,7 @@ it("卡片直选失败后，设置内重新选择只修改草稿或恢复来源�
   expect(h.client.change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "保存到画布" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(h.client.change).toHaveBeenCalledOnce();
+  expect(h.client.change).toHaveBeenCalledTimes(1);
   expect(subjectConfig(h.current()).local?.primary?.asset_id).toBe(h.asset.id);
 });
 

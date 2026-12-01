@@ -6,30 +6,41 @@ import {
   waitFor,
   act,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig, unstable_serialize } from "swr";
-import { NotificationProvider } from "@/components/notifications/notification-provider";
-import { useNotificationCenter } from "@/components/notifications/notification-center";
-import * as api from "@/api/notifications";
-import { RequestError, setCreationScope } from "@/lib/request";
 
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+const state = (() => ({
   session: { actor: { id: "user-a" }, session_id: "session-a" } as {
     actor: { id: string };
     session_id: string;
   } | null,
-}));
-vi.mock("@/components/auth/session", () => ({
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
 }));
-vi.mock("@/api/notifications", () => ({
-  getNotificationSummary: vi.fn(),
-  getNotificationDisplay: vi.fn(),
-  getPublicAnnouncements: vi.fn(),
-  ackNotificationDisplay: vi.fn(),
-  validateNotificationDisplay: vi.fn(),
-  readAllNotifications: vi.fn(),
+
+jest.doMock("@/api/notifications", () => ({
+  getNotificationSummary: mockFn(),
+  getNotificationDisplay: mockFn(),
+  getPublicAnnouncements: mockFn(),
+  ackNotificationDisplay: mockFn(),
+  validateNotificationDisplay: mockFn(),
+  readAllNotifications: mockFn(),
 }));
+
+const { NotificationProvider } =
+  require("@/components/notifications/notification-provider") as typeof import("@/components/notifications/notification-provider");
+const { useNotificationCenter } =
+  require("@/components/notifications/notification-center") as typeof import("@/components/notifications/notification-center");
+const api =
+  require("@/api/notifications") as typeof import("@/api/notifications");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const original = {
   data_epoch: "epoch-a",
   mailbox_version: "1",
@@ -62,22 +73,22 @@ function tree() {
 }
 beforeEach(() => {
   state.session = { actor: { id: "user-a" }, session_id: "session-a" };
-  vi.mocked(api.getNotificationSummary).mockResolvedValue(original);
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({});
-  vi.mocked(api.getPublicAnnouncements).mockResolvedValue({});
-  vi.mocked(api.ackNotificationDisplay).mockResolvedValue(undefined);
+  mockedFunction(api.getNotificationSummary).mockResolvedValue(original);
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({});
+  mockedFunction(api.getPublicAnnouncements).mockResolvedValue({});
+  mockedFunction(api.ackNotificationDisplay).mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
-  vi.resetAllMocks();
+  jest.useRealTimers();
+  resetTestMocks();
 });
 
 it("首次请求失败后，切换创作范围会自动恢复摘要和公告", async () => {
-  vi.mocked(api.getNotificationSummary)
+  mockedFunction(api.getNotificationSummary)
     .mockRejectedValueOnce(new Error("scope cancelled"))
     .mockResolvedValue(original);
-  vi.mocked(api.getNotificationDisplay)
+  mockedFunction(api.getNotificationDisplay)
     .mockRejectedValueOnce(new Error("scope cancelled"))
     .mockResolvedValue({});
   render(tree());
@@ -92,32 +103,32 @@ it("首次请求失败后，切换创作范围会自动恢复摘要和公告", a
 });
 
 it("无效公告不会中断应用页面或通知摘要", async () => {
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({
     banner: { id: "invalid-announcement", title: "无效公告" },
   });
   render(tree());
   await waitFor(() =>
     expect(screen.getByTestId("count").textContent).toBe("2"),
   );
-  expect(api.getNotificationDisplay).toHaveBeenCalledOnce();
+  expect(api.getNotificationDisplay).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("无效公告")).toBeNull();
 });
 
 it("暂时断网后的周期重试不被SWR错误缓存停止", async () => {
-  vi.useFakeTimers();
-  vi.mocked(api.getNotificationSummary)
+  jest.useFakeTimers();
+  mockedFunction(api.getNotificationSummary)
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValue(original);
   render(tree());
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   expect(screen.getByTestId("count").textContent).toBe("unknown");
-  await act(async () => vi.advanceTimersByTime(30000));
+  await act(async () => jest.advanceTimersByTime(30000));
   expect(screen.getByTestId("count").textContent).toBe("2");
 });
 
 it("一键已读使用点击时水位，迟到结果不覆盖新消息计数", async () => {
   let complete!: (value: API.NotificationSummary) => void;
-  vi.mocked(api.readAllNotifications).mockImplementation(
+  mockedFunction(api.readAllNotifications).mockImplementation(
     () =>
       new Promise((resolve) => {
         complete = resolve;
@@ -131,7 +142,7 @@ it("一键已读使用点击时水位，迟到结果不覆盖新消息计数", a
   expect(api.readAllNotifications).toHaveBeenCalledWith(
     expect.objectContaining({ data_epoch: "epoch-a", through_seq: "2" }),
   );
-  vi.mocked(api.getNotificationSummary).mockResolvedValue({
+  mockedFunction(api.getNotificationSummary).mockResolvedValue({
     ...original,
     mailbox_version: "3",
     max_inbox_seq: "3",
@@ -148,7 +159,7 @@ it("一键已读使用点击时水位，迟到结果不覆盖新消息计数", a
 });
 
 it("失败保留未读数，重试保留原命令和水位", async () => {
-  vi.mocked(api.readAllNotifications)
+  mockedFunction(api.readAllNotifications)
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValueOnce({
       ...original,
@@ -166,14 +177,14 @@ it("失败保留未读数，重试保留原命令和水位", async () => {
   await waitFor(() =>
     expect(screen.getByTestId("count").textContent).toBe("0"),
   );
-  expect(vi.mocked(api.readAllNotifications).mock.calls[0][0]).toEqual(
-    vi.mocked(api.readAllNotifications).mock.calls[1][0],
+  expect(mockedFunction(api.readAllNotifications).mock.calls[0][0]).toEqual(
+    mockedFunction(api.readAllNotifications).mock.calls[1][0],
   );
 });
 
 it("切换账号丢弃旧请求和私有摘要", async () => {
   let complete!: (value: API.NotificationSummary) => void;
-  vi.mocked(api.readAllNotifications).mockImplementation(
+  mockedFunction(api.readAllNotifications).mockImplementation(
     () =>
       new Promise((resolve) => {
         complete = resolve;
@@ -185,7 +196,7 @@ it("切换账号丢弃旧请求和私有摘要", async () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "全部已读" }));
   state.session = { actor: { id: "user-b" }, session_id: "session-b" };
-  vi.mocked(api.getNotificationSummary).mockResolvedValue({
+  mockedFunction(api.getNotificationSummary).mockResolvedValue({
     ...original,
     data_epoch: "epoch-b",
     unread_count: 7,
@@ -213,8 +224,10 @@ it("自动弹窗先取得服务端展示回执，抢占失败不显示", async (
     action_path: "",
     notification_id: "inbox",
   };
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({ popup });
-  vi.mocked(api.ackNotificationDisplay).mockRejectedValue(new Error("claimed"));
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({ popup });
+  mockedFunction(api.ackNotificationDisplay).mockRejectedValue(
+    new Error("claimed"),
+  );
   render(tree());
   await waitFor(() =>
     expect(api.ackNotificationDisplay).toHaveBeenCalledWith({
@@ -227,8 +240,8 @@ it("自动弹窗先取得服务端展示回执，抢占失败不显示", async (
 });
 
 it("空间切换中的本地409不会永久丢弃自动公告", async () => {
-  vi.useFakeTimers();
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({
+  jest.useFakeTimers();
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({
     popup: {
       id: "notice",
       revision: "1",
@@ -242,15 +255,17 @@ it("空间切换中的本地409不会永久丢弃自动公告", async () => {
       notification_id: "",
     },
   });
-  vi.mocked(api.ackNotificationDisplay)
+  mockedFunction(api.ackNotificationDisplay)
     .mockRejectedValueOnce(new RequestError("scope_switch_pending", 409))
     .mockResolvedValue(undefined);
-  vi.mocked(api.validateNotificationDisplay).mockResolvedValue({ valid: true });
+  mockedFunction(api.validateNotificationDisplay).mockResolvedValue({
+    valid: true,
+  });
   render(tree());
-  await act(async () => vi.advanceTimersByTime(0));
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   expect(screen.queryByRole("dialog")).toBeNull();
-  await act(async () => vi.advanceTimersByTime(5000));
+  await act(async () => jest.advanceTimersByTime(5000));
   expect(screen.getByRole("dialog", { name: "版本更新" })).toBeTruthy();
   expect(api.ackNotificationDisplay).toHaveBeenCalledTimes(2);
 });
@@ -268,10 +283,12 @@ it("从SWR缓存恢复的公告也会排队并重新验证，不依赖首次请�
     action_path: "",
     notification_id: "",
   };
-  vi.mocked(api.getNotificationDisplay).mockImplementation(
+  mockedFunction(api.getNotificationDisplay).mockImplementation(
     () => new Promise(() => {}),
   );
-  vi.mocked(api.validateNotificationDisplay).mockResolvedValue({ valid: true });
+  mockedFunction(api.validateNotificationDisplay).mockResolvedValue({
+    valid: true,
+  });
   render(
     <SWRConfig
       value={{
@@ -308,11 +325,13 @@ it("当前弹窗关闭后不连续补弹期间到达的下一条候选", async (
     action_path: "",
     notification_id: "",
   };
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({ popup });
-  vi.mocked(api.validateNotificationDisplay).mockResolvedValue({ valid: true });
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({ popup });
+  mockedFunction(api.validateNotificationDisplay).mockResolvedValue({
+    valid: true,
+  });
   render(tree());
   await screen.findByRole("dialog", { name: "公告A" });
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({
     popup: { ...popup, id: "b", title: "公告B" },
   });
   fireEvent.click(screen.getByRole("button", { name: "刷新", hidden: true }));
@@ -342,16 +361,18 @@ it("领取回执延迟期间刷新候选，仍展示原公告且不重复领取"
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  vi.mocked(api.ackNotificationDisplay)
+  mockedFunction(api.ackNotificationDisplay)
     .mockImplementationOnce(() => pending)
     .mockRejectedValueOnce(new RequestError("notification_conflict", 409));
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({ popup });
-  vi.mocked(api.validateNotificationDisplay).mockResolvedValue({ valid: true });
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({ popup });
+  mockedFunction(api.validateNotificationDisplay).mockResolvedValue({
+    valid: true,
+  });
   render(tree());
   await waitFor(() =>
     expect(api.ackNotificationDisplay).toHaveBeenCalledTimes(1),
   );
-  vi.mocked(api.getNotificationDisplay).mockResolvedValue({
+  mockedFunction(api.getNotificationDisplay).mockResolvedValue({
     popup: { ...popup, id: "b", title: "公告B" },
   });
   fireEvent.click(screen.getByRole("button", { name: "刷新" }));

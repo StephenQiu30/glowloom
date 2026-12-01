@@ -1,10 +1,13 @@
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AssetPickerModal } from "@/components/canvas/runtime/components/assets/picker/asset-picker-modal";
-const harness = vi.hoisted(() => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../../../../test-mocks";
+
+const harness = (() => ({
   scope: 1,
   session: 1,
-  payload: vi.fn(),
+  payload: mockFn(),
   props: {} as {
     onAdd: (
       assets: API.AssetSummary[],
@@ -16,24 +19,31 @@ const harness = vi.hoisted(() => ({
     selectionLimit?: number;
     confirmLabel?: string;
   },
-}));
-vi.mock("@/lib/request", () => ({
+}))();
+
+jest.doMock("@/lib/request", () => ({
   getScopeGeneration: () => harness.scope,
   getSessionGeneration: () => harness.session,
 }));
-vi.mock("@/components/media/project-asset-dialog", () => ({
+
+jest.doMock("@/components/media/project-asset-dialog", () => ({
   ProjectAssetDialog: (props: typeof harness.props) => {
     harness.props = props;
     return <div>项目素材选择</div>;
   },
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas/runtime/components/assets/picker/library-picker-content",
   () => ({
     canvasAssetPayload: harness.payload,
     LibraryPickerContent: () => null,
   }),
 );
+
+const { AssetPickerModal } =
+  require("@/components/canvas/runtime/components/assets/picker/asset-picker-modal") as typeof import("@/components/canvas/runtime/components/assets/picker/asset-picker-modal");
+
 beforeEach(() => {
   harness.payload.mockReset();
   harness.scope = 1;
@@ -46,8 +56,8 @@ const urls = new Map([
   ["two", "https://example.invalid/two"],
 ]);
 it("复用弹窗核验的签名，全部转换成功后再插入", () => {
-  const insert = vi.fn();
-  const close = vi.fn();
+  const insert = mockFn();
+  const close = mockFn();
   render(
     <AssetPickerModal
       open
@@ -73,8 +83,8 @@ it("复用弹窗核验的签名，全部转换成功后再插入", () => {
   expect(close).toHaveBeenCalledTimes(1);
 });
 it("关闭选择器后拒绝迟到的素材确认", () => {
-  const insert = vi.fn();
-  const props = { projectId: "project", onInsert: insert, onClose: vi.fn() };
+  const insert = mockFn();
+  const props = { projectId: "project", onInsert: insert, onClose: mockFn() };
   const view = render(<AssetPickerModal open {...props} />);
   const confirm = harness.props.onAdd;
   view.rerender(<AssetPickerModal open={false} {...props} />);
@@ -82,14 +92,14 @@ it("关闭选择器后拒绝迟到的素材确认", () => {
   expect(insert).not.toHaveBeenCalled();
 });
 it("账号范围改变后拒绝迟到素材，替换入口明确限制单选", () => {
-  const insert = vi.fn();
+  const insert = mockFn();
   render(
     <AssetPickerModal
       open
       projectId="project"
       kinds={["image"]}
       onInsert={insert}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   expect(harness.props.selectionLimit).toBe(1);
@@ -101,13 +111,13 @@ it("账号范围改变后拒绝迟到素材，替换入口明确限制单选", (
 });
 
 it("主体固定版本导入在历史恢复新epoch、空间切换、关闭后均拒绝", async () => {
-  const insert = vi.fn();
+  const insert = mockFn();
   let epoch = "old";
   const props = {
     projectId: "project",
     getDocumentEpoch: () => epoch,
     onInsert: insert,
-    onClose: vi.fn(),
+    onClose: mockFn(),
   };
   const view = render(<AssetPickerModal open {...props} />);
   const subject = {
@@ -132,14 +142,14 @@ it("主体固定版本导入在历史恢复新epoch、空间切换、关闭后�
 });
 it("媒体核验后发现 epoch 已变化，拒绝写入恢复后的画布", () => {
   let epoch = "one";
-  const insert = vi.fn();
+  const insert = mockFn();
   render(
     <AssetPickerModal
       open
       projectId="project"
       getDocumentEpoch={() => epoch}
       onInsert={insert}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   const confirm = harness.props.onAdd;
@@ -149,13 +159,13 @@ it("媒体核验后发现 epoch 已变化，拒绝写入恢复后的画布", () 
 });
 
 it("切换项目后旧确认闭包不能写入新项目", async () => {
-  const insert = vi.fn();
+  const insert = mockFn();
   const view = render(
     <AssetPickerModal
       open
       projectId="old"
       onInsert={insert}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   const oldConfirm = harness.props.onUnifiedSubject!;
@@ -164,7 +174,7 @@ it("切换项目后旧确认闭包不能写入新项目", async () => {
       open
       projectId="new"
       onInsert={insert}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   await expect(

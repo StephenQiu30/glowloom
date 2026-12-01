@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import {
   isTimelineAspectRatio,
   timelineAspectRatios,
@@ -7,6 +6,10 @@ import {
   timelinePreviewDimensions,
 } from "@/components/canvas-editor/timeline/timeline-aspect-ratio.ts";
 import { TimelineAspectSelect } from "@/components/canvas-editor/timeline/timeline-aspect-select.tsx";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
 
 afterEach(cleanup);
 
@@ -52,7 +55,7 @@ it("uses every exact source ratio for preview and does not guess auto", () => {
 });
 
 it("shows all choices and only emits a valid user selection", () => {
-  const onChange = vi.fn();
+  const onChange = mockFn();
   render(<TimelineAspectSelect value="auto" onChange={onChange} />);
   const trigger = screen.getByRole("button", { name: "画面比例" });
   expect(trigger.textContent).toContain("自动");
@@ -63,7 +66,7 @@ it("shows all choices and only emits a valid user selection", () => {
 });
 
 it("retains unknown values as unsupported and cannot write in read-only mode", () => {
-  const onChange = vi.fn();
+  const onChange = mockFn();
   const view = render(
     <TimelineAspectSelect value="future" onChange={onChange} readOnly />,
   );

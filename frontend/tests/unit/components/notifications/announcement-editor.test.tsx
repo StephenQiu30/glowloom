@@ -5,19 +5,30 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AnnouncementEditor } from "@/components/notifications/announcement-editor";
-import * as api from "@/api/notifications";
-import { requireAnnouncement } from "@/components/notifications/contracts";
 
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
-vi.mock("@/api/notifications", () => ({
-  createPlatformNotification: vi.fn(),
-  savePlatformNotification: vi.fn(),
-  publishPlatformNotification: vi.fn(),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+const router = (() => ({ push: mockFn() }))();
+
+jest.doMock("next/navigation", () => ({ useRouter: () => router }));
+
+jest.doMock("@/api/notifications", () => ({
+  createPlatformNotification: mockFn(),
+  savePlatformNotification: mockFn(),
+  publishPlatformNotification: mockFn(),
 }));
-vi.mock("@/api/identity", () => ({ platformTeams: vi.fn() }));
+
+jest.doMock("@/api/identity", () => ({ platformTeams: mockFn() }));
+
+const { AnnouncementEditor } =
+  require("@/components/notifications/announcement-editor") as typeof import("@/components/notifications/announcement-editor");
+const api =
+  require("@/api/notifications") as typeof import("@/api/notifications");
+const { requireAnnouncement } =
+  require("@/components/notifications/contracts") as typeof import("@/components/notifications/contracts");
+
 const saved = {
   id: "notice-a",
   version: "1",
@@ -25,9 +36,9 @@ const saved = {
   draft: { title: "维护通知", body: "今晚维护" },
 };
 beforeEach(() => {
-  vi.mocked(api.savePlatformNotification).mockResolvedValue(saved);
-  vi.mocked(api.createPlatformNotification).mockResolvedValue(saved);
-  vi.mocked(api.publishPlatformNotification).mockResolvedValue({
+  mockedFunction(api.savePlatformNotification).mockResolvedValue(saved);
+  mockedFunction(api.createPlatformNotification).mockResolvedValue(saved);
+  mockedFunction(api.publishPlatformNotification).mockResolvedValue({
     ...saved,
     version: "2",
     status: "active",
@@ -74,7 +85,7 @@ it("定时编辑使用北京时间，长期有效和手动关闭独立提交", a
 });
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("新通知先保存再发布，默认5秒并跳转真实详情", async () => {
@@ -106,7 +117,7 @@ it("新通知先保存再发布，默认5秒并跳转真实详情", async () => 
 });
 
 it("发布失败后重试复用保存和发布命令，不创建第二条公告", async () => {
-  vi.mocked(api.publishPlatformNotification)
+  mockedFunction(api.publishPlatformNotification)
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValueOnce({ ...saved, version: "2", status: "active" });
   render(<AnnouncementEditor />);
@@ -121,13 +132,13 @@ it("发布失败后重试复用保存和发布命令，不创建第二条公告"
   fireEvent.click(screen.getByRole("button", { name: "发布" }));
   await waitFor(() => expect(router.push).toHaveBeenCalled());
   expect(api.createPlatformNotification).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(api.publishPlatformNotification).mock.calls[0]).toEqual(
-    vi.mocked(api.publishPlatformNotification).mock.calls[1],
+  expect(mockedFunction(api.publishPlatformNotification).mock.calls[0]).toEqual(
+    mockedFunction(api.publishPlatformNotification).mock.calls[1],
   );
 });
 
 it("保存结果未知时保留原内容和命令，先恢复原保存再发布", async () => {
-  vi.mocked(api.createPlatformNotification)
+  mockedFunction(api.createPlatformNotification)
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValueOnce(saved);
   render(<AnnouncementEditor />);
@@ -144,7 +155,7 @@ it("保存结果未知时保留原内容和命令，先恢复原保存再发布"
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "重试原操作" }));
   await waitFor(() => expect(router.push).toHaveBeenCalled());
-  expect(vi.mocked(api.createPlatformNotification).mock.calls[0]).toEqual(
-    vi.mocked(api.createPlatformNotification).mock.calls[1],
+  expect(mockedFunction(api.createPlatformNotification).mock.calls[0]).toEqual(
+    mockedFunction(api.createPlatformNotification).mock.calls[1],
   );
 });

@@ -1,9 +1,10 @@
-import { expect, it } from "vitest";
 import {
   connectionFlowMesh,
   connectionFlowTexture,
   connectionFlowWindow,
 } from "@/components/canvas-editor/connections/connection-flow-model.ts";
+
+import { expect, it } from "@jest/globals";
 
 it("uses a shared 2600 ms phase and a length-dependent sweep with an exit gap", () => {
   const middle = connectionFlowWindow(400, 1300);

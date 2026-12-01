@@ -1,30 +1,42 @@
-import { render } from "../../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import { InvitationsPage } from "@/app/invitations/_components/invitations-page";
-import { request, RequestError } from "@/lib/request";
-import { clearInvitation } from "@/components/auth/invitation-continuity";
-const state = vi.hoisted(() => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
+
+const state = (() => ({
   session: null as { actor: { id: string } } | null,
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
-}));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
 }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { InvitationsPage } =
+  require("@/app/invitations/_components/invitations-page") as typeof import("@/app/invitations/_components/invitations-page");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { clearInvitation } =
+  require("@/components/auth/invitation-continuity") as typeof import("@/components/auth/invitation-continuity");
+
 afterEach(() => {
   cleanup();
   clearInvitation();
   state.session = null;
   window.history.replaceState(null, "", "/");
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("公共邀请在StrictMode清除fragment后保留注册登录连续性，并且不自动授予成员关系", async () => {
   window.history.replaceState(null, "", `/invitations#token=${"a".repeat(43)}`);
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     kind: "team",
     team_id: "team-id",
     team_role: "member",
@@ -42,15 +54,15 @@ it("公共邀请在StrictMode清除fragment后保留注册登录连续性，并�
   ).toBe("/register");
   expect(screen.queryByText("接受邀请")).toBeNull();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.every(([url]) => url === "/api/invitations/preview"),
+    mockedFunction(request).mock.calls.every(
+      ([url]) => url === "/api/invitations/preview",
+    ),
   ).toBe(true);
 });
 it("已登录用户也必须显式确认邀请，接受后清除令牌", async () => {
   state.session = { actor: { id: "recipient" } };
   window.history.replaceState(null, "", `/invitations#token=${"a".repeat(43)}`);
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/invitations/preview"
       ? { kind: "team", team_id: "team-id", team_role: "member" }
       : { items: [] },
@@ -58,9 +70,9 @@ it("已登录用户也必须显式确认邀请，接受后清除令牌", async (
   render(<InvitationsPage />);
   fireEvent.click(await screen.findByText("接受邀请"));
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.some(([url]) => url === "/api/invitations/accept"),
+    mockedFunction(request).mock.calls.some(
+      ([url]) => url === "/api/invitations/accept",
+    ),
   ).toBe(false);
   fireEvent.click(screen.getByText("确认操作"));
   await waitFor(() =>
@@ -74,7 +86,7 @@ it("已登录用户也必须显式确认邀请，接受后清除令牌", async (
 
 it("failed invitation preview persists with retry and never appears as empty", async () => {
   window.history.replaceState(null, "", `/invitations#token=${"b".repeat(43)}`);
-  vi.mocked(request)
+  mockedFunction(request)
     .mockRejectedValueOnce(new RequestError("forbidden", 403))
     .mockResolvedValue({
       kind: "team",

@@ -1,4 +1,3 @@
-import { afterEach, expect, it, vi } from "vitest";
 import {
   CanvasNodeDragSession,
   applyCanvasDragPositions,
@@ -8,8 +7,10 @@ import { canvasWheelViewport } from "@/components/canvas-editor/lib/canvas-wheel
 import { canvasPoint } from "@/components/canvas-editor/lib/canvas-viewport.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
+import { afterEach, expect, it, jest } from "@jest/globals";
+
 afterEach(() => {
-  vi.useRealTimers();
+  jest.useRealTimers();
   document.body.replaceChildren();
 });
 const node = (id: string, x: number, y: number): CanvasNodeData => ({
@@ -37,7 +38,7 @@ function mount(nodes: CanvasNodeData[]) {
 it.each([0.5, 1, 2])(
   "%s倍下12单位吸附与组成员保持同一位移，取消清除迟到帧",
   (scale) => {
-    vi.useFakeTimers();
+    jest.useFakeTimers();
     const nodes = [
       node("a", 0, 0),
       { ...node("b", 24, 52), metadata: { groupId: "a" } },
@@ -53,14 +54,14 @@ it.each([0.5, 1, 2])(
       snap: true,
     });
     session.move({ x: 19 * scale, y: 19 * scale });
-    vi.advanceTimersByTime(20);
+    jest.advanceTimersByTime(20);
     expect(
       container.querySelector<HTMLElement>('[data-node-id="b"]')?.style
         .transform,
     ).toBe("translate(48px, 76px)");
     expect(nodes[0].position).toEqual({ x: 0, y: 0 });
     session.cancel();
-    vi.advanceTimersByTime(20);
+    jest.advanceTimersByTime(20);
     expect(
       container.querySelector<HTMLElement>('[data-node-id="b"]')?.style
         .transform,
@@ -69,7 +70,7 @@ it.each([0.5, 1, 2])(
   },
 );
 it("松手消费最后坐标，近距离对齐，位置合并保留最新正文且不复活删除节点", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const nodes = [node("a", 0, 0), node("b", 145, 300)];
   const container = mount(nodes);
   const session = new CanvasNodeDragSession({
@@ -91,7 +92,7 @@ it("松手消费最后坐标，近距离对齐，位置合并保留最新正文�
   expect(container.firstElementChild?.getAttribute("style")).toContain("25px");
 });
 it("反向连线与拖动预览使用同一曲线，取消恢复命中线及可见线", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const nodes = [node("a", 300, 0), node("b", 0, 0)];
   const container = mount(nodes);
   const svg = container.querySelector("svg")!;
@@ -111,7 +112,7 @@ it("反向连线与拖动预览使用同一曲线，取消恢复命中线及可�
     snap: false,
   });
   session.move({ x: 40, y: 20 });
-  vi.advanceTimersByTime(20);
+  jest.advanceTimersByTime(20);
   const next = canvasConnectionGeometry({ x: 460, y: 70 }, { x: 0, y: 50 });
   expect(
     [...edge.querySelectorAll("path")].map((p) => p.getAttribute("d")),

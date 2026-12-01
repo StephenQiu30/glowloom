@@ -5,15 +5,24 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AutomaticAnnouncement } from "@/components/notifications/automatic-announcement";
-import { validateNotificationDisplay } from "@/api/notifications";
 
-vi.mock("@/api/notifications", () => ({
-  validateNotificationDisplay: vi.fn(),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/notifications", () => ({
+  validateNotificationDisplay: mockFn(),
 }));
+
+const { AutomaticAnnouncement } =
+  require("@/components/notifications/automatic-announcement") as typeof import("@/components/notifications/automatic-announcement");
+const { validateNotificationDisplay } =
+  require("@/api/notifications") as typeof import("@/api/notifications");
+
 beforeEach(() => {
-  vi.mocked(validateNotificationDisplay).mockResolvedValue({ valid: true });
+  mockedFunction(validateNotificationDisplay).mockResolvedValue({
+    valid: true,
+  });
 });
 
 const notice = {
@@ -33,14 +42,14 @@ const notice = {
 };
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
-  vi.resetAllMocks();
+  jest.useRealTimers();
+  resetTestMocks();
 });
 
 it("领取后延迟期间被停用，不在输入结束后展示旧版本", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   let resolve!: (value: boolean) => void;
-  const close = vi.fn();
+  const close = mockFn();
   render(
     <>
       <input aria-label="创作内容" />
@@ -55,19 +64,21 @@ it("领取后延迟期间被停用，不在输入结束后展示旧版本", asyn
       />
     </>,
   );
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   screen.getByLabelText("创作内容").focus();
   await act(async () => resolve(true));
-  vi.mocked(validateNotificationDisplay).mockResolvedValue({ valid: false });
+  mockedFunction(validateNotificationDisplay).mockResolvedValue({
+    valid: false,
+  });
   (screen.getByLabelText("创作内容") as HTMLInputElement).blur();
-  await act(async () => vi.advanceTimersByTime(500));
+  await act(async () => jest.advanceTimersByTime(500));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(close).toHaveBeenCalled();
 });
 
 it("未进入收件箱的弹窗也复核有效性，停用后关闭", async () => {
-  vi.useFakeTimers();
-  const close = vi.fn();
+  jest.useFakeTimers();
+  const close = mockFn();
   render(
     <AutomaticAnnouncement
       announcement={notice}
@@ -75,10 +86,12 @@ it("未进入收件箱的弹窗也复核有效性，停用后关闭", async () =
       onClose={close}
     />,
   );
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   expect(screen.getByRole("dialog")).toBeTruthy();
-  vi.mocked(validateNotificationDisplay).mockResolvedValue({ valid: false });
-  await act(async () => vi.advanceTimersByTime(5000));
+  mockedFunction(validateNotificationDisplay).mockResolvedValue({
+    valid: false,
+  });
+  await act(async () => jest.advanceTimersByTime(5000));
   expect(validateNotificationDisplay).toHaveBeenCalledWith({
     id: "a",
     revision: "1",
@@ -87,12 +100,11 @@ it("未进入收件箱的弹窗也复核有效性，停用后关闭", async () =
 });
 
 it("领取遇到临时错误时保留候选并自动重试", async () => {
-  vi.useFakeTimers();
-  const claim = vi
-    .fn()
+  jest.useFakeTimers();
+  const claim = mockFn()
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValue(true);
-  const close = vi.fn();
+  const close = mockFn();
   render(
     <AutomaticAnnouncement
       announcement={notice}
@@ -100,42 +112,42 @@ it("领取遇到临时错误时保留候选并自动重试", async () => {
       onClose={close}
     />,
   );
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(close).not.toHaveBeenCalled();
-  await act(async () => vi.advanceTimersByTime(5000));
+  await act(async () => jest.advanceTimersByTime(5000));
   expect(screen.getByRole("dialog")).toBeTruthy();
   expect(claim).toHaveBeenCalledTimes(2);
 });
 
 it("正在输入时延后，闲置后才领取并显示", async () => {
-  vi.useFakeTimers();
-  const claim = vi.fn().mockResolvedValue(true);
+  jest.useFakeTimers();
+  const claim = mockFn().mockResolvedValue(true);
   render(
     <>
       <input aria-label="创作内容" />
       <AutomaticAnnouncement
         announcement={notice}
         onShown={claim}
-        onClose={vi.fn()}
+        onClose={mockFn()}
       />
     </>,
   );
   screen.getByLabelText("创作内容").focus();
-  await act(async () => vi.advanceTimersByTime(1000));
+  await act(async () => jest.advanceTimersByTime(1000));
   expect(claim).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.blur(screen.getByLabelText("创作内容"));
   (screen.getByLabelText("创作内容") as HTMLInputElement).blur();
-  await act(async () => vi.advanceTimersByTime(500));
+  await act(async () => jest.advanceTimersByTime(500));
   expect(claim).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("dialog", { name: "公告" })).toBeTruthy();
 });
 
 it("回执等待期间开始输入时再次延后，不能迟到抢焦点", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   let resolve!: (value: boolean) => void;
-  const claim = vi.fn(
+  const claim = mockFn(
     () =>
       new Promise<boolean>((done) => {
         resolve = done;
@@ -147,16 +159,16 @@ it("回执等待期间开始输入时再次延后，不能迟到抢焦点", asyn
       <AutomaticAnnouncement
         announcement={notice}
         onShown={claim}
-        onClose={vi.fn()}
+        onClose={mockFn()}
       />
     </>,
   );
-  await act(async () => vi.advanceTimersByTime(0));
+  await act(async () => jest.advanceTimersByTime(0));
   screen.getByLabelText("创作内容").focus();
   await act(async () => resolve(true));
   expect(screen.queryByRole("dialog")).toBeNull();
   (screen.getByLabelText("创作内容") as HTMLInputElement).blur();
-  await act(async () => vi.advanceTimersByTime(500));
+  await act(async () => jest.advanceTimersByTime(500));
   expect(screen.getByRole("dialog", { name: "公告" })).toBeTruthy();
   expect(claim).toHaveBeenCalledTimes(1);
 });

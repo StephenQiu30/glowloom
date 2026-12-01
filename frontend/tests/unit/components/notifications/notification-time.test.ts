@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
 import {
   beijingDateTime,
   beijingInstant,
 } from "@/components/notifications/notification-time";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("公告北京时间", () => {
   it("将北京时间输入转换为绝对时刻，不依赖浏览器时区", () => {

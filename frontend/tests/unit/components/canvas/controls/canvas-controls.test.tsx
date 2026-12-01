@@ -1,4 +1,3 @@
-import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -6,14 +5,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
-import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
-import { CanvasToolbar } from "@/components/canvas-editor/controls/canvas-toolbar.tsx";
-import { CanvasZoomControls } from "@/components/canvas-editor/controls/canvas-zoom-controls.tsx";
-import { CANVAS_ASSET_PANEL_ID } from "@/components/canvas-editor/store/use-canvas-side-panel-store.ts";
 
-vi.mock("@/components/canvas-editor/lib/node-registry.ts", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock("@/components/canvas-editor/lib/node-registry.ts", () => ({
   useNodeRegistryVersion: () => 0,
   listNodeDefinitions: () => [
     { type: "text", title: "文本" },
@@ -21,14 +19,28 @@ vi.mock("@/components/canvas-editor/lib/node-registry.ts", () => ({
     { type: "config", title: "配置" },
   ],
 }));
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (
     select: (state: { theme: "dark"; setTheme: () => void }) => unknown,
-  ) => select({ theme: "dark", setTheme: vi.fn() }),
+  ) => select({ theme: "dark", setTheme: mockFn() }),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => null,
 }));
+
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+const { CanvasTopBar } =
+  require("@/components/canvas-editor/controls/canvas-top-bar.tsx") as typeof import("@/components/canvas-editor/controls/canvas-top-bar.tsx");
+const { CanvasToolbar } =
+  require("@/components/canvas-editor/controls/canvas-toolbar.tsx") as typeof import("@/components/canvas-editor/controls/canvas-toolbar.tsx");
+const { CanvasZoomControls } =
+  require("@/components/canvas-editor/controls/canvas-zoom-controls.tsx") as typeof import("@/components/canvas-editor/controls/canvas-zoom-controls.tsx");
+const { CANVAS_ASSET_PANEL_ID } =
+  require("@/components/canvas-editor/store/use-canvas-side-panel-store.ts") as typeof import("@/components/canvas-editor/store/use-canvas-side-panel-store.ts");
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -39,15 +51,15 @@ it("即使画布尚不能离开，也能原地打开和收起资产管理", () =
     title: "画布标题",
     canUndo: false,
     canRedo: false,
-    onRenameProject: vi.fn(),
-    onHome: vi.fn(),
-    onProjects: vi.fn(),
-    onCreateProject: vi.fn(),
-    onDeleteProject: vi.fn(),
-    onExportProject: vi.fn(),
-    onImportImage: vi.fn(),
-    onUndo: vi.fn(),
-    onRedo: vi.fn(),
+    onRenameProject: mockFn(),
+    onHome: mockFn(),
+    onProjects: mockFn(),
+    onCreateProject: mockFn(),
+    onDeleteProject: mockFn(),
+    onExportProject: mockFn(),
+    onImportImage: mockFn(),
+    onUndo: mockFn(),
+    onRedo: mockFn(),
   };
   render(<CanvasTopBar {...props} canSwitchCanvas={false} />);
   const navigation = screen.getByRole("group", { name: "画布导航" });
@@ -62,8 +74,8 @@ it("即使画布尚不能离开，也能原地打开和收起资产管理", () =
 });
 
 it("合并画布入口后保留撤销、配置节点和只读限制", () => {
-  const create = vi.fn();
-  const undo = vi.fn();
+  const create = mockFn();
+  const undo = mockFn();
   const props = {
     selectedCount: 1,
     canvasTool: "select" as const,
@@ -73,14 +85,14 @@ it("合并画布入口后保留撤销、配置节点和只读限制", () => {
     showImageInfo: false,
     onCreateNode: create,
     onUndo: undo,
-    onRedo: vi.fn(),
-    onUpload: vi.fn(),
-    onBrowseAssets: vi.fn(),
-    onDelete: vi.fn(),
-    onClear: vi.fn(),
-    onCanvasToolChange: vi.fn(),
-    onBackgroundModeChange: vi.fn(),
-    onShowImageInfoChange: vi.fn(),
+    onRedo: mockFn(),
+    onUpload: mockFn(),
+    onBrowseAssets: mockFn(),
+    onDelete: mockFn(),
+    onClear: mockFn(),
+    onCanvasToolChange: mockFn(),
+    onBackgroundModeChange: mockFn(),
+    onShowImageInfoChange: mockFn(),
   };
   const { rerender } = render(
     <TooltipProvider>
@@ -91,11 +103,11 @@ it("合并画布入口后保留撤销、配置节点和只读限制", () => {
   expect(screen.queryByRole("button", { name: "画布外观" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "更多画布操作" }));
   fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-  expect(undo).toHaveBeenCalledOnce();
+  expect(undo).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "添加配置节点" }));
   expect(create).toHaveBeenCalledWith("config");
   fireEvent.click(screen.getByRole("button", { name: "从素材库添加" }));
-  expect(props.onBrowseAssets).toHaveBeenCalledOnce();
+  expect(props.onBrowseAssets).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("switch", { name: "图片信息" })).toBeTruthy();
   rerender(
     <TooltipProvider>
@@ -113,18 +125,18 @@ it("合并画布入口后保留撤销、配置节点和只读限制", () => {
 });
 
 it("缩放菜单保留吸附开关和适应画布，移除重复视图菜单", () => {
-  const snap = vi.fn();
-  const fit = vi.fn();
+  const snap = mockFn();
+  const fit = mockFn();
   render(
     <TooltipProvider>
       <CanvasZoomControls
         scale={1}
-        onScaleChange={vi.fn()}
+        onScaleChange={mockFn()}
         onFit={fit}
         isMiniMapOpen={false}
-        onToggleMiniMap={vi.fn()}
+        onToggleMiniMap={mockFn()}
         showConnections
-        onToggleConnections={vi.fn()}
+        onToggleConnections={mockFn()}
         snapToGrid={false}
         onToggleSnap={snap}
       />
@@ -133,9 +145,9 @@ it("缩放菜单保留吸附开关和适应画布，移除重复视图菜单", (
   expect(screen.queryByRole("button", { name: "视图设置" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "缩放选项，当前 100%" }));
   fireEvent.click(screen.getByRole("button", { name: "网格吸附" }));
-  expect(snap).toHaveBeenCalledOnce();
+  expect(snap).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "适应画布" }));
-  expect(fit).toHaveBeenCalledOnce();
+  expect(fit).toHaveBeenCalledTimes(1);
 });
 
 it("主题入口收进更多菜单，选择后持久保存并在重开时恢复", async () => {
@@ -151,16 +163,16 @@ it("主题入口收进更多菜单，选择后持久保存并在重开时恢复"
           canRedo={false}
           backgroundMode="dots"
           showImageInfo={false}
-          onCreateNode={vi.fn()}
-          onUndo={vi.fn()}
-          onRedo={vi.fn()}
-          onUpload={vi.fn()}
-          onBrowseAssets={vi.fn()}
-          onDelete={vi.fn()}
-          onClear={vi.fn()}
-          onCanvasToolChange={vi.fn()}
-          onBackgroundModeChange={vi.fn()}
-          onShowImageInfoChange={vi.fn()}
+          onCreateNode={mockFn()}
+          onUndo={mockFn()}
+          onRedo={mockFn()}
+          onUpload={mockFn()}
+          onBrowseAssets={mockFn()}
+          onDelete={mockFn()}
+          onClear={mockFn()}
+          onCanvasToolChange={mockFn()}
+          onBackgroundModeChange={mockFn()}
+          onShowImageInfoChange={mockFn()}
         />
       </TooltipProvider>
     </ThemeProvider>,

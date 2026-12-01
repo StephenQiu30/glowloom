@@ -1,4 +1,3 @@
-import { render, findFeedback } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -6,44 +5,57 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ReferenceSearch } from "@/components/generation/reference-search";
-import { getRequestContext, setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  media: vi.fn(),
-  listSubjects: vi.fn(),
-  getSubject: vi.fn(),
-}));
-vi.mock("@/api/media", () => ({ listMediaAssets: api.media }));
-vi.mock("@/api/bible", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, useFakeClock } from "../../../test-mocks";
+
+const api = (() => ({
+  media: mockFn(),
+  listSubjects: mockFn(),
+  getSubject: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({ listMediaAssets: api.media }));
+
+jest.doMock("@/api/bible", () => ({
   listBibleEntries: api.listSubjects,
   getBibleEntry: api.getSubject,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ReferenceSearch } =
+  require("@/components/generation/reference-search") as typeof import("@/components/generation/reference-search");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 beforeEach(() => setCreationScope("scope"));
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.useRealTimers();
-  vi.resetAllMocks();
+  jest.useRealTimers();
+  resetTestMocks();
 });
 it("a retired search does not dispatch its debounced project read", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  useFakeClock(["setTimeout", "clearTimeout"]);
   api.media.mockResolvedValue({ items: [] });
   render(
     <ReferenceSearch
       context={getRequestContext()}
       projectID="project"
       initialQuery="旧查询"
-      onSelect={vi.fn()}
-      onClose={vi.fn()}
+      onSelect={mockFn()}
+      onClose={mockFn()}
     />,
   );
   await act(async () => {
     setCreationScope(null);
-    await vi.advanceTimersByTimeAsync(250);
+    await jest.advanceTimersByTimeAsync(250);
   });
   expect(api.media).not.toHaveBeenCalled();
   expect(screen.queryByLabelText("搜索项目引用")).toBeNull();
@@ -60,14 +72,14 @@ it("rejects a loaded project candidate immediately after its scope retires", asy
       },
     ],
   });
-  const chosen = vi.fn();
+  const chosen = mockFn();
   render(
     <ReferenceSearch
       context={getRequestContext()}
       projectID="project"
       initialQuery=""
       onSelect={chosen}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   const candidate = await screen.findByRole("option", { name: /旧素材/ });
@@ -88,7 +100,7 @@ it("ignores an older authorized search result and selects the current result by 
         release = resolve;
       }),
   );
-  const chosen = vi.fn();
+  const chosen = mockFn();
   render(
     <ReferenceSearch
       context={getRequestContext()}
@@ -190,14 +202,14 @@ it.each(["固定版本", "随后删除", "版本缺失"])(
         id: scenario === "版本缺失" ? undefined : version,
       },
     });
-    const insert = vi.fn();
+    const insert = mockFn();
     render(
       <ReferenceSearch
         context={getRequestContext()}
         projectID={project}
         initialQuery="雨巷"
         onSelect={insert}
-        onClose={vi.fn()}
+        onClose={mockFn()}
       />,
     );
     fireEvent.keyDown(screen.getByRole("combobox", { name: "引用检索类型" }), {
@@ -236,7 +248,7 @@ it("uses command keyboard selection without submitting the separate batch checkb
       file_name: `${id}.png`,
     })),
   });
-  const chosen = vi.fn();
+  const chosen = mockFn();
   render(
     <ReferenceSearch
       context={getRequestContext()}

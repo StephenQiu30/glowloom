@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import {
   CanvasContainerToolbar,
   CanvasStackGallery,
@@ -7,6 +6,11 @@ import {
 } from "@/components/canvas-editor/containers/canvas-container-ui.tsx";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import { createContainer } from "@/components/canvas-editor/lib/canvas-containers.ts";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(cleanup);
 const a = createCanvasNode(
   "text",
@@ -27,7 +31,7 @@ function fixture(kind: "group" | "stack") {
   )[0];
 }
 it("ordinary group exposes layout actions without a storyboard conversion entry", () => {
-  const release = vi.fn();
+  const release = mockFn();
   render(
     <CanvasContainerToolbar
       node={fixture("group")}
@@ -35,29 +39,29 @@ it("ordinary group exposes layout actions without a storyboard conversion entry"
       viewport={{ x: 0, y: 0, k: 1 }}
       readOnly={false}
       onRelease={release}
-      onLayout={vi.fn()}
-      onBackground={vi.fn()}
-      onDownload={vi.fn()}
+      onLayout={mockFn()}
+      onBackground={mockFn()}
+      onDownload={mockFn()}
     />,
   );
   expect(screen.getByRole("toolbar", { name: "组操作" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /转为分镜组/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "解除编组" }));
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "布局" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "背景色" })).toBeTruthy();
 });
 it("stack has an independent read-only toolbar and leaves authorized downloading available", () => {
-  const download = vi.fn();
+  const download = mockFn();
   render(
     <CanvasContainerToolbar
       node={fixture("stack")}
       members={[a, b]}
       viewport={{ x: 0, y: 0, k: 1 }}
       readOnly
-      onRelease={vi.fn()}
-      onLayout={vi.fn()}
-      onBackground={vi.fn()}
+      onRelease={mockFn()}
+      onLayout={mockFn()}
+      onBackground={mockFn()}
       onDownload={download}
     />,
   );
@@ -68,14 +72,14 @@ it("stack has an independent read-only toolbar and leaves authorized downloading
   expect(screen.queryByRole("button", { name: "布局" })).toBeNull();
   expect(screen.queryByRole("button", { name: /分镜/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "下载" }));
-  expect(download).toHaveBeenCalledOnce();
+  expect(download).toHaveBeenCalledTimes(1);
 });
 it("gallery renders original text and authorized image content in a full-screen dialog", () => {
   render(
     <CanvasStackGallery
       container={fixture("stack")}
       members={[a, b]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   expect(screen.getByText("原始多行 内容")).toBeTruthy();
@@ -86,9 +90,9 @@ it("gallery renders original text and authorized image content in a full-screen 
   expect(screen.getByRole("dialog").className).toContain("max-h-none");
 });
 it("stack card presents a preview and opens the gallery without changing the scene", () => {
-  const open = vi.fn();
+  const open = mockFn();
   render(<CanvasStackCard members={[a, b]} onOpen={open} />);
   expect(screen.getByText("堆叠 · 2 个节点")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "打开堆叠画廊" }));
-  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledTimes(1);
 });

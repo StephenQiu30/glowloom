@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   unifiedSubjectBinding,
   unifiedReferencePreview,
@@ -9,6 +8,8 @@ import {
   emptyPromptDraft,
   validatePromptDraft,
 } from "@/components/generation/prompt-document";
+
+import { expect, it } from "@jest/globals";
 
 const source = {
   binding_id: "11111111-1111-4111-8111-111111111111",

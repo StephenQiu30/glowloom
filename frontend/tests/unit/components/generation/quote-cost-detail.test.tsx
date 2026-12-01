@@ -1,7 +1,9 @@
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
 import { QuoteCostDetail } from "@/components/generation/quote-cost-detail";
 import { GenerationCredits } from "@/components/generation/generation-credits";
+
+import { afterEach, expect, it } from "@jest/globals";
+
 afterEach(cleanup);
 it("shows the generation preview and confirmation maximum together", async () => {
   render(

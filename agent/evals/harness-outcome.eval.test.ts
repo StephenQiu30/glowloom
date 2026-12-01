@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
 import {
   MAX_CANVAS_VIEW_BYTES,
   wrapMcpToolsetWithHarness,
 } from '../src/business/canvas-bridge.js';
 import { SimBusinessAuthority } from './sim-business.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 describe('Offline Harness Outcome & Efficiency Evals (Mock MCP Authority)', () => {
   it('L1: locates and updates a single target node inside a 300-node canvas within <40KB read budget', async () => {

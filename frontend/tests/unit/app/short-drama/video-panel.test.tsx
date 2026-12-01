@@ -7,16 +7,21 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { afterEach, expect, it, vi } from "vitest";
-const guard = vi.hoisted(() => ({
-  flush: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const guard = (() => ({
+  flush: mockFn(),
   project: "11111111-1111-4111-8111-111111111111",
   videos: [
     "11111111-1111-4111-8111-111111111112",
     "11111111-1111-4111-8111-111111111113",
   ],
-}));
-vi.mock("@/api/media", () => ({
+}))();
+
+jest.doMock("@/api/media", () => ({
   listMediaAssets: async () => ({
     items: guard.videos.map((id, index) => ({
       id,
@@ -30,7 +35,9 @@ vi.mock("@/api/media", () => ({
     })),
   }),
 }));
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () =>
     function Generation({
       onCloseGuard,
@@ -52,10 +59,13 @@ vi.mock("next/dynamic", () => ({
       );
     },
 }));
-import { VideoPanel } from "@/app/short-drama/video-panel";
+
+const { VideoPanel } =
+  require("@/app/short-drama/video-panel") as typeof import("@/app/short-drama/video-panel");
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 it("keeps manual redraw available and preserves its draft when a source switch cannot save", async () => {
   guard.flush.mockResolvedValueOnce(false).mockResolvedValueOnce(true);

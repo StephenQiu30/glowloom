@@ -1,13 +1,21 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  PageToolbar,
-  PageToolbarContext,
-} from "@/components/layout/page-toolbar";
-import { ProductHeader } from "@/components/layout/product-header";
-import { TooltipProvider } from "@/components/ui/tooltip";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
+}));
+
+const { PageToolbar, PageToolbarContext } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+const { ProductHeader } =
+  require("@/components/layout/product-header") as typeof import("@/components/layout/product-header");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+
 afterEach(cleanup);
 
 function Counter() {
@@ -22,9 +30,9 @@ function ResponsiveHeader({ mobile }: { mobile: boolean }) {
         toolbarRef={setHost}
         isMobile={mobile}
         navigationOpen={false}
-        onOpenNavigation={vi.fn()}
-        onLogin={vi.fn()}
-        onLogout={vi.fn()}
+        onOpenNavigation={mockFn()}
+        onLogin={mockFn()}
+        onLogout={mockFn()}
       />
       <PageToolbarContext.Provider value={host}>
         <PageToolbar inHeader>

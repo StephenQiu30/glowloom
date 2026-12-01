@@ -1,32 +1,43 @@
-import { render } from "../../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { EmailChange } from "@/app/account/_components/email-change";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
+
+const mocks = (() => ({
+  replace: mockFn(),
+  clear: mockFn().mockResolvedValue(undefined),
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  clear: vi.fn().mockResolvedValue(undefined),
-}));
-vi.mock("next/navigation", () => ({ useRouter: () => mocks }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("next/navigation", () => ({ useRouter: () => mocks }));
+
+jest.doMock("@/components/auth/session", () => ({
   clearPrivateSession: mocks.clear,
 }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { EmailChange } =
+  require("@/app/account/_components/email-change") as typeof import("@/app/account/_components/email-change");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("两个邮箱必须分别验证，完成后清除秘密并要求重新登录", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/me/email-change"
       ? { operation_id: id, retry_after_seconds: 60 }
       : undefined,
   );
-  render(<EmailChange revision="7" onConflict={vi.fn()} />);
+  render(<EmailChange revision="7" onConflict={mockFn()} />);
   fireEvent.change(screen.getByLabelText("新邮箱"), {
     target: { value: "new@example.com" },
   });

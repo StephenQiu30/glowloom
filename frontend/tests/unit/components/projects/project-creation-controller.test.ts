@@ -1,5 +1,4 @@
 import { RequestError } from "@/lib/request";
-import { expect, it, vi } from "vitest";
 import {
   creationMessage,
   ProjectCreationController,
@@ -10,6 +9,11 @@ import {
   type IntentTransactions,
 } from "@/components/projects/project-intent-store";
 import { type ProjectCreationContext } from "@/components/projects/project-creation-state";
+
+import { expect, it, jest } from "@jest/globals";
+
+import { mockFn, retryAssertion } from "../../../test-mocks";
+
 class Memory implements IntentTransactions {
   fail = false;
   state: IntentDatabase = { fence: 0, intents: [] };
@@ -35,17 +39,18 @@ function fixture() {
     sessionGeneration: 1,
     scopeGeneration: 1,
   }));
-  const recovery = vi.fn().mockResolvedValue({
+  const recovery = mockFn().mockResolvedValue({
     state: "unrecorded",
     project_id: null,
     canvas_id: null,
     project_status: null,
   });
-  const create = vi
-    .fn()
-    .mockResolvedValue({ id: target.projectId, canvas_id: target.canvasId });
-  const read = vi.fn().mockResolvedValue(undefined),
-    navigate = vi.fn();
+  const create = mockFn().mockResolvedValue({
+    id: target.projectId,
+    canvas_id: target.canvasId,
+  });
+  const read = mockFn().mockResolvedValue(undefined),
+    navigate = mockFn();
   const ports = {
     intents,
     context: async () => {
@@ -198,7 +203,7 @@ it("dispose during submission ignores a late receipt and never navigates", async
       }),
   );
   const starting = f.controller.start();
-  await vi.waitFor(() => expect(f.create).toHaveBeenCalledTimes(1));
+  await retryAssertion(() => expect(f.create).toHaveBeenCalledTimes(1));
   f.controller.dispose();
   release({ id: target.projectId, canvas_id: target.canvasId });
   await starting;
@@ -237,7 +242,7 @@ it("reopening an old target cannot consume a successor intent from another tab",
       }),
   );
   const next = second.start();
-  await vi.waitFor(() => expect(f.create).toHaveBeenCalledTimes(2));
+  await retryAssertion(() => expect(f.create).toHaveBeenCalledTimes(2));
   const before = structuredClone(f.backend.state.intents);
   await f.controller.reopen();
   expect(f.backend.state.intents).toEqual(before);
@@ -258,11 +263,11 @@ it.each(["success", "failure"])(
         new Promise((resolve, reject) => attempts.push({ resolve, reject })),
     );
     const first = f.controller.start();
-    await vi.waitFor(() => expect(attempts).toHaveLength(1));
+    await retryAssertion(() => expect(attempts).toHaveLength(1));
     const second = new ProjectCreationController(f.ports);
     await second.restore();
     const continuing = second.continueOriginal();
-    await vi.waitFor(() => expect(attempts).toHaveLength(2));
+    await retryAssertion(() => expect(attempts).toHaveLength(2));
     attempts[0].resolve({ id: target.projectId, canvas_id: target.canvasId });
     await first;
     if (result === "success")
@@ -300,13 +305,13 @@ it("logout intent invalidates navigation even after acknowledgement committed bu
   });
   const acknowledge = f.intents.acknowledge.bind(f.intents);
   let committed = false;
-  vi.spyOn(f.intents, "acknowledge").mockImplementation(async (...args) => {
+  jest.spyOn(f.intents, "acknowledge").mockImplementation(async (...args) => {
     await acknowledge(...args);
     committed = true;
     await wait;
   });
   const pending = f.controller.start();
-  await vi.waitFor(() => expect(committed).toBe(true));
+  await retryAssertion(() => expect(committed).toBe(true));
   await f.intents.invalidate("passive_expiry");
   release();
   await pending;

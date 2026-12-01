@@ -1,29 +1,43 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { listMediaLibrary, previewLibraryMediaAsset } from "@/api/media";
-import {
-  categories,
-  type ImportTool,
-} from "@/app/ai-tools/_components/catalog";
-import { ToolImportDialog } from "@/app/ai-tools/_components/tool-import-dialog";
 
-const actorID = "11111111-1111-4111-8111-111111111111";
-vi.mock("@/api/media", () => ({
-  listMediaLibrary: vi.fn(),
-  previewLibraryMediaAsset: vi.fn(),
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+jest.doMock("@/api/media", () => ({
+  listMediaLibrary: mockFn(),
+  previewLibraryMediaAsset: mockFn(),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: actorID } }),
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
-  useLoginDialog: () => vi.fn(),
+
+jest.doMock("@/components/layout/basic-layout", () => ({
+  useLoginDialog: () => mockFn(),
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { listMediaLibrary, previewLibraryMediaAsset } =
+  require("@/api/media") as typeof import("@/api/media");
+import type { ImportTool } from "@/app/ai-tools/_components/catalog";
+const { categories } =
+  require("@/app/ai-tools/_components/catalog") as typeof import("@/app/ai-tools/_components/catalog");
+const { ToolImportDialog } =
+  require("@/app/ai-tools/_components/tool-import-dialog") as typeof import("@/app/ai-tools/_components/tool-import-dialog");
+
+const actorID = "11111111-1111-4111-8111-111111111111";
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
+  jest.clearAllMocks();
+  restoreGlobals();
 });
 
 function tool(id: string) {
@@ -35,11 +49,11 @@ function tool(id: string) {
 }
 
 it("validates the media type and clears the local preview on unmount", async () => {
-  const revokeObjectURL = vi.fn();
-  vi.stubGlobal(
+  const revokeObjectURL = mockFn();
+  stubGlobal(
     "URL",
     class extends URL {
-      static createObjectURL = vi.fn(() => "blob:http://localhost/test-image");
+      static createObjectURL = mockFn(() => "blob:http://localhost/test-image");
       static revokeObjectURL = revokeObjectURL;
     },
   );
@@ -74,7 +88,7 @@ it("rejects a changed asset version and can retry the same selection", async () 
   const assetID = "22222222-2222-4222-8222-222222222222";
   const itemID = "33333333-3333-4333-8333-333333333333";
   const media = { id: assetID, revision: 2, kind: "image" };
-  vi.mocked(listMediaLibrary).mockResolvedValue({
+  mockedFunction(listMediaLibrary).mockResolvedValue({
     current_actor_id: actorID,
     current_org_id: actorID,
     library_id: actorID,
@@ -98,7 +112,7 @@ it("rejects a changed asset version and can retry the same selection", async () 
       },
     ],
   });
-  vi.mocked(previewLibraryMediaAsset)
+  mockedFunction(previewLibraryMediaAsset)
     .mockResolvedValueOnce({ asset: { ...media, revision: 3 } })
     .mockResolvedValueOnce({
       asset: media,

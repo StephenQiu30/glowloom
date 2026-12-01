@@ -1,34 +1,6 @@
-import * as mediaAPI from "@/api/media";
-import * as publishMedia from "@/components/canvas/publish-media";
-import {
-  openCanvasPendingJournal,
-  type CanvasPendingStore,
-} from "@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts";
 import type { RecoveryRecord } from "@glowloom/canvas/session";
 import type { ServiceGraph } from "@glowloom/canvas/service-document";
-import { connectCanvasDocumentSources } from "@/components/canvas-editor/lib/canvas-document-connections.ts";
-import { serviceDocumentFromEditor } from "@/components/canvas/service-graph";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
-import {
-  createContainer,
-  containerDescendantIDs,
-} from "@/components/canvas-editor/lib/canvas-containers.ts";
-import {
-  emptyDirectorConfig,
-  editDirector,
-  readDirector,
-} from "@/components/canvas-editor/director/director-model.ts";
-import {
-  emptyTimelineConfig,
-  editTimeline,
-  readTimeline,
-} from "@/components/canvas-editor/timeline/timeline-model.ts";
-import { afterEach, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
-import {
-  ComposerSession,
-  composerEditorOptions,
-} from "@/components/generation/composer-session";
 import * as Y from "yjs";
 import { prosemirrorJSONToYXmlFragment } from "@tiptap/y-tiptap";
 import { richTextSchema } from "@glowloom/canvas/rich-text";
@@ -42,19 +14,59 @@ import {
   serviceProjection,
   type ServiceDocument,
 } from "@glowloom/canvas/service-document";
-import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { subjectSaveMatches } from "@/components/canvas-editor/subject/subject-save";
-import {
-  getCreationScope,
-  RequestError,
-  setCreationScope,
-} from "@/lib/request";
-import {
-  emptyPromptDraft,
-  type PromptDraft,
-} from "@/components/generation/prompt-document";
 import { webcrypto } from "node:crypto";
-import { changeCanvasColorTags } from "@/components/canvas-editor/lib/canvas-color-tags.ts";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  restoreGlobals,
+  retryAssertion,
+  stubGlobal,
+} from "../../../test-mocks";
+
+jest.doMock("@/api/media", () => ({
+  ...jest.requireActual<typeof import("@/api/media")>("@/api/media"),
+}));
+
+jest.doMock("@/components/canvas/publish-media", () => ({
+  ...jest.requireActual<typeof import("@/components/canvas/publish-media")>(
+    "@/components/canvas/publish-media",
+  ),
+}));
+
+const mediaAPI = require("@/api/media") as typeof import("@/api/media");
+const publishMedia =
+  require("@/components/canvas/publish-media") as typeof import("@/components/canvas/publish-media");
+import type { CanvasPendingStore } from "@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts";
+const { openCanvasPendingJournal } =
+  require("@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts") as typeof import("@/components/canvas-editor/lib/canvas-yjs-pending-journal.ts");
+const { connectCanvasDocumentSources } =
+  require("@/components/canvas-editor/lib/canvas-document-connections.ts") as typeof import("@/components/canvas-editor/lib/canvas-document-connections.ts");
+const { serviceDocumentFromEditor } =
+  require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+const { createContainer, containerDescendantIDs } =
+  require("@/components/canvas-editor/lib/canvas-containers.ts") as typeof import("@/components/canvas-editor/lib/canvas-containers.ts");
+const { emptyDirectorConfig, editDirector, readDirector } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+const { emptyTimelineConfig, editTimeline, readTimeline } =
+  require("@/components/canvas-editor/timeline/timeline-model.ts") as typeof import("@/components/canvas-editor/timeline/timeline-model.ts");
+const { ComposerSession, composerEditorOptions } =
+  require("@/components/generation/composer-session") as typeof import("@/components/generation/composer-session");
+const { CanvasYjsLiveSession } =
+  require("@/components/canvas/yjs-live-session") as typeof import("@/components/canvas/yjs-live-session");
+const { subjectSaveMatches } =
+  require("@/components/canvas-editor/subject/subject-save") as typeof import("@/components/canvas-editor/subject/subject-save");
+const { getCreationScope, RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+import type { PromptDraft } from "@/components/generation/prompt-document";
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { changeCanvasColorTags } =
+  require("@/components/canvas-editor/lib/canvas-color-tags.ts") as typeof import("@/components/canvas-editor/lib/canvas-color-tags.ts");
+
 class Socket {
   readyState = 1;
   sent: Record<string, unknown>[] = [];
@@ -72,20 +84,20 @@ class Socket {
     this.onmessage?.({ data: JSON.stringify(value) });
   }
 }
-const instances: CanvasYjsLiveSession[] = [];
-const composers: ComposerSession[] = [];
+const instances: InstanceType<typeof CanvasYjsLiveSession>[] = [];
+const composers: InstanceType<typeof ComposerSession>[] = [];
 afterEach(() => {
   instances.splice(0).forEach((client) => client.stop());
   composers.splice(0).forEach((composer) => composer.editor.destroy());
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 function setup(
   twoNodes = false,
   renew: (signal: AbortSignal) => Promise<void> = async () => {},
   configure?: (document: API.DocumentDTO) => void,
 ) {
-  vi.stubGlobal("crypto", webcrypto);
+  stubGlobal("crypto", webcrypto);
   const actorID = crypto.randomUUID(),
     canvasID = crypto.randomUUID(),
     projectID = crypto.randomUUID(),
@@ -168,7 +180,9 @@ it("only confirms the submitted subject fields in the authoritative snapshot", a
     node.title = "已确认的主体名称";
     node.config = { subject: { version: 1 } };
   });
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   await expect(
     client.waitForSavedSnapshot(
       undefined,
@@ -201,7 +215,7 @@ it.each(["overwrite", "layout"])(
         node.config = { subject: { version: 1 } };
       },
     );
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     const socket = sockets[0];
@@ -210,14 +224,14 @@ it.each(["overwrite", "layout"])(
     const first = structuredClone(client.getSnapshot().document!);
     first.nodes[0].title = "本次保存的名称";
     client.change(first, true);
-    await vi.waitFor(() => expect(writes()).toHaveLength(1));
+    await retryAssertion(() => expect(writes()).toHaveLength(1));
     const next = structuredClone(client.getSnapshot().document!);
     if (later === "overwrite") next.nodes[0].title = "原名称";
     else next.nodes[0].position.x += 25;
     client.change(next, true);
 
-    const settled = vi.fn();
-    const rejected = vi.fn();
+    const settled = mockFn();
+    const rejected = mockFn();
     const awaiting = client
       .waitForSavedSnapshot(
         undefined,
@@ -270,7 +284,7 @@ it.each(["overwrite", "layout"])(
         });
       }
       accept(0);
-      await vi.waitFor(() => expect(writes()).toHaveLength(2));
+      await retryAssertion(() => expect(writes()).toHaveLength(2));
       if (later === "overwrite") {
         expect(settled).not.toHaveBeenCalled();
         expect(rejected).not.toHaveBeenCalled();
@@ -295,18 +309,20 @@ it.each(["overwrite", "layout"])(
   },
 );
 it("uses memory only, sends completed edits on the unique socket and retains original bytes after lost acknowledgement", async () => {
-  const writes = vi.spyOn(Storage.prototype, "setItem");
-  const reads = vi.spyOn(Storage.prototype, "getItem");
-  const open = vi.fn(() => {
+  const writes = jest.spyOn(Storage.prototype, "setItem");
+  const reads = jest.spyOn(Storage.prototype, "getItem");
+  const open = jest.fn(() => {
     throw new Error("business IndexedDB forbidden");
   });
-  vi.stubGlobal("indexedDB", { open });
+  stubGlobal("indexedDB", { open });
   const { client, sockets, state, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "新标题";
   client.change(draft, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -316,14 +332,14 @@ it("uses memory only, sends completed edits on the unique socket and retains ori
   expect(open).not.toHaveBeenCalled();
   sockets[0].close();
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  await retryAssertion(() => expect(sockets).toHaveLength(2));
   sockets[1].onopen?.();
   sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: actorID,
     yjs_state: state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[1].sent.some((p) => p.type === "yjs_resolve")).toBe(true),
   );
   expect(sockets[1].sent.find((p) => p.type === "yjs_resolve")!.body).toEqual(
@@ -332,7 +348,9 @@ it("uses memory only, sends completed edits on the unique socket and retains ori
 });
 it("persists colorTags through the real live-session Yjs update and authoritative reopen", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const graph = client.getSnapshot().document!;
   const next = {
     ...graph,
@@ -343,13 +361,13 @@ it("persists colorTags through the real live-session Yjs update and authoritativ
     ),
   };
   client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const packet = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
   const body = packet.body as { update: string; payloadHash: string };
   const graphHash = "b".repeat(64);
-  const settled = vi.fn();
+  const settled = mockFn();
   const saving = client.waitForSavedSnapshot().then(settled);
   const accepted = new Y.Doc();
   Y.applyUpdate(accepted, Buffer.from(state.state, "base64"));
@@ -389,7 +407,7 @@ it("persists colorTags through the real live-session Yjs update and authoritativ
       update: body.update,
     },
   });
-  await vi.waitFor(() => expect(client.getSnapshot().dirty).toBe(false));
+  await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
   await saving;
   expect(settled).toHaveBeenCalledWith({
     document: { ...document, revision: "2" },
@@ -403,19 +421,21 @@ it("persists colorTags through the real live-session Yjs update and authoritativ
 });
 it("cancels a save waiter without removing the submitted collaboration operation", async () => {
   const { client, sockets } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].position = { x: 100, y: 200 };
   client.change(draft, true);
-  await vi.waitFor(() => {
+  await retryAssertion(() => {
     expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
       1,
     );
   });
   const controller = new AbortController();
   const subscribe = client.subscribe;
-  const removed = vi.fn();
-  vi.spyOn(client, "subscribe").mockImplementationOnce((listener) => {
+  const removed = mockFn();
+  jest.spyOn(client, "subscribe").mockImplementationOnce((listener) => {
     const unsubscribe = subscribe(listener);
     return () => {
       unsubscribe();
@@ -430,7 +450,7 @@ it("cancels a save waiter without removing the submitted collaboration operation
   });
   controller.abort();
   await waiting;
-  expect(removed).toHaveBeenCalledOnce();
+  expect(removed).toHaveBeenCalledTimes(1);
   expect(client.getSnapshot().dirty).toBe(true);
   expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
     1,
@@ -438,7 +458,9 @@ it("cancels a save waiter without removing the submitted collaboration operation
 });
 it("holds an unfinished gesture and submits only the final atomic position, without periodic polling", async () => {
   const { client, sockets } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].position = { x: 100, y: 200 };
   client.change(draft, false);
@@ -447,7 +469,7 @@ it("holds an unfinished gesture and submits only the final atomic position, with
     0,
   );
   client.change(draft, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
       1,
     ),
@@ -455,9 +477,11 @@ it("holds an unfinished gesture and submits only the final atomic position, with
 });
 it("revocation drops shared state and refuses late callbacks", async () => {
   const { client, sockets, state, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   sockets[0].receive({ type: "error", status: 404, code: "not_found" });
-  await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+  await retryAssertion(() => expect(client.getSnapshot().document).toBeNull());
   sockets[0].receive({
     type: "yjs_snapshot",
     actor_id: actorID,
@@ -477,7 +501,7 @@ it.each(["deleted target", "admission closed", "a deleted media preview"])(
         if (media) document.nodes![0].node_type = "image";
       },
     );
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     const before = structuredClone(client.getSnapshot().document!);
@@ -509,14 +533,14 @@ it.each(["deleted target", "admission closed", "a deleted media preview"])(
       },
     });
     remote.destroy();
-    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    await retryAssertion(() => expect(client.commitSeq).toBe("1"));
     expect(client.getSnapshot().document?.nodes[0]?.id).toBe(nodeID);
 
     const resized = structuredClone(before);
     resized.nodes[0].width += 40;
     const deny =
       reason !== "deleted target"
-        ? vi.spyOn(client, "canAccept").mockReturnValue(false)
+        ? jest.spyOn(client, "canAccept").mockReturnValue(false)
         : undefined;
     client.change(resized, true);
     const expectRemote = () =>
@@ -555,7 +579,7 @@ it.each([false, true])(
         };
       },
     );
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     const visible = client.getSnapshot().document!;
@@ -586,7 +610,7 @@ it.each([false, true])(
       },
     });
     remote.destroy();
-    await vi.waitFor(() => expect(client.commitSeq).toBe("1"));
+    await retryAssertion(() => expect(client.commitSeq).toBe("1"));
     expect(client.getSnapshot().document).toBe(visible);
     client.change(resized, true, [nodeID]);
     expect(client.getSnapshot().document?.nodes[0]?.metadata?.freeResize).toBe(
@@ -596,7 +620,7 @@ it.each([false, true])(
     expect(client.getSnapshot().message).toContain("请重新调整");
     if (withIndependentEdit) {
       expect(client.getSnapshot().document?.nodes[1]?.title).toBe("同期编辑");
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(
           sockets[0].sent.filter((frame) => frame.type === "yjs_submit"),
         ).toHaveLength(1),
@@ -613,12 +637,14 @@ it.each([false, true])(
 
 it("reprojects the same saved graph identity to roll back rejected optimistic geometry", async () => {
   const { client } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const before = client.getSnapshot().document!;
   client.change(before, false);
   const drafted = structuredClone(before);
   drafted.nodes[0].width += 40;
-  vi.spyOn(client, "canAccept").mockReturnValue(false);
+  jest.spyOn(client, "canAccept").mockReturnValue(false);
   client.change(drafted, true);
   expect(client.getSnapshot().document).toEqual(before);
   expect(client.getSnapshot().document).not.toBe(before);
@@ -627,9 +653,11 @@ it("reprojects the same saved graph identity to roll back rejected optimistic ge
 
 it("captures a live composition reader before a remote deletion rebuilds the document", async () => {
   const { client, sockets, state, actorID, nodeID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   client.change(client.getSnapshot().document!, false);
-  const reader = vi.fn(() => ({
+  const reader = jest.fn(() => ({
     schemaVersion: 1 as const,
     content: {
       type: "doc",
@@ -655,8 +683,8 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
       document: { ...state.document, revision: "2", nodes: [] },
     },
   });
-  await vi.waitFor(() => expect(reader).toHaveBeenCalled());
-  await vi.waitFor(() =>
+  await retryAssertion(() => expect(reader).toHaveBeenCalled());
+  await retryAssertion(() =>
     expect(JSON.stringify(client.getSnapshot().recovery)).toContain(
       "尚在组合输入的中文",
     ),
@@ -672,14 +700,14 @@ it("captures a live composition reader before a remote deletion rebuilds the doc
     source.fields.map((field) => ({ ...field, copyNode: true })),
     "1",
   );
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(client.getSnapshot().document!.nodes).toHaveLength(1),
   );
   expect(client.getSnapshot().document!.nodes[0].id).not.toBe(nodeID);
   expect(JSON.stringify(client.getSnapshot().document)).toContain(
     "尚在组合输入的中文",
   );
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((packet) => packet.type === "yjs_submit")).toBe(
       true,
     ),
@@ -730,7 +758,9 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
       };
     },
   );
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "被拒的标题";
   client.change(draft, true);
@@ -746,7 +776,7 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
   const binding = client.textBinding(nodeID)!;
   prosemirrorJSONToYXmlFragment(richTextSchema, changedBody, binding.fragment);
   binding.markChanged();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -755,7 +785,7 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
     op_id: original.op_id,
     yjs_receipt: { status: "rejected", code: "GRAPH_CONFLICT" },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
   );
   sockets[0].receive({
@@ -763,7 +793,9 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
     actor_id: actorID,
     yjs_state: state,
   });
-  await vi.waitFor(() => expect(client.getSnapshot().recovery).toHaveLength(1));
+  await retryAssertion(() =>
+    expect(client.getSnapshot().recovery).toHaveLength(1),
+  );
   expect(client.getSnapshot().document!.nodes[0].title).toBe("正文");
   expect(client.getSnapshot().document!.nodes[0].metadata?.content).toContain(
     "已保存正文",
@@ -781,7 +813,7 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
     client.applyRecovery(source.sourceId, source.fields, "9"),
   ).rejects.toThrow("服务器内容已变化");
   await client.applyRecovery(source.sourceId, source.fields, "0");
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
       2,
     ),
@@ -827,23 +859,25 @@ it("keeps rejected input private, recovers only reviewed fields under a fresh im
       update: body.update,
     },
   });
-  await vi.waitFor(() => expect(client.getSnapshot().dirty).toBe(false));
+  await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
   expect(client.getSnapshot().recovery).toHaveLength(0);
   accepted.destroy();
 });
 it("queries an old-epoch original and archives its rejected input instead of replaying bytes into the new epoch", async () => {
   const { client, sockets, state, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "旧版本私有输入";
   client.change(draft, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
   sockets[0].close();
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(sockets).toHaveLength(2));
+  await retryAssertion(() => expect(sockets).toHaveLength(2));
   sockets[1].onopen?.();
   const next = { ...state, epoch: crypto.randomUUID() };
   sockets[1].receive({
@@ -851,7 +885,7 @@ it("queries an old-epoch original and archives its rejected input instead of rep
     actor_id: actorID,
     yjs_state: next,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[1].sent.some((p) => p.type === "yjs_resolve")).toBe(true),
   );
   expect(sockets[1].sent.find((p) => p.type === "yjs_resolve")!.body).toEqual(
@@ -862,7 +896,7 @@ it("queries an old-epoch original and archives its rejected input instead of rep
     op_id: original.op_id,
     yjs_receipt: { status: "rejected", code: "EPOCH_CHANGED" },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(JSON.stringify(client.getSnapshot().recovery)).toContain(
       "旧版本私有输入",
     ),
@@ -877,7 +911,9 @@ it("queries an old-epoch original and archives its rejected input instead of rep
 
 it("does not undo a node creation after another collaborator has edited that node", async () => {
   const { client, sockets, state, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!),
     nodeID = crypto.randomUUID();
   draft.nodes.push({
@@ -887,7 +923,7 @@ it("does not undo a node creation after another collaborator has edited that nod
     documentData: undefined,
   });
   client.change(draft, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const submitted = sockets[0].sent.find((p) => p.type === "yjs_submit")!,
@@ -914,7 +950,7 @@ it("does not undo a node creation after another collaborator has edited that nod
       document: { ...document, revision: "3" },
     },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       client
         .getSnapshot()
@@ -933,7 +969,7 @@ it("does not undo a node creation after another collaborator has edited that nod
 
 it("presence never enters autosave", async () => {
   const { client, sockets, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().connected).toBe(true));
+  await retryAssertion(() => expect(client.getSnapshot().connected).toBe(true));
   sockets[0].receive({
     type: "yjs_presence",
     presence: [
@@ -945,10 +981,10 @@ it("presence never enters autosave", async () => {
       },
     ],
   });
-  await vi.waitFor(() => expect(client.getPresence()).toHaveLength(1));
+  await retryAssertion(() => expect(client.getPresence()).toHaveLength(1));
   expect(client.getSnapshot().dirty).toBe(false);
   client.setCursor({ x: 120, y: 80 });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_presence")).toBe(true),
   );
   expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(false);
@@ -960,13 +996,13 @@ it.each([false, true])(
     const { connectCanvasDocument } =
       await import("@/components/canvas-editor/lib/canvas-document-connections.ts");
     const { client, sockets, nodeID } = setup(true);
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().document).not.toBeNull(),
     );
     if (editText) {
       const text = client.textBinding(nodeID)!.fragment.get(0) as Y.XmlElement;
       (text.get(0) as Y.XmlText).insert(0, "中文");
-      await vi.waitFor(() => expect(client.getSnapshot().dirty).toBe(true));
+      await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(true));
     }
     const draft = client.getSnapshot().document!;
     const linked = connectCanvasDocument(
@@ -975,7 +1011,7 @@ it.each([false, true])(
       draft.nodes[0].id,
     );
     client.change(linked, true);
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
     );
     expect(client.getSnapshot().message).toBeFalsy();
@@ -984,47 +1020,48 @@ it.each([false, true])(
 );
 
 it("retries transient renewal failures after a socket disconnect without an online event", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   try {
-    const renew = vi
-      .fn()
+    const renew = mockFn()
       .mockRejectedValueOnce(new RequestError("unavailable", 503))
       .mockResolvedValue(undefined);
     const { sockets } = setup(false, renew);
-    await vi.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(0);
     sockets[0].close();
-    await vi.advanceTimersByTimeAsync(2000);
+    await jest.advanceTimersByTimeAsync(2000);
     expect(renew).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(4000);
+    await jest.advanceTimersByTimeAsync(4000);
     expect(renew).toHaveBeenCalledTimes(2);
     expect(sockets).toHaveLength(2);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
 it("does not retry renewal when current account authority is denied", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   try {
-    const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+    const renew = mockFn().mockRejectedValue(
+      new RequestError("forbidden", 403),
+    );
     const { client, sockets } = setup(false, renew);
-    await vi.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(0);
     sockets[0].close();
-    await vi.advanceTimersByTimeAsync(60000);
+    await jest.advanceTimersByTimeAsync(60000);
     expect(renew).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(1);
     expect(client.getSnapshot().document).toBeNull();
     expect(client.getSnapshot().writable).toBe(false);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
 it("uses a canvas read-only rejection as write authority before the next heartbeat", async () => {
   const { client, sockets } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
   sockets[0].receive({ type: "error", status: 409, code: "canvas_read_only" });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(client.getSnapshot().message).toBe("canvas_read_only"),
   );
   expect(client.getSnapshot().writable).toBe(false);
@@ -1034,11 +1071,13 @@ it("uses a canvas read-only rejection as write authority before the next heartbe
 async function acknowledgeAfterLaterSnapshot(lostOriginal = false) {
   const fixture = setup();
   const { client, sockets, state, actorID, nodeID } = fixture;
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const draft = structuredClone(client.getSnapshot().document!);
   draft.nodes[0].title = "本人的已接受标题";
   client.change(draft, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const request = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -1094,17 +1133,17 @@ async function acknowledgeAfterLaterSnapshot(lostOriginal = false) {
     },
   });
   server.destroy();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_history")).toBe(true),
   );
   const history = sockets[0].sent.find((p) => p.type === "yjs_history")!;
   expect(history.body).toEqual({ before: "3" });
   const recover = async () => {
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
     );
     sockets[0].receive(latest);
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().recovery).toHaveLength(1),
     );
     expect(sockets[0].sent.filter((p) => p.type === "sync")).toHaveLength(1);
@@ -1123,7 +1162,7 @@ it.each([false, true])(
       op_id: history.op_id,
       yjs_versions: [{ id: versionID, epoch: state.epoch, revision: "2" }],
     });
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(sockets[0].sent.some((p) => p.type === "yjs_version")).toBe(true),
     );
     const version = sockets[0].sent.find((p) => p.type === "yjs_version")!;
@@ -1133,7 +1172,7 @@ it.each([false, true])(
       op_id: version.op_id,
       document: accepted,
     });
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().phase).toBe(
         lostOriginal ? "等待保存确认" : "已保存",
       ),
@@ -1174,7 +1213,7 @@ it.each(["missing", "epoch", "document", "revision"])(
             ],
     });
     if (mismatch === "document" || mismatch === "revision") {
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(sockets[0].sent.some((p) => p.type === "yjs_version")).toBe(
           true,
         ),
@@ -1191,7 +1230,7 @@ it.each(["missing", "epoch", "document", "revision"])(
         },
       });
     }
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(client.getSnapshot().phase).toBe("等待保存确认"),
     );
     expect(client.getSnapshot().dirty).toBe(true);
@@ -1218,7 +1257,7 @@ async function acceptInputUpdate(
   alter?: (document: API.DocumentDTO) => void,
 ) {
   const { client, sockets, state, actorID } = f;
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const request = sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -1260,11 +1299,13 @@ async function acceptInputUpdate(
     },
   });
   accepted.destroy();
-  await vi.waitFor(() => expect(client.getSnapshot().dirty).toBe(false));
+  await retryAssertion(() => expect(client.getSnapshot().dirty).toBe(false));
 }
 it("prepareInput never initializes a missing draft or commits unfinished body input", async () => {
   const { client, sockets, nodeID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const reader = client.textBinding(nodeID)!.registerDraftReader!(() => ({
     schemaVersion: 1,
     content: {
@@ -1286,7 +1327,7 @@ it("prepareInput never initializes a missing draft or commits unfinished body in
 });
 it("prepareInput waits for the sole save queue and accepts Go zero fields and JSON key reordering", async () => {
   const f = setup();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const input = emptyPromptDraft();
@@ -1297,7 +1338,7 @@ it("prepareInput waits for the sole save queue and accepts Go zero fields and JS
     done = true;
     return v;
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   expect(done).toBe(false);
@@ -1324,14 +1365,18 @@ it("prepareInput waits for the sole save queue and accepts Go zero fields and JS
 });
 it("prepareInput rejects absent authoritative input revision rather than substituting content revision", async () => {
   const { client, nodeID } = inputFixture(0);
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   await expect(client.prepareInput(nodeID)).rejects.toThrow(
     "生成输入的保存版本尚未确认",
   );
 });
 it("prepareInput rejects an input change while its original save is pending", async () => {
   const { client, nodeID } = inputFixture();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const a = emptyPromptDraft();
   a.document.content[0].content = [{ type: "text", text: "A" }];
   client.changeInput(nodeID, a);
@@ -1345,7 +1390,9 @@ it("prepareInput rejects an input change while its original save is pending", as
 });
 it("prepareInput refuses offline and an active body gesture without modifying the draft", async () => {
   const { client, nodeID, sockets } = inputFixture();
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   client.change(client.getSnapshot().document!, false);
   await expect(client.prepareInput(nodeID)).rejects.toThrow();
   const changed = emptyPromptDraft();
@@ -1412,14 +1459,16 @@ function remoteInput(
 }
 it("an unchanged read-only boot emits no draft and no write", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   f.sockets[0].receive({
     type: "heartbeat",
     permissions: { read: true, write: false },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(false));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(false),
+  );
   expect(f.client.changeInput(f.nodeID, emptyPromptDraft())).toBe(true);
   expect(f.client.readInputDraft(f.nodeID)).toBeNull();
   expect(f.sockets[0].sent.filter((p) => p.type === "yjs_submit")).toHaveLength(
@@ -1429,7 +1478,7 @@ it("an unchanged read-only boot emits no draft and no write", async () => {
 
 it("opening a resource without a saved composer does not create an undo frame or conflict", async () => {
   const f = setup();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1448,7 +1497,7 @@ it("opening a resource without a saved composer does not create an undo frame or
 
 it("deleting a clean empty resource with its composer open does not retain a phantom draft", async () => {
   const f = setup();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1461,7 +1510,7 @@ it("deleting a clean empty resource with its composer open does not retain a pha
 
 it("opening a model-prefilled composer and deleting its node never creates private input", async () => {
   const f = setup();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = new ComposerSession(
@@ -1484,7 +1533,7 @@ it("opening a model-prefilled composer and deleting its node never creates priva
     revision: "1",
   });
   remoteInput(f, "", true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document?.nodes).toHaveLength(0),
   );
   unbind();
@@ -1497,7 +1546,7 @@ it("opening a model-prefilled composer and deleting its node never creates priva
 
 it("quote preparation can explicitly materialize an empty input", async () => {
   const f = setup();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   expect(f.client.changeInput(f.nodeID, emptyPromptDraft(), true)).toBe(true);
@@ -1505,7 +1554,7 @@ it("quote preparation can explicitly materialize an empty input", async () => {
     f.client.getSnapshot().document?.nodes[0].serviceData?.config?.draft
       ?.composer,
   ).toEqual(emptyPromptDraft());
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[0].sent.filter((p) => p.type === "yjs_submit"),
     ).toHaveLength(1),
@@ -1513,7 +1562,7 @@ it("quote preparation can explicitly materialize an empty input", async () => {
 });
 it("input guards and pending uploads reject generation without creating a write", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const remove = f.client.registerInputGuard(f.nodeID, () => false);
@@ -1541,7 +1590,7 @@ it("input guards and pending uploads reject generation without creating a write"
 });
 it("stop promptly rejects a save waiter", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const draft = emptyPromptDraft();
@@ -1553,7 +1602,7 @@ it("stop promptly rejects a save waiter", async () => {
 });
 it("a bound clean composer applies remote input in place with an authoritative transaction", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1563,7 +1612,9 @@ it("a bound clean composer applies remote input in place with an authoritative t
   );
   f.client.bindInputComposer(f.nodeID, composer);
   remoteInput(f, "remote text");
-  await vi.waitFor(() => expect(composer.editor.getText()).toBe("remote text"));
+  await retryAssertion(() =>
+    expect(composer.editor.getText()).toBe("remote text"),
+  );
   expect(transactions).toContain(true);
   expect(f.client.readInputDraft(f.nodeID)).toBeNull();
   await expect(f.client.prepareInput(f.nodeID)).resolves.toMatchObject({
@@ -1575,7 +1626,7 @@ it.each(["server", "local"] as const)(
   "remote input during composition retains local input until explicit %s resolution",
   async (choice) => {
     const f = inputFixture();
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const composer = createInputComposer(f);
@@ -1587,7 +1638,7 @@ it.each(["server", "local"] as const)(
       composer.editor.state.tr.insertText("本页输入").setMeta("composition", 1),
     );
     remoteInput(f, "远端输入");
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(JSON.stringify(f.client.getSnapshot().document)).toContain(
         "远端输入",
       ),
@@ -1603,7 +1654,7 @@ it.each(["server", "local"] as const)(
     composer.editor.view.dom.dispatchEvent(
       new CompositionEvent("compositionend", { bubbles: true }),
     );
-    await vi.waitFor(() => expect(composer.composing).toBe(false));
+    await retryAssertion(() => expect(composer.composing).toBe(false));
     expect(f.client.changeInput(f.nodeID, composer.snapshot().draft)).toBe(
       false,
     );
@@ -1613,7 +1664,7 @@ it.each(["server", "local"] as const)(
     );
     expect(f.client.readInputDraft(f.nodeID)).toBeNull();
     if (choice === "local")
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
           true,
         ),
@@ -1628,7 +1679,7 @@ it.each(["delete", "revoke"])(
   "%s keeps unsynchronized input readable only with canvas access",
   async (action) => {
     const f = inputFixture();
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const composer = createInputComposer(f);
@@ -1637,7 +1688,7 @@ it.each(["delete", "revoke"])(
     if (action === "delete") remoteInput(f, "", true);
     else
       f.sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(
         f.client.getSnapshot().document?.nodes.some((n) => n.id === f.nodeID) ??
           false,
@@ -1658,7 +1709,7 @@ it.each(["delete", "revoke"])(
 );
 it("ACK before DTO waits for the matching authority revision, sharing one save among callers", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const draft = emptyPromptDraft();
@@ -1670,7 +1721,7 @@ it("ACK before DTO waits for the matching authority revision, sharing one save a
     return value;
   });
   const second = f.client.prepareInput(f.nodeID);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const request = f.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -1689,7 +1740,7 @@ it("ACK before DTO waits for the matching authority revision, sharing one save a
       effect: "VISIBLE_CHANGE",
     },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
   );
   expect(resolved).toBe(false);
@@ -1709,14 +1760,14 @@ it("ACK before DTO waits for the matching authority revision, sharing one save a
 });
 it("UNKNOWN acknowledgement and permission loss reject a waiting quote without a duplicate submit", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [{ type: "text", text: "unknown" }];
   f.client.changeInput(f.nodeID, draft);
   const pending = expect(f.client.prepareInput(f.nodeID)).rejects.toThrow();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   f.sockets[0].receive({ type: "error", status: 503, code: "unavailable" });
@@ -1727,7 +1778,9 @@ it("UNKNOWN acknowledgement and permission loss reject a waiting quote without a
     type: "heartbeat",
     permissions: { read: true, write: false },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(false));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(false),
+  );
   const changed = structuredClone(draft);
   changed.document.content[0].content = [
     { type: "text", text: "after revoke" },
@@ -1742,7 +1795,7 @@ it("UNKNOWN acknowledgement and permission loss reject a waiting quote without a
 });
 it("epoch replacement rejects a pending quote and retains IME input in recovery", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1764,7 +1817,7 @@ it("epoch replacement rejects a pending quote and retains IME input in recovery"
       document: { ...f.state.document, revision: "2" },
     },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().recovery.length).toBeGreaterThan(0),
   );
   expect(JSON.stringify(f.client.getSnapshot().recovery)).toContain(
@@ -1778,7 +1831,7 @@ it("epoch replacement rejects a pending quote and retains IME input in recovery"
 });
 it("unmount protects the visible IME DOM before a ProseMirror transaction", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1797,7 +1850,7 @@ it("unmount protects the visible IME DOM before a ProseMirror transaction", asyn
 });
 it("a changed bound composer cannot quote the older input before onChange runs", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -1814,7 +1867,7 @@ it("a changed bound composer cannot quote the older input before onChange runs",
 });
 it("input changes after a clean wait resolves still invalidate the prepared pointer", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const pending = f.client.prepareInput(f.nodeID);
@@ -1849,7 +1902,7 @@ function timelineFixture(legacy = false) {
 }
 it("timeline legacy import normalization does not cause a false CAS conflict", async () => {
   const f = timelineFixture(true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -1869,7 +1922,7 @@ const liveTimeline = (f: ReturnType<typeof setup>) =>
   );
 it("timeline CAS rejects stale edits without overwriting the current shared configuration", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f),
@@ -1896,7 +1949,7 @@ it("keeps timeline history independent per node and from canvas history", async 
       node.config = { timeline: emptyTimelineConfig() };
     }
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const nodes = f.client.getSnapshot().document!.nodes;
@@ -1940,7 +1993,7 @@ it("keeps timeline history independent per node and from canvas history", async 
 
 it("records each completed timeline gesture separately even within the 500 ms canvas capture window", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -1997,7 +2050,7 @@ it("timeline removal and its local undo restore the clip and native source relat
       },
     ];
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -2021,7 +2074,7 @@ it("timeline removal and its local undo restore the clip and native source relat
 
 it("refuses timeline writes after permission loss while preserving the unaccepted intention", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -2029,7 +2082,9 @@ it("refuses timeline writes after permission loss while preserving the unaccepte
     type: "heartbeat",
     permissions: { read: true, write: false },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(false));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(false),
+  );
   const next = { ...before, aspect_ratio: "1:1" };
   expect(() => f.client.changeTimeline(f.nodeID, next, before)).toThrow(
     "不可编辑",
@@ -2043,12 +2098,12 @@ it("refuses timeline writes after permission loss while preserving the unaccepte
 
 it("timeline undo never overwrites a later collaborator's accepted timeline configuration", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
   f.client.changeTimeline(f.nodeID, { ...before, aspect_ratio: "1:1" }, before);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
     ).toBe(true),
@@ -2082,14 +2137,14 @@ it("timeline undo never overwrites a later collaborator's accepted timeline conf
       },
     },
   });
-  await vi.waitFor(() => expect(liveTimeline(f).aspect_ratio).toBe("9:16"));
+  await retryAssertion(() => expect(liveTimeline(f).aspect_ratio).toBe("9:16"));
   f.client.timelineHistory(f.nodeID, "undo");
   expect(liveTimeline(f).aspect_ratio).toBe("9:16");
   remote.destroy();
 });
 it("timeline freeze waits for accepted authority and normalizes Go null optional fields", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -2103,7 +2158,7 @@ it("timeline freeze waits for accepted authority and normalizes Go null optional
     finished = true;
     return value;
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   expect(finished).toBe(false);
@@ -2122,7 +2177,7 @@ it("timeline freeze waits for accepted authority and normalizes Go null optional
 });
 it("timeline changes during save invalidate the frozen export intention", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f),
@@ -2138,7 +2193,7 @@ it.each(["unknown", "epoch", "permission"])(
   "timeline freeze rejects %s during a pending save",
   async (reason) => {
     const f = timelineFixture();
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const before = liveTimeline(f);
@@ -2150,7 +2205,7 @@ it.each(["unknown", "epoch", "permission"])(
     const rejected = expect(
       f.client.prepareTimeline(f.nodeID),
     ).rejects.toThrow();
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
     );
     if (reason === "unknown")
@@ -2179,7 +2234,7 @@ it.each(["unknown", "epoch", "permission"])(
 );
 it("timeline freeze refuses empty timelines and absent timeline nodes", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -2192,7 +2247,7 @@ it("timeline freeze refuses empty timelines and absent timeline nodes", async ()
 
 it("document epoch identity changes on same-ID restoration and is unavailable after stop", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getDocumentEpoch()).toBe(f.state.epoch),
   );
   const captured = f.client.getDocumentEpoch(),
@@ -2206,7 +2261,9 @@ it("document epoch identity changes on same-ID restoration and is unavailable af
       document: { ...f.state.document, revision: "2" },
     },
   });
-  await vi.waitFor(() => expect(f.client.getDocumentEpoch()).toBe(replacement));
+  await retryAssertion(() =>
+    expect(f.client.getDocumentEpoch()).toBe(replacement),
+  );
   expect(f.client.getDocumentEpoch()).not.toBe(captured);
   f.client.stop();
   expect(f.client.getDocumentEpoch()).toBeNull();
@@ -2225,7 +2282,7 @@ const liveDirector = (f: ReturnType<typeof setup>) =>
   );
 it("director edits use an atomic scene CAS and retain a rejected concurrent intention", async () => {
   const f = directorFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f),
@@ -2246,7 +2303,7 @@ it("director edits use an atomic scene CAS and retain a rejected concurrent inte
 });
 it("director scene save is accepted on the original queue and survives authoritative readback", async () => {
   const f = directorFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f),
@@ -2262,7 +2319,7 @@ it("director scene save is accepted on the original queue and survives authorita
 });
 it("director gesture from an old epoch cannot write identical restored scene content", async () => {
   const f = directorFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f),
@@ -2277,7 +2334,9 @@ it("director gesture from an old epoch cannot write identical restored scene con
       document: { ...f.state.document, revision: "2" },
     },
   });
-  await vi.waitFor(() => expect(f.client.getDocumentEpoch()).toBe(replacement));
+  await retryAssertion(() =>
+    expect(f.client.getDocumentEpoch()).toBe(replacement),
+  );
   expect(() =>
     f.client.changeDirector(
       f.nodeID,
@@ -2293,7 +2352,7 @@ it("director gesture from an old epoch cannot write identical restored scene con
 });
 it("director permission loss refuses transform writes without submitting", async () => {
   const f = directorFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveDirector(f);
@@ -2301,7 +2360,9 @@ it("director permission loss refuses transform writes without submitting", async
     type: "heartbeat",
     permissions: { read: true, write: false },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(false));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(false),
+  );
   expect(() =>
     f.client.changeDirector(
       f.nodeID,
@@ -2330,7 +2391,9 @@ it("preserves a typed stack, child geometry and links through delete undo redo",
       ];
     },
   );
-  await vi.waitFor(() => expect(client.getSnapshot().document).not.toBeNull());
+  await retryAssertion(() =>
+    expect(client.getSnapshot().document).not.toBeNull(),
+  );
   const graph = structuredClone(client.getSnapshot().document!);
   const original = structuredClone(graph.nodes);
   const stack = createCanvasNode("group", { x: 200, y: 200 });
@@ -2388,7 +2451,7 @@ it.each([false, true])(
   "allows creation undo after server label allocation but protects foreign links: %s",
   async (foreignLink) => {
     const f = setup();
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.client.getSnapshot().document).not.toBeNull(),
     );
     const { connectCanvasDocumentSources } =
@@ -2403,7 +2466,7 @@ it.each([false, true])(
       ),
       true,
     );
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
     );
     const packet = f.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -2456,7 +2519,7 @@ it.each([false, true])(
         document: { ...document, revision: "2" },
       },
     });
-    await vi.waitFor(() => expect(f.client.commitSeq).toBe("1"));
+    await retryAssertion(() => expect(f.client.commitSeq).toBe("1"));
     f.client.history("undo");
     expect(
       f.client.getSnapshot().document!.nodes.some((n) => n.id === image.id),
@@ -2477,7 +2540,7 @@ it.each([false, true])(
 
 it("undoes audio clip deletion and automatic lane cleanup as one timeline history item", async () => {
   const f = timelineFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const before = liveTimeline(f);
@@ -2500,7 +2563,7 @@ it("undoes audio clip deletion and automatic lane cleanup as one timeline histor
 
 async function connectionFixture() {
   const f = setup(true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const graph = f.client.getSnapshot().document!;
@@ -2616,7 +2679,7 @@ it("connection batch submits once and both edges survive accepted snapshot readb
   const f = await connectionFixture();
   expect(f.client.canAcceptConnectionGraph(f.candidate)).toBe(true);
   f.client.change(f.candidate, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[0].sent.filter((p) => p.type === "yjs_submit"),
     ).toHaveLength(1),
@@ -2657,7 +2720,7 @@ it("connection batch submits once and both edges survive accepted snapshot readb
       update: body.update,
     },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().dirty).toBe(false));
+  await retryAssertion(() => expect(f.client.getSnapshot().dirty).toBe(false));
   expect(
     f.client.canAcceptConnectionGraph(f.client.getSnapshot().document!),
   ).toBe(true);
@@ -2674,7 +2737,7 @@ it("connection batch rejection restores all nodes and edges and retains its inte
   const f = await connectionFixture();
   expect(f.client.canAcceptConnectionGraph(f.candidate)).toBe(true);
   f.client.change(f.candidate, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = f.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
@@ -2683,7 +2746,7 @@ it("connection batch rejection restores all nodes and edges and retains its inte
     op_id: original.op_id,
     yjs_receipt: { status: "rejected", code: "GRAPH_CONFLICT" },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
   );
   f.sockets[0].receive({
@@ -2691,7 +2754,7 @@ it("connection batch rejection restores all nodes and edges and retains its inte
     actor_id: f.actorID,
     yjs_state: f.state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().recovery).toHaveLength(1),
   );
   expect(f.client.getSnapshot().document?.nodes).toHaveLength(2);
@@ -2705,20 +2768,20 @@ it("connection batch lost acknowledgement resolves original id and bytes without
   const f = await connectionFixture();
   expect(f.client.canAcceptConnectionGraph(f.candidate)).toBe(true);
   f.client.change(f.candidate, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const original = f.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
   f.sockets[0].close();
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(f.sockets).toHaveLength(2));
+  await retryAssertion(() => expect(f.sockets).toHaveLength(2));
   f.sockets[1].onopen?.();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
     yjs_state: f.state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[1].sent.some((p) => p.type === "yjs_resolve")).toBe(true),
   );
   const resolved = f.sockets[1].sent.find((p) => p.type === "yjs_resolve")!;
@@ -2732,7 +2795,7 @@ it("connection batch lost acknowledgement resolves original id and bytes without
 it("UNKNOWN blocks a new connection intention while preserving ordinary admission and the original pending identity", async () => {
   const f = await connectionFixture();
   f.client.change(f.candidate, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
     ).toBe(true),
@@ -2741,7 +2804,7 @@ it("UNKNOWN blocks a new connection intention while preserving ordinary admissio
     (packet) => packet.type === "yjs_submit",
   )!;
   f.sockets[0].receive({ type: "error", status: 503, code: "unavailable" });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().phase).toBe("保存结果未确认"),
   );
   const current = f.client.getSnapshot().document!;
@@ -2761,14 +2824,14 @@ it("UNKNOWN blocks a new connection intention while preserving ordinary admissio
   ).toBe(false);
   f.sockets[0].close();
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(f.sockets).toHaveLength(2));
+  await retryAssertion(() => expect(f.sockets).toHaveLength(2));
   f.sockets[1].onopen?.();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
     yjs_state: f.state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[1].sent.some((packet) => packet.type === "yjs_resolve"),
     ).toBe(true),
@@ -2788,7 +2851,7 @@ it("UNKNOWN blocks a new connection intention while preserving ordinary admissio
 it("a 15-second save confirmation timeout keeps in-flight connection admission closed without changing ordinary offline admission", async () => {
   const f = await connectionFixture();
   f.client.change(f.candidate, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
     ).toBe(true),
@@ -2796,12 +2859,12 @@ it("a 15-second save confirmation timeout keeps in-flight connection admission c
   const original = f.sockets[0].sent.find(
     (packet) => packet.type === "yjs_submit",
   )!;
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   try {
     const waiter = expect(f.client.waitForSaved()).rejects.toThrow(
       "保存尚未确认",
     );
-    await vi.advanceTimersByTimeAsync(15000);
+    await jest.advanceTimersByTimeAsync(15000);
     await waiter;
     expect(f.client.getSnapshot().phase).toBe("等待保存确认");
     const current = f.client.getSnapshot().document!;
@@ -2814,7 +2877,7 @@ it("a 15-second save confirmation timeout keeps in-flight connection admission c
       f.candidate.connections.map((edge) => edge.id),
     );
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
@@ -2826,7 +2889,9 @@ async function imageDerivationFixture() {
       media_ref: { asset_id: crypto.randomUUID() },
     });
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(true));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(true),
+  );
   const source = f.client.getSnapshot().document!.nodes[0];
   const children = ["YQ==", "Yg=="].map((bytes) =>
     createCanvasNode(
@@ -2845,7 +2910,7 @@ async function imageDerivationFixture() {
       revision: 2,
     },
   }));
-  const upload = vi.spyOn(mediaAPI, "uploadMediaAsset");
+  const upload = jest.spyOn(mediaAPI, "uploadMediaAsset");
   const submissions = () =>
     f.sockets[0].sent.filter((packet) => packet.type === "yjs_submit");
   return { ...f, source, children, assets, upload, submissions };
@@ -2866,7 +2931,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
   );
   const first = publish.submit(f.children);
   const failure = expect(first).rejects.toThrow("second upload failed");
-  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(2));
+  await retryAssertion(() => expect(f.upload).toHaveBeenCalledTimes(2));
   expect(f.client.getSnapshot().document!.nodes.map((node) => node.id)).toEqual(
     [f.source.id],
   );
@@ -2875,7 +2940,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
   await failure;
   expect(f.submissions()).toEqual([]);
   const confirm = await publish.submit(f.children);
-  const confirmed = vi.fn();
+  const confirmed = mockFn();
   const waiting = confirm().then(confirmed);
   const key = (index: number) =>
     f.upload.mock.calls[index][3]?.headers?.["Idempotency-Key"];
@@ -2883,7 +2948,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
   expect(key(1)).toBeTruthy();
   expect(key(2)).toBe(key(1));
   expect(key(0)).not.toBe(key(1));
-  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+  await retryAssertion(() => expect(f.submissions()).toHaveLength(1));
   const packet = f.submissions()[0];
   const wire = packet.body as {
     update: string;
@@ -2932,7 +2997,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
       },
       true,
     );
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(f.client.getSnapshot().phase).toBe("素材待重试"),
     );
     expect(confirmed).not.toHaveBeenCalled();
@@ -2965,7 +3030,7 @@ it("publishes no partial derivation, reuses prepared receipts, and commits every
       },
     });
     await waiting;
-    expect(confirmed).toHaveBeenCalledOnce();
+    expect(confirmed).toHaveBeenCalledTimes(1);
     expect(wire.reviewSeq).toBe(f.state.commitSeq);
   } finally {
     server.destroy();
@@ -2984,7 +3049,7 @@ it.each(["close", "access_revoked", "source_replaced"] as const)(
     const publish = f.client.beginImageDerivation(f.source, controller.signal);
     const result = publish.submit(f.children.slice(0, 1));
     const rejects = expect(result).rejects.toThrow();
-    await vi.waitFor(() => expect(f.upload).toHaveBeenCalledTimes(1));
+    await retryAssertion(() => expect(f.upload).toHaveBeenCalledTimes(1));
     const uploadSignal = f.upload.mock.calls[0][3]!.signal!;
     if (reason === "close") controller.abort();
     else if (reason === "access_revoked") {
@@ -3021,7 +3086,7 @@ it.each(["close", "access_revoked", "source_replaced"] as const)(
         remote.destroy();
       }
     }
-    await vi.waitFor(() => expect(uploadSignal.aborted).toBe(true));
+    await retryAssertion(() => expect(uploadSignal.aborted).toBe(true));
     finish(f.assets[0]);
     await rejects;
     expect(f.submissions()).toEqual([]);
@@ -3055,7 +3120,7 @@ it("validates the source again after an earlier graph write occupies the submiss
   const before = f.client.getSnapshot().document!;
   const moved = { ...f.source, position: { x: 120, y: f.source.position.y } };
   f.client.change({ ...before, nodes: [moved] }, true);
-  await vi.waitFor(() => expect(f.submissions()).toHaveLength(1));
+  await retryAssertion(() => expect(f.submissions()).toHaveLength(1));
 
   f.upload.mockResolvedValueOnce(f.assets[0]);
   const operation = f.client.beginImageDerivation(
@@ -3064,7 +3129,7 @@ it("validates the source again after an earlier graph write occupies the submiss
   );
   const result = operation.submit(f.children.slice(0, 1));
   const rejects = expect(result).rejects.toThrow("来源图片已变化");
-  await vi.waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  await retryAssertion(() => expect(f.upload).toHaveBeenCalledTimes(1));
   expect(f.client.getSnapshot().document!.nodes).toHaveLength(1);
 
   const latest = structuredClone(f.state.document);
@@ -3132,14 +3197,14 @@ it("ordinary upload edits can publish a ready subset, so connection admission re
   // Exercise the unchanged ordinary uploader to prove why its admission is insufficient.
   f.client.change(mixed, true);
   window.dispatchEvent(new Event("online"));
-  await vi.waitFor(() => expect(f.sockets).toHaveLength(2));
+  await retryAssertion(() => expect(f.sockets).toHaveLength(2));
   f.sockets[1].onopen?.();
   f.sockets[1].receive({
     type: "yjs_snapshot",
     actor_id: f.actorID,
     yjs_state: f.state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.sockets[1].sent.some((p) => p.type === "yjs_submit")).toBe(true),
   );
   const packet = f.sockets[1].sent.find((p) => p.type === "yjs_submit")!;
@@ -3175,8 +3240,9 @@ it("connection media projection rejects unfinished local bytes and strips only a
     revision: 1,
     kind: "image",
   };
-  vi.spyOn(publishMedia, "publishCanvasMedia").mockImplementation(
-    async (state, _projectID, receipts) => {
+  jest
+    .spyOn(publishMedia, "publishCanvasMedia")
+    .mockImplementation(async (state, _projectID, receipts) => {
       receipts.set(upload.id, {
         source: "blob:preview",
         key: "receipt",
@@ -3206,11 +3272,10 @@ it("connection media projection rejects unfinished local bytes and strips only a
           },
         })),
       };
-    },
-  );
+    });
   const graph = f.client.getSnapshot().document!;
   f.client.change({ ...graph, nodes: [...graph.nodes, upload] }, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       f.client
         .getSnapshot()
@@ -3308,14 +3373,14 @@ async function durableSessionFixture(
     instances.push(client);
     client.start();
     const connected = async () => {
-      await vi.waitFor(() => expect(sockets).toHaveLength(1));
+      await retryAssertion(() => expect(sockets).toHaveLength(1));
       sockets[0].onopen?.();
       sockets[0].receive({
         type: "yjs_snapshot",
         actor_id: actorID,
         yjs_state: { ...seed.state, epoch },
       });
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(client.getSnapshot().document).not.toBeNull(),
       );
       return { client, sockets };
@@ -3324,9 +3389,9 @@ async function durableSessionFixture(
   };
   const open = (...args: Parameters<typeof create>) =>
     create(...args).connected();
-  const close = async (client: CanvasYjsLiveSession) => {
+  const close = async (client: InstanceType<typeof CanvasYjsLiveSession>) => {
     client.stop();
-    await vi.waitFor(() => expect(locks.size).toBe(0));
+    await retryAssertion(() => expect(locks.size).toBe(0));
   };
   return {
     ...seed,
@@ -3336,7 +3401,7 @@ async function durableSessionFixture(
     records,
     activeLeases: () => locks.size,
     pauseWrites: (epoch?: string) => {
-      const started = vi.fn();
+      const started = mockFn();
       const release = Promise.withResolvers<void>();
       blockedWrite = { epoch, started, release: release.promise };
       return {
@@ -3375,7 +3440,7 @@ it("rejects an old derived image while the newer authoritative source is still w
     Promise.withResolvers<
       Awaited<ReturnType<typeof mediaAPI.uploadMediaAsset>>
     >();
-  const send = vi
+  const send = jest
     .spyOn(mediaAPI, "uploadMediaAsset")
     .mockReturnValueOnce(upload.promise);
   const operation = client.beginImageDerivation(
@@ -3384,7 +3449,7 @@ it("rejects an old derived image while the newer authoritative source is still w
   );
   const result = operation.submit([child]);
   const rejection = expect(result).rejects.toThrow("来源图片已变化");
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  await retryAssertion(() => expect(send).toHaveBeenCalledTimes(1));
   const blocked = f.pauseWrites(f.state.epoch);
   const latest = structuredClone(f.state.document);
   latest.nodes![0].media_ref = { asset_id: crypto.randomUUID() };
@@ -3407,7 +3472,7 @@ it("rejects an old derived image while the newer authoritative source is still w
         document: { ...latest, revision: "2" },
       },
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     expect(client.commitSeq).toBe("1");
     expect(
       client.getSnapshot().document!.nodes[0].serviceData?.media_ref?.asset_id,
@@ -3439,7 +3504,7 @@ it.each([false, true])(
     const next = structuredClone(first.client.getSnapshot().document!);
     next.nodes[0].position.x = 777;
     first.client.change(next, true);
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(
         first.sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
       ).toBe(true),
@@ -3451,7 +3516,7 @@ it.each([false, true])(
     let reopened: Awaited<ReturnType<typeof f.open>> | undefined;
     try {
       first.client.stop();
-      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
       const abandoned = abandonedIntermediate ? f.create() : undefined;
       abandoned?.client.stop();
       const opening = f.open();
@@ -3462,7 +3527,7 @@ it.each([false, true])(
       expect(activeWhileClosing).toBe(1);
       expect(abandoned?.sockets ?? []).toHaveLength(0);
       const socket = reopened.sockets[0];
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(
           socket.sent.find((packet) => packet.type === "yjs_resolve")?.body,
         ).toEqual(original.body),
@@ -3479,14 +3544,14 @@ it("does not block another actor while a local journal is retiring", async () =>
   const blocked = f.pauseWrites(f.state.epoch);
   try {
     first.client.stop();
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     const other = await f.open(crypto.randomUUID(), crypto.randomUUID());
     expect(other.client.getSnapshot().document).not.toBeNull();
     expect(
       other.sockets[0].sent.some((packet) => packet.type === "yjs_resolve"),
     ).toBe(false);
     other.client.stop();
-    await vi.waitFor(() => expect(f.activeLeases()).toBe(1));
+    await retryAssertion(() => expect(f.activeLeases()).toBe(1));
   } finally {
     blocked.release();
     await f.close(first.client);
@@ -3498,7 +3563,7 @@ it("reopening after a lost acknowledgement queries and resubmits the same origin
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
@@ -3511,7 +3576,7 @@ it("reopening after a lost acknowledgement queries and resubmits the same origin
   ).toBe(true);
   await f.close(first.client);
   const reopened = await f.open();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_resolve")).toBe(
       true,
     ),
@@ -3525,7 +3590,7 @@ it("reopening after a lost acknowledgement queries and resubmits the same origin
     false,
   );
   reopened.sockets[0].receive({ type: "yjs_not_found", op_id: original.op_id });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       reopened.sockets[0].sent.find((p) => p.type === "yjs_submit"),
     ).toEqual(original),
@@ -3551,7 +3616,7 @@ it("reopening after a lost acknowledgement queries and resubmits the same origin
       effect: "VISIBLE_CHANGE",
     },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().dirty).toBe(false),
   );
   expect(f.records.size).toBe(0);
@@ -3561,12 +3626,12 @@ it("refresh resumes unsent offline edits without turning the original journal in
   const first = await f.open();
   first.sockets[0].close();
   first.client.rename("离线输入");
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect([...f.records.values()][0]?.pending.length).toBeGreaterThan(0),
   );
   await f.close(first.client);
   const reopened = await f.open();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(
       reopened.sockets[0].sent.filter((p) => p.type === "yjs_submit"),
     ).toHaveLength(1),
@@ -3581,7 +3646,7 @@ it("a node deleted while the page was away stays deleted while its unsaved edit 
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].title = "我的节点名称";
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
@@ -3597,13 +3662,13 @@ it("a node deleted while the page was away stays deleted while its unsaved edit 
   f.state.commitSeq = "1";
   remote.destroy();
   const reopened = await f.open();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_resolve")).toBe(
       true,
     ),
   );
   reopened.sockets[0].receive({ type: "yjs_not_found", op_id: original.op_id });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().recovery).toHaveLength(1),
   );
   expect(reopened.client.getSnapshot().recovery[0].fields[0].after.value).toBe(
@@ -3613,7 +3678,7 @@ it("a node deleted while the page was away stays deleted while its unsaved edit 
   expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
     false,
   );
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().unsafeToLeave).toBe(false),
   );
   await expect(reopened.client.waitForSaved()).resolves.toMatchObject({
@@ -3632,13 +3697,13 @@ it("device recovery cannot cross actor identity and a forbidden response keeps i
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
   );
   first.sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.client.getSnapshot().document).toBeNull(),
   );
   await f.close(first.client);
@@ -3657,7 +3722,7 @@ it.each([403, 404])(
     const next = structuredClone(client.getSnapshot().document!);
     next.nodes[0].position.x = 777;
     client.change(next, true);
-    await vi.waitFor(() =>
+    await retryAssertion(() =>
       expect(
         sockets[0].sent.some((packet) => packet.type === "yjs_submit"),
       ).toBe(true),
@@ -3665,8 +3730,10 @@ it.each([403, 404])(
     const blocked = f.pauseWrites();
     try {
       sockets[0].receive({ type: "error", status, code: "access_revoked" });
-      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
-      await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+      await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
+      await retryAssertion(() =>
+        expect(client.getSnapshot().document).toBeNull(),
+      );
       expect(client.getSnapshot().writable).toBe(false);
       expect(client.getDocumentEpoch()).toBeNull();
       expect(client.canAccept(next)).toBe(false);
@@ -3695,8 +3762,10 @@ it("publishes a same-epoch write downgrade before persisting the snapshot", asyn
         },
       },
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(false));
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(false),
+    );
     expect(client.getSnapshot().document).not.toBeNull();
     expect(client.getDocumentEpoch()).toBe(f.state.epoch);
   } finally {
@@ -3714,8 +3783,10 @@ it("revocation protects an attached composer draft and hides it from the closed 
   const blocked = f.pauseWrites();
   try {
     sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     expect(f.activeLeases()).toBe(1);
     expect(client.getSnapshot().unsafeToLeave).toBe(true);
     unbind();
@@ -3739,8 +3810,8 @@ it("revocation still closes the canvas and warns when a local draft cannot be pr
   composer.editor.commands.insertContent("持久化失败的输入");
   f.failWrites();
   sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-  await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
-  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  await retryAssertion(() => expect(client.getSnapshot().document).toBeNull());
+  await retryAssertion(() => expect(f.activeLeases()).toBe(0));
   expect(client.getSnapshot()).toMatchObject({
     writable: false,
     inputDrafts: {},
@@ -3775,7 +3846,9 @@ it("revocation closes the connection before notifying presence even if a draft r
   );
   try {
     sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
     expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
     expect(client.getSnapshot().unsafeToLeave).toBe(true);
     expect(snapshots).toHaveLength(1);
@@ -3785,7 +3858,7 @@ it("revocation closes the connection before notifying presence even if a draft r
     unregisterOther();
     unsubscribe();
   }
-  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  await retryAssertion(() => expect(f.activeLeases()).toBe(0));
   expect(
     JSON.stringify([...f.records.values()][0]?.textDrafts[otherNode] ?? null),
   ).toContain("另一个草稿可保留");
@@ -3804,7 +3877,7 @@ it("a received revocation withdraws the canvas while an earlier snapshot is stil
       actor_id: f.actorID,
       yjs_state: f.state,
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     sockets[0].receive({
       type: "error",
       status: 403,
@@ -3812,14 +3885,16 @@ it("a received revocation withdraws the canvas while an earlier snapshot is stil
       actor_id: f.actorID,
       op_id: request.op_id,
     });
-    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
     expect(client.getSnapshot().writable).toBe(false);
     expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
     expect(await history).toBe("forbidden");
   } finally {
     blocked.release();
   }
-  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  await retryAssertion(() => expect(f.activeLeases()).toBe(0));
   expect(client.getSnapshot().message).toBe("画布访问权限已失效");
 });
 it.each([
@@ -3830,14 +3905,18 @@ it.each([
   "validates the frame envelope before applying an urgent revocation ($message)",
   async ({ fields, message }) => {
     const { client, sockets } = setup();
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
     sockets[0].receive({
       type: "error",
       status: 403,
       code: "forbidden",
       ...fields,
     });
-    await vi.waitFor(() => expect(client.getSnapshot().message).toBe(message));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().message).toBe(message),
+    );
     expect(sockets[0].readyState).toBe(WebSocket.CLOSED);
     expect(client.getSnapshot().document).not.toBeNull();
     sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
@@ -3848,7 +3927,7 @@ it.each([
 it("ordinary disconnect keeps arrived version reads without reopening queued view state", async () => {
   const f = await durableSessionFixture();
   const { client, sockets } = await f.open();
-  const history = vi.fn();
+  const history = mockFn();
   void client.versions().then(history, history);
   const historyOp = sockets[0].sent.find(
     (packet) => packet.type === "yjs_history",
@@ -3861,7 +3940,7 @@ it("ordinary disconnect keeps arrived version reads without reopening queued vie
   const blocked = f.pauseWrites();
   try {
     sockets[0].receive(snapshot);
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     sockets[0].receive(snapshot);
     sockets[0].receive({
       type: "yjs_history",
@@ -3872,7 +3951,7 @@ it("ordinary disconnect keeps arrived version reads without reopening queued vie
   } finally {
     blocked.release();
   }
-  await vi.waitFor(() => expect(history).toHaveBeenCalledWith([]));
+  await retryAssertion(() => expect(history).toHaveBeenCalledWith([]));
   expect(client.getSnapshot().connected).toBe(false);
   await f.close(client);
 });
@@ -3910,7 +3989,7 @@ it.each(["snapshot", "heartbeat", "command"] as const)(
     );
     try {
       socket.receive(snapshot);
-      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
       socket.receive(grant);
       socket.receive(snapshot);
       socket.receive(restrictions[kind]);
@@ -3932,7 +4011,9 @@ it.each(["snapshot", "heartbeat", "command"] as const)(
       expect(writes).not.toContain(true);
 
       socket.receive(grant);
-      await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+      await retryAssertion(() =>
+        expect(client.getSnapshot().writable).toBe(true),
+      );
     } finally {
       blocked.release();
       unsubscribe();
@@ -3943,7 +4024,7 @@ it.each(["snapshot", "heartbeat", "command"] as const)(
 it("disables writes on an arrived 401 and restores them only on the renewed connection", async () => {
   const f = await durableSessionFixture();
   const renewal = Promise.withResolvers<void>();
-  const renew = vi.fn(() => renewal.promise);
+  const renew = jest.fn(() => renewal.promise);
   const { client, sockets } = await f.open(undefined, undefined, renew);
   const snapshot = {
     type: "yjs_snapshot",
@@ -3958,22 +4039,24 @@ it("disables writes on an arrived 401 and restores them only on the renewed conn
   );
   try {
     sockets[0].receive(snapshot);
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     sockets[0].receive(grant);
     sockets[0].receive({ type: "error", status: 401, code: "access_expired" });
     expect(client.getSnapshot().writable).toBe(false);
     sockets[0].receive(grant);
     blocked.release();
-    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+    await retryAssertion(() => expect(renew).toHaveBeenCalledTimes(1));
     expect(writes).not.toContain(true);
     expect(client.getSnapshot().writable).toBe(false);
     expect(client.getSnapshot().connected).toBe(false);
 
     renewal.resolve();
-    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    await retryAssertion(() => expect(sockets).toHaveLength(2));
     sockets[1].onopen?.();
     sockets[1].receive(snapshot);
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
   } finally {
     blocked.release();
     renewal.resolve();
@@ -3996,14 +4079,16 @@ it("keeps a newer write grant queued behind a snapshot still being persisted", a
         document: { ...f.state.document, permissions: permission },
       },
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     socket.receive({
       type: "heartbeat",
       permissions: { read: true, write: true },
     });
     expect(client.getSnapshot().writable).toBe(false);
     blocked.release();
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
   } finally {
     blocked.release();
     await f.close(client);
@@ -4011,7 +4096,7 @@ it("keeps a newer write grant queued behind a snapshot still being persisted", a
 });
 it("rejects a non-string commit sequence before publishing a write restriction", async () => {
   const { client, sockets, state, actorID } = setup();
-  await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+  await retryAssertion(() => expect(client.getSnapshot().writable).toBe(true));
   sockets[0].receive({
     type: "yjs_snapshot",
     actor_id: actorID,
@@ -4030,7 +4115,7 @@ it("rejects a non-string commit sequence before publishing a write restriction",
 });
 it("a same-epoch snapshot received before denied renewal cannot clear revocation", async () => {
   const f = await durableSessionFixture();
-  const renew = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+  const renew = mockFn().mockRejectedValue(new RequestError("forbidden", 403));
   const { client, sockets } = await f.open(undefined, undefined, renew);
   const blocked = f.pauseWrites();
   try {
@@ -4039,15 +4124,17 @@ it("a same-epoch snapshot received before denied renewal cannot clear revocation
       actor_id: f.actorID,
       yjs_state: f.state,
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     sockets[0].close();
     window.dispatchEvent(new Event("online"));
-    await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await retryAssertion(() => expect(renew).toHaveBeenCalledTimes(1));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
   } finally {
     blocked.release();
   }
-  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  await retryAssertion(() => expect(f.activeLeases()).toBe(0));
   expect(client.getSnapshot().message).toBe("画布访问权限已失效");
 });
 it.each([false, true])(
@@ -4074,7 +4161,7 @@ it.each([false, true])(
         actor_id: f.actorID,
         yjs_state: { ...f.state, epoch },
       });
-      await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+      await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
       text = "存储等待期间到达的草稿";
       if (superseded) {
         sockets[0].receive({
@@ -4094,10 +4181,10 @@ it.each([false, true])(
         await history;
       }
       blocked.release();
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(client.getDocumentEpoch()).toBe(latestEpoch),
       );
-      await vi.waitFor(() =>
+      await retryAssertion(() =>
         expect(JSON.stringify(client.getSnapshot().recovery)).toContain(text),
       );
     } finally {
@@ -4128,15 +4215,17 @@ it("revocation during epoch persistence cannot reopen the closed session", async
       actor_id: f.actorID,
       yjs_state: { ...f.state, epoch: crypto.randomUUID() },
     });
-    await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
     expect(client.getDocumentEpoch()).toBeNull();
     sockets[0].receive({ type: "error", status: 403, code: "forbidden" });
-    await vi.waitFor(() => expect(client.getSnapshot().document).toBeNull());
+    await retryAssertion(() =>
+      expect(client.getSnapshot().document).toBeNull(),
+    );
     expect(client.getSnapshot().message).toBe("画布访问权限已失效");
   } finally {
     blocked.release();
   }
-  await vi.waitFor(() => expect(f.activeLeases()).toBe(0));
+  await retryAssertion(() => expect(f.activeLeases()).toBe(0));
   expect(client.getSnapshot().document).toBeNull();
   expect(client.getSnapshot().writable).toBe(false);
   expect(client.getSnapshot().message).toBe("画布访问权限已失效");
@@ -4145,9 +4234,11 @@ it.each(["expired credential", "page restoration"])(
   "suspends edits during renewal after %s",
   async (trigger) => {
     const pending = Promise.withResolvers<void>();
-    const renew = vi.fn(() => pending.promise);
+    const renew = jest.fn(() => pending.promise);
     const { client, sockets, state, actorID } = setup(false, renew);
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
     try {
       if (trigger === "expired credential") {
         sockets[0].receive({
@@ -4160,20 +4251,22 @@ it.each(["expired credential", "page restoration"])(
           new PageTransitionEvent("pageshow", { persisted: true }),
         );
       }
-      await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
+      await retryAssertion(() => expect(renew).toHaveBeenCalledTimes(1));
       expect(client.getSnapshot().writable).toBe(false);
       expect(client.getSnapshot().document).not.toBeNull();
     } finally {
       pending.resolve();
     }
-    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    await retryAssertion(() => expect(sockets).toHaveLength(2));
     sockets[1].onopen?.();
     sockets[1].receive({
       type: "yjs_snapshot",
       actor_id: actorID,
       yjs_state: state,
     });
-    await vi.waitFor(() => expect(client.getSnapshot().writable).toBe(true));
+    await retryAssertion(() =>
+      expect(client.getSnapshot().writable).toBe(true),
+    );
   },
 );
 it("a device journal quota failure blocks transport submission and never labels the draft protected", async () => {
@@ -4183,7 +4276,7 @@ it("a device journal quota failure blocks transport submission and never labels 
   const next = structuredClone(opened.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   opened.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(opened.client.getSnapshot().localPersistence).toBe("UNAVAILABLE"),
   );
   expect(opened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
@@ -4199,7 +4292,7 @@ it("a reopened accepted submission consumes its exact receipt without creating a
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
@@ -4208,7 +4301,7 @@ it("a reopened accepted submission consumes its exact receipt without creating a
   const body = original.body as { payloadHash: string; update: string };
   await f.close(first.client);
   const reopened = await f.open();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_resolve")).toBe(
       true,
     ),
@@ -4228,7 +4321,7 @@ it("a reopened accepted submission consumes its exact receipt without creating a
       update: body.update,
     },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().dirty).toBe(false),
   );
   expect(reopened.client.getSnapshot().document!.nodes[0].position.x).toBe(777);
@@ -4243,7 +4336,7 @@ it("an epoch change queries the old frozen operation then retains a review draft
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
@@ -4252,7 +4345,7 @@ it("an epoch change queries the old frozen operation then retains a review draft
   await f.close(first.client);
   const epoch = crypto.randomUUID(),
     reopened = await f.open(f.actorID, epoch);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_resolve")).toBe(
       true,
     ),
@@ -4261,10 +4354,10 @@ it("an epoch change queries the old frozen operation then retains a review draft
     reopened.sockets[0].sent.find((p) => p.type === "yjs_resolve")!.body,
   ).toEqual(original.body);
   reopened.sockets[0].receive({ type: "yjs_not_found", op_id: original.op_id });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().recovery).toHaveLength(1),
   );
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().unsafeToLeave).toBe(false),
   );
   await expect(reopened.client.waitForSaved()).resolves.toMatchObject({
@@ -4285,7 +4378,7 @@ it("an epoch change queries the old frozen operation then retains a review draft
 
 it("audio input connection guard rejects target-local edits without blocking an unrelated composer", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -4298,7 +4391,7 @@ it("audio input connection guard rejects target-local edits without blocking an 
 });
 it("audio input connection guard refuses composition and pending mode selection", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   const composer = createInputComposer(f);
@@ -4314,7 +4407,7 @@ it("audio input connection guard refuses composition and pending mode selection"
 });
 it("audio input connection guard refuses missing, retained, and readonly targets", async () => {
   const f = inputFixture();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(f.client.getSnapshot().document).not.toBeNull(),
   );
   expect(f.client.canAcceptAudioConnectionInput(crypto.randomUUID())).toBe(
@@ -4331,7 +4424,9 @@ it("audio input connection guard refuses missing, retained, and readonly targets
     type: "heartbeat",
     permissions: { read: true, write: false },
   });
-  await vi.waitFor(() => expect(f.client.getSnapshot().writable).toBe(false));
+  await retryAssertion(() =>
+    expect(f.client.getSnapshot().writable).toBe(false),
+  );
   expect(f.client.canAcceptAudioConnectionInput(f.nodeID)).toBe(false);
 });
 it("a durable rejection after reopening retains review and permits an explicitly approved replacement operation", async () => {
@@ -4340,7 +4435,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
   const next = structuredClone(first.client.getSnapshot().document!);
   next.nodes[0].position.x = 777;
   first.client.change(next, true);
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(first.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),
@@ -4348,7 +4443,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
   const original = first.sockets[0].sent.find((p) => p.type === "yjs_submit")!;
   await f.close(first.client);
   const reopened = await f.open();
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_resolve")).toBe(
       true,
     ),
@@ -4358,7 +4453,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
     op_id: original.op_id,
     yjs_receipt: { status: "rejected", code: "VALIDATION_FAILED" },
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "sync")).toBe(true),
   );
   reopened.sockets[0].receive({
@@ -4366,7 +4461,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
     actor_id: f.actorID,
     yjs_state: f.state,
   });
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.client.getSnapshot().recovery).toHaveLength(1),
   );
   expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
@@ -4378,7 +4473,7 @@ it("a durable rejection after reopening retains review and permits an explicitly
     recovery.fields,
     reopened.client.commitSeq,
   );
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(reopened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
       true,
     ),

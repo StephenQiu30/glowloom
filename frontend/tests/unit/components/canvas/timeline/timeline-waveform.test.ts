@@ -1,15 +1,18 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { acquireTimelineWaveform } from "@/components/canvas-editor/timeline/timeline-waveform.ts";
-const api = vi.hoisted(() => ({
-  source: vi.fn(),
-  input: vi.fn(),
-  dispose: vi.fn(),
-  canDecode: vi.fn(),
-  samples: vi.fn(),
-  duration: vi.fn(),
-  track: vi.fn(),
-}));
-vi.mock("mediabunny", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, retryAssertion } from "../../../../test-mocks";
+
+const api = (() => ({
+  source: mockFn(),
+  input: mockFn(),
+  dispose: mockFn(),
+  canDecode: mockFn(),
+  samples: mockFn(),
+  duration: mockFn(),
+  track: mockFn(),
+}))();
+
+jest.doMock("mediabunny", () => ({
   ALL_FORMATS: ["formats"],
   UrlSource: class {
     constructor(url: string, options: unknown) {
@@ -27,6 +30,10 @@ vi.mock("mediabunny", () => ({
     samples = api.samples;
   },
 }));
+
+const { acquireTimelineWaveform } =
+  require("@/components/canvas-editor/timeline/timeline-waveform.ts") as typeof import("@/components/canvas-editor/timeline/timeline-waveform.ts");
+
 const leases: Array<{ release(): void }> = [];
 function acquire(url = "https://media.example/audio", durationMS = 4000) {
   const lease = acquireTimelineWaveform(url, durationMS);
@@ -39,8 +46,8 @@ function sample(timestamp: number, amplitude: number, frames = 8193) {
     sampleRate: 48000,
     numberOfFrames: frames,
     numberOfChannels: 2,
-    close: vi.fn(),
-    copyTo: vi.fn(
+    close: mockFn(),
+    copyTo: mockFn(
       (
         destination: Float32Array,
         options: { frameCount: number; planeIndex: number },
@@ -56,7 +63,7 @@ function sample(timestamp: number, amplitude: number, frames = 8193) {
   };
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   api.track.mockResolvedValue({
     canDecode: api.canDecode,
     computeDuration: api.duration,
@@ -70,13 +77,13 @@ beforeEach(() => {
 });
 afterEach(() => {
   leases.splice(0).forEach((lease) => lease.release());
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 it("streams long sources with bounded network cache and scratch buffers, closing samples before advancing", async () => {
   const long = [sample(0, 0.5), sample(18000, 0.25), sample(35999, 0.125)];
   api.samples.mockImplementation(async function* () {
     for (let i = 0; i < long.length; i++) {
-      if (i) expect(long[i - 1].close).toHaveBeenCalledOnce();
+      if (i) expect(long[i - 1].close).toHaveBeenCalledTimes(1);
       yield long[i];
     }
   });
@@ -91,7 +98,7 @@ it("streams long sources with bounded network cache and scratch buffers, closing
     expect.objectContaining({ maxCacheSize: 2 * 1024 * 1024, parallelism: 1 }),
   );
   expect(long.every((chunk) => chunk.close.mock.calls.length === 1)).toBe(true);
-  expect(api.dispose).toHaveBeenCalledOnce();
+  expect(api.dispose).toHaveBeenCalledTimes(1);
 });
 it("shares work for card and clips, retains 128 peaks and normalizes silence safely", async () => {
   api.samples.mockImplementation(async function* () {
@@ -102,11 +109,11 @@ it("shares work for card and clips, retains 128 peaks and normalizes silence saf
   const [first, second] = await Promise.all([a.promise, b.promise]);
   expect(first).toBe(second);
   expect(first.every((value) => value === 0)).toBe(true);
-  expect(api.input).toHaveBeenCalledOnce();
+  expect(api.input).toHaveBeenCalledTimes(1);
   a.release();
   const c = acquire();
   expect(await c.promise).toBe(first);
-  expect(api.input).toHaveBeenCalledOnce();
+  expect(api.input).toHaveBeenCalledTimes(1);
 });
 it("disposes an active input on final release and ignores late results", async () => {
   let resume!: () => void;
@@ -120,16 +127,16 @@ it("disposes an active input on final release and ignores late results", async (
   const a = acquire(),
     b = acquire();
   const results = Promise.allSettled([a.promise, b.promise]);
-  await vi.waitFor(() => expect(resume).toBeTypeOf("function"));
+  await retryAssertion(() => expect(typeof resume).toBe("function"));
   a.release();
   expect(api.dispose).not.toHaveBeenCalled();
   b.release();
-  expect(api.dispose).toHaveBeenCalledOnce();
+  expect(api.dispose).toHaveBeenCalledTimes(1);
   resume();
   expect((await results).every((result) => result.status === "rejected")).toBe(
     true,
   );
-  expect(chunk.close).toHaveBeenCalledOnce();
+  expect(chunk.close).toHaveBeenCalledTimes(1);
 });
 it("limits active sources to two and skips cancelled queued jobs", async () => {
   const pending: Array<() => void> = [];
@@ -141,7 +148,7 @@ it("limits active sources to two and skips cancelled queued jobs", async () => {
     b = acquire("b"),
     c = acquire("c");
   const results = Promise.allSettled([a.promise, b.promise, c.promise]);
-  await vi.waitFor(() => expect(pending).toHaveLength(2));
+  await retryAssertion(() => expect(pending).toHaveLength(2));
   expect(api.input).toHaveBeenCalledTimes(2);
   c.release();
   pending.forEach((resolve) => resolve());
@@ -153,7 +160,7 @@ it("releases failed sources and allows an explicit retry without a whole-file fa
   const failed = acquire();
   await expect(failed.promise).rejects.toThrow("unsupported");
   failed.release();
-  expect(api.dispose).toHaveBeenCalledOnce();
+  expect(api.dispose).toHaveBeenCalledTimes(1);
   await expect(acquire().promise).resolves.toHaveLength(128);
   expect(api.input).toHaveBeenCalledTimes(2);
 });
@@ -166,8 +173,8 @@ it("closes the current sample and input if copying PCM fails", async () => {
     yield chunk;
   });
   await expect(acquire().promise).rejects.toThrow("copy failed");
-  expect(chunk.close).toHaveBeenCalledOnce();
-  expect(api.dispose).toHaveBeenCalledOnce();
+  expect(chunk.close).toHaveBeenCalledTimes(1);
+  expect(api.dispose).toHaveBeenCalledTimes(1);
 });
 it("frees a decoder slot immediately on cancellation even if its read never settles", async () => {
   let calls = 0;
@@ -179,23 +186,23 @@ it("frees a decoder slot immediately on cancellation even if its read never sett
     b = acquire("normal"),
     c = acquire("queued");
   const rejected = expect(a.promise).rejects.toBeDefined();
-  await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(2));
+  await retryAssertion(() => expect(calls).toBeGreaterThanOrEqual(2));
   a.release();
   await rejected;
   await expect(b.promise).resolves.toHaveLength(128);
   await expect(c.promise).resolves.toHaveLength(128);
 });
 it("times out stalled reads without imposing a duration limit on active long audio", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   api.track.mockImplementationOnce(() => new Promise(() => {}));
   const stalled = acquire("stalled");
   const rejected = expect(stalled.promise).rejects.toThrow("timed out");
   try {
-    await vi.advanceTimersByTimeAsync(30001);
+    await jest.advanceTimersByTimeAsync(30001);
     await rejected;
-    expect(api.dispose).toHaveBeenCalledOnce();
+    expect(api.dispose).toHaveBeenCalledTimes(1);
     await expect(acquire("next", 36000000).promise).resolves.toHaveLength(128);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });

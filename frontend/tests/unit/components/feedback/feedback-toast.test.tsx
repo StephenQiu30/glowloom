@@ -1,30 +1,33 @@
 import { act, fireEvent, screen, cleanup } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { render } from "../../../feedback";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 beforeEach(() => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
 });
 
 afterEach(() => {
   cleanup();
   // Sonner defers dismissal and removal even after the Toaster unmounts.
-  vi.runAllTimers();
-  vi.useRealTimers();
-  vi.restoreAllMocks();
+  jest.runAllTimers();
+  jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 function showFeedback() {
-  act(() => vi.advanceTimersByTime(1));
+  act(() => jest.advanceTimersByTime(1));
   expect(document.querySelector("[data-sonner-toast]")).not.toBeNull();
 }
 it("普通重渲染不重复弹出，重试使用最新回调", () => {
-  const error = vi.spyOn(toast, "error");
-  const stale = vi.fn();
-  const fresh = vi.fn();
+  const error = jest.spyOn(toast, "error");
+  const stale = mockFn();
+  const fresh = mockFn();
   const view = render(
     <FeedbackToast
       message="读取失败"
@@ -40,12 +43,12 @@ it("普通重渲染不重复弹出，重试使用最新回调", () => {
   );
   expect(error).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
-  expect(fresh).toHaveBeenCalledOnce();
+  expect(fresh).toHaveBeenCalledTimes(1);
   expect(stale).not.toHaveBeenCalled();
 });
 it("清除或离开视图会关闭对应提示，随后可再次提示相同错误", () => {
-  const error = vi.spyOn(toast, "error");
-  const dismiss = vi.spyOn(toast, "dismiss");
+  const error = jest.spyOn(toast, "error");
+  const dismiss = jest.spyOn(toast, "dismiss");
   const view = render(<FeedbackToast message="上传失败" />);
   showFeedback();
   const id = error.mock.calls[0][1]?.id;
@@ -80,8 +83,8 @@ it("操作提示不会被 Dialog 当作外部点击关闭表单", async () => {
   const { Dialog, DialogTitle, DialogDescription } =
     await import("@/components/ui/dialog");
   const { AppDialogContent } = await import("@/components/shared-ui/dialog");
-  const close = vi.fn();
-  const retry = vi.fn();
+  const close = mockFn();
+  const retry = mockFn();
   render(
     <Dialog open onOpenChange={close}>
       <AppDialogContent>
@@ -98,6 +101,6 @@ it("操作提示不会被 Dialog 当作外部点击关闭表单", async () => {
   const button = screen.getByRole("button", { name: "重试" });
   fireEvent.pointerDown(button, { pointerType: "mouse" });
   fireEvent.click(button);
-  expect(retry).toHaveBeenCalledOnce();
+  expect(retry).toHaveBeenCalledTimes(1);
   expect(close).not.toHaveBeenCalledWith(false);
 });

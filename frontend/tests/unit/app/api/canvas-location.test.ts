@@ -1,17 +1,22 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST } from "@/app/api/[...path]/route";
 
-afterEach(() => vi.unstubAllGlobals());
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 const path = "canvas-locations/00000000-0000-4000-8000-000000000001";
 const context = (resource: string) => ({
   params: Promise.resolve({ path: resource.split("/") }),
 });
 
 it("forwards canvas location reads with session and no cache", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(Response.json({ scope_id: "scope" }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    Response.json({ scope_id: "scope" }),
+  );
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(`http://localhost/api/${path}`, {
       headers: { cookie: "glowloom_session=test" },
@@ -27,8 +32,8 @@ it("forwards canvas location reads with session and no cache", async () => {
 });
 
 it("rejects writes, malformed IDs and routing query overrides before forwarding", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   expect(
     (
       await POST(

@@ -1,12 +1,18 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT } from "@/app/api/[...path]/route";
-afterEach(() => vi.unstubAllGlobals());
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 
 it("素材复制提交、状态和控制保留原始契约，不向状态读取注入库作用域", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() => Promise.resolve(new Response("{}")));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(new Response("{}")),
+  );
+  stubGlobal("fetch", fetcher);
   const collection = "media/library/transfers";
   const job = `${collection}/11111111-1111-4111-8111-111111111111`;
   const body = '{"revision":2}';
@@ -95,13 +101,13 @@ it("素材复制提交、状态和控制保留原始契约，不向状态读取�
 });
 
 it("视频链接导入等待后端五分钟有界处理，普通读取仍保持短超时", async () => {
-  const timeout = vi
+  const timeout = jest
     .spyOn(AbortSignal, "timeout")
     .mockImplementation(() => new AbortController().signal);
   try {
-    vi.stubGlobal(
+    stubGlobal(
       "fetch",
-      vi.fn().mockImplementation(() => Promise.resolve(new Response("{}"))),
+      mockFn().mockImplementation(() => Promise.resolve(new Response("{}"))),
     );
     const path = "media/library/video-links";
     await POST(
@@ -124,10 +130,10 @@ it("视频链接导入等待后端五分钟有界处理，普通读取仍保持�
 });
 
 it("风格筛选与个人库超清条件透传，视频链接写入保留原幂等键且拒绝额外查询", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() => Promise.resolve(new Response("{}")));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(new Response("{}")),
+  );
+  stubGlobal("fetch", fetcher);
   const styles = "style-library";
   expect(
     (
@@ -199,8 +205,8 @@ it("风格筛选与个人库超清条件透传，视频链接写入保留原幂�
 });
 
 it("短剧剧本接口保留版本与幂等键，并拒绝未声明的权限查询", async () => {
-  const upstream = vi.fn(() => Promise.resolve(new Response("{}")));
-  vi.stubGlobal("fetch", upstream);
+  const upstream = mockFn(() => Promise.resolve(new Response("{}")));
+  stubGlobal("fetch", upstream);
   const id = "00000000-0000-4000-8000-000000000001";
   const path = `projects/${id}/script-sources`;
   const url = `http://localhost/api/${path}`;
@@ -241,10 +247,10 @@ it("短剧剧本接口保留版本与幂等键，并拒绝未声明的权限查�
 });
 
 it("画布助手只开放私有会话读取和绑定路径，不接受外部owner查询", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() => Promise.resolve(new Response('{"items":[]}')));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(new Response('{"items":[]}')),
+  );
+  stubGlobal("fetch", fetcher);
   const id = "00000000-0000-4000-8000-000000000001",
     base = `canvases/${id}/assistant-sessions`;
   for (const path of [base, `${base}/${id}`])
@@ -294,10 +300,10 @@ it("画布助手只开放私有会话读取和绑定路径，不接受外部owne
 });
 
 it("项目查询只透传允许的筛选参数，详情只读且必须是UUID", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response('{"items":[],"next_cursor":null}'));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response('{"items":[],"next_cursor":null}'),
+  );
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(
       "http://localhost/api/projects?q=film&limit=50&org_id=other&host=https://example.com",
@@ -332,8 +338,8 @@ it("项目查询只透传允许的筛选参数，详情只读且必须是UUID", 
 });
 
 it("主体来源保持有界查询和目标空间头，不能注入个人owner或项目", async () => {
-  const fetcher = vi.fn().mockResolvedValue(new Response('{"items":[]}'));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response('{"items":[]}'));
+  stubGlobal("fetch", fetcher);
   const scope = "00000000-0000-4000-8000-000000000003";
   const path = "subjects/sources";
   const query =
@@ -374,14 +380,12 @@ it("主体来源保持有界查询和目标空间头，不能注入个人owner�
 });
 
 it("主体私有媒体及导出不开放未知查询或替代写入路径", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() =>
-      Promise.resolve(
-        new Response("bytes", { headers: { "Content-Type": "image/png" } }),
-      ),
-    );
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(
+      new Response("bytes", { headers: { "Content-Type": "image/png" } }),
+    ),
+  );
+  stubGlobal("fetch", fetcher);
   const id = "00000000-0000-4000-8000-000000000001";
   const path = `subjects/${id}/versions/${id}/media/${id}`;
   expect(
@@ -423,10 +427,10 @@ it.each([
 ])(
   "asset query %s forwards only its bounded GET contract",
   async (path, query) => {
-    const fetcher = vi
-      .fn()
-      .mockResolvedValue(new Response('{"items":[],"next_cursor":null}'));
-    vi.stubGlobal("fetch", fetcher);
+    const fetcher = mockFn().mockResolvedValue(
+      new Response('{"items":[],"next_cursor":null}'),
+    );
+    stubGlobal("fetch", fetcher);
     const response = await GET(
       new Request(`http://localhost/api/${path}?${query}`),
       context(path),
@@ -460,14 +464,12 @@ it.each([
 );
 
 it("project creation recovery is GET only and recent content order is preserved", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(
-      new Response(
-        '{"state":"unrecorded","project_id":null,"canvas_id":null,"project_status":null}',
-      ),
-    );
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response(
+      '{"state":"unrecorded","project_id":null,"canvas_id":null,"project_status":null}',
+    ),
+  );
+  stubGlobal("fetch", fetcher);
   const path = "project-creations/00000000-0000-4000-8000-000000000001";
   expect(
     (await GET(new Request(`http://localhost/api/${path}`), context(path)))
@@ -517,8 +519,8 @@ it("project creation recovery is GET only and recent content order is preserved"
 
 it("project rename permits PATCH only on an exact project UUID and retains its key", async () => {
   const { PATCH } = await import("@/app/api/[...path]/route");
-  const fetcher = vi.fn().mockResolvedValue(new Response('{"revision":2}'));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response('{"revision":2}'));
+  stubGlobal("fetch", fetcher);
   const path = "projects/00000000-0000-4000-8000-000000000001",
     key = "00000000-0000-4000-8000-000000000002";
   const response = await PATCH(
@@ -533,8 +535,8 @@ it("project rename permits PATCH only on an exact project UUID and retains its k
   expect(fetcher.mock.calls[0][1].headers.get("Idempotency-Key")).toBe(key);
 });
 it("旧画布HTTP编辑入口被拒绝且不请求后端", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const path of [
     "canvases/00000000-0000-4000-8000-000000000001/commands",
     "canvases/wrong/commands",
@@ -551,8 +553,8 @@ it("旧画布HTTP编辑入口被拒绝且不请求后端", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("认证代理拒绝非注册资源且不发出上游请求", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request("http://localhost/api/admin/accounts"),
     context("admin/accounts"),
@@ -561,7 +563,7 @@ it("认证代理拒绝非注册资源且不发出上游请求", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("代理传递真实会话Cookie、写入来源和回执Cookie并禁止缓存", async () => {
-  const fetcher = vi.fn().mockResolvedValue(
+  const fetcher = mockFn().mockResolvedValue(
     new Response('{"session_id":"receipt"}', {
       status: 201,
       headers: {
@@ -570,7 +572,7 @@ it("代理传递真实会话Cookie、写入来源和回执Cookie并禁止缓存"
       },
     }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const response = await POST(
     new Request("http://localhost/api/sessions", {
       method: "POST",
@@ -591,8 +593,8 @@ it("代理传递真实会话Cookie、写入来源和回执Cookie并禁止缓存"
   expect(init.headers.get("Origin")).toBe("http://localhost");
 });
 it("上游失败返回明确503，超大请求不进入上游", async () => {
-  const fetcher = vi.fn().mockRejectedValue(new Error("offline"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockRejectedValue(new Error("offline"));
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request("http://localhost/api/session"),
     context("session"),
@@ -610,7 +612,7 @@ it("上游失败返回明确503，超大请求不进入上游", async () => {
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("个人素材查询不透传外部地址或其他身份，私有下载保留附件头", async () => {
-  const fetcher = vi.fn().mockResolvedValue(
+  const fetcher = mockFn().mockResolvedValue(
     new Response("file", {
       headers: {
         "Content-Disposition": "attachment; filename=test.png",
@@ -618,7 +620,7 @@ it("个人素材查询不透传外部地址或其他身份，私有下载保留�
       },
     }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(
       "http://localhost/api/media/library?scope=personal&actor_id=other&search=flower",
@@ -637,10 +639,10 @@ it("个人素材查询不透传外部地址或其他身份，私有下载保留�
 it("项目素材列表、预览和下载保留显式项目作用域，由后端核验权限", async () => {
   const pid = "00000000-0000-4000-8000-000000000001";
   const item = "00000000-0000-4000-8000-000000000002";
-  const fetcher = vi
-    .fn()
-    .mockImplementation(async () => new Response("denied", { status: 403 }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(
+    async () => new Response("denied", { status: 403 }),
+  );
+  stubGlobal("fetch", fetcher);
   for (const path of [
     "media/library",
     `media/library/items/${item}/preview`,
@@ -670,8 +672,8 @@ it.each([
   "scope=personal&scope=project",
   "scope=project&project_id=00000000-0000-4000-8000-000000000001&project_id=00000000-0000-4000-8000-000000000002",
 ])("拒绝含糊或错误的素材作用域，不静默降为个人库：%s", async (query) => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   const result = await GET(
     new Request(`http://localhost/api/media/library?${query}`),
     context("media/library"),
@@ -682,14 +684,14 @@ it.each([
 it.each(["media/library/uploads", "admin/provider-logos"])(
   "%s流式透传multipart正文和原幂等键，不受JSON 1MB上限影响",
   async (path) => {
-    const fetcher = vi.fn().mockImplementation(async (_url, init) => {
+    const fetcher = mockFn().mockImplementation(async (_url, init) => {
       const bytes = await new Response(init.body).arrayBuffer();
       expect(bytes.byteLength).toBe(1048580);
       expect(init.duplex).toBe("half");
       expect(init.headers.get("Idempotency-Key")).toBe("original-key");
       return new Response('{"asset":{}}', { status: 201 });
     });
-    vi.stubGlobal("fetch", fetcher);
+    stubGlobal("fetch", fetcher);
     const result = await POST(
       new Request(`http://localhost/api/${path}`, {
         method: "POST",
@@ -706,9 +708,9 @@ it.each(["media/library/uploads", "admin/provider-logos"])(
 );
 
 it("供应商Logo上传有独立传输上限，超限不进入JSON缓冲", async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "fetch",
-    vi.fn().mockImplementation(async (_url, init) => {
+    mockFn().mockImplementation(async (_url, init) => {
       await new Response(init.body).arrayBuffer();
       return new Response("{}");
     }),
@@ -727,10 +729,10 @@ it("供应商Logo上传有独立传输上限，超限不进入JSON缓冲", async
 });
 
 it("生成、主体与管理员接口保持封闭路径和查询范围", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() => Promise.resolve(new Response("{}")));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(new Response("{}")),
+  );
+  stubGlobal("fetch", fetcher);
   const pid = "11111111-1111-4111-8111-111111111111";
   await GET(
     new Request(
@@ -771,10 +773,10 @@ it("生成、主体与管理员接口保持封闭路径和查询范围", async (
 it.each(["GET", "POST"])(
   "项目画布集合支持 %s 且拒绝无效项目标识",
   async (method) => {
-    const fetcher = vi
-      .fn()
-      .mockImplementation(() => Promise.resolve(new Response("{}")));
-    vi.stubGlobal("fetch", fetcher);
+    const fetcher = mockFn().mockImplementation(() =>
+      Promise.resolve(new Response("{}")),
+    );
+    stubGlobal("fetch", fetcher);
     const path = "projects/00000000-0000-4000-8000-000000000001/canvases";
     const handler = method === "GET" ? GET : POST;
     const response = await handler(
@@ -799,13 +801,11 @@ it.each(["GET", "POST"])(
 );
 
 it("邮箱策略、本人 PATCH 与授权头实际经过 BFF，未知查询拒绝", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(
-      async () =>
-        new Response("{}", { headers: { "Content-Type": "application/json" } }),
-    );
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(
+    async () =>
+      new Response("{}", { headers: { "Content-Type": "application/json" } }),
+  );
+  stubGlobal("fetch", fetcher);
   const policy = await GET(
     new Request("http://localhost/api/auth-policy"),
     context("auth-policy"),
@@ -866,8 +866,8 @@ it("all current registered identity handler contracts cross the bounded BFF", as
       "creation/workspace/adapter/http/team_lifecycle.go",
     ].map((file) => readFile(`../backend/internal/${file}`, "utf8")),
   );
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   for (const source of sources)
     for (const match of source.matchAll(
       /@Router (\/api\/\S+) \[(get|post|patch|put|delete)\]/g,
@@ -881,7 +881,7 @@ it("all current registered identity handler contracts cross the bounded BFF", as
         new Request(`http://localhost/api/${path}`, { method }),
         context(path),
       );
-      expect(response.status, `${method} ${path}`).toBe(200);
+      expect(response.status).toBe(200);
     }
 });
 it.each([
@@ -892,8 +892,8 @@ it.each([
   "teams/wrong/members",
   "platform/users/not-a-uuid/delete",
 ])("retired or unknown route %s is never forwarded", async (path) => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   const response = await POST(
     new Request(`http://localhost/api/${path}`, { method: "POST" }),
     context(path),
@@ -902,8 +902,8 @@ it.each([
   expect(fetcher).not.toHaveBeenCalled();
 });
 it("identity query filters preserve exact values and reject duplicates", async () => {
-  const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const path = "platform/users";
   await GET(
     new Request(
@@ -924,8 +924,8 @@ it("identity query filters preserve exact values and reject duplicates", async (
 });
 
 it("平台团队精确筛选经过 BFF 且拒绝未知或重复参数", async () => {
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const path = "platform/teams";
   const response = await GET(
     new Request(
@@ -956,7 +956,7 @@ it("平台团队精确筛选经过 BFF 且拒绝未知或重复参数", async ()
 });
 
 it("统计查询不能携带分页或越范围字段，CSV下载保留授权与附件头", async () => {
-  const fetcher = vi.fn().mockImplementation(
+  const fetcher = mockFn().mockImplementation(
     async () =>
       new Response("id,name\n1,safe", {
         headers: {
@@ -965,7 +965,7 @@ it("统计查询不能携带分页或越范围字段，CSV下载保留授权与�
         },
       }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const id = "11111111-1111-4111-8111-111111111111";
   const stats = `teams/${id}/member-statistics`;
   expect(
@@ -1029,8 +1029,8 @@ it("编辑器和目录管理已注册合同均经过同站代理", async () => {
     "creation/workspace/adapter/http/model_defaults.go",
     "creation/workspace/adapter/http/project_budget.go",
   );
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   for (const file of files) {
     const source = await readFile(`../backend/internal/${file}`, "utf8");
     for (const match of source.matchAll(
@@ -1045,7 +1045,7 @@ it("编辑器和目录管理已注册合同均经过同站代理", async () => {
         new Request(`http://localhost/api/${path}`, { method }),
         context(path),
       );
-      expect(response.status, `${method} ${path}`).toBe(200);
+      expect(response.status).toBe(200);
     }
   }
 });
@@ -1071,8 +1071,8 @@ it.each([
     "action=provider.create&target_id=zero",
   ],
 ])("%s 保留合同查询并拒绝重复及未知参数", async (path, query) => {
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   expect(
     (
       await GET(
@@ -1105,13 +1105,13 @@ it("草稿写入保留身份、空间、CSRF、冻结正文和幂等标识，错
     expected_revision: 3,
     draft: { text: "保留本地输入" },
   });
-  const fetcher = vi.fn().mockResolvedValue(
+  const fetcher = mockFn().mockResolvedValue(
     new Response('{"code":"revision_conflict"}', {
       status: 409,
       headers: { "Content-Type": "application/json" },
     }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const headers = {
     Cookie: "session=fixture",
     Origin: "http://localhost",
@@ -1176,10 +1176,10 @@ it.each(["refresh", "upgrade"])(
         code: "session_result",
         meta: { retryable: false },
       });
-      const fetcher = vi
-        .fn()
-        .mockResolvedValue(new Response(payload, { status, headers }));
-      vi.stubGlobal("fetch", fetcher);
+      const fetcher = mockFn().mockResolvedValue(
+        new Response(payload, { status, headers }),
+      );
+      stubGlobal("fetch", fetcher);
       const path = `session/${action}`;
       const result = await POST(
         new Request(`http://127.0.0.1:3200/api/${path}`, {
@@ -1225,13 +1225,13 @@ it.each([200, 401, 403, 404])(
     const path =
       "projects/11111111-1111-1111-1111-111111111111/prompt-drafts/22222222-2222-2222-2222-222222222222";
     const payload = JSON.stringify({ code: "recovery_permission_result" });
-    const fetcher = vi.fn().mockResolvedValue(
+    const fetcher = mockFn().mockResolvedValue(
       new Response(payload, {
         status,
         headers: { "Content-Type": "application/json" },
       }),
     );
-    vi.stubGlobal("fetch", fetcher);
+    stubGlobal("fetch", fetcher);
     const headers = {
       Cookie: "access=recovery-test; refresh=recovery-test",
       Origin: "http://127.0.0.1:3200",
@@ -1262,8 +1262,8 @@ it.each(["POST", "DELETE"])(
   async (method) => {
     const path =
       "projects/11111111-1111-1111-1111-111111111111/prompt-drafts/22222222-2222-2222-2222-222222222222";
-    const fetcher = vi.fn();
-    vi.stubGlobal("fetch", fetcher);
+    const fetcher = mockFn();
+    stubGlobal("fetch", fetcher);
     const handlers = await import("@/app/api/[...path]/route");
     const handler = method === "POST" ? handlers.POST : handlers.DELETE;
     const result = await handler(
@@ -1279,8 +1279,8 @@ it.each(["POST", "DELETE"])(
 it("recovery draft GET rejects unknown query without forwarding", async () => {
   const path =
     "projects/11111111-1111-1111-1111-111111111111/prompt-drafts/22222222-2222-2222-2222-222222222222";
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   const result = await GET(
     new Request(`http://127.0.0.1:3200/api/${path}?cursor=forbidden`),
     context(path),
@@ -1295,8 +1295,8 @@ it.each([
   "projects/11111111-1111-1111-1111-111111111111/prompt-drafts/not-a-uuid",
   "projects/11111111-1111-1111-1111-111111111111/prompt-drafts/22222222-2222-2222-2222-222222222222/extra",
 ])("recovery draft GET rejects unbounded path %s", async (path) => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   const result = await GET(
     new Request(`http://127.0.0.1:3200/api/${path}`),
     context(path),
@@ -1308,10 +1308,10 @@ it.each([
 
 it("项目管理仅开放精确生命周期路由并透传状态筛选", async () => {
   const { DELETE } = await import("@/app/api/[...path]/route");
-  const fetcher = vi
-    .fn()
-    .mockImplementation(async () => new Response('{"revision":2}'));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(
+    async () => new Response('{"revision":2}'),
+  );
+  stubGlobal("fetch", fetcher);
   const base = "projects/00000000-0000-4000-8000-000000000001";
   for (const action of ["archive", "unarchive", "restore"]) {
     const path = `${base}/${action}`;
@@ -1362,8 +1362,8 @@ it.each([
   ["POST", "admin/ai-trials/11111111-1111-4111-8111-111111111111/recover"],
   ["GET", "admin/ai-trials/11111111-1111-4111-8111-111111111111/artifacts/1"],
 ])("开发试验 %s %s 使用受限同站代理", async (method, path) => {
-  const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const handler = method === "GET" ? GET : POST;
   const response = await handler(
     new Request(
@@ -1383,10 +1383,10 @@ it.each([
 });
 
 it("回收核验只透传include_expired，不接受浏览器指定范围", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response('{"items":[],"next_cursor":null}'));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response('{"items":[],"next_cursor":null}'),
+  );
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(
       "http://localhost/api/projects?deleted=true&include_expired=true&owner_scope_id=foreign",
@@ -1401,10 +1401,10 @@ it("回收核验只透传include_expired，不接受浏览器指定范围", asyn
 
 it("复制接口受限透传原幂等键和回执，拒绝额外查询及非法标识", async () => {
   const id = "00000000-0000-4000-8000-000000000001";
-  const fetcher = vi
-    .fn()
-    .mockImplementation(async () => Response.json({ id }, { status: 202 }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () =>
+    Response.json({ id }, { status: 202 }),
+  );
+  stubGlobal("fetch", fetcher);
   const path = `projects/${id}/copies`;
   const body = JSON.stringify({ expected_revision: 7, target_name: "副本" });
   const result = await POST(
@@ -1451,10 +1451,10 @@ it("复制接口受限透传原幂等键和回执，拒绝额外查询及非法�
 });
 
 it("账户批量回执仅转发合法 UUID 的只读查询", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response(JSON.stringify({ action: "disable" })));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response(JSON.stringify({ action: "disable" })),
+  );
+  stubGlobal("fetch", fetcher);
   const target = "11111111-1111-4111-8111-111111111111";
   const requestID = "22222222-2222-4222-8222-222222222222";
   const path = `platform/users/${target}/commands/${requestID}`;
@@ -1474,10 +1474,10 @@ it("账户批量回执仅转发合法 UUID 的只读查询", async () => {
 });
 
 it("账号删除仅 POST 透传原始版本、Cookie、CSRF 和幂等键，禁止查询及未知动作", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response(null, { status: 204 }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response(null, { status: 204 }),
+  );
+  stubGlobal("fetch", fetcher);
   const path = "platform/users/11111111-1111-4111-8111-111111111111/delete";
   const response = await POST(
     new Request(`http://localhost/api/${path}`, {
@@ -1525,8 +1525,8 @@ it.each([
   "operations/history/publications",
   "canvas-assets/commands",
 ])("资产命令%s只允许POST且不接受查询注入", async (path) => {
-  const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+  stubGlobal("fetch", fetcher);
   expect(
     (await GET(new Request(`http://localhost/api/${path}`), context(path)))
       .status,
@@ -1555,10 +1555,10 @@ it.each([
   );
 });
 it("作品公开读取有界且原件下载流使用120秒超时", async () => {
-  const timeout = vi
+  const timeout = jest
     .spyOn(AbortSignal, "timeout")
     .mockImplementation(() => new AbortController().signal);
-  const fetcher = vi.fn().mockImplementation(
+  const fetcher = mockFn().mockImplementation(
     async () =>
       new Response("file", {
         headers: {
@@ -1568,7 +1568,7 @@ it("作品公开读取有界且原件下载流使用120秒超时", async () => {
         },
       }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const work = "works/00000000-0000-4000-8000-000000000001";
   expect(
     (await GET(new Request(`http://localhost/api/${work}`), context(work)))
@@ -1598,8 +1598,8 @@ it("作品公开读取有界且原件下载流使用120秒超时", async () => {
 });
 
 it("画布项目信息仅允许GET及page，不接受跨owner查询", async () => {
-  const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const path = "canvases/00000000-0000-4000-8000-000000000001/information";
   expect(
     (
@@ -1628,10 +1628,10 @@ it("画布项目信息仅允许GET及page，不接受跨owner查询", async () =
 });
 
 it("原任务恢复沿专用POST路由保留幂等键，不开放任意信号", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response('{"accepted":true}', { status: 202 }));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response('{"accepted":true}', { status: 202 }),
+  );
+  stubGlobal("fetch", fetcher);
   const path = "operations/00000000-0000-4000-8000-000000000001/recover";
   const res = await POST(
     new Request(`http://localhost/api/${path}`, {
@@ -1651,8 +1651,8 @@ it("原任务恢复沿专用POST路由保留幂等键，不开放任意信号", 
 });
 
 it("代理按连接筛选模型及只读草稿配置验证", async () => {
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const id = "11111111-1111-4111-8111-111111111111";
   const list = "admin/models";
   const check = `${list}/${id}/configuration-check`;
@@ -1692,8 +1692,8 @@ it("代理按连接筛选模型及只读草稿配置验证", async () => {
 });
 
 it("主体类型筛选透传给拥有方，拒绝重复参数", async () => {
-  const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const response = await GET(
     new Request(
       "http://localhost/api/subjects?type=product&page=2&page_size=20",
@@ -1719,8 +1719,8 @@ it("主体类型筛选透传给拥有方，拒绝重复参数", async () => {
 it.each(["subjects", "media/library"])(
   "%s 透传服务端游标并拒绝重复分页参数",
   async (path) => {
-    const fetcher = vi.fn().mockResolvedValue(new Response("{}"));
-    vi.stubGlobal("fetch", fetcher);
+    const fetcher = mockFn().mockResolvedValue(new Response("{}"));
+    stubGlobal("fetch", fetcher);
     const result = await GET(
       new Request(`http://localhost/api/${path}?limit=20&cursor=next`),
       context(path),
@@ -1735,6 +1735,6 @@ it.each(["subjects", "media/library"])(
       context(path),
     );
     expect(repeated.status).toBe(422);
-    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   },
 );

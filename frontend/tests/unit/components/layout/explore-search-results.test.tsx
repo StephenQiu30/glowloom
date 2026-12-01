@@ -1,8 +1,16 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ExploreSearchResults } from "@/app/explore/search/search-results";
-const { push } = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const { push } = (() => ({ push: mockFn() }))();
+
+jest.doMock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const { ExploreSearchResults } =
+  require("@/app/explore/search/search-results") as typeof import("@/app/explore/search/search-results");
+
 afterEach(() => {
   cleanup();
   push.mockReset();

@@ -8,9 +8,18 @@ import {
   Quaternion,
   Vector3,
 } from "three";
+import * as three from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { reshapeDirectorQuaterniusActor } from "@/components/canvas-editor/director/director-actor-body.ts";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
 
 const sourceRest = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4);
 const motionDelta = new Quaternion().setFromAxisAngle(
@@ -46,14 +55,17 @@ function target() {
   return { root, arm };
 }
 beforeEach(() => {
-  vi.resetModules();
-  vi.stubGlobal(
+  jest.resetModules();
+  // Reload the motion cache without changing the Three.js classes used by the
+  // scene fixtures and the GLTF loader.
+  jest.doMock("three", () => three);
+  stubGlobal(
     "fetch",
-    vi.fn().mockResolvedValue(new Response(JSON.stringify(fixture()))),
+    mockFn().mockResolvedValue(new Response(JSON.stringify(fixture()))),
   );
 });
 afterEach(() => {
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 
 it("retargets source rotation deltas onto target rest while preserving positions and body scale", async () => {
@@ -94,12 +106,12 @@ it("preserves imported clips and does not append presets twice", async () => {
     ...DIRECTOR_BUILTIN_MOTION_PRESETS.map((item) => item.name),
   ]);
   expect(root.animations[0]).toBe(imported);
-  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("aborts a pending fetch and never adopts a late result", async () => {
   let resolve: (value: Response) => void = () => {};
-  vi.mocked(fetch).mockImplementation(
+  mockedFunction(fetch).mockImplementation(
     () =>
       new Promise((done) => {
         resolve = done;
@@ -121,7 +133,7 @@ it("aborts a pending fetch and never adopts a late result", async () => {
 
 it("does not stop another actor's shared download when one actor is cancelled", async () => {
   let resolve: (value: Response) => void = () => {};
-  vi.mocked(fetch).mockImplementation(
+  mockedFunction(fetch).mockImplementation(
     () =>
       new Promise((done) => {
         resolve = done;
@@ -144,7 +156,7 @@ it("does not stop another actor's shared download when one actor is cancelled", 
   await two;
   expect(first.root.animations).toEqual([]);
   expect(second.root.animations).toHaveLength(43);
-  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("refuses missing bones without partially attaching", async () => {
@@ -160,7 +172,9 @@ it("refuses missing bones without partially attaching", async () => {
 it("rejects invalid quaternion values instead of adding a broken preset", async () => {
   const malformed = fixture();
   malformed.motions[0].tracks[0].values[0] = 20;
-  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(malformed)));
+  mockedFunction(fetch).mockResolvedValue(
+    new Response(JSON.stringify(malformed)),
+  );
   const { attachBuiltinDirectorMotions } =
     await import("@/components/canvas/director/director-builtin-motion");
   const { root } = target();
@@ -171,7 +185,7 @@ it("rejects invalid quaternion values instead of adding a broken preset", async 
 });
 
 it("binds real CC0 clips to all 12 actual actor shapes without changing their bone lengths or scale", async () => {
-  vi.mocked(fetch).mockResolvedValue(
+  mockedFunction(fetch).mockResolvedValue(
     new Response(
       readFileSync(
         "public/director/motions/quaternius-ual1-standard.json",

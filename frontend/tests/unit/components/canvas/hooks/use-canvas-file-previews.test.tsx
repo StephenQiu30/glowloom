@@ -6,20 +6,29 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { useCanvasFilePreviews } from "@/components/canvas/hooks/use-canvas-file-previews";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-const preview = vi.hoisted(() => vi.fn());
-vi.mock("@/components/canvas/lib/canvas-file-preview", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const preview = (() => mockFn())();
+
+jest.doMock("@/components/canvas/lib/canvas-file-preview", () => ({
   readCanvasFilePreviewGrant: preview,
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas/runtime/components/feedback/error-notification",
-  () => ({ notifyError: vi.fn() }),
+  () => ({ notifyError: mockFn() }),
 );
+
+const { useCanvasFilePreviews } =
+  require("@/components/canvas/hooks/use-canvas-file-previews") as typeof import("@/components/canvas/hooks/use-canvas-file-previews");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 const node = () =>
   ({

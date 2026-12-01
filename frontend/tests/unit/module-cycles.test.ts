@@ -1,8 +1,10 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { readFileSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import ts from "typescript";
-import { expect, it } from "vitest";
+
+import { expect, it } from "@jest/globals";
 
 const frontendRoot = resolve(import.meta.dirname, "../..");
 const sourceRoot = resolve(frontendRoot, "src");

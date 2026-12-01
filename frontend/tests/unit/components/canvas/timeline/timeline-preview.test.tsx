@@ -1,14 +1,18 @@
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { TimelinePreview } from "@/components/canvas-editor/timeline/timeline-preview.tsx";
 import {
   emptyTimelineConfig,
   editTimeline,
 } from "@/components/canvas-editor/timeline/timeline-model.ts";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 function fixture() {
   const asset: API.AssetSummary = {
@@ -40,12 +44,14 @@ function fixture() {
     playing: true,
     muted: false,
     volume: 0.8,
-    onError: vi.fn(),
+    onError: mockFn(),
   };
 }
 it("seeks to the trimmed source offset, applies clip gain and track mute, and excludes hidden tracks", () => {
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const play = jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue();
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = fixture();
   const { container, rerender } = render(<TimelinePreview {...props} />);
   const video = container.querySelector("video")!;
@@ -69,8 +75,8 @@ it("seeks to the trimmed source offset, applies clip gain and track mute, and ex
   expect(container.querySelector("video")).toBeNull();
 });
 it("shows an explicit portrait frame and only uses the observed 16:9 auto fallback while empty", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = fixture();
   const { getByLabelText, rerender } = render(<TimelinePreview {...props} />);
   expect(parseFloat(getByLabelText("时间线预览画面").style.aspectRatio)).toBe(
@@ -92,7 +98,7 @@ it("shows an explicit portrait frame and only uses the observed 16:9 auto fallba
 });
 
 it("seeks every paused frame even when the movement is smaller than playback drift tolerance", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = { ...fixture(), playing: false };
   const { container, rerender } = render(<TimelinePreview {...props} />);
   const video = container.querySelector("video")!;
@@ -102,7 +108,7 @@ it("seeks every paused frame even when the movement is smaller than playback dri
 });
 
 it("restores the trimmed seek position after a media authorization URL refresh", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = { ...fixture(), playing: false };
   const { container, rerender } = render(<TimelinePreview {...props} />);
   const video = container.querySelector("video")!;
@@ -120,7 +126,7 @@ it("restores the trimmed seek position after a media authorization URL refresh",
 });
 
 it("shows black after the visual track ends while independent audio continues", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const image: API.AssetSummary = {
     id: crypto.randomUUID(),
     kind: "image",
@@ -147,7 +153,7 @@ it("shows black after the visual track ends while independent audio continues", 
       playing={false}
       muted={false}
       volume={1}
-      onError={vi.fn()}
+      onError={mockFn()}
     />,
   );
   expect(container.querySelector("audio")).not.toBeNull();
@@ -159,13 +165,13 @@ it.each(["pause", "unmount"])(
   "ignores a stale play rejection after %s and pauses the media",
   async (action) => {
     let reject!: (reason: Error) => void;
-    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
+    jest.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
       () =>
         new Promise<void>((_, fail) => {
           reject = fail;
         }),
     );
-    const pause = vi
+    const pause = jest
       .spyOn(HTMLMediaElement.prototype, "pause")
       .mockImplementation(() => {});
     const props = fixture();
@@ -182,10 +188,10 @@ it.each(["pause", "unmount"])(
 );
 
 it("does not issue duplicate play requests while the first start is pending", () => {
-  const play = vi
+  const play = jest
     .spyOn(HTMLMediaElement.prototype, "play")
     .mockReturnValue(new Promise(() => {}));
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = fixture();
   const view = render(<TimelinePreview {...props} />);
   view.rerender(<TimelinePreview {...props} playhead={props.playhead + 33} />);
@@ -194,8 +200,10 @@ it("does not issue duplicate play requests while the first start is pending", ()
 });
 
 it("isolates a failed playing audio source without restarting it on every clock tick", () => {
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  const pause = vi
+  const play = jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue();
+  const pause = jest
     .spyOn(HTMLMediaElement.prototype, "pause")
     .mockImplementation(() => {});
   const audio = (): API.AssetSummary => ({
@@ -225,7 +233,7 @@ it("isolates a failed playing audio source without restarting it on every clock 
     playing: true,
     muted: false,
     volume: 1,
-    onError: vi.fn(),
+    onError: mockFn(),
   };
   const view = render(<TimelinePreview {...props} />);
   const [bad, good] = Array.from(view.container.querySelectorAll("audio"));
@@ -243,8 +251,10 @@ it("isolates a failed playing audio source without restarting it on every clock 
 });
 
 it("retries a failed media element when the user reloads the same authorized URL", () => {
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const play = jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue();
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = fixture();
   const view = render(<TimelinePreview {...props} />);
   fireEvent.error(view.container.querySelector("video")!);
@@ -260,8 +270,8 @@ it("retries a failed media element when the user reloads the same authorized URL
 });
 
 it("combines preview volume, clip gain and fades while muting only the selected track", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   const props = fixture();
   const audio: API.AssetSummary = {
     id: crypto.randomUUID(),
@@ -300,8 +310,8 @@ it("combines preview volume, clip gain and fades while muting only the selected 
 });
 
 it("retains media sources after StrictMode effect replay and pauses on real unmount", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  const pause = vi
+  jest.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const pause = jest
     .spyOn(HTMLMediaElement.prototype, "pause")
     .mockImplementation(() => {});
   const props = { ...fixture(), playing: false };
@@ -337,9 +347,9 @@ it("retains media sources after StrictMode effect replay and pauses on real unmo
 });
 
 it("授权退休时立即解除浏览器播放器的旧媒体源", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-  const load = vi
+  jest.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const load = jest
     .spyOn(HTMLMediaElement.prototype, "load")
     .mockImplementation(() => {});
   const { media, ...props } = fixture();
@@ -358,5 +368,5 @@ it("授权退休时立即解除浏览器播放器的旧媒体源", () => {
   load.mockClear();
   controller.abort();
   expect(video.getAttribute("src")).toBeNull();
-  expect(load).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledTimes(1);
 });

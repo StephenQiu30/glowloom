@@ -5,31 +5,44 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, findFeedback } from "../../../feedback";
-import { RequestError } from "@/lib/request";
-import { AiServiceAdmin } from "@/components/ai-service/ai-service-admin";
-import { SpaceContext } from "@/components/spaces/space-context";
-import {
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const send = (() => mockFn())();
+
+const actor = (() => ({ role: "platform_admin" }))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: send,
+}));
+
+jest.doMock("@/components/auth/session", () => ({
+  useOptionalSession: () => ({
+    actor: { id: "admin", platform_role: actor.role },
+  }),
+}));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { AiServiceAdmin } =
+  require("@/components/ai-service/ai-service-admin") as typeof import("@/components/ai-service/ai-service-admin");
+const { SpaceContext } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const {
   arkEmbedding,
   prepareModel,
   prepareRoute,
   submitCreditGrant,
   loadAiServiceConfiguration,
   reconcileGateway,
-} from "@/lib/ai-service-admin";
+} =
+  require("@/lib/ai-service-admin") as typeof import("@/lib/ai-service-admin");
 
-const send = vi.hoisted(() => vi.fn());
-const actor = vi.hoisted(() => ({ role: "platform_admin" }));
-vi.mock("@/lib/request", async (loadOriginal) => ({
-  ...(await loadOriginal<typeof import("@/lib/request")>()),
-  request: send,
-}));
-vi.mock("@/components/auth/session", () => ({
-  useOptionalSession: () => ({
-    actor: { id: "admin", platform_role: actor.role },
-  }),
-}));
 const supplier = "11111111-1111-4111-8111-111111111111";
 const credential = "22222222-2222-4222-8222-222222222222";
 const modelID = "33333333-3333-4333-8333-333333333333";
@@ -141,7 +154,7 @@ function serveOnboardingConfiguration(configuration: object) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   actor.role = "platform_admin";
   send.mockImplementation(async (path: string) =>
     path.endsWith("configuration")

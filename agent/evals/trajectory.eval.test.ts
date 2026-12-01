@@ -1,12 +1,13 @@
 import { Mastra } from '@mastra/core';
 import { createScorer } from '@mastra/core/evals';
 import { InMemoryStore } from '@mastra/core/storage';
-import { describe, expect, it } from 'vitest';
 import { creativeDeliveryWorkflow } from '../src/mastra/workflows.js';
 import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,
 } from '../src/skills/loader.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 interface TrajectoryRun {
   steps: Array<{ tool: string; approved?: boolean }>;

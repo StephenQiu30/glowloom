@@ -1,20 +1,31 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { TaskDetail } from "@/components/generation/task-detail";
-import { RequestError } from "@/lib/request";
-const api = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/api/operations", () => ({ getOperation: api.get }));
-vi.mock("@/components/generation/rich-generation", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const api = (() => ({ get: mockFn() }))();
+
+jest.doMock("@/api/operations", () => ({ getOperation: api.get }));
+
+jest.doMock("@/components/generation/rich-generation", () => ({
   RichGeneration: () => null,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+
+const { TaskDetail } =
+  require("@/components/generation/task-detail") as typeof import("@/components/generation/task-detail");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const id = "11111111-1111-4111-8111-111111111111";
 const projectID = "22222222-2222-4222-8222-222222222222";
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("asset detail replaces a failed first read with an inline retry and never keeps a spinner", async () => {
@@ -71,7 +82,7 @@ it("conversation results expose a focus-managed preview and original download on
 it.each([401, 403, 404])(
   "asset detail clears its private prompt and reuse action when a refresh is denied (%s)",
   async (status) => {
-    const reuse = vi.fn();
+    const reuse = mockFn();
     api.get.mockResolvedValueOnce({
       id,
       project_id: projectID,
@@ -100,7 +111,7 @@ it.each([401, 403, 404])(
 );
 
 it("a removed selected output has an explicit state and disables its result actions", async () => {
-  const available = vi.fn();
+  const available = mockFn();
   api.get.mockResolvedValue({
     id,
     project_id: projectID,

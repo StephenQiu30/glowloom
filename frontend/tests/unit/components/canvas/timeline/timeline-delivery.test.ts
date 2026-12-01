@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
 import { timelineResultGraph } from "@/components/canvas-editor/timeline/timeline-delivery.ts";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
+
+import { expect, it } from "@jest/globals";
+
 const source = "10000000-0000-4000-8000-000000000001";
 const assetID = "10000000-0000-4000-8000-000000000002";
 const jobID = "10000000-0000-4000-8000-000000000003";

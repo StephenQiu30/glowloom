@@ -1,24 +1,39 @@
 import type { RichGeneration } from "@/components/generation/rich-generation";
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
-import { serviceGraph } from "@/components/canvas/service-graph";
-import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { getRequestContext } from "@/lib/request";
-const captured = vi.hoisted(() => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const captured = (() => ({
   props: null as Parameters<typeof RichGeneration>[0] | null,
-  get: vi.fn(),
-  preview: vi.fn(),
-}));
-vi.mock("next/dynamic", () => ({
+  get: mockFn(),
+  preview: mockFn(),
+}))();
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () => (props: Parameters<typeof RichGeneration>[0]) => {
     captured.props = props;
     return null;
   },
 }));
-vi.mock("@/api/operations", () => ({ getOperation: captured.get }));
-vi.mock("@/api/media", () => ({ getMediaPreview: captured.preview }));
+
+jest.doMock("@/api/operations", () => ({ getOperation: captured.get }));
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: captured.preview }));
+
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { CanvasGenerationPanel } =
+  require("@/components/canvas-editor/nodes/canvas-generation-panel.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-generation-panel.tsx");
+const { serviceGraph } =
+  require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
+const { CanvasYjsLiveSession } =
+  require("@/components/canvas/yjs-live-session") as typeof import("@/components/canvas/yjs-live-session");
+const { getRequestContext } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const canvasID = "11111111-1111-4111-8111-111111111111";
 const projectID = "22222222-2222-4222-8222-222222222222";
 const nodeID = "33333333-3333-4333-8333-333333333333";
@@ -61,15 +76,15 @@ function setup(
     epoch: "epoch-1",
   };
   configure?.(state.document);
-  const changed = vi.fn((graph) => {
+  const changed = mockFn((graph) => {
     state.document = graph;
   });
-  const waitForSaved = vi.fn(async (check?: () => void) => {
+  const waitForSaved = mockFn(async (check?: () => void) => {
     check?.();
     return dto;
   });
-  const changeInput = vi.fn().mockReturnValue(true);
-  const prepareInput = vi.fn().mockResolvedValue({
+  const changeInput = mockFn().mockReturnValue(true);
+  const prepareInput = mockFn().mockResolvedValue({
     kind: "canvas_input",
     node_id: nodeID,
   });
@@ -84,7 +99,7 @@ function setup(
     canAccept: () => state.writable,
     change: changed,
     waitForSaved,
-  } as unknown as CanvasYjsLiveSession;
+  } as unknown as InstanceType<typeof CanvasYjsLiveSession>;
   const view = render(
     <CanvasGenerationPanel
       client={client}
@@ -123,7 +138,7 @@ it("生成时保存编辑器展示的完整输入，写入失败则不能用旧�
 });
 
 it("正式生成回执绑定当前节点供节点内读取，保留原始操作身份", () => {
-  const ready = vi.fn();
+  const ready = mockFn();
   setup("image", undefined, ready);
   captured.props!.onOperationReady?.(operationID, "draft-id");
   expect(ready).toHaveBeenCalledWith(nodeID, operationID);
@@ -146,7 +161,7 @@ function textResult() {
 }
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 it("projects each incoming binding into the composer, including text and unresolved media", () => {
   setup("video", (graph) => {

@@ -5,8 +5,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
 import { InspirationGallery } from "@/components/inspiration/gallery";
+
+import { afterEach, expect, it } from "@jest/globals";
 
 afterEach(cleanup);
 

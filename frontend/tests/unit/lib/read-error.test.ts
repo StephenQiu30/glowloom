@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("读取状态的用户提示", () => {
   it.each([

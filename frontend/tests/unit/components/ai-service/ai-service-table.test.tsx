@@ -1,4 +1,3 @@
-import { afterEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -8,6 +7,10 @@ import {
 } from "@testing-library/react";
 import { AiServiceTable } from "@/components/ai-service/admin-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 const rows = Array.from({ length: 22 }, (_, i) => ({
@@ -29,7 +32,7 @@ function table(data = rows) {
 }
 
 it("keeps a partial selection across pages and copies exactly the selected entries", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
+  const writeText = mockFn().mockResolvedValue(undefined);
   const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -97,8 +100,7 @@ it("changes the page size without losing selected rows", async () => {
 });
 
 it("places bulk actions in the top toolbar and sends the confirmed IDs in a single request", async () => {
-  const onDelete = vi
-    .fn()
+  const onDelete = mockFn()
     .mockRejectedValueOnce(new Error("conflict"))
     .mockResolvedValue(undefined);
   render(

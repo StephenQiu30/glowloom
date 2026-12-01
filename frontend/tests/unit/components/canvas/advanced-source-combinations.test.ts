@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   effectiveCinema,
   makeCinemaNode,
@@ -16,6 +15,8 @@ import {
 } from "@/components/canvas-editor/lib/canvas-document-connections.ts";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 function fixture(nodes: CanvasNodeData[]): CanvasEditorState {
   return {

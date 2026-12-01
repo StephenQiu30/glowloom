@@ -1,5 +1,4 @@
 import { render, screen, cleanup } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   connectCanvasDocument,
@@ -19,6 +18,8 @@ import {
 } from "@/components/canvas-editor/subject/canvas-subject-connection-bar.tsx";
 import { removeCanvasReferences } from "@/components/canvas-editor/lib/canvas-reference-state.ts";
 import { setSubjectConfig } from "@/components/canvas-editor/subject/subject-node-state.ts";
+
+import { afterEach, expect, it } from "@jest/globals";
 
 afterEach(cleanup);
 const canvasID = "11111111-1111-4111-8111-111111111111";

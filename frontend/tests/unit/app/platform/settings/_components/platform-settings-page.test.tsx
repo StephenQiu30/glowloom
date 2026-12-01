@@ -1,23 +1,36 @@
-import { render } from "../../../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { PlatformSettingsPage } from "@/app/platform/settings/_components/platform-settings-page";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+} from "../../../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useSession: () => ({
     actor: { id: "self", platform_role: "platform_admin" },
   }),
 }));
+
+const { render } =
+  require("../../../../../feedback") as typeof import("../../../../../feedback");
+const { PlatformSettingsPage } =
+  require("@/app/platform/settings/_components/platform-settings-page") as typeof import("@/app/platform/settings/_components/platform-settings-page");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("设置只在明确密码确认后提交当前版本和原因，不提前改变注册开关", async () => {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/platform/settings"
       ? {
           revision: "12",

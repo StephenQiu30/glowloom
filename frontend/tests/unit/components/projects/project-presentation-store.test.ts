@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
 import { ProjectPresentationStore } from "@/components/projects/project-presentation-store";
 import type { Project } from "@/components/projects/project";
+
+import { expect, it } from "@jest/globals";
+
 const id = "00000000-0000-4000-8000-000000000001";
 const project = (name: string, revision: number): Project => ({
   id,

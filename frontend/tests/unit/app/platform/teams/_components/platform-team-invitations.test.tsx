@@ -1,18 +1,30 @@
-import { render } from "../../../../../feedback";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { PlatformTeamInvitations } from "@/app/platform/teams/_components/platform-team-invitations";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+} from "../../../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { render } =
+  require("../../../../../feedback") as typeof import("../../../../../feedback");
+const { PlatformTeamInvitations } =
+  require("@/app/platform/teams/_components/platform-team-invitations") as typeof import("@/app/platform/teams/_components/platform-team-invitations");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("重新打开详情能读取历史邀请，并经平台路径按当前版本撤销", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     items: [
       {
         id: "invite",
@@ -23,7 +35,7 @@ it("重新打开详情能读取历史邀请，并经平台路径按当前版本�
       },
     ],
   });
-  const choose = vi.fn();
+  const choose = mockFn();
   render(
     <PlatformTeamInvitations teamID="team" reload={0} onAction={choose} />,
   );

@@ -1,4 +1,3 @@
-import { describe, expect, it, vi } from 'vitest';
 import {
   CanvasConflictCircuitOpenError,
   MAX_CANVAS_VIEW_BYTES,
@@ -13,6 +12,10 @@ import {
   createHarnessModelMiddleware,
   pinPromptCacheAnchor,
 } from '../src/business/model-middleware.js';
+
+import { describe, expect, it } from '@jest/globals';
+
+import { mockFn } from './test-mocks.js';
 
 describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
   it('moves Anthropic cacheControl off volatile trailing context blocks onto the preceding stable block', () => {
@@ -77,10 +80,10 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
       ).providerOptions?.anthropic?.userId,
     ).toBe('session-abc-123');
 
-    const doGenerate = vi.fn().mockResolvedValue({ text: 'ok' });
+    const doGenerate = mockFn().mockResolvedValue({ text: 'ok' });
     await middleware.wrapGenerate!({
       doGenerate,
-      doStream: vi.fn(),
+      doStream: mockFn(),
       params: {} as never,
       model: {} as never,
     });
@@ -89,7 +92,7 @@ describe('Harness Model Middleware & Multi-Protocol Gateway', () => {
     await expect(
       middleware.wrapGenerate!({
         doGenerate,
-        doStream: vi.fn(),
+        doStream: mockFn(),
         params: {} as never,
         model: {} as never,
       }),

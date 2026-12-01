@@ -1,29 +1,39 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ShortDramaStudio } from "@/app/short-drama/studio";
 
-const context = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const context = (() => ({
   actor: "actor-a",
   space: "space-a",
-}));
-vi.mock("@/components/auth/session", () => ({
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: context.actor } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     selected: { id: context.space, writable: true },
     pending: false,
   }),
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
-  useLoginDialog: () => vi.fn(),
+
+jest.doMock("@/components/layout/basic-layout", () => ({
+  useLoginDialog: () => mockFn(),
 }));
-vi.mock("@/components/projects/asset-create-project", () => ({
+
+jest.doMock("@/components/projects/asset-create-project", () => ({
   AssetCreateProject: () => <div role="dialog" aria-label="新建短剧项目" />,
 }));
-vi.mock("@/app/assets/_components/asset-workspace", () => ({
+
+jest.doMock("@/app/assets/_components/asset-workspace", () => ({
   AssetWorkspace: () => null,
 }));
+
+const { ShortDramaStudio } =
+  require("@/app/short-drama/studio") as typeof import("@/app/short-drama/studio");
 
 beforeEach(() => {
   context.actor = "actor-a";

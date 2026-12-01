@@ -1,7 +1,8 @@
 import { Mastra } from '@mastra/core';
 import { InMemoryStore } from '@mastra/core/storage';
-import { describe, expect, it } from 'vitest';
 import { creativeDeliveryWorkflow } from '../src/mastra/workflows.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 describe('Mastra creativeDeliveryWorkflow HITL suspend/resume', () => {
   const mastra = new Mastra({

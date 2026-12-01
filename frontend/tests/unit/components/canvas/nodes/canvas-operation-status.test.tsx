@@ -1,10 +1,18 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-operation-status.tsx";
-const api = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/api/operations", () => ({ getOperation: api.get }));
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const api = (() => ({ get: mockFn() }))();
+
+jest.doMock("@/api/operations", () => ({ getOperation: api.get }));
+
+const { CanvasOperationStatus } =
+  require("@/components/canvas-editor/nodes/canvas-operation-status.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-operation-status.tsx");
+
 const props = {
   projectID: "11111111-1111-4111-8111-111111111111",
   canvasID: "22222222-2222-4222-8222-222222222222",
@@ -28,7 +36,9 @@ function open(extra = {}) {
     </SWRConfig>,
   );
 }
-beforeEach(() => api.get.mockReset().mockResolvedValue(task("submitted")));
+beforeEach(() => {
+  api.get.mockReset().mockResolvedValue(task("submitted"));
+});
 afterEach(cleanup);
 it("生成中只显示动效，保留可访问进度且不出现状态文字或取消按钮", async () => {
   const { container } = open();
@@ -44,7 +54,7 @@ it("生成中只显示动效，保留可访问进度且不出现状态文字或�
 it("完成后将经过来源校验的结果交给原节点，且不渲染采用按钮", async () => {
   const completed = task("completed");
   api.get.mockResolvedValue(completed);
-  const onCompleted = vi.fn();
+  const onCompleted = mockFn();
   const { container } = open({ onCompleted });
   await waitFor(() =>
     expect(onCompleted).toHaveBeenCalledWith(
@@ -64,7 +74,7 @@ it("来源不符时不允许结果写回", async () => {
       node_id: "55555555-5555-4555-8555-555555555555",
     },
   });
-  const onCompleted = vi.fn();
+  const onCompleted = mockFn();
   open({ onCompleted });
   await waitFor(() => expect(api.get).toHaveBeenCalled());
   expect(onCompleted).not.toHaveBeenCalled();

@@ -5,34 +5,43 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
-import { ScriptPanel } from "@/app/short-drama/script-panel";
-import { RequestError } from "@/lib/request";
 
-const api = vi.hoisted(() => ({
-  create: vi.fn(),
-  upload: vi.fn(),
-  parse: vi.fn(),
-  list: vi.fn(),
-}));
-vi.mock("@/api/script", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  create: mockFn(),
+  upload: mockFn(),
+  parse: mockFn(),
+  list: mockFn(),
+}))();
+
+jest.doMock("@/api/script", () => ({
   createScriptSource: api.create,
   createScriptFileImport: api.parse,
   listScriptFileImports: api.list,
 }));
-vi.mock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
+
+jest.doMock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
+
+const { ScriptPanel } =
+  require("@/app/short-drama/script-panel") as typeof import("@/app/short-drama/script-panel");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = "11111111-1111-4111-8111-111111111111";
 const resource = "22222222-2222-4222-8222-222222222222";
 
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 function setup() {
   api.list.mockResolvedValue({ items: [] });
-  const refresh = vi.fn(async () => {});
+  const refresh = mockFn(async () => {});
   render(
     <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
       <ScriptPanel
@@ -60,7 +69,7 @@ it("粘贴剧本受理结果未知时重放原内容与幂等键", async () => {
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(save);
   fireEvent.click(await screen.findByRole("button", { name: "重试原操作" }));
-  await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(api.create).toHaveBeenCalledTimes(2);
   expect(api.create.mock.calls[0].slice(0, 2)).toEqual(
     api.create.mock.calls[1].slice(0, 2),
@@ -110,7 +119,7 @@ it.each(["txt", "md"])(
     fireEvent.click(screen.getByRole("button", { name: "上传并解析" }));
     fireEvent.click(await screen.findByRole("button", { name: "重试原操作" }));
     await waitFor(() => expect(api.parse).toHaveBeenCalledTimes(2));
-    expect(api.upload).toHaveBeenCalledOnce();
+    expect(api.upload).toHaveBeenCalledTimes(1);
     expect(api.parse.mock.calls[1][1]).toMatchObject({ asset_ids: [resource] });
     expect(api.parse.mock.calls[0][2].headers).toEqual(
       api.parse.mock.calls[1][2].headers,

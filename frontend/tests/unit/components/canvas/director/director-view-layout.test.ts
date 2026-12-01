@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   directorFitView,
   directorViewLayout,
@@ -8,6 +7,9 @@ import {
   directorLightAngles,
   directorLightRotation,
 } from "@/components/canvas-editor/director/director-light-angles.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const options = {
   split: false,
   compact: false,

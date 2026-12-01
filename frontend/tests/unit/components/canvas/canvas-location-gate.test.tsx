@@ -7,24 +7,26 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useEffect, useLayoutEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CanvasLocationGate } from "@/components/canvas/canvas-location-gate";
-import { ServiceCanvasWorkspace } from "@/components/canvas/service-workspace";
-import { RequestError, setCreationScope } from "@/lib/request";
 
-const mock = vi.hoisted(() => ({
-  request: vi.fn(),
-  select: vi.fn(),
-  refresh: vi.fn(),
-  replace: vi.fn(),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const mock = (() => ({
+  request: mockFn(),
+  select: mockFn(),
+  refresh: mockFn(),
+  replace: mockFn(),
   selected: "personal",
   pending: false,
   error: "",
   spaces: [] as { id: string }[],
   query: "",
-}));
-vi.mock("@/api/canvases", () => ({ locateCanvas: mock.request }));
-vi.mock("@/components/spaces/space-context", () => ({
+}))();
+
+jest.doMock("@/api/canvases", () => ({ locateCanvas: mock.request }));
+
+jest.doMock("@/components/spaces/space-context", () => ({
   SpaceGate: ({ children }: { children: ReactNode }) => children,
   useSpace: () => ({
     selected: { id: mock.selected },
@@ -35,11 +37,13 @@ vi.mock("@/components/spaces/space-context", () => ({
     refresh: mock.refresh,
   }),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "fixture-actor" } }),
   SessionGate: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@/components/canvas/yjs-workspace", () => ({
+
+jest.doMock("@/components/canvas/yjs-workspace", () => ({
   YjsCanvasWorkspace: ({
     canvasID,
     projectID,
@@ -52,10 +56,19 @@ vi.mock("@/components/canvas/yjs-workspace", () => ({
     </span>
   ),
 }));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   useRouter: () => ({ replace: mock.replace }),
   useSearchParams: () => new URLSearchParams(mock.query),
 }));
+
+const { CanvasLocationGate } =
+  require("@/components/canvas/canvas-location-gate") as typeof import("@/components/canvas/canvas-location-gate");
+const { ServiceCanvasWorkspace } =
+  require("@/components/canvas/service-workspace") as typeof import("@/components/canvas/service-workspace");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const canvas = "d0485d98-a222-4d57-917b-4297b43144ee",
   project = "a5a402d7-fb34-40c7-b5b9-47473cafc3d2",
   team = "f4144ca8-22e1-4f1d-a88a-ba862f43ee78";
@@ -66,7 +79,7 @@ const content = () => (
   </CanvasLocationGate>
 );
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   mock.selected = "personal";
   setCreationScope(mock.selected);
   mock.pending = false;
@@ -121,11 +134,11 @@ it.each([false, true])(
   "retries an occupied selection after refreshing the space list (pending published=%s)",
   async (published) => {
     const view = render(content());
-    await waitFor(() => expect(mock.select).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mock.select).toHaveBeenCalledTimes(1));
     if (published) {
       mock.pending = true;
       view.rerender(content());
-      expect(mock.select).toHaveBeenCalledOnce();
+      expect(mock.select).toHaveBeenCalledTimes(1);
     }
     mock.pending = false;
     if (!published) mock.spaces = [...mock.spaces];
@@ -143,7 +156,7 @@ it("keeps the current selection after the preceding attempt rejects", async () =
   const preceding = Promise.withResolvers<void>();
   mock.select.mockReturnValueOnce(preceding.promise);
   const view = render(content());
-  await waitFor(() => expect(mock.select).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mock.select).toHaveBeenCalledTimes(1));
   mock.spaces = [...mock.spaces];
   view.rerender(content());
   await waitFor(() => expect(mock.select).toHaveBeenCalledTimes(2));
@@ -169,7 +182,7 @@ it("restarts a retired in-flight location lookup without publishing its error", 
   const abandoned = Promise.withResolvers<unknown>();
   mock.request.mockReturnValueOnce(abandoned.promise);
   render(content());
-  await waitFor(() => expect(mock.request).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(1));
   const signal = mock.request.mock.calls[0][1].signal as AbortSignal;
   await act(async () => {
     setCreationScope(null);
@@ -177,7 +190,7 @@ it("restarts a retired in-flight location lookup without publishing its error", 
     abandoned.reject(new RequestError("identity_or_scope_changed"));
   });
   expect(screen.queryByText("无法打开画布")).toBeNull();
-  expect(mock.request).toHaveBeenCalledOnce();
+  expect(mock.request).toHaveBeenCalledTimes(1);
   mock.selected = team;
   act(() => setCreationScope(team));
   await screen.findByTestId("editor");
@@ -186,8 +199,8 @@ it("restarts a retired in-flight location lookup without publishing its error", 
 it("recreates the workspace when the same scope gets reauthorized in one update", async () => {
   mock.selected = team;
   setCreationScope(team);
-  const mounted = vi.fn();
-  const disposed = vi.fn();
+  const mounted = mockFn();
+  const disposed = mockFn();
   function Workspace() {
     useEffect(() => {
       mounted();
@@ -205,14 +218,14 @@ it("recreates the workspace when the same scope gets reauthorized in one update"
     setCreationScope(null);
     setCreationScope(team);
   });
-  expect(disposed).toHaveBeenCalledOnce();
+  expect(disposed).toHaveBeenCalledTimes(1);
   expect(mounted).toHaveBeenCalledTimes(2);
   expect(screen.getByTestId("workspace")).toBeTruthy();
 });
 it("does not normalize the URL after the render's scope retires", async () => {
   mock.selected = team;
   setCreationScope(team);
-  const mounted = vi.fn();
+  const mounted = mockFn();
   function RetiresOnMount() {
     useLayoutEffect(() => {
       mounted();
@@ -225,7 +238,7 @@ it("does not normalize the URL after the render's scope retires", async () => {
       {() => <RetiresOnMount />}
     </CanvasLocationGate>,
   );
-  await waitFor(() => expect(mounted).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mounted).toHaveBeenCalledTimes(1));
   expect(screen.queryByTestId("workspace")).toBeNull();
   expect(mock.replace).not.toHaveBeenCalled();
 });
@@ -291,7 +304,7 @@ it("drops a delayed location when navigation opens a newer canvas", async () => 
     throw new Error(`Unexpected canvas location request ${id}`);
   });
   const view = render(<ServiceCanvasWorkspace />);
-  await waitFor(() => expect(mock.request).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mock.request).toHaveBeenCalledTimes(1));
   const signal = mock.request.mock.calls[0][1].signal as AbortSignal;
   expect(mock.request).toHaveBeenNthCalledWith(1, { id: canvas }, { signal });
 

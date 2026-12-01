@@ -1,10 +1,12 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { expect, it } from "vitest";
 import { format, resolveConfig } from "prettier";
+
+import { expect, it } from "@jest/globals";
 
 it("所有 API 都可从 Swagger 重现，禁止手改、遗漏或额外接口文件", async () => {
   const frontend = path.resolve(import.meta.dirname, "../..");
@@ -44,7 +46,7 @@ it("所有 API 都可从 Swagger 重现，禁止手改、遗漏或额外接口�
     const actualOperations: string[] = [];
     for (const file of files) {
       const actual = readFileSync(path.join(checkedIn, file), "utf8");
-      expect(actual, `${file}: 请运行 pnpm api:generate`).toBe(
+      expect(actual).toBe(
         await format(readFileSync(path.join(generated, file), "utf8"), {
           ...(await resolveConfig(path.join(checkedIn, file))),
           parser: "typescript",

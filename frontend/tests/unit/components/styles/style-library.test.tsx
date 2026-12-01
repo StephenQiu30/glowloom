@@ -6,27 +6,31 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { StyleLibraryPopover } from "@/components/styles/style-library-popover";
-import { StyleEditorDialog } from "@/components/styles/style-editor-dialog";
-import { RequestError } from "@/lib/request";
 
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  read: vi.fn(),
-  create: vi.fn(),
-  update: vi.fn(),
-  remove: vi.fn(),
-}));
-vi.mock("@/components/styles/style-api", async (original) => ({
-  ...(await original<typeof import("@/components/styles/style-api")>()),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  list: mockFn(),
+  read: mockFn(),
+  create: mockFn(),
+  update: mockFn(),
+  remove: mockFn(),
+}))();
+
+jest.doMock("@/components/styles/style-api", () => ({
+  ...jest.requireActual<typeof import("@/components/styles/style-api")>(
+    "@/components/styles/style-api",
+  ),
   listStyles: api.list,
   readStyle: api.read,
   createStyle: api.create,
   updateStyle: api.update,
   deleteStyle: api.remove,
 }));
-vi.mock("@/components/media/personal-reference-picker", () => ({
+
+jest.doMock("@/components/media/personal-reference-picker", () => ({
   PersonalMediaPreview: () => null,
   PersonalLibraryPicker: ({
     onSelect,
@@ -51,7 +55,8 @@ vi.mock("@/components/media/personal-reference-picker", () => ({
     </button>
   ),
 }));
-vi.mock("@/components/styles/style-analysis-dialog", () => ({
+
+jest.doMock("@/components/styles/style-analysis-dialog", () => ({
   StyleAnalysisDialog: ({ onUse }: { onUse: (text: string) => void }) => (
     <button
       onClick={() =>
@@ -62,6 +67,14 @@ vi.mock("@/components/styles/style-analysis-dialog", () => ({
     </button>
   ),
 }));
+
+const { StyleLibraryPopover } =
+  require("@/components/styles/style-library-popover") as typeof import("@/components/styles/style-library-popover");
+const { StyleEditorDialog } =
+  require("@/components/styles/style-editor-dialog") as typeof import("@/components/styles/style-editor-dialog");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const owner = { actorId: "actor", scopeId: "scope" };
 const id = "11111111-1111-4111-8111-111111111111";
 const value = {
@@ -79,12 +92,12 @@ const value = {
   reference_items: [],
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   api.list.mockResolvedValue({ items: [value], next_cursor: null });
   api.read.mockResolvedValue(value);
 });
 afterEach(cleanup);
-async function openLibrary(onChange = vi.fn()) {
+async function openLibrary(onChange = mockFn()) {
   render(
     <StyleLibraryPopover owner={owner} value={null} onChange={onChange} />,
   );
@@ -107,7 +120,7 @@ it("uses the detail revision instead of silently selecting the summary", async (
   );
 });
 it("leaves the selected draft unchanged if detail cannot be read", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(<StyleLibraryPopover owner={owner} value={value} onChange={change} />);
   fireEvent.click(screen.getByRole("button", { name: "选择风格" }));
   api.read.mockRejectedValue(new RequestError("not_found", 404));
@@ -128,7 +141,7 @@ it("does not adopt a late detail after changing owner", async () => {
         resolve = r;
       }),
   );
-  const change = vi.fn();
+  const change = mockFn();
   const { rerender } = render(
     <StyleLibraryPopover owner={owner} value={null} onChange={change} />,
   );
@@ -197,7 +210,7 @@ it("changes the real query when selecting personal or category tabs", async () =
   );
 });
 it("counts Unicode code points for the twenty-character name limit", async () => {
-  const saved = vi.fn();
+  const saved = mockFn();
   api.create.mockImplementation(async (input, key) => ({
     request_id: key,
     action: "create",
@@ -229,7 +242,7 @@ it("locks an unknown write and retries the identical payload and idempotency key
       preset: { ...value, ...input },
       deleted: false,
     }));
-  const saved = vi.fn();
+  const saved = mockFn();
   render(
     <StyleEditorDialog owner={owner} onSaved={saved} onClose={() => {}} />,
   );
@@ -321,7 +334,7 @@ it("saves the reordered first image as cover and keeps the four-image limit", as
       ),
     },
   }));
-  const saved = vi.fn();
+  const saved = mockFn();
   render(
     <StyleEditorDialog
       owner={owner}
@@ -381,7 +394,7 @@ it("does not mutate the already selected draft when its library style is edited"
     deleted: false,
     preset: { ...value, ...input },
   }));
-  const change = vi.fn();
+  const change = mockFn();
   render(<StyleLibraryPopover owner={owner} value={value} onChange={change} />);
   fireEvent.click(screen.getByRole("button", { name: "选择风格" }));
   fireEvent.click(await screen.findByRole("button", { name: "编辑水墨" }));

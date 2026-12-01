@@ -5,21 +5,31 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { RecentCanvases } from "@/components/layout/recent-canvases";
-import { listProjects } from "@/api/projects";
-vi.mock("@/api/projects", () => ({ listProjects: vi.fn() }));
-vi.mock("@/components/projects/project-presentation-store", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/projects", () => ({ listProjects: mockFn() }));
+
+jest.doMock("@/components/projects/project-presentation-store", () => ({
   subscribeProjectInvalidation: () => () => {},
 }));
-vi.mock("@/components/ui/sidebar", () => ({
+
+jest.doMock("@/components/ui/sidebar", () => ({
   SidebarMenu: (p: object) => <ul {...p} />,
   SidebarMenuItem: (p: object) => <li {...p} />,
   SidebarMenuButton: ({ children }: { children: React.ReactNode }) => children,
 }));
+
+const { RecentCanvases } =
+  require("@/components/layout/recent-canvases") as typeof import("@/components/layout/recent-canvases");
+const { listProjects } =
+  require("@/api/projects") as typeof import("@/api/projects");
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 const project = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -31,7 +41,7 @@ const project = {
   update_time: "2026-10-23T00:00:00Z",
 };
 it("routes to the server canvas and requests active projects in content order", async () => {
-  vi.mocked(listProjects).mockResolvedValue({
+  mockedFunction(listProjects).mockResolvedValue({
     items: [project],
     next_cursor: null,
   } as unknown as Awaited<ReturnType<typeof listProjects>>);
@@ -52,7 +62,7 @@ it("routes to the server canvas and requests active projects in content order", 
   );
 });
 it("does not disguise a rejected request as an empty history and can retry", async () => {
-  vi.mocked(listProjects)
+  mockedFunction(listProjects)
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({
       items: [],
@@ -64,7 +74,7 @@ it("does not disguise a rejected request as an empty history and can retry", asy
 });
 
 it("首页卡片使用真实画布链接，限制三个最近项目并保留新建入口", async () => {
-  vi.mocked(listProjects).mockResolvedValue({
+  mockedFunction(listProjects).mockResolvedValue({
     items: [1, 2, 3, 4].map((n) => ({
       ...project,
       id: `11111111-1111-4111-8111-11111111111${n}`,
@@ -87,7 +97,7 @@ it("首页卡片使用真实画布链接，限制三个最近项目并保留新�
 });
 
 it("首页读取失败在卡片区域显示重试，不伪装成空列表", async () => {
-  vi.mocked(listProjects)
+  mockedFunction(listProjects)
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({
       items: [],
@@ -105,7 +115,7 @@ it("首页读取失败在卡片区域显示重试，不伪装成空列表", asyn
 });
 
 it("侧栏仅显示五个真实最近画布，更多内容通过外部全部入口访问", async () => {
-  vi.mocked(listProjects).mockResolvedValue({
+  mockedFunction(listProjects).mockResolvedValue({
     items: Array.from({ length: 7 }, (_, index) => ({
       ...project,
       id: `11111111-1111-4111-8111-11111111111${index + 1}`,

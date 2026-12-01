@@ -1,4 +1,3 @@
-import { render } from "../../../../feedback";
 import {
   act,
   cleanup,
@@ -7,30 +6,36 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CanvasTimelineWorkspace } from "@/components/canvas-editor/timeline/canvas-timeline-workspace.tsx";
-import { TimelinePreview } from "@/components/canvas-editor/timeline/timeline-preview.tsx";
-import { TimelineUploadDialog } from "@/components/canvas-editor/timeline/timeline-upload-dialog.tsx";
 import type {
   CanvasYjsLiveSession,
   YjsView,
 } from "@/components/canvas/yjs-live-session";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
 import {
-  editTimeline,
-  emptyTimelineConfig,
-  type Timeline,
-} from "@/components/canvas-editor/timeline/timeline-model.ts";
-const mediaState = vi.hoisted(() => ({
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
+
+const mediaState = (() => ({
   media: {} as Record<
     string,
     import("@/components/canvas-editor/timeline/timeline-preview.tsx").TimelineMedia
   >,
   errors: {} as Record<string, string>,
-  retry: vi.fn(),
-  read: vi.fn(),
+  retry: mockFn(),
+  read: mockFn(),
+}))();
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
+  default: () => () => null,
 }));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
-vi.mock("@/components/canvas/timeline/use-timeline-media", () => ({
+
+jest.doMock("@/components/canvas/timeline/use-timeline-media", () => ({
   useTimelineMedia: (...args: unknown[]) => {
     mediaState.read(...args);
     return {
@@ -41,34 +46,55 @@ vi.mock("@/components/canvas/timeline/use-timeline-media", () => ({
     };
   },
 }));
-vi.mock("@/components/canvas-editor/timeline/timeline-preview.tsx", () => ({
-  TimelinePreview: vi.fn(() => null),
+
+jest.doMock("@/components/canvas-editor/timeline/timeline-preview.tsx", () => ({
+  TimelinePreview: mockFn(() => null),
 }));
-vi.mock("@/components/canvas-editor/timeline/timeline-thumbnail.tsx", () => ({
-  TimelineThumbnail: () => null,
-}));
-vi.mock("@/components/canvas-editor/timeline/timeline-export.tsx", () => ({
+
+jest.doMock(
+  "@/components/canvas-editor/timeline/timeline-thumbnail.tsx",
+  () => ({
+    TimelineThumbnail: () => null,
+  }),
+);
+
+jest.doMock("@/components/canvas-editor/timeline/timeline-export.tsx", () => ({
   TimelineExport: () => null,
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/timeline/timeline-aspect-select.tsx",
   () => ({
     TimelineAspectSelect: () => null,
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/timeline/timeline-upload-dialog.tsx",
   () => ({
-    TimelineUploadDialog: vi.fn(() => <div data-testid="batch-upload" />),
+    TimelineUploadDialog: mockFn(() => <div data-testid="batch-upload" />),
   }),
 );
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { CanvasTimelineWorkspace } =
+  require("@/components/canvas-editor/timeline/canvas-timeline-workspace.tsx") as typeof import("@/components/canvas-editor/timeline/canvas-timeline-workspace.tsx");
+const { TimelinePreview } =
+  require("@/components/canvas-editor/timeline/timeline-preview.tsx") as typeof import("@/components/canvas-editor/timeline/timeline-preview.tsx");
+const { TimelineUploadDialog } =
+  require("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx") as typeof import("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx");
+import type { Timeline } from "@/components/canvas-editor/timeline/timeline-model.ts";
+const { editTimeline, emptyTimelineConfig } =
+  require("@/components/canvas-editor/timeline/timeline-model.ts") as typeof import("@/components/canvas-editor/timeline/timeline-model.ts");
+
 beforeEach(() => {
   mediaState.media = {};
   mediaState.errors = {};
   mediaState.retry.mockReset();
   mediaState.read.mockReset();
-  vi.stubGlobal("PointerEvent", MouseEvent);
-  vi.stubGlobal(
+  stubGlobal("PointerEvent", MouseEvent);
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -76,14 +102,14 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.spyOn(HTMLElement.prototype, "setPointerCapture").mockImplementation(
-    () => {},
-  );
+  jest
+    .spyOn(HTMLElement.prototype, "setPointerCapture")
+    .mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
   Reflect.deleteProperty(document, "fullscreenElement");
   Reflect.deleteProperty(document, "exitFullscreen");
   Reflect.deleteProperty(HTMLElement.prototype, "requestFullscreen");
@@ -126,8 +152,8 @@ function setup(audio = false, emptyAudioLane = true, compact = false) {
     getDocumentEpoch: () => epoch,
     retainedTimeline: () => null,
     timelineHistoryState: () => ({ canUndo: true, canRedo: true }),
-    timelineHistory: vi.fn(),
-    changeTimeline: vi.fn((_id: string, next: Timeline) => {
+    timelineHistory: mockFn(),
+    changeTimeline: mockFn((_id: string, next: Timeline) => {
       if (!view.writable) throw new Error("不可编辑");
       timeline = next;
       publish();
@@ -195,7 +221,8 @@ it("keeps one dropped batch open through multiple completions and exposes invali
   fireEvent.drop(f.ui.container.querySelector(".timeline-assets")!, {
     dataTransfer: { files, getData: () => "" },
   });
-  const latest = () => vi.mocked(TimelineUploadDialog).mock.calls.at(-1)![0];
+  const latest = () =>
+    mockedFunction(TimelineUploadDialog).mock.calls.at(-1)![0];
   expect(latest().initialFiles).toEqual(files);
   expect(latest().isCurrent?.()).toBe(true);
   for (let index = 0; index < 2; index++) {
@@ -222,7 +249,8 @@ it("rejects a dropped batch receipt after permission or epoch changes", async ()
   fireEvent.drop(f.ui.container.querySelector(".timeline-assets")!, {
     dataTransfer: { files: [new File(["image"], "a.png")], getData: () => "" },
   });
-  const latest = () => vi.mocked(TimelineUploadDialog).mock.calls.at(-1)![0];
+  const latest = () =>
+    mockedFunction(TimelineUploadDialog).mock.calls.at(-1)![0];
   const asset = {
     id: crypto.randomUUID(),
     project_id: "project",
@@ -277,7 +305,7 @@ it("commits one scaled trim and refuses a gesture captured before epoch replacem
     value: 600,
     configurable: true,
   });
-  vi.spyOn(root, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(root, "getBoundingClientRect").mockReturnValue({
     width: 300,
   } as DOMRect);
   let handle = f.ui.getByRole("slider", { name: /右边缘裁剪/ });
@@ -300,14 +328,14 @@ it("moves audio into the hovered audio lane using canvas-scaled pointer coordina
     value: 600,
     configurable: true,
   });
-  vi.spyOn(root, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(root, "getBoundingClientRect").mockReturnValue({
     width: 300,
   } as DOMRect);
   const lanes = Array.from(
     root.querySelectorAll<HTMLElement>('.timeline-lane[data-kind="audio"]'),
   );
   lanes.forEach((lane, index) =>
-    vi.spyOn(lane, "getBoundingClientRect").mockReturnValue({
+    jest.spyOn(lane, "getBoundingClientRect").mockReturnValue({
       top: 100 + index * 50,
       bottom: 132 + index * 50,
     } as DOMRect),
@@ -362,7 +390,7 @@ it.each([6, 25])(
       root.querySelectorAll<HTMLElement>(".timeline-lane"),
     );
     lanes.forEach((lane, index) =>
-      vi.spyOn(lane, "getBoundingClientRect").mockReturnValue({
+      jest.spyOn(lane, "getBoundingClientRect").mockReturnValue({
         top: index ? 100 : 0,
         bottom: index ? 132 : 56,
       } as DOMRect),
@@ -398,7 +426,7 @@ it("does not start an audio boundary creation gesture while read-only", () => {
   const lane = root.querySelector<HTMLElement>(
     '.timeline-lane[data-kind="audio"]',
   )!;
-  vi.spyOn(lane, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(lane, "getBoundingClientRect").mockReturnValue({
     top: 100,
     bottom: 132,
   } as DOMRect);
@@ -416,10 +444,10 @@ function fullscreenAPI() {
     element = next;
     fireEvent(document, new Event("fullscreenchange"));
   };
-  const request = vi.fn(async function (this: HTMLElement) {
+  const request = mockFn(async function (this: HTMLElement) {
     change(this);
   });
-  const exit = vi.fn(async () => {
+  const exit = mockFn(async () => {
     change(null);
   });
   Object.defineProperty(document, "fullscreenElement", {
@@ -478,7 +506,7 @@ it.each(["before", "after"])(
       within(dialog).getByRole("button", { name: "全屏播放" }),
     ).toBeTruthy();
     const later = performance.now() + 500;
-    vi.spyOn(performance, "now").mockReturnValue(later);
+    jest.spyOn(performance, "now").mockReturnValue(later);
     fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
     expect(f.ui.queryByRole("dialog", { name: "时间线" })).toBeNull();
   },
@@ -523,7 +551,8 @@ it.each(["button", "keyboard"])(
     expect(f.ui.getByRole("button", { name: "静音片段" })).toBeTruthy();
     expect(slider.getAttribute("aria-valuenow")).toBe("100");
     expect(
-      vi.mocked(TimelinePreview).mock.calls.at(-1)![0].timeline.clips[0].volume,
+      mockedFunction(TimelinePreview).mock.calls.at(-1)![0].timeline.clips[0]
+        .volume,
     ).toBe(1);
   },
 );
@@ -539,7 +568,8 @@ it("discards a stale volume draft when a collaborator changes the canonical time
   act(() => f.replaceTimeline(remote));
   expect(slider.getAttribute("aria-valuenow")).toBe("70");
   expect(
-    vi.mocked(TimelinePreview).mock.calls.at(-1)![0].timeline.clips[0].volume,
+    mockedFunction(TimelinePreview).mock.calls.at(-1)![0].timeline.clips[0]
+      .volume,
   ).toBe(0.7);
 });
 it("updates major labels and minor ruler spacing when zoom changes", () => {
@@ -664,7 +694,7 @@ it.each(["trim", "drag"] as const)(
 function snappingDragFixture() {
   const f = setup(true, false);
   const lane = f.clip.closest<HTMLElement>(".timeline-lane")!;
-  vi.spyOn(lane, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(lane, "getBoundingClientRect").mockReturnValue({
     top: 100,
     bottom: 132,
   } as DOMRect);
@@ -726,11 +756,11 @@ it.each([0.5, 1, 2])(
       configurable: true,
       value: 600,
     });
-    vi.spyOn(root, "getBoundingClientRect").mockReturnValue({
+    jest.spyOn(root, "getBoundingClientRect").mockReturnValue({
       width: 600 * scale,
     } as DOMRect);
     const ruler = root.querySelector<HTMLElement>(".timeline-ruler")!;
-    vi.spyOn(ruler, "getBoundingClientRect").mockReturnValue({
+    jest.spyOn(ruler, "getBoundingClientRect").mockReturnValue({
       left: 64,
       width: 960 * scale,
     } as DOMRect);
@@ -751,7 +781,7 @@ it("pauses ruler seeking, clamps bounds and restores the initial position on Esc
   const ruler = f.clip
     .closest<HTMLElement>(".canvas-timeline")!
     .querySelector<HTMLElement>(".timeline-ruler")!;
-  vi.spyOn(ruler, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(ruler, "getBoundingClientRect").mockReturnValue({
     left: -100,
     width: 960,
   } as DOMRect);
@@ -801,7 +831,7 @@ it("retries only failed authorization reads without pausing healthy preview play
   fireEvent.click(f.ui.getByRole("button", { name: "播放时间线预览" }));
   fireEvent.click(f.ui.getByRole("button", { name: "重新读取 失败音频" }));
   expect(mediaState.retry.mock.calls).toEqual([[failedID]]);
-  const preview = vi.mocked(TimelinePreview).mock.calls.at(-1)![0];
+  const preview = mockedFunction(TimelinePreview).mock.calls.at(-1)![0];
   expect(preview.playing).toBe(true);
   expect(preview.media[healthyID]).toBe(healthy);
   expect(f.client.changeTimeline).not.toHaveBeenCalled();
@@ -816,7 +846,7 @@ it("offers a scoped retry for media element failures and drops stale failure sta
   };
   mediaState.media = { [assetID]: source };
   act(() => f.replaceTimeline(f.read()));
-  const latest = () => vi.mocked(TimelinePreview).mock.calls.at(-1)![0];
+  const latest = () => mockedFunction(TimelinePreview).mock.calls.at(-1)![0];
   act(() => latest().onError("无法播放：测试片段", source));
   const retry = f.ui.getByRole("button", { name: "重新读取 测试片段" });
   fireEvent.click(retry);

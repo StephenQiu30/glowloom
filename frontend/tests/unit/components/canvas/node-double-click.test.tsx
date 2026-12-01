@@ -1,24 +1,30 @@
 import { createRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { InfiniteCanvas } from "@/components/canvas-editor/editor/infinite-canvas.tsx";
 
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: string }) => unknown) =>
     select({ theme: "dark" }),
 }));
+
+const { InfiniteCanvas } =
+  require("@/components/canvas-editor/editor/infinite-canvas.tsx") as typeof import("@/components/canvas-editor/editor/infinite-canvas.tsx");
+
 afterEach(cleanup);
 
 function surface(children: ReactNode, tool: "select" | "pan" = "select") {
-  const node = vi.fn();
-  const background = vi.fn();
+  const node = mockFn();
+  const background = mockFn();
   const view = render(
     <InfiniteCanvas
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 0.5 }}
       tool={tool}
-      onViewportChange={vi.fn()}
+      onViewportChange={mockFn()}
       onNodeDoubleClick={node}
       onCanvasDoubleClick={background}
     >
@@ -42,14 +48,15 @@ it("routes a node body double click to the original node ID without creating bac
     </div>,
   );
   fireEvent.doubleClick(screen.getByText("导演台预览"));
-  expect(node).toHaveBeenCalledExactlyOnceWith("original-director");
+  expect(node).toHaveBeenCalledTimes(1);
+  expect(node).toHaveBeenCalledWith("original-director");
   expect(background).not.toHaveBeenCalled();
 });
 
 it("keeps blank double clicks on the background creation path", () => {
   const { node, background, canvas } = surface(null);
   fireEvent.doubleClick(canvas);
-  expect(background).toHaveBeenCalledOnce();
+  expect(background).toHaveBeenCalledTimes(1);
   expect(node).not.toHaveBeenCalled();
 });
 
@@ -92,7 +99,7 @@ it("leaves buttons, editable controls, links, excluded regions, and connections 
 it.each(["text", "image", "plugin"])(
   "preserves the %s owner's stopped double-click event",
   (kind) => {
-    const own = vi.fn();
+    const own = mockFn();
     const { node, background } = surface(
       <div data-node-id={kind}>
         <section
@@ -106,7 +113,7 @@ it.each(["text", "image", "plugin"])(
       </div>,
     );
     fireEvent.doubleClick(screen.getByText(kind));
-    expect(own).toHaveBeenCalledOnce();
+    expect(own).toHaveBeenCalledTimes(1);
     expect(node).not.toHaveBeenCalled();
     expect(background).not.toHaveBeenCalled();
   },
@@ -163,13 +170,13 @@ it("ignores React portals outside the canvas DOM", () => {
 });
 
 it("does not reinterpret a node as blank canvas when node focus is unavailable", () => {
-  const background = vi.fn();
+  const background = mockFn();
   render(
     <InfiniteCanvas
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 1 }}
       tool="select"
-      onViewportChange={vi.fn()}
+      onViewportChange={mockFn()}
       onCanvasDoubleClick={background}
     >
       <div data-node-id="director">引用选择中的节点</div>

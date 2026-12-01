@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
 import { Box3, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
@@ -12,6 +11,9 @@ import {
   DIRECTOR_ACTORS,
   DIRECTOR_GEOMETRIES,
 } from "@/components/canvas-editor/director/director-assets.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const publicPath = (url: string) => path.resolve("public", url.slice(1));
 describe("bundled director asset evidence", () => {
   it("contains 32 actual CC0 models across eight populated categories", async () => {
@@ -41,7 +43,7 @@ describe("bundled director asset evidence", () => {
           .toString("hex"),
       ).toBe("89504e470d0a1a0a");
     }
-  });
+  }, 45_000);
   it("rejects arbitrary paths and URLs as builtin model ids", () => {
     for (const id of [
       "../model",

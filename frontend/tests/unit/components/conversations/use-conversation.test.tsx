@@ -1,26 +1,28 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { RequestError, setCreationScope } from "@/lib/request";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { useConversation } from "@/components/conversations/use-conversation";
-const calls = vi.hoisted(() => ({
-  create: vi.fn(),
-  start: vi.fn(),
-  read: vi.fn(),
-  run: vi.fn(),
-  history: vi.fn(),
-  submission: vi.fn(),
-  current: vi.fn(),
-  control: vi.fn(),
-  command: vi.fn(),
-  events: vi.fn(),
-  models: vi.fn(),
-  skills: vi.fn(),
-  saveDraft: vi.fn(),
-  messages: vi.fn(),
-  message: vi.fn(),
-}));
-vi.mock("@/api/agent", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const calls = (() => ({
+  create: mockFn(),
+  start: mockFn(),
+  read: mockFn(),
+  run: mockFn(),
+  history: mockFn(),
+  submission: mockFn(),
+  current: mockFn(),
+  control: mockFn(),
+  command: mockFn(),
+  events: mockFn(),
+  models: mockFn(),
+  skills: mockFn(),
+  saveDraft: mockFn(),
+  messages: mockFn(),
+  message: mockFn(),
+}))();
+
+jest.doMock("@/api/agent", () => ({
   createAgentSession: calls.create,
   createAgentRun: calls.start,
   getAgentSession: calls.read,
@@ -35,8 +37,10 @@ vi.mock("@/api/agent", () => ({
   listAgentMessages: calls.messages,
   getAgentMessage: calls.message,
 }));
-vi.mock("@/api/models", () => ({ listProjectModels: calls.models }));
-vi.mock("@/components/conversations/conversation-context", () => ({
+
+jest.doMock("@/api/models", () => ({ listProjectModels: calls.models }));
+
+jest.doMock("@/components/conversations/conversation-context", () => ({
   useConversationContext: () => ({
     readDraft: () => undefined,
     saveDraft: calls.saveDraft,
@@ -45,10 +49,19 @@ vi.mock("@/components/conversations/conversation-context", () => ({
     changed: () => {},
   }),
 }));
-vi.mock("@/lib/request", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/request")>()),
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
   sseAdapter: (handler: unknown) => handler,
 }));
+
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { useConversation } =
+  require("@/components/conversations/use-conversation") as typeof import("@/components/conversations/use-conversation");
+
 const pid = "00000000-0000-4000-8000-000000000001",
   sid = "00000000-0000-4000-8000-000000000002",
   rid = "00000000-0000-4000-8000-000000000003";
@@ -89,7 +102,7 @@ function draft() {
   return result;
 }
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   calls.models.mockResolvedValue({ items: [model] });
   calls.skills.mockResolvedValue([]);
   calls.create.mockResolvedValue({
@@ -173,7 +186,7 @@ it("drops a late catalog when scope changes after the rest of the view is ready"
     useConversation({ ownerKey: "actor/space", projectID: pid, enabled: true }),
   );
   await act(async () => {});
-  expect(calls.models).toHaveBeenCalledOnce();
+  expect(calls.models).toHaveBeenCalledTimes(1);
   expect(result.current.model).toBeUndefined();
   await act(async () => {
     setCreationScope(null);
@@ -210,7 +223,7 @@ it("retries the model catalog independently of history and skills", async () => 
   expect(result.current.canSend).toBe(true);
   expect(calls.models).toHaveBeenCalledTimes(2);
   for (const load of [calls.read, calls.history, calls.current, calls.skills])
-    expect(load).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledTimes(1);
 });
 
 it("retains visible history but blocks new submissions until a failed history refresh is verified", async () => {
@@ -593,7 +606,7 @@ it.each([
         sessionID: sid,
       }),
     );
-    await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+    await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
     await act(() => result.current.stop());
     expect(result.current.control?.delivery_status).toBe(delivery);
     await act(async () => initial.resolve(earlier));
@@ -688,21 +701,21 @@ it("keeps a durable Stop visible across a failed read and failed poll until deli
       sessionID: sid,
     }),
   );
-  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
-  vi.useFakeTimers();
+  await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
+  jest.useFakeTimers();
   try {
     await act(() => result.current.stop());
     expect(result.current.stopping).toBe(true);
     expect(result.current.error).toContain("结果待确认");
-    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(result.current.stopping).toBe(true);
     expect(result.current.error).toContain("结果待确认");
-    await act(() => vi.advanceTimersByTimeAsync(1000));
+    await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(result.current.stopping).toBe(false);
     expect(result.current.error).toBe("");
-    expect(calls.command).toHaveBeenCalledOnce();
+    expect(calls.command).toHaveBeenCalledTimes(1);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
@@ -749,11 +762,11 @@ it("looks up an uncertain Pause by its original key before considering a new com
       sessionID: sid,
     }),
   );
-  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
   await act(() => result.current.command("pause"));
   const originalKey = calls.command.mock.calls[0]![1].request_id;
   await act(() => result.current.command("pause"));
-  expect(calls.command).toHaveBeenCalledOnce();
+  expect(calls.command).toHaveBeenCalledTimes(1);
   expect(
     calls.control.mock.calls.slice(2).map(([route]) => route.request_id),
   ).toEqual([originalKey, originalKey]);
@@ -804,11 +817,11 @@ it("checks an absent control receipt read-only, then replays the frozen body on 
       sessionID: sid,
     }),
   );
-  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
   await act(() => result.current.command("pause"));
   await act(async () => result.current.refresh());
   expect(keyedReads).toBe(2);
-  expect(calls.command).toHaveBeenCalledOnce();
+  expect(calls.command).toHaveBeenCalledTimes(1);
   await act(() => result.current.command("pause"));
   expect(calls.command).toHaveBeenCalledTimes(2);
   expect(calls.command.mock.calls[0]![1]).toEqual(
@@ -863,11 +876,11 @@ it("retains the original control request across hidden access and permits read-o
       }),
     { initialProps: { writable: true } },
   );
-  await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+  await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
   await act(() => result.current.command("pause"));
   const key = calls.command.mock.calls[0]![1].request_id;
   await act(() => result.current.command("pause"));
-  expect(calls.command).toHaveBeenCalledOnce();
+  expect(calls.command).toHaveBeenCalledTimes(1);
   expect(result.current.error).toContain("暂未确认");
   readable = true;
   rerender({ writable: false });
@@ -875,7 +888,7 @@ it("retains the original control request across hidden access and permits read-o
   expect(calls.control.mock.lastCall?.[0].request_id).toBe(key);
   expect(result.current.control?.current_decision?.decision_id).toBe("pause");
   expect(result.current.error).toBe("");
-  expect(calls.command).toHaveBeenCalledOnce();
+  expect(calls.command).toHaveBeenCalledTimes(1);
 });
 
 it.each(["approve", "reject"] as const)(
@@ -939,11 +952,11 @@ it.each(["approve", "reject"] as const)(
         sessionID: sid,
       }),
     );
-    await waitFor(() => expect(calls.control).toHaveBeenCalledOnce());
+    await waitFor(() => expect(calls.control).toHaveBeenCalledTimes(1));
     await act(() => result.current.command(action));
     expect(result.current.control?.current_decision?.decision_id).toBe(action);
     await act(() => result.current.command(action));
-    expect(calls.command).toHaveBeenCalledOnce();
+    expect(calls.command).toHaveBeenCalledTimes(1);
     expect(result.current.control?.current_decision?.decision_id).toBe("pause");
     expect(result.current.error).toBe("");
   },
@@ -1160,7 +1173,7 @@ it("hands the unsent draft to the accepted session before navigation", async () 
         admit = resolve;
       }),
   );
-  const navigate = vi.fn();
+  const navigate = mockFn();
   const { result } = renderHook(() =>
     useConversation({
       ownerKey: "actor/space",

@@ -1,9 +1,10 @@
-import { expect, it } from "vitest";
 import {
   requireNotificationSummary,
   mergeNotificationSummary,
   safeNotificationAction,
 } from "@/components/notifications/contracts";
+
+import { expect, it } from "@jest/globals";
 
 const base = {
   data_epoch: "00000000-0000-4000-8000-000000000001",

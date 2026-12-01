@@ -1,4 +1,3 @@
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -8,15 +7,20 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { RichTextEditor } from "@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx";
-import { documentText } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts";
 import type {
   RichTextDocument,
   RichTextInputProps,
 } from "@/components/canvas-editor/runtime/components/editor/types/rich-text.ts";
-const state = vi.hoisted(() => ({ editor: null as Editor | null }));
-vi.mock("@tiptap/react", async (original) => {
-  const tiptap = await original<typeof import("@tiptap/react")>();
+
+import { afterEach, beforeAll, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../../../../test-mocks";
+
+const state = (() => ({ editor: null as Editor | null }))();
+
+jest.doMock("@tiptap/react", () => {
+  const tiptap =
+    jest.requireActual<typeof import("@tiptap/react")>("@tiptap/react");
   return {
     ...tiptap,
     useEditor: (...args: Parameters<typeof tiptap.useEditor>) => {
@@ -26,6 +30,12 @@ vi.mock("@tiptap/react", async (original) => {
     },
   };
 });
+
+const { RichTextEditor } =
+  require("@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx") as typeof import("@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx");
+const { documentText } =
+  require("@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts") as typeof import("@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts");
+
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -35,7 +45,7 @@ afterEach(() => {
   state.editor = null;
 });
 it("rejects an oversized paste before applying it and retains the prior editable text", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <RichTextEditor
       value="已有输入"
@@ -55,11 +65,11 @@ it("rejects an oversized paste before applying it and retains the prior editable
     editor.commands.insertContent("新输入");
   });
   expect(editor.getText()).toContain("新输入");
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
 });
 
 it("continues to apply authoritative content while local editing is disabled", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   const view = render(
     <RichTextEditor
       value="旧内容"
@@ -84,7 +94,7 @@ it("continues to apply authoritative content while local editing is disabled", a
 });
 
 it("对齐改变通过原正文回调保存，撤销与重开保留格式", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   const view = render(
     <RichTextEditor value="对齐正文" documentMode onChange={change} />,
   );
@@ -139,7 +149,7 @@ it("expands the same text editor without losing the selection or references and 
       ],
     },
   };
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <RichTextEditor
       aria-label="文本节点内容"
@@ -181,7 +191,7 @@ it("expands the same text editor without losing the selection or references and 
 });
 
 it("imports a structured text document through the existing editor", async () => {
-  const change = vi.fn<RichTextInputProps["onChange"]>();
+  const change = jest.fn<RichTextInputProps["onChange"]>();
   render(<RichTextEditor value="导入前" documentMode onChange={change} />);
   await waitFor(() => expect(state.editor).not.toBeNull());
   const document: RichTextDocument = {

@@ -6,37 +6,44 @@ import {
   screen,
 } from "@testing-library/react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CanvasProviders } from "@/components/canvas/editor";
-import CanvasPage from "@/components/canvas-editor/editor/canvas-editor";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter";
-import { TooltipProvider } from "@/components/ui/tooltip";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
 }));
+
+const { CanvasProviders } =
+  require("@/components/canvas/editor") as typeof import("@/components/canvas/editor");
+const { default: CanvasPage } =
+  require("@/components/canvas-editor/editor/canvas-editor") as typeof import("@/components/canvas-editor/editor/canvas-editor");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 
 beforeEach(() => {
   // jsdom has no WebGL surface for the connection renderer.
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.useRealTimers();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   const onChange =
-    vi.fn<
+    jest.fn<
       (
         state: CanvasEditorState,
         stable: boolean,
         resizedNodeIds?: readonly string[],
       ) => void
     >();
-  const onCursor = vi.fn();
-  const admit = vi.fn(() => true);
+  const onCursor = mockFn();
+  const admit = mockFn(() => true);
   const initialState: CanvasEditorState = {
     nodes,
     connections: [],
@@ -83,14 +90,14 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
 }
 
 function openMinimap(nodes?: CanvasEditorState["nodes"]) {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const { surface, onCursor } = renderEditor(nodes);
   const toggle = screen.getByRole("button", { name: "小地图" });
   fireEvent.click(toggle);
   const map = screen.getByLabelText("画布小地图");
   map.getBoundingClientRect = () => new DOMRect(40, 400, 240, 160);
   const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
-  const flush = () => act(() => vi.advanceTimersByTime(20));
+  const flush = () => act(() => jest.advanceTimersByTime(20));
   return { surface, map, toggle, world, flush, onCursor };
 }
 
@@ -108,8 +115,8 @@ function mapTouch(pointerId: number, clientX = 100, clientY = 445) {
 it("the minimap keeps its pointer through other contacts and consumes its final coordinates", () => {
   const { map, world, flush } = openMinimap();
   const initial = world.style.transform;
-  map.hasPointerCapture = vi.fn(() => true);
-  map.releasePointerCapture = vi.fn();
+  map.hasPointerCapture = mockFn(() => true);
+  map.releasePointerCapture = mockFn();
   const owner = mapTouch(70);
   fireEvent.pointerDown(map, owner);
   flush();
@@ -132,7 +139,8 @@ it("the minimap keeps its pointer through other contacts and consumes its final 
   fireEvent.pointerUp(map, { ...mapTouch(70, 145, 485), buttons: 0 });
   const released = world.style.transform;
   expect(released).not.toBe(moved);
-  expect(map.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(70);
+  expect(map.releasePointerCapture).toHaveBeenCalledTimes(1);
+  expect(map.releasePointerCapture).toHaveBeenCalledWith(70);
   flush();
   expect(world.style.transform).toBe(released);
 });
@@ -162,7 +170,8 @@ it("isolates the entire minimap, including its border, from background actions",
   expect(document.activeElement).toBe(toggle);
   fireEvent.pointerCancel(map, mapTouch(90));
   fireEvent.pointerMove(surface, mapTouch(91, 170, 170));
-  expect(onCursor).toHaveBeenCalledExactlyOnceWith({ x: 170, y: 170 });
+  expect(onCursor).toHaveBeenCalledTimes(1);
+  expect(onCursor).toHaveBeenCalledWith({ x: 170, y: 170 });
 });
 
 it("does not admit an external selection port while the minimap owns the viewport", () => {
@@ -255,7 +264,7 @@ it("the viewport gives the minimap and the main surface one gesture owner", () =
 function renderResizableNode(
   fields: Partial<CanvasEditorState["nodes"][number]> = {},
 ) {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const node = {
     id: "resize-node",
     title: "尺寸节点",
@@ -284,7 +293,7 @@ function renderResizableNode(
     width: element.style.width,
     height: element.style.height,
   });
-  const flush = () => act(() => vi.advanceTimersByTime(20));
+  const flush = () => act(() => jest.advanceTimersByTime(20));
   return { ...editor, node, handle, owner, readRect, flush };
 }
 
@@ -301,7 +310,8 @@ it("previews resize with the owning touch and publishes only its final geometry"
   };
   expect(readRect()).toEqual(preview);
   expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
-  expect(admit).toHaveBeenCalledExactlyOnceWith(
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(admit).toHaveBeenCalledWith(
     expect.objectContaining({ nodes: [node] }),
   );
 
@@ -390,7 +400,8 @@ it.each([
   expect(readRect()).toEqual(startRect);
   expect(onChange.mock.lastCall?.[0].nodes[0]).toMatchObject(node);
   expect(onChange.mock.lastCall?.[1]).toBe(true);
-  expect(admit).toHaveBeenCalledExactlyOnceWith(
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(admit).toHaveBeenCalledWith(
     expect.objectContaining({ nodes: [node] }),
   );
 });
@@ -419,7 +430,8 @@ it.each(["remote geometry", "write permission"])(
       width: `${saved.width}px`,
       height: `${saved.height}px`,
     });
-    expect(admit).toHaveBeenCalledExactlyOnceWith(
+    expect(admit).toHaveBeenCalledTimes(1);
+    expect(admit).toHaveBeenCalledWith(
       expect.objectContaining({ nodes: [node] }),
     );
   },
@@ -456,7 +468,8 @@ it("drops a preview computed before the incoming image aspect policy changed", (
   fireEvent.pointerUp(handle, { ...moved, buttons: 0 });
   flush();
   expect(readRect().width).toBe("320px");
-  expect(admit).toHaveBeenCalledExactlyOnceWith(
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(admit).toHaveBeenCalledWith(
     expect.objectContaining({ nodes: [node] }),
   );
 });
@@ -479,7 +492,8 @@ it("keeps the editor unstable until its last pressed pointer ends", () => {
     once: true,
   });
   fireEvent.pointerUp(surface, { pointerId: 11 });
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(expect.anything(), true);
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledWith(expect.anything(), true);
 });
 
 it("excludes portal and no-zoom pointers and clears stale pointers on window blur", () => {
@@ -724,7 +738,7 @@ it("blocks a foreign press's click even when its release follows the owner", () 
 });
 
 it("transfers a touch box to viewport navigation and restores the existing selection", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const { element, surface, press, start, node, onChange } =
     renderDraggableNode();
   press();
@@ -748,7 +762,7 @@ it("transfers a touch box to viewport navigation and restores the existing selec
   expect(fireEvent.pointerDown(surface, second)).toBe(false);
   expect(selection()).toMatch(/^已选中/);
   fireEvent.pointerMove(window, { ...second, clientX: 375 });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
   expect(world.style.transform).toContain("scale(2)");
   expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
@@ -761,7 +775,7 @@ it("transfers a touch box to viewport navigation and restores the existing selec
 it.each([PointerEvent, MouseEvent])(
   "keeps read-only pinch ownership through a %p click after canceling",
   (ClickEvent) => {
-    vi.useFakeTimers();
+    jest.useFakeTimers();
     const { body, surface } = renderDraggableNode("image", true);
     const first = {
       pointerId: 91,
@@ -774,7 +788,7 @@ it.each([PointerEvent, MouseEvent])(
     fireEvent.pointerDown(body, first);
     fireEvent.pointerDown(surface, second);
     fireEvent.pointerMove(window, { ...second, clientX: 345 });
-    act(() => vi.advanceTimersByTime(20));
+    act(() => jest.advanceTimersByTime(20));
     const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
     expect(world.style.transform).toContain("scale(1.5)");
 
@@ -866,9 +880,9 @@ it("connects using the owner's release coordinates even while the port has captu
   const port = surface.querySelector<HTMLElement>(
     '[data-node-id="port-source"] [data-canvas-connection-handle][data-side="right"]',
   )!;
-  port.setPointerCapture = vi.fn();
-  port.hasPointerCapture = vi.fn(() => true);
-  port.releasePointerCapture = vi.fn();
+  port.setPointerCapture = mockFn();
+  port.hasPointerCapture = mockFn(() => true);
+  port.releasePointerCapture = mockFn();
   const owner = {
     pointerId: 122,
     pointerType: "pen",
@@ -893,8 +907,10 @@ it("connects using the owner's release coordinates even while the port has captu
     clientY: 320,
     buttons: 0,
   });
-  expect(port.setPointerCapture).toHaveBeenCalledExactlyOnceWith(122);
-  expect(port.releasePointerCapture).toHaveBeenCalledExactlyOnceWith(122);
+  expect(port.setPointerCapture).toHaveBeenCalledTimes(1);
+  expect(port.setPointerCapture).toHaveBeenCalledWith(122);
+  expect(port.releasePointerCapture).toHaveBeenCalledTimes(1);
+  expect(port.releasePointerCapture).toHaveBeenCalledWith(122);
   expect(onChange.mock.lastCall?.[0].connections).toMatchObject([
     { fromNodeId: "port-source", toNodeId: "release-target" },
   ]);
@@ -936,7 +952,7 @@ it.each([
 });
 
 it("keeps an active mouse port connection from handing the viewport to two touches", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const { element, surface } = renderDraggableNode();
   const port = element.querySelector(
     '[data-canvas-connection-handle][data-side="right"]',
@@ -966,7 +982,7 @@ it("keeps an active mouse port connection from handing the viewport to two touch
   fireEvent.pointerDown(surface, first);
   fireEvent.pointerDown(surface, second);
   fireEvent.pointerMove(window, { ...second, clientX: 420 });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   const world = surface.querySelector<HTMLElement>("[data-canvas-world]")!;
   expect(world.style.transform).toContain("scale(1)");
 });
@@ -990,7 +1006,7 @@ it("allows a no-zoom node surface to drag and leaves its buttons actionable", ()
   const panel = document.createElement("div");
   panel.dataset.canvasNoZoom = "";
   const button = document.createElement("button");
-  const clicked = vi.fn();
+  const clicked = mockFn();
   button.addEventListener("click", clicked);
   panel.append(button);
   body.append(panel);
@@ -998,7 +1014,7 @@ it("allows a no-zoom node surface to drag and leaves its buttons actionable", ()
   fireEvent.pointerDown(button, start);
   fireEvent.pointerUp(window, { ...start, clientX: 85, buttons: 0 });
   fireEvent.click(button, { detail: 1 });
-  expect(clicked).toHaveBeenCalledOnce();
+  expect(clicked).toHaveBeenCalledTimes(1);
   expect(onChange.mock.lastCall?.[0].nodes[0].position).toEqual(node.position);
 
   fireEvent.pointerDown(panel, start);

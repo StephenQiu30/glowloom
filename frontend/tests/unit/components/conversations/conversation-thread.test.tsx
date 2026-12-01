@@ -5,27 +5,36 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ConversationThread } from "@/components/conversations/conversation-thread";
 import type { ConversationController } from "@/components/conversations/use-conversation";
-vi.mock(
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, stubGlobal } from "../../../test-mocks";
+
+jest.doMock(
   "@/components/canvas-editor/runtime/components/editor/markdown-content.tsx",
   () => ({ MarkdownContent: ({ value }: { value: string }) => <p>{value}</p> }),
 );
-vi.mock("@/components/conversations/conversation-result", () => ({
+
+jest.doMock("@/components/conversations/conversation-result", () => ({
   ConversationResults: () => null,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: ({ id }: { id: string }) => (
     <div data-testid="selected-shot" data-asset={id}>
       已选视频
     </div>
   ),
 }));
+
+const { ConversationThread } =
+  require("@/components/conversations/conversation-thread") as typeof import("@/components/conversations/conversation-thread");
+
 const defaultResizeObserver = globalThis.ResizeObserver;
 afterEach(() => {
   cleanup();
-  vi.stubGlobal("ResizeObserver", defaultResizeObserver);
+  stubGlobal("ResizeObserver", defaultResizeObserver);
 });
 const source = {
   root_run_id: "old",
@@ -64,13 +73,13 @@ function controller() {
     canStartSubmission: true,
     stopping: false,
     unresolved: [],
-    retry: vi.fn(),
-    quoteMessage: vi.fn(),
-    loadRun: vi.fn(),
-    loadOlderMessages: vi.fn(),
-    loadOlderRuns: vi.fn(),
-    command: vi.fn(),
-    refresh: vi.fn(),
+    retry: mockFn(),
+    quoteMessage: mockFn(),
+    loadRun: mockFn(),
+    loadOlderMessages: mockFn(),
+    loadOlderRuns: mockFn(),
+    command: mockFn(),
+    refresh: mockFn(),
   } as unknown as ConversationController;
 }
 it("keeps the original attempt and uses only the submitted plain text", () => {
@@ -269,7 +278,8 @@ it("lists the frozen prompts, models, and exact prices in quote order before one
   expect(rows[1]?.textContent).toContain("¥0.230001");
   expect(screen.getByText("预计预留合计 ¥0.350001")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "确认全部 2 项" }));
-  expect(c.command).toHaveBeenCalledExactlyOnceWith("approve");
+  expect(c.command).toHaveBeenCalledTimes(1);
+  expect(c.command).toHaveBeenCalledWith("approve");
 });
 it("distinguishes identical prompts and models by the frozen public generation settings", () => {
   const proposal = batchProposal();
@@ -339,7 +349,8 @@ it.each([
     screen.getByRole("button", { name: "批准方案" }).hasAttribute("disabled"),
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "驳回方案" }));
-  expect(c.command).toHaveBeenCalledExactlyOnceWith("reject");
+  expect(c.command).toHaveBeenCalledTimes(1);
+  expect(c.command).toHaveBeenCalledWith("reject");
 });
 it("keeps a previous batch visible without enabling a decision", () => {
   const c = batchController();
@@ -407,7 +418,8 @@ it.each([
       screen.queryByRole("button", { name: "暂停以核对原任务" }),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "刷新原任务" }));
-    expect(c.loadRun).toHaveBeenCalledExactlyOnceWith("old");
+    expect(c.loadRun).toHaveBeenCalledTimes(1);
+    expect(c.loadRun).toHaveBeenCalledWith("old");
     expect(c.command).not.toHaveBeenCalled();
     expect(c.retry).not.toHaveBeenCalled();
   },

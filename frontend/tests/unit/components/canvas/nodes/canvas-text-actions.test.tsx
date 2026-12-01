@@ -5,13 +5,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { CanvasTextActions } from "@/components/canvas-editor/nodes/canvas-text-actions.tsx";
 import type { ComponentProps } from "react";
 
-vi.mock("@/components/canvas/hooks/use-bound-references", () => ({
+import { afterEach, beforeAll, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock("@/components/canvas/hooks/use-bound-references", () => ({
   useBoundReferences: () => [],
 }));
+
+const { CanvasTextActions } =
+  require("@/components/canvas-editor/nodes/canvas-text-actions.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-text-actions.tsx");
+
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -30,11 +36,11 @@ function props(): ComponentProps<typeof CanvasTextActions> {
     },
     viewport: { x: 0, y: 0, k: 1.36 },
     canvasSize: { width: 1440, height: 900 },
-    onBackgroundChange: vi.fn(),
-    onContentChange: vi.fn(),
+    onBackgroundChange: mockFn(),
+    onContentChange: mockFn(),
     acceptContent: () => true,
-    onKeep: vi.fn(),
-    onLeave: vi.fn(),
+    onKeep: mockFn(),
+    onLeave: mockFn(),
   };
 }
 

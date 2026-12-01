@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   requiresPlatformAdmin,
   resolveAdminSection,
@@ -6,6 +5,8 @@ import {
   screenHref,
   screens,
 } from "@/components/layout/routes";
+
+import { expect, it } from "@jest/globals";
 
 it("首页和所有设计页面使用正式产品地址", () => {
   expect(screenHref("home")).toBe("/");

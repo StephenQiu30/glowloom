@@ -1,18 +1,28 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { render, findFeedback } from "../../../feedback";
-import { afterEach, expect, it, vi } from "vitest";
-import { ResultMediaActions } from "@/components/generation/result-media-actions";
-const api = vi.hoisted(() => ({ original: vi.fn(), document: vi.fn() }));
-vi.mock("@/api/media", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({ original: mockFn(), document: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({
   downloadMediaOriginal: api.original,
   downloadDocumentAsset: api.document,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ResultMediaActions } =
+  require("@/components/generation/result-media-actions") as typeof import("@/components/generation/result-media-actions");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("downloads only on explicit request through the project original endpoint", async () => {

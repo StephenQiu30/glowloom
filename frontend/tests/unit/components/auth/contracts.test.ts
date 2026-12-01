@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
 import { requireAccepted } from "@/components/auth/contracts";
+
+import { expect, it } from "@jest/globals";
+
 const valid = {
   operation_id: "33333333-3333-4333-8333-333333333333",
   retry_after_seconds: 60,

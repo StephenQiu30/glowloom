@@ -1,16 +1,20 @@
-import { afterEach, expect, it, vi } from "vitest";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 import {
   claimWorkflowCommand,
   clearWorkflowCommand,
   readWorkflowCommand,
 } from "@/components/canvas/lib/canvas-workflow-journal";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { restoreGlobals, stubGlobal } from "../test-mocks";
+
 afterEach(() => {
   pageBusinessMemory.clear();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 it("page-local workflow retries retain the original command without Web Locks or browser storage", async () => {
-  vi.stubGlobal("navigator", {});
+  stubGlobal("navigator", {});
   const request = {
     commandId: "one",
     canvasId: "1",

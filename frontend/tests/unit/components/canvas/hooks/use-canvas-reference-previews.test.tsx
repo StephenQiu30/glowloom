@@ -1,16 +1,25 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { SWRConfig, type Cache } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useCanvasReferencePreviews } from "@/components/canvas-editor/hooks/use-canvas-reference-previews";
-import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context";
 import type { CanvasResourceReference } from "@/components/canvas-editor/lib/canvas-resource-references";
-import { CANVAS_FILE_PREVIEW_CONCURRENCY } from "@/components/canvas-editor/constants/canvas-file-previews";
-import { setCreationScope } from "@/lib/request";
 
-const readGrant = vi.hoisted(() => vi.fn());
-vi.mock("@/components/canvas/lib/canvas-file-preview", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const readGrant = (() => mockFn())();
+
+jest.doMock("@/components/canvas/lib/canvas-file-preview", () => ({
   readCanvasFilePreviewGrant: readGrant,
 }));
+
+const { useCanvasReferencePreviews } =
+  require("@/components/canvas-editor/hooks/use-canvas-reference-previews") as typeof import("@/components/canvas-editor/hooks/use-canvas-reference-previews");
+const { CanvasMediaContext } =
+  require("@/components/canvas-editor/lib/canvas-media-context") as typeof import("@/components/canvas-editor/lib/canvas-media-context");
+const { CANVAS_FILE_PREVIEW_CONCURRENCY } =
+  require("@/components/canvas-editor/constants/canvas-file-previews") as typeof import("@/components/canvas-editor/constants/canvas-file-previews");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 const scopeID = "preview-space";
 const references: CanvasResourceReference[] = Array.from(
@@ -132,7 +141,7 @@ it("keeps a mounted preview from reading until its original space is active agai
     expiresAt: Date.now() + 1000,
   });
   render(fixture(cache, "first", references.slice(0, 1)));
-  await waitFor(() => expect(readGrant).toHaveBeenCalledOnce());
+  await waitFor(() => expect(readGrant).toHaveBeenCalledTimes(1));
   const signal: AbortSignal = readGrant.mock.calls[0][2];
   act(() => {
     setCreationScope("other-space");
@@ -144,7 +153,7 @@ it("keeps a mounted preview from reading until its original space is active agai
       expiresAt: Date.now() + 1000,
     }),
   );
-  expect(readGrant).toHaveBeenCalledOnce();
+  expect(readGrant).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("/retired-space-preview")).toBeNull();
 
   act(() => setCreationScope(scopeID));
@@ -167,7 +176,7 @@ it("coalesces project asset reads while keeping individual canvas bindings disti
   const cache: Cache = new Map();
   const view = render(fixture(cache, "first", [first, second]));
   await screen.findByText("/project-preview,/project-preview");
-  expect(readGrant).toHaveBeenCalledOnce();
+  expect(readGrant).toHaveBeenCalledTimes(1);
 
   view.rerender(fixture(cache, undefined, [first, second]));
   await screen.findByText(`/preview-${first.nodeId},/preview-${second.nodeId}`);
@@ -190,7 +199,7 @@ it("retires the original request when the same project asset is rebound", async 
     expiresAt: Date.now() + 1000,
   });
   const view = render(fixture(cache, "first", [first]));
-  await waitFor(() => expect(readGrant).toHaveBeenCalledOnce());
+  await waitFor(() => expect(readGrant).toHaveBeenCalledTimes(1));
   const signal: AbortSignal = readGrant.mock.calls[0][2];
   const oldKey = [...cache.keys()].find((key) =>
     key.includes("canvas-reference-previews"),

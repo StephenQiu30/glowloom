@@ -1,6 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { CanvasNodeContextMenu } from "@/components/canvas-editor/controls/canvas-context-menu.tsx";
+
+import { describe, it, expect } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 function props() {
   return {
@@ -8,15 +11,15 @@ function props() {
     canCaptureVideoFrame: false,
     canUndo: true,
     canRedo: false,
-    onClose: vi.fn(),
-    onCopy: vi.fn(),
-    onPaste: vi.fn(),
-    onUndo: vi.fn(),
-    onRedo: vi.fn(),
-    onCreate: vi.fn(),
-    onCaptureVideoFrame: vi.fn(),
-    onDuplicate: vi.fn(),
-    onDelete: vi.fn(),
+    onClose: mockFn(),
+    onCopy: mockFn(),
+    onPaste: mockFn(),
+    onUndo: mockFn(),
+    onRedo: mockFn(),
+    onCreate: mockFn(),
+    onCaptureVideoFrame: mockFn(),
+    onDuplicate: mockFn(),
+    onDelete: mockFn(),
   };
 }
 describe("canvas context actions", () => {
@@ -30,7 +33,7 @@ describe("canvas context actions", () => {
         .getAttribute("aria-disabled"),
     ).toBe("true");
     fireEvent.click(screen.getByRole("menuitem", { name: /^复制\s*⌘C/ }));
-    expect(p.onCopy).toHaveBeenCalledOnce();
+    expect(p.onCopy).toHaveBeenCalledTimes(1);
     expect(p.onDuplicate).not.toHaveBeenCalled();
   });
   it("offers creation and paste on the blank canvas without node actions", () => {
@@ -41,7 +44,7 @@ describe("canvas context actions", () => {
     expect(screen.getByRole("menuitem", { name: "新建节点" })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: /^删除/ })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: /^粘贴/ }));
-    expect(p.onPaste).toHaveBeenCalledOnce();
+    expect(p.onPaste).toHaveBeenCalledTimes(1);
   });
   it("blocks mutations while frozen and leaves readable copy available", () => {
     const p = props();

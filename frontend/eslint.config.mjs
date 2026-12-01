@@ -38,6 +38,16 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    // Jest loads mocked modules after their fixture registration.
+    files: [
+      "jest.config.cjs",
+      "tests/browser-environment.cjs",
+      "tests/setup.ts",
+      "tests/unit/**/*.{ts,tsx}",
+    ],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
     settings: {
       react: {
         version: createRequire(import.meta.url)("react/package.json").version,

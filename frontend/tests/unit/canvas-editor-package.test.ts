@@ -1,9 +1,11 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve, relative, isAbsolute } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+
+import { describe, expect, it } from "@jest/globals";
 
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, "../../..");
@@ -49,7 +51,7 @@ describe("Canvas 编辑器归属与运行时边界", () => {
       "@tiptap/pm/state",
       "yjs",
     ]) {
-      expect(editorRequire.resolve(dependency), dependency).toBe(
+      expect(editorRequire.resolve(dependency)).toBe(
         require.resolve(dependency),
       );
     }
@@ -95,10 +97,8 @@ describe("Canvas 编辑器归属与运行时边界", () => {
               assetRoot,
               specifier.slice("@public/".length),
             );
-            expect(relative(assetRoot, asset).startsWith(".."), file).toBe(
-              false,
-            );
-            expect(existsSync(asset), file).toBe(true);
+            expect(relative(assetRoot, asset).startsWith("..")).toBe(false);
+            expect(existsSync(asset)).toBe(true);
           } else if (
             !specifier.startsWith(".") &&
             !specifier.startsWith("@/")
@@ -106,12 +106,9 @@ describe("Canvas 编辑器归属与运行时边界", () => {
             const dependency = specifier.startsWith("@")
               ? specifier.split("/").slice(0, 2).join("/")
               : specifier.split("/")[0];
-            expect(
-              dependencies[dependency],
-              `${file}: ${dependency}`,
-            ).toBeTruthy();
+            expect(dependencies[dependency]).toBeTruthy();
           }
-          expect(specifier, file).not.toMatch(
+          expect(specifier).not.toMatch(
             /^(?:@\/(?:app|server)\/|node:|@nestjs\/|fastify|reflect-metadata|server-only)/,
           );
           if (specifier.startsWith(".")) {
@@ -119,11 +116,11 @@ describe("Canvas 编辑器归属与运行时边界", () => {
               resolve(frontendRoot, "src"),
               resolve(dirname(file), specifier),
             );
-            expect(path.startsWith("..") || isAbsolute(path), file).toBe(false);
-            expect(path, file).not.toMatch(/^(?:app|server)\//);
+            expect(path.startsWith("..") || isAbsolute(path)).toBe(false);
+            expect(path).not.toMatch(/^(?:app|server)\//);
           }
           if (specifier.startsWith("@glowloom/canvas/")) {
-            expect(specifier, file).toMatch(
+            expect(specifier).toMatch(
               /\/(?:model|rich-text|service-document|session|wire|journal|recovery)$/,
             );
           }

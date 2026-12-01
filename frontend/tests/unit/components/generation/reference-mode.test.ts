@@ -1,5 +1,4 @@
 import { Editor } from "@tiptap/core";
-import { expect, it } from "vitest";
 import {
   referenceMode,
   referenceGeneration,
@@ -13,6 +12,8 @@ import {
   ComposerSession,
   composerEditorOptions,
 } from "@/components/generation/composer-session";
+
+import { expect, it } from "@jest/globals";
 
 const model: API.ModelResponse = {
   available: true,

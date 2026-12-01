@@ -1,17 +1,25 @@
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { TimelineThumbnail } from "@/components/canvas-editor/timeline/timeline-thumbnail.tsx";
-const waveform = vi.hoisted(() => ({ acquire: vi.fn() }));
-vi.mock("@/components/canvas-editor/timeline/timeline-waveform.ts", () => ({
+import type { TimelineMedia } from "@/components/canvas-editor/timeline/timeline-preview.tsx";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals } from "../../../../test-mocks";
+
+const waveform = (() => ({ acquire: mockFn() }))();
+
+jest.doMock("@/components/canvas-editor/timeline/timeline-waveform.ts", () => ({
   acquireTimelineWaveform: waveform.acquire,
 }));
-import type { TimelineMedia } from "@/components/canvas-editor/timeline/timeline-preview.tsx";
+
+const { TimelineThumbnail } =
+  require("@/components/canvas-editor/timeline/timeline-thumbnail.tsx") as typeof import("@/components/canvas-editor/timeline/timeline-thumbnail.tsx");
+
 afterEach(() => {
   cleanup();
   waveform.acquire.mockReset();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 const media = (kind = "video", suffix = "one"): TimelineMedia => ({
   asset: { id: crypto.randomUUID(), kind, duration_ms: 7000, byte_size: 1000 },
@@ -79,7 +87,7 @@ it("keeps the source under StrictMode and clamps the visual seek to available du
   expect(video.currentTime).toBe(7);
 });
 it("streams large compressed audio without the old 32 MiB gate", async () => {
-  const release = vi.fn();
+  const release = mockFn();
   waveform.acquire.mockReturnValue({
     promise: Promise.resolve(new Array(128).fill(1)),
     release,
@@ -94,13 +102,13 @@ it("streams large compressed audio without the old 32 MiB gate", async () => {
     view.container.querySelectorAll("svg.timeline-waveform path"),
   ).toHaveLength(128);
   view.unmount();
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(1);
 });
 it("preserves source-wide amplitude when displaying a trimmed subsection", async () => {
   const values = [...new Array(64).fill(1), ...new Array(64).fill(0.5)];
   waveform.acquire.mockImplementation(() => ({
     promise: Promise.resolve(values),
-    release: vi.fn(),
+    release: mockFn(),
   }));
   const source = media("audio");
   source.asset.duration_ms = 4000;
@@ -125,11 +133,11 @@ it("retries a failed waveform for explicit reload of the same URL", async () => 
   waveform.acquire
     .mockImplementationOnce(() => ({
       promise: Promise.reject(new Error("unsupported")),
-      release: vi.fn(),
+      release: mockFn(),
     }))
     .mockImplementation(() => ({
       promise: Promise.resolve(new Array(128).fill(1)),
-      release: vi.fn(),
+      release: mockFn(),
     }));
   const source = media("audio");
   const view = render(<TimelineThumbnail media={source} kind="audio" />);
@@ -146,7 +154,7 @@ it("retries a failed waveform for explicit reload of the same URL", async () => 
 });
 it("releases the lease and ignores a late waveform after unmount", async () => {
   let resolve!: (values: number[]) => void;
-  const release = vi.fn();
+  const release = mockFn();
   waveform.acquire.mockReturnValue({
     promise: new Promise<number[]>((done) => {
       resolve = done;
@@ -158,12 +166,12 @@ it("releases the lease and ignores a late waveform after unmount", async () => {
   );
   view.unmount();
   await act(async () => resolve(new Array(128).fill(1)));
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(1);
 });
 it("renders silence without invalid SVG coordinates", async () => {
   waveform.acquire.mockReturnValue({
     promise: Promise.resolve(new Array(128).fill(0)),
-    release: vi.fn(),
+    release: mockFn(),
   });
   const view = render(
     <TimelineThumbnail media={media("audio")} kind="audio" />,
@@ -211,7 +219,7 @@ it("keeps image cards unchanged while repeating intrinsic-ratio track images at 
 it("授权退休时立即清除图片条带并释放音频解码消费者", async () => {
   const controller = new AbortController();
   const decoded = Promise.withResolvers<number[]>();
-  const release = vi.fn();
+  const release = mockFn();
   waveform.acquire.mockReturnValue({ promise: decoded.promise, release });
   const view = render(
     <>
@@ -232,9 +240,9 @@ it("授权退休时立即清除图片条带并释放音频解码消费者", asyn
   expect(strip.style.backgroundImage).toContain("media.example");
   controller.abort();
   expect(strip.style.backgroundImage).toBe("");
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(1);
   await act(async () => decoded.resolve([0.5]));
   expect(view.queryByRole("img", { name: "音频波形" })).toBeNull();
   view.unmount();
-  expect(release).toHaveBeenCalledOnce();
+  expect(release).toHaveBeenCalledTimes(1);
 });

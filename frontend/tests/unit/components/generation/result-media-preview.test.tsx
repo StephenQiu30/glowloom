@@ -1,11 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  ResultFrame,
-  ResultMediaPreview,
-} from "@/components/generation/result-media-preview";
 
-vi.mock("@/components/media/project-media", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: ({
     id,
     playOnOpen,
@@ -14,6 +11,9 @@ vi.mock("@/components/media/project-media", () => ({
     playOnOpen?: boolean;
   }) => <video aria-label={id} autoPlay={playOnOpen} />,
 }));
+
+const { ResultFrame, ResultMediaPreview } =
+  require("@/components/generation/result-media-preview") as typeof import("@/components/generation/result-media-preview");
 
 afterEach(cleanup);
 

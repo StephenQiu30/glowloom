@@ -1,12 +1,18 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 it("forwards only bounded diagnostic and analytic reads with no-store and actor cookie", async () => {
-  const fetcher = vi.fn(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   for (const [path, query] of [
     ["platform/diagnostics/overview", "?service=backend&level=error"],
     [
@@ -34,8 +40,8 @@ it("forwards only bounded diagnostic and analytic reads with no-store and actor 
   }
 });
 it("rejects unknown, duplicate, write and internal ingest paths without reaching upstream", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const path of [
     "platform/diagnostics/ingest",
     "internal/diagnostics/logs",

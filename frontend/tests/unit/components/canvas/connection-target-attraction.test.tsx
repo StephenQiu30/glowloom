@@ -1,28 +1,33 @@
 import { cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ActiveConnectionPath } from "@/components/canvas-editor/connections/canvas-connections.tsx";
-import {
-  ConnectionFlowLayer,
-  ConnectionFlowProvider,
-} from "@/components/canvas-editor/connections/connection-flow-layer.tsx";
 import type {
   CanvasNodeData,
   ConnectionHandle,
 } from "@/components/canvas-editor/types/canvas.ts";
 
-const surface = vi.hoisted(() => ({
-  upload: vi.fn(),
-  render: vi.fn(),
-  clear: vi.fn(),
-  dispose: vi.fn(),
-}));
-vi.mock(
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+const surface = (() => ({
+  upload: mockFn(),
+  render: mockFn(),
+  clear: mockFn(),
+  dispose: mockFn(),
+}))();
+
+jest.doMock(
   "@/components/canvas-editor/connections/connection-flow-surface.ts",
   () => ({
     createConnectionFlowSurface: () => surface,
   }),
 );
+
+const { ActiveConnectionPath } =
+  require("@/components/canvas-editor/connections/canvas-connections.tsx") as typeof import("@/components/canvas-editor/connections/canvas-connections.tsx");
+const { ConnectionFlowLayer, ConnectionFlowProvider } =
+  require("@/components/canvas-editor/connections/connection-flow-layer.tsx") as typeof import("@/components/canvas-editor/connections/connection-flow-layer.tsx");
+
 const from: CanvasNodeData = {
   id: "from",
   type: "text",
@@ -41,9 +46,9 @@ function endpoints(container: HTMLElement) {
 }
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  jest.restoreAllMocks();
+  restoreGlobals();
+  jest.clearAllMocks();
   delete (SVGElement.prototype as unknown as { getScreenCTM?: unknown })
     .getScreenCTM;
 });
@@ -182,16 +187,16 @@ function FanoutFixture({ fanout }: { fanout: boolean }) {
 it("uploads 16 segments per fanout preview and returns to 64 when the preview becomes detailed", () => {
   const pending = new Map<number, FrameRequestCallback>();
   let sequence = 0;
-  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+  stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     pending.set(++sequence, callback);
     return sequence;
   });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
+  stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
   Object.defineProperty(SVGElement.prototype, "getScreenCTM", {
     configurable: true,
     value: () => ({ a: 1, e: 0, f: 0 }),
   });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     left: 0,
     top: 0,
     width: 900,
@@ -213,5 +218,5 @@ it("uploads 16 segments per fanout preview and returns to 64 when the preview be
   expect(surface.upload.mock.calls.at(-1)![0]).toHaveLength(2 * 64 * 54);
   view.unmount();
   expect(pending.size).toBe(0);
-  expect(surface.dispose).toHaveBeenCalledOnce();
+  expect(surface.dispose).toHaveBeenCalledTimes(1);
 });

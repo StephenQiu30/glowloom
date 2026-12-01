@@ -1,4 +1,3 @@
-import { SessionProvider } from "@/components/auth/session";
 import {
   act,
   cleanup,
@@ -8,41 +7,50 @@ import {
   waitFor,
 } from "@testing-library/react";
 import axios from "axios";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  SessionGate,
-  useOptionalSession,
-  useSessionUpdate,
-} from "@/components/auth/session";
-import {
-  getSessionGeneration,
-  notifySessionInvalidation,
-  request,
-  setCreationScope,
-  setCSRFToken,
-} from "@/lib/request";
 
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+const mocks = (() => ({
+  replace: mockFn(),
+  clear: mockFn().mockResolvedValue(undefined),
+  theme: mockFn(),
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  clear: vi.fn().mockResolvedValue(undefined),
-  theme: vi.fn(),
-}));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   usePathname: () => "/",
   useRouter: () => mocks,
 }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ setTheme: mocks.theme }) }));
-vi.mock("@/components/generation/draft-save", () => ({
+
+jest.doMock("next-themes", () => ({
+  useTheme: () => ({ setTheme: mocks.theme }),
+}));
+
+jest.doMock("@/components/generation/draft-save", () => ({
   branchJournal: {
     clear: mocks.clear,
     checkpoint: async () => null,
     activateAccount: async () => {},
   },
 }));
+
+const { SessionProvider } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { SessionGate, useOptionalSession, useSessionUpdate } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const {
+  getSessionGeneration,
+  notifySessionInvalidation,
+  request,
+  setCreationScope,
+  setCSRFToken,
+} = require("@/lib/request") as typeof import("@/lib/request");
 
 function session(name: string): API.EmailSessionView {
   const digit = name === "old" ? "1" : name === "next" ? "2" : "3";
@@ -100,13 +108,13 @@ function GuestLogin() {
 afterEach(() => {
   cleanup();
   setCSRFToken(null);
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("guest login after 401 waits for journal cleanup and activates only the latest identity", async () => {
   const actual =
-    await vi.importActual<typeof import("@/lib/request")>("@/lib/request");
-  vi.mocked(request).mockImplementation(async (url) =>
+    await jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session"
       ? session("old")
       : { theme: "system", prompt_suffix: "", revision: "1" },

@@ -8,38 +8,39 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ComposerSession,
-  composerEditorOptions,
-} from "@/components/generation/composer-session";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { ReferenceControls } from "@/components/generation/reference-controls";
-import { setCreationScope } from "@/lib/request";
 
-const fixture = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const fixture = (() => ({
   actor: "11111111-1111-4111-8111-111111111111",
   scope: "22222222-2222-4222-8222-222222222222",
-  list: vi.fn(),
-  listMedia: vi.fn(),
-}));
-vi.mock("@/components/auth/session", () => ({
+  list: mockFn(),
+  listMedia: mockFn(),
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: fixture.actor } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({ selected: { id: fixture.scope } }),
 }));
-vi.mock("@/api/subjects", () => ({ listSubjects: fixture.list }));
-vi.mock("@/api/media", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/media")>()),
+
+jest.doMock("@/api/subjects", () => ({ listSubjects: fixture.list }));
+
+jest.doMock("@/api/media", () => ({
+  ...jest.requireActual<typeof import("@/api/media")>("@/api/media"),
   listMediaAssets: fixture.listMedia,
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: () => <span>缩略图</span>,
 }));
-// The settings/library children have their own request and form tests. Here we
-// exercise the parent dialog-return transaction with the real composer editor.
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () =>
     function SubjectDialogFixture(props: {
       onSaved?: (value: ReturnType<typeof createdSubject>) => void;
@@ -62,6 +63,16 @@ vi.mock("next/dynamic", () => ({
       );
     },
 }));
+
+const { ComposerSession, composerEditorOptions } =
+  require("@/components/generation/composer-session") as typeof import("@/components/generation/composer-session");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { ReferenceControls } =
+  require("@/components/generation/reference-controls") as typeof import("@/components/generation/reference-controls");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 function createdSubject() {
   return {
     id: "33333333-3333-4333-8333-333333333333",
@@ -99,7 +110,7 @@ afterEach(() => {
     editor.destroy();
     dom.remove();
   });
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 
 it("空间退休时撤下已加载的主体候选，保留正在输入的正文", async () => {
@@ -194,14 +205,14 @@ it.each([
       return new ComposerSession(editor);
     });
     let searchSignal: AbortSignal | undefined;
-    const beforePaint = vi.fn();
+    const beforePaint = mockFn();
     function ObserveNewEditor() {
       useLayoutEffect(() => {
         beforePaint(searchSignal?.aborted);
       }, []);
       return null;
     }
-    function composerView(session: ComposerSession) {
+    function composerView(session: InstanceType<typeof ComposerSession>) {
       return (
         <>
           <ReferenceControls
@@ -224,13 +235,16 @@ it.each([
     fireEvent.click(await screen.findByRole(role, { name: trigger }));
     await screen.findByRole("dialog", { name });
     if (!compact) {
-      await waitFor(() => expect(fixture.listMedia).toHaveBeenCalledOnce());
+      await waitFor(() => expect(fixture.listMedia).toHaveBeenCalledTimes(1));
       searchSignal = fixture.listMedia.mock.calls[0][1].signal;
     }
     if (close)
       fireEvent.click(screen.getByRole("button", { name: "返回正文" }));
     view.rerender(composerView(second));
-    if (!compact) expect(beforePaint).toHaveBeenCalledExactlyOnceWith(true);
+    if (!compact) {
+      expect(beforePaint).toHaveBeenCalledTimes(1);
+      expect(beforePaint).toHaveBeenCalledWith(true);
+    }
     second.editor.view.dom.focus();
     await act(async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 40));

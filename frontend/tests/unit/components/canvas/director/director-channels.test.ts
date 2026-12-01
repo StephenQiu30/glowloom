@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   sampleDirectorTransform,
   sampleDirectorCamera,
@@ -9,6 +8,9 @@ import {
   emptyDirectorConfig,
   editDirector,
 } from "@/components/canvas-editor/director/director-model.ts";
+
+import { expect, it } from "@jest/globals";
+
 it("does not let rotation keys pause or overwrite a position track", () => {
   const base = directorTransform();
   const frames = [

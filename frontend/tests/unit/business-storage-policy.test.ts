@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { expect, it } from "vitest";
+
+import { expect, it } from "@jest/globals";
 
 const files = (path: string): string[] =>
   readdirSync(path, { withFileTypes: true }).flatMap((entry) =>

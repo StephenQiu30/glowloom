@@ -1,6 +1,3 @@
-import { requireSession } from "@/components/auth/contracts";
-import { isCurrentSession } from "@/components/auth/session-renewal";
-import { branchJournal } from "@/components/generation/draft-save";
 import {
   cleanup,
   act,
@@ -11,31 +8,52 @@ import {
 } from "@testing-library/react";
 import { StrictMode } from "react";
 import { ThemeProvider, useTheme } from "next-themes";
-import { afterEach, expect, it, vi } from "vitest";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
 import {
-  SessionGate,
-  SessionProvider,
-  revokeSession,
-  useOptionalSession,
-} from "@/components/auth/session";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const notifications = (() => ({ show: mockFn(), dismiss: mockFn() }))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
   useRouter: () => router,
 }));
-const router = { replace: vi.fn() };
+
+jest.doMock("@/components/feedback/notification", () => ({
+  toast: { error: notifications.show, dismiss: notifications.dismiss },
+}));
+
+const { requireSession } =
+  require("@/components/auth/contracts") as typeof import("@/components/auth/contracts");
+const { isCurrentSession } =
+  require("@/components/auth/session-renewal") as typeof import("@/components/auth/session-renewal");
+const { branchJournal } =
+  require("@/components/generation/draft-save") as typeof import("@/components/generation/draft-save");
+const { SessionGate, SessionProvider, revokeSession, useOptionalSession } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
+const router = { replace: mockFn() };
 const navigation = { pathname: "/" };
-const notifications = vi.hoisted(() => ({ show: vi.fn(), dismiss: vi.fn() }));
 
 it("guest canvas redirect retains the full canvas location for login recovery", async () => {
   const destination =
     "/canvas?project_id=project&canvas_id=canvas&scope_id=scope";
   window.history.replaceState(null, "", destination);
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("unauthenticated", 401),
   );
   try {
@@ -62,7 +80,7 @@ it("a startup 503 keeps the canvas location and never opens login", async () => 
     "",
     "/canvas?canvas_id=canvas&project_id=project",
   );
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("dependency_unavailable", 503),
   );
   try {
@@ -80,16 +98,13 @@ it("a startup 503 keeps the canvas location and never opens login", async () => 
     window.history.replaceState(null, "", "/");
   }
 });
-vi.mock("@/components/feedback/notification", () => ({
-  toast: { error: notifications.show, dismiss: notifications.dismiss },
-}));
 afterEach(() => {
   navigation.pathname = "/";
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("startup announces one pending state without rendering private children", () => {
-  vi.mocked(request).mockReturnValue(new Promise(() => {}));
+  mockedFunction(request).mockReturnValue(new Promise(() => {}));
   const { container } = render(
     <SessionProvider>
       <SessionGate>
@@ -106,7 +121,7 @@ it("startup announces one pending state without rendering private children", () 
 });
 
 it("protected failure stops loading and retry returns to the pending boundary", async () => {
-  vi.mocked(request)
+  mockedFunction(request)
     .mockRejectedValueOnce(new RequestError("temporarily_unavailable", 503))
     .mockReturnValueOnce(new Promise(() => {}));
   render(
@@ -124,7 +139,7 @@ it("protected failure stops loading and retry returns to the pending boundary", 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 it("public session failure uses one short toast and keeps the page free of a banner", async () => {
-  vi.mocked(request)
+  mockedFunction(request)
     .mockRejectedValueOnce(new RequestError("invalid_receipt"))
     .mockRejectedValueOnce(new RequestError("unauthenticated", 401));
   render(
@@ -153,7 +168,7 @@ it("public session failure uses one short toast and keeps the page free of a ban
 });
 
 it("normal anonymous browsing does not show any session notification", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("unauthenticated", 401),
   );
   render(
@@ -170,7 +185,7 @@ it("normal anonymous browsing does not show any session notification", async () 
 
 it("unmounting a public page ignores a late failure", async () => {
   let reject!: (error: unknown) => void;
-  vi.mocked(request).mockReturnValue(
+  mockedFunction(request).mockReturnValue(
     new Promise((_, fail) => {
       reject = fail;
     }),
@@ -188,7 +203,7 @@ it("unmounting a public page ignores a late failure", async () => {
 });
 
 it("StrictMode emits only one toast for a current failed session check", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("temporarily_unavailable", 503),
   );
   const view = render(
@@ -237,13 +252,13 @@ it.each(["light", "dark", "system"])(
   "默认深色仍恢复已保存的 %s 偏好",
   async (theme) => {
     localStorage.clear();
-    vi.stubGlobal("matchMedia", (media: string) => ({
+    stubGlobal("matchMedia", (media: string) => ({
       matches: false,
       media,
       addListener() {},
       removeListener() {},
     }));
-    vi.mocked(request).mockImplementation(async (url) =>
+    mockedFunction(request).mockImplementation(async (url) =>
       url === "/api/session"
         ? validSession
         : { theme, prompt_suffix: "", revision: "2" },
@@ -266,7 +281,7 @@ it.each(["light", "dark", "system"])(
       ).toBe(true),
     );
     view.unmount();
-    vi.unstubAllGlobals();
+    restoreGlobals();
     localStorage.clear();
     document.documentElement.removeAttribute("class");
     document.documentElement.removeAttribute("style");
@@ -274,7 +289,7 @@ it.each(["light", "dark", "system"])(
 );
 it("账号偏好读取失败时保持默认深色，不被浅色系统外观覆盖", async () => {
   localStorage.clear();
-  vi.stubGlobal("matchMedia", (media: string) => ({
+  stubGlobal("matchMedia", (media: string) => ({
     matches: false,
     media,
     addListener() {},
@@ -284,7 +299,7 @@ it("账号偏好读取失败时保持默认深色，不被浅色系统外观覆�
   const pendingPreferences = new Promise((_, reject) => {
     rejectPreferences = reject;
   });
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session") return validSession;
     return pendingPreferences;
   });
@@ -311,20 +326,20 @@ it("账号偏好读取失败时保持默认深色，不被浅色系统外观覆�
     expect(document.documentElement.classList.contains("dark")).toBe(true),
   );
   view.unmount();
-  vi.unstubAllGlobals();
+  restoreGlobals();
   localStorage.clear();
   document.documentElement.removeAttribute("class");
   document.documentElement.removeAttribute("style");
 });
 it("主题 setter 随选择变化时不重新读取并覆盖账号默认主题", async () => {
   localStorage.clear();
-  vi.stubGlobal("matchMedia", (media: string) => ({
+  stubGlobal("matchMedia", (media: string) => ({
     matches: false,
     media,
     addListener() {},
     removeListener() {},
   }));
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session"
       ? validSession
       : { theme: "system", prompt_suffix: "", revision: "1" },
@@ -343,12 +358,12 @@ it("主题 setter 随选择变化时不重新读取并覆盖账号默认主题",
     expect(document.documentElement.classList.contains("dark")).toBe(true),
   );
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url === "/api/me/preferences"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/me/preferences",
+    ),
   ).toHaveLength(1);
   view.unmount();
-  vi.unstubAllGlobals();
+  restoreGlobals();
   localStorage.clear();
   document.documentElement.removeAttribute("class");
   document.documentElement.removeAttribute("style");
@@ -362,7 +377,7 @@ it.each(["authenticated", "guest"])(
       finish = resolve;
       fail = reject;
     });
-    vi.mocked(request)
+    mockedFunction(request)
       .mockRejectedValueOnce(new RequestError("temporarily_unavailable", 503))
       .mockReturnValueOnce(pending)
       .mockResolvedValue(validSession);
@@ -395,7 +410,7 @@ it.each(["authenticated", "guest"])(
 );
 
 it("旧服务端改密标记为true也正常渲染已登录内容，不强制跳转", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...validSession,
     must_change_password: true,
   });
@@ -411,7 +426,7 @@ it("旧服务端改密标记为true也正常渲染已登录内容，不强制跳
 });
 
 it("persistent session survives page gate remount without another startup or theme reset", async () => {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session" ? validSession : { theme: "light" },
   );
   const view = render(
@@ -432,12 +447,14 @@ it("persistent session survives page gate remount without another startup or the
   expect(screen.getByText("next page")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
   expect(
-    vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/session",
+    ),
   ).toHaveLength(1);
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url === "/api/me/preferences"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/me/preferences",
+    ),
   ).toHaveLength(1);
 });
 
@@ -446,7 +463,7 @@ it("background route check keeps confirmed content until a current 401 revokes i
   const pending = new Promise((_, fail) => {
     reject = fail;
   });
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url !== "/api/session") return { theme: "light" };
     return navigation.pathname === "/" ? validSession : pending;
   });
@@ -472,18 +489,20 @@ it("background route check keeps confirmed content until a current 401 revokes i
   await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/login"));
   expect(screen.queryByText("next private page")).toBeNull();
   expect(
-    vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/session",
+    ),
   ).toHaveLength(2);
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url === "/api/me/preferences"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/me/preferences",
+    ),
   ).toHaveLength(1);
 });
 
 it("a saved local light theme remains visible while account preferences are pending", async () => {
   localStorage.setItem("theme", "light");
-  vi.stubGlobal("matchMedia", (media: string) => ({
+  stubGlobal("matchMedia", (media: string) => ({
     matches: false,
     media,
     addListener() {},
@@ -493,7 +512,7 @@ it("a saved local light theme remains visible while account preferences are pend
   const pending = new Promise((resolve) => {
     resolvePreferences = resolve;
   });
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session" ? validSession : pending,
   );
   const view = render(
@@ -510,7 +529,7 @@ it("a saved local light theme remains visible while account preferences are pend
   await act(async () => resolvePreferences({ theme: "light" }));
   expect(screen.getByText("主题偏好：light")).toBeTruthy();
   view.unmount();
-  vi.unstubAllGlobals();
+  restoreGlobals();
   localStorage.clear();
   document.documentElement.removeAttribute("class");
   document.documentElement.removeAttribute("style");
@@ -527,7 +546,7 @@ function LogoutWithoutNavigation() {
   );
 }
 it("explicit logout clears the persistent identity before another route check", async () => {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session" ? validSession : {},
   );
   render(
@@ -547,7 +566,9 @@ it("explicit logout clears the persistent identity before another route check", 
   await screen.findByText("会话已清理");
   expect(screen.queryByRole("button", { name: "退出当前测试账号" })).toBeNull();
   expect(
-    vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/session",
+    ),
   ).toHaveLength(1);
 });
 
@@ -565,7 +586,7 @@ it("a different identity returned by a route check waits for private draft clean
       display_name: "Next creator",
     },
   };
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session"
       ? navigation.pathname === "/"
         ? validSession
@@ -584,7 +605,7 @@ it("a different identity returned by a route check waits for private draft clean
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  const clear = vi.spyOn(branchJournal, "clear").mockReturnValue(pending);
+  const clear = jest.spyOn(branchJournal, "clear").mockReturnValue(pending);
   try {
     navigation.pathname = "/explore";
     view.rerender(
@@ -594,7 +615,7 @@ it("a different identity returned by a route check waits for private draft clean
         </SessionGate>
       </SessionProvider>,
     );
-    await waitFor(() => expect(clear).toHaveBeenCalledOnce());
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
     expect(screen.queryByText("Next creator")).toBeNull();
     expect(screen.queryByText("Creator")).toBeNull();
   } finally {
@@ -605,7 +626,7 @@ it("a different identity returned by a route check waits for private draft clean
 });
 
 it("background preemptive renewal never sends foreground activity GET and hides stop timers", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   document.cookie = "glowloom_csrf=proof; path=/";
   const now = Date.now();
   const renewed = {
@@ -618,7 +639,7 @@ it("background preemptive renewal never sends foreground activity GET and hides 
     access_expires_at: new Date(now + 120000).toISOString(),
     refresh_after_at: new Date(now + 60000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session" || url === "/api/session/refresh"
       ? renewed
       : { theme: "light" },
@@ -633,15 +654,17 @@ it("background preemptive renewal never sends foreground activity GET and hides 
   try {
     await act(async () => {});
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60001);
+      await jest.advanceTimersByTimeAsync(60001);
     });
     expect(
-      vi
-        .mocked(request)
-        .mock.calls.filter(([url]) => url === "/api/session/refresh"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session/refresh",
+      ),
     ).toHaveLength(1);
     expect(
-      vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session",
+      ),
     ).toHaveLength(1);
     expect(screen.getByLabelText("private draft")).toHaveProperty(
       "value",
@@ -653,17 +676,17 @@ it("background preemptive renewal never sends foreground activity GET and hides 
     });
     act(() => document.dispatchEvent(new Event("visibilitychange")));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(120000);
+      await jest.advanceTimersByTimeAsync(120000);
     });
     expect(
-      vi
-        .mocked(request)
-        .mock.calls.filter(([url]) => url === "/api/session/refresh"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session/refresh",
+      ),
     ).toHaveLength(1);
   } finally {
     view.unmount();
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
-    vi.useRealTimers();
+    jest.useRealTimers();
     Object.defineProperty(document, "visibilityState", {
       configurable: true,
       value: "visible",
@@ -673,7 +696,7 @@ it("background preemptive renewal never sends foreground activity GET and hides 
 
 it("offline then online foreground restoration preserves the mounted draft", async () => {
   let fail = false;
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url !== "/api/session") return { theme: "light" };
     if (fail) throw new RequestError("request_unconfirmed");
     return validSession;
@@ -709,7 +732,7 @@ it("expired startup refresh is followed by one actual foreground GET", async () 
     access_expires_at: new Date(now + 900000).toISOString(),
     refresh_after_at: new Date(now + 840000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session" && ++reads === 1)
       throw new RequestError("access_expired", 401);
     return url === "/api/session" || url === "/api/session/refresh"
@@ -727,20 +750,22 @@ it("expired startup refresh is followed by one actual foreground GET", async () 
     await screen.findByText("restored private content");
     await waitFor(() =>
       expect(
-        vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+        mockedFunction(request).mock.calls.filter(
+          ([url]) => url === "/api/session",
+        ),
       ).toHaveLength(2),
     );
     expect(
-      vi
-        .mocked(request)
-        .mock.calls.filter(([url]) => url === "/api/session/refresh"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session/refresh",
+      ),
     ).toHaveLength(1);
   } finally {
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
   }
 });
 it("missing readable proof at the visible renewal boundary stops without blind refresh and clears identity", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const now = Date.now();
   const active = {
     ...validSession,
@@ -752,7 +777,7 @@ it("missing readable proof at the visible renewal boundary stops without blind r
     access_expires_at: new Date(now + 120000).toISOString(),
     refresh_after_at: new Date(now + 60000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session" ? active : { theme: "light" },
   );
   const view = render(
@@ -766,22 +791,22 @@ it("missing readable proof at the visible renewal boundary stops without blind r
     await act(async () => {});
     expect(screen.getByText("Creator")).toBeTruthy();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60001);
+      await jest.advanceTimersByTimeAsync(60001);
     });
     expect(screen.getByText("guest identity")).toBeTruthy();
     expect(
-      vi
-        .mocked(request)
-        .mock.calls.filter(([url]) => url === "/api/session/refresh"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session/refresh",
+      ),
     ).toHaveLength(0);
   } finally {
     view.unmount();
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
 it("idle boundary checks authoritative refresh without clipping access or locally expiring another tab's active session", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   document.cookie = "glowloom_csrf=proof; path=/";
   const now = Date.now();
   const active = {
@@ -794,7 +819,7 @@ it("idle boundary checks authoritative refresh without clipping access or locall
     access_expires_at: new Date(now + 900000).toISOString(),
     refresh_after_at: new Date(now + 840000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session"
       ? active
       : url === "/api/session/refresh"
@@ -815,21 +840,23 @@ it("idle boundary checks authoritative refresh without clipping access or locall
   try {
     await act(async () => {});
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(30001);
+      await jest.advanceTimersByTimeAsync(30001);
     });
     expect(screen.getByText("other tab kept session active")).toBeTruthy();
     expect(
-      vi
-        .mocked(request)
-        .mock.calls.filter(([url]) => url === "/api/session/refresh"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session/refresh",
+      ),
     ).toHaveLength(1);
     expect(
-      vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session",
+      ),
     ).toHaveLength(1);
   } finally {
     view.unmount();
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
@@ -859,11 +886,11 @@ it("two guest tabs converge on remote identity loss without broadcast echoes or 
       peers.delete(this);
     }
   }
-  vi.stubGlobal("BroadcastChannel", Channel);
-  vi.mocked(request).mockRejectedValue(
+  stubGlobal("BroadcastChannel", Channel);
+  mockedFunction(request).mockRejectedValue(
     new RequestError("unauthenticated", 401),
   );
-  const clear = vi.spyOn(branchJournal, "clear").mockResolvedValue(undefined);
+  const clear = jest.spyOn(branchJournal, "clear").mockResolvedValue(undefined);
   try {
     render(
       <>
@@ -889,18 +916,20 @@ it("two guest tabs converge on remote identity loss without broadcast echoes or 
     });
     expect(posts).toBe(0);
     expect(
-      vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session",
+      ),
     ).toHaveLength(4);
     expect(clear).toHaveBeenCalledTimes(2);
   } finally {
     cleanup();
     clear.mockRestore();
-    vi.unstubAllGlobals();
+    restoreGlobals();
   }
 });
 
 it("temporary timer failure is visible and retries pure refresh with bounded backoff while keeping draft", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   document.cookie = "glowloom_csrf=proof; path=/";
   const now = Date.now();
   let refreshes = 0;
@@ -914,7 +943,7 @@ it("temporary timer failure is visible and retries pure refresh with bounded bac
     access_expires_at: new Date(now + 120000).toISOString(),
     refresh_after_at: new Date(now + 60000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session/refresh") {
       refreshes++;
       if (refreshes === 1)
@@ -934,7 +963,7 @@ it("temporary timer failure is visible and retries pure refresh with bounded bac
     await act(async () => {});
     const draft = screen.getByLabelText("retry draft");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60001);
+      await jest.advanceTimersByTimeAsync(60001);
     });
     expect(refreshes).toBe(1);
     expect(notifications.show).toHaveBeenCalledWith(
@@ -943,28 +972,30 @@ it("temporary timer failure is visible and retries pure refresh with bounded bac
     );
     expect(screen.getByLabelText("retry draft")).toBe(draft);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4999);
+      await jest.advanceTimersByTimeAsync(4999);
     });
     expect(refreshes).toBe(2);
     expect(screen.getByLabelText("retry draft")).toBe(draft);
     expect(draft).toHaveProperty("value", "keep this");
     expect(
-      vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session",
+      ),
     ).toHaveLength(1);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
+      await jest.advanceTimersByTimeAsync(1);
     });
     expect(refreshes).toBe(2);
   } finally {
     view.unmount();
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 it.each(["hidden", "offline", "unmount"])(
   "temporary failure backoff stops on %s",
   async (boundary) => {
-    vi.useFakeTimers();
+    jest.useFakeTimers();
     document.cookie = "glowloom_csrf=proof; path=/";
     const now = Date.now();
     let refreshes = 0;
@@ -978,7 +1009,7 @@ it.each(["hidden", "offline", "unmount"])(
       access_expires_at: new Date(now + 120000).toISOString(),
       refresh_after_at: new Date(now + 60000).toISOString(),
     };
-    vi.mocked(request).mockImplementation(async (url) => {
+    mockedFunction(request).mockImplementation(async (url) => {
       if (url === "/api/session/refresh") {
         refreshes++;
         throw new RequestError("temporarily_unavailable", 503);
@@ -995,7 +1026,7 @@ it.each(["hidden", "offline", "unmount"])(
     try {
       await act(async () => {});
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(60001);
+        await jest.advanceTimersByTimeAsync(60001);
       });
       expect(refreshes).toBe(1);
       act(() => {
@@ -1014,7 +1045,7 @@ it.each(["hidden", "offline", "unmount"])(
         } else view.unmount();
       });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(60000);
+        await jest.advanceTimersByTimeAsync(60000);
       });
       expect(refreshes).toBe(1);
     } finally {
@@ -1028,7 +1059,7 @@ it.each(["hidden", "offline", "unmount"])(
         configurable: true,
         value: true,
       });
-      vi.useRealTimers();
+      jest.useRealTimers();
     }
   },
 );
@@ -1036,9 +1067,9 @@ it.each(["hidden", "offline", "unmount"])(
 it.each(["origin_forbidden", "origin_mismatch"])(
   "proxy %s renders trusted canonical link and preserves confirmed draft",
   async (code) => {
-    vi.stubGlobal("location", new URL("http://localhost:3200/account"));
+    stubGlobal("location", new URL("http://localhost:3200/account"));
     let mismatch = false;
-    vi.mocked(request).mockImplementation(async (url) => {
+    mockedFunction(request).mockImplementation(async (url) => {
       if (url !== "/api/session") return { theme: "light" };
       if (mismatch)
         throw new RequestError(code, 403, {
@@ -1066,13 +1097,13 @@ it.each(["origin_forbidden", "origin_mismatch"])(
       expect(draft).toHaveProperty("value", "keep");
     } finally {
       cleanup();
-      vi.unstubAllGlobals();
+      restoreGlobals();
     }
   },
 );
 
 it("429 renewal honors a valid server retry budget instead of retrying at five seconds", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   document.cookie = "glowloom_csrf=proof; path=/";
   const now = Date.now();
   let refreshes = 0;
@@ -1086,7 +1117,7 @@ it("429 renewal honors a valid server retry budget instead of retrying at five s
     access_expires_at: new Date(now + 120000).toISOString(),
     refresh_after_at: new Date(now + 60000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session/refresh") {
       refreshes++;
       if (refreshes === 1)
@@ -1107,25 +1138,27 @@ it("429 renewal honors a valid server retry budget instead of retrying at five s
   try {
     await act(async () => {});
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(65000);
+      await jest.advanceTimersByTimeAsync(65000);
     });
     expect(refreshes).toBe(1);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(15000);
+      await jest.advanceTimersByTimeAsync(15000);
     });
     expect(refreshes).toBe(2);
     expect(
-      vi.mocked(request).mock.calls.filter(([url]) => url === "/api/session"),
+      mockedFunction(request).mock.calls.filter(
+        ([url]) => url === "/api/session",
+      ),
     ).toHaveLength(1);
   } finally {
     view.unmount();
     document.cookie = "glowloom_csrf=; Max-Age=0; path=/";
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
 it("coalesced successful v1 upgrade receipt cannot create a zero-delay retry loop", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   let upgrades = 0;
   const now = Date.now();
   const active = {
@@ -1135,7 +1168,7 @@ it("coalesced successful v1 upgrade receipt cannot create a zero-delay retry loo
     server_time: new Date(now).toISOString(),
     idle_expires_at: new Date(now + 43200000).toISOString(),
   };
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session/upgrade") {
       upgrades++;
       if (upgrades > 1) throw new RequestError("temporarily_unavailable", 503);
@@ -1153,12 +1186,12 @@ it("coalesced successful v1 upgrade receipt cannot create a zero-delay retry loo
   try {
     await act(async () => {});
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
+      await jest.advanceTimersByTimeAsync(1);
     });
     expect(upgrades).toBe(1);
     expect(screen.getByText("coalesced legacy identity")).toBeTruthy();
   } finally {
     view.unmount();
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });

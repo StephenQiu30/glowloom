@@ -1,22 +1,26 @@
-import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { VoiceLibrary } from "@/components/generation/voice-library";
-const calls = vi.hoisted(() => ({
-  read: vi.fn(),
-  system: vi.fn(),
-  save: vi.fn(),
-  change: vi.fn(),
-  favorite: vi.fn(),
-}));
-vi.mock("@/components/generation/voice-library-api", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const calls = (() => ({
+  read: mockFn(),
+  system: mockFn(),
+  save: mockFn(),
+  change: mockFn(),
+  favorite: mockFn(),
+}))();
+
+jest.doMock("@/components/generation/voice-library-api", () => ({
   readVoices: calls.read,
   readSystemVoices: calls.system,
   saveVoice: calls.save,
   changeVoice: calls.change,
   favoriteSystem: calls.favorite,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
   ProjectMediaPicker: ({
     onSelect,
@@ -40,6 +44,12 @@ vi.mock("@/components/media/project-media", () => ({
     </button>
   ),
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { VoiceLibrary } =
+  require("@/components/generation/voice-library") as typeof import("@/components/generation/voice-library");
+
 const voice = {
   id: "voice",
   project_id: "project",
@@ -51,7 +61,7 @@ const voice = {
   updated_at: "2026-10-29T00:00:00Z",
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   localStorage.clear();
   calls.read.mockResolvedValue([]);
   calls.system.mockResolvedValue([

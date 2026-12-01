@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CanvasGenerationParameters } from "@/components/canvas-editor/parameters/canvas-generation-parameters.tsx";
 
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const state = (() => ({
   catalogError: null as Error | null,
-  mutateOptions: vi.fn(),
-  mutateCatalog: vi.fn(),
-}));
-vi.mock(
+  mutateOptions: mockFn(),
+  mutateCatalog: mockFn(),
+}))();
+
+jest.doMock(
   "@/components/canvas/runtime/components/account/account-provider",
   () => ({
     useAccount: () => ({
@@ -17,14 +20,18 @@ vi.mock(
     }),
   }),
 );
-vi.mock("@/components/canvas/runtime/store/account-slice", () => ({
+
+jest.doMock("@/components/canvas/runtime/store/account-slice", () => ({
   accountScope: () => "test-account",
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas/runtime/components/feedback/error-notification",
-  () => ({ useErrorNotification: vi.fn() }),
+  () => ({ useErrorNotification: mockFn() }),
 );
-vi.mock("swr", () => ({
+
+jest.doMock("swr", () => ({
+  __esModule: true,
   default: (key: string[]) =>
     key[0] === "canvas-generation-options"
       ? {
@@ -68,9 +75,13 @@ vi.mock("swr", () => ({
           mutate: state.mutateCatalog,
         },
 }));
+
+const { CanvasGenerationParameters } =
+  require("@/components/canvas-editor/parameters/canvas-generation-parameters.tsx") as typeof import("@/components/canvas-editor/parameters/canvas-generation-parameters.tsx");
+
 afterEach(cleanup);
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   state.catalogError = null;
 });
 const parameters = {
@@ -79,7 +90,7 @@ const parameters = {
 };
 
 it("uses model capabilities and emits native values without clearing a selected option", () => {
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <CanvasGenerationParameters
       type="video"
@@ -107,7 +118,7 @@ it("uses model capabilities and emits native values without clearing a selected 
 
 it("retains unsupported saved values and retries both capability sources after failure", () => {
   state.catalogError = new Error("unavailable");
-  const change = vi.fn();
+  const change = mockFn();
   render(
     <CanvasGenerationParameters
       type="video"
@@ -125,12 +136,12 @@ it("retains unsupported saved values and retries both capability sources after f
   fireEvent.click(screen.getByRole("radio", { name: "画面比例 9:16" }));
   expect(change).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
-  expect(state.mutateOptions).toHaveBeenCalledOnce();
-  expect(state.mutateCatalog).toHaveBeenCalledOnce();
+  expect(state.mutateOptions).toHaveBeenCalledTimes(1);
+  expect(state.mutateCatalog).toHaveBeenCalledTimes(1);
 });
 
 it("maps image ratio choices to native size and disables unsupported size conversions", () => {
-  const change = vi.fn();
+  const change = mockFn();
   const view = render(
     <CanvasGenerationParameters
       type="image"

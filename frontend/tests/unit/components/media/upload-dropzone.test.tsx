@@ -1,12 +1,16 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { UploadDropzone } from "@/components/media/upload-dropzone";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 const file = new File(["fixture"], "参考.png", { type: "image/png" });
 afterEach(cleanup);
 function setup(disabled = false) {
-  const onChoose = vi.fn(),
-    onBrowse = vi.fn(),
-    onError = vi.fn();
+  const onChoose = mockFn(),
+    onBrowse = mockFn(),
+    onError = mockFn();
   render(
     <UploadDropzone
       file={file}
@@ -26,7 +30,7 @@ function setup(disabled = false) {
 it("整块上传按钮打开文件选择，嵌套拖入移出保持反馈，放下只选中文件", () => {
   const { zone, onBrowse, onChoose } = setup();
   fireEvent.click(screen.getByRole("button", { name: "更换上传文件" }));
-  expect(onBrowse).toHaveBeenCalledOnce();
+  expect(onBrowse).toHaveBeenCalledTimes(1);
   const dataTransfer = { types: ["Files"], files: [file] };
   fireEvent.dragEnter(zone, { dataTransfer });
   fireEvent.dragEnter(screen.getByText("松开即可添加"), { dataTransfer });

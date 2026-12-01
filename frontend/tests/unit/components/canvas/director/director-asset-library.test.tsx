@@ -5,19 +5,19 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  DirectorAssetLibrary,
-  type DirectorAssetLibraryProps,
-} from "@/components/canvas-editor/director/director-asset-library.tsx";
-import { getRequestContext, setCreationScope } from "@/lib/request";
-vi.mock(
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock(
   "@/components/canvas-editor/director/director-project-assets.tsx",
   () => ({
     DirectorProjectAssets: () => <p>项目素材列表</p>,
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-asset-preview.tsx",
   () => ({
     DirectorAssetPreview: ({ name }: { name: string }) => (
@@ -25,6 +25,13 @@ vi.mock(
     ),
   }),
 );
+
+import type { DirectorAssetLibraryProps } from "@/components/canvas-editor/director/director-asset-library.tsx";
+const { DirectorAssetLibrary } =
+  require("@/components/canvas-editor/director/director-asset-library.tsx") as typeof import("@/components/canvas-editor/director/director-asset-library.tsx");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
   setCreationScope(null);
@@ -39,13 +46,13 @@ function mount(
     previewsVisible: true,
     tab,
     disabled,
-    beginProjectSelection: vi.fn(),
-    onActor: vi.fn(),
-    onPrimitive: vi.fn(),
-    onBuiltinModel: vi.fn(),
-    onLocalImport: vi.fn(),
-    onProjectPicker: vi.fn(),
-    onCanvasPicker: vi.fn(),
+    beginProjectSelection: mockFn(),
+    onActor: mockFn(),
+    onPrimitive: mockFn(),
+    onBuiltinModel: mockFn(),
+    onLocalImport: mockFn(),
+    onProjectPicker: mockFn(),
+    onCanvasPicker: mockFn(),
   };
   render(<DirectorAssetLibrary {...props} />);
   return props;

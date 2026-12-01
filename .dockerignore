@@ -21,4 +21,5 @@
 **/.next
 **/.env*
 **/coverage
+**/.vitest
 **/.git

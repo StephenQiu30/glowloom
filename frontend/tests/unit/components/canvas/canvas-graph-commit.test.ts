@@ -1,11 +1,14 @@
 import { admitCanvasConnectionGraph } from "@/components/canvas-editor/types/canvas-document-integration.ts";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
-import { expect, it, vi } from "vitest";
 import { commitCanvasGraphResult } from "@/components/canvas-editor/lib/canvas-graph-commit.ts";
 import type {
   CanvasNodeData,
   CanvasConnection,
 } from "@/components/canvas-editor/types/canvas.ts";
+
+import { expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 const node: CanvasNodeData = {
   id: "source",
@@ -37,10 +40,10 @@ it("rejects the complete graph without applying nodes when only nodes would fit 
   );
   expect(fits(result)).toBe(false);
   let visible = before;
-  const commit = vi.fn((graph: typeof before) => {
+  const commit = mockFn((graph: typeof before) => {
     visible = graph;
   });
-  const admit = vi.fn(fits);
+  const admit = mockFn(fits);
   expect(commitCanvasGraphResult(result, admit, commit)).toBe(false);
   expect(admit).toHaveBeenCalledTimes(1);
   expect(admit).toHaveBeenCalledWith(result);
@@ -54,11 +57,11 @@ it("commits exactly one complete result after acceptance, preserving both collec
     connections: [{ id: "edge", fromNodeId: "source", toNodeId: "target" }],
   };
   const order: string[] = [];
-  const admit = vi.fn(() => {
+  const admit = mockFn(() => {
     order.push("admit");
     return true;
   });
-  const commit = vi.fn((graph) => {
+  const commit = mockFn((graph) => {
     order.push("commit");
     expect(graph.nodes).toBe(result.nodes);
     expect(graph.connections).toBe(result.connections);
@@ -70,7 +73,7 @@ it("commits exactly one complete result after acceptance, preserving both collec
 
 it("does not expose any graph changes when admission throws", () => {
   const result = { nodes: [node], connections: [] };
-  const commit = vi.fn();
+  const commit = mockFn();
   expect(() =>
     commitCanvasGraphResult(
       result,
@@ -95,15 +98,15 @@ it("connection integration prioritizes full-candidate admission and never falls 
     nodes: [node, { ...node, id: "new-target" }],
     connections: [{ id: "edge", fromNodeId: node.id, toNodeId: "new-target" }],
   };
-  const admit = vi.fn(() => true);
-  const admitConnectionGraph = vi.fn(() => false);
+  const admit = mockFn(() => true);
+  const admitConnectionGraph = mockFn(() => false);
   const integration = {
     initialState,
     frozen: false,
     admit,
     admitConnectionGraph,
   };
-  const commit = vi.fn();
+  const commit = mockFn();
   expect(
     commitCanvasGraphResult(
       result,
@@ -125,7 +128,8 @@ it("connection integration prioritizes full-candidate admission and never falls 
       commit,
     ),
   ).toBe(true);
-  expect(commit).toHaveBeenCalledExactlyOnceWith(result);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledWith(result);
 });
 
 it("connection integration keeps legacy/standalone behavior while rejecting frozen or invalid candidates", () => {
@@ -134,12 +138,13 @@ it("connection integration keeps legacy/standalone behavior while rejecting froz
     connections: [],
   } as unknown as CanvasEditorState;
   const result = { nodes: [node], connections: [] };
-  const admit = vi.fn(() => true);
+  const admit = mockFn(() => true);
   expect(admitCanvasConnectionGraph(undefined, result)).toBe(true);
   expect(
     admitCanvasConnectionGraph({ initialState, frozen: false, admit }, result),
   ).toBe(true);
-  expect(admit).toHaveBeenCalledExactlyOnceWith(initialState);
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(admit).toHaveBeenCalledWith(initialState);
   expect(
     admitCanvasConnectionGraph({ initialState, frozen: true, admit }, result),
   ).toBe(false);

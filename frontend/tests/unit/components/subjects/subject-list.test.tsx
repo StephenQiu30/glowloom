@@ -1,4 +1,3 @@
-import { render } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -6,23 +5,37 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { SubjectList } from "@/components/subjects/subject-list";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
-vi.mock("@/api/bible", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({ list: mockFn(), get: mockFn() }))();
+
+jest.doMock("@/api/bible", () => ({
   listBibleEntries: api.list,
   getBibleEntry: api.get,
 }));
-vi.mock("@/components/subjects/subject-editor", () => ({
+
+jest.doMock("@/components/subjects/subject-editor", () => ({
   SubjectEditor: () => null,
 }));
-vi.mock("@/components/subjects/subject-detail", () => ({
+
+jest.doMock("@/components/subjects/subject-detail", () => ({
   SubjectDetail: () => null,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { SubjectList } =
+  require("@/components/subjects/subject-list") as typeof import("@/components/subjects/subject-list");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = "11111111-1111-4111-8111-111111111111";
 const id = "22222222-2222-4222-8222-222222222222";
 const version = "33333333-3333-4333-8333-333333333333";
@@ -44,7 +57,7 @@ const detail = {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("空间退休时取消分页，迟到的列表不读取详情", async () => {
@@ -53,7 +66,7 @@ it("空间退休时取消分页，迟到的列表不读取详情", async () => {
   api.list.mockReturnValueOnce(response.promise);
   api.get.mockResolvedValue(detail);
   render(<SubjectList projectID={project} />);
-  expect(api.list).toHaveBeenCalledOnce();
+  expect(api.list).toHaveBeenCalledTimes(1);
   await act(async () => {
     setCreationScope(id);
     response.resolve({ entries: [detail] });

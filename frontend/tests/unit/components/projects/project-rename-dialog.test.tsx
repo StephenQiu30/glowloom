@@ -1,33 +1,45 @@
-import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProjectRenameDialog } from "@/components/projects/project-rename-dialog";
-import { projectPresentationStore } from "@/components/projects/project-presentation-store";
-import {
-  normalizeProjectName,
-  type Project,
-} from "@/components/projects/project";
-import { RequestError, setCreationScope } from "@/lib/request";
-const fixture = vi.hoisted(() => ({
-  project: vi.fn(),
-  update: vi.fn(),
-  close: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const fixture = (() => ({
+  project: mockFn(),
+  update: mockFn(),
+  close: mockFn(),
   session: { actor: { id: "00000000-0000-4000-8000-000000000001" } },
   space: {
     selected: { id: "00000000-0000-4000-8000-000000000002", writable: true },
   },
-}));
-vi.mock("@/api/projects", () => ({
+}))();
+
+jest.doMock("@/api/projects", () => ({
   getProject: fixture.project,
   updateProject: fixture.update,
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => fixture.session,
   ensureSessionFresh: async () => fixture.session,
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => fixture.space,
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ProjectRenameDialog } =
+  require("@/components/projects/project-rename-dialog") as typeof import("@/components/projects/project-rename-dialog");
+const { projectPresentationStore } =
+  require("@/components/projects/project-presentation-store") as typeof import("@/components/projects/project-presentation-store");
+import type { Project } from "@/components/projects/project";
+const { normalizeProjectName } =
+  require("@/components/projects/project") as typeof import("@/components/projects/project");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const initial: Project = {
   id: "00000000-0000-4000-8000-000000000003",
   canvas_id: "00000000-0000-4000-8000-000000000004",
@@ -45,7 +57,7 @@ function open() {
   );
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   fixture.project.mockReset().mockResolvedValue(initial);
   fixture.update.mockReset();
   projectPresentationStore.clear();

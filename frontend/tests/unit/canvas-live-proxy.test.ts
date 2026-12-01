@@ -1,8 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
 import config from "../../next.config";
-afterEach(() => vi.unstubAllEnvs());
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { restoreEnv, stubEnv } from "../test-mocks";
+
+afterEach(() => restoreEnv());
 it("routes Upgrade before the fetch catch-all to the build-owned backend", async () => {
-  vi.stubEnv("GLOWLOOM_BACKEND_ORIGIN", "http://backend:18080");
+  stubEnv("GLOWLOOM_BACKEND_ORIGIN", "http://backend:18080");
   const rewrites = await config.rewrites!();
   expect(rewrites).toMatchObject({
     beforeFiles: [

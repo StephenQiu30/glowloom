@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { createDirectorActor } from "@/components/canvas-editor/director/director-assets.ts";
 import {
   actorPathFrames,
@@ -7,6 +6,9 @@ import {
   mergeDirectorPath,
 } from "@/components/canvas-editor/director/director-paths.ts";
 import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+
+import { expect, it } from "@jest/globals";
+
 it("starts a drawn path at the actor and distributes time by traveled distance", () => {
   const actor = createDirectorActor("male_standard");
   actor.transform.position = [3, 0, 5];

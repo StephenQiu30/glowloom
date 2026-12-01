@@ -1,5 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const base = `projects/${id}/agent`;
@@ -8,7 +13,7 @@ const run = `${session}/runs/${id}`;
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 
 it.each([
   ["GET", `${base}/sessions`, "limit=20&cursor=next"],
@@ -29,12 +34,10 @@ it.each([
 ])(
   "Agent %s %s reaches Go with its bounded contract",
   async (method, path, query) => {
-    const fetcher = vi
-      .fn()
-      .mockImplementation(() =>
-        Promise.resolve(Response.json({ accepted: true })),
-      );
-    vi.stubGlobal("fetch", fetcher);
+    const fetcher = mockFn().mockImplementation(() =>
+      Promise.resolve(Response.json({ accepted: true })),
+    );
+    stubGlobal("fetch", fetcher);
     const request = new Request(
       `http://localhost/api/${path}${query ? `?${query}` : ""}`,
       {
@@ -60,8 +63,8 @@ it.each([
 );
 
 it("Agent proxy rejects ownership overrides, repeated queries and unsupported writes", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const query of ["actor_id=other", "org_id=other", "limit=20&limit=50"])
     expect(
       (
@@ -93,14 +96,14 @@ it("Agent proxy rejects ownership overrides, repeated queries and unsupported wr
 it("Agent events preserve resume cursor, streaming bytes and browser cancellation", async () => {
   const path = `${run}/events`;
   const abort = new AbortController();
-  const fetcher = vi.fn().mockImplementation(() =>
+  const fetcher = mockFn().mockImplementation(() =>
     Promise.resolve(
       new Response("id: 42\ndata: {}\n\n", {
         headers: { "Content-Type": "text/event-stream" },
       }),
     ),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const request = new Request(`http://localhost/api/${path}`, {
     headers: { "Last-Event-ID": "41" },
     signal: abort.signal,

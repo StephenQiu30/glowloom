@@ -6,39 +6,44 @@ import {
   screen,
 } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ThemePreference,
-  ThemeToggle,
-} from "@/components/controls/theme-controls";
 
-const preferenceMocks = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+const preferenceMocks = (() => ({
   session: null as { actor: { id: string } } | null,
-  get: vi.fn(),
-  update: vi.fn(),
-  toast: vi.fn(),
-}));
-vi.mock("@/components/auth/session", () => ({
+  get: mockFn(),
+  update: mockFn(),
+  toast: mockFn(),
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => preferenceMocks.session,
 }));
-vi.mock("@/api/identity", () => ({
+
+jest.doMock("@/api/identity", () => ({
   getMyPreferences: preferenceMocks.get,
   updateMyPreferences: preferenceMocks.update,
 }));
-vi.mock("@/components/feedback/notification", () => ({
+
+jest.doMock("@/components/feedback/notification", () => ({
   toast: preferenceMocks.toast,
 }));
+
+const { ThemePreference, ThemeToggle } =
+  require("@/components/controls/theme-controls") as typeof import("@/components/controls/theme-controls");
 
 let systemDark = false;
 const mediaListeners = new Set<(event: { matches: boolean }) => void>();
 
 beforeEach(() => {
   preferenceMocks.session = null;
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   localStorage.clear();
   systemDark = false;
   mediaListeners.clear();
-  vi.stubGlobal("matchMedia", (query: string) => ({
+  stubGlobal("matchMedia", (query: string) => ({
     matches: systemDark,
     media: query,
     addListener: (listener: (event: { matches: boolean }) => void) =>
@@ -112,7 +117,7 @@ it("主题保存失败不会假装切换成功，允许用户重试", async () =
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
   document.documentElement.removeAttribute("class");
   document.documentElement.removeAttribute("style");
 });

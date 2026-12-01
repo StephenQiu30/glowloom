@@ -1,40 +1,34 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  createStyleAnalysisDraft,
-  StyleAnalysisDialog,
-} from "@/components/styles/style-analysis-dialog";
-import { validatePromptDraft } from "@/components/generation/prompt-document";
-import { RequestError } from "@/lib/request";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import {
-  ConversationProvider,
-  useConversationContext,
-} from "@/components/conversations/conversation-context";
-const data = vi.hoisted(() => ({
-  ensure: vi.fn(),
-  createCopy: vi.fn(),
-  execute: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const data = (() => ({
+  ensure: mockFn(),
+  createCopy: mockFn(),
+  execute: mockFn(),
   writable: true,
   reply: "风格名称：电影感\n\n风格描述：低饱和冷色、柔和侧光。",
+}))();
+
+jest.doMock("@/api/projects", () => ({
+  ensureIndependentCreation: data.ensure,
 }));
-vi.mock("@/api/projects", () => ({ ensureIndependentCreation: data.ensure }));
-vi.mock("@/components/media/copy-personal-references", () => ({
+
+jest.doMock("@/components/media/copy-personal-references", () => ({
   createPersonalReferenceCopy: data.createCopy,
   executePersonalReferenceCopy: data.execute,
 }));
-const actorId = "11111111-1111-4111-8111-111111111111";
-const scopeId = "22222222-2222-4222-8222-222222222222";
-const projectId = "33333333-3333-4333-8333-333333333333";
-const sourceId = "44444444-4444-4444-8444-444444444444";
-const targetId = "55555555-5555-4555-8555-555555555555";
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({
     actor: { id: "11111111-1111-4111-8111-111111111111" },
   }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     selected: {
       id: "22222222-2222-4222-8222-222222222222",
@@ -43,7 +37,8 @@ vi.mock("@/components/spaces/space-context", () => ({
     pending: false,
   }),
 }));
-vi.mock("@/components/conversations/conversation-workspace", () => ({
+
+jest.doMock("@/components/conversations/conversation-workspace", () => ({
   ConversationWorkspace: function FakeWorkspace({
     initialDraft,
     onUseReply,
@@ -72,6 +67,23 @@ vi.mock("@/components/conversations/conversation-workspace", () => ({
     );
   },
 }));
+
+const { createStyleAnalysisDraft, StyleAnalysisDialog } =
+  require("@/components/styles/style-analysis-dialog") as typeof import("@/components/styles/style-analysis-dialog");
+const { validatePromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { ConversationProvider, useConversationContext } =
+  require("@/components/conversations/conversation-context") as typeof import("@/components/conversations/conversation-context");
+
+const actorId = "11111111-1111-4111-8111-111111111111";
+const scopeId = "22222222-2222-4222-8222-222222222222";
+const projectId = "33333333-3333-4333-8333-333333333333";
+const sourceId = "44444444-4444-4444-8444-444444444444";
+const targetId = "55555555-5555-4555-8555-555555555555";
 const references = [
   {
     id: sourceId,
@@ -92,7 +104,7 @@ const command = {
   input: { items: [{ id: sourceId, revision: 2 }] },
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   data.writable = true;
   data.reply = "风格名称：电影感\n\n风格描述：低饱和冷色、柔和侧光。";
   data.ensure.mockResolvedValue({
@@ -128,7 +140,7 @@ it("reports reference preparation errors in the media domain and keeps the origi
   expect(data.execute.mock.calls[0][0]).toBe(data.execute.mock.calls[1][0]);
 });
 it("prepares only copied project images and waits for manual Agent reply adoption", async () => {
-  const use = vi.fn();
+  const use = mockFn();
   render(
     <StyleAnalysisDialog
       owner={{ actorId, scopeId }}
@@ -233,7 +245,7 @@ it("isolates analysis edits from the page conversation draft", async () => {
 });
 it("refuses an overlong analysis reply without adopting or truncating it", async () => {
   data.reply = `风格名称：电影感\n\n风格描述：${"光".repeat(2001)}`;
-  const adopted = vi.fn();
+  const adopted = mockFn();
   render(
     <StyleAnalysisDialog
       owner={{ actorId, scopeId }}

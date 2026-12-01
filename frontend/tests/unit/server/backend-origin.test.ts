@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-
 import { getBackendOrigin } from "@/server/backend-origin";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("getBackendOrigin", () => {
   it("uses the configured backend service origin", () => {

@@ -1,9 +1,12 @@
 import { render, findFeedback } from "../../../../feedback";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { DirectorVideoDialog } from "@/components/canvas-editor/director/director-video-dialog.tsx";
 import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, retryAssertion } from "../../../../test-mocks";
 
 afterEach(cleanup);
 it("opens with the current shot and aspect after switching scenes", async () => {
@@ -12,9 +15,9 @@ it("opens with the current shot and aspect after switching scenes", async () => 
     client: {} as CanvasYjsLiveSession,
     nodeID: "node",
     projectID: "project",
-    exporter: vi.fn(),
+    exporter: mockFn(),
     disabled: false,
-    onBusy: vi.fn(),
+    onBusy: mockFn(),
   };
   const view = render(<DirectorVideoDialog {...props} scene={initial} />);
   const current = structuredClone(initial);
@@ -51,7 +54,7 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
     name: "第二镜头",
     duration: 1,
   });
-  const exporter = vi.fn().mockRejectedValue(new Error("test export stopped"));
+  const exporter = mockFn().mockRejectedValue(new Error("test export stopped"));
   const client = {
     getSnapshot: () => ({
       writable: true,
@@ -61,7 +64,7 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
     }),
     getDocumentEpoch: () => "epoch",
     retainedDirector: () => null,
-    waitForSaved: vi.fn().mockResolvedValue(undefined),
+    waitForSaved: mockFn().mockResolvedValue(undefined),
   } as unknown as CanvasYjsLiveSession;
   render(
     <DirectorVideoDialog
@@ -71,7 +74,7 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
       scene={scene}
       exporter={exporter}
       disabled={false}
-      onBusy={vi.fn()}
+      onBusy={mockFn()}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "导出视频" }));
@@ -85,7 +88,7 @@ it("uses all shot durations for sequence export and keeps manual overrides edita
   expect(duration.value).toBe("2");
   fireEvent.change(duration, { target: { value: "1.5" } });
   fireEvent.click(screen.getByRole("button", { name: "开始导出" }));
-  await vi.waitFor(() =>
+  await retryAssertion(() =>
     expect(exporter).toHaveBeenCalledWith(
       expect.objectContaining({ camera: "sequence", duration: 1.5 }),
       expect.any(AbortSignal),

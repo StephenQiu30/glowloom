@@ -6,25 +6,40 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UnifiedSubjectMedia } from "@/components/subjects/unified-media";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  bound: vi.fn(),
-  library: vi.fn(),
-  source: vi.fn(),
-}));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const api = (() => ({
+  bound: mockFn(),
+  library: mockFn(),
+  source: mockFn(),
+}))();
+
+jest.doMock("@/api/subjects", () => ({
   getSubjectMedia: api.bound,
   previewSubjectSource: api.source,
 }));
-vi.mock("@/api/media", () => ({ previewLibraryMediaAsset: api.library }));
-const makeURL = vi.fn(() => "blob:subject-preview"),
-  revokeURL = vi.fn();
+
+jest.doMock("@/api/media", () => ({ previewLibraryMediaAsset: api.library }));
+
+const { UnifiedSubjectMedia } =
+  require("@/components/subjects/unified-media") as typeof import("@/components/subjects/unified-media");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
+const makeURL = mockFn(() => "blob:subject-preview"),
+  revokeURL = mockFn();
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   setCreationScope("space-a");
-  vi.stubGlobal(
+  stubGlobal(
     "URL",
     class extends URL {
       static createObjectURL = makeURL;
@@ -35,8 +50,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+  restoreGlobals();
+  jest.restoreAllMocks();
 });
 it("已绑定预览通过主体版本授权接口读取，并释放本地ObjectURL", async () => {
   api.bound.mockResolvedValue(new Blob(["bytes"], { type: "image/png" }));
@@ -116,7 +131,8 @@ it("空间失效立刻释放预览，复用组件时新授权不借用旧地址"
   act(() => {
     setCreationScope(null);
     expect(api.bound.mock.calls[0][1].signal.aborted).toBe(true);
-    expect(revokeURL).toHaveBeenCalledExactlyOnceWith("blob:subject-preview");
+    expect(revokeURL).toHaveBeenCalledTimes(1);
+    expect(revokeURL).toHaveBeenCalledWith("blob:subject-preview");
   });
   expect(screen.queryByRole("img", { name: "空间私有参考" })).toBeNull();
   expect(api.bound).toHaveBeenCalledTimes(1);
@@ -174,13 +190,13 @@ it("待保存来源使用主体来源预览接口，不调用受个人空间限�
 
 it("音色以真实播放/暂停按钮呈现，并跟随播放结束恢复", async () => {
   api.bound.mockResolvedValue(new Blob(["bytes"], { type: "audio/wav" }));
-  const play = vi
+  const play = jest
     .spyOn(HTMLMediaElement.prototype, "play")
     .mockImplementation(function (this: HTMLMediaElement) {
       fireEvent.play(this);
       return Promise.resolve();
     });
-  const pause = vi
+  const pause = jest
     .spyOn(HTMLMediaElement.prototype, "pause")
     .mockImplementation(function (this: HTMLMediaElement) {
       fireEvent.pause(this);

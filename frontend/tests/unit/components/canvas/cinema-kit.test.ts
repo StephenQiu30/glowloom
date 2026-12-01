@@ -1,4 +1,3 @@
-import { describe, it, expect } from "vitest";
 import backendCatalog from "../../../../../backend/internal/creation/prompt/domain/cinema_catalog.json";
 import {
   cinemaCatalog,
@@ -21,6 +20,9 @@ import { connectCanvasDocument } from "@/components/canvas-editor/lib/canvas-doc
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
+
+import { describe, it, expect } from "@jest/globals";
+
 registerBuiltinNodes();
 function fixture(): CanvasEditorState {
   return {

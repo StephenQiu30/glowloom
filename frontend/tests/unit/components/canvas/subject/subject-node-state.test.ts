@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
@@ -11,6 +10,9 @@ import {
 } from "@/components/canvas-editor/subject/subject-node-state.ts";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
+
+import { expect, it } from "@jest/globals";
+
 registerBuiltinNodes();
 function graph(): CanvasEditorState {
   return {

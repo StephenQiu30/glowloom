@@ -1,26 +1,32 @@
-import { beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  project: vi.fn(),
-  create: vi.fn(),
-  read: vi.fn(),
-  item: vi.fn(),
-}));
-vi.mock("@/api/media", () => ({
+import { beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  list: mockFn(),
+  project: mockFn(),
+  create: mockFn(),
+  read: mockFn(),
+  item: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
   listMediaLibrary: api.list,
   createMediaTransfer: api.create,
   getMediaTransfer: api.read,
   getMediaLibraryItem: api.item,
 }));
-vi.mock("@/api/projects", () => ({ getProject: api.project }));
-vi.mock("@/lib/request", () => ({
+
+jest.doMock("@/api/projects", () => ({ getProject: api.project }));
+
+jest.doMock("@/lib/request", () => ({
   getSessionGeneration: () => 1,
   getScopeGeneration: () => 1,
 }));
-import {
-  createPersonalReferenceCopy,
-  executePersonalReferenceCopy,
-} from "@/components/media/copy-personal-references";
+
+const { createPersonalReferenceCopy, executePersonalReferenceCopy } =
+  require("@/components/media/copy-personal-references") as typeof import("@/components/media/copy-personal-references");
+
 const actor = "11111111-1111-4111-8111-111111111111",
   project = "22222222-2222-4222-8222-222222222222",
   item = "33333333-3333-4333-8333-333333333333",
@@ -28,7 +34,7 @@ const actor = "11111111-1111-4111-8111-111111111111",
   targetItem = "55555555-5555-4555-8555-555555555555",
   jobID = "66666666-6666-4666-8666-666666666666";
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   api.list.mockImplementation(({ scope }) =>
     Promise.resolve({
       current_actor_id: actor,

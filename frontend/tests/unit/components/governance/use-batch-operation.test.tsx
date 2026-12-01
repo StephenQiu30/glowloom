@@ -1,35 +1,41 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
-import {
-  useBatchOperation,
-  type BatchAction,
-} from "@/components/governance/use-batch-operation";
-import { RequestError } from "@/lib/request";
-vi.mock("@/api/identity", () => ({
-  reauthenticate: vi.fn().mockResolvedValue(undefined),
+
+import { describe, it, expect, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/identity", () => ({
+  reauthenticate: mockFn().mockResolvedValue(undefined),
 }));
+
+import type { BatchAction } from "@/components/governance/use-batch-operation";
+const { useBatchOperation } =
+  require("@/components/governance/use-batch-operation") as typeof import("@/components/governance/use-batch-operation");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 type Row = { id: string; revision: number };
 function action(): BatchAction<Row> {
   return {
     title: "停用",
     effect: "测试",
     label: (r) => r.id,
-    prepare: vi.fn(async (row) => ({ row })),
-    execute: vi.fn(async () => ({ message: "完成" })),
-    recover: vi.fn(async () => undefined),
+    prepare: mockFn(async (row) => ({ row })),
+    execute: mockFn(async () => ({ message: "完成" })),
+    recover: mockFn(async () => undefined),
   };
 }
 describe("批量操作生命周期", () => {
   it("双击只发送一次，关闭弹窗不丢失执行状态", async () => {
     let finish!: (v: { message: string }) => void;
     const a = action();
-    a.execute = vi.fn(
+    a.execute = mockFn(
       () =>
         new Promise<{ message: string }>((resolve) => {
           finish = resolve;
         }),
     );
-    const settled = vi.fn();
+    const settled = mockFn();
     const { result } = renderHook(() => useBatchOperation<Row>(settled));
     await act(() => result.current.prepare([{ id: "a", revision: 1 }], a));
     let run!: Promise<void>;
@@ -49,8 +55,7 @@ describe("批量操作生命周期", () => {
   });
   it("未知结果恢复保持原 ID、版本和原因，成功项不会再次执行", async () => {
     const a = action();
-    a.execute = vi
-      .fn()
+    a.execute = mockFn()
       .mockResolvedValueOnce({ message: "完成" })
       .mockRejectedValueOnce(new RequestError("network", 0))
       .mockResolvedValue({ message: "完成" });
@@ -73,19 +78,19 @@ describe("批量操作生命周期", () => {
     expect(result.current.entries).toHaveLength(2);
     await act(() => result.current.run("不应替换原始原因", "", true));
     expect(a.execute).toHaveBeenCalledTimes(3);
-    expect(vi.mocked(a.execute).mock.calls[2][0]).toMatchObject({
+    expect(mockedFunction(a.execute).mock.calls[2][0]).toMatchObject({
       id: "b",
       requestId: key,
       row: { revision: 3 },
     });
-    expect(vi.mocked(a.execute).mock.calls[2][1]).toBe("原始原因");
+    expect(mockedFunction(a.execute).mock.calls[2][1]).toBe("原始原因");
   });
   it("失败项重新读取后需再次确认并生成新 ID", async () => {
     const a = action();
-    a.execute = vi
-      .fn()
-      .mockRejectedValue(new RequestError("revision_conflict", 409));
-    a.prepare = vi.fn(async (row, _signal, refresh) => ({
+    a.execute = mockFn().mockRejectedValue(
+      new RequestError("revision_conflict", 409),
+    );
+    a.prepare = mockFn(async (row, _signal, refresh) => ({
       row: refresh ? { ...row, revision: 2 } : row,
     }));
     const { result } = renderHook(() => useBatchOperation<Row>(() => {}));
@@ -105,9 +110,9 @@ describe("批量操作生命周期", () => {
   });
   it("查到原回执后移除选择且不重放写入", async () => {
     const a = action();
-    a.execute = vi.fn().mockRejectedValue(new RequestError("network", 0));
-    a.recover = vi.fn(async () => ({ message: "原操作成功" }));
-    const settled = vi.fn();
+    a.execute = mockFn().mockRejectedValue(new RequestError("network", 0));
+    a.recover = mockFn(async () => ({ message: "原操作成功" }));
+    const settled = mockFn();
     const { result } = renderHook(() => useBatchOperation<Row>(settled));
     await act(() => result.current.prepare([{ id: "a", revision: 1 }], a));
     await act(() => result.current.run("原因", ""));
@@ -120,7 +125,7 @@ describe("批量操作生命周期", () => {
 
 it("权限失效隐藏批量上下文并停止后续写入", async () => {
   const a = action();
-  a.execute = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+  a.execute = mockFn().mockRejectedValue(new RequestError("forbidden", 403));
   const { result } = renderHook(() => useBatchOperation<Row>(() => {}));
   await act(() =>
     result.current.prepare(
@@ -138,7 +143,7 @@ it("权限失效隐藏批量上下文并停止后续写入", async () => {
 
 it("预检权限失效也关闭私有上下文，不允许发起写入", async () => {
   const a = action();
-  a.prepare = vi.fn().mockRejectedValue(new RequestError("forbidden", 403));
+  a.prepare = mockFn().mockRejectedValue(new RequestError("forbidden", 403));
   const { result } = renderHook(() => useBatchOperation<Row>(() => {}));
   await act(() => result.current.prepare([{ id: "a", revision: 1 }], a));
   expect(result.current.denied).toBe(true);
@@ -147,11 +152,11 @@ it("预检权限失效也关闭私有上下文，不允许发起写入", async (
 
 it("精简操作成功自动关闭，成功与跳过不会留下结果页", async () => {
   const a = { ...action(), compact: true };
-  a.prepare = vi.fn(async (row) => ({
+  a.prepare = mockFn(async (row) => ({
     row,
     skip: row.id === "self" ? "不能删除本人" : undefined,
   }));
-  const settled = vi.fn();
+  const settled = mockFn();
   const { result } = renderHook(() => useBatchOperation<Row>(settled));
   await act(() =>
     result.current.prepare(
@@ -171,8 +176,8 @@ it("精简操作成功自动关闭，成功与跳过不会留下结果页", asyn
 
 it("精简操作失败保留恢复入口，未知结果查回执后关闭且不重复写入", async () => {
   const a = { ...action(), compact: true };
-  a.execute = vi.fn().mockRejectedValue(new RequestError("network", 0));
-  a.recover = vi.fn(async () => ({ message: "原请求成功" }));
+  a.execute = mockFn().mockRejectedValue(new RequestError("network", 0));
+  a.recover = mockFn(async () => ({ message: "原请求成功" }));
   const { result } = renderHook(() => useBatchOperation<Row>(() => {}));
   await act(() => result.current.prepare([{ id: "a", revision: 1 }], a));
   await act(() => result.current.run("", ""));

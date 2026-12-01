@@ -7,13 +7,21 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { TimelineUploadDialog } from "@/components/canvas-editor/timeline/timeline-upload-dialog.tsx";
-const upload = vi.hoisted(() => vi.fn());
-vi.mock("@/api/media", () => ({ uploadMediaAsset: upload }));
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const upload = (() => mockFn())();
+
+jest.doMock("@/api/media", () => ({ uploadMediaAsset: upload }));
+
+const { TimelineUploadDialog } =
+  require("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx") as typeof import("@/components/canvas-editor/timeline/timeline-upload-dialog.tsx");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 const projectID = "10000000-0000-4000-8000-000000000001";
 const file = (name = "image.png") =>
@@ -32,14 +40,14 @@ function deferred<T>() {
 }
 function mount(
   files: File[],
-  onUploaded = vi.fn().mockResolvedValue(undefined),
+  onUploaded = mockFn().mockResolvedValue(undefined),
   extra = {},
 ) {
   const props = {
     projectID,
     initialFiles: files,
     onUploaded,
-    onClose: vi.fn(),
+    onClose: mockFn(),
     ...extra,
   };
   return { ...render(<TimelineUploadDialog {...props} />), props };
@@ -54,7 +62,7 @@ function confirm() {
 }
 it("requires one explicit batch confirmation and never silently drops unsupported files", async () => {
   upload.mockResolvedValue(receipt());
-  const onUploaded = vi.fn().mockResolvedValue(undefined);
+  const onUploaded = mockFn().mockResolvedValue(undefined);
   mount([file(), file("unsupported.txt")], onUploaded);
   expect(
     (screen.getByRole("button", { name: "开始上传" }) as HTMLButtonElement)
@@ -122,8 +130,7 @@ it("reuses the original file key after an uncertain upload and retries only fail
 it("retries only archival when upload succeeded but the timeline write failed", async () => {
   const asset = receipt();
   upload.mockResolvedValue(asset);
-  const save = vi
-    .fn()
+  const save = mockFn()
     .mockRejectedValueOnce(new Error("conflict"))
     .mockResolvedValueOnce(undefined);
   mount([file()], save);
@@ -139,7 +146,7 @@ it("retries only archival when upload succeeded but the timeline write failed", 
 it("aborts uploads on unmount and does not archive a late receipt", async () => {
   const pending = deferred<ReturnType<typeof receipt>>();
   upload.mockReturnValue(pending.promise);
-  const save = vi.fn();
+  const save = mockFn();
   const view = mount([file()], save);
   confirm();
   const signal = upload.mock.calls[0][3].signal as AbortSignal;
@@ -152,7 +159,7 @@ it("stops submissions when the captured timeline becomes stale or read only", as
   const pending = deferred<ReturnType<typeof receipt>>();
   upload.mockReturnValue(pending.promise);
   let current = true;
-  const save = vi.fn();
+  const save = mockFn();
   const view = mount([file()], save, { isCurrent: () => current });
   confirm();
   current = false;
@@ -171,7 +178,7 @@ it("lists every dropped file and rejects a wrong-project receipt without archivi
   upload.mockResolvedValue({
     asset: { ...receipt().asset, project_id: crypto.randomUUID() },
   });
-  const save = vi.fn();
+  const save = mockFn();
   mount([], save);
   fireEvent.drop(screen.getByRole("button", { name: "选择或拖入素材" }), {
     dataTransfer: { files: [file(), file("bad.exe")] },
@@ -240,7 +247,7 @@ it("accepts image, video, and audio multi-select while checking each receipt kin
       ),
     ),
   );
-  const save = vi.fn().mockResolvedValue(undefined);
+  const save = mockFn().mockResolvedValue(undefined);
   mount([], save);
   fireEvent.change(screen.getByLabelText("选择素材文件"), {
     target: {

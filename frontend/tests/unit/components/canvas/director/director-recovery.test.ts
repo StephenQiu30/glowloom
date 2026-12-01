@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
 import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
 import { parseDirectorRecoveryFile } from "@/components/canvas/director/director-recovery";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("director recovery files", () => {
   it("restores only a validated scene for its exact canvas and node", () => {

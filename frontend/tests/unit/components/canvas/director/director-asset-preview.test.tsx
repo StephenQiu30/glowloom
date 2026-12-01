@@ -6,17 +6,32 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DirectorProjectAssetPreview } from "@/components/canvas-editor/director/director-asset-preview.tsx";
-import { getRequestContext, setCreationScope } from "@/lib/request";
-const mocks = vi.hoisted(() => ({ preview: vi.fn(), render: vi.fn() }));
-vi.mock("@/api/media", () => ({ getMediaPreview: mocks.preview }));
-vi.mock(
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
+
+const mocks = (() => ({ preview: mockFn(), render: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: mocks.preview }));
+
+jest.doMock(
   "@/components/canvas-editor/director/director-asset-preview-renderer.ts",
   () => ({
     renderDirectorAssetThumbnail: mocks.render,
   }),
 );
+
+const { DirectorProjectAssetPreview } =
+  require("@/components/canvas-editor/director/director-asset-preview.tsx") as typeof import("@/components/canvas-editor/director/director-asset-preview.tsx");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const asset = {
   id: "10000000-0000-4000-8000-000000000002",
   project_id: "10000000-0000-4000-8000-000000000001",
@@ -37,8 +52,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.resetAllMocks();
-  vi.unstubAllGlobals();
+  resetTestMocks();
+  restoreGlobals();
 });
 it("renders the authorized GLB as an image rather than assigning a GLB URL to an img", async () => {
   render(
@@ -69,7 +84,7 @@ it("rejects an expired or changed receipt before loading model bytes and allows 
   );
   fireEvent.click(await screen.findByRole("button", { name: "重试预览" }));
   await screen.findByRole("img");
-  expect(mocks.render).toHaveBeenCalledOnce();
+  expect(mocks.render).toHaveBeenCalledTimes(1);
 });
 it("aborts an in-flight thumbnail render and ignores its late result", async () => {
   let resolve!: (value: string) => void;
@@ -105,7 +120,7 @@ it("a scope switch aborts the worker reading the old thumbnail", async () => {
       asset={asset}
     />,
   );
-  await waitFor(() => expect(mocks.render).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.render).toHaveBeenCalledTimes(1));
   const signal = mocks.render.mock.calls[0][1];
   await act(async () => {
     setCreationScope(asset.id);
@@ -152,7 +167,7 @@ it("并发缩略图共享签名读取，最后一项关闭才释放读取", asyn
   mocks.preview.mockReturnValue(grant.promise);
   const first = render(preview);
   const second = render(preview);
-  await waitFor(() => expect(mocks.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
   const signal = mocks.preview.mock.calls[0][1].signal as AbortSignal;
   await act(async () =>
     grant.resolve({
@@ -163,7 +178,7 @@ it("并发缩略图共享签名读取，最后一项关闭才释放读取", asyn
   );
   const [left, right] = await screen.findAllByRole("img", { name: "背景" });
   expect(left.getAttribute("src")).toBe(right.getAttribute("src"));
-  expect(mocks.preview).toHaveBeenCalledOnce();
+  expect(mocks.preview).toHaveBeenCalledTimes(1);
   first.unmount();
   expect(signal.aborted).toBe(false);
   expect(left.getAttribute("src")).toBeNull();
@@ -193,7 +208,7 @@ it("GLB 渲染失败后重试会读取新签名", async () => {
 
 it("缩略图离开观察范围即释放，返回时向当前授权申请新签名", async () => {
   let setVisible!: (visible: boolean) => void;
-  vi.stubGlobal(
+  stubGlobal(
     "IntersectionObserver",
     class {
       constructor(callback: IntersectionObserverCallback) {

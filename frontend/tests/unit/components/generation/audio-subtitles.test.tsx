@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
 import {
   AudioSubtitles,
   subtitleSRT,
 } from "@/components/generation/audio-subtitles";
+
+import { expect, it } from "@jest/globals";
 
 const subtitle = {
   text: "早上好",

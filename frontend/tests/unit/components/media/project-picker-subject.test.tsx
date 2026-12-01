@@ -1,5 +1,3 @@
-import { findFeedback } from "../../../feedback";
-import { render } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -7,9 +5,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
-const fixture = vi.hoisted(() => {
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const fixture = (() => {
   const id = "11111111-1111-4111-8111-111111111111",
     version = "22222222-2222-4222-8222-222222222222",
     scope = "33333333-3333-4333-8333-333333333333";
@@ -17,7 +18,7 @@ const fixture = vi.hoisted(() => {
     id,
     version,
     scope,
-    read: vi.fn(),
+    read: mockFn(),
     subject: {
       id,
       version_id: version,
@@ -39,39 +40,53 @@ const fixture = vi.hoisted(() => {
       updated_at: "2026-10-28T00:00:00Z",
     },
   };
-});
-vi.mock("@/api/subjects", () => ({ getSubjectVersion: fixture.read }));
-vi.mock("@/components/auth/session", () => ({
+})();
+
+jest.doMock("@/api/subjects", () => ({ getSubjectVersion: fixture.read }));
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: fixture.id } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({ selected: { id: fixture.scope } }),
 }));
-vi.mock("@/components/media/project-picker-sources", () => ({
+
+jest.doMock("@/components/media/project-picker-sources", () => ({
   ProjectPickerCanvases: () => null,
   ProjectPickerSubjects: ({ onSelect }: { onSelect: (s: unknown) => void }) => (
     <button onClick={() => onSelect(fixture.subject)}>选择主演</button>
   ),
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
-vi.mock("@/components/media/upload-dialog", () => ({
+
+jest.doMock("@/components/media/upload-dialog", () => ({
   UploadDialog: () => null,
 }));
+
+const { findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ProjectAssetDialog } =
+  require("@/components/media/project-asset-dialog") as typeof import("@/components/media/project-asset-dialog");
+
 beforeEach(() => {
   fixture.read.mockReset();
 });
 afterEach(cleanup);
 it("主体添加重新授权固定版本，拒绝新版替换与错误归属", async () => {
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ProjectAssetDialog
       projectID={fixture.id}
       initialTab="subjects"
-      onAdd={vi.fn()}
+      onAdd={mockFn()}
       onUnifiedSubject={add}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "选择主演" }));
@@ -94,7 +109,10 @@ it("主体添加重新授权固定版本，拒绝新版替换与错误归属", a
   );
   fireEvent.click(screen.getByRole("button", { name: "添加主体" }));
   await waitFor(() =>
-    expect(add).toHaveBeenCalledExactlyOnceWith(fixture.subject),
+    (() => {
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add).toHaveBeenCalledWith(fixture.subject);
+    })(),
   );
 });
 it("关闭主体选择后取消核验，迟到版本不会添加", async () => {
@@ -105,14 +123,14 @@ it("关闭主体选择后取消核验，迟到版本不会添加", async () => {
         finish = resolve;
       }),
   );
-  const add = vi.fn();
+  const add = mockFn();
   const view = render(
     <ProjectAssetDialog
       projectID={fixture.id}
       initialTab="subjects"
-      onAdd={vi.fn()}
+      onAdd={mockFn()}
       onUnifiedSubject={add}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "选择主演" }));

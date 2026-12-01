@@ -1,45 +1,53 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  CanvasTransferDialog,
-  CanvasTransferReceiver,
-} from "@/components/canvas-editor/editor/canvas-transfer-dialog.tsx";
-import {
-  beginCanvasTransfer,
-  clearCanvasTransfer,
-  pendingCanvasTransfer,
-} from "@/components/canvas/lib/canvas-transfer-state";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-const api = vi.hoisted(() => ({
-  get: vi.fn(),
-  create: vi.fn(),
-  list: vi.fn(),
-  navigate: vi.fn(),
-  success: vi.fn(),
-}));
-vi.mock("@/api/canvases", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  get: mockFn(),
+  create: mockFn(),
+  list: mockFn(),
+  navigate: mockFn(),
+  success: mockFn(),
+}))();
+
+jest.doMock("@/api/canvases", () => ({
   getCanvas: api.get,
   createCanvas: api.create,
   listCanvases: api.list,
 }));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   useRouter: () => ({ push: api.navigate }),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useSession: () => ({ session_id: "transfer-session" }),
 }));
-vi.mock("@/components/feedback/notification", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/components/feedback/notification")>();
+
+jest.doMock("@/components/feedback/notification", () => {
+  const actual = jest.requireActual<
+    typeof import("@/components/feedback/notification")
+  >("@/components/feedback/notification");
   return {
     ...actual,
-    toast: Object.assign(vi.fn(actual.toast), actual.toast, {
+    toast: Object.assign(mockFn(actual.toast), actual.toast, {
       success: api.success,
     }),
   };
 });
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { CanvasTransferDialog, CanvasTransferReceiver } =
+  require("@/components/canvas-editor/editor/canvas-transfer-dialog.tsx") as typeof import("@/components/canvas-editor/editor/canvas-transfer-dialog.tsx");
+const { beginCanvasTransfer, clearCanvasTransfer, pendingCanvasTransfer } =
+  require("@/components/canvas/lib/canvas-transfer-state") as typeof import("@/components/canvas/lib/canvas-transfer-state");
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+
 const owner = {
   actorID: "actor",
   sessionID: "transfer-session",
@@ -56,7 +64,7 @@ afterEach(() => {
   cleanup();
   const intent = pendingCanvasTransfer(owner);
   if (intent) clearCanvasTransfer(intent);
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 function fixture() {
   const node = createCanvasNode("subject", { x: 0, y: 0 });
@@ -78,8 +86,8 @@ function fixture() {
     dirty: false,
     migration: false,
   };
-  const change = vi.fn();
-  const waitForSaved = vi.fn().mockResolvedValue(target);
+  const change = mockFn();
+  const waitForSaved = mockFn().mockResolvedValue(target);
   const client = {
     subscribe: () => () => {},
     getSnapshot: () => snapshot,
@@ -111,7 +119,7 @@ it("opens only a writable same-project target after reading source and target", 
       client={f.client}
       canvasID="source"
       selection={f.selection}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   expect(
@@ -195,7 +203,7 @@ it("reuses the original create key after an unknown target-creation result", asy
       client={f.client}
       canvasID="source"
       selection={f.selection}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   fireEvent.change(screen.getByRole("textbox", { name: "新目标画布名称" }), {

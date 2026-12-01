@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
 import {
   defaultProjectPickerFilter,
   projectPickerQuery,
   requireProjectPickerPage,
 } from "@/components/media/project-picker";
+
+import { describe, expect, it } from "@jest/globals";
+
 const id = "00000000-0000-4000-8000-000000000001";
 const assetID = "00000000-0000-4000-8000-000000000002";
 const response = {

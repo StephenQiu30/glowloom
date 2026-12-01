@@ -4,13 +4,14 @@ import {
   labelKind,
   sameReference,
 } from "@/components/generation/prompt-document";
-import { expect, it } from "vitest";
 import {
   canvasSubjectReference,
   localCanvasSubjectReference,
   requireCanvasSubjectVersion,
 } from "@/components/canvas/lib/canvas-subject-source";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
+
+import { expect, it } from "@jest/globals";
 
 const subject: UnifiedSubject = {
   id: "11111111-1111-4111-8111-111111111111",

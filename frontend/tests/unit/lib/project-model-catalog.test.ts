@@ -1,15 +1,19 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { listProjectModels } from "@/api/models";
-import {
-  findProjectModelVersion,
-  readProjectModelCatalog,
-} from "@/lib/project-model-catalog";
-import { setCreationScope } from "@/lib/request";
-import { request as requestCanvas } from "@/components/canvas/runtime/lib/request";
+import { afterEach, expect, it, jest } from "@jest/globals";
 
-vi.mock("@/api/models", () => ({ listProjectModels: vi.fn() }));
+import { mockFn, mockedFunction } from "../../test-mocks";
 
-const list = vi.mocked(listProjectModels);
+jest.doMock("@/api/models", () => ({ listProjectModels: mockFn() }));
+
+const { listProjectModels } =
+  require("@/api/models") as typeof import("@/api/models");
+const { findProjectModelVersion, readProjectModelCatalog } =
+  require("@/lib/project-model-catalog") as typeof import("@/lib/project-model-catalog");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { request: requestCanvas } =
+  require("@/components/canvas/runtime/lib/request") as typeof import("@/components/canvas/runtime/lib/request");
+
+const list = mockedFunction(listProjectModels);
 const query = { project_id: "project", capability: "image.generate" };
 
 afterEach(() => {

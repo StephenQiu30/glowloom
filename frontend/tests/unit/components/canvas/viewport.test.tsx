@@ -1,15 +1,22 @@
 import { createRef } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { InfiniteCanvas } from "@/components/canvas-editor/editor/infinite-canvas.tsx";
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals } from "../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: string }) => unknown) =>
     select({ theme: "dark" }),
 }));
+
+const { InfiniteCanvas } =
+  require("@/components/canvas-editor/editor/infinite-canvas.tsx") as typeof import("@/components/canvas-editor/editor/infinite-canvas.tsx");
+
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
-  vi.useRealTimers();
+  restoreGlobals();
+  jest.useRealTimers();
 });
 
 function touch(pointerId: number, clientX: number, clientY: number) {
@@ -24,12 +31,12 @@ function touch(pointerId: number, clientX: number, clientY: number) {
 }
 
 function renderTouchViewport(tool: "select" | "pan" = "select") {
-  vi.useFakeTimers();
-  const change = vi.fn();
-  const preview = vi.fn();
-  const motion = vi.fn();
-  const deselect = vi.fn();
-  const background = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
+  const preview = mockFn();
+  const motion = mockFn();
+  const deselect = mockFn();
+  const background = mockFn();
   const view = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -60,7 +67,7 @@ it("双指通过移动的中点锚定世界坐标，抬起后由剩余触点接�
     renderTouchViewport();
   fireEvent.pointerDown(surface, touch(1, 100, 100));
   fireEvent.pointerDown(surface, touch(2, 200, 100));
-  expect(background).toHaveBeenCalledOnce();
+  expect(background).toHaveBeenCalledTimes(1);
   expect(motion).toHaveBeenLastCalledWith(true);
   fireEvent.pointerDown(surface, touch(3, 275, 225));
   fireEvent.pointerMove(window, touch(3, 800, 900));
@@ -83,7 +90,7 @@ it("双指通过移动的中点锚定世界坐标，抬起后由剩余触点接�
   expect(deselect).not.toHaveBeenCalled();
   expect(motion).toHaveBeenLastCalledWith(false);
   const commits = change.mock.calls.length;
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).toHaveBeenCalledTimes(commits);
 });
 
@@ -96,7 +103,7 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
     // Promote a pan whose frame has not committed yet.
     fireEvent.pointerDown(surface, touch(2, 220, 130));
     fireEvent.pointerMove(window, touch(2, 350, 130));
-    act(() => vi.advanceTimersByTime(20));
+    act(() => jest.advanceTimersByTime(20));
     expect(change.mock.lastCall?.[0].k).toBeCloseTo(2.3);
     fireEvent.pointerMove(window, touch(1, 115, 135));
     if (reason === "Escape") fireEvent.keyDown(surface, { key: "Escape" });
@@ -109,7 +116,7 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
     expect(change).toHaveBeenLastCalledWith({ x: 20, y: 30, k: 1 });
     expect(motion).toHaveBeenLastCalledWith(false);
     const commits = change.mock.calls.length;
-    act(() => vi.advanceTimersByTime(20));
+    act(() => jest.advanceTimersByTime(20));
     fireEvent.pointerUp(window, { ...touch(1, 155, 175), buttons: 0 });
     expect(change).toHaveBeenCalledTimes(commits);
   },
@@ -120,7 +127,7 @@ it("输入控件的触点不会参与双指缩放", () => {
   fireEvent.pointerDown(getByRole("textbox"), touch(1, 100, 100));
   fireEvent.pointerDown(surface, touch(2, 200, 100));
   fireEvent.pointerMove(window, touch(2, 260, 100));
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).not.toHaveBeenCalled();
 });
 
@@ -134,7 +141,7 @@ it("双指缩放复用比例上下限，交接后触点取消仍恢复最初视�
   expect(preview.mock.lastCall?.[0].k).toBe(5);
   fireEvent.pointerUp(window, { ...touch(2, 800, 130), buttons: 0 });
   fireEvent.pointerMove(window, touch(1, 125, 145));
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change.mock.lastCall?.[0].k).toBe(5);
   fireEvent.pointerCancel(window, touch(1, 125, 145));
   expect(change).toHaveBeenLastCalledWith({ x: 20, y: 30, k: 1 });
@@ -152,8 +159,8 @@ it("画布容器移动时仍使用两个触点在当前画布内的中点", () =
 });
 
 it("平移由单一指针持有，松手消费终点并取消待处理帧", () => {
-  vi.useFakeTimers();
-  const change = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
   const { getByLabelText } = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -180,22 +187,22 @@ it("平移由单一指针持有，松手消费终点并取消待处理帧", () =
   fireEvent.pointerMove(window, { pointerId: 2, clientX: 900, clientY: 900 });
   fireEvent.pointerCancel(window, { pointerId: 2 });
   fireEvent.pointerUp(window, { pointerId: 2, clientX: 900, clientY: 900 });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).not.toHaveBeenCalled();
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 120 });
   fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 170 });
   expect(change).toHaveBeenLastCalledWith({ x: 70, y: 100, k: 1 });
   const calls = change.mock.calls.length;
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).toHaveBeenCalledTimes(calls);
 });
 it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
   "平移 %s 恢复原视口且不执行迟到帧",
   (cancel) => {
-    vi.useFakeTimers();
-    const change = vi.fn();
-    const preview = vi.fn();
-    const deselect = vi.fn();
+    jest.useFakeTimers();
+    const change = mockFn();
+    const preview = mockFn();
+    const deselect = mockFn();
     const { getByLabelText } = render(
       <InfiniteCanvas
         containerRef={createRef()}
@@ -216,7 +223,7 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
       clientY: 100,
     });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 170 });
-    act(() => vi.advanceTimersByTime(20));
+    act(() => jest.advanceTimersByTime(20));
     expect(change).toHaveBeenLastCalledWith({ x: 70, y: 100, k: 1 });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 165, clientY: 180 });
     if (cancel === "Escape")
@@ -231,12 +238,12 @@ it.each(["pointercancel", "lostpointercapture", "blur", "Escape"])(
     expect(preview).toHaveBeenLastCalledWith({ x: 20, y: 30, k: 1 });
     expect(deselect).not.toHaveBeenCalled();
     const calls = change.mock.calls.length;
-    act(() => vi.advanceTimersByTime(20));
+    act(() => jest.advanceTimersByTime(20));
     expect(change).toHaveBeenCalledTimes(calls);
   },
 );
 it("浮层出现时结束正在进行的平移并恢复起点", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   const view = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -271,8 +278,8 @@ it("浮层出现时结束正在进行的平移并恢复起点", async () => {
 });
 
 it("滚轮待提交时开始平移，先前排队的视口仍能提交", () => {
-  vi.useFakeTimers();
-  const change = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
   const view = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -292,15 +299,15 @@ it("滚轮待提交时开始平移，先前排队的视口仍能提交", () => {
     clientY: 100,
   });
   expect(change).not.toHaveBeenCalled();
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).toHaveBeenLastCalledWith({ x: 8, y: 6, k: 1 });
   fireEvent.pointerCancel(window, { pointerId: 1 });
   expect(change).toHaveBeenLastCalledWith({ x: 8, y: 6, k: 1 });
 });
 
 it("卸载正式画布时释放指针捕获并取消待提交帧", () => {
-  vi.useFakeTimers();
-  const change = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
   const view = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -312,8 +319,8 @@ it("卸载正式画布时释放指针捕获并取消待提交帧", () => {
     </InfiniteCanvas>,
   );
   const surface = view.getByLabelText("创作画布");
-  surface.hasPointerCapture = vi.fn(() => true);
-  surface.releasePointerCapture = vi.fn();
+  surface.hasPointerCapture = mockFn(() => true);
+  surface.releasePointerCapture = mockFn();
   fireEvent.pointerDown(surface, {
     pointerId: 1,
     button: 0,
@@ -322,14 +329,14 @@ it("卸载正式画布时释放指针捕获并取消待提交帧", () => {
   });
   fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 170 });
   view.unmount();
-  expect(surface.releasePointerCapture).toHaveBeenCalledOnce();
+  expect(surface.releasePointerCapture).toHaveBeenCalledTimes(1);
   expect(surface.releasePointerCapture).toHaveBeenCalledWith(1);
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).not.toHaveBeenCalled();
 });
 it("滚轮缩放固定指针下的世界坐标，输入区域不触发缩放", () => {
-  vi.useFakeTimers();
-  const change = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
   const { getByLabelText, getByRole } = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -346,18 +353,18 @@ it("滚轮缩放固定指针下的世界坐标，输入区域不触发缩放", (
     clientX: 220,
     clientY: 130,
   });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   const next = change.mock.calls[0][0];
   expect((220 - next.x) / next.k).toBeCloseTo(200);
   expect((130 - next.y) / next.k).toBeCloseTo(100);
   change.mockClear();
   fireEvent.wheel(getByRole("textbox"), { deltaY: -100 });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).not.toHaveBeenCalled();
 });
 it("普通触控板平移，Shift滚轮横移，不改缩放比例", () => {
-  vi.useFakeTimers();
-  const change = vi.fn();
+  jest.useFakeTimers();
+  const change = mockFn();
   const { getByLabelText } = render(
     <InfiniteCanvas
       containerRef={createRef()}
@@ -370,10 +377,10 @@ it("普通触控板平移，Shift滚轮横移，不改缩放比例", () => {
   );
   const surface = getByLabelText("创作画布");
   fireEvent.wheel(surface, { deltaX: 12, deltaY: 24 });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).toHaveBeenLastCalledWith({ x: 8, y: 6, k: 2 });
   fireEvent.wheel(surface, { deltaY: 2, deltaMode: 1, shiftKey: true });
-  act(() => vi.advanceTimersByTime(20));
+  act(() => jest.advanceTimersByTime(20));
   expect(change).toHaveBeenLastCalledWith({ x: -24, y: 6, k: 2 });
 });
 it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () => {
@@ -382,7 +389,7 @@ it("菜单和工具按钮的空格操作不被画布平移快捷键吞掉", () =
       containerRef={createRef()}
       viewport={{ x: 0, y: 0, k: 1 }}
       tool="select"
-      onViewportChange={vi.fn()}
+      onViewportChange={mockFn()}
     >
       <button>工具</button>
       <div role="menu">

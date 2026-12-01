@@ -6,14 +6,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import type { ComposerSession } from "@/components/generation/composer-session";
 
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(cleanup);
 it("聚焦与移动光标不是草稿修改，不取消恢复候选", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   let session: ComposerSession | undefined;
   const draft = emptyPromptDraft();
   draft.document.content[0].content = [{ type: "text", text: "已有文字" }];

@@ -1,10 +1,18 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setCreationScope, setCSRFToken } from "@/lib/request";
-const mocks = vi.hoisted(() => ({
-  list: vi.fn(),
-}));
-vi.mock("@/api/models", () => ({ listProjectModels: mocks.list }));
-import { readCanvasAudioModelCatalog } from "@/components/canvas/lib/canvas-audio-model-catalog";
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
+  list: mockFn(),
+}))();
+
+jest.doMock("@/api/models", () => ({ listProjectModels: mocks.list }));
+
+const { setCreationScope, setCSRFToken } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { readCanvasAudioModelCatalog } =
+  require("@/components/canvas/lib/canvas-audio-model-catalog") as typeof import("@/components/canvas/lib/canvas-audio-model-catalog");
+
 const identity = { projectID: "project", scopeID: "scope" };
 beforeEach(() => {
   mocks.list.mockReset();

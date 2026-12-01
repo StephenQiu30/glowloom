@@ -5,15 +5,23 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import { CanvasNode } from "@/components/canvas-editor/nodes/canvas-node.tsx";
-import { canvasNodeAccessibility } from "@/components/canvas-editor/lib/canvas-node-accessibility.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: "dark" }) => unknown) =>
     select({ theme: "dark" }),
 }));
+
+const { CanvasNode } =
+  require("@/components/canvas-editor/nodes/canvas-node.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-node.tsx");
+const { canvasNodeAccessibility } =
+  require("@/components/canvas-editor/lib/canvas-node-accessibility.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-accessibility.ts");
+
 afterEach(cleanup);
 const node: CanvasNodeData = {
   id: "accessible-node",
@@ -35,16 +43,16 @@ function props(): ComponentProps<typeof CanvasNode> {
     isConnecting: false,
     showPanel: false,
     showImageInfo: false,
-    onDragPointerDown: vi.fn(),
-    onDragMultiClick: vi.fn(),
-    onHoverStart: vi.fn(),
-    onHoverEnd: vi.fn(),
-    onConnectStart: vi.fn(),
-    onResizePointerDown: vi.fn(),
-    onResize: vi.fn(),
-    onContentChange: vi.fn(),
-    onTitleChange: vi.fn(),
-    onContextMenu: vi.fn(),
+    onDragPointerDown: mockFn(),
+    onDragMultiClick: mockFn(),
+    onHoverStart: mockFn(),
+    onHoverEnd: mockFn(),
+    onConnectStart: mockFn(),
+    onResizePointerDown: mockFn(),
+    onResize: mockFn(),
+    onContentChange: mockFn(),
+    onTitleChange: mockFn(),
+    onContextMenu: mockFn(),
   };
 }
 it("exposes an associated node summary and updates selection/read-only semantics without geometry changes", () => {
@@ -78,7 +86,8 @@ it("keeps a local title entry until the node receives a different saved title", 
   expect(input.value).toBe("本地输入");
   view.rerender(<CanvasNode {...p} data={{ ...node, title: "同步标题" }} />);
   expect(input.value).toBe("同步标题");
-  expect(p.onTitleChange).toHaveBeenCalledExactlyOnceWith(node.id, "本地输入");
+  expect(p.onTitleChange).toHaveBeenCalledTimes(1);
+  expect(p.onTitleChange).toHaveBeenCalledWith(node.id, "本地输入");
 });
 
 it("counts known candidate resource states but never treats a fixed source or URL as ready", () => {
@@ -183,8 +192,8 @@ it("activates visible connection handles with a keyboard click and keeps hidden 
   fireEvent.click(screen.getByRole("button", { name: "连接输出节点" }), {
     detail: 0,
   });
-  expect(p.onConnectStart).toHaveBeenCalledOnce();
-  expect(vi.mocked(p.onConnectStart).mock.calls[0].slice(1)).toEqual([
+  expect(p.onConnectStart).toHaveBeenCalledTimes(1);
+  expect(mockedFunction(p.onConnectStart).mock.calls[0].slice(1)).toEqual([
     node.id,
     "source",
   ]);
@@ -246,8 +255,8 @@ it("keeps selected ports usable while the composer opens and yields focus to a c
   fireEvent.mouseLeave(group);
   expect(button.parentElement?.dataset.visible).toBe("true");
   fireEvent.pointerDown(button, { button: 0 });
-  expect(p.onConnectStart).toHaveBeenCalledOnce();
-  const focus = vi.spyOn(group, "focus");
+  expect(p.onConnectStart).toHaveBeenCalledTimes(1);
+  const focus = jest.spyOn(group, "focus");
   view.rerender(
     <CanvasNode
       {...p}

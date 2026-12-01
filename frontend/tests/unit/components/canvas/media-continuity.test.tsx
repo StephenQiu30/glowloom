@@ -1,12 +1,13 @@
 import { cleanup, renderHook, act } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
 import {
   fitCanvasMediaNode,
   useCanvasMediaSize,
 } from "@/components/canvas-editor/hooks/use-canvas-media-size.ts";
 import { replaceCanvasNodeAsset } from "@/components/canvas-editor/lib/canvas-asset-replacement.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { afterEach, expect, it } from "@jest/globals";
 
 afterEach(cleanup);
 function node(): CanvasNodeData {

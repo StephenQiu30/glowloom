@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
 import { requireTask } from "@/components/generation/contracts";
+
+import { expect, it } from "@jest/globals";
+
 const id = "11111111-1111-4111-8111-111111111111";
 const project = "22222222-2222-4222-8222-222222222222";
 const json = { id, kind: "json", moderation_status: "passed" };

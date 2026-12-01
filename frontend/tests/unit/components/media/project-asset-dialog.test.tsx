@@ -1,5 +1,3 @@
-import { findFeedback } from "../../../feedback";
-import { render } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -7,36 +5,52 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  preview: vi.fn(),
-  upload: vi.fn(),
-  detail: vi.fn(),
-  legacySubjectList: vi.fn(),
-}));
-vi.mock("@/api/media", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  list: mockFn(),
+  preview: mockFn(),
+  upload: mockFn(),
+  detail: mockFn(),
+  legacySubjectList: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
   listMediaLibrary: api.list,
   getMediaPreview: api.preview,
   getMediaLibraryItem: api.detail,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
-vi.mock("@/components/media/upload-dialog", () => ({
+
+jest.doMock("@/components/media/upload-dialog", () => ({
   UploadDialog: (props: unknown) => {
     api.upload(props);
     return <div data-testid="project-upload" />;
   },
 }));
-vi.mock("@/components/subjects/subject-list", () => ({
+
+jest.doMock("@/components/subjects/subject-list", () => ({
   SubjectList: () => {
     api.legacySubjectList();
     return null;
   },
 }));
+
+const { findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { ProjectAssetDialog } =
+  require("@/components/media/project-asset-dialog") as typeof import("@/components/media/project-asset-dialog");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const pid = "00000000-0000-4000-8000-000000000001";
 const a = {
   id: "00000000-0000-4000-8000-000000000011",
@@ -70,7 +84,7 @@ function library(items: API.AssetSummary[], page = 1, total = items.length) {
   };
 }
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   api.preview.mockImplementation(({ asset_id }) =>
     Promise.resolve({
       asset: asset_id === a.id ? a : b,
@@ -82,7 +96,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 it("对话文档选择在确认时重新核验当前项目身份和版本", async () => {
   const document = { ...a, kind: "document", file_name: "小说.txt" };
@@ -93,14 +107,14 @@ it("对话文档选择在确认时重新核验当前项目身份和版本", asyn
     ...page.items[0],
     media: { ...document, project_id: undefined },
   });
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ProjectAssetDialog
       projectID={pid}
       reference
       initialKind="document"
       allowDocumentSelection
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onAdd={add}
     />,
   );
@@ -132,12 +146,12 @@ it("对话文档选择在确认时重新核验当前项目身份和版本", asyn
 it("普通画布文档保持只读，未开放文档选择能力时上传也不自动选择", async () => {
   const document = { ...a, kind: "document", file_name: "小说.txt" };
   api.list.mockResolvedValue(library([document]));
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ProjectAssetDialog
       projectID={pid}
       initialKind="document"
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onAdd={add}
     />,
   );
@@ -155,13 +169,13 @@ it("普通画布文档保持只读，未开放文档选择能力时上传也不�
 });
 it("单选参考上传同类素材时替换原选择，异类上传不改变参考类型", async () => {
   api.list.mockResolvedValue(library([a, b]));
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ProjectAssetDialog
       projectID={pid}
       reference
       initialKind="image"
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onAdd={add}
     />,
   );
@@ -193,8 +207,8 @@ it("多选、搜索与分页保留已选资源身份，确认前不写入画布"
     .mockResolvedValueOnce(library([a], 1, 41))
     .mockResolvedValueOnce(library([b], 2, 41))
     .mockResolvedValue(library([a, b]));
-  const add = vi.fn();
-  render(<ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={add} />);
+  const add = mockFn();
+  render(<ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={add} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "选择素材 海边香氛.png" }),
   );
@@ -230,7 +244,7 @@ it("跨项目回执不进入可选素材，重新读取可恢复", async () => {
     .mockResolvedValueOnce(library([{ ...a, project_id: a.id }]))
     .mockResolvedValueOnce(library([a]));
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   expect(await screen.findByRole("alert")).toHaveProperty(
     "textContent",
@@ -251,7 +265,7 @@ it("关闭弹窗中止读取，迟到回执不能继续更新弹窗", async () =
       }),
   );
   const view = render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
   const signal = api.list.mock.calls[0][1].signal as AbortSignal;
@@ -265,7 +279,7 @@ it("真实空列表和已加载素材搜索无结果具有不同提示", async (
     Promise.resolve(library(search ? [] : [a])),
   );
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
   fireEvent.change(screen.getByLabelText("搜索项目素材"), {
@@ -280,7 +294,7 @@ it("真实空列表和已加载素材搜索无结果具有不同提示", async (
 it("真实空分页显示空态而非回执错误", async () => {
   api.list.mockResolvedValue(library([]));
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   expect(await screen.findByText("当前项目暂无此类素材")).toBeTruthy();
   expect(screen.queryByText(/连接中断|结果未确认/)).toBeNull();
@@ -292,8 +306,8 @@ it("仅提供项目资产时，主体初始页回到可用的资产标签", asyn
     <ProjectAssetDialog
       projectID={pid}
       initialTab="subjects"
-      onClose={vi.fn()}
-      onAdd={vi.fn()}
+      onClose={mockFn()}
+      onAdd={mockFn()}
     />,
   );
   expect(screen.queryByRole("tab", { name: "主体" })).toBeNull();
@@ -309,7 +323,7 @@ it("搜索交给完整服务端分页，不遍历或客户端过滤，选中项�
     Promise.resolve(search ? library([b]) : library([a], 1, 100)),
   );
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   fireEvent.click(
     await screen.findByRole("button", { name: "选择素材 海边香氛.png" }),
@@ -329,8 +343,8 @@ it("搜索交给完整服务端分页，不遍历或客户端过滤，选中项�
 it("确认核验失败保留选择且不调用添加", async () => {
   api.list.mockResolvedValue(library([a]));
   api.preview.mockRejectedValue(new Error("素材不可用"));
-  const add = vi.fn();
-  render(<ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={add} />);
+  const add = mockFn();
+  render(<ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={add} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "选择素材 海边香氛.png" }),
   );
@@ -349,9 +363,9 @@ it("项目素材确认拒绝失效回执并停止同批其他素材读取", asyn
       expires_at: "2000-01-01T00:00:00Z",
     })
     .mockImplementationOnce(() => new Promise(() => {}));
-  const add = vi.fn();
+  const add = mockFn();
   const view = render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={add} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={add} />,
   );
   await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
   fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
@@ -372,8 +386,8 @@ it("素材核验期间切换空间，旧失败不提示也不能重新确认旧�
   api.list.mockResolvedValue(library([a]));
   const verification = Promise.withResolvers<unknown>();
   api.preview.mockReturnValueOnce(verification.promise);
-  const add = vi.fn();
-  const close = vi.fn();
+  const add = mockFn();
+  const close = mockFn();
   render(<ProjectAssetDialog projectID={pid} onClose={close} onAdd={add} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "选择素材 海边香氛.png" }),
@@ -396,9 +410,9 @@ it("素材核验期间切换空间，旧失败不提示也不能重新确认旧�
 it("项目素材弹窗退役时关闭已打开的上传表单", async () => {
   setCreationScope(pid);
   api.list.mockResolvedValue(library([]));
-  const close = vi.fn();
+  const close = mockFn();
   render(
-    <ProjectAssetDialog projectID={pid} onClose={close} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={close} onAdd={mockFn()} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "上传素材" }));
   expect(screen.getByTestId("project-upload")).toBeTruthy();
@@ -408,33 +422,33 @@ it("项目素材弹窗退役时关闭已打开的上传表单", async () => {
 });
 
 it("项目素材等待搜索消抖时切换空间，不发送旧请求", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   setCreationScope(pid);
   api.list.mockResolvedValue(library([a]));
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
-  await act(async () => vi.advanceTimersByTimeAsync(0));
+  await act(async () => jest.advanceTimersByTimeAsync(0));
   fireEvent.change(screen.getByLabelText("搜索项目素材"), {
     target: { value: "旧关键词" },
   });
   await act(async () => {
     setCreationScope(b.id);
-    await vi.advanceTimersByTimeAsync(250);
+    await jest.advanceTimersByTimeAsync(250);
   });
   expect(api.list).toHaveBeenCalledTimes(1);
 });
 
 it("画布替换只列出允许类型，单选新素材替换旧选择", async () => {
   api.list.mockResolvedValue(library([a, b]));
-  const add = vi.fn();
+  const add = mockFn();
   render(
     <ProjectAssetDialog
       projectID={pid}
       allowedKinds={["image"]}
       selectionLimit={1}
       canvasPresentation
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onAdd={add}
     />,
   );
@@ -462,7 +476,7 @@ it("画布替换只列出允许类型，单选新素材替换旧选择", async (
 it("切换媒体类型清除图片多选规格并从第一页读取，切回不复活条件", async () => {
   api.list.mockResolvedValue(library([]));
   render(
-    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
+    <ProjectAssetDialog projectID={pid} onClose={mockFn()} onAdd={mockFn()} />,
   );
   await screen.findByText("当前项目暂无此类素材");
   fireEvent.click(screen.getByRole("button", { name: "来源与规格筛选" }));

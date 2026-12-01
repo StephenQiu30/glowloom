@@ -6,30 +6,23 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
-import {
-  directorTransform,
-  emptyDirectorConfig,
-  type DirectorObject,
-} from "@/components/canvas-editor/director/director-model.ts";
 import type { DirectorSceneCallbacks } from "@/components/canvas/director/director-scene";
-import { getRequestContext, setCreationScope } from "@/lib/request";
 
-type EngineCallbacks = Pick<
-  DirectorSceneCallbacks,
-  "onContextState" | "loadAsset"
->;
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
-const state = vi.hoisted(() => ({
-  engines: [] as Array<Record<string, ReturnType<typeof vi.fn>>>,
+import { mockFn } from "../../../../test-mocks";
+
+const state = (() => ({
+  engines: [] as Array<Record<string, ReturnType<typeof mockFn>>>,
   callbacks: [] as EngineCallbacks[],
-  preview: vi.fn(),
-  glb: vi.fn(),
-}));
-vi.mock("@/api/media", () => ({ getMediaPreview: state.preview }));
-vi.mock("@/components/canvas/director/director-scene", () => ({
-  disposeDirectorObject: vi.fn(),
+  preview: mockFn(),
+  glb: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: state.preview }));
+
+jest.doMock("@/components/canvas/director/director-scene", () => ({
+  disposeDirectorObject: mockFn(),
   loadDirectorGLB: state.glb,
   DirectorScene: class {
     constructor(_host: unknown, callbacks: EngineCallbacks) {
@@ -49,9 +42,9 @@ vi.mock("@/components/canvas/director/director-scene", () => ({
           "snapshotNodePoses",
           "capture",
           "standardView",
-        ].map((name) => [name, vi.fn()]),
+        ].map((name) => [name, mockFn()]),
       );
-      engine.directorView = vi.fn(() => ({
+      engine.directorView = mockFn(() => ({
         position: [3, 4, 5],
         target: [0, 1, 0],
         fov: 50,
@@ -62,6 +55,19 @@ vi.mock("@/components/canvas/director/director-scene", () => ({
     }
   },
 }));
+
+const { DirectorViewport } =
+  require("@/components/canvas-editor/director/director-viewport.tsx") as typeof import("@/components/canvas-editor/director/director-viewport.tsx");
+import type { DirectorObject } from "@/components/canvas-editor/director/director-model.ts";
+const { directorTransform, emptyDirectorConfig } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
+type EngineCallbacks = Pick<
+  DirectorSceneCallbacks,
+  "onContextState" | "loadAsset"
+>;
 beforeEach(() => setCreationScope("space-a"));
 afterEach(() => {
   cleanup();
@@ -94,11 +100,11 @@ function viewportProps() {
       width: 320,
       split: true,
     },
-    onSelect: vi.fn(),
-    onGestureStart: vi.fn(),
-    onTransform: vi.fn(),
-    onError: vi.fn(),
-    onCaptureReady: vi.fn(),
+    onSelect: mockFn(),
+    onGestureStart: mockFn(),
+    onTransform: mockFn(),
+    onError: mockFn(),
+    onCaptureReady: mockFn(),
   };
 }
 
@@ -162,11 +168,11 @@ it("同一视口授权退休时取消读取、撤下 GPU 与拍摄能力，旧�
   const oldResult = load(projectObject, signal).catch(
     (error: unknown) => error,
   );
-  await waitFor(() => expect(state.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(state.preview).toHaveBeenCalledTimes(1));
   const readSignal = state.preview.mock.calls[0][1].signal as AbortSignal;
   act(() => {
     setCreationScope("space-b");
-    expect.soft(readSignal.aborted).toBe(true);
+    expect(readSignal.aborted).toBe(true);
   });
   old.resolve({
     asset: { id: "asset", project_id: "project", kind: "model" },
@@ -180,7 +186,7 @@ it("同一视口授权退休时取消读取、撤下 GPU 与拍摄能力，旧�
   await expect(
     load({ ...projectObject, asset_id: "other" }, signal),
   ).rejects.toThrow();
-  expect(state.preview).toHaveBeenCalledOnce();
+  expect(state.preview).toHaveBeenCalledTimes(1);
   view.unmount();
   expect(state.engines[0].dispose).toHaveBeenCalledTimes(1);
 });
@@ -192,7 +198,7 @@ it("画布代次变化时结束旧视口并向新运行实例重放当前场景"
   expect(screen.getByRole("alert")).toBeTruthy();
   view.rerender(<DirectorViewport {...props} documentEpoch="epoch-b" />);
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(state.engines[0].dispose).toHaveBeenCalledOnce();
+  expect(state.engines[0].dispose).toHaveBeenCalledTimes(1);
   expect(state.engines[1].update).toHaveBeenCalledWith(
     props.scene,
     props.time,

@@ -1,8 +1,10 @@
-import { expect, it } from "vitest";
 import {
   requireProject,
   requireProjectList,
 } from "@/components/projects/project";
+
+import { expect, it } from "@jest/globals";
+
 it("空列表合法，缺失分页字段和无效画布回执不能当成功", () => {
   expect(requireProjectList({ items: [], next_cursor: null })).toEqual({
     items: [],

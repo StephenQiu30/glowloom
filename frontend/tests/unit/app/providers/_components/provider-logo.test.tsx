@@ -1,7 +1,8 @@
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("ProviderLogo", () => {
   it("OpenAI、OpenRouter 和 Vercel 使用前景色遮罩自适应单色渲染", () => {
@@ -47,7 +48,7 @@ describe("ProviderLogo", () => {
     for (const [adapter, expectedSrc] of checks) {
       const { container } = render(<ProviderLogo adapterKey={adapter} />);
       const img = container.querySelector("img");
-      expect(img, `${adapter} 应该渲染为 img 元素`).toBeTruthy();
+      expect(img).toBeTruthy();
       expect(img?.getAttribute("src")).toBe(expectedSrc);
     }
   });

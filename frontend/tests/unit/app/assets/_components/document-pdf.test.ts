@@ -1,9 +1,13 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFDocument, PDFDict, PDFName } from "pdf-lib";
-import { afterEach, expect, it, vi } from "vitest";
 import { renderDocumentPdf } from "@/app/assets/_components/document-pdf";
-afterEach(() => vi.unstubAllGlobals());
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 function buffer(blob: Blob) {
   return new Promise<ArrayBuffer>((resolve, reject) => {
     const reader = new FileReader();
@@ -16,10 +20,10 @@ it("CJK正文导出为分页且带Unicode文本映射的真实PDF，并子集嵌
   const font = await readFile(
     path.resolve("public/fonts/asset-document/NotoSansCJKsc-Regular.otf"),
   );
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(new Response(Uint8Array.from(font).buffer));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockResolvedValue(
+    new Response(Uint8Array.from(font).buffer),
+  );
+  stubGlobal("fetch", fetcher);
   const blob = await renderDocumentPdf(
     "山谷晨光，创作说明 ABC123。\n".repeat(120),
     "合成验收",

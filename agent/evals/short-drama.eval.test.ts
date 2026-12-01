@@ -1,6 +1,7 @@
 import { createScorer } from '@mastra/core/evals';
-import { describe, expect, it } from 'vitest';
 import { loadDeclarativeSkills } from '../src/skills/loader.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 interface ShortDramaEvalSample {
   reviewRounds: number;

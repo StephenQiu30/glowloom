@@ -1,15 +1,19 @@
-import { afterEach, expect, it, vi } from "vitest";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 import { setCreationScope, setCSRFToken } from "@/lib/request";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { restoreGlobals } from "../test-mocks";
+
 afterEach(() => {
   pageBusinessMemory.clear();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 it("retains the exact request in this page without reading or writing legacy storage", () => {
   localStorage.setItem("pending", "old-business-marker");
-  const read = vi.spyOn(Storage.prototype, "getItem");
-  const write = vi.spyOn(Storage.prototype, "setItem");
+  const read = jest.spyOn(Storage.prototype, "getItem");
+  const write = jest.spyOn(Storage.prototype, "setItem");
   expect(pageBusinessMemory.getItem("pending")).toBeNull();
   const original = JSON.stringify({
     id: "original-id",
@@ -32,7 +36,7 @@ it("scope and account changes release prior page business state", () => {
 });
 it("a new page module cannot recover an old page's pending request", async () => {
   pageBusinessMemory.setItem("pending", "do-not-replay");
-  vi.resetModules();
+  jest.resetModules();
   const fresh = (await import("@/lib/page-business-memory")).pageBusinessMemory;
   expect(fresh.getItem("pending")).toBeNull();
   expect(pageBusinessMemory.getItem("pending")).toBe("do-not-replay");

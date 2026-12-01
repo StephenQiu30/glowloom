@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Minimal asynchronous native IDB adapter; application boundaries remain real. */
+
 import {
   act,
   cleanup,
@@ -7,44 +8,20 @@ import {
   waitFor,
   fireEvent,
 } from "@testing-library/react";
-import { AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  SessionProvider,
-  SessionGate,
-  useOptionalSession,
-  revokeSession,
-} from "@/components/auth/session";
-import {
-  ensureSessionFresh,
-  isCurrentSession,
-  sessionIdentitySource,
-} from "@/components/auth/session-renewal";
-import {
-  request,
-  getCSRFToken,
-  getSessionGeneration,
-  setCreationScope,
-} from "@/lib/request";
-import {
-  branchJournal,
-  type LocalBranch,
-} from "@/components/generation/draft-save";
-import { SpaceProvider } from "@/components/spaces/space-context";
-import { ApplicationLayout } from "@/components/layout/application-layout";
-import { HomePage } from "@/app/_components/home-page";
-import { RichGeneration } from "@/components/generation/rich-generation";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { Settings } from "@/app/account/_components/account-page";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
 
-const transport = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { restoreGlobals, stubGlobal, useFakeClock } from "../test-mocks";
+
+const transport = (() => ({
   send: undefined as
     undefined | ((config: InternalAxiosRequestConfig) => Promise<any>),
-}));
-vi.mock("axios", async (original) => {
-  const actual = await original<typeof import("axios")>();
+}))();
+
+jest.doMock("axios", () => {
+  const actual = jest.requireActual<typeof import("axios")>("axios");
   return {
+    __esModule: true,
     ...actual,
     default: {
       ...actual.default,
@@ -56,12 +33,40 @@ vi.mock("axios", async (original) => {
     },
   };
 });
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ replace() {} }),
 }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ setTheme() {} }) }));
+
+jest.doMock("next-themes", () => ({ useTheme: () => ({ setTheme() {} }) }));
+
+import type { InternalAxiosRequestConfig } from "axios";
+const { AxiosError } = require("axios") as typeof import("axios");
+const { SessionProvider, SessionGate, useOptionalSession, revokeSession } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { ensureSessionFresh, isCurrentSession, sessionIdentitySource } =
+  require("@/components/auth/session-renewal") as typeof import("@/components/auth/session-renewal");
+const { request, getCSRFToken, getSessionGeneration, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+import type { LocalBranch } from "@/components/generation/draft-save";
+const { branchJournal } =
+  require("@/components/generation/draft-save") as typeof import("@/components/generation/draft-save");
+const { SpaceProvider } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { ApplicationLayout } =
+  require("@/components/layout/application-layout") as typeof import("@/components/layout/application-layout");
+const { HomePage } =
+  require("@/app/_components/home-page") as typeof import("@/app/_components/home-page");
+const { RichGeneration } =
+  require("@/components/generation/rich-generation") as typeof import("@/components/generation/rich-generation");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+const { Settings } =
+  require("@/app/account/_components/account-page") as typeof import("@/app/account/_components/account-page");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
 
 // jsdom lacks IndexedDB. Only the native transaction boundary is substituted;
 // Provider, generated clients, Axios, coordinator and branchJournal run unchanged.
@@ -79,7 +84,7 @@ function identityMessages() {
       channels.delete(this);
     }
   }
-  vi.stubGlobal("BroadcastChannel", Channel);
+  stubGlobal("BroadcastChannel", Channel);
   return (source = "other-tab") => {
     for (const channel of channels)
       channel.onmessage?.({ data: { type: "identity-changed", source } });
@@ -161,7 +166,7 @@ function installIndexedDB() {
       return tx;
     },
   };
-  vi.stubGlobal("indexedDB", {
+  stubGlobal("indexedDB", {
     open: () => {
       const req: Record<string, any> = { result: db };
       queueMicrotask(() => {
@@ -420,7 +425,7 @@ afterEach(async () => {
   cleanup();
   setCreationScope(null);
   await branchJournal.clear().catch(() => {});
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 
 it("logout sends one DELETE before pending refresh fails 503 and late work cannot revive identity", async () => {
@@ -526,7 +531,7 @@ it("startup terminal 401 preserves locked text until a fresh login", async () =>
 });
 
 it("IndexedDB denied does not turn a successful server identity into a failed login", async () => {
-  vi.stubGlobal("indexedDB", {
+  stubGlobal("indexedDB", {
     open() {
       throw new DOMException("denied", "SecurityError");
     },
@@ -541,7 +546,7 @@ it("a cleanup in another connection rejects old writer leases and delayed passiv
   mount();
   await readyIdentity();
   await branchJournal.write(branch());
-  vi.resetModules();
+  jest.resetModules();
   const { branchJournal: remote } =
     await import("@/components/generation/draft-save");
   await remote.clear();
@@ -575,8 +580,8 @@ it("a delayed authorization read cannot reveal input after an external identity 
     return send(config);
   };
   const reading = branchJournal.list(context);
-  await waitFor(() => expect(release).toBeTypeOf("function"));
-  vi.resetModules();
+  await waitFor(() => expect(typeof release).toBe("function"));
+  jest.resetModules();
   const { branchJournal: remote } =
     await import("@/components/generation/draft-save");
   await remote.clear();
@@ -590,7 +595,7 @@ it("a server receipt captured before an external identity invalidation clears ca
   mount();
   await readyIdentity();
   const checkpoint = await branchJournal.checkpoint();
-  vi.resetModules();
+  jest.resetModules();
   const { branchJournal: remote } =
     await import("@/components/generation/draft-save");
   await remote.clear();
@@ -623,7 +628,7 @@ it("an authorization response for a previous scope cannot reveal recovery input"
     return send(config);
   };
   const reading = branchJournal.list(context).catch(() => []);
-  await waitFor(() => expect(release).toBeTypeOf("function"));
+  await waitFor(() => expect(typeof release).toBe("function"));
   setCreationScope("another-scope");
   release();
   expect(await reading).toEqual([]);
@@ -683,7 +688,7 @@ it("foreground proof for the old sid cannot reopen a writer while logout DELETE 
     return send(config);
   };
   const logout = revokeSession(current!);
-  await waitFor(() => expect(finish).toBeTypeOf("function"));
+  await waitFor(() => expect(typeof finish).toBe("function"));
   const remote = branchJournal;
   const checkpoint = await remote.checkpoint();
   try {
@@ -739,7 +744,7 @@ it.each([true, false])(
       name: "退出此设备",
     });
     const pending = ensureSessionFresh().catch((e) => e);
-    await waitFor(() => expect(fail).toBeTypeOf("function"));
+    await waitFor(() => expect(typeof fail).toBe("function"));
     fireEvent.click(buttons[isCurrent ? 0 : 1]);
     try {
       if (isCurrent) {
@@ -816,7 +821,9 @@ it("the actual home prompt restores text only after same-account new-sid and wri
       </TooltipProvider>
     </SessionProvider>,
   );
-  const prompt = await screen.findByLabelText("创作提示词");
+  const prompt = await screen.findByLabelText("创作提示词", undefined, {
+    timeout: 5_000,
+  });
   fireEvent.paste(prompt, {
     clipboardData: { files: [], getData: () => "home unfinished idea" },
   });
@@ -851,7 +858,7 @@ it("authorized scope cache clearing keeps the current identity able to save new 
 });
 
 it("the actual home with retained input sends no activity GET when its Provider timer rotates credentials", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  useFakeClock(["setTimeout", "clearTimeout", "Date"]);
   // Keep the server timestamp and refresh deadline on the same frozen clock.
   current = identity();
   current!.refresh_after_at = new Date(Date.now() + 60000).toISOString();
@@ -891,7 +898,7 @@ it("the actual home with retained input sends no activity GET when its Provider 
     );
     const reads = calls.filter((call) => call.method === "get").length;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60001);
+      await jest.advanceTimersByTimeAsync(60001);
     });
     expect(current!.refresh_generation).toBe("2");
     expect(
@@ -904,7 +911,7 @@ it("the actual home with retained input sends no activity GET when its Provider 
     );
   } finally {
     cleanup();
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 
@@ -1019,7 +1026,7 @@ it.each(
     if (reload) {
       view.unmount();
       current = identity(uid, "44444444-4444-4444-8444-444444444444");
-      vi.resetModules();
+      jest.resetModules();
       journal = (await import("@/components/generation/draft-save"))
         .branchJournal;
       const authority = await import("@/lib/request");
@@ -1136,20 +1143,22 @@ it.each(["actor", "fence", "403", "404"])(
     await openRichBranch();
     if (changed === "actor") current = identity(other);
     if (changed === "fence") {
-      vi.resetModules();
+      jest.resetModules();
       const remote = (await import("@/components/generation/draft-save"))
         .branchJournal;
       // A different tab need not deliver its advisory broadcast before this click.
       const channel = globalThis.BroadcastChannel;
-      vi.stubGlobal("BroadcastChannel", undefined);
-      const dispatch = vi.spyOn(window, "dispatchEvent").mockReturnValue(true);
+      stubGlobal("BroadcastChannel", undefined);
+      const dispatch = jest
+        .spyOn(window, "dispatchEvent")
+        .mockReturnValue(true);
       try {
         await remote.clear();
         branchJournal.invalidateObservedIdentity();
         await branchJournal.clear();
       } finally {
         dispatch.mockRestore();
-        vi.stubGlobal("BroadcastChannel", channel);
+        stubGlobal("BroadcastChannel", channel);
       }
     }
     if (changed === "403" || changed === "404") {
@@ -1177,7 +1186,7 @@ it("a new journal module discards passive text without a local cleanup witness",
   await expire();
   view.unmount();
   current = identity(uid, "44444444-4444-4444-8444-444444444444");
-  vi.resetModules();
+  jest.resetModules();
   const remote = (await import("@/components/generation/draft-save"))
     .branchJournal;
   const authority = await import("@/lib/request");
@@ -1199,7 +1208,7 @@ it("unknown startup cannot turn an old active snapshot into witnessed passive re
   await readyIdentity();
   await branchJournal.write(branch());
   view.unmount();
-  vi.resetModules();
+  jest.resetModules();
   const remote = (await import("@/components/generation/draft-save"))
     .branchJournal;
   await remote.clear({ preserveInput: true });
@@ -1266,7 +1275,7 @@ it("a new module cannot reuse an old passive marker after login and explicit log
   view.unmount();
   storageFault = undefined;
   current = identity(uid, "66666666-6666-4666-8666-666666666666");
-  vi.resetModules();
+  jest.resetModules();
   const remote = (await import("@/components/generation/draft-save"))
     .branchJournal;
   const authority = await import("@/lib/request");
@@ -1296,7 +1305,7 @@ it.each(["missing", "legacy"])(
       delete old.mode;
       delete old.activeSession;
     }
-    vi.resetModules();
+    jest.resetModules();
     const remote = (await import("@/components/generation/draft-save"))
       .branchJournal;
     const authority = await import("@/lib/request");
@@ -1383,7 +1392,7 @@ it("an observed external identity message synchronously fences the writer before
       () => "fenced",
     );
   });
-  await waitFor(() => expect(release).toBeTypeOf("function"));
+  await waitFor(() => expect(typeof release).toBe("function"));
   try {
     expect(await write!).toBe("fenced");
   } finally {

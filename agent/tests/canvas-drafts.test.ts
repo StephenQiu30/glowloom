@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it, vi } from 'vitest';
 import {
   parseDraftResult,
   writeCanvasDrafts,
 } from '../src/sessions/canvas-drafts.js';
+
+import { expect, it } from '@jest/globals';
+
+import { mockFn } from './test-mocks.js';
 
 const card = {
   kind: 'script' as const,
@@ -37,8 +40,7 @@ it('keeps the original operation and payload through a canvas contention retry',
   const run = randomUUID();
   const original = randomUUID();
   const canvas = randomUUID();
-  const execute = vi
-    .fn()
+  const execute = mockFn()
     .mockResolvedValueOnce({
       isError: true,
       content: [{ type: 'text', text: 'collaboration baseline changed' }],

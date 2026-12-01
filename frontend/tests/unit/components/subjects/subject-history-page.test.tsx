@@ -5,18 +5,22 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SubjectHistoryPage } from "@/app/subjects/history/_components/subject-history-page";
-import { setCreationScope } from "@/lib/request";
 
-const state = vi.hoisted(() => ({ scope: "team-one", props: vi.fn() }));
-vi.mock("@/components/auth/session", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const state = (() => ({ scope: "team-one", props: mockFn() }))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "actor" } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({ selected: { id: state.scope } }),
 }));
-vi.mock("@/components/projects/project-picker", () => ({
+
+jest.doMock("@/components/projects/project-picker", () => ({
   ProjectPicker: ({ onChange }: { onChange: (project: unknown) => void }) => (
     <button
       onClick={() => onChange({ id: "legacy-project", name: "历史项目" })}
@@ -25,17 +29,25 @@ vi.mock("@/components/projects/project-picker", () => ({
     </button>
   ),
 }));
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () => (props: unknown) => {
     state.props(props);
     return <p>原项目主体列表</p>;
   },
 }));
+
+const { SubjectHistoryPage } =
+  require("@/app/subjects/history/_components/subject-history-page") as typeof import("@/app/subjects/history/_components/subject-history-page");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 beforeEach(() => setCreationScope(state.scope));
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   state.scope = "team-one";
 });
 

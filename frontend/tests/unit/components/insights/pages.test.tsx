@@ -7,18 +7,23 @@ import {
   within,
   act,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
   role: "platform_admin",
   actor: "actor-1",
-  creation: vi.fn(),
-  business: vi.fn(),
-  overview: vi.fn(),
-  logs: vi.fn(),
-  detail: vi.fn(),
-  audit: vi.fn(),
-}));
-vi.mock("@/components/auth/session", () => ({
+  creation: mockFn(),
+  business: mockFn(),
+  overview: mockFn(),
+  logs: mockFn(),
+  detail: mockFn(),
+  audit: mockFn(),
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   SessionGate: ({
     children,
     admin,
@@ -31,22 +36,34 @@ vi.mock("@/components/auth/session", () => ({
     session_id: "session-1",
   }),
 }));
-vi.mock("@/api/analytics", () => ({
+
+jest.doMock("@/api/analytics", () => ({
   getCreationAnalytics: mocks.creation,
   getBusinessAnalyticsCapability: mocks.business,
 }));
-vi.mock("@/api/diagnostics", () => ({
+
+jest.doMock("@/api/diagnostics", () => ({
   getDiagnosticsOverview: mocks.overview,
   listDiagnosticLogs: mocks.logs,
   getDiagnosticLog: mocks.detail,
 }));
-vi.mock("@/api/identity", () => ({ getPlatformSecurityEvents: mocks.audit }));
-vi.mock("@/components/insights/creation-chart", () => ({
+
+jest.doMock("@/api/identity", () => ({
+  getPlatformSecurityEvents: mocks.audit,
+}));
+
+jest.doMock("@/components/insights/creation-chart", () => ({
+  __esModule: true,
   default: () => <p>动态趋势图</p>,
 }));
-import { Analytics } from "@/app/analytics/_components/analytics";
-import { Diagnostics } from "@/app/health/_components/diagnostics";
-import { AuditEvents } from "@/app/audit/_components/audit-events";
+
+const { Analytics } =
+  require("@/app/analytics/_components/analytics") as typeof import("@/app/analytics/_components/analytics");
+const { Diagnostics } =
+  require("@/app/health/_components/diagnostics") as typeof import("@/app/health/_components/diagnostics");
+const { AuditEvents } =
+  require("@/app/audit/_components/audit-events") as typeof import("@/app/audit/_components/audit-events");
+
 const now = "2026-11-13T10:00:00Z";
 const coverage = {
   retained: 2,
@@ -113,7 +130,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("creator gets personal analysis with no management or business/export links and no invented people metrics", async () => {
   mocks.role = "creator";

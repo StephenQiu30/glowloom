@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import {
   directorTransform,
   editDirector,
@@ -11,6 +10,9 @@ import {
   switchDirectorWorkspace,
   validateDirectorDocument,
 } from "@/components/canvas-editor/director/director-workspaces.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const populated = () =>
   editDirector(emptyDirectorConfig(), { type: "add-object", primitive: "box" });
 describe("independent director workspaces", () => {

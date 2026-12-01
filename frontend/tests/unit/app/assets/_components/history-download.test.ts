@@ -1,21 +1,31 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { downloadHistoryCards } from "@/app/assets/_components/history-download";
-import { requirePersonalHistory } from "@/app/assets/_components/asset-query";
-import { historyCardTargets } from "@/app/assets/_components/history-results";
-const api = vi.hoisted(() => ({
-  original: vi.fn(),
-  document: vi.fn(),
-  operation: vi.fn(),
-  text: vi.fn(),
-}));
-vi.mock("@/api/media", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+const api = (() => ({
+  original: mockFn(),
+  document: mockFn(),
+  operation: mockFn(),
+  text: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
   downloadMediaOriginal: api.original,
   downloadDocumentAsset: api.document,
 }));
-vi.mock("@/api/operations", () => ({
+
+jest.doMock("@/api/operations", () => ({
   getOperation: api.operation,
   getOperationText: api.text,
 }));
+
+const { downloadHistoryCards } =
+  require("@/app/assets/_components/history-download") as typeof import("@/app/assets/_components/history-download");
+const { requirePersonalHistory } =
+  require("@/app/assets/_components/asset-query") as typeof import("@/app/assets/_components/asset-query");
+const { historyCardTargets } =
+  require("@/app/assets/_components/history-results") as typeof import("@/app/assets/_components/history-results");
+
 const id = "11111111-1111-4111-8111-111111111111",
   pid = "22222222-2222-4222-8222-222222222222";
 const ids = [
@@ -25,11 +35,11 @@ const ids = [
 const blobs: Blob[] = [],
   names: string[] = [];
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   blobs.length = 0;
   names.length = 0;
   const BrowserURL = URL;
-  vi.stubGlobal(
+  stubGlobal(
     "URL",
     class extends BrowserURL {
       static createObjectURL(blob: Blob) {
@@ -39,15 +49,15 @@ beforeEach(() => {
       static revokeObjectURL() {}
     },
   );
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+  jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
     names.push(this.download);
   });
 });
 afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 function cards(kind: "image" | "document") {
   const task = {
@@ -106,7 +116,7 @@ it("逐项授权原件下载保留部分失败，真实MIME决定文件扩展名
     .mockResolvedValueOnce(new Blob(["actual-file"], { type: "image/webp" }))
     .mockRejectedValueOnce(new Error("revoked"));
   const controller = new AbortController(),
-    progress = vi.fn();
+    progress = mockFn();
   const results = await downloadHistoryCards(
     cards("image"),
     "pdf",
@@ -202,7 +212,7 @@ it("正式文档不能把DOCX原件伪装PDF，原件只走明确的辅助动作
     () => {},
   );
   expect(conversion[0]).toMatchObject({ ok: true, format: "original" });
-  expect(api.document).toHaveBeenCalledOnce();
+  expect(api.document).toHaveBeenCalledTimes(1);
   expect(names[0]).toMatch(/\.docx$/);
   const original = await downloadHistoryCards(
     [formal],
@@ -283,6 +293,6 @@ it("downloads the complete declared unreviewed text, never the truncated preview
     () => {},
   );
   expect(result[0].ok).toBe(true);
-  expect(api.text).toHaveBeenCalledOnce();
+  expect(api.text).toHaveBeenCalledTimes(1);
   expect(blobs[0].size).toBe(new TextEncoder().encode(full).length);
 });

@@ -6,19 +6,27 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProductSearch } from "@/components/layout/product-search";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { TooltipProvider } from "@/components/ui/tooltip";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+const push = (() => mockFn())();
+
+jest.doMock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
+const { ProductSearch } =
+  require("@/components/layout/product-search") as typeof import("@/components/layout/product-search");
+const { Dialog, DialogContent, DialogTitle } =
+  require("@/components/ui/dialog") as typeof import("@/components/ui/dialog");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
 
 function render(children: ReactNode) {
   return renderUI(children, { wrapper: TooltipProvider });
 }
-
-const push = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 beforeEach(() => {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -26,15 +34,15 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = mockFn();
 });
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
+  jest.clearAllMocks();
+  restoreGlobals();
 });
 function SearchFixture({
-  onSearch = vi.fn(),
+  onSearch = mockFn(),
 }: {
   onSearch?: (value: string) => void;
 }) {
@@ -58,7 +66,7 @@ it("搜索入口使用共享图标按钮，保留可访问名称", () => {
   expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+K Control+K");
 });
 it("官方 Command 输入不请求，选择搜索去除空白，清除恢复列表", async () => {
-  const onSearch = vi.fn();
+  const onSearch = mockFn();
   render(<SearchFixture onSearch={onSearch} />);
   const input = await openSearch();
   fireEvent.change(input, { target: { value: "  真实画布  " } });
@@ -70,7 +78,7 @@ it("官方 Command 输入不请求，选择搜索去除空白，清除恢复列�
   expect(onSearch).toHaveBeenLastCalledWith("");
 });
 it("手机弹窗提交后返回按钮焦点，再打开保留输入，Escape 关闭", async () => {
-  const onSearch = vi.fn();
+  const onSearch = mockFn();
   render(<SearchFixture onSearch={onSearch} />);
   const trigger = screen.getByRole("button", { name: "搜索画布" });
   trigger.focus();
@@ -91,7 +99,7 @@ it("手机弹窗提交后返回按钮焦点，再打开保留输入，Escape 关
 it.each(["metaKey", "ctrlKey"])(
   "%s + K 唤起；组合输入不提交，卸载后移除监听",
   async (modifier) => {
-    const onSearch = vi.fn();
+    const onSearch = mockFn();
     const view = render(<SearchFixture onSearch={onSearch} />);
     fireEvent.keyDown(document, { key: "k", [modifier]: true });
     const input = await screen.findByRole("combobox");
@@ -126,8 +134,8 @@ it("其他弹窗打开或搜索禁用时不抢占快捷键", () => {
     <ProductSearch
       search={{
         value: "",
-        onValueChange: vi.fn(),
-        onSearch: vi.fn(),
+        onValueChange: mockFn(),
+        onSearch: mockFn(),
         label: "搜索资产",
         disabled: true,
       }}

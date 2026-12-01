@@ -1,4 +1,5 @@
 allowBuilds:
+  '@parcel/watcher': false
   '@google/genai': false
   esbuild: true
   protobufjs: false
@@ -12,7 +13,6 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/google@4.0.126'
   - '@ai-sdk/openai@4.0.123'
   - '@mastra/core@1.86.0'
-  - '@mastra/evals@1.10.12'
   - '@mastra/langfuse@1.7.2'
   - '@mastra/mcp@2.11.0'
   - '@mastra/memory@1.41.3'

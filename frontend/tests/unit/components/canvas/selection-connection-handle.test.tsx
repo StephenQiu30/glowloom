@@ -1,11 +1,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { CanvasSelectionToolbar } from "@/components/canvas-editor/controls/canvas-selection-toolbar.tsx";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (selector: (state: { theme: string }) => unknown) =>
     selector({ theme: "dark" }),
 }));
+
+const { CanvasSelectionToolbar } =
+  require("@/components/canvas-editor/controls/canvas-selection-toolbar.tsx") as typeof import("@/components/canvas-editor/controls/canvas-selection-toolbar.tsx");
+
 const nodes: CanvasNodeData[] = [
   {
     id: "a",
@@ -30,8 +37,8 @@ const props = {
   showToolbar: true,
   canGroup: false,
   canUngroup: false,
-  onGroup: vi.fn(),
-  onUngroup: vi.fn(),
+  onGroup: mockFn(),
+  onUngroup: mockFn(),
 };
 afterEach(cleanup);
 it.each([0.25, 0.71, 1, 1.36])(
@@ -41,7 +48,7 @@ it.each([0.25, 0.71, 1, 1.36])(
       <CanvasSelectionToolbar
         {...props}
         viewport={{ ...props.viewport, k }}
-        onConnectStart={vi.fn()}
+        onConnectStart={mockFn()}
       />,
     );
     const host = container.querySelector<HTMLElement>(
@@ -76,8 +83,8 @@ it.each([0.25, 0.71, 1, 1.36])(
   },
 );
 it("dispatches the primary pointer once and preserves keyboard activation", () => {
-  const start = vi.fn(),
-    canvasDown = vi.fn();
+  const start = mockFn(),
+    canvasDown = mockFn();
   const { container } = render(
     <div onPointerDown={canvasDown}>
       <CanvasSelectionToolbar {...props} onConnectStart={start} />
@@ -100,7 +107,11 @@ it.each([{ readOnly: true }, { showToolbar: false }])(
   "hides aggregate when unavailable %j",
   (state) => {
     render(
-      <CanvasSelectionToolbar {...props} {...state} onConnectStart={vi.fn()} />,
+      <CanvasSelectionToolbar
+        {...props}
+        {...state}
+        onConnectStart={mockFn()}
+      />,
     );
     expect(
       screen.queryByRole("button", { name: "为选中节点创建后接节点" }),
@@ -114,7 +125,7 @@ it.each([0.25, 0.71, 1, 1.36])(
       <CanvasSelectionToolbar
         {...props}
         viewport={{ ...props.viewport, k }}
-        onConnectStart={vi.fn()}
+        onConnectStart={mockFn()}
       />,
     );
     const host = container.querySelector<HTMLElement>(

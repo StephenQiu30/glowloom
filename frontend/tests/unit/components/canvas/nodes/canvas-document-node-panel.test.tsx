@@ -1,39 +1,51 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { CanvasDocumentNodePanel } from "@/components/canvas-editor/nodes/canvas-document-node-panel.tsx";
 import type { CanvasDocumentIntegration } from "@/components/canvas-editor/types/canvas-document-integration.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-vi.mock("@/components/canvas/runtime/hooks/use-copy-text", () => ({
-  useCopyText: () => vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/hooks/use-copy-text", () => ({
+  useCopyText: () => mockFn(),
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/parameters/canvas-model-select.tsx",
   () => ({
     CanvasModelSelect: () => null,
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/parameters/canvas-generation-parameters.tsx",
   () => ({
     CanvasGenerationParameters: () => null,
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/hooks/use-canvas-reference-previews.ts",
   () => ({
     useCanvasReferencePreviews: () => ({ references: [] }),
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/nodes/canvas-node-reference-bar.tsx",
   () => ({
     CanvasNodeReferenceBar: () => null,
   }),
 );
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-input.tsx",
   () => ({ RichTextInput: () => <div>提示词编辑器</div> }),
 );
+
+const { CanvasDocumentNodePanel } =
+  require("@/components/canvas-editor/nodes/canvas-document-node-panel.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-document-node-panel.tsx");
+
 afterEach(cleanup);
 const node: CanvasNodeData = {
   id: "node",
@@ -61,16 +73,16 @@ const generation: CanvasDocumentIntegration["generation"] = {
   ready: true,
   runs: [],
   submitting: [],
-  generate: vi.fn(),
-  refresh: vi.fn(),
+  generate: mockFn(),
+  refresh: mockFn(),
 };
 it("未注入正式生成服务时即使选了模型也禁用，明确说明原因", () => {
-  const submit = vi.fn();
+  const submit = mockFn();
   render(
     <CanvasDocumentNodePanel
       node={node}
-      onChange={vi.fn()}
-      onClose={vi.fn()}
+      onChange={mockFn()}
+      onClose={mockFn()}
       onGenerate={submit}
     />,
   );
@@ -81,13 +93,13 @@ it("未注入正式生成服务时即使选了模型也禁用，明确说明原�
   expect(submit).not.toHaveBeenCalled();
 });
 it("就绪服务只允许有效提示词提交，空格不能触发任务", () => {
-  const submit = vi.fn();
+  const submit = mockFn();
   const view = render(
     <CanvasDocumentNodePanel
       node={{ ...node, metadata: { prompt: "   " } }}
       generation={generation}
-      onChange={vi.fn()}
-      onClose={vi.fn()}
+      onChange={mockFn()}
+      onClose={mockFn()}
       onGenerate={submit}
     />,
   );
@@ -98,11 +110,11 @@ it("就绪服务只允许有效提示词提交，空格不能触发任务", () =
     <CanvasDocumentNodePanel
       node={node}
       generation={generation}
-      onChange={vi.fn()}
-      onClose={vi.fn()}
+      onChange={mockFn()}
+      onClose={mockFn()}
       onGenerate={submit}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "生成" }));
-  expect(submit).toHaveBeenCalledOnce();
+  expect(submit).toHaveBeenCalledTimes(1);
 });

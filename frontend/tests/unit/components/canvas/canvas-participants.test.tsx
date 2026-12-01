@@ -9,37 +9,44 @@ import {
 } from "@testing-library/react";
 import { Activity, StrictMode, Suspense } from "react";
 import { mutate } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  CanvasParticipants,
-  participantUserIDs,
-} from "@/components/canvas-editor/canvas-participants.tsx";
 import type {
   CanvasYjsLiveSession,
   YjsPeer,
 } from "@/components/canvas/yjs-live-session";
 
-const mocks = vi.hoisted(() => ({
-  list: vi.fn(),
-  avatar: vi.fn(),
-  ownAvatar: vi.fn(),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
+  list: mockFn(),
+  avatar: mockFn(),
+  ownAvatar: mockFn(),
   spaces: [{ id: "scope", team_id: "team" }],
   session: {
     actor: { id: "a", display_name: "真实甲", avatar_asset_id: "" },
     session_id: "session-a",
   },
-}));
-vi.mock("@/components/auth/session", () => ({
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => mocks.session,
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({ spaces: mocks.spaces }),
 }));
-vi.mock("@/api/identity", () => ({
+
+jest.doMock("@/api/identity", () => ({
   listTeamMembers: mocks.list,
   teamMemberAvatar: mocks.avatar,
 }));
-vi.mock("@/api/media", () => ({ getMyAvatar: mocks.ownAvatar }));
+
+jest.doMock("@/api/media", () => ({ getMyAvatar: mocks.ownAvatar }));
+
+const { CanvasParticipants, participantUserIDs } =
+  require("@/components/canvas-editor/canvas-participants.tsx") as typeof import("@/components/canvas-editor/canvas-participants.tsx");
+
 let peers: YjsPeer[];
 const subscribers = new Set<() => void>();
 const client = {
@@ -63,7 +70,7 @@ function view(connected = true) {
   );
 }
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   mocks.session = {
     actor: { id: "a", display_name: "真实甲", avatar_asset_id: "" },
     session_id: crypto.randomUUID(),

@@ -1,4 +1,3 @@
-import { render, findFeedback } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -6,22 +5,26 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SubjectEditor } from "@/components/subjects/subject-editor";
-import { RequestError, setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  create: vi.fn(),
-  update: vi.fn(),
-  get: vi.fn(),
-  refs: vi.fn(),
-}));
-vi.mock("@/api/bible", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  create: mockFn(),
+  update: mockFn(),
+  get: mockFn(),
+  refs: mockFn(),
+}))();
+
+jest.doMock("@/api/bible", () => ({
   createBibleEntry: api.create,
   updateBibleEntry: api.update,
   getBibleEntry: api.get,
   replaceBibleReferences: api.refs,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>参考图</span>,
   ProjectMediaPicker: ({
     onSelect,
@@ -35,6 +38,14 @@ vi.mock("@/components/media/project-media", () => ({
     </button>
   ),
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { SubjectEditor } =
+  require("@/components/subjects/subject-editor") as typeof import("@/components/subjects/subject-editor");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = "11111111-1111-4111-8111-111111111111",
   id = "22222222-2222-4222-8222-222222222222",
   version = "33333333-3333-4333-8333-333333333333",
@@ -58,7 +69,9 @@ const detail = {
     },
   },
 };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 afterEach(() => {
   cleanup();
   setCreationScope(null);
@@ -104,7 +117,7 @@ it("参考图保存断网后继续原主体，不再创建新身份或换请求�
       revision: 2,
       version_id: version,
     });
-  const saved = vi.fn();
+  const saved = mockFn();
   render(
     <SubjectEditor
       projectID={project}
@@ -121,8 +134,8 @@ it("参考图保存断网后继续原主体，不再创建新身份或换请求�
   fireEvent.click(screen.getByRole("button", { name: "保存主体" }));
   await findFeedback();
   fireEvent.click(screen.getByRole("button", { name: "重试原保存" }));
-  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(api.create).toHaveBeenCalledOnce();
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  expect(api.create).toHaveBeenCalledTimes(1);
   expect(api.refs).toHaveBeenCalledTimes(2);
   expect(api.refs.mock.calls[0]).toEqual(api.refs.mock.calls[1]);
 });
@@ -148,8 +161,8 @@ it.each([
     api.create.mockResolvedValueOnce(receipt);
     api.get.mockReturnValueOnce(read.promise);
   }
-  const saved = vi.fn();
-  const close = vi.fn();
+  const saved = mockFn();
+  const close = mockFn();
   const view = render(
     <SubjectEditor
       projectID={project}
@@ -164,10 +177,10 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "选择主体参考图" }));
   fireEvent.click(screen.getByText("测试素材"));
   fireEvent.click(screen.getByRole("button", { name: "保存主体" }));
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   const signal = api.create.mock.calls[0][2].signal;
   if (stage === "详情回读") {
-    await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
     expect(api.get.mock.calls[0][1].signal).toBe(signal);
   }
   await act(async () => {
@@ -180,7 +193,7 @@ it.each([
   expect(api.refs).not.toHaveBeenCalled();
   expect(signal.aborted).toBe(true);
   expect(saved).not.toHaveBeenCalled();
-  if (leave === "空间切换") expect(close).toHaveBeenCalledOnce();
+  if (leave === "空间切换") expect(close).toHaveBeenCalledTimes(1);
 });
 
 it.each(["location", "prop"] as const)(
@@ -198,7 +211,7 @@ it.each(["location", "prop"] as const)(
       version_id: version,
     });
     api.get.mockResolvedValue(result);
-    const saved = vi.fn();
+    const saved = mockFn();
     render(
       <SubjectEditor
         projectID={project}
@@ -211,12 +224,12 @@ it.each(["location", "prop"] as const)(
       target: { value: "主体" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存主体" }));
-    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-    expect(api.create).toHaveBeenCalledOnce();
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(api.create).toHaveBeenCalledTimes(1);
   },
 );
 it("清空已有描述后按真实 omitempty 回执完成保存", async () => {
-  const saved = vi.fn();
+  const saved = mockFn();
   const initial = {
     ...detail,
     head: { ...detail.head, kind: "prop" as const },
@@ -249,5 +262,5 @@ it("清空已有描述后按真实 omitempty 回执完成保存", async () => {
     target: { value: "" },
   });
   fireEvent.click(screen.getByRole("button", { name: "保存主体" }));
-  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
 });

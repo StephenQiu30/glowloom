@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
 import { nativeTextEdit } from "@/components/generation/text-input-intent";
+
+import { expect, it } from "@jest/globals";
+
 it("uses the real selection when duplicate characters are indistinguishable", () => {
   expect(
     nativeTextEdit(

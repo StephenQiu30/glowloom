@@ -5,12 +5,16 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { CanvasVideoPlayer } from "@/components/canvas-editor/nodes/canvas-video-player.tsx";
 import {
   CanvasNodeType,
   type CanvasNodeData,
 } from "@/components/canvas-editor/types/canvas.ts";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
 const node: CanvasNodeData = {
   id: "video-test",
   type: CanvasNodeType.Video,
@@ -22,11 +26,13 @@ const node: CanvasNodeData = {
 };
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 it("播放入口不触发节点拖动，播放后使用原生控件，结束后恢复入口", () => {
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  const drag = vi.fn();
+  const play = jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue();
+  const drag = mockFn();
   render(
     <div onPointerDown={drag}>
       <CanvasVideoPlayer node={node} />
@@ -38,7 +44,7 @@ it("播放入口不触发节点拖动，播放后使用原生控件，结束后�
   fireEvent.pointerDown(trigger);
   fireEvent.click(trigger);
   expect(drag).not.toHaveBeenCalled();
-  expect(play).toHaveBeenCalledOnce();
+  expect(play).toHaveBeenCalledTimes(1);
   fireEvent.play(video);
   expect(video.controls).toBe(true);
   expect(screen.queryByRole("button", { name: "播放视频" })).toBeNull();
@@ -46,8 +52,10 @@ it("播放入口不触发节点拖动，播放后使用原生控件，结束后�
   expect(screen.getByRole("button", { name: "播放视频" })).toBeTruthy();
 });
 it("媒体失败呈现重试，并保留续播位置", () => {
-  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
-  const load = vi
+  const play = jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockResolvedValue();
+  const load = jest
     .spyOn(HTMLMediaElement.prototype, "load")
     .mockImplementation(() => {});
   render(<CanvasVideoPlayer node={node} />);
@@ -56,8 +64,8 @@ it("媒体失败呈现重试，并保留续播位置", () => {
   fireEvent.error(video);
   expect(screen.queryByRole("status")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重试播放视频" }));
-  expect(load).toHaveBeenCalledOnce();
-  expect(play).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(play).toHaveBeenCalledTimes(1);
   Object.defineProperty(video, "duration", { value: 12 });
   fireEvent.loadedMetadata(video);
   expect(video.currentTime).toBe(5);
@@ -81,10 +89,10 @@ it("替换视频后重置播放状态，不继承旧媒体的错误与进度", (
 });
 
 it("播放按钮与原生视频控件隔离鼠标、双击和快捷键，不拖动或打开节点编辑", () => {
-  const mouse = vi.fn(),
-    key = vi.fn(),
-    double = vi.fn();
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  const mouse = mockFn(),
+    key = mockFn(),
+    double = mockFn();
+  jest.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   render(
     <div onMouseDown={mouse} onKeyDown={key} onDoubleClick={double}>
       <CanvasVideoPlayer node={node} />
@@ -104,9 +112,11 @@ it("播放按钮与原生视频控件隔离鼠标、双击和快捷键，不拖�
 });
 
 it("开始播放后立刻暂停导致的 AbortError 不显示媒体损坏提示", async () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(
-    new DOMException("play interrupted by pause", "AbortError"),
-  );
+  jest
+    .spyOn(HTMLMediaElement.prototype, "play")
+    .mockRejectedValue(
+      new DOMException("play interrupted by pause", "AbortError"),
+    );
   render(<CanvasVideoPlayer node={node} />);
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "播放视频" }));

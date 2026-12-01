@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { GenerationToolbarParameters } from "@/components/generation/generation-toolbar-parameters";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 it("数量独立选择，保留模型上限和其他参数且不提交表单", async () => {
-  const change = vi.fn(),
-    submit = vi.fn();
+  const change = mockFn(),
+    submit = mockFn();
   render(
     <form onSubmit={submit}>
       <GenerationToolbarParameters

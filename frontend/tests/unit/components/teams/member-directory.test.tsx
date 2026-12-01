@@ -1,15 +1,24 @@
-import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { MemberDirectory } from "@/components/teams/member-directory";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "self" } }),
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { MemberDirectory } =
+  require("@/components/teams/member-directory") as typeof import("@/components/teams/member-directory");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 const team = {
   id: "team",
   name: "Team",
@@ -33,11 +42,14 @@ const member = {
 };
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("角色变更使用成员版本，管理员转交使用团队版本并保留同一幂等键", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [member], next_cursor: "" });
-  const choose = vi.fn();
+  mockedFunction(request).mockResolvedValue({
+    items: [member],
+    next_cursor: "",
+  });
+  const choose = mockFn();
   render(<MemberDirectory team={team} reload={0} onAction={choose} />);
   fireEvent.click(await screen.findByText("设为管理员"));
   const role = choose.mock.calls.at(-1)![0];
@@ -65,12 +77,15 @@ it("角色变更使用成员版本，管理员转交使用团队版本并保留�
   );
 });
 it("普通成员目录不显示管理动作，即使列表含有可见版本字段", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [member], next_cursor: "" });
+  mockedFunction(request).mockResolvedValue({
+    items: [member],
+    next_cursor: "",
+  });
   render(
     <MemberDirectory
       team={{ ...team, role: "member", capabilities: ["members:read"] }}
       reload={0}
-      onAction={vi.fn()}
+      onAction={mockFn()}
     />,
   );
   await screen.findByText(/Other/);
@@ -79,11 +94,11 @@ it("普通成员目录不显示管理动作，即使列表含有可见版本字�
 });
 
 it("降级团队管理员发送 member，独立于全局 creator 身份", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     items: [{ ...member, role: "team_admin" }],
     next_cursor: "",
   });
-  const choose = vi.fn();
+  const choose = mockFn();
   render(<MemberDirectory team={team} reload={0} onAction={choose} />);
   fireEvent.click(await screen.findByText("改为普通成员"));
   await choose.mock.calls

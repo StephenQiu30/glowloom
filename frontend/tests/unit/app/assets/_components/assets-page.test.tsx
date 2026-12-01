@@ -7,26 +7,22 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ReferenceAssetsPage as AssetsPage,
-  ReferenceAssetsPanel,
-} from "@/app/assets/_components/assets-page";
-import { request, RequestError } from "@/lib/request";
 
-// Isolated transport tests. These responses never enter the running application.
-const actor = "11111111-1111-4111-8111-111111111111";
-const library = "22222222-2222-4222-8222-222222222222";
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../../test-mocks";
+
+const state = (() => ({
   session: null as { actor: { id: string } } | null,
-  login: vi.fn(),
+  login: mockFn(),
   search: null as {
     onSearch: (value: string) => void;
     onValueChange: (value: string) => void;
     value: string;
   } | null,
-}));
-vi.mock("@/components/layout/page-layout", () => ({
+}))();
+
+jest.doMock("@/components/layout/page-layout", () => ({
   PageLayout: ({
     children,
     search,
@@ -38,16 +34,28 @@ vi.mock("@/components/layout/page-layout", () => ({
     return children;
   },
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
+
+jest.doMock("@/components/layout/basic-layout", () => ({
   useLoginDialog: () => state.login,
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => state.session,
 }));
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { ReferenceAssetsPage: AssetsPage, ReferenceAssetsPanel } =
+  require("@/app/assets/_components/assets-page") as typeof import("@/app/assets/_components/assets-page");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
+// Isolated transport tests. These responses never enter the running application.
+const actor = "11111111-1111-4111-8111-111111111111";
+const library = "22222222-2222-4222-8222-222222222222";
 const emptyPage = {
   current_actor_id: actor,
   current_org_id: library,
@@ -63,10 +71,10 @@ const emptyPage = {
   folder_counts: {},
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   window.history.replaceState({}, "", "/assets");
   state.session = { actor: { id: actor } };
-  vi.mocked(request).mockReset().mockResolvedValue(emptyPage);
+  mockedFunction(request).mockReset().mockResolvedValue(emptyPage);
 });
 afterEach(cleanup);
 
@@ -143,7 +151,7 @@ it("收藏预览中的素材后保持弹窗并更新操作状态", async () => {
     updated_at: "2026-10-23T00:00:00Z",
   };
   let saved = false;
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url.endsWith("/commands")) {
       saved = true;
       return {
@@ -179,7 +187,7 @@ it("未登录参考素材保留返回资产入口，不读取私人接口", () =
     screen.getByRole("button", { name: "上传素材" }).hasAttribute("disabled"),
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "登录 / 注册" }));
-  expect(state.login).toHaveBeenCalledOnce();
+  expect(state.login).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("共 0 个素材")).toBeNull();
 });
 
@@ -210,7 +218,7 @@ it("请求成功后才显示真实空库，最近30天参数发送到生成的�
 });
 
 it("读取失败与空库不同，重试重新访问真实接口", async () => {
-  vi.mocked(request).mockRejectedValueOnce(
+  mockedFunction(request).mockRejectedValueOnce(
     new RequestError("unavailable", 503),
   );
   render(<AssetsPage />);
@@ -222,14 +230,14 @@ it("读取失败与空库不同，重试重新访问真实接口", async () => {
 });
 
 it("拒绝跨账号回执并在接口返回401时回到登录引导", async () => {
-  vi.mocked(request).mockResolvedValueOnce({
+  mockedFunction(request).mockResolvedValueOnce({
     ...emptyPage,
     current_actor_id: library,
   });
   render(<AssetsPage />);
   await screen.findByText("无法读取素材");
   expect(screen.queryByText("这里还没有素材")).toBeNull();
-  vi.mocked(request).mockRejectedValueOnce(
+  mockedFunction(request).mockRejectedValueOnce(
     new RequestError("unauthenticated", 401),
   );
   fireEvent.click(screen.getByRole("button", { name: "重试读取素材" }));
@@ -245,7 +253,7 @@ it("参考素材不再包含误导的项目生成历史页签", async () => {
 });
 
 it("创建文件夹携带库版本和幂等键，成功后重新读取列表", async () => {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url.endsWith("/commands") ? { ...emptyPage, revision: 2 } : emptyPage,
   );
   render(<AssetsPage />);
@@ -274,9 +282,9 @@ it("创建文件夹携带库版本和幂等键，成功后重新读取列表", a
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url === "/api/media/library"),
+    mockedFunction(request).mock.calls.filter(
+      ([url]) => url === "/api/media/library",
+    ),
   ).toHaveLength(2);
 });
 
@@ -290,7 +298,7 @@ it("独立参考素材按游标续载，保留已展示素材和批量选择", a
     catalog_state: "active",
     updated_at: "2026-10-19T00:00:00Z",
   });
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url !== "/api/media/library") return {};
     const next = (options?.params as { cursor?: string })?.cursor === "more";
     return {
@@ -374,7 +382,9 @@ it("收藏统一从筛选菜单开启，返回保留类型和时间且不修改�
   );
   expect(screen.queryByRole("button", { name: "返回素材" })).toBeNull();
   expect(
-    vi.mocked(request).mock.calls.every(([url]) => !url.endsWith("/commands")),
+    mockedFunction(request).mock.calls.every(
+      ([url]) => !url.endsWith("/commands"),
+    ),
   ).toBe(true);
 });
 
@@ -382,7 +392,7 @@ it("收藏加载中和失败后均可返回，菜单取消后恢复筛选入口"
   render(<AssetsPage />);
   await screen.findByText("这里还没有素材");
   let fail!: (reason: unknown) => void;
-  vi.mocked(request).mockImplementationOnce(
+  mockedFunction(request).mockImplementationOnce(
     () =>
       new Promise((_, reject) => {
         fail = reject;
@@ -431,7 +441,7 @@ it("从回收站切换收藏时恢复活动素材范围", async () => {
 });
 
 it("关闭素材预览恢复到打开它的封面按钮", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...emptyPage,
     total: 1,
     items: [
@@ -498,7 +508,7 @@ it.each(["success", "retry", "reopen"])(
     let uploaded = false;
     let uploadedID = id;
     let attempts = 0;
-    vi.mocked(request).mockImplementation(async (url) => {
+    mockedFunction(request).mockImplementation(async (url) => {
       if (url.endsWith("/uploads")) {
         uploaded = true;
         return { asset: { id: uploadedID } };
@@ -553,12 +563,12 @@ it.each(["success", "retry", "reopen"])(
       fireEvent.click(screen.getByRole("button", { name: "上传" }));
     }
     await screen.findByText("素材上传成功");
-    const uploads = vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url.endsWith("/uploads"));
-    const commands = vi
-      .mocked(request)
-      .mock.calls.filter(([url]) => url.endsWith("/commands"));
+    const uploads = mockedFunction(request).mock.calls.filter(([url]) =>
+      url.endsWith("/uploads"),
+    );
+    const commands = mockedFunction(request).mock.calls.filter(([url]) =>
+      url.endsWith("/commands"),
+    );
     expect(uploads).toHaveLength(mode === "reopen" ? 2 : 1);
     expect(commands).toHaveLength(mode === "success" ? 1 : 2);
     if (mode === "retry") expect(commands[1]).toEqual(commands[0]);

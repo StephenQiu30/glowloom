@@ -379,7 +379,7 @@ export function ConversationWorkspace({
           <div
             role="group"
             aria-label="推荐技能"
-            className="mt-3 flex flex-wrap gap-2"
+            className="mt-3 flex flex-wrap justify-center gap-2"
           >
             {suggestedSkills.map((skill) => {
               const selected = c.settings.skills.some((pin) =>
@@ -388,7 +388,7 @@ export function ConversationWorkspace({
               return (
                 <Button
                   key={`${skill.skill_id}/${skill.version}`}
-                  variant="outline"
+                  variant={selected ? "secondary" : "outline"}
                   size="skill"
                   className="max-md:min-h-11"
                   aria-pressed={selected}
@@ -405,7 +405,10 @@ export function ConversationWorkspace({
                     composer.current?.focusPrompt();
                   }}
                 >
-                  {skill.name || "创作技能"}
+                  <span>
+                    <span aria-hidden="true">/ </span>
+                    {skill.name || "创作技能"}
+                  </span>
                 </Button>
               );
             })}

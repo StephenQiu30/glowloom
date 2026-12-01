@@ -6,20 +6,23 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UnifiedSubjectEditor } from "@/components/subjects/unified-editor";
-import { RequestError, setCreationScope } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-const api = vi.hoisted(() => ({
-  create: vi.fn(),
-  update: vi.fn(),
-  get: vi.fn(),
-  voiceOptions: vi.fn(),
-  voiceCreate: vi.fn(),
-  voiceGet: vi.fn(),
-  voiceCommand: vi.fn(),
-}));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  create: mockFn(),
+  update: mockFn(),
+  get: mockFn(),
+  voiceOptions: mockFn(),
+  voiceCreate: mockFn(),
+  voiceGet: mockFn(),
+  voiceCommand: mockFn(),
+}))();
+
+jest.doMock("@/api/subjects", () => ({
   createSubject: api.create,
   updateSubject: api.update,
   getSubject: api.get,
@@ -28,10 +31,12 @@ vi.mock("@/api/subjects", () => ({
   getSubjectVoiceJob: api.voiceGet,
   getSubjectVoiceCommand: api.voiceCommand,
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: ({ label }: { label: string }) => <span>{label}</span>,
 }));
-vi.mock("@/components/subjects/unified-source-upload", () => ({
+
+jest.doMock("@/components/subjects/unified-source-upload", () => ({
   UnifiedSubjectSourceUpload: ({
     initialFile,
     allowedKinds,
@@ -44,7 +49,8 @@ vi.mock("@/components/subjects/unified-source-upload", () => ({
     </div>
   ),
 }));
-vi.mock("@/components/subjects/unified-source-picker", () => ({
+
+jest.doMock("@/components/subjects/unified-source-picker", () => ({
   UnifiedSubjectSourcePicker: ({
     onSelect,
   }: {
@@ -65,6 +71,12 @@ vi.mock("@/components/subjects/unified-source-picker", () => ({
     </button>
   ),
 }));
+
+const { UnifiedSubjectEditor } =
+  require("@/components/subjects/unified-editor") as typeof import("@/components/subjects/unified-editor");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actorID = "11111111-1111-4111-8111-111111111111",
   scopeID = "22222222-2222-4222-8222-222222222222";
 const initial: UnifiedSubject = {
@@ -88,7 +100,7 @@ const initial: UnifiedSubject = {
   updated_at: "2026-10-28T00:00:00Z",
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   api.voiceOptions.mockResolvedValue({
     current_actor_id: actorID,
     current_scope_id: scopeID,
@@ -99,21 +111,21 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 it("普通未保存修改直接关闭，不提交也不增加离开确认", () => {
-  const onClose = vi.fn();
+  const onClose = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
       onClose={onClose}
-      onSaved={vi.fn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByRole("textbox", { name: "描述" }), {
     target: { value: "未保存" },
   });
   fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledTimes(1);
   expect(api.update).not.toHaveBeenCalled();
   expect(screen.queryByText("离开主体设置？")).toBeNull();
 });
@@ -123,13 +135,13 @@ it("未知保存结果冻结原请求，重试同键并回读，不重复创建"
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValueOnce(saved);
   api.get.mockResolvedValue(saved);
-  const onSaved = vi.fn();
+  const onSaved = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSaved={onSaved}
     />,
   );
@@ -158,13 +170,13 @@ it("同revision和version的回读事实不一致不能报告保存成功", asyn
       binding_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     },
   });
-  const done = vi.fn();
+  const done = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSaved={done}
     />,
   );
@@ -182,13 +194,13 @@ it("写入已接受但回读失败，重试只核对已保存的版本", async (
   api.get
     .mockRejectedValueOnce(new RequestError("subject_not_found", 404))
     .mockResolvedValueOnce(saved);
-  const onSaved = vi.fn();
+  const onSaved = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSaved={onSaved}
     />,
   );
@@ -196,7 +208,7 @@ it("写入已接受但回读失败，重试只核对已保存的版本", async (
   fireEvent.click(await screen.findByRole("button", { name: "重试原保存" }));
   await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
   expect(api.get).toHaveBeenCalledTimes(2);
-  expect(api.update).toHaveBeenCalledOnce();
+  expect(api.update).toHaveBeenCalledTimes(1);
 });
 it("并发冲突保留输入，核对最新revision后再原子保存", async () => {
   api.update.mockRejectedValueOnce(new RequestError("revision_conflict", 409));
@@ -206,8 +218,8 @@ it("并发冲突保留输入，核对最新revision后再原子保存", async ()
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("名称"), {
@@ -241,19 +253,19 @@ it("请求空间切换后，旧保存回执不会发起回读或发布成功", a
   const saved = { ...initial, revision: 2 };
   api.update.mockReturnValueOnce(response.promise);
   api.get.mockResolvedValue(saved);
-  const onSaved = vi.fn();
+  const onSaved = mockFn();
   try {
     render(
       <UnifiedSubjectEditor
         actorID={actorID}
         scopeID={scopeID}
         initial={initial}
-        onClose={vi.fn()}
+        onClose={mockFn()}
         onSaved={onSaved}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-    expect(api.update).toHaveBeenCalledOnce();
+    expect(api.update).toHaveBeenCalledTimes(1);
     await act(async () => {
       setCreationScope("77777777-7777-4777-8777-777777777777");
       response.resolve(saved);
@@ -262,7 +274,7 @@ it("请求空间切换后，旧保存回执不会发起回读或发布成功", a
     expect(onSaved).not.toHaveBeenCalled();
     expect(api.update.mock.calls[0][2].signal.aborted).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "重试原保存" }));
-    expect(api.update).toHaveBeenCalledOnce();
+    expect(api.update).toHaveBeenCalledTimes(1);
   } finally {
     setCreationScope(null);
   }
@@ -273,8 +285,8 @@ it("主参考移除后保存不可用，名称20计数无独立详情步骤", ()
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   expect(screen.getByRole("heading", { name: "设置主体" })).toBeTruthy();
@@ -298,8 +310,8 @@ it.each([
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("名称"), { target: { value: name } });
@@ -313,12 +325,12 @@ it("不选择项目或类别就以完整设置原子创建，成功后回读", a
   const created = { ...initial, description: "" };
   api.create.mockResolvedValue(created);
   api.get.mockResolvedValue(created);
-  const onSaved = vi.fn();
+  const onSaved = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSaved={onSaved}
     />,
   );
@@ -352,8 +364,8 @@ it("主参考本地拖入进入独立上传流程，上传结束前保存禁用"
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   const file = new File(["image"], "本地参考.png", { type: "image/png" });
@@ -375,8 +387,8 @@ it("添加音色菜单读取真实配置，不可用时显示业务提示", asyn
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.pointerDown(screen.getByRole("button", { name: "添加音色" }), {
@@ -389,7 +401,7 @@ it("添加音色菜单读取真实配置，不可用时显示业务提示", asyn
   expect(screen.queryByRole("menuitem", { name: "从资产添加" })).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "智能配音" }));
   expect(await screen.findByText("智能配音暂不可用")).toBeTruthy();
-  expect(api.voiceOptions).toHaveBeenCalledOnce();
+  expect(api.voiceOptions).toHaveBeenCalledTimes(1);
   expect(api.voiceCreate).not.toHaveBeenCalled();
   expect(api.create).not.toHaveBeenCalled();
   expect(api.update).not.toHaveBeenCalled();
@@ -437,8 +449,8 @@ it("智能配音中保留原音色与表单并禁保存，正式音频成功后�
       actorID={actorID}
       scopeID={scopeID}
       initial={{ ...initial, voice: oldVoice }}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("名称"), {
@@ -449,7 +461,7 @@ it("智能配音中保留原音色与表单并禁保存，正式音频成功后�
     ctrlKey: false,
   });
   fireEvent.click(await screen.findByRole("menuitem", { name: "智能配音" }));
-  await waitFor(() => expect(api.voiceCreate).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.voiceCreate).toHaveBeenCalledTimes(1));
   expect(screen.getByText("原音色")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "移除音色" })).toBeNull();
   expect(screen.getByRole("button", { name: "保存" })).toHaveProperty(
@@ -501,7 +513,7 @@ it("智能配音中保留原音色与表单并禁保存，正式音频成功后�
   api.update.mockResolvedValue(saved);
   api.get.mockResolvedValue(saved);
   fireEvent.click(screen.getByRole("button", { name: "保存" }));
-  await waitFor(() => expect(api.update).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
   expect(api.update.mock.calls[0][1].voice).toEqual({
     name: "智能配音1",
     asset_id: asset,
@@ -512,13 +524,13 @@ it("类型选择随名称及参考原子保存，并要求回读一致", async (
   const saved = { ...initial, revision: 2, type: "product" as const };
   api.update.mockResolvedValue(saved);
   api.get.mockResolvedValue(saved);
-  const onSaved = vi.fn();
+  const onSaved = mockFn();
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onSaved={onSaved}
     />,
   );

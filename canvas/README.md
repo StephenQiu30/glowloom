@@ -19,7 +19,7 @@ React、Tiptap、ProseMirror、Yjs 的实例一致性由前端包边界测试检
 验证命令：
 
 - `canvas/` 运行 `pnpm typecheck`、`pnpm check`、`pnpm test`。
-- `frontend/` 运行 `pnpm exec eslint src/components/canvas-editor src/components/canvas`、`pnpm exec vitest run` 和 `GLOWLOOM_BACKEND_ORIGIN=<内部后端地址> pnpm exec next build --webpack`，构建后运行 `node --test tests/production/standalone-live-proxy.mjs`。
+- `frontend/` 运行 `pnpm exec eslint src/components/canvas-editor src/components/canvas`、`pnpm test` 和 `GLOWLOOM_BACKEND_ORIGIN=<内部后端地址> pnpm exec next build --webpack`，构建后运行 `node --test tests/production/standalone-live-proxy.mjs`。
 - 独立交互夹具：在 frontend 执行 `pnpm canvas:browser`，打开 `/tests/browser/canvas.html`。夹具使用合成数据，不代表真实身份、供应商或生产接受。
 
 存储评估见[SQLite 调研](../workspace/content/research/58-2026-11-16-画布存储压力与SQLite适配评估.md)，实际验证见[计划13](../workspace/content/plan/13-画布编辑与素材实施计划.md)。

@@ -1,23 +1,34 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { getSubjectVersion } from "@/api/subjects";
-import { setCreationScope } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-import { createCanvasAudioConnector } from "@/components/canvas/lib/canvas-audio-connection";
-import {
-  createCanvasAudioConnectionDraft,
-  canvasAudioComposerForPersistence,
-  type CanvasAudioCatalogIdentity,
-  type CanvasAudioModelCatalog,
-} from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
-import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/canvas-audio-connection-preview.ts";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
-vi.mock("@/api/subjects", () => ({ getSubjectVersion: vi.fn() }));
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/api/subjects", () => ({ getSubjectVersion: mockFn() }));
+
+const { getSubjectVersion } =
+  require("@/api/subjects") as typeof import("@/api/subjects");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { createCanvasAudioConnector } =
+  require("@/components/canvas/lib/canvas-audio-connection") as typeof import("@/components/canvas/lib/canvas-audio-connection");
+import type {
+  CanvasAudioCatalogIdentity,
+  CanvasAudioModelCatalog,
+} from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
+const { createCanvasAudioConnectionDraft, canvasAudioComposerForPersistence } =
+  require("@/components/canvas-editor/lib/canvas-audio-connection-capability.ts") as typeof import("@/components/canvas-editor/lib/canvas-audio-connection-capability.ts");
+const { previewCanvasAudioConnection } =
+  require("@/components/canvas-editor/lib/canvas-audio-connection-preview.ts") as typeof import("@/components/canvas-editor/lib/canvas-audio-connection-preview.ts");
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+
 afterEach(() => {
   setCreationScope(null);
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 function fixture() {
   const identity = {
@@ -66,10 +77,10 @@ function fixture() {
     epoch = "one";
   let inputDrafts = {};
   let inputReady = true;
-  const change = vi.fn((next: CanvasEditorState) => {
+  const change = mockFn((next: CanvasEditorState) => {
     graph = next;
   });
-  const waitForSaved = vi.fn<
+  const waitForSaved = jest.fn<
     (check?: () => void, signal?: AbortSignal) => Promise<API.DocumentDTO>
   >(async () => ({
     nodes: graph.nodes.map((node) => ({
@@ -87,7 +98,7 @@ function fixture() {
     change,
     waitForSaved,
   } as unknown as CanvasYjsLiveSession;
-  const read = vi.fn<
+  const read = jest.fn<
     (
       identity: CanvasAudioCatalogIdentity,
       signal?: AbortSignal,
@@ -357,7 +368,7 @@ it.each(["valid", "scope", "version"])(
         },
       },
     };
-    vi.mocked(getSubjectVersion).mockResolvedValue(subject);
+    mockedFunction(getSubjectVersion).mockResolvedValue(subject);
     const result = f.connector.connect({
       sourceNodeIds: [source.id],
       targetNodeId: f.target.id,
@@ -464,7 +475,7 @@ it("cancels the active lookup and rejects further work from a retired connector"
   await expect(f.connector.connect(f.request)).rejects.toMatchObject({
     name: "AbortError",
   });
-  expect(f.read).toHaveBeenCalledOnce();
+  expect(f.read).toHaveBeenCalledTimes(1);
   expect(f.change).not.toHaveBeenCalled();
 });
 
@@ -488,5 +499,5 @@ it("cannot announce a save receipt that resumes after the connector context reti
   receipt.resolve(await wait());
   await result;
   expect(signal.aborted).toBe(true);
-  expect(f.change).toHaveBeenCalledOnce();
+  expect(f.change).toHaveBeenCalledTimes(1);
 });

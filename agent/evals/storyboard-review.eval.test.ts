@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
 import gold from './fixtures/storyboard-review/gold.json' with { type: 'json' };
 import sample from './fixtures/storyboard-review/candidate.json' with { type: 'json' };
 import { scoreStoryboardReview } from './storyboard-review.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 const conflict = 'inscription-visible';
 const evaluate = (candidate = structuredClone(sample)) =>

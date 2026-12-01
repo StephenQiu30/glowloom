@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -9,16 +8,16 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { RichTextEditor } from "@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx";
 
-// Tiptap scrolls its selection; JSDOM has no text-range layout.
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
-  Range.prototype.getBoundingClientRect = () => new DOMRect();
-});
-const state = vi.hoisted(() => ({ editor: null as Editor | null }));
-vi.mock("@tiptap/react", async (original) => {
-  const tiptap = await original<typeof import("@tiptap/react")>();
+import { afterEach, beforeAll, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../../../../test-mocks";
+
+const state = (() => ({ editor: null as Editor | null }))();
+
+jest.doMock("@tiptap/react", () => {
+  const tiptap =
+    jest.requireActual<typeof import("@tiptap/react")>("@tiptap/react");
   return {
     ...tiptap,
     useEditor: (...args: Parameters<typeof tiptap.useEditor>) => {
@@ -28,14 +27,23 @@ vi.mock("@tiptap/react", async (original) => {
     },
   };
 });
+
+const { RichTextEditor } =
+  require("@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx") as typeof import("@/components/canvas-editor/runtime/components/editor/rich-text/rich-text-editor.tsx");
+
+// Tiptap scrolls its selection; JSDOM has no text-range layout.
+beforeAll(() => {
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => new DOMRect();
+});
 afterEach(() => {
   cleanup();
   state.editor = null;
 });
 
 it("formats the selected text without bubbling a portal click into canvas node actions", async () => {
-  const nodeAction = vi.fn();
-  const change = vi.fn();
+  const nodeAction = mockFn();
+  const change = mockFn();
   render(
     <div onMouseDown={nodeAction} onClick={nodeAction}>
       <RichTextEditor
@@ -68,7 +76,7 @@ it("offers body and three heading levels without losing the selected text", asyn
       value="章节内容"
       documentMode
       floatingToolbar
-      onChange={vi.fn()}
+      onChange={mockFn()}
     />,
   );
   await waitFor(() => expect(state.editor).not.toBeNull());
@@ -101,7 +109,7 @@ it("keeps one document editor and its undo history across full screen and close"
       value="保留正文"
       documentMode
       floatingToolbar
-      onChange={vi.fn()}
+      onChange={mockFn()}
     />,
   );
   await waitFor(() => expect(state.editor).not.toBeNull());
@@ -131,7 +139,7 @@ it("keeps one document editor and its undo history across full screen and close"
 });
 
 it("keeps an open reference preview during renewal and does not reopen after it becomes unavailable", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   const draft = {
     schemaVersion: 1 as const,
     content: {
@@ -178,7 +186,7 @@ it("keeps an open reference preview during renewal and does not reopen after it 
 });
 
 it("preserves prompt references and undo when expanding, rejects IME escape and restores trigger focus", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   function Prompt() {
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
@@ -249,7 +257,7 @@ it("preserves prompt references and undo when expanding, rejects IME escape and 
 });
 
 it("retains undo when a save receipt reorders equivalent document fields", async () => {
-  const change = vi.fn();
+  const change = mockFn();
   const view = render(
     <RichTextEditor value="原文" documentMode onChange={change} />,
   );
@@ -295,7 +303,7 @@ it("紧凑画布面板隐藏格式栏但保留标题下划线，展开复用原�
           value="标题"
           documentMode
           compactToolbar
-          onChange={vi.fn()}
+          onChange={mockFn()}
           expandedView={{ open, onOpenChange: setOpen }}
           document={{
             schemaVersion: 1,
@@ -339,7 +347,7 @@ it("文本样式菜单集中导入导出，同时保留格式编辑", async () =
       value="菜单验收"
       documentMode
       floatingToolbar
-      onChange={vi.fn()}
+      onChange={mockFn()}
     />,
   );
   await waitFor(() => expect(state.editor).not.toBeNull());

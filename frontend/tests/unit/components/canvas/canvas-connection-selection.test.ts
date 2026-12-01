@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
 import { snapshotCanvasConnectionSelection } from "@/components/canvas-editor/lib/canvas-connection-selection.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("connection gesture selection snapshot", () => {
   it.each([

@@ -6,22 +6,27 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
-import { ProjectMediaPreview } from "@/components/media/project-media";
-import { SpaceContext } from "@/components/spaces/space-context";
-import { installDevelopmentTransport } from "@/lib/development-transport";
-import {
-  getRequestContext,
-  setCreationScope,
-  setCSRFToken,
-} from "@/lib/request";
 
-const api = vi.hoisted(() => ({ preview: vi.fn(), download: vi.fn() }));
-vi.mock("@/api/media", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ preview: mockFn(), download: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({
   getMediaPreview: api.preview,
   downloadDocumentAsset: api.download,
 }));
+
+const { ProjectMediaPreview } =
+  require("@/components/media/project-media") as typeof import("@/components/media/project-media");
+const { SpaceContext } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { installDevelopmentTransport } =
+  require("@/lib/development-transport") as typeof import("@/lib/development-transport");
+const { getRequestContext, setCreationScope, setCSRFToken } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 const url = "https://fixture.test/first";
 function receipt(src = url) {
@@ -66,7 +71,7 @@ function inSpace(id?: string) {
 
 beforeEach(() => {
   setCreationScope("first");
-  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
 });
 afterEach(() => {
   cleanup();
@@ -74,7 +79,7 @@ afterEach(() => {
   setCreationScope(null);
   api.preview.mockReset();
   api.download.mockReset();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 
 it("多个项目预览共用读取，空间退休同步移除仍挂载的媒体地址", async () => {
@@ -83,7 +88,7 @@ it("多个项目预览共用读取，空间退休同步移除仍挂载的媒体�
   const first = render(preview());
   render(preview());
   await waitFor(() => expect(api.preview).toHaveBeenCalled());
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
   const signal = api.preview.mock.calls[0][1].signal as AbortSignal;
   await act(async () => pending.resolve(receipt()));
   const [left, right] = screen.getAllByLabelText("音频素材");
@@ -97,14 +102,14 @@ it("多个项目预览共用读取，空间退休同步移除仍挂载的媒体�
   expect(signal.aborted).toBe(true);
   expect(screen.queryByLabelText("音频素材")).toBeNull();
   act(() => setCreationScope("first"));
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
 });
 
 it("会话退休拒绝仍返回的旧项目回执", async () => {
   const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
   api.preview.mockReturnValue(pending.promise);
   render(preview("image"));
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   act(() => setCSRFToken("next-session"));
   await act(async () => pending.resolve(receipt()));
   expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
@@ -128,7 +133,7 @@ it("局部所有者撤下媒体源，保留其他视图共用的签名", async (
     expect(screen.getAllByLabelText("音频素材")).toHaveLength(2),
   );
   const [local, sibling] = screen.getAllByLabelText("音频素材");
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
   act(() => {
     dialog.abort();
     expect(local.getAttribute("src")).toBeNull();
@@ -149,7 +154,7 @@ it("最后一个局部所有者退出时立即中止签名请求", async () => {
       owner={{ context: getRequestContext(), signal: owner.signal }}
     />,
   );
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   act(() => {
     owner.abort();
     expect(api.preview.mock.calls[0][1].signal.aborted).toBe(true);
@@ -163,7 +168,7 @@ it("StrictMode 首次挂载只申请一次签名，播放源仍绑定", async ()
   render(<StrictMode>{preview()}</StrictMode>);
   const player = await screen.findByLabelText("音频素材");
   expect(player.getAttribute("src")).toBe(url);
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
 });
 
 it("首个空间绑定前不读取预览，随后切换时不重绑", async () => {
@@ -182,7 +187,7 @@ it("首个空间绑定前不读取预览，随后切换时不重绑", async () =
   act(() => setCreationScope("second"));
   view.rerender(inSpace("second"));
   expect(screen.queryByLabelText("音频素材")).toBeNull();
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
 });
 
 it("等待匹配空间的视图不接受下一个会话的同名空间", () => {
@@ -268,8 +273,8 @@ it("文档保持原件下载入口，并在授权退休时取消下载", async (
     { responseType: "blob", signal: expect.any(AbortSignal) },
   );
   const signal = api.download.mock.calls[0][1].signal as AbortSignal;
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
-  const save = vi.spyOn(URL, "createObjectURL");
+  const click = jest.spyOn(HTMLAnchorElement.prototype, "click");
+  const save = jest.spyOn(URL, "createObjectURL");
   act(() => setCreationScope("second"));
   await act(async () => pending.resolve(new Blob(["document"])));
   expect(signal.aborted).toBe(true);

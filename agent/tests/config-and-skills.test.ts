@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
@@ -6,6 +5,8 @@ import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,
 } from '../src/skills/loader.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 describe('config, declarative skills, and prompt fallback', () => {
   it('parses mounted resources once and rejects working-directory-relative overrides', () => {

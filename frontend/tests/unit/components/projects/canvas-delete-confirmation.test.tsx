@@ -5,15 +5,18 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { render, findFeedback } from "../../../feedback";
 import { CanvasDeleteConfirmation } from "@/components/projects/canvas-delete-confirmation";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
 it("默认聚焦取消，取消和Escape只关闭，确认才提交", async () => {
-  const onClose = vi.fn(),
-    onConfirm = vi.fn();
+  const onClose = mockFn(),
+    onConfirm = mockFn();
   render(
     <CanvasDeleteConfirmation
       description="是否确认删除所选画布？"
@@ -42,8 +45,8 @@ it("默认聚焦取消，取消和Escape只关闭，确认才提交", async () =
 });
 
 it("处理中或未知回执保持确认，不允许关闭；未知结果只重试原操作", async () => {
-  const onClose = vi.fn(),
-    onConfirm = vi.fn();
+  const onClose = mockFn(),
+    onConfirm = mockFn();
   const props = {
     description: "是否确认删除所选画布？",
     locked: true,

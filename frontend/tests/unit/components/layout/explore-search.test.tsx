@@ -6,14 +6,18 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { ExploreSearch } from "@/components/layout/explore-search";
 import { SessionContext } from "@/components/auth/session";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
 });
-function Fixture({ submit = vi.fn() }: { submit?: (value: string) => void }) {
+function Fixture({ submit = mockFn() }: { submit?: (value: string) => void }) {
   const [value, onValueChange] = useState("");
   return (
     <ExploreSearch
@@ -22,7 +26,7 @@ function Fixture({ submit = vi.fn() }: { submit?: (value: string) => void }) {
   );
 }
 it("opens inline, waits for explicit submit and ignores blank or composing Enter", () => {
-  const submit = vi.fn();
+  const submit = mockFn();
   render(<Fixture submit={submit} />);
   fireEvent.click(screen.getByRole("button", { name: "搜索" }));
   const input = screen.getByRole("textbox", { name: "搜索" });
@@ -41,7 +45,7 @@ it("restores history, reuses keywords and persists clearing", async () => {
     "glowloom:explore-search:guest",
     JSON.stringify(["海报", "风景"]),
   );
-  const submit = vi.fn();
+  const submit = mockFn();
   render(<Fixture submit={submit} />);
   fireEvent.click(screen.getByRole("button", { name: "搜索" }));
   await waitFor(() =>
@@ -58,7 +62,7 @@ it("restores history, reuses keywords and persists clearing", async () => {
 });
 it("deduplicates recent history and tolerates corrupted storage", () => {
   localStorage.setItem("glowloom:explore-search:guest", "broken");
-  const submit = vi.fn();
+  const submit = mockFn();
   render(<Fixture submit={submit} />);
   fireEvent.click(screen.getByRole("button", { name: "搜索" }));
   const input = screen.getByRole("textbox");

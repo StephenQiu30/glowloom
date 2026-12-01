@@ -1,17 +1,29 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
-import {
-  configureSessionRenewal,
-  disposeSessionRenewal,
-  ensureSessionFresh,
-} from "@/components/auth/session-renewal";
-import { setCSRFToken } from "@/lib/request";
 
-const transport = vi.hoisted(() => ({ baseURL: "" }));
-vi.mock("@/api/identity", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/identity")>();
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+
+import {
+  mockFn,
+  restoreGlobals,
+  retryAssertion,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const transport = (() => ({ baseURL: "" }))();
+
+jest.doMock("@/api/identity", () => {
+  const actual =
+    jest.requireActual<typeof import("@/api/identity")>("@/api/identity");
   return {
     ...actual,
     refreshSession: (options: Parameters<typeof actual.refreshSession>[0]) =>
@@ -20,6 +32,11 @@ vi.mock("@/api/identity", async (importOriginal) => {
       actual.upgradeSession({ ...options, baseURL: transport.baseURL }),
   };
 });
+
+const { configureSessionRenewal, disposeSessionRenewal, ensureSessionFresh } =
+  require("@/components/auth/session-renewal") as typeof import("@/components/auth/session-renewal");
+const { setCSRFToken } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 const receipt: API.EmailSessionView = {
   actor: {
@@ -85,7 +102,7 @@ beforeAll(async () => {
 afterEach(() => {
   disposeSessionRenewal();
   setCSRFToken(null);
-  vi.unstubAllGlobals();
+  restoreGlobals();
   for (const timer of timers) clearTimeout(timer);
   timers.clear();
   server.closeAllConnections();
@@ -101,12 +118,12 @@ it.each(["refresh", "upgrade"] as const)(
   async (kind) => {
     commits = requests = 0;
     lockHeldAtCommit = lockHeldAtDelivery = false;
-    vi.stubGlobal("document", {
+    stubGlobal("document", {
       cookie:
         kind === "refresh" ? "glowloom_csrf=synthetic-delivery-proof" : "",
     });
-    vi.stubGlobal("location", { protocol: "http:" });
-    const lock = vi.fn(
+    stubGlobal("location", { protocol: "http:" });
+    const lock = mockFn(
       async (_name: string, _options: unknown, run: () => Promise<unknown>) => {
         lockHeld = true;
         try {
@@ -116,7 +133,7 @@ it.each(["refresh", "upgrade"] as const)(
         }
       },
     );
-    vi.stubGlobal("navigator", { locks: { request: lock } });
+    stubGlobal("navigator", { locks: { request: lock } });
     setCSRFToken(receipt.csrf_token);
     configureSessionRenewal(
       {
@@ -144,11 +161,11 @@ it.each(["refresh", "upgrade"] as const)(
 
 it("identity disposal still aborts delayed delivery and releases the lock", async () => {
   commits = requests = 0;
-  vi.stubGlobal("document", {
+  stubGlobal("document", {
     cookie: "glowloom_csrf=synthetic-delivery-proof",
   });
-  vi.stubGlobal("location", { protocol: "http:" });
-  vi.stubGlobal("navigator", {
+  stubGlobal("location", { protocol: "http:" });
+  stubGlobal("navigator", {
     locks: {
       request: async (
         _name: string,
@@ -167,7 +184,7 @@ it("identity disposal still aborts delayed delivery and releases the lock", asyn
   setCSRFToken(receipt.csrf_token);
   configureSessionRenewal(receipt, () => {});
   const pending = ensureSessionFresh().catch((error: unknown) => error);
-  await vi.waitFor(() => expect(requests).toBe(1));
+  await retryAssertion(() => expect(requests).toBe(1));
   disposeSessionRenewal();
   expect(await pending).toMatchObject({ code: "ERR_CANCELED" });
   expect(lockHeld).toBe(false);

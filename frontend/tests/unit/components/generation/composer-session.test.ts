@@ -1,5 +1,4 @@
 import { Editor } from "@tiptap/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ComposerSession,
   composerEditorOptions,
@@ -8,6 +7,10 @@ import {
   emptyPromptDraft,
   type ReferenceBinding,
 } from "@/components/generation/prompt-document";
+
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
+
+import { mockFn, retryAssertion } from "../../../test-mocks";
 
 const editors: Editor[] = [];
 function create(draft = emptyPromptDraft(), replicaId = "tab-a") {
@@ -29,7 +32,7 @@ function media(id: string, role = "reference_image"): ReferenceBinding {
 }
 afterEach(() => {
   editors.splice(0).forEach((e) => e.destroy());
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 
 describe("E0 完整意图与单一历史", () => {
@@ -334,7 +337,7 @@ it("模式能力在合成期间返回时延后应用，完成文字后只产生�
   s.editor.view.dom.dispatchEvent(
     new CompositionEvent("compositionend", { bubbles: true }),
   );
-  await vi.waitFor(() => expect(s.snapshot().draft.mode).toBe("omni"));
+  await retryAssertion(() => expect(s.snapshot().draft.mode).toBe("omni"));
   s.undo();
   expect(s.snapshot().draft.mode).toBe(null);
   expect(s.editor.getText()).toBe("中文");
@@ -343,8 +346,8 @@ it("模式能力在合成期间返回时延后应用，完成文字后只产生�
 });
 
 it("合成中的保存快捷键延后冻结完整文字，待选模式暂停提交快捷键", async () => {
-  const save = vi.fn(),
-    submit = vi.fn();
+  const save = mockFn(),
+    submit = mockFn();
   const editor = new Editor(
     composerEditorOptions({
       contextKey: "u/p/d",
@@ -375,7 +378,7 @@ it("合成中的保存快捷键延后冻结完整文字，待选模式暂停提�
   editor.view.dom.dispatchEvent(
     new CompositionEvent("compositionend", { bubbles: true }),
   );
-  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  await retryAssertion(() => expect(save).toHaveBeenCalledTimes(1));
   expect(JSON.stringify(save.mock.calls[0][0])).toContain("完整中文");
   s.beginModeSelection({ mode: "omni", modelVersion: "m1" });
   editor.view.dom.dispatchEvent(
@@ -517,8 +520,8 @@ it("批量候选按选择顺序替换 @ 查询，一次撤销恢复文字且编�
 });
 
 it("routes collaborative history and accepts authoritative label corrections without echo history", () => {
-  const undo = vi.fn(() => true),
-    redo = vi.fn(() => true);
+  const undo = mockFn(() => true),
+    redo = mockFn(() => true);
   let pending = true;
   const editor = new Editor(
     composerEditorOptions({
@@ -549,10 +552,10 @@ it("routes collaborative history and accepts authoritative label corrections wit
     editor.view.dom.querySelector("[data-prompt-reference]")?.textContent,
   ).toBe("图片2");
   expect(session.undo()).toBe(true);
-  expect(undo).toHaveBeenCalledOnce();
+  expect(undo).toHaveBeenCalledTimes(1);
   expect(session.snapshot().draft.references).toHaveLength(1);
   session.redo();
-  expect(redo).toHaveBeenCalledOnce();
+  expect(redo).toHaveBeenCalledTimes(1);
 });
 
 it("records a negative-prompt edit with the native input range", () => {
@@ -579,7 +582,7 @@ it("records a negative-prompt edit with the native input range", () => {
 });
 
 it("unmount before composition settlement releases global composition", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const events: boolean[] = [];
   const editor = new Editor(
     composerEditorOptions({
@@ -609,6 +612,6 @@ it("unmount before composition settlement releases global composition", () => {
       new CompositionEvent("compositionend"),
     );
   editor.destroy();
-  vi.runAllTimers();
+  jest.runAllTimers();
   expect(events.at(-1)).toBe(false);
 });

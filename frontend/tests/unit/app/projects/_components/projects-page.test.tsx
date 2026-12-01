@@ -1,4 +1,3 @@
-import { render, findFeedback } from "../../../../feedback";
 import {
   act,
   cleanup,
@@ -7,27 +6,26 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ProjectsPage } from "@/app/projects/_components/projects-page";
-import { ProjectCreationProvider } from "@/components/projects/project-creation";
-import { projectIntentStore } from "@/components/projects/project-intent-store";
-import { projectPresentationStore } from "@/components/projects/project-presentation-store";
-import { RequestError } from "@/lib/request";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  create: vi.fn(),
-  list: vi.fn(),
-  project: vi.fn(),
-  canvas: vi.fn(),
-  recover: vi.fn(),
-  update: vi.fn(),
-  archive: vi.fn(),
-  recycle: vi.fn(),
-  unarchive: vi.fn(),
-  restore: vi.fn(),
-  push: vi.fn(),
-}));
-const account = vi.hoisted(() => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+const api = (() => ({
+  create: mockFn(),
+  list: mockFn(),
+  project: mockFn(),
+  canvas: mockFn(),
+  recover: mockFn(),
+  update: mockFn(),
+  archive: mockFn(),
+  recycle: mockFn(),
+  unarchive: mockFn(),
+  restore: mockFn(),
+  push: mockFn(),
+}))();
+
+const account = (() => ({
   actor: {
     id: "00000000-0000-4000-8000-000000000010",
     display_name: "Fixture",
@@ -47,22 +45,27 @@ const account = vi.hoisted(() => ({
   last_active_at: "2026-10-19T00:00:00Z",
   absolute_expires_at: "2026-11-19T00:00:00Z",
   idle_expires_at: "2026-10-20T00:00:00Z",
-}));
-const scope = vi.hoisted(() => ({
+}))();
+
+const scope = (() => ({
   id: "00000000-0000-4000-8000-000000000012",
   kind: "personal",
   name: "个人空间",
   role: "creator",
   team_id: "",
   writable: true,
-}));
-const navigation = vi.hoisted(() => ({
+}))();
+
+const navigation = (() => ({
   search: "",
   subscribers: new Set<() => void>(),
-}));
-const router = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
+}))();
+
+const router = (() => ({ push: mockFn() }))();
+
+jest.doMock("next/navigation", () => {
+  const { useSyncExternalStore } =
+    jest.requireActual<typeof import("react")>("react");
   return {
     useRouter: () => router,
     useSearchParams: () =>
@@ -79,12 +82,14 @@ vi.mock("next/navigation", async () => {
       ),
   };
 });
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => account,
-  useSessionUpdate: () => vi.fn(),
+  useSessionUpdate: () => mockFn(),
   ensureSessionFresh: async () => account,
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     spaces: [scope],
     selected: scope,
@@ -93,11 +98,11 @@ vi.mock("@/components/spaces/space-context", () => ({
     select: async () => {},
   }),
 }));
-vi.mock("@/components/projects/project-intent-store", async (original) => {
-  const actual =
-    await original<
-      typeof import("@/components/projects/project-intent-store")
-    >();
+
+jest.doMock("@/components/projects/project-intent-store", () => {
+  const actual = jest.requireActual<
+    typeof import("@/components/projects/project-intent-store")
+  >("@/components/projects/project-intent-store");
   class Memory {
     state: import("@/components/projects/project-intent-store").IntentDatabase =
       { fence: 0, intents: [] };
@@ -118,8 +123,11 @@ vi.mock("@/components/projects/project-intent-store", async (original) => {
     projectIntentStore: new actual.ProjectIntentStore(new Memory()),
   };
 });
-vi.mock("@/components/layout/page-layout", async () => {
-  const { ProductSearch } = await import("@/components/layout/product-search");
+
+jest.doMock("@/components/layout/page-layout", () => {
+  const { ProductSearch } = jest.requireActual<
+    typeof import("@/components/layout/product-search")
+  >("@/components/layout/product-search");
   return {
     PageLayout: ({
       children,
@@ -135,7 +143,8 @@ vi.mock("@/components/layout/page-layout", async () => {
     ),
   };
 });
-vi.mock("@/api/projects", () => ({
+
+jest.doMock("@/api/projects", () => ({
   createIndependentCanvas: api.create,
   listProjects: api.list,
   getProject: api.project,
@@ -146,7 +155,24 @@ vi.mock("@/api/projects", () => ({
   deleteProject: api.recycle,
   restoreProject: api.restore,
 }));
-vi.mock("@/api/canvases", () => ({ getCanvas: api.canvas }));
+
+jest.doMock("@/api/canvases", () => ({ getCanvas: api.canvas }));
+
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { ProjectsPage } =
+  require("@/app/projects/_components/projects-page") as typeof import("@/app/projects/_components/projects-page");
+const { ProjectCreationProvider } =
+  require("@/components/projects/project-creation") as typeof import("@/components/projects/project-creation");
+const { projectIntentStore } =
+  require("@/components/projects/project-intent-store") as typeof import("@/components/projects/project-intent-store");
+const { projectPresentationStore } =
+  require("@/components/projects/project-presentation-store") as typeof import("@/components/projects/project-presentation-store");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const project = {
   id: "00000000-0000-4000-8000-000000000001",
   canvas_id: "00000000-0000-4000-8000-000000000002",
@@ -180,7 +206,7 @@ function page() {
   );
 }
 beforeEach(async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -188,8 +214,8 @@ beforeEach(async () => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView = vi.fn();
-  vi.clearAllMocks();
+  Element.prototype.scrollIntoView = mockFn();
+  jest.clearAllMocks();
   navigation.search = "";
   router.push.mockImplementation((url: string) => {
     navigation.search = new URL(url, "http://localhost").search;
@@ -220,7 +246,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 it("快捷创建无表单，丢回执先只读确认，再以原默认值和key明确继续", async () => {
   api.create
@@ -328,7 +354,7 @@ it.each([
   async (method, phase, heading, description) => {
     api.create.mockResolvedValue(project);
     const original = projectIntentStore[method].bind(projectIntentStore);
-    const fault = vi
+    const fault = jest
       .spyOn(projectIntentStore, method)
       .mockImplementation(async (...args: unknown[]) => {
         if (phase === null || args[3] === phase)

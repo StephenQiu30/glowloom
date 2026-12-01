@@ -1,4 +1,3 @@
-import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
 import { useEffect, type ReactNode } from "react";
 import {
   act,
@@ -8,30 +7,43 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  create: vi.fn(),
-  read: vi.fn(),
-  append: vi.fn(),
-  draft: vi.fn(),
-  submission: vi.fn(),
-  insert: vi.fn(),
-  guard: vi.fn(),
-}));
-vi.mock("@/api/canvasAssistant", () => ({
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  list: mockFn(),
+  create: mockFn(),
+  read: mockFn(),
+  append: mockFn(),
+  draft: mockFn(),
+  submission: mockFn(),
+  insert: mockFn(),
+  guard: mockFn(),
+}))();
+
+jest.doMock("@/api/canvasAssistant", () => ({
   listCanvasAssistantSessions: api.list,
   createCanvasAssistantSession: api.create,
   readCanvasAssistantSession: api.read,
   appendCanvasAssistantTurn: api.append,
 }));
-vi.mock("@/api/promptEditor", () => ({
+
+jest.doMock("@/api/promptEditor", () => ({
   createPromptDraft: api.draft,
   currentPromptSubmission: api.submission,
 }));
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () =>
     function Generator(props: {
       presentation?: string;
@@ -68,12 +80,21 @@ vi.mock("next/dynamic", () => ({
       );
     },
 }));
-import { CanvasAssistantPanel } from "@/components/canvas-editor/assistant/canvas-assistant-panel.tsx";
+
+const { AppToaster: Toaster } =
+  require("@/components/shared-ui/toaster") as typeof import("@/components/shared-ui/toaster");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { CanvasAssistantPanel } =
+  require("@/components/canvas-editor/assistant/canvas-assistant-panel.tsx") as typeof import("@/components/canvas-editor/assistant/canvas-assistant-panel.tsx");
+
 const canvas = "e4647966-7348-4a34-a677-bcb46cc23402",
   project = "e4647966-7348-4a34-a677-bcb46cc23403",
   draft = "e4647966-7348-4a34-a677-bcb46cc23404";
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   api.guard.mockResolvedValue(true);
   api.list.mockResolvedValue({ items: [] });
   api.create.mockImplementation((_p, body) =>
@@ -128,7 +149,7 @@ describe("assistant durable input binding", () => {
         />
       </>,
     );
-    await waitFor(() => expect(api.append).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.append).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId("formal-generator")).toBeNull();
     const sid = api.append.mock.calls[0]![0].sid;
     resolve({
@@ -155,7 +176,7 @@ describe("assistant durable input binding", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "重试" }));
     await screen.findByTestId("formal-generator");
-    expect(api.draft).toHaveBeenCalledOnce();
+    expect(api.draft).toHaveBeenCalledTimes(1);
     expect(api.append.mock.calls[1]![0]).toEqual(api.append.mock.calls[0]![0]);
     expect(api.append.mock.calls[1]![1]).toEqual(api.append.mock.calls[0]![1]);
   });
@@ -167,7 +188,7 @@ describe("assistant durable input binding", () => {
       <CanvasAssistantPanel
         canvasID={canvas}
         projectID={project}
-        onClose={vi.fn()}
+        onClose={mockFn()}
       />,
     );
     await act(async () => {
@@ -197,11 +218,11 @@ describe("assistant durable input binding", () => {
       <CanvasAssistantPanel
         canvasID={canvas}
         projectID={project}
-        onClose={vi.fn()}
+        onClose={mockFn()}
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "继续对话" }));
-    expect(api.guard).toHaveBeenCalledOnce();
+    expect(api.guard).toHaveBeenCalledTimes(1);
     await act(async () => {
       setCreationScope(project);
       saveGuard.resolve(true);
@@ -218,15 +239,15 @@ describe("assistant durable input binding", () => {
         <CanvasAssistantPanel
           canvasID={canvas}
           projectID={project}
-          onClose={vi.fn()}
+          onClose={mockFn()}
         />
       </>,
     );
     const retry = await screen.findByRole("button", { name: "重试" });
     await act(async () => setCreationScope(project));
     fireEvent.click(retry);
-    expect(api.create).toHaveBeenCalledOnce();
-    expect(api.append).toHaveBeenCalledOnce();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.append).toHaveBeenCalledTimes(1);
   });
   it("does not mount a foreign canvas response", async () => {
     api.create.mockResolvedValue({
@@ -312,7 +333,7 @@ describe("assistant durable input binding", () => {
     fireEvent.click(screen.getByRole("button", { name: "使用技能" }));
     fireEvent.click(await screen.findByRole("button", { name: /海报设计/ }));
     expect(api.insert).toHaveBeenCalledTimes(2);
-    expect(api.create).toHaveBeenCalledOnce();
-    expect(api.append).toHaveBeenCalledOnce();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.append).toHaveBeenCalledTimes(1);
   });
 });

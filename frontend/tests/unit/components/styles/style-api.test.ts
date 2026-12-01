@@ -1,19 +1,26 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { RequestError } from "@/lib/request";
-import {
+import { beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const network = (() => ({ request: mockFn() }))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: network.request,
+}));
+
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const {
   createStyle,
   deleteStyle,
   freezeStyle,
   listStyles,
   readStyle,
   updateStyle,
-} from "@/components/styles/style-api";
+} =
+  require("@/components/styles/style-api") as typeof import("@/components/styles/style-api");
 
-const network = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: network.request,
-}));
 const id = "11111111-1111-4111-8111-111111111111";
 const asset = "22222222-2222-4222-8222-222222222222";
 const key = "33333333-3333-4333-8333-333333333333";
@@ -46,7 +53,9 @@ const input = {
   prompt_fragment: "疏朗的水墨构图",
   reference_asset_ids: [asset],
 };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 
 it("reads the actual detail before creating an immutable independent selection", async () => {
   network.request.mockResolvedValue(detail);
@@ -144,9 +153,7 @@ it("lets an owner read unavailable references for repair but refuses selecting t
   });
   const editable = await readStyle(id);
   expect(editable.prompt_fragment).toBe(detail.prompt_fragment);
-  expect(() => freezeStyle(editable)).toThrowError(
-    "style_reference_unavailable",
-  );
+  expect(() => freezeStyle(editable)).toThrow("style_reference_unavailable");
 });
 
 it("拒绝不符合素材目录起始版本的风格参考回执", async () => {

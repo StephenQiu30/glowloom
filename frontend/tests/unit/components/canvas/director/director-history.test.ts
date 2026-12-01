@@ -1,7 +1,9 @@
-import { expect, it } from "vitest";
 import { DirectorHistory } from "@/components/canvas-editor/director/director-history.ts";
 import { migrateDirectorDocument } from "@/components/canvas-editor/director/director-workspaces.ts";
 import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
+
+import { expect, it } from "@jest/globals";
+
 it("undoes only the active workspace and rejects stale collaboration baselines", () => {
   const history = new DirectorHistory(),
     a = migrateDirectorDocument(emptyDirectorConfig()),

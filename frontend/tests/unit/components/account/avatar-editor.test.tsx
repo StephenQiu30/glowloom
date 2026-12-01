@@ -1,28 +1,37 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AvatarEditor } from "@/components/account/avatar-editor";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { AvatarEditor } =
+  require("@/components/account/avatar-editor") as typeof import("@/components/account/avatar-editor");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 beforeEach(() => {
-  URL.createObjectURL = vi.fn(() => "blob:local");
-  URL.revokeObjectURL = vi.fn();
-  vi.mocked(request).mockResolvedValue({ id: "new-asset" });
+  URL.createObjectURL = mockFn(() => "blob:local");
+  URL.revokeObjectURL = mockFn();
+  mockedFunction(request).mockResolvedValue({ id: "new-asset" });
 });
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("上传失败保留已绑定头像，不进行绑定；取消选择释放本地 URL", async () => {
-  const bind = vi.fn();
-  const load = vi.fn().mockResolvedValue({
+  const bind = mockFn();
+  const load = mockFn().mockResolvedValue({
     url: "https://example.com/current",
     expires_at: new Date(Date.now() + 60000).toISOString(),
   });
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("temporarily_unavailable", 503),
   );
   render(<AvatarEditor assetID="old-asset" load={load} bind={bind} />);
@@ -39,9 +48,9 @@ it("上传失败保留已绑定头像，不进行绑定；取消选择释放本�
   );
 });
 it("移除绑定发送明确 null，绑定失败仍保留旧头像和重试按钮", async () => {
-  const bind = vi
-    .fn()
-    .mockRejectedValue(new RequestError("revision_conflict", 409));
+  const bind = mockFn().mockRejectedValue(
+    new RequestError("revision_conflict", 409),
+  );
   render(
     <AvatarEditor
       assetID="old-asset"

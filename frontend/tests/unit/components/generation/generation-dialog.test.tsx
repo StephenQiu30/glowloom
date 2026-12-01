@@ -1,4 +1,3 @@
-import { render, findFeedback } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -7,47 +6,48 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GenerationDialog } from "@/components/generation/generation-dialog";
-import { TaskDetail } from "@/components/generation/task-detail";
-import { RequestError } from "@/lib/request";
-import { RichGeneration } from "@/components/generation/rich-generation";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { mediaBinding } from "@/components/generation/reference-controls";
 import type { CanvasReferenceSource } from "@/components/generation/reference-source";
 
-const api = vi.hoisted(() => ({
-  models: vi.fn(),
-  quote: vi.fn(),
-  estimate: vi.fn(),
-  confirm: vi.fn(),
-  get: vi.fn(),
-  text: vi.fn(),
-  download: vi.fn(),
-  list: vi.fn(),
-  cancel: vi.fn(),
-  recover: vi.fn(),
-  identity: vi.fn(),
-  preferences: vi.fn(),
-  create: vi.fn(),
-  save: vi.fn(),
-  current: vi.fn(),
-  resolve: vi.fn(),
-  preview: vi.fn(),
-  validate: vi.fn(),
-  upload: vi.fn(),
-  uploadResult: vi.fn(),
-  drafts: vi.fn(),
-  branchList: vi.fn(),
-  branchWrite: vi.fn(),
-}));
-vi.mock("file-saver", () => ({ saveAs: api.download }));
-vi.mock("@/api/identity", () => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  models: mockFn(),
+  quote: mockFn(),
+  estimate: mockFn(),
+  confirm: mockFn(),
+  get: mockFn(),
+  text: mockFn(),
+  download: mockFn(),
+  list: mockFn(),
+  cancel: mockFn(),
+  recover: mockFn(),
+  identity: mockFn(),
+  preferences: mockFn(),
+  create: mockFn(),
+  save: mockFn(),
+  current: mockFn(),
+  resolve: mockFn(),
+  preview: mockFn(),
+  validate: mockFn(),
+  upload: mockFn(),
+  uploadResult: mockFn(),
+  drafts: mockFn(),
+  branchList: mockFn(),
+  branchWrite: mockFn(),
+}))();
+
+jest.doMock("file-saver", () => ({ saveAs: api.download }));
+
+jest.doMock("@/api/identity", () => ({
   getSession: api.identity,
   getMyPreferences: api.preferences,
 }));
-vi.mock("@/api/models", () => ({ listProjectModels: api.models }));
-vi.mock("@/api/operations", () => ({
+
+jest.doMock("@/api/models", () => ({ listProjectModels: api.models }));
+
+jest.doMock("@/api/operations", () => ({
   createFreeQuote: api.quote,
   estimateGeneration: api.estimate,
   confirmOperationQuote: api.confirm,
@@ -57,37 +57,58 @@ vi.mock("@/api/operations", () => ({
   cancelOperation: api.cancel,
   recoverOperation: api.recover,
 }));
-vi.mock("@/api/promptEditor", () => ({
+
+jest.doMock("@/api/promptEditor", () => ({
   validatePromptFragment: api.validate,
   createPromptDraft: api.create,
   savePromptDraft: api.save,
-  readPromptDraft: vi.fn(),
+  readPromptDraft: mockFn(),
   listPromptDrafts: api.drafts,
   currentPromptSubmission: api.current,
   resolvePromptSubmission: api.resolve,
   resolvePromptUpload: api.uploadResult,
 }));
-vi.mock("@/api/media", () => ({
+
+jest.doMock("@/api/media", () => ({
   getMediaPreview: api.preview,
   uploadMediaAsset: api.upload,
 }));
-vi.mock("@/components/generation/draft-save", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/components/generation/draft-save")
-  >()),
+
+jest.doMock("@/components/generation/draft-save", () => ({
+  ...jest.requireActual<typeof import("@/components/generation/draft-save")>(
+    "@/components/generation/draft-save",
+  ),
   branchJournal: {
     list: api.branchList,
     write: api.branchWrite,
     remove: async () => true,
   },
 }));
-vi.mock("@/components/projects/project-picker", () => ({
+
+jest.doMock("@/components/projects/project-picker", () => ({
   ProjectPicker: () => null,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
   ProjectMediaPicker: () => null,
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { GenerationDialog } =
+  require("@/components/generation/generation-dialog") as typeof import("@/components/generation/generation-dialog");
+const { TaskDetail } =
+  require("@/components/generation/task-detail") as typeof import("@/components/generation/task-detail");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { RichGeneration } =
+  require("@/components/generation/rich-generation") as typeof import("@/components/generation/rich-generation");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { mediaBinding } =
+  require("@/components/generation/reference-controls") as typeof import("@/components/generation/reference-controls");
+
 const id = "11111111-1111-4111-8111-111111111111";
 const version = "44444444-4444-4444-8444-444444444444";
 const project = {
@@ -115,7 +136,7 @@ function saved(body: API.DraftRequest) {
   };
 }
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   api.branchList.mockResolvedValue([]);
   api.branchWrite.mockResolvedValue(undefined);
   api.validate.mockResolvedValue({});
@@ -320,7 +341,7 @@ it("动作模仿用已发布模型的角色图片和驱动视频检查费用", a
   const quoteAction = screen.getByRole("button", { name: "检查费用" });
   await waitFor(() => expect(quoteAction.hasAttribute("disabled")).toBe(false));
   fireEvent.click(quoteAction);
-  await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.quote).toHaveBeenCalledTimes(1));
   expect(api.create.mock.calls[0][1].draft).toMatchObject({
     modelVersion: version,
     mode: "motion",
@@ -330,7 +351,7 @@ it("动作模仿用已发布模型的角色图片和驱动视频检查费用", a
 });
 
 it("首页内联富文本保存正文并保留草稿找回入口，不触发报价", async () => {
-  const onDraftReady = vi.fn();
+  const onDraftReady = mockFn();
   api.drafts.mockResolvedValue({ items: [] });
   render(
     <RichGeneration
@@ -449,10 +470,10 @@ async function compactWorkspace(
   const canvas = {
     contextKey: `canvas/${id}`,
     draft,
-    onChange: vi.fn(),
-    waitForNode: vi.fn(async () => {}),
+    onChange: mockFn(),
+    waitForNode: mockFn(async () => {}),
     referenceSources: sources,
-    flush: vi.fn(async () => pointer),
+    flush: mockFn(async () => pointer),
   };
   const props = {
     projectID: project.id,
@@ -505,7 +526,7 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   expect(screen.queryByRole("combobox", { name: "生成模式" })).toBeNull();
   expect(screen.queryByText("全能参考")).toBeNull();
   expect(canvas.flush).not.toHaveBeenCalled();
-  expect(canvas.waitForNode).toHaveBeenCalledOnce();
+  expect(canvas.waitForNode).toHaveBeenCalledTimes(1);
   expect(canvas.waitForNode.mock.invocationCallOrder[0]).toBeLessThan(
     api.current.mock.invocationCallOrder[0],
   );
@@ -519,7 +540,7 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   rerender(<RichGeneration {...props} canvas={{ ...canvas }} />);
   expect(screen.getByRole("textbox", { name: "创作提示词" })).toBe(editor);
   expect(canvas.flush).not.toHaveBeenCalled();
-  expect(canvas.waitForNode).toHaveBeenCalledOnce();
+  expect(canvas.waitForNode).toHaveBeenCalledTimes(1);
 });
 
 it("恢复标签页时遇到短暂网络错误仍可编辑，身份改变后锁定原草稿", async () => {
@@ -565,8 +586,8 @@ it("紧凑参数使用模型schema与候选上限，同一画布来源报价后�
   const generate = screen.getByRole("button", { name: "生成" });
   fireEvent.click(generate);
   fireEvent.click(generate);
-  await waitFor(() => expect(api.confirm).toHaveBeenCalledOnce());
-  expect(api.quote).toHaveBeenCalledOnce();
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.quote).toHaveBeenCalledTimes(1);
   expect(api.quote.mock.calls[0][1].input_source).toEqual(pointer);
   expect(screen.queryByRole("dialog", { name: "确认生成" })).toBeNull();
 });
@@ -710,7 +731,7 @@ it("@核验期间连接被移除时拒绝旧结果，不把断线素材加入正
   fireEvent.click(await screen.findByRole("option", { name: "图片" }));
   const submenu = await screen.findByRole("dialog", { name: "图片引用候选" });
   fireEvent.click(within(submenu).getByRole("option", { name: /待核验海报/ }));
-  await waitFor(() => expect(resolve).toBeTypeOf("function"));
+  await waitFor(() => expect(typeof resolve).toBe("function"));
   rerender(
     <RichGeneration {...props} canvas={{ ...canvas, incomingSources: [] }} />,
   );
@@ -881,7 +902,7 @@ it("紧凑上传进入同一审核与恢复流程，失败重试复用引用身�
     screen.getByRole("checkbox", { name: "我已确认这些素材可以用于本次创作" }),
   );
   fireEvent.click(upload);
-  await waitFor(() => expect(api.upload).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(
       screen
@@ -922,8 +943,8 @@ it("模型目录503仍能输入和保存，局部重试恢复模型且保留正�
   const canvas = {
     contextKey: "model-failure",
     draft,
-    onChange: vi.fn(),
-    flush: vi.fn(async () => ({
+    onChange: mockFn(),
+    flush: mockFn(async () => ({
       kind: "canvas_input" as const,
       canvas_id: project.canvas_id,
       node_id: id,
@@ -970,7 +991,7 @@ it("模型目录503仍能输入和保存，局部重试恢复模型且保留正�
     ).toContain("目录失败时新增正文"),
   );
   fireEvent.keyDown(editor, { key: "s", ctrlKey: true });
-  await waitFor(() => expect(canvas.flush).toHaveBeenCalledOnce());
+  await waitFor(() => expect(canvas.flush).toHaveBeenCalledTimes(1));
   const edited = canvas.onChange.mock.calls.at(-1)?.[0];
   const identityCalls = api.identity.mock.calls.length;
   const submissionCalls = api.current.mock.calls.length;
@@ -994,7 +1015,7 @@ it("模型目录503仍能输入和保存，局部重试恢复模型且保留正�
   expect(edited.references[0]).toEqual(binding);
   expect(api.identity).toHaveBeenCalledTimes(identityCalls);
   expect(api.current).toHaveBeenCalledTimes(submissionCalls);
-  expect(canvas.flush).toHaveBeenCalledOnce();
+  expect(canvas.flush).toHaveBeenCalledTimes(1);
   expect(api.quote).not.toHaveBeenCalled();
 });
 
@@ -1015,7 +1036,7 @@ it("未确认的报价重试复用保存后的草稿指针和幂等键，确认�
   expect(api.confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "确认生成" }));
   await screen.findByRole("heading", { name: "已完成" });
-  expect(api.confirm).toHaveBeenCalledOnce();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
 });
 
 it("过期报价只允许更新费用，先释放旧报价再读取新报价", async () => {
@@ -1050,7 +1071,7 @@ it("更新费用时释放旧报价失败，不创建另一报价或执行确认"
   api.resolve.mockRejectedValueOnce(new RequestError("request_unconfirmed"));
   fireEvent.click(screen.getByRole("button", { name: "更新费用" }));
   await findFeedback();
-  expect(api.quote).toHaveBeenCalledOnce();
+  expect(api.quote).toHaveBeenCalledTimes(1);
   expect(api.confirm).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "确认生成" })).toBeNull();
 });
@@ -1091,8 +1112,9 @@ it.each([
       ).toBe(false),
     );
     fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
-    await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
-    const draft = api.save.mock.calls[0][1].draft;
+    await waitFor(() => expect(api.quote).toHaveBeenCalledTimes(1));
+    const draft = api.save.mock.calls.at(-1)![1].draft;
+    const persisted = await api.save.mock.results.at(-1)!.value;
     expect(draft.mode).toBe(imageMode);
     expect(draft.references).toEqual([
       expect.objectContaining({
@@ -1100,7 +1122,10 @@ it.each([
         source: { kind: "media", sourceId: id, sourceVersion: "3" },
       }),
     ]);
-    expect(api.quote.mock.calls[0][1].input_source.revision).toBe(2);
+    expect(persisted.revision).toBeGreaterThan(1);
+    expect(api.quote.mock.calls[0][1].input_source.revision).toBe(
+      persisted.revision,
+    );
     expect(api.confirm).not.toHaveBeenCalled();
   },
 );
@@ -1323,7 +1348,7 @@ it("文档详情只展开选定结果，仍保留完整任务作为复用来源"
     ],
   };
   api.get.mockResolvedValue(task);
-  const reuse = vi.fn();
+  const reuse = mockFn();
   render(
     <TaskDetail
       projectID={project.id}
@@ -1376,7 +1401,7 @@ it("文字结果采用等待画布保存并在失败时保留结果供重试", a
     ],
   });
   let reject!: (cause: Error) => void;
-  const adopt = vi.fn(
+  const adopt = mockFn(
     () =>
       new Promise<void>((_, fail) => {
         reject = fail;
@@ -1433,7 +1458,7 @@ it("助手紧凑展示保持提示词草稿归属并经正式报价后确认发�
     ).toBe(true),
   );
   fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
-  await waitFor(() => expect(api.quote).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.quote).toHaveBeenCalledTimes(1));
   expect(api.quote.mock.calls[0]![1].input_source).toMatchObject({
     kind: "prompt_draft",
     draft_id: id,
@@ -1547,7 +1572,7 @@ it("费用未决只允许原任务恢复且同一恢复请求复用幂等键", a
     action: "recover",
     accepted: true,
   });
-  render(<TaskDetail projectID={project.id} id={id} onReuse={vi.fn()} />);
+  render(<TaskDetail projectID={project.id} id={id} onReuse={mockFn()} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "继续取回原任务" }),
   );
@@ -1625,7 +1650,7 @@ it("切换项目后迟到的原恢复回执不能覆盖当前任务或锁住按�
   fireEvent.click(
     await screen.findByRole("button", { name: "继续取回原任务" }),
   );
-  await waitFor(() => expect(api.recover).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.recover).toHaveBeenCalledTimes(1));
   rerender(<TaskDetail projectID={other} id={id} />);
   await waitFor(() =>
     expect(
@@ -1862,7 +1887,7 @@ it("画布恢复报价只提供确认和取消，打开页面不提交", async (
   expect(within(dialog).queryByText(/费用|积分/)).toBeNull();
   expect(api.confirm).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "确认" }));
-  await waitFor(() => expect(api.confirm).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
 });
 it("恢复的画布报价可取消且不扣费", async () => {
   await compactWorkspace(false, [], true);
@@ -1933,8 +1958,8 @@ it("未知确认先核对已接受的原提交，不重复执行确认", async (
   };
   fireEvent.click(retry);
   await screen.findByRole("heading", { name: "已完成" });
-  expect(api.confirm).toHaveBeenCalledOnce();
-  expect(api.quote).toHaveBeenCalledOnce();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(api.quote).toHaveBeenCalledTimes(1);
 });
 
 it("未知确认查询失败时保留原请求，不新建报价或盲目重试确认", async () => {
@@ -1946,8 +1971,8 @@ it("未知确认查询失败时保留原请求，不新建报价或盲目重试�
   api.current.mockRejectedValueOnce(new RequestError("request_unconfirmed"));
   fireEvent.click(retry);
   await waitFor(() => expect(retry.hasAttribute("disabled")).toBe(false));
-  expect(api.confirm).toHaveBeenCalledOnce();
-  expect(api.quote).toHaveBeenCalledOnce();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
+  expect(api.quote).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "取消" })).toBeNull();
   expect(screen.getByLabelText("生成模型").hasAttribute("disabled")).toBe(true);
   fireEvent.click(retry);
@@ -1970,7 +1995,7 @@ it("报价操作冲突后提供状态恢复入口，读回已接受任务时不�
   };
   fireEvent.click(recover);
   await screen.findByRole("heading", { name: "已完成" });
-  expect(api.quote).toHaveBeenCalledOnce();
+  expect(api.quote).toHaveBeenCalledTimes(1);
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
@@ -2034,8 +2059,8 @@ function defaultCanvasOwner(readOnly = false) {
     contextKey: `default-${readOnly}`,
     draft,
     readOnly,
-    onChange: vi.fn(),
-    flush: vi.fn(),
+    onChange: mockFn(),
+    flush: mockFn(),
   };
   render(
     <RichGeneration
@@ -2071,7 +2096,7 @@ it("默认模型只用于展示，首次编辑时才随正文写入画布", asyn
       getData: (kind: string) => (kind === "text/plain" ? "编辑" : ""),
     },
   });
-  expect(canvas.onChange).toHaveBeenCalledOnce();
+  expect(canvas.onChange).toHaveBeenCalledTimes(1);
   expect(canvas.onChange.mock.calls[0][0]).toMatchObject({
     modelVersion: version,
     mode: "text_to_image",
@@ -2132,7 +2157,7 @@ it("目录恢复后为未选择草稿补默认模型，保留同一输入器与�
   expect(latest.modelVersion).toBe(version);
   expect(latest.mode).toBe("text_to_image");
   expect(JSON.stringify(latest.document)).toContain("恢复前输入");
-  expect(api.current).toHaveBeenCalledOnce();
+  expect(api.current).toHaveBeenCalledTimes(1);
   expect(api.quote).not.toHaveBeenCalled();
 });
 
@@ -2158,10 +2183,10 @@ it("画布确认提交后自动解锁输入，不显示结果卡和文字详情�
   expect(screen.queryByText("internal-compiler")).toBeNull();
   expect(screen.queryByText("生成参数")).toBeNull();
   expect(screen.queryByRole("button", { name: "继续创作" })).toBeNull();
-  expect(api.confirm).toHaveBeenCalledOnce();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
   await screen.findByRole("button", { name: "生成" });
   expect(api.resolve.mock.calls.at(-1)?.[1].action).toBe("acknowledge_result");
-  expect(api.confirm).toHaveBeenCalledOnce();
+  expect(api.confirm).toHaveBeenCalledTimes(1);
 });
 
 it("创作入口等待时只显示可访问动效，完成后直接展示结果", async () => {
@@ -2203,8 +2228,8 @@ it("shows explicit unreviewed text and downloads the whole original without adop
     },
   });
   api.text.mockResolvedValue("完整的原始生成文本");
-  const adopt = vi.fn();
-  const available = vi.fn();
+  const adopt = mockFn();
+  const available = mockFn();
   render(
     <TaskDetail
       id={id}

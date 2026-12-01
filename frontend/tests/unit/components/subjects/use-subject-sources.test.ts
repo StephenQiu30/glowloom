@@ -1,9 +1,18 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useSubjectSources } from "@/components/subjects/use-subject-sources";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@/api/subjects", () => ({ listSubjectSources: api.list }));
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({ list: mockFn() }))();
+
+jest.doMock("@/api/subjects", () => ({ listSubjectSources: api.list }));
+
+const { useSubjectSources } =
+  require("@/components/subjects/use-subject-sources") as typeof import("@/components/subjects/use-subject-sources");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actor = "11111111-1111-4111-8111-111111111111";
 const scope = "22222222-2222-4222-8222-222222222222";
 function item(index: number) {
@@ -41,7 +50,7 @@ function batch(page: number, items = [item(page)], total = 41) {
   };
 }
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   setCreationScope(scope);
 });
 afterEach(() => {
@@ -57,7 +66,7 @@ it("范围未确认时不读取，切换时取消在途分页并拒绝迟到结�
   );
   expect(api.list).not.toHaveBeenCalled();
   act(() => setCreationScope(scope));
-  expect(api.list).toHaveBeenCalledOnce();
+  expect(api.list).toHaveBeenCalledTimes(1);
   const signal = api.list.mock.calls[0][1].signal as AbortSignal;
   await act(async () => {
     setCreationScope(null);

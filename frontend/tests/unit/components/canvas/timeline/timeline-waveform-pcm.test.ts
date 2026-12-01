@@ -1,7 +1,12 @@
-// @vitest-environment node
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { acquireTimelineWaveform } from "@/components/canvas-editor/timeline/timeline-waveform.ts";
-afterEach(() => vi.unstubAllGlobals());
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 it("uses the installed demuxer and PCM decoder against an HTTP range WAV source", async () => {
   const sampleRate = 8000,
     frames = sampleRate * 2;
@@ -24,26 +29,28 @@ it("uses the installed demuxer and PCM decoder against an HTTP range WAV source"
   view.setUint32(40, frames * 2, true);
   for (let frame = 0; frame < frames; frame++)
     view.setInt16(44 + frame * 2, frame < sampleRate ? 8192 : 4096, true);
-  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
-    const range = new Headers(init?.headers).get("range");
-    const match = /bytes=(\d+)-(\d*)/.exec(range ?? "");
-    const start = match ? Number(match[1]) : 0,
-      end = match?.[2]
-        ? Math.min(bytes.length - 1, Number(match[2]))
-        : bytes.length - 1;
-    return new Response(bytes.slice(start, end + 1), {
-      status: match ? 206 : 200,
-      headers: {
-        "Content-Type": "audio/wav",
-        "Content-Length": String(end - start + 1),
-        "Accept-Ranges": "bytes",
-        ...(match
-          ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` }
-          : {}),
-      },
-    });
-  });
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn(
+    async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const range = new Headers(init?.headers).get("range");
+      const match = /bytes=(\d+)-(\d*)/.exec(range ?? "");
+      const start = match ? Number(match[1]) : 0,
+        end = match?.[2]
+          ? Math.min(bytes.length - 1, Number(match[2]))
+          : bytes.length - 1;
+      return new Response(bytes.slice(start, end + 1), {
+        status: match ? 206 : 200,
+        headers: {
+          "Content-Type": "audio/wav",
+          "Content-Length": String(end - start + 1),
+          "Accept-Ranges": "bytes",
+          ...(match
+            ? { "Content-Range": `bytes ${start}-${end}/${bytes.length}` }
+            : {}),
+        },
+      });
+    },
+  );
+  stubGlobal("fetch", fetcher);
   const lease = acquireTimelineWaveform(
     "https://media.example/pcm-waveform.wav",
     2000,

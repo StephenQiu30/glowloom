@@ -1,13 +1,22 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useCanvasOperationTasks } from "@/components/canvas/hooks/use-canvas-operation-tasks";
-const api = vi.hoisted(() => ({ list: vi.fn(), error: vi.fn() }));
-vi.mock("@/api/operations", () => ({ listProjectOperations: api.list }));
-vi.mock("@/components/feedback/notification", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const api = (() => ({ list: mockFn(), error: mockFn() }))();
+
+jest.doMock("@/api/operations", () => ({ listProjectOperations: api.list }));
+
+jest.doMock("@/components/feedback/notification", () => ({
   toast: { error: api.error },
 }));
+
+const { useCanvasOperationTasks } =
+  require("@/components/canvas/hooks/use-canvas-operation-tasks") as typeof import("@/components/canvas/hooks/use-canvas-operation-tasks");
+
 const projectID = "11111111-1111-4111-8111-111111111111";
 const canvasID = "22222222-2222-4222-8222-222222222222";
 const nodeID = "33333333-3333-4333-8333-333333333333";
@@ -80,7 +89,7 @@ it("新任务立即绑定，旧任务完成回执不能清掉新任务", async (
   const { result } = renderHook(() => useCanvasOperationTasks(props), {
     wrapper: wrapper(),
   });
-  await waitFor(() => expect(api.list).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
   api.list.mockResolvedValue({ items: [task()] });
   await act(async () => {
     result.current.register(nodeID, operationID);

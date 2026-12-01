@@ -1,44 +1,57 @@
-import { render, findFeedback } from "../../../../feedback";
-import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { webcrypto } from "node:crypto";
 import { Blob as NodeBlob } from "node:buffer";
+import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
 import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
+
+const api = (() => ({
+  createMediaExport: mockFn(),
+  getMediaExport: mockFn(),
+  listMediaExports: mockFn(),
+  cancelMediaExport: mockFn(),
+  retryMediaExport: mockFn(),
+  previewMediaExport: mockFn(),
+  reviewMediaExport: mockFn(),
+  downloadMediaExport: mockFn(),
+  downloadMediaExportSubtitles: mockFn(),
+}))();
+
+const files = (() => ({ saveAs: mockFn() }))();
+
+jest.doMock("@/api/mediaExports", () => api);
+
+jest.doMock("file-saver", () => files);
+
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const {
   TimelineExport,
   requireTimelineExport,
   requireTimelinePreview,
   verifyTimelineDownload,
   verifyArtifactDownload,
   timelineJianyingLaunchURL,
-} from "@/components/canvas-editor/timeline/timeline-export.tsx";
-import { RequestError } from "@/lib/request";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-const api = vi.hoisted(() => ({
-  createMediaExport: vi.fn(),
-  getMediaExport: vi.fn(),
-  listMediaExports: vi.fn(),
-  cancelMediaExport: vi.fn(),
-  retryMediaExport: vi.fn(),
-  previewMediaExport: vi.fn(),
-  reviewMediaExport: vi.fn(),
-  downloadMediaExport: vi.fn(),
-  downloadMediaExportSubtitles: vi.fn(),
-}));
-vi.mock("@/api/mediaExports", () => api);
-const files = vi.hoisted(() => ({ saveAs: vi.fn() }));
-vi.mock("file-saver", () => files);
+} =
+  require("@/components/canvas-editor/timeline/timeline-export.tsx") as typeof import("@/components/canvas-editor/timeline/timeline-export.tsx");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { Dialog, DialogContent, DialogDescription, DialogTitle } =
+  require("@/components/ui/dialog") as typeof import("@/components/ui/dialog");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
-  vi.restoreAllMocks();
+  resetTestMocks();
+  jest.restoreAllMocks();
   localStorage.removeItem("glowloom:timeline:jianying:skip-reminder");
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 const projectID = "10000000-0000-4000-8000-000000000001",
   canvasID = "10000000-0000-4000-8000-000000000002",
@@ -63,13 +76,15 @@ const preview = (): API.ExportPreview => ({
 });
 function mount(
   ratio = "16:9",
-  onAddToCanvas = vi.fn().mockResolvedValue(undefined),
+  onAddToCanvas = mockFn().mockResolvedValue(undefined),
   hasVisual = true,
 ) {
   api.listMediaExports.mockResolvedValue({ items: [] });
-  const prepareTimeline = vi
-    .fn()
-    .mockResolvedValue({ canvas_id: canvasID, node_id: nodeID, revision: 9 });
+  const prepareTimeline = mockFn().mockResolvedValue({
+    canvas_id: canvasID,
+    node_id: nodeID,
+    revision: 9,
+  });
   render(
     <TimelineExport
       client={{ prepareTimeline } as unknown as CanvasYjsLiveSession}
@@ -125,8 +140,8 @@ it("binds preview to exact job revision, digest, asset, project, output and unex
     ).toThrow();
 });
 it("checks actual downloaded bytes against the reviewed SHA256", async () => {
-  vi.stubGlobal("crypto", webcrypto);
-  vi.stubGlobal("Blob", NodeBlob);
+  stubGlobal("crypto", webcrypto);
+  stubGlobal("Blob", NodeBlob);
   const blob = new Blob(["actual-export-file"]);
   const bytes = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
   const digest = Array.from(new Uint8Array(bytes), (n) =>
@@ -243,8 +258,8 @@ it("requires exclusive artifact identity and its exact format, attempt, project 
     ).toThrow();
 });
 async function packageReceipt() {
-  vi.stubGlobal("crypto", webcrypto);
-  vi.stubGlobal("Blob", NodeBlob);
+  stubGlobal("crypto", webcrypto);
+  stubGlobal("Blob", NodeBlob);
   const blob = new Blob([new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3])], {
     type: "application/zip",
   });
@@ -329,8 +344,7 @@ it("replays the frozen settings and idempotency key after an uncertain create", 
   expect(prepareTimeline).toHaveBeenCalledTimes(1);
 });
 it("does not claim canvas delivery until acknowledged and retries delivery alone", async () => {
-  const deliver = vi
-    .fn()
+  const deliver = mockFn()
     .mockRejectedValueOnce(new Error("画布保存失败"))
     .mockResolvedValueOnce(undefined);
   api.createMediaExport.mockResolvedValue({
@@ -372,7 +386,7 @@ it("keeps polling after a transient failure and delivers the completed task", as
       status: "succeeded",
       settings,
     });
-  const deliver = vi.fn().mockResolvedValue(undefined);
+  const deliver = mockFn().mockResolvedValue(undefined);
   mount("auto", deliver);
   fireEvent.click(screen.getByRole("button", { name: "确认" }));
   await screen.findByText(
@@ -711,7 +725,7 @@ it("does not submit an export after the editor has unmounted during source prepa
 });
 
 it("audio-only timelines disable the video entry but retain editable and media exports", async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -799,7 +813,7 @@ async function nativeReceipt() {
   return value;
 }
 async function chooseJianying() {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -893,7 +907,7 @@ it("verifies native package before requesting launch, supports repeat launch, an
   api.downloadMediaExport.mockResolvedValue(blob);
   api.previewMediaExport.mockResolvedValue(receipt);
   const launches: string[] = [];
-  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+  jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
     launches.push(this.href);
@@ -922,7 +936,7 @@ it("does not launch an unverified native ZIP and permits delivery retry without 
     new Blob(["invalid"], { type: "application/zip" }),
   );
   api.previewMediaExport.mockResolvedValue(receipt);
-  const launch = vi
+  const launch = jest
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
   mount();

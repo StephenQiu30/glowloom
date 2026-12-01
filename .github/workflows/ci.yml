@@ -300,7 +300,7 @@ jobs:
       - name: Check frontend formatting
         run: pnpm format:check
       - name: Run frontend business tests
-        run: pnpm exec vitest run --maxWorkers=2
+        run: pnpm test
       - name: Build frontend and check TypeScript
         env:
           GLOWLOOM_BACKEND_ORIGIN: http://127.0.0.1:1123

@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
 import {
   requireLibraryPage,
   requireLibraryReceipt,
   validateUpload,
 } from "@/components/media/library";
+
+import { expect, it } from "@jest/globals";
+
 const actor = "11111111-1111-4111-8111-111111111111",
   library = "22222222-2222-4222-8222-222222222222";
 const page = {

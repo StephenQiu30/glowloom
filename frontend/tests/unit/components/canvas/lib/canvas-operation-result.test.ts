@@ -1,14 +1,21 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import {
-  applyCanvasOperationResult,
-  canvasOperationTarget,
-} from "@/components/canvas/lib/canvas-operation-result";
-import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { getRequestContext } from "@/lib/request";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { Task } from "@/components/generation/contracts";
-const preview = vi.hoisted(() => vi.fn());
-vi.mock("@/api/media", () => ({ getMediaPreview: preview }));
+
+import { beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const preview = (() => mockFn())();
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: preview }));
+
+const { applyCanvasOperationResult, canvasOperationTarget } =
+  require("@/components/canvas/lib/canvas-operation-result") as typeof import("@/components/canvas/lib/canvas-operation-result");
+const { CanvasYjsLiveSession } =
+  require("@/components/canvas/yjs-live-session") as typeof import("@/components/canvas/yjs-live-session");
+const { getRequestContext } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const pid = "11111111-1111-4111-8111-111111111111",
   cid = "22222222-2222-4222-8222-222222222222",
   nid = "33333333-3333-4333-8333-333333333333",
@@ -57,7 +64,7 @@ function setup(existing = false) {
       viewport: { x: 0, y: 0, k: 1 },
     },
   };
-  const change = vi.fn((next) => {
+  const change = mockFn((next) => {
     state.document = next;
   });
   const listeners = new Set<() => void>();
@@ -73,7 +80,7 @@ function setup(existing = false) {
     },
     change,
     waitForSaved: async (check: () => void) => check(),
-  } as unknown as CanvasYjsLiveSession;
+  } as unknown as InstanceType<typeof CanvasYjsLiveSession>;
   return { state, client, change, emit: () => listeners.forEach((fn) => fn()) };
 }
 beforeEach(() => {
@@ -117,7 +124,7 @@ it("任一结果预览回执已过期时取消同批读取，保留原节点", a
 it("整批读取结束时拒绝已经过期的先到回执", async () => {
   const { client, change } = setup();
   const epoch = Date.now();
-  const clock = vi.spyOn(Date, "now").mockReturnValue(epoch);
+  const clock = jest.spyOn(Date, "now").mockReturnValue(epoch);
   const last = Promise.withResolvers<API.Preview>();
   const receipt = (id: string, expiresAt: number) => ({
     asset: { id, project_id: pid, kind: "image", revision: 1 },

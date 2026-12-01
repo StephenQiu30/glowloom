@@ -1,11 +1,19 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useSubjectList } from "@/components/subjects/use-subject-list";
 import type { SubjectFilter } from "@/components/subjects/unified-toolbar";
-import { setCreationScope } from "@/lib/request";
 
-const api = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock("@/api/subjects", () => ({ listSubjects: api.list }));
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({ list: mockFn() }))();
+
+jest.doMock("@/api/subjects", () => ({ listSubjects: api.list }));
+
+const { useSubjectList } =
+  require("@/components/subjects/use-subject-list") as typeof import("@/components/subjects/use-subject-list");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actorID = "11111111-1111-4111-8111-111111111111";
 const scopeID = "22222222-2222-4222-8222-222222222222";
 const all: SubjectFilter = {
@@ -51,7 +59,7 @@ beforeEach(() => setCreationScope(scopeID));
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 
 it("原空间退休时中止游标读取，旧结果与操作不得在新上下文继续", async () => {
@@ -92,7 +100,7 @@ it("过渡期挂载的主体列表等待匹配的范围，退休后同空间回�
     setCreationScope(scopeID);
   });
   expect(result.current.page).toBeUndefined();
-  expect(api.list).toHaveBeenCalledOnce();
+  expect(api.list).toHaveBeenCalledTimes(1);
 });
 
 it("已加载第二批后切收藏再返回，从第一批重读且不混入旧批次", async () => {

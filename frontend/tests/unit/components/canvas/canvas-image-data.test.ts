@@ -1,4 +1,3 @@
-import { afterEach, expect, it, vi } from "vitest";
 import {
   cropCanvasImage,
   resolveUpscaleSize,
@@ -6,11 +5,15 @@ import {
   upscaleCanvasImage,
 } from "@/components/canvas-editor/lib/canvas-image-data.ts";
 
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { restoreGlobals, stubGlobal } from "../../../test-mocks";
+
 const wholeImage = { x: 0, y: 0, width: 1, height: 1 };
 
 afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+  restoreGlobals();
+  jest.restoreAllMocks();
 });
 
 it("本地像素调整保持图片比例", () => {
@@ -21,7 +24,7 @@ it("本地像素调整保持图片比例", () => {
 });
 
 it("无法解码的图片明确失败", async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "Image",
     class {
       onerror?: () => void;
@@ -36,7 +39,7 @@ it("无法解码的图片明确失败", async () => {
 });
 
 it("缺少 Canvas 2D 时各入口拒绝输出", async () => {
-  vi.stubGlobal(
+  stubGlobal(
     "Image",
     class {
       width = 800;
@@ -47,7 +50,7 @@ it("缺少 Canvas 2D 时各入口拒绝输出", async () => {
       }
     },
   );
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   await expect(cropCanvasImage("fixture", wholeImage)).rejects.toThrow(
     "浏览器无法处理图片",
   );

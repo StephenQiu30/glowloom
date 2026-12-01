@@ -1,4 +1,3 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createGatewayModel } from '../src/business/gateway-provider.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
@@ -9,6 +8,10 @@ import {
   SkillRegistry,
   skillWorkspace,
 } from '../src/skills/loader.js';
+
+import { afterEach, describe, expect, it } from '@jest/globals';
+
+import { mockFn, restoreGlobals, stubGlobal } from './test-mocks.js';
 
 const identity = {
   actorId: 'actor',
@@ -53,7 +56,7 @@ function gateway(
     | { name: string; args: Record<string, unknown>; finishReason?: string },
 ) {
   const requests: RequestBody[] = [];
-  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+  stubGlobal('fetch', async (url: string, init: RequestInit) => {
     expect(String(url)).toBe(
       'http://gateway.test/internal/agent-gateway/chat/completions',
     );
@@ -103,12 +106,12 @@ const defaultOptions = {
   abortSignal: new AbortController().signal,
 };
 afterEach(() => {
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 
 describe('Pi creative runtime with the Vercel gateway', () => {
   it('delegates to the pinned reviewer, dispatches only the scoped tool and carries its receipt back to the producer', async () => {
-    const reserveModel = vi.fn(reserve);
+    const reserveModel = mockFn(reserve);
     const producer = createScopedPiProducer({
       model: model(reserveModel),
       prompts,
@@ -116,8 +119,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       extraInstructions: '本集限定',
       workspace: undefined,
     });
-    const read = vi.fn(async () => ({ evidence: 'EP01:SHOT03' }));
-    const write = vi.fn();
+    const read = mockFn(async () => ({ evidence: 'EP01:SHOT03' }));
+    const write = mockFn();
     const unsafeTool = { inputSchema: z.object({}), execute: write };
     const requests = gateway((_body, turn) => {
       if (turn === 1)
@@ -167,7 +170,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(requests[0]?.tools?.map((t) => t.function.name)).not.toContain(
       'unclassified_tool',
     );
-    expect(read).toHaveBeenCalledExactlyOnceWith(
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith(
       { episode: 1 },
       expect.objectContaining({ toolCallId: 'call-3' }),
     );
@@ -212,7 +216,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
       const tool = (effect: 'read' | 'write' | 'billable') => ({
         mcp: { _meta: { roles: ['producer'], effect } },
         inputSchema: z.object({}),
-        execute: vi.fn(),
+        execute: mockFn(),
       });
       await runtime.generate('整理设定资产', {
         ...defaultOptions,
@@ -248,7 +252,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   it.each(['length', 'stop'])(
     'discards unconfirmed tool arguments on a %s response',
     async (finishReason) => {
-      const execute = vi.fn();
+      const execute = mockFn();
       const requests = gateway(() => ({
         name: 'canvas_update',
         args: {},
@@ -336,7 +340,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         billing_outcome: { delivery_state: delivery },
         outputs: delivery === 'ready' ? [{ media_asset_id: assetId }] : [],
       };
-      const read = vi.fn(async () => ({
+      const read = mockFn(async () => ({
         content: [
           {
             type: 'text',
@@ -344,7 +348,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           },
         ],
       }));
-      const quote = vi.fn();
+      const quote = mockFn();
       gateway((body, turn) => {
         const names = body.tools?.map(({ function: tool }) => tool.name);
         expect(names).toContain('glowloom_operation_task');
@@ -387,7 +391,8 @@ describe('Pi creative runtime with the Vercel gateway', () => {
           },
         }),
       ).toEqual({ text: result });
-      expect(read).toHaveBeenCalledExactlyOnceWith(
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledWith(
         { operation_id: operationId },
         expect.anything(),
       );
@@ -396,7 +401,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   );
 
   it('stops tool loops at the requested turn limit and blocks denied model requests before transport', async () => {
-    const denied = vi.fn(async () => ({ allowed: false, used: 8, max: 8 }));
+    const denied = mockFn(async () => ({ allowed: false, used: 8, max: 8 }));
     const requests = gateway(() => ({ name: 'unavailable_tool', args: {} }));
     const runtime = {
       prompts,
@@ -417,7 +422,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
         defaultOptions,
       ),
     ).rejects.toThrow('budget exhausted');
-    expect(denied).toHaveBeenCalledOnce();
+    expect(denied).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(1);
   });
 });

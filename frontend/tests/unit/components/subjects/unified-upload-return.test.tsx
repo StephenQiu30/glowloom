@@ -5,23 +5,32 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UnifiedSubjectEditor } from "@/components/subjects/unified-editor";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-const api = vi.hoisted(() => ({ upload: vi.fn() }));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ upload: mockFn() }))();
+
+jest.doMock("@/api/subjects", () => ({
   uploadSubjectSource: api.upload,
-  createSubject: vi.fn(),
-  getSubject: vi.fn(),
-  updateSubject: vi.fn(),
-  listSubjectVoiceOptions: vi.fn(),
-  createSubjectVoiceJob: vi.fn(),
-  getSubjectVoiceJob: vi.fn(),
-  getSubjectVoiceCommand: vi.fn(),
+  createSubject: mockFn(),
+  getSubject: mockFn(),
+  updateSubject: mockFn(),
+  listSubjectVoiceOptions: mockFn(),
+  createSubjectVoiceJob: mockFn(),
+  getSubjectVoiceJob: mockFn(),
+  getSubjectVoiceCommand: mockFn(),
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: ({ label }: { label: string }) => <span>{label}</span>,
 }));
+
+const { UnifiedSubjectEditor } =
+  require("@/components/subjects/unified-editor") as typeof import("@/components/subjects/unified-editor");
+
 const actorID = "11111111-1111-4111-8111-111111111111",
   scopeID = "22222222-2222-4222-8222-222222222222",
   asset = "33333333-3333-4333-8333-333333333333";
@@ -45,10 +54,12 @@ const existing: UnifiedSubject = {
   created_at: "2026-10-28T00:00:00Z",
   updated_at: "2026-10-28T00:00:00Z",
 };
-beforeEach(() => api.upload.mockReset());
+beforeEach(() => {
+  api.upload.mockReset();
+});
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 async function uploadUnknown(initial?: UnifiedSubject) {
   api.upload.mockRejectedValueOnce(new Error("network"));
@@ -57,8 +68,8 @@ async function uploadUnknown(initial?: UnifiedSubject) {
       actorID={actorID}
       scopeID={scopeID}
       initial={initial}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("名称"), {
@@ -95,7 +106,7 @@ it("真实设置与上传组合：挂起返回可编辑表单，继续确认保�
     },
   });
   fireEvent.click(resume);
-  expect(api.upload).toHaveBeenCalledOnce();
+  expect(api.upload).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "重试原上传" }));
   await screen.findByText("主参考图");
   expect(screen.queryByRole("button", { name: "继续确认上传" })).toBeNull();
@@ -117,21 +128,21 @@ it("明确不采纳未知上传只放弃本表单意图，保留原主参考与�
     "disabled",
     false,
   );
-  expect(api.upload).toHaveBeenCalledOnce();
+  expect(api.upload).toHaveBeenCalledTimes(1);
 });
 
 it("从本地添加先打开原生选择器，取消选择不弹空白上传对话框", async () => {
-  const nativeClick = vi.spyOn(HTMLInputElement.prototype, "click");
+  const nativeClick = jest.spyOn(HTMLInputElement.prototype, "click");
   render(
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "从本地添加" }));
-  expect(nativeClick).toHaveBeenCalledOnce();
+  expect(nativeClick).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("heading", { name: "上传参考" })).toBeNull();
   const input = screen.getByLabelText("选择主参考文件");
   expect(input).toHaveProperty("multiple", true);
@@ -179,8 +190,8 @@ it("原生多图上传按首张主图其余补充采用，不在第一张完成�
     <UnifiedSubjectEditor
       actorID={actorID}
       scopeID={scopeID}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("选择主参考文件"), {
@@ -225,8 +236,8 @@ it("补充入口多图上传追加到原主参考，不替换主图", async () =
       actorID={actorID}
       scopeID={scopeID}
       initial={existing}
-      onClose={vi.fn()}
-      onSaved={vi.fn()}
+      onClose={mockFn()}
+      onSaved={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("选择补充参考文件"), {

@@ -6,40 +6,46 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TimelineThumbnail } from "@/components/canvas-editor/timeline/timeline-thumbnail.tsx";
 import { acquireTimelineVideoFrame } from "@/components/canvas-editor/timeline/timeline-video-frame.ts";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
 let videos: HTMLVideoElement[];
-let draw: ReturnType<typeof vi.fn>;
-let revoke: ReturnType<typeof vi.fn>;
+let draw: ReturnType<typeof mockFn>;
+let revoke: ReturnType<typeof mockFn>;
 beforeEach(() => {
   videos = [];
-  draw = vi.fn();
-  revoke = vi.fn();
-  vi.stubGlobal(
+  draw = mockFn();
+  revoke = mockFn();
+  stubGlobal(
     "URL",
     Object.assign(URL, {
-      createObjectURL: vi.fn(() => "blob:frame"),
+      createObjectURL: mockFn(() => "blob:frame"),
       revokeObjectURL: revoke,
     }),
   );
-  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
+  jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
     this: HTMLVideoElement,
   ) {
     if (this.hasAttribute("src") && !videos.includes(this)) videos.push(this);
   });
-  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+  jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  jest.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
     drawImage: draw,
   } as unknown as CanvasRenderingContext2D);
-  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(
-    (callback) => callback(new Blob(["frame"], { type: "image/webp" })),
-  );
+  jest
+    .spyOn(HTMLCanvasElement.prototype, "toBlob")
+    .mockImplementation((callback) =>
+      callback(new Blob(["frame"], { type: "image/webp" })),
+    );
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  jest.restoreAllMocks();
+  restoreGlobals();
 });
 function ready(video: HTMLVideoElement) {
   Object.defineProperties(video, {

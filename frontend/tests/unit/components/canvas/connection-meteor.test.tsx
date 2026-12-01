@@ -1,19 +1,21 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  ActiveConnectionPath,
-  ConnectionPath,
-} from "@/components/canvas-editor/connections/canvas-connections.tsx";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: string }) => unknown) =>
     select({ theme: "dark" }),
 }));
 
+const { ActiveConnectionPath, ConnectionPath } =
+  require("@/components/canvas-editor/connections/canvas-connections.tsx") as typeof import("@/components/canvas-editor/connections/canvas-connections.tsx");
+
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 const from: CanvasNodeData = {
   id: "from",
@@ -61,8 +63,8 @@ it("renders a continuous thin blue preview with a meteor, including reverse inpu
 });
 
 it("keeps a separate zoom-independent hit area and animates selected generating edges", () => {
-  const onSelect = vi.fn();
-  const onContextMenu = vi.fn();
+  const onSelect = mockFn();
+  const onContextMenu = mockFn();
   const view = render(
     <svg>
       <ConnectionPath
@@ -87,15 +89,15 @@ it("keeps a separate zoom-independent hit area and animates selected generating 
   expect(hit.getAttribute("vector-effect")).toBe("non-scaling-stroke");
   fireEvent.click(hit);
   fireEvent.contextMenu(hit);
-  expect(onSelect).toHaveBeenCalledOnce();
-  expect(onContextMenu).toHaveBeenCalledOnce();
+  expect(onSelect).toHaveBeenCalledTimes(1);
+  expect(onContextMenu).toHaveBeenCalledTimes(1);
   expect(
     view.container.querySelector(".canvas-connection-meteor"),
   ).not.toBeNull();
 });
 
 it("does not animate idle connections and delays the hover meteor by 200ms", () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   const view = render(
     <svg>
       <ConnectionPath
@@ -103,7 +105,7 @@ it("does not animate idle connections and delays the hover meteor by 200ms", () 
         from={from}
         to={to}
         active={false}
-        onSelect={vi.fn()}
+        onSelect={mockFn()}
       />
     </svg>,
   );
@@ -111,9 +113,9 @@ it("does not animate idle connections and delays the hover meteor by 200ms", () 
   expect(view.container.querySelector(".canvas-connection-meteor")).toBeNull();
   fireEvent.mouseEnter(edge);
   expect(view.container.querySelector(".canvas-connection-meteor")).toBeNull();
-  act(() => vi.advanceTimersByTime(199));
+  act(() => jest.advanceTimersByTime(199));
   expect(view.container.querySelector(".canvas-connection-meteor")).toBeNull();
-  act(() => vi.advanceTimersByTime(1));
+  act(() => jest.advanceTimersByTime(1));
   expect(
     view.container.querySelector(".canvas-connection-meteor"),
   ).not.toBeNull();
@@ -158,7 +160,7 @@ it("matches Jimeng endpoint-active feedback without widening the line", () => {
         from={from}
         to={to}
         active
-        onSelect={vi.fn()}
+        onSelect={mockFn()}
       />
     </svg>,
   );

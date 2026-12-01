@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
 import { requireSession, canonicalAuthLink } from "@/components/auth/contracts";
+
+import { expect, it } from "@jest/globals";
+
 const legacy = {
   actor: {
     id: "11111111-1111-4111-8111-111111111111",

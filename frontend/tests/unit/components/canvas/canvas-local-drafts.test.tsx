@@ -5,9 +5,12 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import type { RecoveryField } from "@glowloom/canvas/recovery";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
@@ -32,8 +35,8 @@ it("keeps a deleted node's palette private on refresh and creates a copy only on
       },
     },
   };
-  const apply = vi.fn().mockResolvedValue(undefined),
-    discard = vi.fn().mockResolvedValue(undefined);
+  const apply = mockFn().mockResolvedValue(undefined),
+    discard = mockFn().mockResolvedValue(undefined);
   render(
     <CanvasLocalDrafts
       sources={[{ sourceId: "source", fields: [field] }]}

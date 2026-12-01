@@ -1,12 +1,16 @@
 import { within } from "@testing-library/react";
 import { render, findFeedback } from "../../../feedback";
-import { afterEach, it, expect, vi } from "vitest";
 import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { CinemaKitPicker } from "@/components/canvas-editor/cinema-kit/cinema-kit-picker.tsx";
 import { ConnectionCreateMenu } from "@/components/canvas-editor/controls/canvas-create-menus.tsx";
 import { makeCinemaNode } from "@/components/canvas-editor/cinema-kit/cinema-kit-graph.ts";
 import { cameraDefault } from "@/components/canvas-editor/cinema-kit/cinema-kit-model.ts";
 import { registerBuiltinNodes } from "@/components/canvas-editor/nodes/builtin-nodes.tsx";
+
+import { afterEach, it, expect } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 registerBuiltinNodes();
 afterEach(async () => {
   cleanup();
@@ -14,8 +18,8 @@ afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 it("cycles four camera categories and only confirms the saved typed choice", async () => {
-  const confirm = vi.fn(),
-    close = vi.fn();
+  const confirm = mockFn(),
+    close = mockFn();
   render(<CinemaKitPicker kind="camera" onConfirm={confirm} onClose={close} />);
   fireEvent.click(screen.getByLabelText("下一相机"));
   fireEvent.click(screen.getByLabelText("下一焦距"));
@@ -33,7 +37,7 @@ it("cycles four camera categories and only confirms the saved typed choice", asy
   });
 });
 it("keeps a failed save open with the draft available for retry", async () => {
-  const close = vi.fn();
+  const close = mockFn();
   render(
     <CinemaKitPicker
       kind="style"
@@ -48,7 +52,7 @@ it("keeps a failed save open with the draft available for retry", async () => {
 });
 it("reports a rejected save after the canvas replaces the editor", async () => {
   const pending = Promise.withResolvers<void>();
-  const close = vi.fn();
+  const close = mockFn();
   const { rerender } = render(
     <CinemaKitPicker
       kind="style"
@@ -66,7 +70,7 @@ it("reports a rejected save after the canvas replaces the editor", async () => {
 });
 it("motion selection is single and clear disables confirm", async () => {
   render(
-    <CinemaKitPicker kind="motion" onConfirm={vi.fn()} onClose={vi.fn()} />,
+    <CinemaKitPicker kind="motion" onConfirm={mockFn()} onClose={mockFn()} />,
   );
   expect((screen.getByText("确认") as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("radio", { name: /迎面跟拍/ }));
@@ -98,8 +102,8 @@ it("keeps all seven connection choices visible and explains camera video restric
       }}
       existingType="cinema_studio"
       existingNode={node}
-      onCreate={vi.fn()}
-      onClose={vi.fn()}
+      onCreate={mockFn()}
+      onClose={mockFn()}
     />,
   );
   for (const name of [
@@ -119,9 +123,9 @@ it("keeps all seven connection choices visible and explains camera video restric
 });
 
 it("previews a palette locally and confirms its typed colors without media URLs", async () => {
-  const confirm = vi.fn();
+  const confirm = mockFn();
   render(
-    <CinemaKitPicker kind="palette" onConfirm={confirm} onClose={vi.fn()} />,
+    <CinemaKitPicker kind="palette" onConfirm={confirm} onClose={mockFn()} />,
   );
   fireEvent.click(screen.getByRole("radio", { name: "沙漠史诗色调" }));
   expect(
@@ -139,9 +143,9 @@ it("previews a palette locally and confirms its typed colors without media URLs"
 });
 
 it("cycles camera choices with the keyboard and confirms a typed camera intent", async () => {
-  const confirm = vi.fn();
+  const confirm = mockFn();
   render(
-    <CinemaKitPicker kind="camera" onConfirm={confirm} onClose={vi.fn()} />,
+    <CinemaKitPicker kind="camera" onConfirm={confirm} onClose={mockFn()} />,
   );
   fireEvent.keyDown(
     within(screen.getByRole("radiogroup", { name: "焦距" })).getByRole(
@@ -158,9 +162,9 @@ it("cycles camera choices with the keyboard and confirms a typed camera intent",
 });
 
 it("selects a style through the shared toggle group without exposing neighbor previews", async () => {
-  const confirm = vi.fn();
+  const confirm = mockFn();
   render(
-    <CinemaKitPicker kind="style" onConfirm={confirm} onClose={vi.fn()} />,
+    <CinemaKitPicker kind="style" onConfirm={confirm} onClose={mockFn()} />,
   );
   expect(screen.getAllByRole("img")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "下一风格" }));

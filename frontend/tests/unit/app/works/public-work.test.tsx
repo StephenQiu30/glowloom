@@ -6,11 +6,18 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PublicWork } from "@/app/works/[id]/_components/public-work";
 
-const calls = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("@/api/works", () => ({ getPublishedWork: calls.get }));
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const calls = (() => ({ get: mockFn() }))();
+
+jest.doMock("@/api/works", () => ({ getPublishedWork: calls.get }));
+
+const { PublicWork } =
+  require("@/app/works/[id]/_components/public-work") as typeof import("@/app/works/[id]/_components/public-work");
+
 const id = "c9aabf47-8479-409c-99d6-faf0555f7b0f";
 const work = {
   id,

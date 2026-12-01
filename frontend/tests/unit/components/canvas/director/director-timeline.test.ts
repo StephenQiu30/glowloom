@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
 import { directorTransform } from "@/components/canvas-editor/director/director-model.ts";
 import {
   editDirectorChannel,
   directorOwnsChannel,
 } from "@/components/canvas-editor/director/director-timeline.tsx";
+
+import { expect, it } from "@jest/globals";
+
 it("moves, removes and curves a single channel without disturbing sibling keys", () => {
   const id = crypto.randomUUID(),
     frames = [

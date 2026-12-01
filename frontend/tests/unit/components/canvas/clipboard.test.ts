@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   captureCanvasSelection,
   instantiateCanvasClipboard,
 } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+
+import { describe, it, expect } from "@jest/globals";
 
 describe("canvas clipboard snapshots", () => {
   it("captures nested descendants and internal edges, then remaps every identity without changing the original", () => {

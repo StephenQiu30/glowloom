@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
 import {
   Bone,
   BufferGeometry,
@@ -17,6 +16,10 @@ import {
 import { directorBodyProfile } from "@/components/canvas-editor/director/director-body-profile.ts";
 import { reshapeDirectorQuaterniusActor } from "@/components/canvas-editor/director/director-actor-body.ts";
 import { DirectorBodyEditor } from "@/components/canvas-editor/director/director-body-editor.tsx";
+
+import { expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
 
 it("keeps preset values for omitted body parameters and deforms geometry and rest bones together", () => {
   expect(directorBodyProfile("male_athletic", { waist: 0.8 })).toMatchObject({
@@ -96,7 +99,7 @@ it("clears frozen snapshots on static body edits and reset, while rejecting dyna
 });
 it("edits real bounded parameters, resets overrides and respects disabled state", () => {
   const object = createDirectorActor("male_child"),
-    onChange = vi.fn();
+    onChange = mockFn();
   const { rerender } = render(
     <DirectorBodyEditor object={object} disabled={false} onChange={onChange} />,
   );

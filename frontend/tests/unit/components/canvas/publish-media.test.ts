@@ -1,18 +1,31 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  publishCanvasMedia,
-  type CanvasMediaReceipt,
-} from "@/components/canvas/publish-media";
-import { serviceGraph } from "@/components/canvas/service-graph";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
-const upload = vi.hoisted(() => vi.fn());
-vi.mock("@/api/media", () => ({ uploadMediaAsset: upload }));
-vi.mock("@/components/media/library", () => ({
+
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const upload = (() => mockFn())();
+
+jest.doMock("@/api/media", () => ({ uploadMediaAsset: upload }));
+
+jest.doMock("@/components/media/library", () => ({
   validateUpload: () => undefined,
 }));
+
+import type { CanvasMediaReceipt } from "@/components/canvas/publish-media";
+const { publishCanvasMedia } =
+  require("@/components/canvas/publish-media") as typeof import("@/components/canvas/publish-media");
+const { serviceGraph } =
+  require("@/components/canvas/service-graph") as typeof import("@/components/canvas/service-graph");
+
 afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.resetAllMocks();
+  restoreGlobals();
+  resetTestMocks();
 });
 
 function derivedImages() {
@@ -36,9 +49,9 @@ function derivedImages() {
     showImageInfo: false,
     viewport: { x: 0, y: 0, k: 1 },
   };
-  vi.stubGlobal(
+  stubGlobal(
     "fetch",
-    vi.fn().mockResolvedValue({
+    mockFn().mockResolvedValue({
       blob: async () => new Blob(["test"], { type: "image/png" }),
     }),
   );
@@ -132,10 +145,10 @@ describe("画布本地素材发布", () => {
       project,
     );
     state.nodes[0].metadata!.content = "blob:derived-image";
-    const fetch = vi.fn().mockResolvedValue({
+    const fetch = mockFn().mockResolvedValue({
       blob: async () => new Blob(["test"], { type: "image/png" }),
     });
-    vi.stubGlobal("fetch", fetch);
+    stubGlobal("fetch", fetch);
     upload.mockResolvedValue({
       asset: { id: canvas, project_id: project, kind: "image", revision: 2 },
     });

@@ -6,8 +6,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
 import { ConnectionCreateMenu } from "@/components/canvas-editor/controls/canvas-create-menus.tsx";
+
+import { afterEach, expect, it } from "@jest/globals";
 
 afterEach(cleanup);
 it("returns creation focus to the new node instead of dismissing its composer via the canvas", async () => {

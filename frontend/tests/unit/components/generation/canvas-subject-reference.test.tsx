@@ -7,28 +7,38 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  ComposerSession,
-  composerEditorOptions,
-} from "@/components/generation/composer-session";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { ReferenceControls } from "@/components/generation/reference-controls";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ read: mockFn() }))();
+
+jest.doMock("@/api/subjects", () => ({
   getSubjectVersion: api.read,
-  listSubjects: vi.fn(),
+  listSubjects: mockFn(),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "actor" } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     selected: { id: "33333333-3333-4333-8333-333333333333" },
   }),
 }));
+
+const { ComposerSession, composerEditorOptions } =
+  require("@/components/generation/composer-session") as typeof import("@/components/generation/composer-session");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { ReferenceControls } =
+  require("@/components/generation/reference-controls") as typeof import("@/components/generation/reference-controls");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const subject: UnifiedSubject = {
   id: "11111111-1111-4111-8111-111111111111",
   version_id: "22222222-2222-4222-8222-222222222222",
@@ -75,7 +85,7 @@ afterEach(() => {
   cleanup();
   editors.splice(0).forEach((e) => e.destroy());
   setCreationScope(null);
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 function setup() {
   const editor = new Editor(
@@ -151,7 +161,7 @@ it("rejects an unauthorized scope or substituted fixed version", async () => {
   api.read.mockResolvedValue({ ...subject, owner_scope_id: subject.id });
   const { session } = setup();
   await choose();
-  await waitFor(() => expect(api.read).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
   await act(async () => {});
   expect(session.snapshot().draft.references).toHaveLength(0);
 });

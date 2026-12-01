@@ -1,17 +1,23 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SWRConfig } from "swr";
-import { beforeEach, expect, it, vi } from "vitest";
-import { ProjectMemoryDialog } from "@/components/conversations/project-memory-dialog";
 
-const api = vi.hoisted(() => ({
-  listProjectMemory: vi.fn(),
-  listProjectMemoryHistory: vi.fn(),
-  publishProjectMemory: vi.fn(),
-}));
-vi.mock("@/api/projectMemory", () => api);
+import { beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  listProjectMemory: mockFn(),
+  listProjectMemoryHistory: mockFn(),
+  publishProjectMemory: mockFn(),
+}))();
+
+jest.doMock("@/api/projectMemory", () => api);
+
+const { ProjectMemoryDialog } =
+  require("@/components/conversations/project-memory-dialog") as typeof import("@/components/conversations/project-memory-dialog");
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   api.listProjectMemoryHistory.mockResolvedValue([]);
 });
 

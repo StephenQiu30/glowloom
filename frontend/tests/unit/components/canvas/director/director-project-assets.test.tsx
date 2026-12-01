@@ -6,20 +6,30 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DirectorProjectAssets } from "@/components/canvas-editor/director/director-project-assets.tsx";
-import { getRequestContext, setCreationScope } from "@/lib/request";
-const mocks = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn() }));
-vi.mock("@/api/media", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const mocks = (() => ({ list: mockFn(), preview: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({
   listMediaLibrary: mocks.list,
   getMediaPreview: mocks.preview,
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-asset-preview.tsx",
   () => ({
     DirectorProjectAssetPreview: () => <span>真实预览入口</span>,
   }),
 );
+
+const { DirectorProjectAssets } =
+  require("@/components/canvas-editor/director/director-project-assets.tsx") as typeof import("@/components/canvas-editor/director/director-project-assets.tsx");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const projectID = "10000000-0000-4000-8000-000000000001";
 const asset = {
   id: "10000000-0000-4000-8000-000000000002",
@@ -48,7 +58,7 @@ function page(items = [asset], index = 1, total = items.length) {
   };
 }
 function mount() {
-  const place = vi.fn();
+  const place = mockFn();
   const props = {
     projectID,
     context: getRequestContext(),
@@ -56,7 +66,7 @@ function mount() {
     kind: "model" as const,
     objectKind: "actor" as const,
     search: "",
-    beginSelection: vi.fn(() => place),
+    beginSelection: mockFn(() => place),
   };
   return { ...render(<DirectorProjectAssets {...props} />), props, place };
 }
@@ -74,7 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("loads project-scoped media and verifies the current receipt before handing off placement", async () => {
   const { props, place } = mount();
@@ -216,20 +226,20 @@ it("ignores a response after account or organization scope changes", async () =>
 });
 
 it("does not dispatch a queued or newly keyed search from the retired library", async () => {
-  vi.useFakeTimers();
+  jest.useFakeTimers();
   try {
     setCreationScope(projectID);
     const { props, rerender } = mount();
-    await act(async () => vi.advanceTimersByTimeAsync(0));
+    await act(async () => jest.advanceTimersByTimeAsync(0));
     rerender(<DirectorProjectAssets {...props} search="待执行" />);
     await act(async () => {
       setCreationScope(asset.id);
-      await vi.advanceTimersByTimeAsync(200);
+      await jest.advanceTimersByTimeAsync(200);
     });
     rerender(<DirectorProjectAssets {...props} search="切换后" />);
-    await act(async () => vi.advanceTimersByTimeAsync(200));
+    await act(async () => jest.advanceTimersByTimeAsync(200));
     expect(mocks.list).toHaveBeenCalledTimes(1);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });

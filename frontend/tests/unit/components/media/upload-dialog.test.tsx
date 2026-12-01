@@ -1,21 +1,27 @@
 import { fireEvent, render, screen, cleanup } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { UploadDialog } from "@/components/media/upload-dialog";
-import { request } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { UploadDialog } =
+  require("@/components/media/upload-dialog") as typeof import("@/components/media/upload-dialog");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 it("上传后归档失败只重试归档，不重复上传原件", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     asset: { id: "33333333-3333-4333-8333-333333333333" },
   });
-  const place = vi
-    .fn()
+  const place = mockFn()
     .mockRejectedValueOnce(new Error("placement unavailable"))
     .mockResolvedValue(undefined);
   render(<UploadDialog onClose={() => {}} onUploaded={place} />);
@@ -39,14 +45,18 @@ it("上传后归档失败只重试归档，不重复上传原件", async () => {
 });
 
 it("素材上传未知结果只保留一条状态且同键重试，拖入不能替换请求", async () => {
-  vi.mocked(request)
+  mockedFunction(request)
     .mockRejectedValueOnce(new Error("network"))
     .mockResolvedValueOnce({
       asset: { id: "33333333-3333-4333-8333-333333333333" },
     });
   const file = new File(["fixture"], "素材.png", { type: "image/png" });
   render(
-    <UploadDialog initialFile={file} onClose={vi.fn()} onUploaded={vi.fn()} />,
+    <UploadDialog
+      initialFile={file}
+      onClose={mockFn()}
+      onUploaded={mockFn()}
+    />,
   );
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "上传" }));
@@ -62,10 +72,10 @@ it("素材上传未知结果只保留一条状态且同键重试，拖入不能�
     "disabled",
     true,
   );
-  const original = vi.mocked(request).mock.calls[0];
+  const original = mockedFunction(request).mock.calls[0];
   fireEvent.click(retry);
   await screen.findByText("素材上传成功");
-  const retried = vi.mocked(request).mock.calls[1];
+  const retried = mockedFunction(request).mock.calls[1];
   expect(retried[1]?.headers).toEqual(original[1]?.headers);
   expect((retried[1]?.data as FormData).get("file")).toBe(file);
 });

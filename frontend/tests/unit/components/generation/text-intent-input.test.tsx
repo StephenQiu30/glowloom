@@ -1,8 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
 import { TextIntentInput } from "@/components/generation/text-intent-input";
+
+import { expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 it("releases the composing parameter owner on unmount", () => {
-  const state = vi.fn();
+  const state = mockFn();
   const view = render(
     <TextIntentInput
       aria-label="negative"

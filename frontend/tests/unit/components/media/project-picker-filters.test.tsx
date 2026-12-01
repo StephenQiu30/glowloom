@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { render } from "../../../feedback";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
 import { ProjectPickerFilters } from "@/components/media/project-picker-filters";
 import { defaultProjectPickerFilter } from "@/components/media/project-picker";
+
+import { afterEach, expect, it } from "@jest/globals";
+
 afterEach(cleanup);
 function Fixture() {
   const [value, setValue] = useState(defaultProjectPickerFilter);

@@ -1,5 +1,7 @@
-import { expect, it } from "vitest";
 import { parseStyleAnalysisReply } from "@/components/styles/style-analysis-result";
+
+import { expect, it } from "@jest/globals";
+
 it("parses only explicitly labeled name and description", () => {
   expect(
     parseStyleAnalysisReply(

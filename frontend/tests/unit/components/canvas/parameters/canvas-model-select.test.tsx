@@ -1,9 +1,17 @@
-import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { CanvasModelSelect } from "@/components/canvas-editor/parameters/canvas-model-select.tsx";
-const state = vi.hoisted(() => ({ retry: vi.fn().mockResolvedValue([]) }));
-vi.mock("swr", () => ({ default: () => ({ data: [], mutate: state.retry }) }));
-vi.mock(
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const state = (() => ({ retry: mockFn().mockResolvedValue([]) }))();
+
+jest.doMock("swr", () => ({
+  __esModule: true,
+  default: () => ({ data: [], mutate: state.retry }),
+}));
+
+jest.doMock(
   "@/components/canvas/runtime/components/account/account-provider",
   () => ({
     useAccount: () => ({
@@ -13,16 +21,22 @@ vi.mock(
     }),
   }),
 );
-vi.mock("@/components/canvas/runtime/store/account-slice", () => ({
+
+jest.doMock("@/components/canvas/runtime/store/account-slice", () => ({
   accountScope: () => "canvas-test",
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas/runtime/components/feedback/error-notification",
-  () => ({ useErrorNotification: vi.fn(), notifyError: vi.fn() }),
+  () => ({ useErrorNotification: mockFn(), notifyError: mockFn() }),
 );
+
+const { CanvasModelSelect } =
+  require("@/components/canvas-editor/parameters/canvas-model-select.tsx") as typeof import("@/components/canvas-editor/parameters/canvas-model-select.tsx");
+
 afterEach(cleanup);
 it("无模型时从模型菜单重试，不触发模型选择或丢失已有模型", () => {
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <CanvasModelSelect
       type="image"
@@ -40,6 +54,6 @@ it("无模型时从模型菜单重试，不触发模型选择或丢失已有模�
       .getAttribute("aria-disabled"),
   ).toBe("true");
   fireEvent.click(screen.getByRole("option", { name: "重新读取模型" }));
-  expect(state.retry).toHaveBeenCalledOnce();
+  expect(state.retry).toHaveBeenCalledTimes(1);
   expect(select).not.toHaveBeenCalled();
 });

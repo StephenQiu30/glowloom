@@ -1,16 +1,27 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
-import { useCanvasAudioSubjectCapabilities } from "@/components/canvas/hooks/use-canvas-audio-subject-capabilities";
-import { setCreationScope } from "@/lib/request";
-const mocks = vi.hoisted(() => ({
-  read: vi.fn(),
-  require: vi.fn((value: unknown) => value),
-}));
-vi.mock("@/api/subjects", () => ({ getSubjectVersion: mocks.read }));
-vi.mock("@/components/canvas/lib/canvas-subject-source", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
+  read: mockFn(),
+  require: mockFn((value: unknown) => value),
+}))();
+
+jest.doMock("@/api/subjects", () => ({ getSubjectVersion: mocks.read }));
+
+jest.doMock("@/components/canvas/lib/canvas-subject-source", () => ({
   requireCanvasSubjectVersion: mocks.require,
 }));
+
+const { createCanvasNode } =
+  require("@/components/canvas-editor/lib/canvas-node-factory.ts") as typeof import("@/components/canvas-editor/lib/canvas-node-factory.ts");
+const { useCanvasAudioSubjectCapabilities } =
+  require("@/components/canvas/hooks/use-canvas-audio-subject-capabilities") as typeof import("@/components/canvas/hooks/use-canvas-audio-subject-capabilities");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const identity = { projectID: "project", scopeID: "scope" };
 const subject = {
   id: "a1111111-1111-4111-8111-111111111111",

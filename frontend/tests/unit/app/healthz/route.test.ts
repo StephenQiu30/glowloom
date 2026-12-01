@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
-
 import { GET } from "@/app/healthz/route";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("GET /healthz", () => {
   it("reports ok", async () => {

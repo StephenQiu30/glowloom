@@ -1,6 +1,5 @@
 import { Mastra } from '@mastra/core';
 import { InMemoryStore } from '@mastra/core/storage';
-import { beforeAll, describe, expect, it } from 'vitest';
 import {
   createDynamicPipelineWorkflow,
   PipelineRegistry,
@@ -8,6 +7,8 @@ import {
 import { SkillRegistry } from '../src/skills/loader.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
+
+import { beforeAll, describe, expect, it } from '@jest/globals';
 
 describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegistry', () => {
   const skills = new SkillRegistry();

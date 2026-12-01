@@ -1,16 +1,22 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT, PATCH } from "@/app/api/[...path]/route";
-afterEach(() => vi.unstubAllGlobals());
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+afterEach(() => restoreGlobals());
 const id = "11111111-1111-4111-8111-111111111111";
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
 
 it("通知读写经封闭BFF，保留过滤、水位和幂等键", async () => {
-  const fetcher = vi
-    .fn()
-    .mockImplementation(() => Promise.resolve(new Response("{}")));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(() =>
+    Promise.resolve(new Response("{}")),
+  );
+  stubGlobal("fetch", fetcher);
   for (const path of [
     "announcements/public",
     "notifications",

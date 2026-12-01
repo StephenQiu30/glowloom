@@ -6,25 +6,23 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useState, type ComponentProps } from "react";
-import {
-  createSubjectNodeVoiceRecovery,
-  SubjectNodeVoice,
-} from "@/components/canvas-editor/subject/subject-node-voice";
-import { getRequestContext, setCreationScope } from "@/lib/request";
 
-const api = vi.hoisted(() => ({
-  create: vi.fn(),
-  detail: vi.fn(),
-  list: vi.fn(),
-  preview: vi.fn(),
-  project: vi.fn(),
-  read: vi.fn(),
-  reconcile: vi.fn(),
-}));
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
-vi.mock("@/api/media", () => ({
+import { mockFn } from "../../../../test-mocks";
+
+const api = (() => ({
+  create: mockFn(),
+  detail: mockFn(),
+  list: mockFn(),
+  preview: mockFn(),
+  project: mockFn(),
+  read: mockFn(),
+  reconcile: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
   createMediaTransfer: api.create,
   getMediaLibraryItem: api.detail,
   getMediaPreview: api.preview,
@@ -32,11 +30,13 @@ vi.mock("@/api/media", () => ({
   listMediaLibrary: api.list,
   reconcileMediaTransfer: api.reconcile,
 }));
-vi.mock("@/api/projects", () => ({ getProject: api.project }));
-vi.mock("@/components/subjects/unified-voice-job", async (original) => ({
-  ...(await original<
+
+jest.doMock("@/api/projects", () => ({ getProject: api.project }));
+
+jest.doMock("@/components/subjects/unified-voice-job", () => ({
+  ...jest.requireActual<
     typeof import("@/components/subjects/unified-voice-job")
-  >()),
+  >("@/components/subjects/unified-voice-job"),
   useSubjectVoiceJob: ({
     recovery,
   }: {
@@ -64,11 +64,17 @@ vi.mock("@/components/subjects/unified-voice-job", async (original) => ({
     };
   },
 }));
-vi.mock("@/components/feedback/feedback-toast", () => ({
+
+jest.doMock("@/components/feedback/feedback-toast", () => ({
   FeedbackToast: ({ message }: { message: string }) => (
     <p role="alert">{message}</p>
   ),
 }));
+
+const { createSubjectNodeVoiceRecovery, SubjectNodeVoice } =
+  require("@/components/canvas-editor/subject/subject-node-voice") as typeof import("@/components/canvas-editor/subject/subject-node-voice");
+const { getRequestContext, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 const actor = "11111111-1111-4111-8111-111111111111";
 const scope = "22222222-2222-4222-8222-222222222222";
@@ -124,7 +130,7 @@ afterEach(() => {
 });
 
 function start(overrides?: Partial<ComponentProps<typeof SubjectNodeVoice>>) {
-  const onReady = vi.fn();
+  const onReady = mockFn();
   const props = {
     actorID: actor,
     context: getRequestContext(),
@@ -154,7 +160,7 @@ it("空间退休同步停止音色转存等待，忽略旧回执", async () => {
   const reply = Promise.withResolvers<typeof succeeded>();
   api.create.mockReturnValueOnce(reply.promise);
   const { onReady } = start();
-  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   const signal = api.create.mock.calls[0][1].signal;
   await act(async () => {
     setCreationScope(null);
@@ -172,7 +178,7 @@ it("关闭设置会结束正在读取的转存预览", async () => {
   api.create.mockResolvedValueOnce(succeeded);
   api.preview.mockReturnValueOnce(preview.promise);
   const view = start();
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
   const signal = api.preview.mock.calls[0][1].signal;
   await act(async () => {
     view.unmount();
@@ -187,17 +193,17 @@ it("关闭设置会结束正在读取的转存预览", async () => {
     });
   });
   expect(view.onReady).not.toHaveBeenCalled();
-  const latest = vi.fn();
+  const latest = mockFn();
   api.read.mockResolvedValueOnce(succeeded);
   view.reopen(latest);
   expect(api.read).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
-  await waitFor(() => expect(latest).toHaveBeenCalledOnce());
+  await waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
   expect(api.read).toHaveBeenCalledWith(
     { job_id: transfer },
     expect.anything(),
   );
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 
 it("画布在转存回执到达前失去写权限，跳过预览和回写", async () => {
@@ -205,7 +211,7 @@ it("画布在转存回执到达前失去写权限，跳过预览和回写", asyn
   api.create.mockReturnValueOnce(reply.promise);
   let writable = true;
   const view = start({ canAdopt: () => writable });
-  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   await act(async () => {
     writable = false;
     reply.resolve(succeeded);
@@ -228,7 +234,7 @@ it("画布发布失权时立即取消仍在等待的转存", async () => {
       };
     },
   });
-  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   const signal = api.create.mock.calls[0][1].signal;
   await act(async () => {
     writable = false;
@@ -245,8 +251,8 @@ it("转存预览返回时使用当前设置的接收回调", async () => {
   api.create.mockResolvedValueOnce(succeeded);
   api.preview.mockReturnValueOnce(preview.promise);
   const view = start();
-  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
-  const latest = vi.fn();
+  await waitFor(() => expect(api.preview).toHaveBeenCalledTimes(1));
+  const latest = mockFn();
   view.update({ onReady: latest });
   await act(async () => {
     preview.resolve({
@@ -273,9 +279,9 @@ it("转存受理结果未知后使用同一请求体和永久键恢复", async (
   const view = start();
   await screen.findByRole("alert");
   view.unmount();
-  const onReady = vi.fn();
+  const onReady = mockFn();
   view.reopen(onReady);
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
   await waitFor(() =>
     expect(onReady).toHaveBeenCalledWith("生成音色", {
@@ -303,21 +309,21 @@ it("转存核验受理中关闭设置后，以原控制命令和版本恢复", a
     .mockResolvedValueOnce({ ...succeeded, revision: 2 });
   const view = start();
   fireEvent.click(await screen.findByRole("button", { name: "核验音频转移" }));
-  await waitFor(() => expect(api.reconcile).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.reconcile).toHaveBeenCalledTimes(1));
   view.unmount();
   expect(api.reconcile.mock.calls[0][2].signal.aborted).toBe(true);
-  const onReady = vi.fn();
+  const onReady = mockFn();
   view.reopen(onReady);
   await act(async () => reply.resolve({ ...succeeded, revision: 2 }));
   expect(view.onReady).not.toHaveBeenCalled();
   expect(onReady).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "恢复读取原音频转移" }));
-  await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
   expect(api.reconcile).toHaveBeenCalledTimes(2);
   const [first, second] = api.reconcile.mock.calls;
   expect(first.slice(0, 2)).toEqual([{ job_id: transfer }, { revision: 1 }]);
   expect(second.slice(0, 2)).toEqual(first.slice(0, 2));
   expect(second[2].headers).toEqual(first[2].headers);
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   expect(api.read).not.toHaveBeenCalled();
 });

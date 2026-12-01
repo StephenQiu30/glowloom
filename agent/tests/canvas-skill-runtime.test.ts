@@ -1,15 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
 import { createDatabaseBundle } from '../src/database/connection.js';
 import { createAgentTeam } from '../src/pi/team.js';
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
@@ -20,13 +11,24 @@ import { SessionService } from '../src/sessions/service.js';
 import { SessionStore } from '../src/sessions/store.js';
 import { SkillRegistry, skillWorkspace } from '../src/skills/loader.js';
 
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from '@jest/globals';
+
+import { retryAssertion } from './test-mocks.js';
+
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
 const closers: Array<() => Promise<void>> = [];
 afterAll(async () => {
   await Promise.all(closers.map((close) => close()));
 });
 
-describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
+(!dsn ? describe.skip : describe)('PostgreSQL canvas workflows', () => {
   let db: ReturnType<typeof createDatabaseBundle>;
   let store: SessionStore;
   let service: SessionService;
@@ -212,7 +214,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
       },
     });
     const runId = String(accepted.root_run_id);
-    await vi.waitFor(
+    await retryAssertion(
       async () => {
         const snapshot = await service.getRun(identity, runId);
         expect(snapshot.state.status).toBe('completed');
@@ -292,7 +294,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
     };
     const accepted = await service.startRun(start);
     const runId = String(accepted.root_run_id);
-    await vi.waitFor(
+    await retryAssertion(
       async () => {
         const run = await service.getRun(identity, runId);
         expect(run.state.status).toBe('completed');
@@ -423,7 +425,7 @@ describe.skipIf(!dsn)('PostgreSQL canvas workflows', () => {
       },
     });
     const runId = String(accepted.root_run_id);
-    await vi.waitFor(
+    await retryAssertion(
       async () => {
         const run = await service.getRun(identity, runId);
         expect(run.state.status).toBe('failed');

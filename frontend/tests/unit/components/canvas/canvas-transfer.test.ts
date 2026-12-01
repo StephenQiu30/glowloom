@@ -1,4 +1,3 @@
-import { afterEach, expect, it } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   beginCanvasTransfer,
@@ -9,6 +8,9 @@ import {
 } from "@/components/canvas/lib/canvas-transfer-state";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { setCreationScope } from "@/lib/request";
+
+import { afterEach, expect, it } from "@jest/globals";
+
 const owner = {
   actorID: "actor",
   sessionID: "session",

@@ -1,13 +1,21 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { getMediaPreview } from "@/api/media";
-import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas";
-import { useBoundReferences } from "@/components/canvas/hooks/use-bound-references";
-import { RequestError, setCreationScope } from "@/lib/request";
 
-vi.mock("@/api/media", () => ({ getMediaPreview: vi.fn() }));
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction, useFakeClock } from "../../../../test-mocks";
+
+jest.doMock("@/api/media", () => ({ getMediaPreview: mockFn() }));
+
+const { getMediaPreview } =
+  require("@/api/media") as typeof import("@/api/media");
+const { CanvasMediaContext } =
+  require("@/components/canvas-editor/lib/canvas-media-context") as typeof import("@/components/canvas-editor/lib/canvas-media-context");
+const { useBoundReferences } =
+  require("@/components/canvas/hooks/use-bound-references") as typeof import("@/components/canvas/hooks/use-bound-references");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
 
 const scopeId = "text-space";
 const projectId = "text-project";
@@ -66,19 +74,19 @@ function preview(assetId: string, suffix = assetId): API.Preview {
 }
 
 beforeEach(() => {
-  vi.mocked(getMediaPreview).mockReset();
+  mockedFunction(getMediaPreview).mockReset();
   setCreationScope(scopeId);
 });
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.useRealTimers();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
   setCreationScope(null);
 });
 
 it("withdraws the previous image when the stable mention is rebound", async () => {
   const replacement = Promise.withResolvers<API.Preview>();
-  vi.mocked(getMediaPreview)
+  mockedFunction(getMediaPreview)
     .mockResolvedValueOnce(preview("original"))
     .mockReturnValueOnce(replacement.promise);
   const { result, rerender } = renderHook(useBoundReferences, {
@@ -102,38 +110,38 @@ it("withdraws the previous image when the stable mention is rebound", async () =
 
 it("keeps the current read when the source identity survives graph reprojection", async () => {
   const grant = Promise.withResolvers<API.Preview>();
-  vi.mocked(getMediaPreview).mockReturnValue(grant.promise);
+  mockedFunction(getMediaPreview).mockReturnValue(grant.promise);
   const { result, rerender } = renderHook(useBoundReferences, {
     wrapper,
     initialProps: node("original"),
   });
-  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledOnce());
-  const signal = vi.mocked(getMediaPreview).mock.calls[0][1]?.signal;
+  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledTimes(1));
+  const signal = mockedFunction(getMediaPreview).mock.calls[0][1]?.signal;
   rerender({ ...node("original"), title: "文本改名" });
   expect(signal?.aborted).toBe(false);
   await act(async () => grant.resolve(preview("original")));
-  expect(getMediaPreview).toHaveBeenCalledOnce();
+  expect(getMediaPreview).toHaveBeenCalledTimes(1);
   expect(result.current[0].previewUrl).toBe(preview("original").url);
 });
 
 it("rejects late grants while the mounted canvas belongs to a retired space", async () => {
   const old = Promise.withResolvers<API.Preview>();
-  vi.mocked(getMediaPreview)
+  mockedFunction(getMediaPreview)
     .mockReturnValueOnce(old.promise)
     .mockResolvedValueOnce(preview("original", "returned"));
   const { result } = renderHook(useBoundReferences, {
     wrapper,
     initialProps: node("original"),
   });
-  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledOnce());
-  const signal = vi.mocked(getMediaPreview).mock.calls[0][1]?.signal;
+  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledTimes(1));
+  const signal = mockedFunction(getMediaPreview).mock.calls[0][1]?.signal;
   act(() => {
     setCreationScope("another-space");
     expect(signal?.aborted).toBe(true);
   });
   await act(async () => old.resolve(preview("original", "retired")));
   expect(result.current[0].previewUrl).toBeUndefined();
-  expect(getMediaPreview).toHaveBeenCalledOnce();
+  expect(getMediaPreview).toHaveBeenCalledTimes(1);
 
   act(() => setCreationScope(scopeId));
   await waitFor(() =>
@@ -152,7 +160,7 @@ it("publishes ready previews independently without duplicate StrictMode reads", 
     mediaKind: "image",
     source: { kind: "media", sourceId: "second", sourceVersion: "1" },
   });
-  vi.mocked(getMediaPreview).mockImplementation(({ asset_id }) =>
+  mockedFunction(getMediaPreview).mockImplementation(({ asset_id }) =>
     asset_id === "first" ? Promise.resolve(preview("first")) : later.promise,
   );
   const { result } = renderHook(useBoundReferences, {
@@ -175,12 +183,12 @@ it("publishes ready previews independently without duplicate StrictMode reads", 
 
 it("rejects a preview receipt issued for a different project", async () => {
   const response = Promise.withResolvers<API.Preview>();
-  vi.mocked(getMediaPreview).mockReturnValueOnce(response.promise);
+  mockedFunction(getMediaPreview).mockReturnValueOnce(response.promise);
   const { result } = renderHook(useBoundReferences, {
     wrapper,
     initialProps: node("original"),
   });
-  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledOnce());
+  await waitFor(() => expect(getMediaPreview).toHaveBeenCalledTimes(1));
   const grant = preview("original");
   await act(async () =>
     response.resolve({
@@ -192,13 +200,13 @@ it("rejects a preview receipt issued for a different project", async () => {
 });
 
 it("retires expired preview URLs and renews only while the binding is mounted", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  useFakeClock(["Date", "setTimeout", "clearTimeout"]);
   const renewal = Promise.withResolvers<API.Preview>();
   const initial = {
     ...preview("original"),
     expires_at: new Date(Date.now() + 1000).toISOString(),
   };
-  vi.mocked(getMediaPreview)
+  mockedFunction(getMediaPreview)
     .mockResolvedValueOnce(initial)
     .mockReturnValueOnce(renewal.promise);
   const { result, unmount } = renderHook(useBoundReferences, {
@@ -208,29 +216,29 @@ it("retires expired preview URLs and renews only while the binding is mounted", 
   await act(async () => {});
   expect(result.current[0].previewUrl).toBe(initial.url);
 
-  await act(async () => vi.advanceTimersByTimeAsync(500));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
   expect(result.current[0].previewUrl).toBe(initial.url);
   expect(getMediaPreview).toHaveBeenCalledTimes(2);
   const fresh = preview("original", "renewed");
   await act(async () => renewal.resolve(fresh));
   expect(result.current[0].previewUrl).toBe(fresh.url);
-  await act(async () => vi.advanceTimersByTimeAsync(500));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
   expect(result.current[0].previewUrl).toBe(fresh.url);
 
   unmount();
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  await act(async () => jest.advanceTimersByTimeAsync(60_000));
   expect(getMediaPreview).toHaveBeenCalledTimes(2);
 });
 
 it("removes an expired preview when offline and retries it after reconnect", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  useFakeClock(["Date", "setTimeout", "clearTimeout"]);
+  const online = jest.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const initial = {
     ...preview("original"),
     expires_at: new Date(Date.now() + 1000).toISOString(),
   };
   const restored = preview("original", "reconnected");
-  vi.mocked(getMediaPreview)
+  mockedFunction(getMediaPreview)
     .mockResolvedValueOnce(initial)
     .mockRejectedValueOnce(new RequestError("request_unconfirmed"))
     .mockResolvedValueOnce(restored);
@@ -240,9 +248,9 @@ it("removes an expired preview when offline and retries it after reconnect", asy
   });
   await act(async () => {});
   expect(result.current[0].previewUrl).toBe(initial.url);
-  await act(async () => vi.advanceTimersByTimeAsync(500));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
   expect(result.current[0].previewUrl).toBe(initial.url);
-  await act(async () => vi.advanceTimersByTimeAsync(500));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
   expect(result.current[0].previewUrl).toBeUndefined();
   expect(getMediaPreview).toHaveBeenCalledTimes(2);
 
@@ -253,12 +261,12 @@ it("removes an expired preview when offline and retries it after reconnect", asy
 });
 
 it("withdraws the active URL when renewal explicitly denies access", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  useFakeClock(["Date", "setTimeout", "clearTimeout"]);
   const initial = {
     ...preview("original"),
     expires_at: new Date(Date.now() + 1000).toISOString(),
   };
-  vi.mocked(getMediaPreview)
+  mockedFunction(getMediaPreview)
     .mockResolvedValueOnce(initial)
     .mockRejectedValueOnce(new RequestError("not_found", 404));
   const { result } = renderHook(useBoundReferences, {
@@ -268,10 +276,10 @@ it("withdraws the active URL when renewal explicitly denies access", async () =>
   await act(async () => {});
   expect(result.current[0].previewUrl).toBe(initial.url);
 
-  await act(async () => vi.advanceTimersByTimeAsync(500));
+  await act(async () => jest.advanceTimersByTimeAsync(500));
   expect(Date.parse(initial.expires_at)).toBeGreaterThan(Date.now());
   expect(result.current[0].previewUrl).toBeUndefined();
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => jest.advanceTimersByTimeAsync(1000));
   expect(getMediaPreview).toHaveBeenCalledTimes(2);
 });
 

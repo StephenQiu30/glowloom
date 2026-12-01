@@ -1,27 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import {
-  ApprovalProposalError,
-  approvalProposalSchema,
-  BusinessApproval,
-  ApprovalConfirmationDeclined,
-  ApprovalReceiptError,
-} from '../src/business/approval.js';
-import { createDatabaseBundle } from '../src/database/connection.js';
-import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
-import { createAgentTeam } from '../src/pi/team.js';
-import { createAgentLogger } from '../src/observability/logger.js';
-import { PromptRegistry } from '../src/observability/langfuse.js';
-import { InMemoryEventBus } from '../src/sessions/event-bus.js';
-import { SessionService } from '../src/sessions/service.js';
-import { SessionStore } from '../src/sessions/store.js';
-import { SkillRegistry } from '../src/skills/loader.js';
-import { runIdentifier } from '../src/business/run-identity.js';
-import { temporalWorkflowId } from '../src/temporal/contracts.js';
 
-const originalPropose = vi.hoisted(() => vi.fn());
-vi.mock('../src/business/mcp-client.js', () => ({
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+
+import { mockFn, retryAssertion } from './test-mocks.js';
+
+const originalPropose = (() => mockFn())();
+
+jest.unstable_mockModule('../src/business/mcp-client.js', () => ({
   createBusinessMcpClient: () => ({
     listTools: async () => ({
       glowloom_operation_propose: {
@@ -34,16 +20,38 @@ vi.mock('../src/business/mcp-client.js', () => ({
       },
       glowloom_operation_batch_confirm: {
         inputSchema: z.object({ batch_id: z.uuid() }),
-        execute: vi.fn(),
+        execute: mockFn(),
       },
       glowloom_operation_confirm: {
         inputSchema: z.object({ operation_id: z.uuid() }),
-        execute: vi.fn(),
+        execute: mockFn(),
       },
     }),
     disconnect: async () => {},
   }),
 }));
+
+type SessionStore = import('../src/sessions/store.js').SessionStore;
+type SessionService = import('../src/sessions/service.js').SessionService;
+type BusinessApproval = import('../src/business/approval.js').BusinessApproval;
+const {
+  ApprovalProposalError,
+  approvalProposalSchema,
+  BusinessApproval,
+  ApprovalConfirmationDeclined,
+  ApprovalReceiptError,
+} = await import('../src/business/approval.js');
+const { createDatabaseBundle } = await import('../src/database/connection.js');
+const { PipelineRegistry } = await import('../src/mastra/pipeline-engine.js');
+const { createAgentTeam } = await import('../src/pi/team.js');
+const { createAgentLogger } = await import('../src/observability/logger.js');
+const { PromptRegistry } = await import('../src/observability/langfuse.js');
+const { InMemoryEventBus } = await import('../src/sessions/event-bus.js');
+const { SessionService } = await import('../src/sessions/service.js');
+const { SessionStore } = await import('../src/sessions/store.js');
+const { SkillRegistry } = await import('../src/skills/loader.js');
+const { runIdentifier } = await import('../src/business/run-identity.js');
+const { temporalWorkflowId } = await import('../src/temporal/contracts.js');
 
 function batchCandidate(batchId: string) {
   return {
@@ -125,7 +133,7 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
   let status = 'completed',
     swap = true,
     wrongCall = false;
-  const lookup = vi
+  const lookup = jest
     .spyOn(globalThis, 'fetch')
     .mockImplementation(async (input, init) => {
       const u = new URL(String(input));
@@ -188,7 +196,7 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
 });
 
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
-describe.skipIf(!dsn)(
+(!dsn ? describe.skip : describe)(
   'Session approval ownership and public projections',
   () => {
     let db: ReturnType<typeof createDatabaseBundle>;
@@ -196,15 +204,15 @@ describe.skipIf(!dsn)(
     let store: SessionStore;
     let team: ReturnType<typeof createAgentTeam>;
     const temporal = {
-      start: vi
+      start: jest
         .fn<(id: string) => Promise<void>>()
         .mockResolvedValue(undefined),
-      signalDecision: vi.fn(async () => {}),
+      signalDecision: mockFn(async () => {}),
     };
     const approval = {
-      prepare: vi.fn<BusinessApproval['prepare']>(),
-      confirm: vi.fn<BusinessApproval['confirm']>(),
-      lookupConfirmation: vi.fn<BusinessApproval['lookupConfirmation']>(),
+      prepare: jest.fn<BusinessApproval['prepare']>(),
+      confirm: jest.fn<BusinessApproval['confirm']>(),
+      lookupConfirmation: jest.fn<BusinessApproval['lookupConfirmation']>(),
     };
 
     beforeAll(async () => {
@@ -280,7 +288,7 @@ describe.skipIf(!dsn)(
       const candidate = batch
         ? batchCandidate(operationId)
         : { operation_id: operationId };
-      const turn = vi
+      const turn = jest
         .spyOn(team, 'createScopedProducer')
         .mockResolvedValueOnce({
           async generate(_goal, options) {
@@ -309,7 +317,7 @@ describe.skipIf(!dsn)(
         const runId = z
           .uuid()
           .parse((await service.startRun(input)).root_run_id);
-        await vi.waitFor(() =>
+        await retryAssertion(() =>
           expect(temporal.start).toHaveBeenCalledWith(runId),
         );
         expect(originalPropose).not.toHaveBeenCalled();
@@ -322,7 +330,7 @@ describe.skipIf(!dsn)(
           (await service.getRun(input.identity, runId)).state.workflow_run_id,
         ).toBe(temporalWorkflowId(runId));
         expect((await service.startRun(input)).root_run_id).toBe(runId);
-        expect(turn).toHaveBeenCalledOnce();
+        expect(turn).toHaveBeenCalledTimes(1);
         const quote = {
           root_run_id: runId,
           proposal_id: proposalId,

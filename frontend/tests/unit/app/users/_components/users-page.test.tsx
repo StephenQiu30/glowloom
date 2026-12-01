@@ -1,4 +1,3 @@
-import { render } from "../../../../feedback";
 import {
   cleanup,
   fireEvent,
@@ -6,24 +5,35 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { UserDirectory } from "@/app/users/_components/users-page";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useSession: () => ({
     actor: { id: "self", platform_role: "platform_admin" },
   }),
 }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { UserDirectory } =
+  require("@/app/users/_components/users-page") as typeof import("@/app/users/_components/users-page");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("server filters and pagination use platform contract without temporary-password creation", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     items: [
       {
         id: "user",
@@ -71,7 +81,7 @@ it("server filters and pagination use platform contract without temporary-passwo
   );
 });
 it("permission loss clears private directory while retaining retry", async () => {
-  vi.mocked(request)
+  mockedFunction(request)
     .mockResolvedValueOnce({
       items: [
         {
@@ -94,13 +104,13 @@ it("permission loss clears private directory while retaining retry", async () =>
   expect(screen.getByRole("button", { name: "刷新" })).toBeTruthy();
 });
 it("empty platform directory reports no invented users", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [], next_cursor: null });
+  mockedFunction(request).mockResolvedValue({ items: [], next_cursor: null });
   render(<UserDirectory />);
   expect(await screen.findByText("没有匹配的用户")).toBeTruthy();
 });
 
 it("Select 角色和状态的选择进入查询，全部值不会发送给服务端", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [], next_cursor: null });
+  mockedFunction(request).mockResolvedValue({ items: [], next_cursor: null });
   render(<UserDirectory />);
   await screen.findByText("没有匹配的用户");
   fireEvent.keyDown(screen.getByRole("combobox", { name: "平台角色筛选" }), {
@@ -144,7 +154,7 @@ it("Select 角色和状态的选择进入查询，全部值不会发送给服务
 });
 
 it("高级筛选收起后仍可查询，重置清除条件并返回第一页", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [], next_cursor: "next" });
+  mockedFunction(request).mockResolvedValue({ items: [], next_cursor: "next" });
   render(<UserDirectory />);
   await screen.findByText("没有匹配的用户");
 
@@ -182,7 +192,7 @@ it("高级筛选收起后仍可查询，重置清除条件并返回第一页", a
   );
   fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
   await waitFor(() => {
-    const [, options] = vi.mocked(request).mock.lastCall!;
+    const [, options] = mockedFunction(request).mock.lastCall!;
     expect(options?.params).toMatchObject({ cursor: undefined, search: "" });
     expect(options?.params).not.toHaveProperty("from");
   });
@@ -203,7 +213,7 @@ it("批量全选排除已注销和当前账号，确认前不发送删除", asyn
     ...user,
   }));
   const deleted = new Set<string>();
-  vi.mocked(request).mockImplementation(async (path, options) => {
+  mockedFunction(request).mockImplementation(async (path, options) => {
     if (path === "/api/platform/users") {
       return {
         items: users.map((user) =>
@@ -224,9 +234,9 @@ it("批量全选排除已注销和当前账号，确认前不发送删除", asyn
     };
   });
   const writes = () =>
-    vi
-      .mocked(request)
-      .mock.calls.filter(([, options]) => options?.method === "POST");
+    mockedFunction(request).mock.calls.filter(
+      ([, options]) => options?.method === "POST",
+    );
 
   render(<UserDirectory />);
   await screen.findByText("active@example.invalid");
@@ -285,7 +295,7 @@ it("确认单项删除成功后关闭详情并刷新目录", async () => {
     revision: "1",
   };
   let deleted = false;
-  vi.mocked(request).mockImplementation(async (path, options) => {
+  mockedFunction(request).mockImplementation(async (path, options) => {
     if (
       path === "/api/platform/users/target/delete" &&
       options?.method === "POST"

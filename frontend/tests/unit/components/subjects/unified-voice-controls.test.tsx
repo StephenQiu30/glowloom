@@ -1,7 +1,11 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { UnifiedSubjectVoiceControls } from "@/components/subjects/unified-voice-controls";
 import type { useSubjectVoiceJob } from "@/components/subjects/unified-voice-job";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 type Owner = ReturnType<typeof useSubjectVoiceJob>;
 const release = "11111111-1111-4111-8111-111111111111";
 const model = {
@@ -23,12 +27,12 @@ function owner(phase: Owner["phase"]): Owner {
     job: null,
     error: "",
     active: true,
-    begin: vi.fn(),
-    generate: vi.fn(),
-    recover: vi.fn(),
-    retryOriginal: vi.fn(),
-    pause: vi.fn(),
-    reset: vi.fn(),
+    begin: mockFn(),
+    generate: mockFn(),
+    recover: mockFn(),
+    retryOriginal: mockFn(),
+    pause: mockFn(),
+    reset: mockFn(),
   };
 }
 afterEach(cleanup);
@@ -45,7 +49,7 @@ it("配置不可用仅提供重试，不显示技术配置或供应商管理入�
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("link", { name: "接入语音模型" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
-  expect(value.begin).toHaveBeenCalledOnce();
+  expect(value.begin).toHaveBeenCalledTimes(1);
 });
 it("音频保存待重试展示明确阶段，只恢复原媒体导入", () => {
   const value = {
@@ -55,7 +59,7 @@ it("音频保存待重试展示明确阶段，只恢复原媒体导入", () => {
   render(<UnifiedSubjectVoiceControls owner={value} />);
   expect(screen.queryByRole("button", { name: "音色加载中" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重试保存" }));
-  expect(value.retryOriginal).toHaveBeenCalledOnce();
+  expect(value.retryOriginal).toHaveBeenCalledTimes(1);
   expect(value.begin).not.toHaveBeenCalled();
 });
 it("unknown只提供恢复原任务，不提供新生成入口", () => {
@@ -65,6 +69,6 @@ it("unknown只提供恢复原任务，不提供新生成入口", () => {
   };
   render(<UnifiedSubjectVoiceControls owner={value} />);
   fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
-  expect(value.recover).toHaveBeenCalledOnce();
+  expect(value.recover).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "重新生成" })).toBeNull();
 });

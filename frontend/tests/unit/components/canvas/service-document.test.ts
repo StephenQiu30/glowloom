@@ -1,10 +1,12 @@
-import { expect, it } from "vitest";
 import {
   revision,
   validateHistoricalSnapshot,
 } from "@/components/canvas/service-document";
 import { serviceGraph } from "@/components/canvas/service-graph";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
+
+import { expect, it } from "@jest/globals";
+
 const dto: API.DocumentDTO = {
   id: "10000000-0000-4000-8000-000000000001",
   project_id: "10000000-0000-4000-8000-000000000002",

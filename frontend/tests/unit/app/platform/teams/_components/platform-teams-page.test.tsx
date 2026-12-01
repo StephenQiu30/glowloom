@@ -1,4 +1,3 @@
-import { render } from "../../../../../feedback";
 import {
   cleanup,
   fireEvent,
@@ -6,28 +5,42 @@ import {
   act,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { PlatformTeamsPage } from "@/app/platform/teams/_components/platform-teams-page";
-import { request } from "@/lib/request";
-vi.mock("@/components/auth/session", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  resetTestMocks,
+  mockFn,
+  mockedFunction,
+} from "../../../../../test-mocks";
+
+jest.doMock("@/components/auth/session", () => ({
   useSession: () => ({
     actor: { id: "admin", platform_role: "platform_admin" },
   }),
 }));
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { render } =
+  require("../../../../../feedback") as typeof import("../../../../../feedback");
+const { PlatformTeamsPage } =
+  require("@/app/platform/teams/_components/platform-teams-page") as typeof import("@/app/platform/teams/_components/platform-teams-page");
+const { request } = require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("A头像上传迟到时已选B，不再弹出旧团队确认或修改A", async () => {
-  URL.createObjectURL = vi.fn(() => "blob:file");
-  URL.revokeObjectURL = vi.fn();
+  URL.createObjectURL = mockFn(() => "blob:file");
+  URL.revokeObjectURL = mockFn();
   let finish!: (value: unknown) => void;
   const upload = new Promise((resolve) => (finish = resolve));
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/platform/teams")
       return {
         items: [
@@ -67,9 +80,9 @@ it("A头像上传迟到时已选B，不再弹出旧团队确认或修改A", asyn
   fireEvent.click(screen.getByRole("button", { name: "关闭团队详情" }));
   fireEvent.click(screen.getByRole("button", { name: "查看 Beta" }));
   await screen.findByRole("heading", { name: "Beta" });
-  const uploadOptions = vi
-    .mocked(request)
-    .mock.calls.find(([url]) => url === "/api/me/avatar/uploads")?.[1];
+  const uploadOptions = mockedFunction(request).mock.calls.find(
+    ([url]) => url === "/api/me/avatar/uploads",
+  )?.[1];
   expect(uploadOptions?.signal?.aborted).toBe(true);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:file");
   await act(async () => finish({ id: "uploaded-for-a" }));
@@ -77,20 +90,18 @@ it("A头像上传迟到时已选B，不再弹出旧团队确认或修改A", asyn
     screen.queryByRole("dialog", { name: "修改 Alpha 的头像" }),
   ).toBeNull();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.some(
-        ([url, options]) =>
-          url === "/api/platform/teams/a" && options?.method === "PATCH",
-      ),
+    mockedFunction(request).mock.calls.some(
+      ([url, options]) =>
+        url === "/api/platform/teams/a" && options?.method === "PATCH",
+    ),
   ).toBe(false);
   expect(screen.getByRole("heading", { name: "Beta" })).toBeTruthy();
 });
 
 it("关闭详情同时取消已上传头像的待确认动作", async () => {
-  URL.createObjectURL = vi.fn(() => "blob:file");
-  URL.revokeObjectURL = vi.fn();
-  vi.mocked(request).mockImplementation(async (url) => {
+  URL.createObjectURL = mockFn(() => "blob:file");
+  URL.revokeObjectURL = mockFn();
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/platform/teams")
       return { items: [{ id: "a", name: "Alpha", status: "active" }] };
     if (url === "/api/platform/teams/a")
@@ -112,17 +123,15 @@ it("关闭详情同时取消已上传头像的待确认动作", async () => {
   await act(async () => fireEvent.click(screen.getByText("关闭团队详情")));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.some(
-        ([url, options]) =>
-          url === "/api/platform/teams/a" && options?.method === "PATCH",
-      ),
+    mockedFunction(request).mock.calls.some(
+      ([url, options]) =>
+        url === "/api/platform/teams/a" && options?.method === "PATCH",
+    ),
   ).toBe(false);
 });
 
 it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [] });
+  mockedFunction(request).mockResolvedValue({ items: [] });
   render(<PlatformTeamsPage />);
   await screen.findByText("没有符合条件的团队");
   fireEvent.keyDown(screen.getByRole("combobox", { name: "团队状态" }), {
@@ -160,7 +169,7 @@ it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () 
   }
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
   await waitFor(() => {
-    const params = vi.mocked(request).mock.calls.at(-1)?.[1]?.params;
+    const params = mockedFunction(request).mock.calls.at(-1)?.[1]?.params;
     expect(params).toHaveProperty("search", "all");
     expect(params).not.toHaveProperty("status");
     expect(params).not.toHaveProperty("governance_blocked");
@@ -168,7 +177,7 @@ it("团队 Select 保留 FormData 语义，全部条件不进入 API", async () 
 });
 
 it("收起团队高级筛选后仍应用条件，重置后清除条件", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [] });
+  mockedFunction(request).mockResolvedValue({ items: [] });
   render(<PlatformTeamsPage />);
   await screen.findByText("没有符合条件的团队");
   fireEvent.click(screen.getByRole("button", { name: "更多筛选" }));
@@ -197,7 +206,7 @@ it("收起团队高级筛选后仍应用条件，重置后清除条件", async (
   await screen.findByText("没有符合条件的团队");
   fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
   await waitFor(() => {
-    const [, options] = vi.mocked(request).mock.lastCall!;
+    const [, options] = mockedFunction(request).mock.lastCall!;
     expect(options?.params).not.toHaveProperty("id");
     expect(options?.params).not.toHaveProperty("governance_blocked");
   });

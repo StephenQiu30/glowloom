@@ -1,5 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
 
 const candidate = "11111111-1111-4111-8111-111111111111";
 const configuration = "ai/admin/configuration";
@@ -11,13 +16,13 @@ const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 
 it("将模型接入的配置、候选读取与验证请求交给 Go 网关", async () => {
-  const upstream = vi
+  const upstream = jest
     .fn<(url: URL, init: RequestInit) => Promise<Response>>()
     .mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", upstream);
+  stubGlobal("fetch", upstream);
   for (const path of [configuration, review]) {
     expect((await GET(request(path), context(path))).status).toBe(200);
     expect(upstream.mock.lastCall?.[0].pathname).toBe(`/api/${path}`);
@@ -65,8 +70,8 @@ it("将模型接入的配置、候选读取与验证请求交给 Go 网关", asy
 });
 
 it("限制接入代理的候选 ID、方法和查询参数", async () => {
-  const upstream = vi.fn();
-  vi.stubGlobal("fetch", upstream);
+  const upstream = mockFn();
+  stubGlobal("fetch", upstream);
   const unknown = verify.replace(candidate, "invalid-id");
   expect((await GET(request(unknown), context(unknown))).status).toBe(404);
   expect((await GET(request(verify), context(verify))).status).toBe(405);
@@ -78,10 +83,10 @@ it("限制接入代理的候选 ID、方法和查询参数", async () => {
 });
 
 it("只转发售价预览和售价、采购价发布的明确方法", async () => {
-  const upstream = vi
+  const upstream = jest
     .fn<(url: URL, init: RequestInit) => Promise<Response>>()
     .mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", upstream);
+  stubGlobal("fetch", upstream);
   const modelPrice = `ai/admin/models/${candidate}/price`;
   const purchasePrice = `ai/admin/routes/${candidate}/price`;
   const preview = `${modelPrice}/preview`;

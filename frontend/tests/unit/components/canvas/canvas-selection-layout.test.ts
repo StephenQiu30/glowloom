@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
 import { layoutCanvasSelection } from "@/components/canvas-editor/lib/canvas-selection-layout.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { expect, it } from "@jest/globals";
+
 const node = (id: string, width: number, height: number): CanvasNodeData => ({
   id,
   type: "image",

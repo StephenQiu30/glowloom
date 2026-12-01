@@ -1,4 +1,3 @@
-import { render, findFeedback } from "../../../../feedback";
 import {
   act,
   cleanup,
@@ -7,47 +6,41 @@ import {
   within,
   type RenderOptions,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import { CanvasDirectorWorkspace } from "@/components/canvas-editor/director/canvas-director-workspace.tsx";
-import {
-  directorTransform,
-  emptyDirectorConfig,
-} from "@/components/canvas-editor/director/director-model.ts";
-import {
-  activeDirectorScene,
-  migrateDirectorDocument,
-  switchDirectorWorkspace,
-} from "@/components/canvas-editor/director/director-workspaces.ts";
 import type { DirectorImportDialogProps } from "@/components/canvas-editor/director/director-import-dialog.tsx";
 import type { DirectorViewport } from "@/components/canvas-editor/director/director-viewport.tsx";
-import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
 
-const captured = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+const captured = (() => ({
   viewport: null as ComponentProps<typeof DirectorViewport> | null,
   importer: null as DirectorImportDialogProps | null,
   picker: null as ComponentProps<typeof ProjectAssetDialog> | null,
-  preview: vi.fn(),
-  list: vi.fn(),
+  preview: mockFn(),
+  list: mockFn(),
   embeddedAssets: false,
   realPicker: false,
-}));
-vi.mock("@/api/media", () => ({
+}))();
+
+jest.doMock("@/api/media", () => ({
   getMediaPreview: captured.preview,
   listMediaLibrary: captured.list,
 }));
-vi.mock("@/api/canvases", () => ({
-  readDirectorRecovery: vi.fn().mockResolvedValue({ draft: null }),
-  saveDirectorRecovery: vi.fn().mockResolvedValue({ revision: 1 }),
-  deleteDirectorRecovery: vi.fn().mockResolvedValue(undefined),
+
+jest.doMock("@/api/canvases", () => ({
+  readDirectorRecovery: mockFn().mockResolvedValue({ draft: null }),
+  saveDirectorRecovery: mockFn().mockResolvedValue({ revision: 1 }),
+  deleteDirectorRecovery: mockFn().mockResolvedValue(undefined),
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-project-assets.tsx",
-  async (importOriginal) => {
-    const { DirectorProjectAssets } =
-      await importOriginal<
-        typeof import("@/components/canvas-editor/director/director-project-assets.tsx")
-      >();
+  () => {
+    const { DirectorProjectAssets } = jest.requireActual<
+      typeof import("@/components/canvas-editor/director/director-project-assets.tsx")
+    >("@/components/canvas-editor/director/director-project-assets.tsx");
     return {
       DirectorProjectAssets: (
         props: ComponentProps<typeof DirectorProjectAssets>,
@@ -56,7 +49,9 @@ vi.mock(
     };
   },
 );
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: () => (props: ComponentProps<typeof ProjectAssetDialog>) => {
     captured.picker = props;
     return captured.realPicker ? (
@@ -66,13 +61,18 @@ vi.mock("next/dynamic", () => ({
     );
   },
 }));
-vi.mock("@/components/canvas-editor/director/director-viewport.tsx", () => ({
-  DirectorViewport: (props: ComponentProps<typeof DirectorViewport>) => {
-    captured.viewport = props;
-    return null;
-  },
-}));
-vi.mock(
+
+jest.doMock(
+  "@/components/canvas-editor/director/director-viewport.tsx",
+  () => ({
+    DirectorViewport: (props: ComponentProps<typeof DirectorViewport>) => {
+      captured.viewport = props;
+      return null;
+    },
+  }),
+);
+
+jest.doMock(
   "@/components/canvas-editor/director/director-import-dialog.tsx",
   () => ({
     DirectorImportDialog: (props: DirectorImportDialogProps) => {
@@ -81,17 +81,34 @@ vi.mock(
     },
   }),
 );
-vi.mock("@/components/canvas-editor/director/director-capture.tsx", () => ({
+
+jest.doMock("@/components/canvas-editor/director/director-capture.tsx", () => ({
   DirectorCapture: () => null,
   DirectorGallery: () => null,
 }));
-vi.mock(
+
+jest.doMock(
   "@/components/canvas-editor/director/director-view-preferences.ts",
   () => ({
     directorHelpSeen: () => true,
     markDirectorHelpSeen: () => {},
   }),
 );
+
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { CanvasDirectorWorkspace } =
+  require("@/components/canvas-editor/director/canvas-director-workspace.tsx") as typeof import("@/components/canvas-editor/director/canvas-director-workspace.tsx");
+const { directorTransform, emptyDirectorConfig } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+const {
+  activeDirectorScene,
+  migrateDirectorDocument,
+  switchDirectorWorkspace,
+} =
+  require("@/components/canvas-editor/director/director-workspaces.ts") as typeof import("@/components/canvas-editor/director/director-workspaces.ts");
+const { ProjectAssetDialog } =
+  require("@/components/media/project-asset-dialog") as typeof import("@/components/media/project-asset-dialog");
 
 const projectID = "10000000-0000-4000-8000-000000000001";
 const model = {
@@ -150,14 +167,14 @@ function mount(
     getSnapshot: () => view,
     getDocumentEpoch: () => epoch,
     retainedDirector: () => null,
-    retainDirector: vi.fn(),
-    discardRetainedDirector: vi.fn(),
-    waitForSaved: vi.fn(async () => ({
+    retainDirector: mockFn(),
+    discardRetainedDirector: mockFn(),
+    waitForSaved: mockFn(async () => ({
       nodes: [
         { id: "director", config: { director: structuredClone(config) } },
       ],
     })),
-    changeDirector: vi.fn(
+    changeDirector: mockFn(
       (
         _id: string,
         next: API.DirectorConfig,
@@ -290,7 +307,7 @@ it.each(["blank", "text", "icon"])(
 
 it("keeps the enter-director button isolated and expands only on click", async () => {
   const { events, wrapper } = observeCanvasEvents();
-  const onExpand = vi.fn();
+  const onExpand = mockFn();
   mount({ compact: true, wrapper, onExpand });
   const button = screen.getByRole("button", { name: "进入导演台" });
 
@@ -361,7 +378,7 @@ it("stages an uploaded model, places it once at the ground coordinate and record
     place([3, 0.5, 7]);
     place([3, 0.5, 7]);
   });
-  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(client.changeDirector).toHaveBeenCalledTimes(1);
   expect(scene().objects[0]).toMatchObject({
     kind: "actor",
     asset_id: model.id,
@@ -529,7 +546,7 @@ it("saves a panorama directly with undo, without creating a ground-placement obj
   );
   fireEvent.click(screen.getByRole("button", { name: "从项目选择" }));
   await act(async () => captured.picker!.onAdd([{ ...model, kind: "image" }]));
-  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(client.changeDirector).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(model.id);
   expect(captured.viewport!.placement).toBeUndefined();
   fireEvent.click(undo());
@@ -587,7 +604,7 @@ it("only applies the latest canvas background selection when responses arrive ou
   fireEvent.click(screen.getByRole("button", { name: "背景乙" }));
   await act(async () => second.resolve({ asset: imageAssets[1] }));
   await act(async () => first.resolve({ asset: imageAssets[0] }));
-  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(client.changeDirector).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(imageAssets[1].id);
   expect(previewSignal()?.aborted).toBe(true);
   fireEvent.click(undo());
@@ -627,7 +644,7 @@ it("keeps an active canvas background failure retryable", async () => {
   const retry = pendingPreview();
   fireEvent.click(screen.getByRole("button", { name: "背景甲" }));
   await act(async () => retry.resolve({ asset: imageAssets[0] }));
-  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(client.changeDirector).toHaveBeenCalledTimes(1);
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
 });
 
@@ -723,11 +740,11 @@ it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占"
   fireEvent.click(screen.getByRole("button", { name: /男性 · 标准/ }));
   const staged = captured.viewport!.placement;
   expect(staged).toBeTruthy();
-  expect.soft(signal?.aborted).toBe(true);
+  expect(signal?.aborted).toBe(true);
   await act(async () => old.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBe(staged);
   act(() => captured.viewport!.onPlace!([1, 0, 2]));
-  expect(client.changeDirector).toHaveBeenCalledOnce();
+  expect(client.changeDirector).toHaveBeenCalledTimes(1);
   expect(scene().objects[0].name).toBe("男性 · 标准");
   expect(scene().objects[0].asset_id).toBeUndefined();
 });
@@ -741,7 +758,7 @@ it("同代次切换导演模式时结束旧核验并允许立即重新选择", a
   fireEvent.click(row);
   const signal = previewSignal();
   changeScope("mode");
-  expect.soft(signal?.aborted).toBe(true);
+  expect(signal?.aborted).toBe(true);
   const active = pendingPreview();
   fireEvent.click(row);
   expect(captured.preview).toHaveBeenCalledTimes(2);
@@ -785,7 +802,7 @@ it.each(["epoch", "client"] as const)(
     expect(captured.viewport!.placement).toBeUndefined();
     await act(async () => current.resolve(projectAssetPreview(asset)));
     act(() => captured.viewport!.onPlace!([0, 0, 0]));
-    expect(client.changeDirector).toHaveBeenCalledOnce();
+    expect(client.changeDirector).toHaveBeenCalledTimes(1);
     expect(client.changeDirector.mock.calls[0][3]).toBe(
       retirement === "epoch" ? "new-epoch" : "opening-epoch",
     );
@@ -801,7 +818,7 @@ it("取消已有放置时终止后续在途的项目核验", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /项目验证素材/ }));
   const signal = previewSignal();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  expect.soft(signal?.aborted).toBe(true);
+  expect(signal?.aborted).toBe(true);
   await act(async () => pending.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBeUndefined();
   expect(client.changeDirector).not.toHaveBeenCalled();
@@ -828,10 +845,10 @@ async function selectedModelWithMotion() {
 
 it("换代后即使正式对象完全相同，旧动作帧也不能重新写入预演", async () => {
   const { changeScope } = await selectedModelWithMotion();
-  const raf = vi
+  const raf = jest
     .spyOn(globalThis, "requestAnimationFrame")
     .mockReturnValue(801);
-  const cancel = vi
+  const cancel = jest
     .spyOn(globalThis, "cancelAnimationFrame")
     .mockImplementation(() => {});
   try {
@@ -841,7 +858,7 @@ it("换代后即使正式对象完全相同，旧动作帧也不能重新写入�
     expect(tick).toBeDefined();
     expect(captured.viewport!.previewObjectID).toBeTruthy();
     changeScope("epoch");
-    expect.soft(cancel).toHaveBeenCalledWith(801);
+    expect(cancel).toHaveBeenCalledWith(801);
     act(() => tick!(20));
     expect(captured.viewport!.previewObjectID).toBeNull();
   } finally {

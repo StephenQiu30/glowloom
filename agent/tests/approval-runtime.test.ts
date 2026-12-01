@@ -6,7 +6,6 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { startAgentGrpcServer } from '../src/transport/grpc-server.js';
 import { bundleWorkflowCode } from '@temporalio/worker';
-import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { BusinessApproval } from '../src/business/approval.js';
 import { createDatabaseBundle } from '../src/database/connection.js';
@@ -21,6 +20,10 @@ import { SkillRegistry } from '../src/skills/loader.js';
 import { runIdentifier } from '../src/business/run-identity.js';
 import type { TemporalRunGateway } from '../src/temporal/contracts.js';
 import { connectTemporalRuns } from '../src/temporal/runtime.js';
+
+import { expect, it } from '@jest/globals';
+
+import { retryAssertion } from './test-mocks.js';
 
 async function runtimeRpc(
   service: SessionService,
@@ -85,7 +88,7 @@ async function runtimeRpc(
 const dsn = process.env.GLOWLOOM_TEST_APPROVAL_DB_DSN;
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 
-it.skipIf(!dsn || !address).each([
+(!dsn || !address ? it.skip : it).each([
   { batch: false, loseConfirmationReply: false },
   { batch: false, loseConfirmationReply: true },
   { batch: true, loseConfirmationReply: true },
@@ -426,7 +429,7 @@ it.skipIf(!dsn || !address).each([
       await first.service.stopRecovery();
       await first.runtime.close();
       const second = await openService('signal-outage');
-      await vi.waitFor(
+      await retryAssertion(
         async () => {
           const view = await second.service.getRun(identity, runId);
           expect(view.state.status).toBe('waiting_approval');
@@ -458,7 +461,7 @@ it.skipIf(!dsn || !address).each([
       await second.service.stopRecovery();
       await second.runtime.close();
       const last = await openService('normal');
-      await vi.waitFor(
+      await retryAssertion(
         async () => {
           const view = await last.service.getRun(identity, runId);
           if (replacedMember) {

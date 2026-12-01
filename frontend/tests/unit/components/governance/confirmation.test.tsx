@@ -1,23 +1,32 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { Confirmation } from "@/components/governance/confirmation";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { Confirmation } =
+  require("@/components/governance/confirmation") as typeof import("@/components/governance/confirmation");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 it("冲突重读一次且不重试业务动作，关闭清除密码", async () => {
-  vi.mocked(request).mockResolvedValue(undefined);
-  const run = vi
-    .fn()
-    .mockRejectedValue(new RequestError("revision_conflict", 409));
-  const done = vi.fn();
-  const close = vi.fn();
+  mockedFunction(request).mockResolvedValue(undefined);
+  const run = mockFn().mockRejectedValue(
+    new RequestError("revision_conflict", 409),
+  );
+  const done = mockFn();
+  const close = mockFn();
   const action = {
     title: "停用成员",
     effect: "停止团队访问",
@@ -49,8 +58,8 @@ it("冲突重读一次且不重试业务动作，关闭清除密码", async () =
   expect(screen.queryByLabelText("当前密码")).toBeNull();
 });
 it("删除成功通过根Toaster提示，关闭确认且没有结果清单", async () => {
-  const run = vi.fn().mockResolvedValue(undefined);
-  const close = vi.fn();
+  const run = mockFn().mockResolvedValue(undefined);
+  const close = mockFn();
   render(
     <Confirmation
       action={{
@@ -62,7 +71,7 @@ it("删除成功通过根Toaster提示，关闭确认且没有结果清单", asy
         successMessage: "账号已删除",
         run,
       }}
-      onDone={vi.fn()}
+      onDone={mockFn()}
       onClose={close}
     />,
   );
@@ -73,15 +82,15 @@ it("删除成功通过根Toaster提示，关闭确认且没有结果清单", asy
   expect(screen.queryByRole("alert")).toBeNull();
 });
 it("错误密码不执行业务动作", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("invalid_credentials", 401),
   );
-  const run = vi.fn();
+  const run = mockFn();
   render(
     <Confirmation
       action={{ title: "禁用", effect: "停止访问", run }}
-      onDone={vi.fn()}
-      onClose={vi.fn()}
+      onDone={mockFn()}
+      onClose={mockFn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("当前密码"), {
@@ -92,8 +101,8 @@ it("错误密码不执行业务动作", async () => {
   await waitFor(() => expect(run).not.toHaveBeenCalled());
 });
 it("简短删除确认使用警示对话框，取消优先聚焦，失败保留确认入口", async () => {
-  const run = vi.fn().mockRejectedValue(new Error("failed"));
-  const close = vi.fn();
+  const run = mockFn().mockRejectedValue(new Error("failed"));
+  const close = mockFn();
   render(
     <Confirmation
       action={{
@@ -105,7 +114,7 @@ it("简短删除确认使用警示对话框，取消优先聚焦，失败保留�
         password: false,
         run,
       }}
-      onDone={vi.fn()}
+      onDone={mockFn()}
       onClose={close}
     />,
   );

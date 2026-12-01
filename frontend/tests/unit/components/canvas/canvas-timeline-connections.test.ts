@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
   connectCanvasTimelineSources,
@@ -10,6 +9,8 @@ import {
   serviceDocumentFromEditor,
   serviceGraph,
 } from "@/components/canvas/service-graph";
+
+import { expect, it } from "@jest/globals";
 
 function fixture() {
   const projectID = crypto.randomUUID();

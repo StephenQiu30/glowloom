@@ -6,39 +6,54 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SWRConfig } from "swr";
-import { HomeCreation } from "@/app/_components/home-creation";
 import type { GenerationSeed } from "@/components/generation/generation-input";
-import { setCreationScope } from "@/lib/request";
 
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const state = (() => ({
   actor: "11111111-1111-4111-8111-111111111111",
   scope: "22222222-2222-4222-8222-222222222222",
-  list: vi.fn(),
-  validate: vi.fn(),
-  ensure: vi.fn(),
+  list: mockFn(),
+  validate: mockFn(),
+  ensure: mockFn(),
   seed: undefined as GenerationSeed | undefined,
-}));
-vi.mock("@/components/auth/session", () => ({
+}))();
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: state.actor } }),
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({ selected: { id: state.scope, writable: true } }),
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
-  useLoginDialog: () => vi.fn(),
+
+jest.doMock("@/components/layout/basic-layout", () => ({
+  useLoginDialog: () => mockFn(),
 }));
-vi.mock("@/api/subjects", () => ({ listSubjects: state.list }));
-vi.mock("@/api/promptEditor", () => ({
+
+jest.doMock("@/api/subjects", () => ({ listSubjects: state.list }));
+
+jest.doMock("@/api/promptEditor", () => ({
   validatePromptFragment: state.validate,
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: () => <span>缩略图</span>,
 }));
-vi.mock("@/api/projects", () => ({ ensureIndependentCreation: state.ensure }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("next/dynamic", () => ({
+
+jest.doMock("@/api/projects", () => ({
+  ensureIndependentCreation: state.ensure,
+}));
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
+}));
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default: (loader: () => Promise<unknown>) =>
     loader.toString().includes("rich-generation")
       ? (props: { seed: GenerationSeed }) => {
@@ -49,6 +64,12 @@ vi.mock("next/dynamic", () => ({
           <button onClick={props.onClose}>取消设置</button>
         ),
 }));
+
+const { HomeCreation } =
+  require("@/app/_components/home-creation") as typeof import("@/app/_components/home-creation");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 function Page() {
   return (
     <SWRConfig value={{ provider: () => new Map() }}>
@@ -152,7 +173,7 @@ it("切换空间不会将原空间的未提交主体身份带入新项目", asyn
 afterEach(() => {
   cleanup();
   setCreationScope(null);
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 
 it.each(["创建主体", "全部主体"])(

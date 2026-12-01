@@ -1,4 +1,3 @@
-import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { changeCanvasColorTags } from "@/components/canvas-editor/lib/canvas-color-tags.ts";
 import { CanvasColorTags } from "@/components/canvas-editor/controls/canvas-color-tags.tsx";
@@ -7,6 +6,10 @@ import {
   serviceGraph,
   serviceDocumentFromEditor,
 } from "@/components/canvas/service-graph";
+
+import { describe, it, expect } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 function nodes() {
   const a = createCanvasNode("text", { x: 0, y: 0 });
@@ -55,8 +58,8 @@ describe("canvas independent color tags", () => {
     expect(serviceDocumentFromEditor(saved, reopened)).toEqual(saved);
   });
   it("exposes mixed state and clear without activating canvas gestures", () => {
-    const change = vi.fn();
-    const pointer = vi.fn();
+    const change = mockFn();
+    const pointer = mockFn();
     render(
       <div onPointerDown={pointer}>
         <CanvasColorTags nodes={nodes().slice(0, 2)} onChange={change} />

@@ -3,7 +3,8 @@ import type { RequestOptions } from "@/lib/request";
 export const RECOVERY_TIMEOUT_MS = 30000;
 export const RECOVERY_MAX_ATTEMPTS = 4;
 const delays = [1000, 2000, 5000];
-export type RecoveryRequestConfig = RequestOptions & {
+export type RecoveryRequestConfig = Omit<RequestOptions, "signal"> & {
+  signal?: AbortSignal;
   canvasRecovery?: { deadline: number };
 };
 type Failure = Error & { code?: number; retryAfterMs?: number };

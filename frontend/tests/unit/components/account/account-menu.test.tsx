@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AccountMenu } from "@/components/account/account-menu";
+
+import { afterEach, beforeEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
 
 const actor: API.EmailSessionView["actor"] = {
   bio: "",
@@ -20,7 +23,7 @@ let mobile = false;
 beforeEach(() => {
   mobile = false;
   localStorage.clear();
-  vi.stubGlobal("matchMedia", (media: string) => ({
+  stubGlobal("matchMedia", (media: string) => ({
     matches: mobile && media.includes("max-width"),
     media,
     addListener() {},
@@ -32,12 +35,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
   document.documentElement.removeAttribute("class");
   document.documentElement.removeAttribute("style");
 });
 
-async function openMenu(value = actor, onLogout = vi.fn()) {
+async function openMenu(value = actor, onLogout = mockFn()) {
   render(
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
       <AccountMenu actor={value} onLogout={onLogout} />
@@ -72,7 +75,7 @@ it("展示当前账号摘要和真实入口，普通创作者不见管理入口"
   expect(screen.queryByRole("menuitem", { name: "平台设置" })).toBeNull();
   expect(onLogout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("menuitem", { name: "退出登录" }));
-  expect(onLogout).toHaveBeenCalledOnce();
+  expect(onLogout).toHaveBeenCalledTimes(1);
 });
 
 it("仅向平台管理员提供管理入口", async () => {
@@ -185,7 +188,7 @@ it("优先显示真实邮箱，缺失账号标识时仍能使用菜单", async (
     display_name: "邮箱创作者",
     email: "creator@example.com",
   };
-  const view = render(<AccountMenu actor={emailActor} onLogout={vi.fn()} />);
+  const view = render(<AccountMenu actor={emailActor} onLogout={mockFn()} />);
   fireEvent.keyDown(screen.getByRole("button", { name: "账号菜单" }), {
     key: "ArrowDown",
   });

@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   canvasViewKey,
   readCanvasView,
@@ -6,6 +5,8 @@ import {
   resizeCanvasViewport,
   type CanvasViewRecord,
 } from "@/components/canvas-editor/view-state.ts";
+
+import { expect, it } from "@jest/globals";
 
 const key = canvasViewKey("user", "space", "project", "canvas");
 const record: CanvasViewRecord = {

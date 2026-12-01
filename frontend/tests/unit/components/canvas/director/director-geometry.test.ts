@@ -1,4 +1,3 @@
-import { expect, it, vi } from "vitest";
 import {
   Box3,
   BoxGeometry,
@@ -13,6 +12,9 @@ import {
   disposeDirectorObject,
 } from "@/components/canvas/director/director-scene";
 import type { DirectorObject } from "@/components/canvas-editor/director/director-model.ts";
+
+import { expect, it, jest } from "@jest/globals";
+
 function primitive(name: string) {
   return createDirectorPrimitive({
     primitive: name,
@@ -58,9 +60,9 @@ it("releases shared geometry, material and texture once per disposed scene", () 
     geometry = new BoxGeometry(),
     group = new Group();
   group.add(new Mesh(geometry, material), new Mesh(geometry, material));
-  const textureDispose = vi.spyOn(texture, "dispose"),
-    materialDispose = vi.spyOn(material, "dispose"),
-    geometryDispose = vi.spyOn(geometry, "dispose");
+  const textureDispose = jest.spyOn(texture, "dispose"),
+    materialDispose = jest.spyOn(material, "dispose"),
+    geometryDispose = jest.spyOn(geometry, "dispose");
   disposeDirectorObject(group);
   expect(textureDispose).toHaveBeenCalledTimes(1);
   expect(materialDispose).toHaveBeenCalledTimes(1);

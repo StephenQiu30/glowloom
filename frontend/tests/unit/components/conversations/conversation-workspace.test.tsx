@@ -1,25 +1,36 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-import { draftText } from "@/components/conversations/conversation-state";
 import type { ConversationController } from "@/components/conversations/use-conversation";
-import { render as renderFeedback, findFeedback } from "../../../feedback";
 
-const { useConversation } = vi.hoisted(() => ({ useConversation: vi.fn() }));
-vi.mock("@/components/conversations/use-conversation", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, mockedFunction } from "../../../test-mocks";
+
+const { useConversation } = (() => ({ useConversation: mockFn() }))();
+
+jest.doMock("@/components/conversations/use-conversation", () => ({
   useConversation,
 }));
-vi.mock("@/components/conversations/conversation-composer", () => ({
+
+jest.doMock("@/components/conversations/conversation-composer", () => ({
   ConversationComposer: () => <div>创作输入</div>,
 }));
-vi.mock("@/components/conversations/conversation-thread", () => ({
+
+jest.doMock("@/components/conversations/conversation-thread", () => ({
   ConversationThread: () => <div>历史消息</div>,
 }));
 
+const { ConversationWorkspace } =
+  require("@/components/conversations/conversation-workspace") as typeof import("@/components/conversations/conversation-workspace");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+const { draftText } =
+  require("@/components/conversations/conversation-state") as typeof import("@/components/conversations/conversation-state");
+const { render: renderFeedback, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  jest.clearAllMocks();
 });
 
 const featured = {
@@ -50,9 +61,9 @@ function setup(overrides: Partial<ConversationController> = {}) {
     phase: "idle",
     skills: [featured],
     settings: { budget: "1", skills: [existing] },
-    changeSettings: vi.fn(),
-    changeDraft: vi.fn(),
-    send: vi.fn(),
+    changeSettings: mockFn(),
+    changeDraft: mockFn(),
+    send: mockFn(),
     ...overrides,
   };
   useConversation.mockReturnValue(conversation);
@@ -63,11 +74,11 @@ const props = {
   ownerKey: "actor/space",
   projectID: "project",
   enabled: true,
-  onChooseProject: vi.fn(),
+  onChooseProject: mockFn(),
 };
 
 it("发送结果待确认时，即使错误文本被刷新清空也保留查询入口", async () => {
-  const refresh = vi.fn();
+  const refresh = mockFn();
   const c = setup({
     phase: "unknown",
     error: "",
@@ -77,18 +88,18 @@ it("发送结果待确认时，即使错误文本被刷新清空也保留查询�
   renderFeedback(<ConversationWorkspace {...props} />);
   expect((await findFeedback()).textContent).toBe("发送结果待确认");
   fireEvent.click(screen.getByRole("button", { name: "查看状态" }));
-  expect(refresh).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenCalledTimes(1);
   expect(c.send).not.toHaveBeenCalled();
 });
 
 it("模型目录读取失败时在输入区保留重试，且不会提交对话", () => {
-  const retryModelCatalog = vi.fn();
+  const retryModelCatalog = mockFn();
   const c = setup({ modelCatalogError: "服务暂时不可用", retryModelCatalog });
   const view = render(<ConversationWorkspace {...props} />);
 
   expect(screen.getByRole("status").textContent).toContain("无法读取对话模型");
   fireEvent.click(screen.getByRole("button", { name: "重试" }));
-  expect(retryModelCatalog).toHaveBeenCalledOnce();
+  expect(retryModelCatalog).toHaveBeenCalledTimes(1);
   expect(c.send).not.toHaveBeenCalled();
 
   useConversation.mockReturnValue({ ...c, modelCatalogError: "" });
@@ -180,7 +191,7 @@ it("shows the available starters without a project and fills a real prompt witho
   expect(screen.getByText("创作输入")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
-  const draft = vi.mocked(c.changeDraft).mock.calls[0]![0];
+  const draft = mockedFunction(c.changeDraft).mock.calls[0]![0];
   expect(draftText(draft)).toContain("图片方案");
   expect(c.changeSettings).not.toHaveBeenCalled();
   expect(c.send).not.toHaveBeenCalled();
@@ -194,7 +205,7 @@ it("keeps existing input intact when trying a starter", () => {
   const c = setup({ draft, skills: [] });
   render(<ConversationWorkspace {...props} />);
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
-  expect(draftText(vi.mocked(c.changeDraft).mock.calls[0]![0])).toMatch(
+  expect(draftText(mockedFunction(c.changeDraft).mock.calls[0]![0])).toMatch(
     /^原有创作草稿\n请根据/,
   );
   expect(c.send).not.toHaveBeenCalled();

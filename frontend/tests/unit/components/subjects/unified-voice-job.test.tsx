@@ -1,19 +1,28 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useSubjectVoiceJob } from "@/components/subjects/unified-voice-job";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  options: vi.fn(),
-  create: vi.fn(),
-  get: vi.fn(),
-  command: vi.fn(),
-}));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  options: mockFn(),
+  create: mockFn(),
+  get: mockFn(),
+  command: mockFn(),
+}))();
+
+jest.doMock("@/api/subjects", () => ({
   listSubjectVoiceOptions: api.options,
   createSubjectVoiceJob: api.create,
   getSubjectVoiceJob: api.get,
   getSubjectVoiceCommand: api.command,
 }));
+
+const { useSubjectVoiceJob } =
+  require("@/components/subjects/unified-voice-job") as typeof import("@/components/subjects/unified-voice-job");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actor = "11111111-1111-4111-8111-111111111111",
   scope = "22222222-2222-4222-8222-222222222222",
   release = "33333333-3333-4333-8333-333333333333",
@@ -55,8 +64,8 @@ function job(body: API.CreateVoiceJobInput, status = "queued") {
   };
 }
 beforeEach(() => {
-  vi.useFakeTimers();
-  vi.clearAllMocks();
+  jest.useFakeTimers();
+  jest.clearAllMocks();
   api.options.mockResolvedValue({
     current_actor_id: actor,
     current_scope_id: scope,
@@ -67,10 +76,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 function setup() {
-  const ready = vi.fn();
+  const ready = mockFn();
   const hook = renderHook(() =>
     useSubjectVoiceJob({ actorID: actor, scopeID: scope, onReady: ready }),
   );
@@ -90,7 +99,7 @@ it("唯一模型与明确默认音色一键创建真实任务，轮询正式audi
   expect(body).not.toHaveProperty("project_id");
   api.get.mockResolvedValue({ ...job(body, "succeeded"), revision: 2 });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(1500);
+    await jest.advanceTimersByTimeAsync(1500);
   });
   expect(ready).toHaveBeenCalledWith(
     "智能配音1",
@@ -143,7 +152,7 @@ it("未知创建结果只查原command，recorded后恢复同job而不再收费"
     { key: api.create.mock.calls[0][1].headers["Idempotency-Key"] },
     expect.anything(),
   );
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   expect(result.current.active).toBe(true);
 });
 it("unrecorded并非失败证明，仅显式同键重试原创建，不换key", async () => {
@@ -157,7 +166,7 @@ it("unrecorded并非失败证明，仅显式同键重试原创建，不换key", 
     await result.current.recover();
   });
   expect(result.current.phase).toBe("unrecorded");
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   await act(async () => {
     await result.current.retryOriginal();
   });
@@ -184,8 +193,8 @@ it("请求空间切换后，旧音色命令退出等待且无法手动恢复或�
       await result.current.retryOriginal();
       await result.current.recover();
     });
-    expect(api.create).toHaveBeenCalledOnce();
-    expect(api.command).toHaveBeenCalledOnce();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.command).toHaveBeenCalledTimes(1);
     expect(result.current.phase).toBe("idle");
     expect(result.current.active).toBe(false);
   } finally {
@@ -203,13 +212,13 @@ it("供应商unknown只恢复读取，不能通过重新生成自动换key", asy
   await act(async () => {
     await result.current.begin();
   });
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
   api.get.mockResolvedValue(job(api.create.mock.calls[0][0], "unknown"));
   await act(async () => {
     await result.current.recover();
   });
   expect(api.get).toHaveBeenCalledWith({ job_id: jobID }, expect.anything());
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 it("终态失败保留可读状态，明确重新生成才建立新意图与key", async () => {
   api.create.mockImplementation(async (body) => ({
@@ -286,7 +295,7 @@ it("请求空间切换后，排队中的轮询不会在新空间查询旧音色�
     api.get.mockResolvedValue({ ...job(body, "succeeded"), revision: 2 });
     await act(async () => {
       setCreationScope(actor);
-      await vi.advanceTimersByTimeAsync(1500);
+      await jest.advanceTimersByTimeAsync(1500);
     });
     expect(api.get).not.toHaveBeenCalled();
     expect(ready).not.toHaveBeenCalled();
@@ -302,7 +311,7 @@ it("读取中断保留同job，恢复成功不再创建任务", async () => {
   });
   api.get.mockRejectedValueOnce(new Error("network"));
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(1500);
+    await jest.advanceTimersByTimeAsync(1500);
   });
   expect(result.current.phase).toBe("read_error");
   expect(result.current.active).toBe(true);
@@ -311,8 +320,8 @@ it("读取中断保留同job，恢复成功不再创建任务", async () => {
   await act(async () => {
     await result.current.recover();
   });
-  expect(ready).toHaveBeenCalledOnce();
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(ready).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledTimes(1);
   expect(api.get).toHaveBeenCalledTimes(2);
 });
 
@@ -342,7 +351,7 @@ it("轮询回执job身份和revision不能回退或替换", async () => {
     revision: 2,
   });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(1500);
+    await jest.advanceTimersByTimeAsync(1500);
   });
   expect(result.current.phase).toBe("read_error");
   expect(ready).not.toHaveBeenCalled();
@@ -357,8 +366,8 @@ it("连续点击开始只读取一次配置并提交一次任务", async () => {
       result.current.begin(),
     ]);
   });
-  expect(api.options).toHaveBeenCalledOnce();
-  expect(api.create).toHaveBeenCalledOnce();
+  expect(api.options).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 
 it("媒体导入待重试仅以原永久key和冻结请求恢复保存音频", async () => {
@@ -373,7 +382,7 @@ it("媒体导入待重试仅以原永久key和冻结请求恢复保存音频", a
   expect(result.current.phase).toBe("import_pending");
   expect(result.current.active).toBe(true);
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(3000);
+    await jest.advanceTimersByTimeAsync(3000);
   });
   expect(api.get).not.toHaveBeenCalled();
   const body = api.create.mock.calls[0][0];
@@ -385,7 +394,7 @@ it("媒体导入待重试仅以原永久key和冻结请求恢复保存音频", a
   expect(api.create.mock.calls[1][1].headers["Idempotency-Key"]).toBe(
     api.create.mock.calls[0][1].headers["Idempotency-Key"],
   );
-  expect(ready).toHaveBeenCalledOnce();
+  expect(ready).toHaveBeenCalledTimes(1);
   expect(result.current.phase).toBe("ready");
 });
 

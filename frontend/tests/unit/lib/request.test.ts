@@ -1,8 +1,8 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import axios, { type AxiosAdapter } from "axios";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   downloadLibraryMediaAsset,
   uploadPersonalMediaAsset,
@@ -21,6 +21,10 @@ import {
   trackSessionRenewal,
   type RequestOptions,
 } from "@/lib/request";
+
+import { afterAll, beforeAll, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../test-mocks";
 
 let server: Server;
 let baseURL: string;
@@ -487,7 +491,7 @@ it("切换空间后新请求独立于旧续期，旧续期完成不会解除新�
     expect(await requests[0]).toMatchObject({
       headers: { "x-creation-scope": "new" },
     });
-    const reachedAdapter = vi.fn();
+    const reachedAdapter = mockFn();
     const newRequest = request("/echo", {
       baseURL,
       adapter: async (config) => {
@@ -505,7 +509,7 @@ it("切换空间后新请求独立于旧续期，旧续期完成不会解除新�
     expect(reachedAdapter).not.toHaveBeenCalled();
     newRenewal.resolve();
     await newRequest;
-    expect(reachedAdapter).toHaveBeenCalledOnce();
+    expect(reachedAdapter).toHaveBeenCalledTimes(1);
   } finally {
     oldRenewal.resolve();
     newRenewal.resolve();

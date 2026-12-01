@@ -1,11 +1,15 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
 import {
   numberValue,
   rateValue,
   filterQuery,
 } from "@/components/insights/contracts";
 import { useInsightRead } from "@/components/insights/use-insight-read";
+
+import { describe, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
 describe("insights source and read boundaries", () => {
   it("distinguishes unknown denominators from true zero", () => {
     expect(rateValue(null)).toBe("不适用");
@@ -29,8 +33,7 @@ describe("insights source and read boundaries", () => {
   });
   it("retains real content during refresh and clears on scope switch, ignoring late reads", async () => {
     let resolveOld!: (v: string) => void;
-    const loader = vi
-      .fn()
+    const loader = mockFn()
       .mockResolvedValueOnce("mine")
       .mockImplementationOnce(
         () =>
@@ -54,8 +57,7 @@ describe("insights source and read boundaries", () => {
     expect(result.current.data).toBe("platform");
   });
   it("removes private content on forbidden refresh", async () => {
-    const loader = vi
-      .fn()
+    const loader = mockFn()
       .mockResolvedValueOnce("private")
       .mockRejectedValueOnce({ status: 403 });
     const { result } = renderHook(() => useInsightRead("personal", loader));

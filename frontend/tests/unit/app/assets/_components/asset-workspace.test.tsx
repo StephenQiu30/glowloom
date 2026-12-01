@@ -7,35 +7,31 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, findFeedback } from "../../../../feedback";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { PageToolbarContext } from "@/components/layout/page-toolbar";
-import { AssetWorkspace } from "@/app/assets/_components/asset-workspace";
-import { ShortDramaStudio } from "@/app/short-drama/studio";
-import { assetDateRange } from "@/app/assets/_components/asset-query";
-import { readAssetLocation } from "@/app/assets/_components/asset-location";
-import { RequestError } from "@/lib/request";
 
-const state = vi.hoisted(() => ({
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const state = (() => ({
   actor: "11111111-1111-4111-8111-111111111111" as string | null,
   scope: "22222222-2222-4222-8222-222222222222",
-  history: vi.fn(),
-  documentDownload: vi.fn(),
-  historyCommand: vi.fn(),
-  canvasCommand: vi.fn(),
-  publish: vi.fn(),
-  invalidateProject: vi.fn(),
-  canvases: vi.fn(),
-  create: vi.fn(),
-  createAsset: vi.fn(),
-  templates: vi.fn(),
-  push: vi.fn(),
-  login: vi.fn(),
+  history: mockFn(),
+  documentDownload: mockFn(),
+  historyCommand: mockFn(),
+  canvasCommand: mockFn(),
+  publish: mockFn(),
+  invalidateProject: mockFn(),
+  canvases: mockFn(),
+  create: mockFn(),
+  createAsset: mockFn(),
+  templates: mockFn(),
+  push: mockFn(),
+  login: mockFn(),
   search: null as null | { onSearch: (value: string) => void },
   pickProject: null as null | ((value: { id: string }) => void),
-}));
-vi.mock("@/api/operations", () => ({
+}))();
+
+jest.doMock("@/api/operations", () => ({
   listPersonalOperationHistory: async (...args: unknown[]) => {
     const payload = await state.history(...args);
     if (!Array.isArray(payload?.items) || "day_groups" in payload)
@@ -55,29 +51,30 @@ vi.mock("@/api/operations", () => ({
   },
   applyPersonalHistoryCommand: state.historyCommand,
   publishHistoryResults: state.publish,
-  getOperation: vi.fn(),
+  getOperation: mockFn(),
 }));
-vi.mock("@/api/canvases", () => ({
+
+jest.doMock("@/api/canvases", () => ({
   listAssetCanvases: state.canvases,
   applyCanvasAssetCommand: state.canvasCommand,
   createCanvas: state.create,
   createAssetCanvas: state.createAsset,
   listCanvasAssetTemplates: state.templates,
 }));
-vi.mock(
-  "@/components/projects/project-presentation-store",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("@/components/projects/project-presentation-store")
-    >()),
-    publishProjectInvalidation: state.invalidateProject,
-  }),
-);
-vi.mock("@/api/media", () => ({
-  downloadDocumentAsset: state.documentDownload,
-  downloadMediaOriginal: vi.fn(),
+
+jest.doMock("@/components/projects/project-presentation-store", () => ({
+  ...jest.requireActual<
+    typeof import("@/components/projects/project-presentation-store")
+  >("@/components/projects/project-presentation-store"),
+  publishProjectInvalidation: state.invalidateProject,
 }));
-vi.mock("@/components/layout/page-layout", () => ({
+
+jest.doMock("@/api/media", () => ({
+  downloadDocumentAsset: state.documentDownload,
+  downloadMediaOriginal: mockFn(),
+}));
+
+jest.doMock("@/components/layout/page-layout", () => ({
   PageLayout: ({
     children,
     search,
@@ -97,30 +94,39 @@ vi.mock("@/components/layout/page-layout", () => ({
     );
   },
 }));
-vi.mock("@/components/layout/basic-layout", () => ({
+
+jest.doMock("@/components/layout/basic-layout", () => ({
   useLoginDialog: () => state.login,
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () =>
     state.actor ? { actor: { id: state.actor } } : null,
 }));
-vi.mock("@/components/spaces/space-context", () => ({
+
+jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     selected: { id: state.scope, writable: true },
     pending: false,
   }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: state.push }) }));
-vi.mock("@/components/projects/project-picker", () => ({
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: state.push }),
+}));
+
+jest.doMock("@/components/projects/project-picker", () => ({
   ProjectPicker: ({ onChange }: { onChange: typeof state.pickProject }) => {
     state.pickProject = onChange;
     return <span>所属项目</span>;
   },
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>媒体预览</span>,
 }));
-vi.mock("@/components/generation/task-detail", () => ({
+
+jest.doMock("@/components/generation/task-detail", () => ({
   TaskDetail: ({
     onAvailabilityChange,
   }: {
@@ -131,8 +137,25 @@ vi.mock("@/components/generation/task-detail", () => ({
   },
 }));
 
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+const { PageToolbarContext } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+const { AssetWorkspace } =
+  require("@/app/assets/_components/asset-workspace") as typeof import("@/app/assets/_components/asset-workspace");
+const { ShortDramaStudio } =
+  require("@/app/short-drama/studio") as typeof import("@/app/short-drama/studio");
+const { assetDateRange } =
+  require("@/app/assets/_components/asset-query") as typeof import("@/app/assets/_components/asset-query");
+const { readAssetLocation } =
+  require("@/app/assets/_components/asset-location") as typeof import("@/app/assets/_components/asset-location");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   window.history.replaceState({}, "", "/assets");
   state.pickProject = null;
   state.scope = "22222222-2222-4222-8222-222222222222";
@@ -330,7 +353,7 @@ it("游客不读取私人接口，并使用既有登录入口", () => {
   expect(state.history).not.toHaveBeenCalled();
   expect(state.canvases).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "登录 / 注册" }));
-  expect(state.login).toHaveBeenCalledOnce();
+  expect(state.login).toHaveBeenCalledTimes(1);
 });
 
 it("切换媒体和搜索时重新服务端筛选，不继续使用旧游标", async () => {
@@ -936,7 +959,8 @@ it("历史画布查询绑定legacy，新建入口仍创建current", async () => 
       `/canvas?project_id=${task.project_id}&canvas_id=${task.id}`,
     ),
   );
-  expect(state.createAsset).toHaveBeenCalledExactlyOnceWith(
+  expect(state.createAsset).toHaveBeenCalledTimes(1);
+  expect(state.createAsset).toHaveBeenCalledWith(
     { kind: "canvas", template_key: undefined },
     expect.objectContaining({
       signal: expect.any(AbortSignal),
@@ -1018,9 +1042,10 @@ it("主画布删除明确项目影响，并通过统一命令携带项目CAS", a
     ),
   );
   await waitFor(() =>
-    expect(state.invalidateProject).toHaveBeenCalledExactlyOnceWith(
-      task.project_id,
-    ),
+    (() => {
+      expect(state.invalidateProject).toHaveBeenCalledTimes(1);
+      expect(state.invalidateProject).toHaveBeenCalledWith(task.project_id);
+    })(),
   );
 });
 it("画布删除未知结果保留确认框和幂等重试，明确失败展示组件反馈", async () => {
@@ -1285,7 +1310,7 @@ it("游客可切换短剧入口，打开登录时不查询或创建私人项目"
   });
   expect(redraw.hasAttribute("disabled")).toBe(false);
   fireEvent.click(redraw);
-  expect(state.login).toHaveBeenCalledOnce();
+  expect(state.login).toHaveBeenCalledTimes(1);
   expect(state.canvases).not.toHaveBeenCalled();
   expect(state.templates).not.toHaveBeenCalled();
   expect(state.createAsset).not.toHaveBeenCalled();
@@ -1382,7 +1407,7 @@ it("direct creation aborts its old-scope request and never navigates from a late
   const view = render(<AssetWorkspace initialView="canvas" />);
   await screen.findByRole("button", { name: "新建项目" });
   fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
-  await waitFor(() => expect(state.createAsset).toHaveBeenCalledOnce());
+  await waitFor(() => expect(state.createAsset).toHaveBeenCalledTimes(1));
   const signal = state.createAsset.mock.calls[0][1].signal as AbortSignal;
   state.scope = "55555555-5555-4555-8555-555555555555";
   view.rerender(<AssetWorkspace initialView="canvas" />);
@@ -1417,7 +1442,7 @@ it("original-only documents expose real original downloads in card, detail and b
     configurable: true,
     value: () => {},
   });
-  const click = vi
+  const click = jest
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
   try {

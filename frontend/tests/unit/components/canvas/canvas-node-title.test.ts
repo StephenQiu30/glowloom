@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
 import {
   createCanvasNode,
   nextCanvasNodeTitle,
 } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { describe, expect, it } from "@jest/globals";
 
 describe("canvas node titles", () => {
   it("uses a two-word name and does not append a number", () => {

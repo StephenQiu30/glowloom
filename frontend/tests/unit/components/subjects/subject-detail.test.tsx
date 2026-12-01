@@ -1,4 +1,3 @@
-import { render } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -6,29 +5,42 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SubjectDetail } from "@/components/subjects/subject-detail";
-import { RequestError, setCreationScope } from "@/lib/request";
 import type { Subject } from "@/components/subjects/contracts";
-const api = vi.hoisted(() => ({
-  remove: vi.fn(),
-  restore: vi.fn(),
-  get: vi.fn(),
-  versions: vi.fn(),
-}));
-vi.mock("@/api/bible", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({
+  remove: mockFn(),
+  restore: mockFn(),
+  get: mockFn(),
+  versions: mockFn(),
+}))();
+
+jest.doMock("@/api/bible", () => ({
   deleteBibleEntry: api.remove,
   restoreBibleEntry: api.restore,
   getBibleEntry: api.get,
-  confirmBibleEntry: vi.fn(),
+  confirmBibleEntry: mockFn(),
   listBibleVersions: api.versions,
 }));
-vi.mock("@/components/subjects/subject-editor", () => ({
+
+jest.doMock("@/components/subjects/subject-editor", () => ({
   SubjectEditor: () => null,
 }));
-vi.mock("@/components/media/project-media", () => ({
+
+jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => null,
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { SubjectDetail } =
+  require("@/components/subjects/subject-detail") as typeof import("@/components/subjects/subject-detail");
+const { RequestError, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const id = "22222222-2222-4222-8222-222222222222",
   project = "11111111-1111-4111-8111-111111111111",
   version = "33333333-3333-4333-8333-333333333333";
@@ -55,7 +67,9 @@ const proof = {
   historical_lines: 0,
   aliases: 0,
 };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 afterEach(() => {
   cleanup();
   setCreationScope(null);
@@ -64,9 +78,13 @@ it("已退休的空间不再确认迟到的删除影响回执", async () => {
   setCreationScope(project);
   const pending = Promise.withResolvers<never>();
   api.remove.mockReturnValueOnce(pending.promise);
-  const onChanged = vi.fn();
+  const onChanged = mockFn();
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={onChanged} />,
+    <SubjectDetail
+      subject={subject}
+      onClose={mockFn()}
+      onChanged={onChanged}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   fireEvent.click(screen.getByRole("button", { name: "删除" }));
@@ -78,7 +96,7 @@ it("已退休的空间不再确认迟到的删除影响回执", async () => {
       }),
     );
   });
-  expect(api.remove).toHaveBeenCalledOnce();
+  expect(api.remove).toHaveBeenCalledTimes(1);
   expect(api.remove.mock.calls[0][2].signal.aborted).toBe(true);
   expect(api.get).not.toHaveBeenCalled();
   expect(onChanged).not.toHaveBeenCalled();
@@ -88,12 +106,16 @@ it("已退休的空间不再确认迟到的删除影响回执", async () => {
 it("关闭详情会取消版本读取，迟到回执不再发布", async () => {
   const pending = Promise.withResolvers<API.HistoryResponse>();
   api.versions.mockReturnValueOnce(pending.promise);
-  const onChanged = vi.fn();
+  const onChanged = mockFn();
   const view = render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={onChanged} />,
+    <SubjectDetail
+      subject={subject}
+      onClose={mockFn()}
+      onChanged={onChanged}
+    />,
   );
   fireEvent.click(screen.getByRole("button", { name: "版本历史" }));
-  expect(api.versions).toHaveBeenCalledOnce();
+  expect(api.versions).toHaveBeenCalledTimes(1);
   await act(async () => {
     view.unmount();
     pending.resolve({ versions: [] });
@@ -105,8 +127,8 @@ it("关闭详情会取消版本读取，迟到回执不再发布", async () => {
 it("详情刷新等待期间暂停写入，关闭弹窗可以取消刷新", async () => {
   const pending = Promise.withResolvers<Subject>();
   api.get.mockReturnValueOnce(pending.promise);
-  const onClose = vi.fn();
-  const onChanged = vi.fn();
+  const onClose = mockFn();
+  const onChanged = mockFn();
   const view = render(
     <SubjectDetail subject={subject} onClose={onClose} onChanged={onChanged} />,
   );
@@ -116,7 +138,7 @@ it("详情刷新等待期间暂停写入，关闭弹窗可以取消刷新", asyn
       .disabled,
   ).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledTimes(1);
   await act(async () => {
     view.unmount();
     pending.resolve(subject);
@@ -141,9 +163,9 @@ it("uses one confirmation when the server reports zero references", async () => 
     ...subject,
     head: { ...subject.head, revision: 2, deleted: true },
   });
-  const changed = vi.fn();
+  const changed = mockFn();
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={changed} />,
+    <SubjectDetail subject={subject} onClose={mockFn()} onChanged={changed} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   expect(api.remove).not.toHaveBeenCalled();
@@ -172,9 +194,9 @@ it("unknown deletion retries the same key and cannot dismiss the pending intent"
     ...subject,
     head: { ...subject.head, revision: 2, deleted: true },
   });
-  const changed = vi.fn();
+  const changed = mockFn();
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={changed} />,
+    <SubjectDetail subject={subject} onClose={mockFn()} onChanged={changed} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   fireEvent.click(screen.getByRole("button", { name: "删除" }));
@@ -197,14 +219,14 @@ it("restores the existing identity and requires the restored server state", asyn
     ...subject,
     head: { ...subject.head, revision: 3, deleted: false },
   });
-  const changed = vi.fn();
+  const changed = mockFn();
   render(
     <SubjectDetail
       subject={{
         ...subject,
         head: { ...subject.head, revision: 2, deleted: true },
       }}
-      onClose={vi.fn()}
+      onClose={mockFn()}
       onChanged={changed}
     />,
   );
@@ -222,7 +244,7 @@ it("blocks a stale revision until the subject is refreshed", async () => {
     head: { ...subject.head, revision: 2 },
   });
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={vi.fn()} />,
+    <SubjectDetail subject={subject} onClose={mockFn()} onChanged={mockFn()} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   fireEvent.click(screen.getByRole("button", { name: "删除" }));
@@ -255,9 +277,9 @@ it("accepts a committed receipt when a later restore already advanced the head",
     ...subject,
     head: { ...subject.head, revision: 3, deleted: false },
   });
-  const changed = vi.fn();
+  const changed = mockFn();
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={changed} />,
+    <SubjectDetail subject={subject} onClose={mockFn()} onChanged={changed} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   fireEvent.click(screen.getByRole("button", { name: "删除" }));
@@ -286,9 +308,9 @@ it("asks for another confirmation only after learning that the subject is refere
     ...subject,
     head: { ...subject.head, revision: 2, deleted: true },
   });
-  const changed = vi.fn();
+  const changed = mockFn();
   render(
-    <SubjectDetail subject={subject} onClose={vi.fn()} onChanged={changed} />,
+    <SubjectDetail subject={subject} onClose={mockFn()} onChanged={changed} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "删除主体" }));
   fireEvent.click(screen.getByRole("button", { name: "删除" }));

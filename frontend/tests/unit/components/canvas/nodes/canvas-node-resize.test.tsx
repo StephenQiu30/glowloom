@@ -1,13 +1,20 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
-import { CanvasNode } from "@/components/canvas-editor/nodes/canvas-node.tsx";
-import { CanvasNodeType } from "@/components/canvas-editor/types/canvas.ts";
 
-vi.mock("@/components/canvas/runtime/store/use-theme-store", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock("@/components/canvas/runtime/store/use-theme-store", () => ({
   useThemeStore: (select: (state: { theme: "dark" }) => unknown) =>
     select({ theme: "dark" }),
 }));
+
+const { CanvasNode } =
+  require("@/components/canvas-editor/nodes/canvas-node.tsx") as typeof import("@/components/canvas-editor/nodes/canvas-node.tsx");
+const { CanvasNodeType } =
+  require("@/components/canvas-editor/types/canvas.ts") as typeof import("@/components/canvas-editor/types/canvas.ts");
+
 afterEach(cleanup);
 function props(): ComponentProps<typeof CanvasNode> {
   return {
@@ -28,16 +35,16 @@ function props(): ComponentProps<typeof CanvasNode> {
     isConnecting: false,
     showPanel: false,
     showImageInfo: false,
-    onDragPointerDown: vi.fn(),
-    onDragMultiClick: vi.fn(),
-    onHoverStart: vi.fn(),
-    onHoverEnd: vi.fn(),
-    onConnectStart: vi.fn(),
-    onResizePointerDown: vi.fn(),
-    onResize: vi.fn(),
-    onContentChange: vi.fn(),
-    onTitleChange: vi.fn(),
-    onContextMenu: vi.fn(),
+    onDragPointerDown: mockFn(),
+    onDragMultiClick: mockFn(),
+    onHoverStart: mockFn(),
+    onHoverEnd: mockFn(),
+    onConnectStart: mockFn(),
+    onResizePointerDown: mockFn(),
+    onResize: mockFn(),
+    onContentChange: mockFn(),
+    onTitleChange: mockFn(),
+    onContextMenu: mockFn(),
   };
 }
 it("仅选中可编辑节点显示八个方向缩放手柄，只读与参考选择不提供修改入口", () => {
@@ -55,7 +62,7 @@ it("仅选中可编辑节点显示八个方向缩放手柄，只读与参考选�
 });
 it("方向键调整节点尺寸，Shift加速，不触发画布移动", () => {
   const p = props();
-  const key = vi.fn();
+  const key = mockFn();
   render(
     <div onKeyDown={key}>
       <CanvasNode {...p} />
@@ -63,7 +70,8 @@ it("方向键调整节点尺寸，Shift加速，不触发画布移动", () => {
   );
   const handle = screen.getByRole("button", { name: "调整节点大小：右下角" });
   fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true });
-  expect(p.onResize).toHaveBeenCalledExactlyOnceWith("resize-node", {
+  expect(p.onResize).toHaveBeenCalledTimes(1);
+  expect(p.onResize).toHaveBeenCalledWith("resize-node", {
     x: 0,
     y: 0,
     width: 330,
@@ -144,7 +152,7 @@ it("侧边只改对应维度，Enter复位保持对边，组合输入不改尺�
 
 it("文本操作条和它的弹层不关闭节点生成器，普通外部焦点仍关闭", () => {
   const p = props();
-  const close = vi.fn();
+  const close = mockFn();
   render(
     <>
       <CanvasNode

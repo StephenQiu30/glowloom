@@ -1,4 +1,3 @@
-import { render } from "../../../feedback";
 import {
   act,
   cleanup,
@@ -7,37 +6,46 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { StrictMode, useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import {
-  SpaceContext,
-  SpaceProvider,
-  SpaceSwitcher,
-  useSpace,
-} from "@/components/spaces/space-context";
-import { CanvasLocationGate } from "@/components/canvas/canvas-location-gate";
-import { getCreationScope, request, setCreationScope } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn, mockedFunction } from "../../../test-mocks";
+
+const mocks = (() => ({
+  clear: mockFn().mockResolvedValue(undefined),
+  denied: () => {},
+  replace: mockFn(),
+  query: "",
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
   subscribeScopeDenied: (fn: () => void) => {
     mocks.denied = fn;
     return () => {};
   },
 }));
-const mocks = vi.hoisted(() => ({
-  clear: vi.fn().mockResolvedValue(undefined),
-  denied: () => {},
-  replace: vi.fn(),
-  query: "",
-}));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   useSearchParams: () => new URLSearchParams(mocks.query),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({ actor: { id: "actor" } }),
   clearPrivateResources: mocks.clear,
 }));
+
+const { render } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { SpaceContext, SpaceProvider, SpaceSwitcher, useSpace } =
+  require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { CanvasLocationGate } =
+  require("@/components/canvas/canvas-location-gate") as typeof import("@/components/canvas/canvas-location-gate");
+const { getCreationScope, request, setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const personal = {
   id: "personal",
   kind: "personal",
@@ -81,12 +89,12 @@ async function chooseSpace(value: "team" | "personal") {
 }
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
   mocks.clear.mockResolvedValue(undefined);
   setCreationScope(null);
 });
 it("StrictMode 初始化、切换清除私有视图并拒绝失效团队选择", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [personal, team] });
+  mockedFunction(request).mockResolvedValue({ items: [personal, team] });
   render(
     <StrictMode>
       <SpaceProvider>
@@ -101,14 +109,14 @@ it("StrictMode 初始化、切换清除私有视图并拒绝失效团队选择",
   await chooseSpace("team");
   await waitFor(() => expect(screen.getByText("team")).toBeTruthy());
   expect(screen.getByLabelText("私有草稿")).toHaveProperty("value", "");
-  vi.mocked(request).mockResolvedValue({ items: [personal] });
+  mockedFunction(request).mockResolvedValue({ items: [personal] });
   await chooseSpace("personal");
   await screen.findByText("personal");
   expect(mocks.clear).toHaveBeenCalled();
 });
 it("403 重新确认空间后只在真实成员丢失时回个人空间", async () => {
   let items = [personal, team];
-  vi.mocked(request).mockImplementation(async () => ({ items }));
+  mockedFunction(request).mockImplementation(async () => ({ items }));
   render(
     <SpaceProvider>
       <Child />
@@ -129,7 +137,7 @@ it("403 重新确认空间后只在真实成员丢失时回个人空间", async 
 
 it("同一空间失去管理员角色也清除旧私有视图", async () => {
   let items = [personal, { ...team, role: "team_admin" }];
-  vi.mocked(request).mockImplementation(async () => ({ items }));
+  mockedFunction(request).mockImplementation(async () => ({ items }));
   render(
     <SpaceProvider>
       <Child />
@@ -149,7 +157,7 @@ it("同一空间失去管理员角色也清除旧私有视图", async () => {
 });
 
 it("同账号首次建立空间及重新挂载不清除本地恢复分支", async () => {
-  vi.mocked(request).mockResolvedValue({ items: [personal] });
+  mockedFunction(request).mockResolvedValue({ items: [personal] });
   const view = render(
     <SpaceProvider>
       <Child />
@@ -168,7 +176,7 @@ it("同账号首次建立空间及重新挂载不清除本地恢复分支", asyn
 });
 
 it("business viewer403 revalidates once and retains readable team and draft", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     items: [personal, { ...team, role: "viewer", writable: false }],
   });
   render(
@@ -181,7 +189,7 @@ it("business viewer403 revalidates once and retains readable team and draft", as
   await screen.findByText("team");
   const draft = screen.getByLabelText("私有草稿");
   fireEvent.change(draft, { target: { value: "viewer idea" } });
-  const count = vi.mocked(request).mock.calls.length;
+  const count = mockedFunction(request).mock.calls.length;
   const clears = mocks.clear.mock.calls.length;
   mocks.denied();
   mocks.denied();
@@ -202,10 +210,10 @@ it("retries canvas location after the space provider drops selection during a re
     { ...team, id: teamID },
   ];
   const refresh = Promise.withResolvers<{ items: typeof spaces }>();
-  const select = vi.fn();
+  const select = mockFn();
   let reads = 0;
   mocks.query = `canvas_id=${canvas}`;
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === `/api/canvas-locations/${canvas}`)
       return { canvas_id: canvas, project_id: project, scope_id: teamID };
     if (url !== "/api/me/spaces") throw new Error(`Unexpected request ${url}`);
@@ -240,7 +248,8 @@ it("retries canvas location after the space provider drops selection during a re
   );
   try {
     await waitFor(() => expect(reads).toBe(2));
-    expect(select).toHaveBeenCalledExactlyOnceWith(teamID);
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledWith(teamID);
     expect(getCreationScope()).toBe(personalID);
     expect(screen.queryByTestId("workspace")).toBeNull();
     expect(mocks.replace).not.toHaveBeenCalled();

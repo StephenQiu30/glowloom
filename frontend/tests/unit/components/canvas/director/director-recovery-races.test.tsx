@@ -1,20 +1,29 @@
 import { StrictMode } from "react";
 import { webcrypto } from "node:crypto";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
-import { emptyDirectorConfig } from "@/components/canvas-editor/director/director-model.ts";
-import { useDirectorRecovery } from "@/components/canvas/director/director-recovery";
-const api = vi.hoisted(() => ({
-  read: vi.fn(),
-  save: vi.fn(),
-  remove: vi.fn(),
-}));
-vi.mock("@/api/canvases", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
+const api = (() => ({
+  read: mockFn(),
+  save: mockFn(),
+  remove: mockFn(),
+}))();
+
+jest.doMock("@/api/canvases", () => ({
   readDirectorRecovery: api.read,
   saveDirectorRecovery: api.save,
   deleteDirectorRecovery: api.remove,
 }));
+
+const { emptyDirectorConfig } =
+  require("@/components/canvas-editor/director/director-model.ts") as typeof import("@/components/canvas-editor/director/director-model.ts");
+const { useDirectorRecovery } =
+  require("@/components/canvas/director/director-recovery") as typeof import("@/components/canvas/director/director-recovery");
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -24,21 +33,21 @@ function deferred<T>() {
 }
 function client() {
   return {
-    retainedDirector: vi.fn(() => null),
-    retainDirector: vi.fn(),
-    discardRetainedDirector: vi.fn(),
+    retainedDirector: mockFn(() => null),
+    retainDirector: mockFn(),
+    discardRetainedDirector: mockFn(),
   } as unknown as CanvasYjsLiveSession;
 }
 function draft(revision: number) {
   return { revision, director: emptyDirectorConfig() };
 }
 beforeEach(() => {
-  vi.stubGlobal("crypto", webcrypto);
-  vi.clearAllMocks();
+  stubGlobal("crypto", webcrypto);
+  jest.clearAllMocks();
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 it("ignores the earlier StrictMode read after the current read established its CAS revision", async () => {
   const old = deferred<{ draft: ReturnType<typeof draft> }>(),

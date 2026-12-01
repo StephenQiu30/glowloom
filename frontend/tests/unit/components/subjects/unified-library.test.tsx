@@ -1,10 +1,4 @@
 import { useState } from "react";
-import { render, findFeedback } from "../../../feedback";
-import {
-  PageToolbarContext,
-  PageActionsContext,
-  type PageActionsRegistration,
-} from "@/components/layout/page-toolbar";
 import {
   act,
   cleanup,
@@ -13,31 +7,47 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { UnifiedSubjectLibrary } from "@/components/subjects/unified-library";
-import { setCreationScope } from "@/lib/request";
-const api = vi.hoisted(() => ({
-  list: vi.fn(),
-  batch: vi.fn(),
-  export: vi.fn(),
-}));
-vi.mock("@/api/subjects", () => ({
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+const api = (() => ({
+  list: mockFn(),
+  batch: mockFn(),
+  export: mockFn(),
+}))();
+
+jest.doMock("@/api/subjects", () => ({
   listSubjects: api.list,
   batchSubjects: api.batch,
   exportSubjects: api.export,
 }));
-vi.mock("@/components/subjects/unified-media", () => ({
+
+jest.doMock("@/components/subjects/unified-media", () => ({
   UnifiedSubjectMedia: ({ label }: { label: string }) => (
     <span>{label}预览</span>
   ),
 }));
-vi.mock("@/components/subjects/unified-editor", () => ({
+
+jest.doMock("@/components/subjects/unified-editor", () => ({
   UnifiedSubjectEditor: ({ initial }: { initial?: { name: string } }) => (
     <div role="dialog" aria-label="设置主体">
       {initial?.name}
     </div>
   ),
 }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+import type { PageActionsRegistration } from "@/components/layout/page-toolbar";
+const { PageToolbarContext, PageActionsContext } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+const { UnifiedSubjectLibrary } =
+  require("@/components/subjects/unified-library") as typeof import("@/components/subjects/unified-library");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const actorID = "11111111-1111-4111-8111-111111111111",
   scopeID = "22222222-2222-4222-8222-222222222222";
 const first = {
@@ -78,7 +88,7 @@ const page = {
   },
 };
 beforeEach(() => {
-  vi.clearAllMocks();
+  jest.clearAllMocks();
   setCreationScope(scopeID);
   api.list.mockReset().mockResolvedValue(page);
 });
@@ -99,7 +109,7 @@ it("同一帧重复下载只创建一次导出，失败保留所选版本", asyn
   // Dispatch both events before React can commit disabled state.
   download.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   download.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  expect(api.export).toHaveBeenCalledOnce();
+  expect(api.export).toHaveBeenCalledTimes(1);
   reject(new Error("network"));
   await findFeedback();
   expect(screen.getByText("已选择 1 项内容")).toBeTruthy();
@@ -116,10 +126,10 @@ it("导出等待时切换空间，晚到Blob不得触发下载", async () => {
         resolve = r;
       }),
   );
-  const create = vi.fn(() => "blob:export");
+  const create = mockFn(() => "blob:export");
   const previous = URL.createObjectURL;
   URL.createObjectURL = create;
-  const click = vi
+  const click = jest
     .spyOn(HTMLAnchorElement.prototype, "click")
     .mockImplementation(() => {});
   try {
@@ -295,7 +305,7 @@ it("批量结果未知后切换空间，旧冻结命令不能在新空间重试"
     setCreationScope(actorID);
     fireEvent.click(retry);
   });
-  expect(api.batch).toHaveBeenCalledOnce();
+  expect(api.batch).toHaveBeenCalledTimes(1);
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "重试原操作" })).toBeNull(),
   );
@@ -425,7 +435,7 @@ it("嵌入式主体库退出批量后恢复入口焦点", async () => {
 const observers = new Map<Element, IntersectionObserverCallback>();
 beforeEach(() => {
   observers.clear();
-  vi.stubGlobal(
+  stubGlobal(
     "IntersectionObserver",
     class {
       constructor(private callback: IntersectionObserverCallback) {}
@@ -441,7 +451,7 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 function intersectTail(times = 1) {
   expect(observers.size).toBe(1);
   act(() => {
@@ -670,7 +680,7 @@ it("批量模式右键不弹主体管理菜单", async () => {
 });
 
 it("引用模式右键不弹主体管理菜单且不误采纳", async () => {
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <UnifiedSubjectLibrary
       actorID={actorID}

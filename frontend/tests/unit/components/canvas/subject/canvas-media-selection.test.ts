@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
 import { isCanvasMediaCandidate } from "@/components/canvas-editor/lib/canvas-media-selection.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
+
+import { expect, it } from "@jest/globals";
+
 const node = {
   id: "image-node",
   type: "image",

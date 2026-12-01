@@ -1,4 +1,3 @@
-import { describe, expect, it } from "vitest";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import {
   assertCanvasAudioConnectionCapability,
@@ -6,6 +5,9 @@ import {
   createCanvasAudioConnectionDraft,
   type CanvasAudioModelCatalog,
 } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
+
+import { describe, expect, it } from "@jest/globals";
+
 const identity = { projectID: "project", scopeID: "scope" };
 function model(types = ["image", "audio"], id = "one"): API.ModelResponse {
   return {

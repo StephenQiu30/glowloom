@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
-import { listAgentSessions } from "@/api/agent";
-import { findCanvasConversation } from "@/components/canvas/assistant/canvas-conversation";
+import { describe, expect, it, jest } from "@jest/globals";
 
-vi.mock("@/api/agent", () => ({ listAgentSessions: vi.fn() }));
+import { mockFn, mockedFunction } from "../../../../test-mocks";
+
+jest.doMock("@/api/agent", () => ({ listAgentSessions: mockFn() }));
+
+const { listAgentSessions } =
+  require("@/api/agent") as typeof import("@/api/agent");
+const { findCanvasConversation } =
+  require("@/components/canvas/assistant/canvas-conversation") as typeof import("@/components/canvas/assistant/canvas-conversation");
 
 const owner = {
   projectID: "project",
@@ -24,7 +29,7 @@ const session = {
 describe("findCanvasConversation", () => {
   it("恢复此人、空间、项目和画布共同匹配的会话", async () => {
     const signal = new AbortController().signal;
-    vi.mocked(listAgentSessions)
+    mockedFunction(listAgentSessions)
       .mockResolvedValueOnce({
         items: [
           { ...session, id: "other-person", actor_id: "other" },

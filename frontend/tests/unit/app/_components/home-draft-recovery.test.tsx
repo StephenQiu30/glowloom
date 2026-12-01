@@ -6,25 +6,37 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useHomeDraftRecovery } from "@/app/_components/home-draft-recovery";
-import {
-  emptyPromptDraft,
-  type PromptDraft,
-} from "@/components/generation/prompt-document";
 import type { LocalBranch } from "@/components/generation/draft-save";
 
-const mocks = vi.hoisted(() => ({
-  list: vi.fn<(key: string) => Promise<LocalBranch[]>>(),
-  write: vi.fn<(branch: LocalBranch) => Promise<void>>(),
-  remove: vi.fn<(branch: LocalBranch) => Promise<void>>(),
-  scope: vi.fn<() => string | null>(),
-}));
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 
-vi.mock("@/components/generation/draft-save", () => ({
+import { resetTestMocks, mockFn } from "../../../test-mocks";
+
+const mocks = (() => ({
+  list: jest.fn<(key: string) => Promise<LocalBranch[]>>(),
+  write: jest.fn<(branch: LocalBranch) => Promise<void>>(),
+  remove: jest.fn<(branch: LocalBranch) => Promise<void>>(),
+  scope: jest.fn<() => string | null>(),
+}))();
+
+jest.doMock("@/components/generation/draft-save", () => ({
   branchJournal: { list: mocks.list, write: mocks.write, remove: mocks.remove },
 }));
-vi.mock("@/lib/request", () => ({ getCreationScope: mocks.scope }));
+
+jest.doMock("@/lib/request", () => ({ getCreationScope: mocks.scope }));
+
+const { useHomeDraftRecovery } =
+  require("@/app/_components/home-draft-recovery") as typeof import("@/app/_components/home-draft-recovery");
+import type { PromptDraft } from "@/components/generation/prompt-document";
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
 
 const imageKey = "actor/space-a/home-input:image";
 const agentKey = "actor/space-a/home-input:agent";
@@ -88,7 +100,7 @@ function Harness({
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  resetTestMocks();
   mocks.scope.mockReturnValue("space-a");
   mocks.list.mockResolvedValue([]);
   mocks.write.mockResolvedValue();
@@ -101,7 +113,7 @@ describe("首页文字恢复的类型与作用域", () => {
     "%s 只读取自己的类型 key，不读取旧共享草稿",
     async (type) => {
       const key = `actor/space-a/home-input:${type}`;
-      render(<Harness contextKey={key} onChange={vi.fn()} />);
+      render(<Harness contextKey={key} onChange={mockFn()} />);
       await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(1));
       expect(mocks.list).toHaveBeenCalledWith(key);
       expect(mocks.list).not.toHaveBeenCalledWith(legacyKey);
@@ -111,7 +123,7 @@ describe("首页文字恢复的类型与作用域", () => {
   it("首页画布模式可以恢复原画布输入，并保存到当前对话草稿", async () => {
     const canvasKey = "actor/space-a/home-input:canvas";
     const saved = branch(canvasKey, textDraft("原画布输入"));
-    const onChange = vi.fn();
+    const onChange = mockFn();
     mocks.list.mockImplementation(async (key) =>
       key === canvasKey ? [saved] : [],
     );
@@ -136,7 +148,7 @@ describe("首页文字恢复的类型与作用域", () => {
     mocks.list.mockImplementation(async (key) =>
       key === imageKey ? [typed] : [legacy],
     );
-    const onChange = vi.fn();
+    const onChange = mockFn();
     render(<Harness contextKey={imageKey} onChange={onChange} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "恢复上次文字" }),
@@ -183,7 +195,7 @@ describe("首页文字恢复的类型与作用域", () => {
     mocks.list.mockImplementation(async (key) =>
       key === legacyKey ? [saved] : [],
     );
-    const onChange = vi.fn();
+    const onChange = mockFn();
     const first = render(<Harness contextKey={imageKey} onChange={onChange} />);
     await screen.findByRole("button", { name: "恢复上次文字" });
     first.unmount();
@@ -213,7 +225,7 @@ describe("首页文字恢复的类型与作用域", () => {
   it("迟到的初始读取不在用户已编辑后重新出现恢复入口", async () => {
     const read = deferred<LocalBranch[]>();
     mocks.list.mockReturnValue(read.promise);
-    const onChange = vi.fn();
+    const onChange = mockFn();
     render(<Harness contextKey={agentKey} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "编辑文字" }));
     await act(async () => read.resolve([branch(agentKey)]));
@@ -225,7 +237,7 @@ describe("首页文字恢复的类型与作用域", () => {
   it("旧作用域迟到读取不会出现在新作用域，也不会在返回旧类型后复活", async () => {
     const read = deferred<LocalBranch[]>();
     mocks.list.mockReturnValueOnce(read.promise);
-    const onChange = vi.fn();
+    const onChange = mockFn();
     const view = render(<Harness contextKey={agentKey} onChange={onChange} />);
     view.rerender(
       <Harness
@@ -244,7 +256,7 @@ describe("首页文字恢复的类型与作用域", () => {
     const saved = branch(agentKey);
     const read = deferred<LocalBranch[]>();
     mocks.list.mockResolvedValueOnce([saved]).mockReturnValueOnce(read.promise);
-    const onChange = vi.fn();
+    const onChange = mockFn();
     render(<Harness contextKey={agentKey} onChange={onChange} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "恢复上次文字" }),
@@ -261,7 +273,7 @@ describe("首页文字恢复的类型与作用域", () => {
     const saved = branch(agentKey);
     const read = deferred<LocalBranch[]>();
     mocks.list.mockResolvedValueOnce([saved]).mockReturnValueOnce(read.promise);
-    const onChange = vi.fn();
+    const onChange = mockFn();
     const view = render(<Harness contextKey={agentKey} onChange={onChange} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "恢复上次文字" }),
@@ -277,7 +289,7 @@ describe("首页文字恢复的类型与作用域", () => {
     const saved = branch(agentKey);
     mocks.list.mockResolvedValue([saved]);
     mocks.write.mockRejectedValue(new Error("storage full"));
-    const onChange = vi.fn();
+    const onChange = mockFn();
     render(<Harness contextKey={agentKey} onChange={onChange} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "恢复上次文字" }),
@@ -293,7 +305,7 @@ describe("首页文字恢复的类型与作用域", () => {
     mocks.list
       .mockResolvedValueOnce([branch(agentKey)])
       .mockResolvedValueOnce([]);
-    const onChange = vi.fn();
+    const onChange = mockFn();
     render(<Harness contextKey={agentKey} onChange={onChange} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "恢复上次文字" }),
@@ -309,7 +321,7 @@ describe("首页文字恢复的类型与作用域", () => {
   it.each([null, "actor/space-b/home-input:agent"])(
     "作用域 %s 与当前空间失配时不写入 journal",
     async (contextKey) => {
-      const onChange = vi.fn();
+      const onChange = mockFn();
       render(<Harness contextKey={contextKey} onChange={onChange} />);
       fireEvent.click(screen.getByRole("button", { name: "编辑文字" }));
       await act(async () => {});

@@ -5,7 +5,6 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CanvasConnectionHandle } from "@/components/canvas-editor/nodes/canvas-connection-handle.tsx";
 import {
   advanceConnectionHandle,
@@ -15,6 +14,10 @@ import {
   connectionHandleTransform,
 } from "@/components/canvas-editor/nodes/canvas-connection-handle-geometry.ts";
 
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
+
 let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
 let motion: MediaQueryList;
@@ -22,25 +25,25 @@ let motionListener: (() => void) | undefined;
 beforeEach(() => {
   frames = new Map();
   nextFrame = 0;
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+  stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
     frames.set(++nextFrame, cb);
     return nextFrame;
   });
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
-  vi.stubGlobal("PointerEvent", MouseEvent);
+  stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  stubGlobal("PointerEvent", MouseEvent);
   motion = {
     matches: false,
-    addEventListener: vi.fn((_event, listener) => {
+    addEventListener: mockFn((_event, listener) => {
       motionListener = listener;
     }),
-    removeEventListener: vi.fn(),
+    removeEventListener: mockFn(),
   } as unknown as MediaQueryList;
-  vi.stubGlobal("matchMedia", () => motion);
+  stubGlobal("matchMedia", () => motion);
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
+  restoreGlobals();
+  jest.restoreAllMocks();
   motionListener = undefined;
 });
 function frame(time: number) {
@@ -53,7 +56,7 @@ function frame(time: number) {
 function handle() {
   const button = screen.getByRole("button", { name: "连接输出节点" });
   const field = button.parentElement!;
-  vi.spyOn(field, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(field, "getBoundingClientRect").mockReturnValue({
     left: 100,
     top: 200,
     width: 60,
@@ -111,7 +114,7 @@ it("wakes from an invisible outer field, follows both axes on one RAF, and reset
       scale={1}
       side="right"
       visible={false}
-      onActivate={vi.fn()}
+      onActivate={mockFn()}
     />,
   );
   const { button, field } = handle();
@@ -140,7 +143,7 @@ it("wakes from an invisible outer field, follows both axes on one RAF, and reset
   expect(frames.size).toBe(0);
 });
 it("retains selected visibility across leave and routes pointer and keyboard without double click dispatch", () => {
-  const start = vi.fn();
+  const start = mockFn();
   render(
     <CanvasConnectionHandle
       scale={1}
@@ -168,7 +171,7 @@ it("snaps immediately for reduced motion and responds to a live preference chang
       scale={1}
       side="right"
       visible
-      onActivate={vi.fn()}
+      onActivate={mockFn()}
     />,
   );
   const { button, field } = handle();
@@ -193,7 +196,7 @@ it("snaps immediately for reduced motion and responds to a live preference chang
   expect(frames.size).toBe(0);
 });
 it("cancels work on zoom, disable and unmount; disabled handles cannot activate", () => {
-  const start = vi.fn();
+  const start = mockFn();
   const view = render(
     <CanvasConnectionHandle
       scale={1}
@@ -251,7 +254,7 @@ it("moves the aggregate glyph from its centered rest point and preserves fixed c
       scale={0.71}
       side="right"
       visible
-      onActivate={vi.fn()}
+      onActivate={mockFn()}
     />,
   );
   const button = screen.getByRole("button", { name: "为选中节点创建后接节点" });
@@ -259,7 +262,7 @@ it("moves the aggregate glyph from its centered rest point and preserves fixed c
   const glyph = field.querySelector<HTMLElement>(
     "[data-canvas-connection-glyph]",
   )!;
-  vi.spyOn(field, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(field, "getBoundingClientRect").mockReturnValue({
     left: 100,
     top: 200,
     width: 60,
@@ -284,7 +287,7 @@ it("moves the aggregate glyph from its centered rest point and preserves fixed c
       scale={0.25}
       side="right"
       visible
-      onActivate={vi.fn()}
+      onActivate={mockFn()}
     />,
   );
   expect(glyph.style.transform).toBe(

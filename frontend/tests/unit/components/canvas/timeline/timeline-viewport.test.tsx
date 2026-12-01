@@ -1,17 +1,19 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import {
   timelineTrackGeometry,
   useTimelineViewport,
 } from "@/components/canvas-editor/timeline/use-timeline-viewport.ts";
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 function viewport(width = 1438, scale = 1) {
   const element = document.createElement("div");
   Object.defineProperty(element, "clientWidth", { value: width });
-  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+  jest.spyOn(element, "getBoundingClientRect").mockReturnValue({
     left: 100,
     width: width * scale,
   } as DOMRect);

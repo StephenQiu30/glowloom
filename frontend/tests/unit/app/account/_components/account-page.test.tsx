@@ -1,28 +1,49 @@
 import { SWRConfig } from "swr";
-import { render } from "../../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Settings } from "@/app/account/_components/account-page";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../../test-mocks";
+
+const mocks = (() => ({
+  replace: mockFn(),
+  update: mockFn(),
+  clear: mockFn(),
+  theme: mockFn(),
+}))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-const mocks = vi.hoisted(() => ({
-  replace: vi.fn(),
-  update: vi.fn(),
-  clear: vi.fn(),
-  theme: vi.fn(),
+
+jest.doMock("next/navigation", () => ({ useRouter: () => mocks }));
+
+jest.doMock("next-themes", () => ({
+  useTheme: () => ({ setTheme: mocks.theme }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => mocks }));
-vi.mock("next-themes", () => ({ useTheme: () => ({ setTheme: mocks.theme }) }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useSession: () => session,
   useSessionUpdate: () => mocks.update,
   clearPrivateSession: mocks.clear,
-  revokeSession: vi.fn(),
+  revokeSession: mockFn(),
 }));
+
+const { render } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+const { Dialog, DialogContent } =
+  require("@/components/ui/dialog") as typeof import("@/components/ui/dialog");
+const { Settings } =
+  require("@/app/account/_components/account-page") as typeof import("@/app/account/_components/account-page");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const profile = {
   id: "11111111-1111-4111-8111-111111111111",
   display_name: "Alice",
@@ -37,10 +58,10 @@ const session = {
 let saved = false;
 beforeEach(() => {
   saved = false;
-  vi.clearAllMocks();
-  URL.createObjectURL = vi.fn(() => "blob:avatar");
-  URL.revokeObjectURL = vi.fn();
-  vi.stubGlobal(
+  jest.clearAllMocks();
+  URL.createObjectURL = mockFn(() => "blob:avatar");
+  URL.revokeObjectURL = mockFn();
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -48,7 +69,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me") {
       if (options?.method === "PATCH") saved = true;
       return saved
@@ -76,7 +97,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 it("profile saved state requires server readback and preserves explicit missing capabilities", async () => {
   render(<Settings initialView="profile" />);
@@ -99,8 +120,8 @@ it("profile saved state requires server readback and preserves explicit missing 
   expect(screen.getByLabelText("邮箱")).toHaveProperty("readOnly", true);
 });
 it("profile conflict preserves unsaved intent and offers reload", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  const original = mockedFunction(request).getMockImplementation()!;
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (options?.method === "PATCH")
       throw new RequestError("revision_conflict", 409);
     return original(url, options);
@@ -114,8 +135,8 @@ it("profile conflict preserves unsaved intent and offers reload", async () => {
   expect(mocks.update).not.toHaveBeenCalled();
 });
 it("last administrator duties prevent showing confirmation flow", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (url, options) =>
+  const original = mockedFunction(request).getMockImplementation()!;
+  mockedFunction(request).mockImplementation(async (url, options) =>
     url === "/api/me/deletion/preview"
       ? {
           revision: "1",
@@ -160,8 +181,8 @@ it("revocation refreshes directory and security activity contains no private pay
 });
 
 it("security event failure cannot block loaded profile or leave loading visible", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  const original = mockedFunction(request).getMockImplementation()!;
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/security-events")
       throw new RequestError("temporarily_unavailable", 503);
     return original(url, options);
@@ -185,8 +206,8 @@ it("security event failure cannot block loaded profile or leave loading visible"
 
 it("清除头像经生成客户端传送 HTTP null 并以本人读回结果更新绑定", async () => {
   let removed = false;
-  const original = vi.mocked(request).getMockImplementation()!;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  const original = mockedFunction(request).getMockImplementation()!;
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/avatar")
       return {
         url: "https://example.com/avatar",
@@ -222,10 +243,10 @@ it("清除头像经生成客户端传送 HTTP null 并以本人读回结果更�
 });
 
 it("profile read error stays in the dialog and retry replaces it with loading", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
+  const original = mockedFunction(request).getMockImplementation()!;
   let release: ((value: unknown) => void) | undefined;
   let attempts = 0;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me") {
       attempts += 1;
       if (attempts === 1) throw new RequestError("dependency_unavailable", 503);
@@ -247,7 +268,7 @@ it("profile read error stays in the dialog and retry replaces it with loading", 
     expect.stringContaining("正在读取个人资料"),
   );
   expect(screen.queryByRole("alert")).toBeNull();
-  await waitFor(() => expect(release).toBeTypeOf("function"));
+  await waitFor(() => expect(typeof release).toBe("function"));
   release!(profile);
   expect(await screen.findByLabelText("显示名")).toHaveProperty(
     "value",
@@ -256,9 +277,9 @@ it("profile read error stays in the dialog and retry replaces it with loading", 
 });
 
 it("theme is applied only after a matching service readback", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
+  const original = mockedFunction(request).getMockImplementation()!;
   let committed = false;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/preferences") {
       if (options?.method === "PATCH") committed = true;
       return {
@@ -279,12 +300,10 @@ it("theme is applied only after a matching service readback", async () => {
   ).toBeTruthy();
   expect(mocks.theme).toHaveBeenLastCalledWith("dark");
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.some(
-        ([url, options]) =>
-          url === "/api/me/preferences" && options?.method === "PATCH",
-      ),
+    mockedFunction(request).mock.calls.some(
+      ([url, options]) =>
+        url === "/api/me/preferences" && options?.method === "PATCH",
+    ),
   ).toBe(true);
 });
 it("a mismatched preference readback keeps the choice open and does not announce success", async () => {
@@ -307,7 +326,7 @@ it("saves biography then background using the new revision in a scoped cache", a
   let revision = 1,
     bio = "",
     background: "dots" | "lines" | "blank" = "dots";
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me" || url === "/api/me/preferences") {
       const body = options?.data as Record<string, string> | undefined;
       if (options?.method === "PATCH") {
@@ -350,7 +369,7 @@ it("saves biography then background using the new revision in a scoped cache", a
 });
 
 it("embedded profile cancel returns to the current personal-space tab without saving", async () => {
-  const onClose = vi.fn();
+  const onClose = mockFn();
   render(
     <Dialog open>
       <DialogContent>
@@ -362,11 +381,11 @@ it("embedded profile cancel returns to the current personal-space tab without sa
     target: { value: "Discarded" },
   });
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledTimes(1);
   expect(saved).toBe(false);
 });
 it("embedded profile save closes only after the server readback updates the session", async () => {
-  const onClose = vi.fn(() => expect(mocks.update).toHaveBeenCalled());
+  const onClose = mockFn(() => expect(mocks.update).toHaveBeenCalled());
   render(
     <Dialog open>
       <DialogContent>
@@ -378,15 +397,15 @@ it("embedded profile save closes only after the server readback updates the sess
     target: { value: "Updated" },
   });
   fireEvent.click(screen.getByRole("button", { name: "保存资料" }));
-  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(saved).toBe(true);
 });
 
 it("选非正方形头像后直接保存资料会上传原文件、绑定并读回更新会话", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
+  const original = mockedFunction(request).getMockImplementation()!;
   let bound = false;
   const file = new File(["wide-image"], "landscape.png", { type: "image/png" });
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/avatar/uploads") {
       expect(options?.data).toBeInstanceOf(FormData);
       expect((options?.data as FormData).get("file")).toBe(file);
@@ -437,11 +456,11 @@ it("选非正方形头像后直接保存资料会上传原文件、绑定并读�
 });
 
 it("头像上传失败保留选图和资料，重试成功后才关闭弹窗", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
-  const onClose = vi.fn();
+  const original = mockedFunction(request).getMockImplementation()!;
+  const onClose = mockFn();
   let uploads = 0;
   let patched = false;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/avatar/uploads") {
       if (++uploads === 1)
         throw new RequestError("temporarily_unavailable", 503);
@@ -477,14 +496,14 @@ it("头像上传失败保留选图和资料，重试成功后才关闭弹窗", a
   expect(screen.getByLabelText("显示名")).toHaveProperty("value", "Keep draft");
   expect(screen.getByText("撤销头像更改")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "保存资料" }));
-  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(uploads).toBe(2);
 });
 
 it("头像绑定读回不一致不宣布成功并保留弹窗", async () => {
-  const original = vi.mocked(request).getMockImplementation()!;
+  const original = mockedFunction(request).getMockImplementation()!;
   let patched = false;
-  vi.mocked(request).mockImplementation(async (url, options) => {
+  mockedFunction(request).mockImplementation(async (url, options) => {
     if (url === "/api/me/avatar/uploads") return { id: "new-asset" };
     if (url === "/api/me") {
       if (options?.method === "PATCH") patched = true;
@@ -497,7 +516,7 @@ it("头像绑定读回不一致不宣布成功并保留弹窗", async () => {
     if (url === "/api/me/avatar") return { url: "https://example.com/avatar" };
     return original(url, options);
   });
-  const onClose = vi.fn();
+  const onClose = mockFn();
   render(
     <Dialog open>
       <DialogContent>
@@ -524,9 +543,9 @@ it("取消选中的头像不上传，再次编辑不保留头像草稿", async (
   fireEvent.click(screen.getByRole("button", { name: "编辑资料" }));
   expect(screen.queryByText("撤销头像更改")).toBeNull();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.some(([url]) => url === "/api/me/avatar/uploads"),
+    mockedFunction(request).mock.calls.some(
+      ([url]) => url === "/api/me/avatar/uploads",
+    ),
   ).toBe(false);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:avatar");
 });

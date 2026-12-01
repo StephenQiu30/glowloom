@@ -1,12 +1,18 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { BillingView } from "@/components/billing/billing-view";
-import BillingLayout from "@/app/billing/layout";
-import { PageToolbarContext } from "@/components/layout/page-toolbar";
 
-vi.mock("next/navigation", () => ({
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+jest.doMock("next/navigation", () => ({
   useSelectedLayoutSegment: () => "recharge",
 }));
+
+const { BillingView } =
+  require("@/components/billing/billing-view") as typeof import("@/components/billing/billing-view");
+const { default: BillingLayout } =
+  require("@/app/billing/layout") as typeof import("@/app/billing/layout");
+const { PageToolbarContext } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+
 afterEach(cleanup);
 
 it("积分服务未开放不把原型数字或零余额作为账号事实", () => {

@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   AnimationClip,
@@ -35,6 +34,11 @@ import { placeDirectorMotionClip } from "@/components/canvas-editor/director/dir
 import { DirectorMotionLibrary } from "@/components/canvas-editor/director/director-motion-library.tsx";
 import { DirectorPoseEditor } from "@/components/canvas-editor/director/director-pose-editor.tsx";
 import { importDirectorMotion } from "@/components/canvas-editor/director/director-motion-import.ts";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
 afterEach(cleanup);
 function fixture() {
   const object = createDirectorActor("male_standard"),
@@ -205,8 +209,8 @@ it("searches library, previews without persistence, applies at playhead and canc
   const { object, root, source } = fixture();
   object.motion_library = [source];
   root.animations = [new AnimationClip("Walk_Loop", 1, [])];
-  const onChange = vi.fn(),
-    onPreview = vi.fn();
+  const onChange = mockFn(),
+    onPreview = mockFn();
   render(
     <DirectorMotionLibrary
       object={object}
@@ -240,7 +244,7 @@ it("searches library, previews without persistence, applies at playhead and canc
 it("edits left pose angles independently and retains right limb overrides", () => {
   const object = createDirectorActor("male_standard");
   object.bone_overrides = { rightUpperArm: [0, 0, 0, 1] };
-  const onChange = vi.fn();
+  const onChange = mockFn();
   render(
     <DirectorPoseEditor object={object} disabled={false} onChange={onChange} />,
   );
@@ -379,7 +383,7 @@ it("shows zero relative angles for nontrivial rest and retains other frozen bone
   const transform = { ...directorTransform(), rotation: [2.86, 0.2, -0.1] };
   const rest = { [bone]: transform };
   object.frozen_bones = { [bone]: transform, untouched: directorTransform() };
-  const onChange = vi.fn();
+  const onChange = mockFn();
   render(
     <DirectorPoseEditor
       object={object}
@@ -453,7 +457,7 @@ it("reads frozen node pose before bone legacy pose and edits one relative axis w
       },
     },
   };
-  const onChange = vi.fn();
+  const onChange = mockFn();
   render(
     <DirectorPoseEditor
       object={object}
@@ -567,7 +571,7 @@ it("lists all file actions before validating the selected action so a broken fir
       ),
     ).rest_rotations,
   );
-  const onNames = vi.fn();
+  const onNames = mockFn();
   await expect(
     importDirectorMotion(
       file,

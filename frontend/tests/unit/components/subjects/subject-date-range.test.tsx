@@ -6,19 +6,22 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SubjectDateRange } from "@/components/subjects/subject-date-range";
 
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, useFakeClock } from "../../../test-mocks";
+
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 9, 28, 12));
+  useFakeClock(["Date"]);
+  jest.setSystemTime(new Date(2026, 9, 28, 12));
 });
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
+  jest.useRealTimers();
 });
 function setup(from = "", through = "") {
-  const changed = vi.fn();
+  const changed = mockFn();
   function Fixture() {
     const [range, setRange] = useState({ from, through });
     return (
@@ -123,7 +126,7 @@ it("顶栏原位清空不需要正文条件条", () => {
 });
 
 it("最近一个月在月末回退至上月最后一天", () => {
-  vi.setSystemTime(new Date(2024, 2, 31, 12));
+  jest.setSystemTime(new Date(2024, 2, 31, 12));
   const changed = setup();
   fireEvent.click(screen.getByRole("button", { name: "最近一个月" }));
   expect(changed).toHaveBeenLastCalledWith("2024-02-29", "2024-03-31");

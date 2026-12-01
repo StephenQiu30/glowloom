@@ -6,13 +6,19 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { BatchDialog } from "@/components/governance/batch-dialog";
-import {
-  useBatchOperation,
-  type BatchAction,
-} from "@/components/governance/use-batch-operation";
-vi.mock("@/api/identity", () => ({ reauthenticate: vi.fn() }));
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/api/identity", () => ({ reauthenticate: mockFn() }));
+
+const { BatchDialog } =
+  require("@/components/governance/batch-dialog") as typeof import("@/components/governance/batch-dialog");
+import type { BatchAction } from "@/components/governance/use-batch-operation";
+const { useBatchOperation } =
+  require("@/components/governance/use-batch-operation") as typeof import("@/components/governance/use-batch-operation");
+
 afterEach(cleanup);
 const action: BatchAction<{ id: string }> = {
   title: "测试操作",
@@ -138,7 +144,7 @@ it("精简操作的原入口消失后，自动关闭会恢复到筛选区", asyn
 });
 
 it("所有目标都受保护时解释跳过原因，只提供关闭", async () => {
-  const execute = vi.fn();
+  const execute = mockFn();
   function BlockedExample() {
     const batch = useBatchOperation<{ id: string }>(() => {});
     return (

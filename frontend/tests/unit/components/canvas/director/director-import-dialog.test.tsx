@@ -1,5 +1,3 @@
-import { render, findFeedback } from "../../../../feedback";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -7,20 +5,34 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import {
-  DirectorImportDialog,
-  type DirectorImportDialogProps,
-} from "@/components/canvas-editor/director/director-import-dialog.tsx";
 
-const mocks = vi.hoisted(() => ({
-  uploadMediaAsset: vi.fn(),
-  convertDirectorModel: vi.fn(),
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { resetTestMocks, mockFn } from "../../../../test-mocks";
+
+const mocks = (() => ({
+  uploadMediaAsset: mockFn(),
+  convertDirectorModel: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
+  uploadMediaAsset: mocks.uploadMediaAsset,
 }));
-vi.mock("@/api/media", () => ({ uploadMediaAsset: mocks.uploadMediaAsset }));
-vi.mock("@/components/canvas-editor/director/director-model-import.ts", () => ({
-  DIRECTOR_MODEL_ACCEPT: ".glb,.gltf,.fbx,.obj",
-  convertDirectorModel: mocks.convertDirectorModel,
-}));
+
+jest.doMock(
+  "@/components/canvas-editor/director/director-model-import.ts",
+  () => ({
+    DIRECTOR_MODEL_ACCEPT: ".glb,.gltf,.fbx,.obj",
+    convertDirectorModel: mocks.convertDirectorModel,
+  }),
+);
+
+const { render, findFeedback } =
+  require("../../../../feedback") as typeof import("../../../../feedback");
+import type { DirectorImportDialogProps } from "@/components/canvas-editor/director/director-import-dialog.tsx";
+const { DirectorImportDialog } =
+  require("@/components/canvas-editor/director/director-import-dialog.tsx") as typeof import("@/components/canvas-editor/director/director-import-dialog.tsx");
+
 const projectID = "10000000-0000-4000-8000-000000000001";
 const receipt = {
   asset: {
@@ -43,14 +55,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  vi.resetAllMocks();
+  resetTestMocks();
 });
 function mount(overrides: Partial<DirectorImportDialogProps> = {}) {
   const props = {
     projectID,
-    guard: vi.fn(),
-    onAdd: vi.fn(),
-    onClose: vi.fn(),
+    guard: mockFn(),
+    onAdd: mockFn(),
+    onClose: mockFn(),
     ...overrides,
   };
   return { props, ...render(<DirectorImportDialog {...props} />) };
@@ -80,7 +92,7 @@ it("requires explicit local review and uploads the converted GLB to the opening 
   expect(mocks.uploadMediaAsset).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "上传并放置" }));
-  await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
+  await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
   expect(mocks.uploadMediaAsset).toHaveBeenCalledWith(
     { pid: projectID },
     { local_review_confirmed: true },
@@ -94,7 +106,7 @@ it("requires explicit local review and uploads the converted GLB to the opening 
 });
 
 it("blocks an epoch change before upload", async () => {
-  const guard = vi.fn();
+  const guard = mockFn();
   mount({ guard });
   await choose();
   guard.mockImplementation(() => {
@@ -107,8 +119,7 @@ it("blocks an epoch change before upload", async () => {
 });
 
 it("retains the accepted asset when placement handoff fails and retries without another upload", async () => {
-  const onAdd = vi
-    .fn()
+  const onAdd = mockFn()
     .mockRejectedValueOnce(new Error("暂时无法放置"))
     .mockResolvedValue(undefined);
   const { props } = mount({ onAdd });
@@ -116,8 +127,8 @@ it("retains the accepted asset when placement handoff fails and retries without 
   await findFeedback();
   expect(props.onClose).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "重试放置" }));
-  await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce());
-  expect(mocks.uploadMediaAsset).toHaveBeenCalledOnce();
+  await waitFor(() => expect(props.onClose).toHaveBeenCalledTimes(1));
+  expect(mocks.uploadMediaAsset).toHaveBeenCalledTimes(1);
   expect(onAdd).toHaveBeenNthCalledWith(2, receipt.asset);
 });
 
@@ -156,7 +167,7 @@ it("aborts upload on unmount and ignores a late receipt", async () => {
   );
   const { props, unmount } = mount();
   await reviewAndUpload();
-  await waitFor(() => expect(mocks.uploadMediaAsset).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.uploadMediaAsset).toHaveBeenCalledTimes(1));
   const signal = mocks.uploadMediaAsset.mock.calls[0][3].signal;
   unmount();
   expect(signal.aborted).toBe(true);
@@ -176,7 +187,7 @@ it("checks the current project again after an in-flight upload", async () => {
   );
   const { props, rerender } = mount();
   await reviewAndUpload();
-  await waitFor(() => expect(mocks.uploadMediaAsset).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.uploadMediaAsset).toHaveBeenCalledTimes(1));
   rerender(
     <DirectorImportDialog
       {...props}

@@ -1,11 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { StudioComposer } from "@/app/short-drama/studio-composer";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
 it("500字计价单位不成为创作输入上限，添加推荐后保留已有长文本", () => {
-  const onStart = vi.fn();
+  const onStart = mockFn();
   render(<StudioComposer mode="create" disabled={false} onStart={onStart} />);
   const text = "甲".repeat(501);
   const editor = screen.getByLabelText("剧本创作要求");
@@ -25,7 +28,7 @@ it.each([
   ["upload", "开始导入"],
   ["redraw", "开始转绘"],
 ] as const)("%s没有必要输入时不启动项目创建或生成", (mode, label) => {
-  const onStart = vi.fn();
+  const onStart = mockFn();
   render(<StudioComposer mode={mode} disabled={false} onStart={onStart} />);
   const start = screen.getByRole("button", { name: label });
   expect(start.hasAttribute("disabled")).toBe(true);
@@ -34,7 +37,7 @@ it.each([
 });
 
 it("剧本文本忽略纯空白，有内容后才传入导入流程", () => {
-  const onStart = vi.fn();
+  const onStart = mockFn();
   render(<StudioComposer mode="upload" disabled={false} onStart={onStart} />);
   const editor = screen.getByLabelText("剧本文本");
   fireEvent.change(editor, { target: { value: " \n " } });
@@ -51,7 +54,7 @@ it("剧本文本忽略纯空白，有内容后才传入导入流程", () => {
 });
 
 it("转绘拒绝错误格式，移除已选视频后重新禁止开始", () => {
-  const onStart = vi.fn();
+  const onStart = mockFn();
   const view = render(
     <StudioComposer mode="redraw" disabled={false} onStart={onStart} />,
   );

@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
 import {
   convertDirectorModel,
   DIRECTOR_MODEL_MAX_BYTES,
 } from "@/components/canvas-editor/director/director-model-import.ts";
+
+import { describe, expect, it, jest } from "@jest/globals";
 
 function file(name: string, content: string | Uint8Array) {
   const bytes =
@@ -140,7 +141,7 @@ describe("local director model import", () => {
 \t}`,
       )
       .replace("Connections:  {", 'Connections:  {\n\tC: "OO",3,4');
-    const fetch = vi.spyOn(globalThis, "fetch");
+    const fetch = jest.spyOn(globalThis, "fetch");
     try {
       await expect(
         convertDirectorModel(file("external.fbx", source)),
@@ -151,7 +152,7 @@ describe("local director model import", () => {
     }
   });
   it("refuses unknown required glTF extensions instead of silently dropping them", async () => {
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const warning = jest.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await expect(
         convertDirectorModel(
@@ -170,7 +171,7 @@ describe("local director model import", () => {
     }
   });
   it("converts an actual OBJ mesh to a GLB without network access", async () => {
-    const fetch = vi.spyOn(globalThis, "fetch");
+    const fetch = jest.spyOn(globalThis, "fetch");
     try {
       const result = await convertDirectorModel(file("triangle.OBJ", triangle));
       expect(result.file.name).toBe("triangle.glb");

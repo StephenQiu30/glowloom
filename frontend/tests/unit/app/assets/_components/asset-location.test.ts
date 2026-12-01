@@ -1,8 +1,9 @@
-import { expect, it } from "vitest";
 import {
   readAssetLocation,
   writeAssetLocation,
 } from "@/app/assets/_components/asset-location";
+
+import { expect, it } from "@jest/globals";
 
 it("round-trips media filters, dates and order without losing the current query", () => {
   const query = new URLSearchParams(

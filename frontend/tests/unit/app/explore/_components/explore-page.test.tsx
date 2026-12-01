@@ -5,11 +5,20 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ExplorePage } from "@/app/explore/_components/explore-page";
-import { PageToolbarContext } from "@/components/layout/page-toolbar";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
+}));
+
+const { ExplorePage } =
+  require("@/app/explore/_components/explore-page") as typeof import("@/app/explore/_components/explore-page");
+const { PageToolbarContext } =
+  require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
+
 afterEach(cleanup);
 
 function selectTab(name: string) {

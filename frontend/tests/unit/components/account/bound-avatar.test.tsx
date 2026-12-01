@@ -1,7 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { BoundAvatar } from "@/components/account/avatar-editor";
-vi.mock("@/components/ui/avatar", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+jest.doMock("@/components/ui/avatar", () => ({
   Avatar: ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>
   ),
@@ -12,9 +15,13 @@ vi.mock("@/components/ui/avatar", () => ({
     <span>{children}</span>
   ),
 }));
+
+const { BoundAvatar } =
+  require("@/components/account/avatar-editor") as typeof import("@/components/account/avatar-editor");
+
 afterEach(cleanup);
 it("成员头像从已绑定变为空时立即清除旧URL", async () => {
-  const load = vi.fn().mockResolvedValue({
+  const load = mockFn().mockResolvedValue({
     url: "https://example.com/old",
     expires_at: new Date(Date.now() + 60000).toISOString(),
   });

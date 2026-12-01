@@ -1,20 +1,36 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AuthView } from "@/components/auth/auth-view";
-import { AuthDialog } from "@/components/auth/auth-dialog";
-import { requireSession } from "@/components/auth/contracts";
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
 import {
-  configureSessionRenewal,
-  disposeSessionRenewal,
-} from "@/components/auth/session-renewal";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (original) => ({
-  ...(await original<typeof import("@/lib/request")>()),
-  request: vi.fn(),
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const router = (() => ({ push: mockFn(), replace: mockFn() }))();
+
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
 }));
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+jest.doMock("next/navigation", () => ({ useRouter: () => router }));
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { AuthView } =
+  require("@/components/auth/auth-view") as typeof import("@/components/auth/auth-view");
+const { AuthDialog } =
+  require("@/components/auth/auth-dialog") as typeof import("@/components/auth/auth-dialog");
+const { requireSession } =
+  require("@/components/auth/contracts") as typeof import("@/components/auth/contracts");
+const { configureSessionRenewal, disposeSessionRenewal } =
+  require("@/components/auth/session-renewal") as typeof import("@/components/auth/session-renewal");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const session = {
   actor: {
     id: "11111111-1111-4111-8111-111111111111",
@@ -49,7 +65,7 @@ const policy = {
 function mockRegistration(
   completion: unknown = { account_id: session.actor.id, next: "login" },
 ) {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/auth-policy"
       ? policy
       : url === "/api/registrations"
@@ -158,12 +174,12 @@ it("异常建号回执不显示成功、不建立会话", async () => {
 });
 it("弹窗注册成功明确转登录，保留邮箱并清空密码，不自动认证或跳转", async () => {
   mockRegistration();
-  const authenticated = vi.fn();
+  const authenticated = mockFn();
   render(
     <AuthDialog
       open
       initialMode="register"
-      onOpenChange={vi.fn()}
+      onOpenChange={mockFn()}
       onAuthenticated={authenticated}
     />,
   );
@@ -186,7 +202,7 @@ it("弹窗注册成功明确转登录，保留邮箱并清空密码，不自动�
 });
 it("弹窗切换仅保留邮箱，关闭重开清空表单", async () => {
   mockRegistration();
-  const props = { onOpenChange: vi.fn(), onAuthenticated: vi.fn() };
+  const props = { onOpenChange: mockFn(), onAuthenticated: mockFn() };
   const view = render(<AuthDialog open {...props} />);
   fireEvent.change(screen.getByLabelText("邮箱"), {
     target: { value: "alice@example.com" },
@@ -219,7 +235,7 @@ afterEach(() => {
   disposeSessionRenewal();
 });
 beforeEach(() => {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -227,8 +243,8 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.clearAllMocks();
-  vi.mocked(request).mockReset();
+  jest.clearAllMocks();
+  mockedFunction(request).mockReset();
 });
 function login() {
   fireEvent.change(screen.getByLabelText("邮箱"), {
@@ -240,8 +256,8 @@ function login() {
   fireEvent.click(screen.getByRole("button", { name: "登录" }));
 }
 it("email login uses real generated contract and restricted session redirects", async () => {
-  vi.mocked(request).mockResolvedValue(session);
-  const authenticated = vi.fn();
+  mockedFunction(request).mockResolvedValue(session);
+  const authenticated = mockFn();
   const view = render(
     <AuthView mode="login" embedded onAuthenticated={authenticated} />,
   );
@@ -258,7 +274,7 @@ it("email login uses real generated contract and restricted session redirects", 
     }),
   );
   view.unmount();
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...session,
     must_change_password: true,
   });
@@ -273,12 +289,12 @@ it("email login uses real generated contract and restricted session redirects", 
 });
 it("cancelled modal ignores late authentication receipt", async () => {
   let resolve!: (value: unknown) => void;
-  vi.mocked(request).mockReturnValue(
+  mockedFunction(request).mockReturnValue(
     new Promise((r) => {
       resolve = r;
     }),
   );
-  const authenticated = vi.fn();
+  const authenticated = mockFn();
   const view = render(
     <AuthView mode="login" embedded onAuthenticated={authenticated} />,
   );
@@ -289,7 +305,7 @@ it("cancelled modal ignores late authentication receipt", async () => {
   expect(authenticated).not.toHaveBeenCalled();
 });
 it("closed server policy disables registration and provides readable agreements", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...policy,
     registration_enabled: false,
     closed_reason: "registration_closed",
@@ -301,7 +317,7 @@ it("closed server policy disables registration and provides readable agreements"
   ).toBe(true);
 });
 it("邮件不可用时说明恢复方式并阻止发码", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...policy,
     registration_enabled: false,
     closed_reason: "mail_unavailable",
@@ -314,7 +330,7 @@ it("邮件不可用时说明恢复方式并阻止发码", async () => {
   );
 });
 it("registration verifies email then requires explicit agreement and server version", async () => {
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/auth-policy"
       ? policy
       : url === "/api/registrations"
@@ -371,7 +387,7 @@ it("registration verifies email then requires explicit agreement and server vers
   );
 });
 it("recovery acknowledges queued request without claiming mail delivery", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     operation_id: "33333333-3333-4333-8333-333333333333",
     retry_after_seconds: 60,
   });
@@ -386,7 +402,7 @@ it("recovery acknowledges queued request without claiming mail delivery", async 
   );
 });
 it("network failure preserves visible input", async () => {
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("temporarily_unavailable", 503),
   );
   render(<AuthView mode="login" />);
@@ -399,8 +415,8 @@ it("network failure preserves visible input", async () => {
 });
 
 it("invalid receipt never reports authentication success", async () => {
-  vi.mocked(request).mockResolvedValue({});
-  const onAuthenticated = vi.fn();
+  mockedFunction(request).mockResolvedValue({});
+  const onAuthenticated = mockFn();
   render(<AuthView mode="login" onAuthenticated={onAuthenticated} />);
   login();
   expect(await findFeedback()).toBeTruthy();
@@ -423,7 +439,7 @@ it("empty login focuses first invalid field without sending a request", async ()
 });
 it("optional password change uses session epoch and retains input after failure", async () => {
   let failed = true;
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session")
       return { ...session, must_change_password: true, credential_epoch: "42" };
     if (failed) throw new RequestError("revision_conflict", 409);
@@ -463,7 +479,7 @@ it("optional password change uses session epoch and retains input after failure"
   );
 });
 it("restricted password page explains the requirement and clears an inline validation error while editing", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     ...session,
     must_change_password: true,
   });
@@ -507,7 +523,7 @@ it("restricted password page explains the requirement and clears an inline valid
 });
 
 it("ordinary password update can return to account settings without a mandatory warning", async () => {
-  vi.mocked(request).mockResolvedValue(session);
+  mockedFunction(request).mockResolvedValue(session);
   render(<AuthView mode="reset-password" />);
   const back = await screen.findByRole("link", { name: "返回账号设置" });
   expect(back.getAttribute("href")).toBe("/account");
@@ -517,7 +533,7 @@ it("ordinary password update can return to account settings without a mandatory 
   expect(request).toHaveBeenCalledTimes(1);
 });
 it("pending login submits once", async () => {
-  vi.mocked(request).mockReturnValue(new Promise(() => {}));
+  mockedFunction(request).mockReturnValue(new Promise(() => {}));
   render(<AuthView mode="login" />);
   login();
   fireEvent.submit(screen.getByRole("form", { name: "登录织光表单" }));
@@ -525,7 +541,7 @@ it("pending login submits once", async () => {
 });
 it("SMTP recovery fragment submits proof without querying a logged-in session", async () => {
   window.history.replaceState(null, "", "/reset-password#token=one-time-proof");
-  vi.mocked(request).mockResolvedValue(undefined);
+  mockedFunction(request).mockResolvedValue(undefined);
   render(<AuthView mode="reset-password" />);
   await screen.findByLabelText("新密码", { exact: true });
   expect(window.location.hash).toBe("");
@@ -548,7 +564,7 @@ it("SMTP recovery fragment submits proof without querying a logged-in session", 
 
 it("StrictMode recovery retains the captured proof after clearing the fragment", async () => {
   window.history.replaceState(null, "", "/reset-password#token=strict-proof");
-  vi.mocked(request).mockResolvedValue(undefined);
+  mockedFunction(request).mockResolvedValue(undefined);
   const { StrictMode } = await import("react");
   render(
     <StrictMode>
@@ -560,7 +576,7 @@ it("StrictMode recovery retains the captured proof after clearing the fragment",
   expect(window.location.hash).toBe("");
 });
 it("failed registration policy ends loading and offers retry", async () => {
-  vi.mocked(request)
+  mockedFunction(request)
     .mockRejectedValueOnce(new RequestError("temporarily_unavailable", 503))
     .mockResolvedValueOnce(policy);
   render(<AuthView mode="register" />);
@@ -575,7 +591,7 @@ it("failed registration policy ends loading and offers retry", async () => {
   );
 });
 it("malformed accepted mail receipt never shows queued success", async () => {
-  vi.mocked(request).mockResolvedValue({
+  mockedFunction(request).mockResolvedValue({
     operation_id: "wrong",
     retry_after_seconds: -1,
   });
@@ -591,7 +607,7 @@ it("malformed accepted mail receipt never shows queued success", async () => {
 it.each(["abC789xy", "织光画布创作世界", "x".repeat(128)])(
   "valid new password reaches the existing password update endpoint (%s)",
   async (password) => {
-    vi.mocked(request).mockResolvedValue(session);
+    mockedFunction(request).mockResolvedValue(session);
     render(<AuthView mode="reset-password" />);
     await screen.findByRole("link", { name: "返回账号设置" });
     fireEvent.change(screen.getByLabelText("当前密码"), {
@@ -632,7 +648,7 @@ it("recovery keeps an invalid email error visible", async () => {
 
 it("optional password page can switch accounts only after revoking the current session", async () => {
   configureSessionRenewal(requireSession(session), () => {});
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/session"
       ? { ...session, must_change_password: true }
       : undefined,
@@ -653,7 +669,7 @@ it("optional password page can switch accounts only after revoking the current s
 
 it("failed account switching stays on the form and preserves input", async () => {
   configureSessionRenewal(requireSession(session), () => {});
-  vi.mocked(request).mockImplementation(async (url) => {
+  mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/session")
       return { ...session, must_change_password: true };
     throw new RequestError("temporarily_unavailable");
@@ -683,7 +699,7 @@ it("受邀注册在已生效条款下保留邀请连续性，初次验证码请�
   const invitation = "a".repeat(43);
   window.history.replaceState(null, "", `/invitations#token=${invitation}`);
   readInvitationFragment();
-  vi.mocked(request).mockImplementation(async (url) =>
+  mockedFunction(request).mockImplementation(async (url) =>
     url === "/api/auth-policy"
       ? {
           ...policy,
@@ -719,8 +735,8 @@ it("受邀注册在已生效条款下保留邀请连续性，初次验证码请�
 it.each(["origin_forbidden", "origin_mismatch"])(
   "origin error %s renders a trusted canonical link and preserves login input",
   async (code) => {
-    vi.stubGlobal("location", new URL("http://localhost:3200/login"));
-    vi.mocked(request).mockRejectedValue(
+    stubGlobal("location", new URL("http://localhost:3200/login"));
+    mockedFunction(request).mockRejectedValue(
       new RequestError(code, 403, {
         canonical_origin: "http://127.0.0.1:3200",
       }),
@@ -742,7 +758,7 @@ it.each(["origin_forbidden", "origin_mismatch"])(
         "LongPassword12345",
       );
     } finally {
-      vi.unstubAllGlobals();
+      restoreGlobals();
     }
   },
 );

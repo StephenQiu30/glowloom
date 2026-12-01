@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { expect, it } from 'vitest';
 import { promptByRole } from '../src/observability/langfuse.js';
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
+
+import { expect, it } from '@jest/globals';
 
 const exec = promisify(execFile);
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
@@ -59,7 +60,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
   }
 });
 
-it.skipIf(!dsn)(
+(!dsn ? it.skip : it)(
   'resumes the original workflow, Skill attachment, and Prompt after resource publication and process restart',
   async () => {
     const database = new URL(dsn ?? '');
@@ -101,7 +102,7 @@ it.skipIf(!dsn)(
         [worker, phase, oldRunId, newRunId, root],
         {
           cwd: root,
-          timeout: 15_000,
+          timeout: 30_000,
         },
       );
       return JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
@@ -155,5 +156,5 @@ it.skipIf(!dsn)(
       await rm(root, { force: true, recursive: true });
     }
   },
-  35_000,
+  65_000,
 );

@@ -5,17 +5,13 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { ConversationResults } from "@/components/conversations/conversation-result";
-import { emptyPromptDraft } from "@/components/generation/prompt-document";
-function taskDraft() {
-  return {
-    ...emptyPromptDraft(),
-    mode: "text2image",
-    modelVersion: "fixture-model-version",
-  };
-}
-vi.mock("next/dynamic", () => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
   default:
     () =>
     ({
@@ -35,10 +31,23 @@ vi.mock("next/dynamic", () => ({
       </button>
     ),
 }));
+
+const { ConversationResults } =
+  require("@/components/conversations/conversation-result") as typeof import("@/components/conversations/conversation-result");
+const { emptyPromptDraft } =
+  require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
+
+function taskDraft() {
+  return {
+    ...emptyPromptDraft(),
+    mode: "text2image",
+    modelVersion: "fixture-model-version",
+  };
+}
 afterEach(cleanup);
 it("uses formal operation identities once and only returns a draft for explicit reuse", () => {
   const id = "11111111-1111-4111-8111-111111111111",
-    reuse = vi.fn();
+    reuse = mockFn();
   const part = (content: string, kind = "operation") => ({
     run_id: "run",
     message_id: content,
@@ -72,8 +81,8 @@ it("uses formal operation identities once and only returns a draft for explicit 
 it("defers offscreen operation reads until the result approaches the viewport", async () => {
   let intersect!: IntersectionObserverCallback;
   let target!: Element;
-  const unobserve = vi.fn();
-  vi.stubGlobal(
+  const unobserve = mockFn();
+  stubGlobal(
     "IntersectionObserver",
     class {
       constructor(callback: IntersectionObserverCallback) {
@@ -99,6 +108,6 @@ it("defers offscreen operation reads until the result approaches the viewport", 
     expect(screen.getByText(id)).toBeTruthy();
     expect(unobserve).toHaveBeenCalledWith(target);
   } finally {
-    vi.unstubAllGlobals();
+    restoreGlobals();
   }
 });

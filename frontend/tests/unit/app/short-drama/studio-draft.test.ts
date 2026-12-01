@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import { createStudioDraft } from "@/app/short-drama/studio-draft";
 import { validatePromptDraft } from "@/components/generation/prompt-document";
 import {
@@ -6,6 +5,9 @@ import {
   validateStudioInputReferences,
 } from "@/app/short-drama/studio-input";
 import type { StyleDetail } from "@/components/styles/style-api";
+
+import { expect, it } from "@jest/globals";
+
 const style: StyleDetail = {
   id: "style",
   name: "水墨",

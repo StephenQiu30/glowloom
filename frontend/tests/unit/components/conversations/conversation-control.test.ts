@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
 import { mergeConversationControl } from "@/components/conversations/conversation-control";
+
+import { expect, it } from "@jest/globals";
 
 it("keeps a settled delivery and the highest observed authorization revision for the same decision", () => {
   const decision = { decision_id: "decision", authorization_revision: 2 };

@@ -1,9 +1,11 @@
-import { afterEach, expect, it } from "vitest";
 import {
   clearInvitation,
   pendingInvitation,
   readInvitationFragment,
 } from "@/components/auth/invitation-continuity";
+
+import { afterEach, expect, it } from "@jest/globals";
+
 afterEach(() => {
   clearInvitation();
   window.history.replaceState(null, "", "/");

@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { expect, it } from "vitest";
+
+import { expect, it } from "@jest/globals";
+
 it("public downloads and the server registration package have identical immutable hashes", async () => {
   const server = JSON.parse(
     await readFile(

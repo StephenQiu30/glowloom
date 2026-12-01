@@ -1,6 +1,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { UserActions } from "@/app/users/_components/user-actions";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../../test-mocks";
+
 const detail = {
   user: {
     id: "target",
@@ -20,7 +24,7 @@ const detail = {
 } satisfies API.PlatformUserDetailView;
 afterEach(cleanup);
 it("禁用与删除只需一次确认，保留对象和明确的删除影响", () => {
-  const choose = vi.fn();
+  const choose = mockFn();
   render(
     <UserActions
       detail={{ ...detail, allowed_actions: ["disable", "delete"] }}
@@ -48,7 +52,7 @@ it("禁用与删除只需一次确认，保留对象和明确的删除影响", (
   );
 });
 it("只显示服务端当前允许的工作流，密码恢复不设置临时密码", () => {
-  const choose = vi.fn();
+  const choose = mockFn();
   render(<UserActions detail={detail} onAction={choose} />);
   expect(screen.getByText("禁用账号")).toBeTruthy();
   expect(screen.queryByText("启用账号")).toBeNull();
@@ -70,7 +74,7 @@ it("注销账号即使残留动作字段也不显示恢复或启用", () => {
         user: { ...detail.user, status: "deleted" },
         allowed_actions: ["enable", "password_reset"],
       }}
-      onAction={vi.fn()}
+      onAction={mockFn()}
     />,
   );
   expect(screen.queryByText("启用账号")).toBeNull();

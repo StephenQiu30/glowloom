@@ -1,4 +1,3 @@
-import { describe, it, expect } from "vitest";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
 import {
@@ -7,6 +6,9 @@ import {
   richTextConfig,
 } from "@/components/canvas/service-graph";
 import { textToDocument } from "@/components/canvas-editor/runtime/components/editor/lib/rich-text-document.ts";
+
+import { describe, it, expect } from "@jest/globals";
+
 const canvas = "11111111-1111-4111-8111-111111111111",
   project = "22222222-2222-4222-8222-222222222222",
   node = "33333333-3333-4333-8333-333333333333";

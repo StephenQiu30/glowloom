@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
 import { scoreScriptParse } from './script-parse-quality.js';
+
+import { describe, expect, it } from '@jest/globals';
 
 const source = { id: '第一集', revision: 2 };
 const dialogue = {

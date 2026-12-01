@@ -1,5 +1,3 @@
-import { ApplicationLayout } from "@/components/layout/application-layout";
-import { SessionProvider } from "@/components/auth/session";
 import {
   cleanup,
   fireEvent,
@@ -7,23 +5,45 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { HomePage } from "@/app/_components/home-page";
-import { request, RequestError } from "@/lib/request";
-vi.mock("@/lib/request", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/request")>();
-  return { ...actual, request: vi.fn() };
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  mockedFunction,
+  restoreGlobals,
+  stubGlobal,
+} from "../../../test-mocks";
+
+const router = (() => ({ push: mockFn(), replace: mockFn() }))();
+
+jest.doMock("@/lib/request", () => {
+  const actual =
+    jest.requireActual<typeof import("@/lib/request")>("@/lib/request");
+  return { ...actual, request: mockFn() };
 });
-import { ReferenceAssetsPage as AssetsPage } from "@/app/assets/_components/assets-page";
-import { TooltipProvider } from "@/components/ui/tooltip";
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => router,
 }));
+
+const { ApplicationLayout } =
+  require("@/components/layout/application-layout") as typeof import("@/components/layout/application-layout");
+const { SessionProvider } =
+  require("@/components/auth/session") as typeof import("@/components/auth/session");
+const { HomePage } =
+  require("@/app/_components/home-page") as typeof import("@/app/_components/home-page");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+const { ReferenceAssetsPage: AssetsPage } =
+  require("@/app/assets/_components/assets-page") as typeof import("@/app/assets/_components/assets-page");
+const { TooltipProvider } =
+  require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
+
 beforeEach(() => {
-  vi.stubGlobal(
+  stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -31,14 +51,14 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.clearAllMocks();
-  vi.mocked(request)
+  jest.clearAllMocks();
+  mockedFunction(request)
     .mockReset()
     .mockRejectedValue(new RequestError("session_invalid", 401));
 });
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
+  restoreGlobals();
 });
 it("游客可浏览首页，提交时打开登录弹窗，关闭和切换模式均保留创作草稿", async () => {
   render(
@@ -82,13 +102,15 @@ it("游客可浏览首页，提交时打开登录弹窗，关闭和切换模式�
   );
   expect(router.replace).not.toHaveBeenCalled();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.every(([path]) => String(path) === "/api/session"),
+    mockedFunction(request).mock.calls.every(
+      ([path]) => String(path) === "/api/session",
+    ),
   ).toBe(true);
 });
 it("会话服务不可用时仍可浏览公共灵感，未登录的素材库只展示登录引导且不读取私人素材", async () => {
-  vi.mocked(request).mockRejectedValue(new RequestError("unavailable", 503));
+  mockedFunction(request).mockRejectedValue(
+    new RequestError("unavailable", 503),
+  );
   const home = render(
     <TooltipProvider>
       <HomePage />
@@ -97,7 +119,7 @@ it("会话服务不可用时仍可浏览公共灵感，未登录的素材库只�
   await screen.findByLabelText("创作提示词");
   expect(screen.getByRole("heading", { name: "创作精选" })).toBeTruthy();
   home.unmount();
-  vi.mocked(request).mockRejectedValue(
+  mockedFunction(request).mockRejectedValue(
     new RequestError("session_invalid", 401),
   );
   render(
@@ -108,9 +130,9 @@ it("会话服务不可用时仍可浏览公共灵感，未登录的素材库只�
   await screen.findByText("登录查看你的素材");
   expect(router.replace).not.toHaveBeenCalled();
   expect(
-    vi
-      .mocked(request)
-      .mock.calls.every(([path]) => String(path) === "/api/session"),
+    mockedFunction(request).mock.calls.every(
+      ([path]) => String(path) === "/api/session",
+    ),
   ).toBe(true);
 });
 

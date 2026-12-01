@@ -1,5 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
 
 const scope = "11111111-1111-4111-8111-111111111111";
 const command = "22222222-2222-4222-8222-222222222222";
@@ -9,13 +14,13 @@ const wallet = `platform/billing/scopes/${scope}/wallet`;
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 
 it("平台积分命令通过正式platform路径保留身份、CSRF、幂等键和原始body", async () => {
-  const fetcher = vi.fn(
+  const fetcher = mockFn(
     async () => new Response('{"status":"accepted"}', { status: 202 }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const body = JSON.stringify({
     action: "grant",
     source_id: command,
@@ -51,10 +56,10 @@ it("平台积分命令通过正式platform路径保留身份、CSRF、幂等键�
 });
 
 it("平台命令回执和钱包只读路由透传后端拒绝与唯一cursor", async () => {
-  const fetcher = vi.fn(
+  const fetcher = mockFn(
     async () => new Response('{"code":"not_found"}', { status: 404 }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   for (const path of [receipt, wallet]) {
     const search = path === wallet ? `?cursor=${command}` : "";
     const response = await GET(
@@ -70,8 +75,8 @@ it("平台命令回执和钱包只读路由透传后端拒绝与唯一cursor", a
 });
 
 it("平台积分白名单拒绝内部入口、伪admin别名、未声明方法和权限查询", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn();
+  stubGlobal("fetch", fetcher);
   for (const path of [
     collection.replace("platform/", "internal/"),
     collection.replace("platform/", "admin/"),

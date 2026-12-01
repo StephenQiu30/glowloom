@@ -1,18 +1,30 @@
-import { render, findFeedback } from "../../../feedback";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const api = vi.hoisted(() => ({ import: vi.fn() }));
-vi.mock("@/api/media", async (original) => ({
-  ...(await original<typeof import("@/api/media")>()),
+
+import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const api = (() => ({ import: mockFn() }))();
+
+jest.doMock("@/api/media", () => ({
+  ...jest.requireActual<typeof import("@/api/media")>("@/api/media"),
   importPersonalVideoLink: api.import,
 }));
-import { VideoLinkDialog } from "@/app/short-drama/studio-references";
-import { RequestError } from "@/lib/request";
+
+const { render, findFeedback } =
+  require("../../../feedback") as typeof import("../../../feedback");
+const { VideoLinkDialog } =
+  require("@/app/short-drama/studio-references") as typeof import("@/app/short-drama/studio-references");
+const { RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 afterEach(cleanup);
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+});
 it("空链接、私网或平台伪装地址不会提交，实际解析失败不采用素材", async () => {
-  const adopted = vi.fn();
-  render(<VideoLinkDialog onClose={vi.fn()} onUploaded={adopted} />);
+  const adopted = mockFn();
+  render(<VideoLinkDialog onClose={mockFn()} onUploaded={adopted} />);
   const confirm = screen.getByRole("button", {
     name: "确认",
   }) as HTMLButtonElement;
@@ -42,11 +54,10 @@ it("回执丢失后复用URL与永久key；后续采用失败仅重试已入库�
   api.import
     .mockRejectedValueOnce(new Error("lost receipt"))
     .mockResolvedValueOnce({ asset });
-  const adopted = vi
-    .fn()
+  const adopted = mockFn()
     .mockRejectedValueOnce(new Error("library temporarily unavailable"))
     .mockResolvedValueOnce(undefined);
-  render(<VideoLinkDialog onClose={vi.fn()} onUploaded={adopted} />);
+  render(<VideoLinkDialog onClose={mockFn()} onUploaded={adopted} />);
   fireEvent.change(screen.getByLabelText("参考内容链接"), {
     target: { value: "https://v.douyin.com/reviewed" },
   });

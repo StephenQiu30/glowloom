@@ -8,44 +8,65 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { CanvasNodeSearch } from "@/components/canvas-editor/search/canvas-node-search.tsx";
-import { searchCanvasNodes } from "@/components/canvas-editor/search/canvas-node-search-state.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-const previewAPI = vi.hoisted(() => ({
+
+import { afterEach, expect, it, jest } from "@jest/globals";
+
+import {
+  mockFn,
+  restoreGlobals,
+  stubGlobal,
+  useFakeClock,
+} from "../../../test-mocks";
+
+const previewAPI = (() => ({
   session: "session",
-  media: vi.fn(),
-  version: vi.fn(),
-  binding: vi.fn(),
+  media: mockFn(),
+  version: mockFn(),
+  binding: mockFn(),
+}))();
+
+jest.doMock("@/api/media", () => ({
+  previewLibraryMediaAsset: previewAPI.media,
 }));
-vi.mock("@/api/media", () => ({ previewLibraryMediaAsset: previewAPI.media }));
-vi.mock("@/api/subjects", () => ({
+
+jest.doMock("@/api/subjects", () => ({
   getSubjectVersion: previewAPI.version,
   getSubjectMedia: previewAPI.binding,
 }));
-vi.mock("next/navigation", () => ({
+
+jest.doMock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("project_id=project"),
 }));
-vi.mock("@/components/auth/session", () => ({
+
+jest.doMock("@/components/auth/session", () => ({
   useOptionalSession: () => ({
     session_id: previewAPI.session,
     actor: { id: "actor" },
   }),
 }));
-vi.mock("@/components/canvas/lib/canvas-subject-source", () => ({
+
+jest.doMock("@/components/canvas/lib/canvas-subject-source", () => ({
   requireCanvasSubjectVersion: (value: unknown) => value,
 }));
-vi.mock("@/lib/request", () => ({
+
+jest.doMock("@/lib/request", () => ({
   getCreationScope: () => "scope",
   getScopeGeneration: () => 1,
   getSessionGeneration: () => 1,
   subscribeContextChange: () => () => {},
 }));
+
+const { CanvasNodeSearch } =
+  require("@/components/canvas-editor/search/canvas-node-search.tsx") as typeof import("@/components/canvas-editor/search/canvas-node-search.tsx");
+const { searchCanvasNodes } =
+  require("@/components/canvas-editor/search/canvas-node-search-state.ts") as typeof import("@/components/canvas-editor/search/canvas-node-search-state.ts");
+
 afterEach(() => {
   cleanup();
   previewAPI.session = "session";
-  vi.clearAllMocks();
-  vi.unstubAllGlobals();
+  jest.clearAllMocks();
+  restoreGlobals();
 });
 const make = (type: string, title = type): CanvasNodeData => ({
   id: `node-${type}`,
@@ -115,7 +136,7 @@ it("matches current names only, preserving same-name nodes and excluding body, p
   });
 });
 it("shows live counts, names and type, filters and clears, then locates the exact result", async () => {
-  const locate = vi.fn();
+  const locate = mockFn();
   render(
     <CanvasNodeSearch nodes={nodes} onLocate={locate}>
       <button>打开搜索</button>
@@ -149,12 +170,15 @@ it("shows live counts, names and type, filters and clears, then locates the exac
   ).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "定位视频节点：video" }));
   await waitFor(() =>
-    expect(locate).toHaveBeenCalledExactlyOnceWith("node-video"),
+    (() => {
+      expect(locate).toHaveBeenCalledTimes(1);
+      expect(locate).toHaveBeenCalledWith("node-video");
+    })(),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 it("updates renamed/deleted results and returns focus on Escape without locating", async () => {
-  const locate = vi.fn();
+  const locate = mockFn();
   const view = render(
     <CanvasNodeSearch nodes={[make("text", "旧名")]} onLocate={locate}>
       <button>搜索入口</button>
@@ -235,7 +259,7 @@ it("resolves authorized poster once for duplicate visible assets and falls back 
   const view = render(
     <CanvasNodeSearch
       nodes={[videoResult("a"), videoResult("b")]}
-      onLocate={vi.fn()}
+      onLocate={mockFn()}
     >
       <button>搜索</button>
     </CanvasNodeSearch>,
@@ -284,7 +308,7 @@ it("does not show unauthorized, expired, changed or missing poster grants", asyn
     if (response) previewAPI.media.mockResolvedValueOnce(response);
     else previewAPI.media.mockRejectedValueOnce(new Error("forbidden"));
     render(
-      <CanvasNodeSearch nodes={[videoResult()]} onLocate={vi.fn()}>
+      <CanvasNodeSearch nodes={[videoResult()]} onLocate={mockFn()}>
         <button>搜索</button>
       </CanvasNodeSearch>,
     );
@@ -296,7 +320,7 @@ it("does not show unauthorized, expired, changed or missing poster grants", asyn
       screen.getByRole("button", { name: "定位视频节点：video" }),
     ).toBeTruthy();
     cleanup();
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   }
 });
 
@@ -305,7 +329,7 @@ it("only requests intersecting rows, limits concurrent requests and cancels on c
     callback: IntersectionObserverCallback;
     element?: Element;
   }[] = [];
-  vi.stubGlobal(
+  stubGlobal(
     "IntersectionObserver",
     class {
       entry: (typeof observers)[number];
@@ -329,7 +353,7 @@ it("only requests intersecting rows, limits concurrent requests and cancels on c
     } as never,
   }));
   render(
-    <CanvasNodeSearch nodes={list} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={list} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>,
   );
@@ -358,9 +382,9 @@ it("only requests intersecting rows, limits concurrent requests and cancels on c
   );
 });
 it("deduplicates fixed subject primaries and revokes owned blobs when search closes", async () => {
-  const create = vi.fn(() => "blob:subject-preview"),
-    revoke = vi.fn();
-  vi.stubGlobal(
+  const create = mockFn(() => "blob:subject-preview"),
+    revoke = mockFn();
+  stubGlobal(
     "URL",
     class extends URL {
       static createObjectURL = create;
@@ -390,7 +414,7 @@ it("deduplicates fixed subject primaries and revokes owned blobs when search clo
   render(
     <CanvasNodeSearch
       nodes={[subject, { ...subject, id: "subject-copy" }]}
-      onLocate={vi.fn()}
+      onLocate={mockFn()}
     >
       <button>搜索</button>
     </CanvasNodeSearch>,
@@ -402,14 +426,18 @@ it("deduplicates fixed subject primaries and revokes owned blobs when search clo
     ).toHaveLength(2),
   );
   expect(previewAPI.version).toHaveBeenCalledTimes(1);
-  expect(previewAPI.binding).toHaveBeenCalledExactlyOnceWith(
+  expect(previewAPI.binding).toHaveBeenCalledTimes(1);
+  expect(previewAPI.binding).toHaveBeenCalledWith(
     { id: "subject", version: "version", binding: "binding" },
     expect.objectContaining({ responseType: "blob" }),
   );
   expect(previewAPI.media).not.toHaveBeenCalled();
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   await waitFor(() =>
-    expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:subject-preview"),
+    (() => {
+      expect(revoke).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledWith("blob:subject-preview");
+    })(),
   );
 });
 it("prioritizes local primary and leaves cleared or bound-video subjects as type icons", async () => {
@@ -461,7 +489,7 @@ it("prioritizes local primary and leaves cleared or bound-video subjects as type
     },
   ];
   render(
-    <CanvasNodeSearch nodes={list} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={list} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>,
   );
@@ -475,7 +503,7 @@ it("prioritizes local primary and leaves cleared or bound-video subjects as type
 });
 
 it("removes an expired displayed grant and never substitutes its video original", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  useFakeClock(["Date", "setTimeout", "clearTimeout"]);
   try {
     const validityMs = 150;
     const poster = "https://media.test/short.jpg";
@@ -491,7 +519,7 @@ it("removes an expired displayed grant and never substitutes its video original"
       ],
     });
     render(
-      <CanvasNodeSearch nodes={[videoResult()]} onLocate={vi.fn()}>
+      <CanvasNodeSearch nodes={[videoResult()]} onLocate={mockFn()}>
         <button>搜索</button>
       </CanvasNodeSearch>,
     );
@@ -504,20 +532,20 @@ it("removes an expired displayed grant and never substitutes its video original"
     expect(document.querySelector("video")).toBeNull();
     fireEvent.load(image!);
 
-    await act(() => vi.advanceTimersByTimeAsync(validityMs - 1));
+    await act(() => jest.advanceTimersByTimeAsync(validityMs - 1));
     expect(document.querySelector("img")?.src).toBe(poster);
-    await act(() => vi.advanceTimersByTimeAsync(1));
+    await act(() => jest.advanceTimersByTimeAsync(1));
     expect(document.querySelector("img")).toBeNull();
     expect(document.querySelector("video")).toBeNull();
     expect(previewAPI.media).toHaveBeenCalledTimes(1);
   } finally {
-    vi.useRealTimers();
+    jest.useRealTimers();
   }
 });
 it("ignores a late subject blob after its search owner closes", async () => {
-  const create = vi.fn(),
-    revoke = vi.fn();
-  vi.stubGlobal(
+  const create = mockFn(),
+    revoke = mockFn();
+  stubGlobal(
     "URL",
     class extends URL {
       static createObjectURL = create;
@@ -549,7 +577,7 @@ it("ignores a late subject blob after its search owner closes", async () => {
     },
   };
   render(
-    <CanvasNodeSearch nodes={[subject]} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={[subject]} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>,
   );
@@ -578,7 +606,7 @@ it("hides prior private previews immediately when the session changes", async ()
     })
     .mockImplementationOnce(() => new Promise(() => {}));
   const view = render(
-    <CanvasNodeSearch nodes={[videoResult()]} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={[videoResult()]} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>,
   );
@@ -586,7 +614,7 @@ it("hides prior private previews immediately when the session changes", async ()
   await waitFor(() => expect(document.querySelector("img")).not.toBeNull());
   previewAPI.session = "new-session";
   view.rerender(
-    <CanvasNodeSearch nodes={[videoResult()]} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={[videoResult()]} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>,
   );
@@ -606,7 +634,7 @@ it("reauthorizes previews after Activity hides and reveals the search", async ()
     ],
   });
   const content = (
-    <CanvasNodeSearch nodes={[videoResult()]} onLocate={vi.fn()}>
+    <CanvasNodeSearch nodes={[videoResult()]} onLocate={mockFn()}>
       <button>搜索</button>
     </CanvasNodeSearch>
   );

@@ -1,12 +1,14 @@
-// @vitest-environment node
+/** @jest-environment node */
+
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   getGenerationOptions,
   listImageGenerationModels,
 } from "@/components/canvas/runtime/api/generation-bff";
 import { unwrap } from "@/components/canvas/runtime/lib/request";
+
+import { afterAll, beforeAll, expect, it } from "@jest/globals";
 
 const projectId = "deca74c9-403f-4fb2-afb3-ac3a58048bb8";
 let server: Server;

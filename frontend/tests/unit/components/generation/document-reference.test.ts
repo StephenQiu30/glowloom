@@ -1,10 +1,11 @@
-import { expect, it } from "vitest";
 import {
   emptyPromptDraft,
   validatePromptDraft,
   referenceLabel,
 } from "@/components/generation/prompt-document";
 import { reconcileLabels } from "@/components/generation/draft-resolution";
+
+import { expect, it } from "@jest/globals";
 
 it("小说文档引用有独立标号，同时继续接受已有四类计数草稿", () => {
   const legacy = emptyPromptDraft();

@@ -6,8 +6,10 @@ import {
   act,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, expect, it } from "vitest";
 import { useReadBoundary } from "@/components/governance/use-read-boundary";
+
+import { afterEach, expect, it } from "@jest/globals";
+
 afterEach(cleanup);
 it("筛选变化后旧详情响应不能覆盖新选择", async () => {
   let resolve!: (v: string) => void;

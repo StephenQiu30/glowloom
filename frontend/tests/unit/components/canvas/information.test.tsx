@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, it, expect, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -7,17 +6,30 @@ import {
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { CanvasNodeSummary } from "@/components/canvas-editor/controls/canvas-node-summary.tsx";
-import { CanvasInformationDialog } from "@/components/canvas-editor/information/canvas-information-dialog.tsx";
-import {
-  canvasNodeStatistics,
-  formatCanvasCharge,
-} from "@/components/canvas-editor/information/node-statistics.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
-import { setCreationScope } from "@/lib/request";
-const query = vi.hoisted(() => vi.fn());
-vi.mock("@/api/canvases", () => ({ getCanvasInformation: query }));
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+
+import { afterEach, beforeEach, it, expect, jest } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
+
+const query = (() => mockFn())();
+
+jest.doMock("@/api/canvases", () => ({ getCanvasInformation: query }));
+
+jest.doMock("next/dynamic", () => ({
+  __esModule: true,
+  default: () => () => null,
+}));
+
+const { CanvasNodeSummary } =
+  require("@/components/canvas-editor/controls/canvas-node-summary.tsx") as typeof import("@/components/canvas-editor/controls/canvas-node-summary.tsx");
+const { CanvasInformationDialog } =
+  require("@/components/canvas-editor/information/canvas-information-dialog.tsx") as typeof import("@/components/canvas-editor/information/canvas-information-dialog.tsx");
+const { canvasNodeStatistics, formatCanvasCharge } =
+  require("@/components/canvas-editor/information/node-statistics.ts") as typeof import("@/components/canvas-editor/information/node-statistics.ts");
+const { setCreationScope } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
 const id = "00000000-0000-4000-8000-000000000001",
   project = "00000000-0000-4000-8000-000000000002";
 const fixture = () => ({
@@ -105,7 +117,7 @@ it("reads owner and dates and opens actual fee details without inventing points"
       canvasID={id}
       projectID={project}
       nodes={nodes(["text", "director"])}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   await screen.findByText("项目所有者");
@@ -126,7 +138,7 @@ it("shows failure rather than a fake zero and retries", async () => {
       canvasID={id}
       projectID={project}
       nodes={[]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   await screen.findByRole("alert");
@@ -142,7 +154,7 @@ it("rejects a mismatched project and aborts requests on unmount", async () => {
       canvasID={id}
       projectID={project}
       nodes={[]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   await screen.findByRole("alert");
@@ -175,7 +187,7 @@ it("paginates through authoritative ledger entries", async () => {
       canvasID={id}
       projectID={project}
       nodes={[]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   await screen.findByText("项目所有者");
@@ -196,7 +208,7 @@ it("cancels canvas information on a scope change without publishing old metadata
       canvasID={id}
       projectID={project}
       nodes={[]}
-      onClose={vi.fn()}
+      onClose={mockFn()}
     />,
   );
   const signal = query.mock.calls[0][1].signal;
@@ -214,7 +226,7 @@ it("a retired information dialog cannot queue another ledger page", async () => 
     ...fixture(),
     usage: { ...fixture().usage, next_page: 2 },
   });
-  const close = vi.fn();
+  const close = mockFn();
   render(
     <CanvasInformationDialog
       canvasID={id}
@@ -228,7 +240,7 @@ it("a retired information dialog cannot queue another ledger page", async () => 
   const next = screen.getByRole("button", { name: "下一页" });
   await act(async () => setCreationScope(project));
   fireEvent.click(next);
-  expect(query).toHaveBeenCalledOnce();
+  expect(query).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(close).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledTimes(1);
 });

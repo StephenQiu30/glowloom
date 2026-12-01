@@ -1,15 +1,20 @@
-import { afterEach, expect, it, vi } from "vitest";
+/** @jest-environment node */
+
 import { GET, POST, PUT } from "@/app/api/[...path]/route";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn, restoreGlobals, stubGlobal } from "../../../../test-mocks";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const context = (path: string) => ({
   params: Promise.resolve({ path: path.split("/") }),
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => restoreGlobals());
 
 it("时间线导出创建、恢复、控制与交付经过精确同站代理合同", async () => {
-  const fetcher = vi.fn().mockImplementation(async () => new Response("{}"));
-  vi.stubGlobal("fetch", fetcher);
+  const fetcher = mockFn().mockImplementation(async () => new Response("{}"));
+  stubGlobal("fetch", fetcher);
   const list = `projects/${id}/media-exports`;
   const query = `canvas_id=${id}&node_id=${id}&limit=1&cursor=next%2Bpage`;
   expect(
@@ -43,7 +48,7 @@ it("时间线导出创建、恢复、控制与交付经过精确同站代理合�
       }),
       context(path),
     );
-    expect(response.status, path).toBe(200);
+    expect(response.status).toBe(200);
     const options = fetcher.mock.lastCall![1] as RequestInit;
     expect(new Headers(options.headers).get("Idempotency-Key")).toBe(id);
     expect(new Headers(options.headers).get("X-Creation-Scope")).toBe(id);
@@ -64,7 +69,6 @@ it("时间线导出创建、恢复、控制与交付经过精确同站代理合�
           context(path),
         )
       ).status,
-      path,
     ).toBe(200);
     expect(
       (fetcher.mock.lastCall![0] as URL).searchParams.get("project_id"),
@@ -73,7 +77,7 @@ it("时间线导出创建、恢复、控制与交付经过精确同站代理合�
 });
 
 it("导出拒绝未知字段、重复范围、越界方法及伪造子路由，二进制附件保持流和响应头", async () => {
-  const fetcher = vi.fn().mockImplementation(
+  const fetcher = mockFn().mockImplementation(
     async () =>
       new Response(new Uint8Array([0, 255, 1]), {
         headers: {
@@ -82,7 +86,7 @@ it("导出拒绝未知字段、重复范围、越界方法及伪造子路由，�
         },
       }),
   );
-  vi.stubGlobal("fetch", fetcher);
+  stubGlobal("fetch", fetcher);
   const path = `media-exports/${id}/download`;
   for (const query of [
     `project_id=${id}&project_id=${id}`,

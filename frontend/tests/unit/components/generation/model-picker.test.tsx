@@ -5,8 +5,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import { ModelPicker } from "@/components/generation/model-picker";
+
+import { afterEach, expect, it } from "@jest/globals";
+
+import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
@@ -22,7 +25,7 @@ it("按真实供应商身份显示当前模型及菜单标识，不从可改连�
       value="first-version"
       compact
       disabled={false}
-      onSelect={vi.fn()}
+      onSelect={mockFn()}
     />,
   );
   const trigger = screen.getByRole("combobox", { name: "生成模型" });
@@ -65,7 +68,7 @@ const models: API.ModelResponse[] = [
 ];
 
 it("键盘打开模型列表并选择真实模型", async () => {
-  const select = vi.fn();
+  const select = mockFn();
   render(
     <ModelPicker
       models={models}
@@ -82,7 +85,7 @@ it("键盘打开模型列表并选择真实模型", async () => {
 });
 
 it("仅展示当前模式可用模型，生命周期与Key不能点亮状态", async () => {
-  const select = vi.fn();
+  const select = mockFn();
   const { unmount } = render(
     <ModelPicker
       models={models}

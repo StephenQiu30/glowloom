@@ -7,7 +7,6 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
 import {
   ComposerSession,
   composerEditorOptions,
@@ -15,11 +14,13 @@ import {
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 
+import { afterEach, expect, it, jest } from "@jest/globals";
+
 const editors: Editor[] = [];
 afterEach(() => {
   cleanup();
   editors.splice(0).forEach((editor) => editor.destroy());
-  vi.restoreAllMocks();
+  jest.restoreAllMocks();
 });
 
 it.each([
@@ -121,7 +122,7 @@ it("Agent紧凑参考菜单提供小说文档而不显示未接入的音频", as
 
 it("窄屏鼠标经过分类不重排，点击仅展开候选并保留@正文", async () => {
   const media = window.matchMedia("(max-width: 639px)");
-  vi.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
+  jest.spyOn(window, "matchMedia").mockReturnValue({ ...media, matches: true });
   const editor = new Editor(
     composerEditorOptions({
       contextKey: "mention/narrow",
