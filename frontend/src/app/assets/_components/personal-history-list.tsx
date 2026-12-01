@@ -2,7 +2,7 @@
 
 import { DEFAULT_PAGE_SIZE, nextPageCursor } from "@/lib/pagination";
 import { useEffect, useRef, useState } from "react";
-import { ListChecks } from "lucide-react";
+import { Download, ListChecks, Send, Star, Trash2, X } from "lucide-react";
 import { useBatchToolbarFocus } from "./use-batch-toolbar-focus";
 import { Toolbar } from "@/components/ui/toolbar";
 import { AssetToolbarButton } from "./asset-toolbar-button";
@@ -454,7 +454,7 @@ export function PersonalHistoryList({
       ref={batchToolbar}
       data-asset-batch={batch || undefined}
       data-selection-toolbar={batch || undefined}
-      className="flex min-w-0 flex-wrap items-center gap-2"
+      className="flex-wrap"
       aria-label="生成历史操作"
     >
       {batch ? (
@@ -477,6 +477,7 @@ export function PersonalHistoryList({
               setDeleting(selected);
             }}
           >
+            <Trash2 data-icon="inline-start" />
             删除
           </Button>
           {canChooseFormat ? (
@@ -488,6 +489,7 @@ export function PersonalHistoryList({
                   variant="ghost"
                   disabled={locked || !canBatchDownload(selected, kind)}
                 >
+                  <Download data-icon="inline-start" />
                   下载
                 </Button>
               </DropdownMenuTrigger>
@@ -512,6 +514,7 @@ export function PersonalHistoryList({
               disabled={locked || !canBatchDownload(selected, kind)}
               onClick={() => void download(selected)}
             >
+              <Download data-icon="inline-start" />
               {originalOnly ? "下载原件" : "下载"}
             </Button>
           )}
@@ -528,6 +531,7 @@ export function PersonalHistoryList({
               }
               onClick={() => setPublishing(selected)}
             >
+              <Send data-icon="inline-start" />
               发布
             </Button>
           )}
@@ -549,6 +553,7 @@ export function PersonalHistoryList({
               )
             }
           >
+            <Star data-icon="inline-start" />
             {selected.length > 0 && selected.every((card) => card.favorite)
               ? "取消收藏"
               : "收藏"}
@@ -565,6 +570,7 @@ export function PersonalHistoryList({
               setChosen([]);
             }}
           >
+            <X data-icon="inline-start" />
             取消选择
           </Button>
         </>

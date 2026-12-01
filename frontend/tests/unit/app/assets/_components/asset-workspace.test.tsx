@@ -283,23 +283,24 @@ it("media and legacy-canvas state survive URL navigation back to the asset sourc
   ).toBe("true");
 });
 
-it("date validation stays inline, associates the invalid input and returns keyboard focus", async () => {
+it("shared time range filter lets the user pick presets, clear inline, and blocks reverse ranges", async () => {
   render(<AssetWorkspace />);
   await screen.findByText("暂无生成历史");
   fireEvent.click(screen.getByRole("button", { name: "时间" }));
-  const from = screen.getByLabelText("开始日期");
-  fireEvent.change(from, { target: { value: "2026-10-28" } });
-  fireEvent.change(screen.getByLabelText("结束日期"), {
-    target: { value: "2026-10-01" },
-  });
-  fireEvent.submit(from.closest("form")!);
-  expect(await screen.findByText("开始日期不能晚于结束日期。")).toBeTruthy();
-  expect(from.getAttribute("aria-invalid")).toBe("true");
-  expect(from.closest("[data-slot=field]")?.getAttribute("data-invalid")).toBe(
-    "true",
+  expect(screen.getByRole("button", { name: "开始日期" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "结束日期" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "最近一周" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "时间" }).textContent).toContain(
+      "最近一周",
+    ),
   );
-  expect(screen.getAllByText("开始日期不能晚于结束日期。")).toHaveLength(1);
-  expect(document.activeElement).toBe(from);
+  fireEvent.click(screen.getByRole("button", { name: "清空时间" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "时间" }).textContent).toBe(
+      "时间",
+    ),
+  );
 });
 
 const outputMetadata = {

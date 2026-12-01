@@ -402,7 +402,6 @@ export function AssetCanvasList({
             data-batch-focus
             label="批量操作"
             icon={ListChecks}
-            variant="ghost"
             disabled={locked || pending || !page || !!error}
             onClick={() => {
               setBatch(true);
@@ -414,7 +413,7 @@ export function AssetCanvasList({
     </Toolbar>
   );
   return (
-    <div className="grid min-w-0 gap-6">
+    <div className="grid min-w-0 gap-5">
       {!recent && (
         <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
           {toolbar}

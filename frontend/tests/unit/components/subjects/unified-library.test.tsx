@@ -12,6 +12,8 @@ import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn, restoreGlobals, stubGlobal } from "../../../test-mocks";
 
+const defaultResizeObserver = globalThis.ResizeObserver;
+
 const api = (() => ({
   list: mockFn(),
   batch: mockFn(),
@@ -89,6 +91,7 @@ const page = {
 };
 beforeEach(() => {
   jest.clearAllMocks();
+  stubGlobal("ResizeObserver", defaultResizeObserver);
   setCreationScope(scopeID);
   api.list.mockReset().mockResolvedValue(page);
 });

@@ -1,8 +1,14 @@
 "use client";
-import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
-import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
+
 import type { Ref } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
+import {
+  CollectionFilterBar,
+  CollectionFilterField,
+  CollectionSortMenu,
+} from "@/components/layout/collection-filter-bar";
+import { CollectionDateRange } from "@/components/layout/collection-date-range";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -10,19 +16,16 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
+  DropdownMenuGroup,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   subjectTypes,
   type SubjectType,
   type SubjectOrder,
 } from "./unified-contracts";
-import { SubjectDateRange } from "./subject-date-range";
+
 export type SubjectFilter = {
   type?: SubjectType | "";
   favorite: boolean;
@@ -30,12 +33,14 @@ export type SubjectFilter = {
   from: string;
   through: string;
 };
+
 export const defaultSubjectFilter: SubjectFilter = {
   favorite: false,
   order: "updated_desc",
   from: "",
   through: "",
 };
+
 export function UnifiedSubjectToolbar({
   value,
   disabled,
@@ -97,7 +102,12 @@ export function UnifiedSubjectToolbar({
         aria-label="筛选与排序"
       >
         <DropdownMenu>
-          <div className="group relative inline-flex min-w-0">
+          <CollectionFilterField
+            active={value.favorite}
+            disabled={disabled}
+            clearLabel="清空筛选"
+            onClear={() => onChange({ ...value, favorite: false })}
+          >
             <DropdownMenuTrigger asChild>
               <Button
                 size="sm"
@@ -106,100 +116,61 @@ export function UnifiedSubjectToolbar({
                 data-variant="filter"
                 data-active={value.favorite || undefined}
                 disabled={disabled}
-                className={
-                  value.favorite
-                    ? "pr-[var(--toolbar-control-size)]"
-                    : undefined
-                }
               >
-                {value.favorite ? "收藏" : "筛选"}
+                <span className="max-w-[190px] truncate">
+                  {value.favorite ? "收藏" : "筛选"}
+                </span>
                 <ChevronDown
+                  data-icon="inline-end"
                   className={
-                    value.favorite
-                      ? "pointer-events-none absolute right-3 group-focus-within:opacity-0 group-hover:opacity-0 max-md:opacity-0"
-                      : undefined
+                    value.favorite ? "collection-filter-chevron" : undefined
                   }
                 />
               </Button>
             </DropdownMenuTrigger>
-            {value.favorite ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                data-size="toolbar-icon"
-                disabled={disabled}
-                aria-label="清空筛选"
-                className="absolute top-0 right-0 h-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"
-                onClick={() => onChange({ ...value, favorite: false })}
+          </CollectionFilterField>
+          <DropdownMenuContent
+            align="start"
+            className="collection-filter-menu unified-subject-menu"
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>操作</DropdownMenuLabel>
+              <DropdownMenuCheckboxItem
+                checked={value.favorite}
+                onCheckedChange={(favorite) => onChange({ ...value, favorite })}
               >
-                <X />
-              </Button>
-            ) : null}
-          </div>
-          <DropdownMenuContent align="start" className="unified-subject-menu">
-            <DropdownMenuCheckboxItem
-              checked={value.favorite}
-              onCheckedChange={(favorite) => onChange({ ...value, favorite })}
-            >
-              收藏
-            </DropdownMenuCheckboxItem>
+                收藏
+              </DropdownMenuCheckboxItem>
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <SubjectDateRange
+        <CollectionDateRange
           from={value.from}
           through={value.through}
           disabled={disabled}
+          panelLabel="主体时间范围"
           onChange={(from, through) => onChange({ ...value, from, through })}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              size="sm"
-              data-size="toolbar"
-              variant="ghost"
-              data-variant="filter"
-              disabled={disabled || searching}
-            >
-              排序
-              <ChevronDown />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="unified-subject-menu">
-            <DropdownMenuLabel>顺序</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={value.order.endsWith("desc") ? "desc" : "asc"}
-              onValueChange={(direction) =>
-                onChange({
-                  ...value,
-                  order:
-                    `${value.order.startsWith("created") ? "created" : "updated"}_${direction}` as SubjectOrder,
-                })
-              }
-            >
-              <DropdownMenuRadioItem value="desc">近-远</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="asc">远-近</DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>排序方式</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={value.order.startsWith("created") ? "created" : "updated"}
-              onValueChange={(field) =>
-                onChange({
-                  ...value,
-                  order:
-                    `${field}_${value.order.endsWith("desc") ? "desc" : "asc"}` as SubjectOrder,
-                })
-              }
-            >
-              <DropdownMenuRadioItem value="updated">
-                修改时间
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="created">
-                创建时间
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <CollectionSortMenu
+          order={value.order.endsWith("desc") ? "desc" : "asc"}
+          sort={value.order.startsWith("created") ? "created" : "updated"}
+          showSortField
+          disabled={disabled || searching}
+          onOrderChange={(direction) =>
+            onChange({
+              ...value,
+              order:
+                `${value.order.startsWith("created") ? "created" : "updated"}_${direction}` as SubjectOrder,
+            })
+          }
+          onSortChange={(field) =>
+            onChange({
+              ...value,
+              order:
+                `${field}_${value.order.endsWith("desc") ? "desc" : "asc"}` as SubjectOrder,
+            })
+          }
+        />
       </ToolbarGroup>
       {showBatchAction ? (
         <Button

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
+import { CollectionFilterField } from "@/components/layout/collection-filter-bar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -92,21 +93,45 @@ export function AssetFilterMenu({
     value.favorite || groups.some((group) => value[group.field].length > 0);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          data-variant="filter"
-          size="sm"
-          data-size="toolbar"
-          data-active={active || undefined}
-          disabled={disabled}
-          aria-label={value.favorite ? "筛选资产：收藏" : "筛选资产"}
-        >
-          {value.favorite ? "收藏" : "筛选"}
-          <ChevronDown data-icon="inline-end" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <CollectionFilterField
+        active={active}
+        disabled={disabled}
+        clearLabel="清空筛选"
+        onClear={() =>
+          onChange({
+            ...value,
+            favorite: false,
+            processTypes: [],
+            resolutions: [],
+            ratios: [],
+            generationModes: [],
+          })
+        }
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            data-variant="filter"
+            size="sm"
+            data-size="toolbar"
+            data-active={active || undefined}
+            disabled={disabled}
+            aria-label={value.favorite ? "筛选资产：收藏" : "筛选资产"}
+          >
+            <span className="max-w-[190px] truncate">
+              {value.favorite ? "收藏" : "筛选"}
+            </span>
+            <ChevronDown
+              data-icon="inline-end"
+              className={active ? "collection-filter-chevron" : undefined}
+            />
+          </Button>
+        </DropdownMenuTrigger>
+      </CollectionFilterField>
+      <DropdownMenuContent
+        align="start"
+        className="collection-filter-menu w-64"
+      >
         <DropdownMenuGroup>
           <DropdownMenuLabel>操作</DropdownMenuLabel>
           <DropdownMenuCheckboxItem

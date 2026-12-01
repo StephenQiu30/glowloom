@@ -11,10 +11,11 @@ import {
   Pencil,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
+import { cn } from "cn";
 import { batchSubjects, exportSubjects } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -59,7 +60,8 @@ import {
 } from "./unified-contracts";
 import "./unified-subjects.css";
 import { useSubjectList } from "./use-subject-list";
-import { ToolbarGroup } from "@/components/ui/toolbar";
+import { Toolbar } from "@/components/ui/toolbar";
+import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 const Editor = dynamic(() =>
   import("./unified-editor").then((m) => m.UnifiedSubjectEditor),
@@ -335,7 +337,7 @@ function SubjectLibrary({
   if (!available) return null;
   return (
     <section
-      className="unified-subject-library flex min-w-0 flex-col gap-4"
+      className="unified-subject-library flex min-w-0 flex-col gap-5"
       aria-label="主体"
     >
       <PageToolbar inHeader={toolbarInHeader && !embedded}>
@@ -357,14 +359,19 @@ function SubjectLibrary({
       </PageToolbar>
       <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
         {batch ? (
-          <ToolbarGroup
-            appearance="plain"
-            className="unified-subject-toolbar order-first w-full flex-wrap"
+          <Toolbar
+            className={cn(
+              "unified-subject-toolbar flex-wrap",
+              !embedded && "order-first w-full",
+            )}
             data-selection-toolbar
             aria-label="主体批量操作"
             data-asset-batch={embedded || undefined}
           >
-            <span className="mr-auto text-sm" aria-live="polite">
+            <span
+              role="status"
+              className="text-sm text-muted-foreground tabular-nums"
+            >
               已选择 {selected.length} 项内容
             </span>
             <Button
@@ -374,7 +381,7 @@ function SubjectLibrary({
               disabled={locked || !selected.length}
               onClick={() => openDelete(selected)}
             >
-              <Trash2 />
+              <Trash2 data-icon="inline-start" />
               删除
             </Button>
             <Button
@@ -384,7 +391,7 @@ function SubjectLibrary({
               disabled={locked || !selected.length}
               onClick={() => void download(selected)}
             >
-              <Download />
+              <Download data-icon="inline-start" />
               下载
             </Button>
             <Button
@@ -396,7 +403,7 @@ function SubjectLibrary({
                 void mutate(allFavorites ? "unfavorite" : "favorite", selected)
               }
             >
-              <Star />
+              <Star data-icon="inline-start" />
               {allFavorites ? "取消收藏" : "收藏"}
             </Button>
             <Button
@@ -411,25 +418,21 @@ function SubjectLibrary({
                 requestAnimationFrame(() => batchTrigger.current?.focus());
               }}
             >
+              <X data-icon="inline-start" />
               取消选择
             </Button>
-          </ToolbarGroup>
+          </Toolbar>
         ) : toolbarInHeader ? (
-          <ButtonGroup>
-            <Button
-              size="icon-lg"
-              aria-label="批量操作"
-              ref={batchTrigger}
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                setBatch(true);
-                setSelected([]);
-              }}
-            >
-              <ListChecks aria-hidden="true" />
-            </Button>
-          </ButtonGroup>
+          <HeaderActionButton
+            label="批量操作"
+            icon={ListChecks}
+            ref={batchTrigger}
+            disabled={locked}
+            onClick={() => {
+              setBatch(true);
+              setSelected([]);
+            }}
+          />
         ) : null}
       </PageToolbar>
       {writeError ? (

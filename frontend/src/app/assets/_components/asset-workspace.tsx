@@ -1,15 +1,16 @@
 "use client";
 
 import "./asset-workspace.css";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
+import { ListChecks } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
+import { PageToolbar } from "@/components/layout/page-toolbar";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
@@ -18,40 +19,19 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  DropdownMenuLabel,
-} from "@/components/ui/dropdown-menu";
+  CollectionFilterBar,
+  CollectionSortMenu,
+} from "@/components/layout/collection-filter-bar";
+import { CollectionDateRange } from "@/components/layout/collection-date-range";
 
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-
-import {
-  assetDateRange,
   assetKinds,
-  type AssetFilters,
   type AssetKind,
   type AssetSource,
   defaultAssetFilters as defaultFilters,
-  hasAssetFilters,
 } from "./asset-query";
+import { AssetToolbarButton } from "./asset-toolbar-button";
 import { AssetFilterMenu } from "./asset-filter-menu";
 import { PersonalHistoryList } from "./personal-history-list";
 import { AssetCanvasList } from "./asset-canvas-list";
@@ -214,7 +194,6 @@ function WorkspaceScope({
         onBack={() => changeView("history")}
       />
     );
-  const filtered = hasAssetFilters(filters);
   const clear = () => {
     setSearch("");
     setFilters((current) => ({
@@ -327,83 +306,28 @@ function WorkspaceScope({
                 disabled={!authenticated || locked}
                 onChange={setFilters}
               />
-              <TimeFilter
-                value={filters}
+              <CollectionDateRange
+                from={filters.from}
+                through={filters.through}
                 disabled={!authenticated || locked}
-                onChange={setFilters}
+                panelLabel="资产时间范围"
+                onChange={(from, through) =>
+                  setFilters((current) => ({ ...current, from, through }))
+                }
               />
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    data-variant="filter"
-                    size="sm"
-                    data-size="toolbar"
-                    disabled={!authenticated || locked}
-                    aria-label="资产排序"
-                  >
-                    排序
-                    <ChevronDown data-icon="inline-end" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuGroup>
-                    <DropdownMenuLabel>顺序</DropdownMenuLabel>
-                    <DropdownMenuRadioGroup
-                      value={filters.order}
-                      onValueChange={(value) =>
-                        setFilters((current) => ({
-                          ...current,
-                          order: value as AssetFilters["order"],
-                        }))
-                      }
-                    >
-                      <DropdownMenuRadioItem value="desc">
-                        近-远
-                      </DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="asc">
-                        远-近
-                      </DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuGroup>
-                  {view !== "history" && (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuGroup>
-                        <DropdownMenuLabel>排序方式</DropdownMenuLabel>
-                        <DropdownMenuRadioGroup
-                          value={filters.sort}
-                          onValueChange={(value) =>
-                            setFilters((current) => ({
-                              ...current,
-                              sort: value as AssetFilters["sort"],
-                            }))
-                          }
-                        >
-                          <DropdownMenuRadioItem value="updated">
-                            修改时间
-                          </DropdownMenuRadioItem>
-                          <DropdownMenuRadioItem value="created">
-                            创建时间
-                          </DropdownMenuRadioItem>
-                        </DropdownMenuRadioGroup>
-                      </DropdownMenuGroup>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {filtered && (
-                <Button
-                  variant="ghost"
-                  data-variant="filter"
-                  size="sm"
-                  data-size="toolbar"
-                  disabled={locked}
-                  onClick={clear}
-                >
-                  清除筛选
-                </Button>
-              )}
+              <CollectionSortMenu
+                order={filters.order}
+                sort={filters.sort}
+                showSortField={view !== "history"}
+                disabled={!authenticated || locked}
+                label="资产排序"
+                onOrderChange={(order) =>
+                  setFilters((current) => ({ ...current, order }))
+                }
+                onSortChange={(sort) =>
+                  setFilters((current) => ({ ...current, sort }))
+                }
+              />
             </ToolbarGroup>
           </CollectionFilterBar>
         )}
@@ -430,17 +354,26 @@ function WorkspaceScope({
               <ContentState title="请选择空间" />
             )
           ) : view === "motion" || view === "marketing" ? (
-            <ContentState
-              title="暂无相关资产"
-              description={`${view === "motion" ? "动效" : "营销"}生成暂未开放`}
-              actions={
-                view === "motion" ? (
-                  <Button asChild variant="outline">
-                    <Link href="/motion-studio">进入动效工作室</Link>
-                  </Button>
-                ) : undefined
-              }
-            />
+            <>
+              <PageToolbar inHeader slot="actions">
+                <AssetToolbarButton
+                  label="批量操作"
+                  icon={ListChecks}
+                  disabled
+                />
+              </PageToolbar>
+              <ContentState
+                title="暂无相关资产"
+                description={`${view === "motion" ? "动效" : "营销"}生成暂未开放`}
+                actions={
+                  view === "motion" ? (
+                    <Button asChild variant="outline">
+                      <Link href="/motion-studio">进入动效工作室</Link>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </>
           ) : view === "history" ? (
             <PersonalHistoryList
               key={JSON.stringify([kind, filters])}
@@ -465,155 +398,5 @@ function WorkspaceScope({
         </TabsContent>
       </Tabs>
     </PageLayout>
-  );
-}
-
-function TimeFilter({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: AssetFilters;
-  onChange: (value: AssetFilters) => void;
-  disabled: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [from, setFrom] = useState(value.from);
-  const [through, setThrough] = useState(value.through);
-  const [error, setError] = useState("");
-  const fromInput = useRef<HTMLInputElement>(null);
-  function apply(nextFrom: string, nextThrough: string) {
-    try {
-      assetDateRange(nextFrom, nextThrough);
-      onChange({ ...value, from: nextFrom, through: nextThrough });
-      setError("");
-      setOpen(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "请选择有效日期。");
-      fromInput.current?.focus();
-    }
-  }
-  function preset(months: number, days = 0) {
-    const end = new Date();
-    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-    if (days) start.setDate(start.getDate() - days + 1);
-    else {
-      const day = start.getDate();
-      start.setDate(1);
-      start.setMonth(start.getMonth() - months);
-      start.setDate(
-        Math.min(
-          day,
-          new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate(),
-        ),
-      );
-    }
-    const format = (date: Date) =>
-      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    setFrom(format(start));
-    setThrough(format(end));
-    apply(format(start), format(end));
-  }
-  return (
-    <>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (next) {
-            setFrom(value.from);
-            setThrough(value.through);
-            setError("");
-          }
-        }}
-      >
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            data-variant="filter"
-            size="sm"
-            data-size="toolbar"
-            data-active={!!(value.from || value.through) || undefined}
-            disabled={disabled}
-          >
-            时间
-            <ChevronDown data-icon="inline-end" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          collisionPadding={16}
-          className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
-        >
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              apply(from, through);
-            }}
-            className="flex flex-col gap-4"
-          >
-            <FieldGroup>
-              <Field data-invalid={!!error}>
-                <FieldLabel htmlFor="asset-from">开始日期</FieldLabel>
-                <Input
-                  id="asset-from"
-                  ref={fromInput}
-                  name="from"
-                  autoComplete="off"
-                  type="date"
-                  aria-invalid={!!error}
-                  aria-describedby={error ? "asset-date-error" : undefined}
-                  value={from}
-                  onChange={(event) => setFrom(event.target.value)}
-                />
-                {error && (
-                  <FieldError id="asset-date-error">{error}</FieldError>
-                )}
-              </Field>
-              <Field data-invalid={!!error}>
-                <FieldLabel htmlFor="asset-through">结束日期</FieldLabel>
-                <Input
-                  id="asset-through"
-                  name="through"
-                  autoComplete="off"
-                  type="date"
-                  aria-invalid={!!error}
-                  aria-describedby={error ? "asset-date-error" : undefined}
-                  value={through}
-                  onChange={(event) => setThrough(event.target.value)}
-                />
-              </Field>
-            </FieldGroup>
-            <div className="flex flex-wrap gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setFrom("");
-                  setThrough("");
-                  apply("", "");
-                }}
-              >
-                全部
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => preset(0, 7)}
-              >
-                最近一周
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => preset(1)}>
-                最近一个月
-              </Button>
-              <Button type="button" variant="ghost" onClick={() => preset(3)}>
-                最近三个月
-              </Button>
-            </div>
-            <Button type="submit">应用时间</Button>
-          </form>
-        </PopoverContent>
-      </Popover>
-    </>
   );
 }
