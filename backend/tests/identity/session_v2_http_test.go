@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -26,11 +25,8 @@ func sessionHTTPFixture(t *testing.T, secure bool) (*gin.Engine, *v2Model, *time
 func sessionHTTPAuthFixture(t *testing.T, secure bool) (*gin.Engine, *v2Model, *time.Time, *identity.Auth) {
 	t.Helper()
 	now := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
-	hash, err := bcrypt.GenerateFromPassword([]byte("short"), 12)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: string(hash), SessionEpoch: 1, Revision: 1, MustChangePassword: true}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
+	hash := legacySessionFixtureHash(t)
+	m := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: hash, SessionEpoch: 1, Revision: 1, MustChangePassword: true}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
 	auth := identity.NewEmailAuth(m, v2Proof{}, identity.EmailPolicy{}, func() time.Time { return now }).WithSessionSecurity(&v2Codec{claims: map[string]identity.AccessClaims{}}, &v2Receipt{}, &v2Coordinator{})
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

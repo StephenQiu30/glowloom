@@ -13,8 +13,8 @@
     "build": "node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist/src\", { recursive: true, force: true })' && tsc -p tsconfig.build.json && node dist/src/temporal/bundle.js",
     "lint": "eslint .",
     "format:check": "prettier --check .",
-    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --testPathPatterns=/tests/",
-    "eval": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --testPathPatterns=/evals/",
+    "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js",
+    "eval": "pnpm test --testPathPatterns=/evals/",
     "eval:parse": "node evals/run-script-parse.mjs",
     "eval:review": "node evals/run-storyboard-review.mjs"
   },

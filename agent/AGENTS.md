@@ -35,4 +35,4 @@
 
 ## 质量门禁
 
-按变更范围执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test`、`pnpm eval` 和 `pnpm build`。记录实际执行结果、未执行项与环境限制。
+按变更范围执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。`pnpm test` 包含评测，`pnpm eval` 用于单独复跑评测。记录实际执行结果、未执行项与环境限制。

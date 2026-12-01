@@ -196,8 +196,7 @@ func TestProjectAgentEvalFixtureDistinguishesResults(t *testing.T) {
 	lifecycleFixtureSQL(t, tx, "UPDATE workspace.team_member SET status='removed' WHERE team_id=? AND user_id=?", team, member.ID)
 	_, err = boundary.Store.ValidateGrant(ctx, memberGrant)
 	require.ErrorIs(t, err, workspacesource.ErrScopeNotFound)
-	// The current business HTTP adapter maps this workspace denial to unavailable.
-	post("tools/"+evidence.SearchTool+"/execute", newCall(memberGrant, evidence.Query{Text: spec.SourceName}), http.StatusServiceUnavailable)
+	post("tools/"+evidence.SearchTool+"/execute", newCall(memberGrant, evidence.Query{Text: spec.SourceName}), http.StatusNotFound)
 	steps = append(steps, "team_member_is_revoked")
 
 	store := workspaceOperationStore(tx)

@@ -67,9 +67,9 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 默认 CI 并行运行 backend、agent、frontend 三个任务。Go 版本来自 `backend/go.mod`，Node.js 使用统一的 24 主版本，pnpm 版本来自各包清单，依赖使用冻结锁文件及缓存。
 
-- Backend 运行一次 `go test -race -count=1 ./...`，覆盖 Go 默认 vet、编译、竞态和跨服务协议。Canvas 的 `pnpm test` 同时构建生产入口，供后续 Go 测试直接使用。隔离 PostgreSQL、COS 协议夹具和 FFmpeg 提供实际集成依赖。
-- Agent 执行类型检查、ESLint、Jest 测试、评测和生产编译。画布 Skill 运行测试使用独立 PostgreSQL 测试库与受限角色，Go 边界测试覆盖 gRPC 合同。
-- Frontend 构建共享 Canvas 包后检查 Prettier 和 ESLint，再运行全量 Vitest，最多两个 worker。一次 Next.js 生产构建完成 TypeScript 检查，并用 standalone 产物验证协作代理。Prettier 使用前端配置检查源码与手工维护资源。导演台紧凑动作数据按单文件保留原始字节，由实际夹具检查动作目录、骨骼轨道和四元数。
+- Backend 的跨领域用例和 AI 核心共用一次全量 Go Race，检查 AI 核心实际执行且无跳过。独立凭据或数据库合同继续用专用集成场景。Canvas 的 `pnpm test` 同时构建生产入口，供后续 Go 测试使用。CI 从同一次空库初始化克隆各个隔离数据库。
+- Agent 执行类型检查、ESLint 和生产编译，`pnpm test` 一次运行 Jest 测试与评测。画布 Skill 使用独立 PostgreSQL 库与受限角色，Go 边界测试覆盖 gRPC 合同。
+- Frontend 构建共享 Canvas 包后检查 Prettier 和 ESLint，再运行全量 Jest，最多两个 worker。一次 Next.js 生产构建完成 TypeScript 检查，并用 standalone 产物验证协作代理。Prettier 使用前端配置检查源码与手工维护资源。导演台紧凑动作数据按单文件保留原始字节，由实际夹具检查动作目录、骨骼轨道和四元数。
 
 格式、lint、专项安全扫描和容器镜像检查按改动范围执行。部署与真实供应商验收单独验证。
 

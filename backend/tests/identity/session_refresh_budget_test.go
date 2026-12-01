@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
@@ -16,11 +15,8 @@ import (
 func refreshBudgetFixture(t *testing.T) (*v2Model, *time.Time, *identity.Auth) {
 	t.Helper()
 	now := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)
-	hash, err := bcrypt.GenerateFromPassword([]byte("short"), 12)
-	if err != nil {
-		t.Fatal(err)
-	}
-	model := &v2Model{user: domain.User{ID: uuid.New(), Email: "budget@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: string(hash), SessionEpoch: 1, Revision: 1}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
+	hash := legacySessionFixtureHash(t)
+	model := &v2Model{user: domain.User{ID: uuid.New(), Email: "budget@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: hash, SessionEpoch: 1, Revision: 1}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
 	auth := identity.NewEmailAuth(model, v2Proof{}, identity.EmailPolicy{}, func() time.Time { return now }).WithSessionSecurity(&v2Codec{claims: map[string]identity.AccessClaims{}}, &v2Receipt{}, &v2Coordinator{})
 	return model, &now, auth
 }

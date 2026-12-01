@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/bcrypt"
 
 	token "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/sessiontoken"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -76,14 +75,11 @@ func TestSessionV2VerifierCannotRefreshExistingChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte("short"), 12)
-	if err != nil {
-		t.Fatal(err)
-	}
+	hash := legacySessionFixtureHash(t)
 	for _, delay := range []time.Duration{time.Second, 11 * time.Second} {
 		t.Run(delay.String(), func(t *testing.T) {
 			now := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
-			model := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: string(hash), SessionEpoch: 1, Revision: 1}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
+			model := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: hash, SessionEpoch: 1, Revision: 1}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
 			store := &capabilityStore{EmailStore: model}
 			coordinator := &capabilityCoordinator{RefreshCoordinator: &v2Coordinator{}}
 			auth := identity.NewEmailAuth(store, v2Proof{}, identity.EmailPolicy{}, func() time.Time { return now }).WithSessionSecurity(signer, receipts, coordinator)

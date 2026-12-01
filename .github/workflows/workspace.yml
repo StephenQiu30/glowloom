@@ -29,6 +29,6 @@ jobs:
           cache_dependency_path: workspace/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
-      - run: pnpm types:check
       - run: pnpm format:check
-      - run: pnpm build
+      - name: Build Workspace and check TypeScript
+        run: pnpm build

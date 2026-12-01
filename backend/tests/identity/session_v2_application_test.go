@@ -253,14 +253,27 @@ func (c *v2Coordinator) IsRevoked(context.Context, uuid.UUID) (bool, error) {
 	}
 	return false, nil
 }
-func TestSessionV2Application(t *testing.T) {
-	now := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
-	h, err := bcrypt.GenerateFromPassword([]byte("short"), 12)
+
+// Session tests share a synthetic legacy credential while exercising real verification.
+var buildLegacySessionFixtureHash = sync.OnceValues(func() (string, error) {
+	hash, err := bcrypt.GenerateFromPassword([]byte("short"), 12)
+	return string(hash), err
+})
+
+func legacySessionFixtureHash(t *testing.T) string {
+	t.Helper()
+	hash, err := buildLegacySessionFixtureHash()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return hash
+}
+
+func TestSessionV2Application(t *testing.T) {
+	now := time.Date(2026, 10, 18, 0, 0, 0, 0, time.UTC)
+	h := legacySessionFixtureHash(t)
 	setup := func() (*identity.Auth, *v2Model, *v2Codec, *v2Receipt, *v2Coordinator) {
-		m := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: string(h), SessionEpoch: 1, Revision: 1, MustChangePassword: true}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
+		m := &v2Model{user: domain.User{ID: uuid.New(), Email: "fixture@example.invalid", EmailVerifiedAt: now, Status: domain.StatusActive, PasswordHash: h, SessionEpoch: 1, Revision: 1, MustChangePassword: true}, sessions: map[uuid.UUID]domain.AuthSession{}, refresh: map[string]domain.RefreshToken{}, guards: map[string]domain.LoginGuard{}}
 		c := &v2Codec{claims: map[string]identity.AccessClaims{}}
 		r := &v2Receipt{}
 		q := &v2Coordinator{}
