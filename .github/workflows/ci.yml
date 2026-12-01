@@ -206,8 +206,11 @@ jobs:
               and all($ai[]; .Action!="skip")
               and any(.[]; .Action=="pass" and .Test=="TestEditorUploadRecoveryIsPrivateAndReauthorized")
               and any(.[]; .Action=="pass" and .Test=="TestLegacyBibleLocationPreservesLongNameHashAndDraftReference")
+              and any(.[]; .Action=="pass" and .Test=="TestProjectRAGIndexesSearchesAndFencesOriginalReceipts")
+              and any(.[]; .Action=="pass" and .Test=="TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts")
+              and any(.[]; .Action=="pass" and .Test=="TestProjectTextWithdrawalFiltersAgentHistoryAndLiveEvents")
           ' "$race_log" > /dev/null || {
-            echo "Required AI core and private source regressions must pass with their integration fixtures"
+            echo "Required AI core, project evidence and private source regressions must pass with their integration fixtures"
             exit 1
           }
 

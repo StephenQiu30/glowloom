@@ -3466,6 +3466,22 @@ declare namespace API {
     cursor?: string;
   };
 
+  type listProjectKnowledgeSourcesParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 上一页的 next_cursor */
+    cursor?: string;
+    /** 每页条数 */
+    limit?: number;
+    /** 来源类型 */
+    kind?: "project_text";
+    /** 来源状态 */
+    status?:
+      "queued" | "indexing" | "ready" | "failed" | "published" | "withdrawn";
+    /** 维护视图显示处理失败原因，需要编辑权限 */
+    view?: "maintenance";
+  };
+
   type listProjectMemoryHistoryParams = {
     /** 项目 UUID */
     pid: string;
@@ -4867,6 +4883,15 @@ declare namespace API {
     name?: string;
   };
 
+  type ProjectKnowledgeCandidateChange = {
+    expected_revision: number;
+    version_id: string;
+  };
+
+  type ProjectKnowledgeWithdrawal = {
+    expected_revision: number;
+  };
+
   type ProjectMemory = {
     confirmed_at?: string;
     confirmed_by?: string;
@@ -5035,6 +5060,13 @@ declare namespace API {
 
   type publishPlatformNotificationParams = {
     /** Announcement UUID */
+    id: string;
+  };
+
+  type publishProjectKnowledgeSourceParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 资料 UUID */
     id: string;
   };
 
@@ -5353,6 +5385,16 @@ declare namespace API {
     references?: ReferenceInput[];
   };
 
+  type registerProjectKnowledgeSourceParams = {
+    /** 项目 UUID */
+    pid: string;
+  };
+
+  type RegisterText = {
+    asset_id: string;
+    asset_revision: number;
+  };
+
   type RegistrationCompleteRequest = {
     confirm_password: string;
     display_name: string;
@@ -5531,6 +5573,13 @@ declare namespace API {
 
   type retryProjectCopyParams = {
     /** 复制任务UUID */
+    id: string;
+  };
+
+  type retryProjectKnowledgeSourceParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 资料 UUID */
     id: string;
   };
 
@@ -6760,12 +6809,29 @@ declare namespace API {
     outline?: OutlineOptions;
   };
 
+  type TextPage = {
+    items: TextSource[];
+    next_cursor?: string;
+  };
+
   type TextRates = {
     cache_read?: string;
     cache_write?: string;
     input?: string;
     output?: string;
     reasoning?: string;
+  };
+
+  type TextSource = {
+    asset_id: string;
+    asset_revision: number;
+    candidate_version_id: string;
+    failure?: string;
+    id: string;
+    published_version_id?: string;
+    revision: number;
+    status: string;
+    title: string;
   };
 
   type TextTariff = {
@@ -7302,6 +7368,13 @@ declare namespace API {
     redeemed_today?: string;
     restricted_credits?: string;
     version?: number;
+  };
+
+  type withdrawProjectKnowledgeSourceParams = {
+    /** 项目 UUID */
+    pid: string;
+    /** 资料 UUID */
+    id: string;
   };
 
   type WorkflowControlResult = {

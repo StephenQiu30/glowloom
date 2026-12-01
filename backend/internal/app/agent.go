@@ -75,7 +75,7 @@ func RegisterAgentBoundary(ctx context.Context, router *gin.Engine, protected *g
 	if runtime != nil {
 		quotes = runtime
 	}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, client).WithRunEvidence(boundary.RunEvidenceCurrent).WithCanvasAccess(boundary.CheckCanvas).WithPrivateCanvas(boundary.CreatePersonalCanvas).WithControlStatus(boundary.Store).WithConversationInputs(boundary.ConversationInputs(quotes)).WithConversationHistory(boundary.ConversationHistory(), boundary.Store).Register(protected)
 	boundary.BusinessHandler(options.BusinessToken).Register(router)
 	var builtinSkills func(context.Context, uuid.UUID) ([]agentdomain.SkillVersion, error)
 	if runtime != nil {

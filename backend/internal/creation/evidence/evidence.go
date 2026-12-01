@@ -22,7 +22,15 @@ const (
 	MaxShotDecisions = 12
 )
 
-var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "episode", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "project_text", "episode", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+
+// ReadableKinds returns every evidence kind accepted by a versioned direct read.
+func ReadableKinds() []string { return slices.Clone(kinds) }
+
+// SearchableKinds excludes the shot-scoped direct-read kind.
+func SearchableKinds() []string {
+	return slices.DeleteFunc(ReadableKinds(), func(kind string) bool { return kind == "shot_decision" })
+}
 
 // EmbeddingKinds enumerates source kinds admitted by the existing project embedding policy.
 func EmbeddingKinds() []string {

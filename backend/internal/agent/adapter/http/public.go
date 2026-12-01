@@ -37,6 +37,7 @@ type Runtime interface {
 
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
+	evidenceCurrent   func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
 	store             app.BusinessStore
 	access            ProjectAccess
 	runtime           Runtime
@@ -176,6 +177,13 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 		send(c, nil, domain.ErrUnavailable)
 		return
 	}
+	if response.StatusCode >= 200 && response.StatusCode < 300 && h.evidenceCurrent != nil {
+		data, err = h.filterEvidenceHistory(c.Request.Context(), operation, scope, params, data)
+		if err != nil {
+			send(c, nil, err)
+			return
+		}
+	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 && (operation == "getAgentSession" || operation == "createAgentSession" || operation == "updateAgentSession") {
 		var session runtimeclient.SessionView
 		if json.Unmarshal(data, &session) != nil || session.ActorId != scope.ActorID.String() || session.OrgId != scope.OrgID.String() || session.ScopeId != scope.ScopeID.String() || session.ProjectId != scope.ProjectID.String() || (params["sid"] != "" && session.Id != params["sid"]) {
@@ -204,6 +212,13 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 				return
 			}
 			if session.ActorId == scope.ActorID.String() && session.OrgId == scope.OrgID.String() && session.ScopeId == scope.ScopeID.String() && session.ProjectId == scope.ProjectID.String() {
+				if h.evidenceCurrent != nil && session.Run != nil {
+					item, err = h.filterEvidenceHistory(c.Request.Context(), "getAgentSession", scope, map[string]string{"sid": session.Id}, item)
+					if err != nil {
+						send(c, nil, err)
+						return
+					}
+				}
 				filtered = append(filtered, item)
 			}
 		}
@@ -900,6 +915,12 @@ func (h *PublicHandler) Events(c *gin.Context) {
 		}
 		if _, err := h.store.ReadAuthority(c.Request.Context(), identityhttp.Principal(c), a.Scope.ProjectID, a.RootRunID); err != nil {
 			return
+		}
+		if h.evidenceCurrent != nil {
+			current, readErr := h.evidenceCurrent(c.Request.Context(), a.Scope, a.SessionID, a.RootRunID)
+			if readErr != nil || !current {
+				return
+			}
 		}
 		if _, err = fmt.Fprint(c.Writer, frame.String()); err != nil {
 			return

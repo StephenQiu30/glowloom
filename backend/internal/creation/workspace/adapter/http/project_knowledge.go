@@ -14,19 +14,29 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
-type projectKnowledgeReader interface {
+type projectKnowledgeService interface {
 	Search(context.Context, identity.Principal, uuid.UUID, evidence.Query) (evidence.Result, error)
 	ResolveCitation(context.Context, identity.Principal, uuid.UUID, evidence.Reference) (evidence.Result, error)
+	ListTextSources(context.Context, identity.Principal, uuid.UUID, evidence.TextFilter, bool) (evidence.TextPage, error)
+	RegisterTextSource(context.Context, identity.Principal, uuid.UUID, uuid.UUID, evidence.RegisterText) (evidence.TextSource, error)
+	ChangeTextSource(context.Context, identity.Principal, uuid.UUID, uuid.UUID, uuid.UUID, string, evidence.TextTransition) (evidence.TextSource, error)
 }
 
-// RegisterProjectKnowledge exposes search and citation resolution to project members.
-func RegisterProjectKnowledge(api *gin.RouterGroup, reader projectKnowledgeReader) {
-	h := projectKnowledgeHandler{reader: reader}
+// RegisterProjectKnowledge exposes project sources, search and pinned citation resolution.
+func RegisterProjectKnowledge(api *gin.RouterGroup, service projectKnowledgeService) {
+	h := projectKnowledgeHandler{service: service}
 	api.POST("/projects/:pid/knowledge/search", h.search)
 	api.POST("/projects/:pid/knowledge/resolve-citation", h.resolveCitation)
+	sources := api.Group("/projects/:pid/knowledge/sources")
+	sources.Use(func(c *gin.Context) { c.Header("Cache-Control", "private, no-store") })
+	sources.GET("", h.listSources)
+	sources.POST("", h.registerSource)
+	sources.POST("/:id/retry", h.retrySource)
+	sources.POST("/:id/publish", h.publishSource)
+	sources.POST("/:id/withdraw", h.withdrawSource)
 }
 
-type projectKnowledgeHandler struct{ reader projectKnowledgeReader }
+type projectKnowledgeHandler struct{ service projectKnowledgeService }
 
 // @Summary 在当前项目按编号、名称或原文搜索证据
 // @Tags projectKnowledge
@@ -45,7 +55,7 @@ func (h projectKnowledgeHandler) search(c *gin.Context) {
 	if !ok || !httpapi.Decode(c, &q) {
 		return
 	}
-	result, err := h.reader.Search(c.Request.Context(), identityhttp.Principal(c), project, q)
+	result, err := h.service.Search(c.Request.Context(), identityhttp.Principal(c), project, q)
 	writeKnowledgeResult(c, result, err)
 }
 
@@ -75,16 +85,22 @@ func (h projectKnowledgeHandler) resolveCitation(c *gin.Context) {
 		return
 	}
 	ref := evidence.Reference{Kind: in.Kind, ID: in.ID, Part: in.Part, Version: in.Version}
-	result, err := h.reader.ResolveCitation(c.Request.Context(), identityhttp.Principal(c), project, ref)
+	result, err := h.service.ResolveCitation(c.Request.Context(), identityhttp.Principal(c), project, ref)
 	writeKnowledgeResult(c, result, err)
 }
 
-func writeKnowledgeResult(c *gin.Context, result evidence.Result, err error) {
-	if errors.Is(err, evidence.ErrInvalid) {
+func writeKnowledgeResult(c *gin.Context, result any, err error) {
+	switch {
+	case errors.Is(err, evidence.ErrInvalid):
 		httpapi.WriteProblem(c, http.StatusUnprocessableEntity, "invalid_request", nil)
 		return
-	}
-	if err != nil {
+	case errors.Is(err, evidence.ErrSourceMissing):
+		httpapi.WriteProblem(c, http.StatusNotFound, "not_found", nil)
+		return
+	case errors.Is(err, evidence.ErrSourceConflict):
+		httpapi.WriteProblem(c, http.StatusConflict, "source_conflict", nil)
+		return
+	case err != nil:
 		writeLifecycleError(c, err)
 		return
 	}

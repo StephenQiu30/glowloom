@@ -38,7 +38,7 @@ func (f rebuiltProvider) Send(ctx context.Context, d aiapp.Dispatch, emit func(j
 // production Agent entrypoint and ai ledger; old reservation/runtime assertions
 // are retired explicitly in final-fix-report.md, never restored as a funds path.
 func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
-	for _, scenario := range []string{"complete", "runtime_role", "memory_changed", "evidence_changed", "evidence_current", "pool_backup", "pool_pinned", "response_lost", "response_lost_credential_changed", "settlement_interrupted", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "identity_revoked_after_send", "skill_disabled_before_dispatch", "skill_enabled_before_dispatch", "thinking_explicit", "max_tokens_bound", "max_tokens_exceeded", "credential_invalid", "price_frozen"} {
+	for _, scenario := range []string{"complete", "runtime_role", "memory_changed", "evidence_changed", "evidence_current", "evidence_implicit_changed", "evidence_implicit_current", "pool_backup", "pool_pinned", "response_lost", "response_lost_credential_changed", "settlement_interrupted", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "identity_revoked_after_send", "skill_disabled_before_dispatch", "skill_enabled_before_dispatch", "thinking_explicit", "max_tokens_bound", "max_tokens_exceeded", "credential_invalid", "price_frozen"} {
 		t.Run(scenario, func(t *testing.T) {
 			dsn := os.Getenv("GLOWLOOM_TEST_MODEL_GATEWAY_DB_DSN")
 			if dsn == "" {
@@ -114,7 +114,7 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 					receipt_id,root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version,input_hash,kind,name,max_micros,status,result)
 					VALUES(?,?,?,'search','evidence','checkpoint',1,'v1',?,'tool','read_project_evidence',0,'completed',?::jsonb)`,
 					evidenceReceipt, root, segment, agent.Hash(raw), string(result)).Error)
-				if scenario == "evidence_changed" {
+				if scenario == "evidence_changed" || scenario == "evidence_implicit_changed" {
 					require.NoError(t, database.Exec("UPDATE workspace.project SET description='new source',revision=revision+1 WHERE id=?", p).Error)
 				}
 			}
@@ -190,13 +190,13 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 			})}
 			result, err := runtime.AgentModel(t.Context(), scope, id, raw, maximum)
 			require.NoError(t, err)
-			rejected := []string{"memory_changed", "evidence_changed", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "skill_disabled_before_dispatch", "thinking_explicit", "max_tokens_exceeded", "credential_invalid"}
+			rejected := []string{"memory_changed", "evidence_changed", "evidence_implicit_changed", "budget_rejected", "grant_revoked", "wrong_release", "params_tampered", "model_tampered", "tokens_tampered", "identity_revoked_before_send", "skill_disabled_before_dispatch", "thinking_explicit", "max_tokens_exceeded", "credential_invalid"}
 			if slices.Contains(rejected, scenario) {
 				require.Equal(t, agent.CallStatusFailed, result.Status)
 				if scenario == "memory_changed" {
 					require.JSONEq(t, `{"code":"project_memory_changed"}`, string(result.Result))
 				}
-				if scenario == "evidence_changed" {
+				if scenario == "evidence_changed" || scenario == "evidence_implicit_changed" {
 					require.JSONEq(t, `{"code":"project_evidence_changed"}`, string(result.Result))
 				}
 				require.Zero(t, sends)
@@ -251,7 +251,7 @@ func TestModelGatewayPersistsDialogueUsageAndAtomicSettlement(t *testing.T) {
 				require.EqualValues(t, 100000, snapshot.SettledCharge)
 				require.Zero(t, snapshot.PendingCommitment)
 				expectedEvidence := 1
-				if scenario == "evidence_current" {
+				if scenario == "evidence_current" || scenario == "evidence_implicit_current" {
 					expectedEvidence++
 				}
 				require.Len(t, snapshot.Evidence, expectedEvidence)

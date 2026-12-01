@@ -95,6 +95,7 @@ func buildBackendWorker(ctx context.Context, cfg config.Config, dbConn *db.Conne
 		}
 		context.AfterFunc(ctx, objects.Close)
 		registry := objects.Registry()
+		handlers[evidencepg.TextIndexTask] = agentwire.TextIndexHandler(dbConn.DB)
 		handlers[evidencepg.ScriptIndexTask] = agentwire.EvidenceIndexHandler(dbConn.DB, scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(dbConn.DB)))
 		var origins []string
 		for _, raw := range strings.Split(cfg.MediaResultAllowedOrigins, ",") {

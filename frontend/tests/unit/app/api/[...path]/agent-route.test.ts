@@ -18,6 +18,15 @@ afterEach(() => restoreGlobals());
 it.each([
   ["GET", `${base}/sessions`, "limit=20&cursor=next"],
   ["POST", `${base}/sessions`, ""],
+  [
+    "GET",
+    `projects/${id}/knowledge/sources`,
+    `cursor=${id}&limit=5&kind=project_text&status=ready&view=maintenance`,
+  ],
+  ["POST", `projects/${id}/knowledge/sources`, ""],
+  ["POST", `projects/${id}/knowledge/sources/${id}/publish`, ""],
+  ["POST", `projects/${id}/knowledge/sources/${id}/retry`, ""],
+  ["POST", `projects/${id}/knowledge/sources/${id}/withdraw`, ""],
   ["POST", `projects/${id}/knowledge/search`, ""],
   ["POST", `projects/${id}/knowledge/resolve-citation`, ""],
   ["GET", session, ""],
@@ -44,7 +53,11 @@ it.each([
       `http://localhost/api/${path}${query ? `?${query}` : ""}`,
       {
         method,
-        headers: { "X-Creation-Scope": id, "Content-Type": "application/json" },
+        headers: {
+          "X-Creation-Scope": id,
+          "Content-Type": "application/json",
+          ...(method === "POST" ? { "Idempotency-Key": id } : {}),
+        },
         ...(method === "POST" ? { body: '{"test":"input"}' } : {}),
       },
     );
@@ -59,8 +72,10 @@ it.each([
     expect(url.searchParams.toString()).toBe(query);
     expect(new Headers(init.headers).get("X-Creation-Scope")).toBe(id);
     expect(init.method).toBe(method);
-    if (method === "POST")
+    if (method === "POST") {
+      expect(new Headers(init.headers).get("Idempotency-Key")).toBe(id);
       expect(init.body?.toString()).toBe('{"test":"input"}');
+    }
   },
 );
 

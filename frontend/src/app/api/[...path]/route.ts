@@ -423,6 +423,16 @@ const identityRoutes: {
 // Explicit editor and catalog contracts; authorization remains with the backend.
 const editorCatalogRoutes: typeof identityRoutes = [
   {
+    pattern: `projects/${identityUUID}/knowledge/sources`,
+    methods: ["GET", "POST"],
+    query: ["cursor", "limit", "kind", "status", "view"],
+  },
+  {
+    pattern: `projects/${identityUUID}/knowledge/sources/${identityUUID}/(retry|publish|withdraw)`,
+    methods: ["POST"],
+    query: [],
+  },
+  {
     pattern: `projects/${identityUUID}/knowledge/(search|resolve-citation)`,
     methods: ["POST"],
     query: [],

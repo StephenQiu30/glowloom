@@ -83,6 +83,13 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 		if err := evidencepg.VerifyModelReceipts(tx, a.ID, a.OrgID, sid, pid, approved.SessionID, input.ProjectEvidenceReceipts); err != nil {
 			return err
 		}
+		current, err := evidencepg.RunContextCurrent(tx, a.ID, a.OrgID, sid, pid, approved.SessionID, approved.RootRunID)
+		if err != nil {
+			return err
+		}
+		if !current {
+			return evidencepg.ErrStale
+		}
 		root = approved.RootRunID
 
 		return nil

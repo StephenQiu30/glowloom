@@ -75,16 +75,22 @@ type ScriptChunk struct {
 
 // ScriptChunks deterministically segments text with a 200-character overlap.
 func ScriptChunks(r ScriptIndexRequest, source uuid.UUID, plain string) []ScriptChunk {
-	runes := []rune(plain)
 	var result []ScriptChunk
-	for start := 0; start < len(runes); start += 1000 {
+	walkTextChunks(plain, func(part, start, end int, body string) {
+		result = append(result, ScriptChunk{r.ProjectID, r.VersionID, source, part, start, end, body})
+	})
+	return result
+}
+
+func walkTextChunks(plain string, yield func(part, start, end int, body string)) {
+	runes := []rune(plain)
+	for start, part := 0, 1; start < len(runes); start, part = start+1000, part+1 {
 		end := min(len(runes), start+1200)
-		result = append(result, ScriptChunk{r.ProjectID, r.VersionID, source, len(result) + 1, start, end, string(runes[start:end])})
+		yield(part, start, end, string(runes[start:end]))
 		if end == len(runes) {
 			break
 		}
 	}
-	return result
 }
 
 // PublishScriptIndex activates a complete batch atomically under the owning

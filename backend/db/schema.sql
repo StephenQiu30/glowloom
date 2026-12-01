@@ -9969,6 +9969,78 @@ CREATE TABLE workspace.script_evidence_chunk (
 GRANT SELECT,INSERT,DELETE ON workspace.script_evidence_index TO glowloom_app;
 GRANT SELECT,INSERT ON workspace.script_evidence_chunk TO glowloom_app;
 
+-- Explicit use of a project library text. Only the editor-selected, processed
+-- version is visible. Version identifiers also distinguish a new grant after revocation.
+CREATE TABLE workspace.project_text_source (
+    id uuid PRIMARY KEY REFERENCES media.library_item(id) ON DELETE CASCADE,
+    project_id uuid NOT NULL REFERENCES workspace.project(id) ON DELETE CASCADE,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision>0),
+    candidate_version_id uuid,
+    published_version_id uuid,
+    withdrawn boolean NOT NULL DEFAULT false,
+    CHECK (NOT withdrawn OR published_version_id IS NULL)
+);
+CREATE INDEX project_text_sources_by_project ON workspace.project_text_source(project_id,id);
+CREATE TABLE workspace.project_text_version (
+    id uuid PRIMARY KEY,
+    source_id uuid NOT NULL REFERENCES workspace.project_text_source(id) ON DELETE CASCADE,
+    asset_revision bigint NOT NULL CHECK (asset_revision>0),
+    content_hash text NOT NULL CHECK (length(content_hash)=64),
+    parser_version smallint NOT NULL DEFAULT 1 CHECK (parser_version>0),
+    title text NOT NULL,
+    status text NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','indexing','ready','failed')),
+    failure text NOT NULL DEFAULT '',
+    attempt integer NOT NULL DEFAULT 1 CHECK (attempt>0),
+    requested_by uuid NOT NULL REFERENCES identity."user"(id),
+    UNIQUE (source_id,id)
+);
+ALTER TABLE workspace.project_text_source
+    ADD FOREIGN KEY (id,candidate_version_id) REFERENCES workspace.project_text_version(source_id,id) DEFERRABLE INITIALLY DEFERRED,
+    ADD FOREIGN KEY (id,published_version_id) REFERENCES workspace.project_text_version(source_id,id) DEFERRABLE INITIALLY DEFERRED;
+CREATE TABLE workspace.project_text_chunk (
+    version_id uuid NOT NULL REFERENCES workspace.project_text_version(id) ON DELETE CASCADE,
+    part integer NOT NULL CHECK (part>0),
+    start_pos integer NOT NULL CHECK (start_pos>=0),
+    end_pos integer NOT NULL CHECK (end_pos>start_pos),
+    body text NOT NULL CHECK (length(body)=end_pos-start_pos AND length(body)<=1200),
+    PRIMARY KEY(version_id,part)
+);
+CREATE TABLE workspace.project_text_command (
+    project_id uuid NOT NULL REFERENCES workspace.project(id) ON DELETE CASCADE,
+    actor_id uuid NOT NULL REFERENCES identity."user"(id),
+    request_key uuid NOT NULL,
+    request_hash text NOT NULL CHECK (length(request_hash)=64),
+    response jsonb NOT NULL,
+    PRIMARY KEY(project_id,actor_id,request_key)
+);
+GRANT SELECT,INSERT,UPDATE ON workspace.project_text_source,workspace.project_text_version TO glowloom_app;
+GRANT SELECT,INSERT,DELETE ON workspace.project_text_chunk TO glowloom_app;
+GRANT SELECT,INSERT ON workspace.project_text_command TO glowloom_app;
+
+-- Retire derived excerpts on withdrawal or replacement. The bounded current
+-- candidate and published version are the only versions whose text is retained.
+CREATE FUNCTION workspace.prune_project_text_chunks() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    DELETE FROM workspace.project_text_chunk c USING workspace.project_text_version v
+      WHERE c.version_id=v.id AND v.source_id=NEW.id
+      AND (NEW.withdrawn OR (v.id IS DISTINCT FROM NEW.candidate_version_id AND v.id IS DISTINCT FROM NEW.published_version_id));
+    RETURN NULL;
+END $$;
+CREATE TRIGGER prune_project_text_chunks AFTER UPDATE OF candidate_version_id,published_version_id,withdrawn ON workspace.project_text_source
+    FOR EACH ROW EXECUTE FUNCTION workspace.prune_project_text_chunks();
+
+-- A trip through the recycle bin ends the previous grant even after restore.
+CREATE FUNCTION workspace.revoke_library_text_source() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+    UPDATE workspace.project_text_source SET withdrawn=true,published_version_id=NULL,revision=revision+1
+      WHERE id=OLD.id AND NOT withdrawn;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION workspace.revoke_library_text_source() FROM PUBLIC;
+CREATE TRIGGER revoke_library_text_source AFTER UPDATE OF catalog_state,library_id ON media.library_item
+    FOR EACH ROW WHEN (OLD.catalog_state='active' AND (NEW.catalog_state<>'active' OR NEW.library_id<>OLD.library_id))
+    EXECUTE FUNCTION workspace.revoke_library_text_source();
+
 -- Current published project evidence. This projection reads the authoritative
 -- rows using the invoking role and requires consumers to authorize the project.
 CREATE VIEW workspace.current_project_evidence WITH (security_invoker=true) AS
@@ -10028,6 +10100,16 @@ WITH adopted_script AS NOT MATERIALIZED (
     FROM adopted_script v
     JOIN script.script_source s ON s.project_id=v.project_id AND s.org_id=v.org_id AND s.id=ANY(v.source_ids) AND s.status IN ('ready','completed')
     LEFT JOIN workspace.script_evidence_chunk c ON c.project_id=s.project_id AND c.version_id=v.id AND c.source_id=s.id
+    UNION ALL
+    SELECT s.project_id,'project_text',s.id,v.asset_revision,l.id,c.part,v.title,c.body,'',
+        c.start_pos::bigint,c.end_pos::bigint,'character',false,v.id::text
+    FROM workspace.project_text_source s
+    JOIN workspace.project_text_version v ON v.source_id=s.id AND v.id=s.published_version_id AND v.status='ready'
+    JOIN workspace.project_text_chunk c ON c.version_id=v.id
+    JOIN media.library_item i ON i.id=s.id AND i.catalog_state='active' AND i.plain_text IS NOT NULL AND i.purged_at IS NULL
+    JOIN media.library l ON l.id=i.library_id AND l.kind='project' AND l.project_id=s.project_id
+    JOIN workspace.project p ON p.id=s.project_id AND p.org_id=l.org_id AND NOT p.is_delete
+    WHERE NOT s.withdrawn
     UNION ALL
     SELECT e.project_id,'episode',e.id,e.revision,e.script_version_id,1,e.title,'',jsonb_build_array('第'||e.seq_no||'集')::text,
         e.span_start::bigint,e.span_end::bigint,'character',false,e.split_set_id::text FROM adopted_episodes e
