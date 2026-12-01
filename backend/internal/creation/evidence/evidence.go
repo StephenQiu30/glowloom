@@ -22,7 +22,12 @@ const (
 	MaxShotDecisions = 12
 )
 
-var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "episode", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+
+// EmbeddingKinds enumerates source kinds admitted by the existing project embedding policy.
+func EmbeddingKinds() []string {
+	return []string{"brief", "decision", "canvas_node", "storyboard_shot", "script_source", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+}
 
 // Query searches published sources or locates an exact object by stable ID.
 type Query struct {
@@ -30,7 +35,7 @@ type Query struct {
 	ShotID *uuid.UUID `json:"shot_id,omitempty"`
 	Kinds  []string   `json:"kinds,omitempty"`
 	Limit  int        `json:"limit,omitempty"`
-}
+} // @name ProjectEvidenceQuery
 
 // Normalize bounds retrieval work before accessing the project corpus.
 func (q Query) Normalize() (Query, error) {
@@ -57,6 +62,20 @@ func (q Query) Normalize() (Query, error) {
 		}
 	}
 	return q, nil
+}
+
+// AllowsEmbedding reports whether a normalized query can use an external embedding.
+func (q Query) AllowsEmbedding() bool {
+	if _, err := uuid.Parse(q.Text); q.ShotID != nil || err == nil {
+		return false
+	}
+	allowed := EmbeddingKinds()
+	for _, kind := range q.Kinds {
+		if !slices.Contains(allowed, kind) {
+			return false
+		}
+	}
+	return true
 }
 
 // Reference pins the exact authorized excerpt. Part is one-based.
@@ -90,7 +109,7 @@ type Item struct {
 	End          *int64     `json:"end,omitempty"`
 	PositionUnit string     `json:"position_unit,omitempty"`
 	Draft        bool       `json:"draft,omitempty"`
-}
+} // @name ProjectEvidenceItem
 
 // Result distinguishes an empty search, ambiguous names and an outdated locator.
 type Result struct {
@@ -99,4 +118,4 @@ type Result struct {
 	Status             string `json:"status"`
 	Items              []Item `json:"items"`
 	ScriptIndexPending bool   `json:"script_index_pending,omitempty"`
-}
+} // @name ProjectEvidenceResult

@@ -215,8 +215,8 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	token := "isolated-project-rag-business-token"
 	router := gin.New()
 	b.BusinessHandler(token).Register(router)
-	invoke := func(query, id string) (int, evidence.Result) {
-		raw, _ := json.Marshal(evidence.Query{Text: query, Kinds: []string{"canvas_node"}})
+	invokeQuery := func(query evidence.Query, id string) (int, evidence.Result) {
+		raw, _ := json.Marshal(query)
 		in := agent.CallInput{Grant: grant, Call: agent.CallIdentity{TaskID: "rag", CallID: id, CheckpointID: "verified", Attempt: 1, ContractVersion: "v1", InputHash: agent.Hash(raw)}, Input: raw}
 		body, _ := json.Marshal(in)
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/internal/agent-business/tools/"+evidence.SearchTool+"/execute", bytes.NewReader(body))
@@ -233,6 +233,13 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 			require.NoError(t, json.Unmarshal(receipt.Result, &result))
 		}
 		return w.Code, result
+	}
+	episodeStatus, local := invokeQuery(evidence.Query{Text: "尚无原文的分集描述", Kinds: []string{"episode"}}, "lexical-episode")
+	require.Equal(t, http.StatusOK, episodeStatus)
+	require.Equal(t, "lexical", local.RetrievalMode)
+	require.Equal(t, 2, sends, "episode locators stay inside the project even with a funded embedding policy")
+	invoke := func(query, id string) (int, evidence.Result) {
+		return invokeQuery(evidence.Query{Text: query, Kinds: []string{"canvas_node"}}, id)
 	}
 	check := func(query, id string, want bool) {
 		t.Helper()

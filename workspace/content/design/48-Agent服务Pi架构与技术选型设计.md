@@ -1,6 +1,6 @@
 # Agent 服务 Pi 架构与技术选型设计
 
-本页维护织光新 Agent 服务的技术合同。[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)确认以 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 pgvector 从头设计。[完整选型](#agent-stack-contract)及[上下文与记忆](#agent-context-and-memory)从业务需求推导，[迁移起点](#agent-implementation-baseline)用于存量盘点。创作业务合同由[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)维护。
+本页维护织光新 Agent 服务的技术合同。按需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)，以 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus 从头设计。[完整选型](#agent-stack-contract)及[上下文与记忆](#agent-context-and-memory)从业务需求推导，[迁移起点](#agent-implementation-baseline)用于存量盘点。创作业务合同由[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)维护。
 
 ## 1. 设计目标、约束与对应规格
 
@@ -81,7 +81,7 @@ PoC 验收的是这套 Pi 服务能否正确解析剧本、跨集取证、生成
 
 ## 3. 备选方案与取舍
 
-本设计沿用需求33已确认的 Pi 角色循环、Vercel AI SDK 模型网关、Mastra MCP 工具连接及 Temporal 长任务调度。PostgreSQL 和 pgvector 的项目证据边界见设计50。一次结构化生成、带 Skill 的单主 Agent、按需委派的多 Agent 均可在此合同内做同题比较。AI SDK ToolLoopAgent 与 LangGraph.js 是重新评估循环或可中断图时的候选。保留同模型、同预算和同题的对照结果，再决定是否变更既有选型。[选型来源](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · [项目检索设计](50-创作项目知识库设计.md)
+本设计沿用需求33已确认的 Pi 角色循环、Vercel AI SDK 模型网关、Mastra MCP 工具连接及 Temporal 长任务调度。PostgreSQL 和 Milvus 的项目证据边界见设计50。一次结构化生成、带 Skill 的单主 Agent、按需委派的多 Agent 均可在此合同内做同题比较。AI SDK ToolLoopAgent 与 LangGraph.js 是重新评估循环或可中断图时的候选。保留同模型、同预算和同题的对照结果，再决定是否变更既有选型。[选型来源](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · [项目检索设计](50-创作项目知识库设计.md)
 
 ## 4. 详细设计
 
@@ -114,7 +114,7 @@ flowchart LR
   C <-->|"原消息、区间摘要与显式偏好"| PG[("PostgreSQL · Agent 数据")]
   WK -->|"产物引用与用户进度投影"| PG
   WK -->|"按原操作提交或查询"| Media
-  MCP --> K[("项目证据 · PostgreSQL + pgvector")]
+  MCP --> K[("项目证据 · PostgreSQL + Milvus")]
   H -.-> O["OpenTelemetry / Langfuse"]
 ```
 
@@ -133,7 +133,7 @@ Go 接收作品与资金写入，Canvas/Yjs 计算协作变更，Agent 保存会
 | 多 Agent 与长任务 | `@earendil-works/pi-agent-core`、Temporal 服务与 TypeScript SDK | Producer 和专家以 Pi 执行。短问答可直接完成。带人工审批、供应商回调或需跨进程恢复的流程由 Temporal 推进，Worker 在有界 Activity 中运行专家、调用模型网关和受权业务工具。 |
 | 网关与资金 | Agent AI 运行时网关、Go 模型目录及钱包 | Agent 选路并派发模型和异步媒体任务，归集可信用量、编排结算。Go 发布目录与价格，唯一写钱包。当前供应商派发仍在 Go，已接入的 Agent 视频 Token 预估仅覆盖计量。 |
 | 持久化与记忆 | PostgreSQL 18、受限 `agent` schema、Kysely、`pg`、Zod | 应用库保存原始消息、独立的压缩摘要、显式偏好、资源快照、业务引用与用户进度投影。SSE 按应用库序号续传。Temporal 历史负责长流程重放。两者以稳定运行身份关联。应用表结构归 `backend/db/schema.sql`，Temporal 内部存储独立管理。 |
-| 项目知识与私有画布 | Go 创作与证据域、PostgreSQL + pgvector、Canvas/Yjs、对象存储 | 按权限检索分集事实、来源修订和原文。向量模型经统一网关调用并固定发布版本，基准模型沿用已确认的豆包 embedding。创作落入私有画布，Go 提交画布修订并返回实际节点，媒体字节存对象存储。 |
+| 项目知识与私有画布 | Go 创作与证据域、PostgreSQL + Milvus、Canvas/Yjs、对象存储 | 按权限检索分集事实、来源修订和原文。向量模型经统一网关调用并固定发布版本，基准模型沿用已确认的豆包 embedding。创作落入私有画布，Go 提交画布修订并返回实际节点，媒体字节存对象存储。 |
 | Skill 市场 | 声明式 `SKILL.md`、静态附件、内容摘要、平台工具白名单 | 用户手选或接受推荐。第三方可自助公开发布声明式包。织光独立编写参考 BeefTV 的自有规则、Skill 和验收样例，Go 在实际调用时核验工具权限。 |
 | 质量与观测 | Jest、独立内容评分器、Pino、OpenTelemetry、自托管 Langfuse | 解析评事实及有原文依据的事实 F1，检索评 Recall@6、MRR 及无答案误报，分镜建议由创作者盲评。运行回归检查审批、恢复和画布交付。Langfuse 用于追踪与获准样例分析。[评测设计](50-创作项目知识库设计.md#parse-content-evals) |
 
@@ -269,7 +269,7 @@ Agent Skills 规范中的 `allowed-tools` 为实验字段，作者填写的版�
 | 任务和已确认约束 | Agent 记录当前目标、创作者确认的约束、未解决问题与来源消息。报价、审批、资金和产物状态从 Go 权威读取 | 任务目标、当前选区、固定约束和必要工具协议属于保留内容。审批状态只由业务回执确定 |
 | 对话摘要 | Agent PostgreSQL，按会话和消息序号区间保存可重建的派生记录 | 摘要只覆盖已结束的旧区间，保留来源引用。可按访问权重新生成。摘要与覆盖的原文在同一请求里去重 |
 | 持久偏好 | Agent PostgreSQL，用户明确保存，用户范围或明确的项目范围 | 支持查看、编辑、删除；装配当前范围的有效偏好。当前操作的明确要求优先于一般偏好。跨项目只带明确保存为通用的偏好 |
-| 作品知识 | Go 项目证据服务和 PostgreSQL，pgvector 保存可重建向量 | 按当前授权读取项目事实、来源修订与准确摘录。用户批准采用前，AI 建议保持草稿身份。详情见[设计50](50-创作项目知识库设计.md#project-vector-retrieval) |
+| 作品知识 | Go 项目证据服务和 PostgreSQL，Milvus 保存可重建向量 | 按当前授权读取项目事实、来源修订与准确摘录。用户批准采用前，AI 建议保持草稿身份。详情见[设计50](50-创作项目知识库设计.md#project-vector-retrieval) |
 | 工作流状态 | Temporal 执行历史、应用 PostgreSQL 用户可见投影与 Go 业务回执 | Temporal 保存流程控制和指向记录的引用。恢复活动先查原回执与当前权限，再重新装配必要上下文 |
 
 装配顺序为平台指令及本轮授权工具、当前用户请求与选区、任务约束、授权项目证据、有效偏好、旧轮摘要与最近完整轮次。在调用前生成模型专属输入预算，扣除预留输出、推理占用及协议安全余量。计数涵盖指令、Skill、工具 Schema、工具返回、附件和多模态内容。使用网关提供的已校验模型限制，按模型可用的计数器或保守估算计算，并以实际用量校准。证据不足时缩小查询范围或请创作者补资料。预算不足时优先缩短低相关证据和历史，也可拆分长文档任务；仍超限时提供缩小范围的提示。运行中的调用保留成对的工具调用和返回及协议连续性。

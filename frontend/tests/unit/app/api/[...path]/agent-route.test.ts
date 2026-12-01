@@ -18,6 +18,8 @@ afterEach(() => restoreGlobals());
 it.each([
   ["GET", `${base}/sessions`, "limit=20&cursor=next"],
   ["POST", `${base}/sessions`, ""],
+  ["POST", `projects/${id}/knowledge/search`, ""],
+  ["POST", `projects/${id}/knowledge/resolve-citation`, ""],
   ["GET", session, ""],
   ["GET", `${session}/runs`, "limit=20&cursor=next"],
   ["POST", `${session}/runs`, ""],
@@ -90,6 +92,25 @@ it("Agent proxy rejects ownership overrides, repeated queries and unsupported wr
       )
     ).status,
   ).toBe(404);
+  const knowledge = `projects/${id}/knowledge/search`;
+  expect(
+    (
+      await GET(
+        new Request(`http://localhost/api/${knowledge}`),
+        context(knowledge),
+      )
+    ).status,
+  ).toBe(405);
+  expect(
+    (
+      await POST(
+        new Request(`http://localhost/api/${knowledge}?project_id=${id}`, {
+          method: "POST",
+        }),
+        context(knowledge),
+      )
+    ).status,
+  ).toBe(422);
   expect(fetcher).not.toHaveBeenCalled();
 });
 

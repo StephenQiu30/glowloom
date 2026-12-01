@@ -21,6 +21,7 @@ import * as logCenter from "./logCenter";
 import * as projectCopies from "./projectCopies";
 import * as agent from "./agent";
 import * as bible from "./bible";
+import * as projectKnowledge from "./projectKnowledge";
 import * as projectMemory from "./projectMemory";
 import * as settings from "./settings";
 import * as promptEditor from "./promptEditor";
@@ -49,6 +50,7 @@ export default {
   projectCopies,
   agent,
   bible,
+  projectKnowledge,
   projectMemory,
   settings,
   promptEditor,

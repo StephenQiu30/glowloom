@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -16,9 +15,9 @@ import (
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 )
 
-const searchableEvidenceKinds = `["brief","decision","canvas_node","storyboard_shot","script_source","scene","script_line","character","location","prop","media","transcript"]`
+const searchableEvidenceKinds = `["brief","decision","canvas_node","storyboard_shot","script_source","episode","scene","script_line","character","location","prop","media","transcript"]`
 
-const readableEvidenceKinds = `["brief","decision","canvas_node","storyboard_shot","shot_decision","script_source","scene","script_line","character","location","prop","media","transcript"]`
+const readableEvidenceKinds = `["brief","decision","canvas_node","storyboard_shot","shot_decision","script_source","episode","scene","script_line","character","location","prop","media","transcript"]`
 
 func evidenceTools() []toolBinding {
 	return []toolBinding{
@@ -65,22 +64,9 @@ func authorizeEvidence(ctx context.Context, tx *gorm.DB, scope domain.Scope) err
 }
 
 func lexicalEvidence(ctx context.Context, tx *gorm.DB, s domain.Scope, q evidence.Query) (evidence.Result, error) {
-	result, err := evidencepg.Search(tx, s.ProjectID, q)
+	result, err := evidencepg.SearchWithScriptIndex(ctx, tx, s.ActorID, s.OrgID, s.ProjectID, q)
 	if errors.Is(err, evidence.ErrInvalid) {
 		return evidence.Result{}, domain.ErrInvalid
 	}
-	if err != nil || q.ShotID != nil {
-		return result, err
-	}
-	version, err := evidencepg.PendingScriptIndex(tx, s.ProjectID)
-	if err != nil {
-		return evidence.Result{}, err
-	}
-	if version != uuid.Nil {
-		result.ScriptIndexPending = true
-		if err := evidencepg.ScheduleScriptIndex(ctx, tx, evidencepg.ScriptIndexRequest{ActorID: s.ActorID, OrgID: s.OrgID, ProjectID: s.ProjectID, VersionID: version}, time.Now()); err != nil {
-			return evidence.Result{}, err
-		}
-	}
-	return result, nil
+	return result, err
 }

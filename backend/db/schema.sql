@@ -9977,11 +9977,14 @@ WITH adopted_script AS NOT MATERIALIZED (
     SELECT s.project_id,s.org_id,v.id,v.version_no,v.source_ids
     FROM script.project_state s
     JOIN script.script_version v ON v.id=s.adopted_version_id AND v.project_id=s.project_id AND v.org_id=s.org_id
-), scenes AS NOT MATERIALIZED (
-    SELECT s.project_id,s.org_id,s.id,s.scene_key,s.heading,s.location_text,s.time_of_day,s.span_start,s.span_end,e.id AS episode_id,h.version_no
+), adopted_episodes AS NOT MATERIALIZED (
+    SELECT e.*
     FROM adopted_script v
     JOIN script.version_head sh ON sh.version_id=v.id AND sh.project_id=v.project_id AND sh.org_id=v.org_id
     JOIN script.episode e ON e.script_version_id=v.id AND e.split_set_id=sh.confirmed_split_set_id AND e.project_id=v.project_id AND e.org_id=v.org_id AND NOT e.is_delete
+), scenes AS NOT MATERIALIZED (
+    SELECT s.project_id,s.org_id,s.id,s.scene_key,s.heading,s.location_text,s.time_of_day,s.span_start,s.span_end,e.id AS episode_id,h.version_no
+    FROM adopted_episodes e
     JOIN script.episode_structure h ON h.id=e.confirmed_structure_id AND h.episode_id=e.id AND h.project_id=e.project_id AND h.org_id=e.org_id
     JOIN script.scene s ON s.episode_structure_id=h.id AND s.project_id=h.project_id AND s.org_id=h.org_id
 ), source_rows(project_id, kind, id, revision, parent_id, part, title, body, aliases, start_pos, end_pos, position_unit, draft, identity_version) AS (
@@ -10026,6 +10029,9 @@ WITH adopted_script AS NOT MATERIALIZED (
     FROM adopted_script v
     JOIN script.script_source s ON s.project_id=v.project_id AND s.org_id=v.org_id AND s.id=ANY(v.source_ids) AND s.status IN ('ready','completed')
     LEFT JOIN workspace.script_evidence_chunk c ON c.project_id=s.project_id AND c.version_id=v.id AND c.source_id=s.id
+    UNION ALL
+    SELECT e.project_id,'episode',e.id,e.revision,e.script_version_id,1,e.title,'',jsonb_build_array('第'||e.seq_no||'集')::text,
+        e.span_start::bigint,e.span_end::bigint,'character',false,e.split_set_id::text FROM adopted_episodes e
     UNION ALL
     SELECT s.project_id,'scene',s.scene_key,s.version_no,s.episode_id,1,s.heading,concat_ws(' ',s.location_text,s.time_of_day),'',
         s.span_start::bigint,s.span_end::bigint,'character',false,s.id::text FROM scenes s

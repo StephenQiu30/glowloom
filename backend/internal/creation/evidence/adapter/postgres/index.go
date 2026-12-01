@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
@@ -30,6 +31,26 @@ func (r ScriptIndexRequest) BusinessID() string {
 // ScheduleScriptIndex inserts an idempotent task without blocking for object reads.
 func ScheduleScriptIndex(ctx context.Context, tx *gorm.DB, r ScriptIndexRequest, now time.Time) error {
 	return taskruntime.EnqueueReference(ctx, tx, ScriptIndexTask, r.BusinessID(), now, r)
+}
+
+// SearchWithScriptIndex searches an authorized project and queues missing source text
+// in the caller's transaction, so both human and Agent readers see the same coverage.
+func SearchWithScriptIndex(ctx context.Context, tx *gorm.DB, actor, org, project uuid.UUID, q evidence.Query) (evidence.Result, error) {
+	result, err := Search(tx, project, q)
+	if err != nil || q.ShotID != nil {
+		return result, err
+	}
+	version, err := PendingScriptIndex(tx, project)
+	if err != nil {
+		return evidence.Result{}, err
+	}
+	if version != uuid.Nil {
+		result.ScriptIndexPending = true
+		if err := ScheduleScriptIndex(ctx, tx, ScriptIndexRequest{ActorID: actor, OrgID: org, ProjectID: project, VersionID: version}, time.Now()); err != nil {
+			return evidence.Result{}, err
+		}
+	}
+	return result, nil
 }
 
 // PendingScriptIndex locates an old adopted version that still needs indexing.

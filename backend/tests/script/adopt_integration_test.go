@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
@@ -37,12 +38,27 @@ func TestScriptAdoptPGFirstFormalPublicationReplayAndMissingOwnerPreservesOldFac
 	if err != nil {
 		t.Fatal(err)
 	}
+	episodes := evidence.Query{Text: "第1集", Kinds: []string{"episode"}}
+	unpublished, err := evidencepg.Search(db, pid, episodes)
+	require.NoError(t, err)
+	require.Empty(t, unpublished.Items)
 	adopt := app.NewAdoptService(store, time.Now)
 	command := app.AdoptCommand{ProjectID: pid, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(), ExpectedRevision: 2, ExpectedSplitRevision: 1}
 	first, err := adopt.Adopt(t.Context(), scriptActor(actor), command)
 	if err != nil || !first.Changed || first.ScriptRevision != 3 || first.ProjectRevision != 4 || first.SplitSetID != formal.SplitSetID || first.PreviousVersionID != nil || len(first.Mappings) != 1 || first.Mappings[0].InheritStatus != "not_inherited" {
 		t.Fatal("first real adopted content", first, err)
 	}
+	found, err := evidencepg.Search(db, pid, episodes)
+	require.NoError(t, err)
+	require.Len(t, found.Items, 1)
+	episode := found.Items[0]
+	require.Equal(t, formal.Episodes[0].ID, episode.ID)
+	require.Equal(t, &saved.VersionID, episode.ParentID)
+	require.Equal(t, "character", episode.PositionUnit)
+	require.NotNil(t, episode.Start)
+	require.NotNil(t, episode.End)
+	require.EqualValues(t, 0, *episode.Start)
+	require.EqualValues(t, len([]rune(input.Sources[0].Document.Content[0].Content[0].Text)), *episode.End)
 	ref := evidencepg.ScriptIndexRequest{ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: pid, VersionID: saved.VersionID}
 	var job taskruntime.Job
 	if err := db.Raw("SELECT kind,business_id,reference FROM infra.task_work WHERE kind=? AND business_id=?", evidencepg.ScriptIndexTask, ref.BusinessID()).Scan(&job).Error; err != nil || len(job.Reference) == 0 {
@@ -98,6 +114,9 @@ func TestScriptAdoptPGFirstFormalPublicationReplayAndMissingOwnerPreservesOldFac
 	if err != nil || current.State.Revision != 5 || current.State.AdoptedVersionID == nil || *current.State.AdoptedVersionID != saved.VersionID {
 		t.Fatal("old adopted facts changed", current, err)
 	}
+	stillCurrent, err := evidencepg.Read(db, pid, episode.Reference)
+	require.NoError(t, err)
+	require.Equal(t, []evidence.Item{episode}, stillCurrent.Items)
 	var count int64
 	if err := owner.Raw(`SELECT count(*) FROM script.review_command WHERE project_id=? AND action='adopt'`, pid).Scan(&count).Error; err != nil || count != 2 {
 		t.Fatal("missing owner wrote receipt", count, err)
@@ -108,8 +127,59 @@ func TestScriptAdoptPGFirstFormalPublicationReplayAndMissingOwnerPreservesOldFac
 	if _, err := index(t.Context(), job); err != nil {
 		t.Fatal("late job should finish without reactivating the old version", err)
 	}
+	withdrawnEpisode, err := evidencepg.Read(db, pid, episode.Reference)
+	require.NoError(t, err)
+	require.Equal(t, "unavailable", withdrawnEpisode.Status)
+	require.Empty(t, withdrawnEpisode.Items)
 	removed, err := evidencepg.Read(db, pid, result.Items[0].Reference)
 	if err != nil || removed.Status != "unavailable" || len(removed.Items) != 0 {
 		t.Fatal("old indexed text was still visible", removed, err)
+	}
+}
+
+func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
+	db, owner := scriptTestDB(t)
+	actor, project := scriptActorProject(t, owner)
+	store := scriptStore(db)
+	ctx := t.Context()
+	sources := app.NewSourceService(store, &sourceObjects{data: make(map[string][]byte)}, time.Now)
+	_, input := sourceCommand()
+	input.ProjectID = project
+	input.Sources[0].Status = domain.SourceStatusReady
+	firstText, secondText := "姐姐拿着戒指💍。", "弟弟接过了戒指。"
+	input.Sources[0].Document.Content[0].Content[0].Text = firstText + secondText
+	saved, err := sources.Write(ctx, scriptActor(actor), input)
+	require.NoError(t, err)
+	split := len([]rune(firstText))
+	formal, err := store.ConfirmSplit(ctx, scriptActor(actor), app.SplitCommand{
+		ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(),
+		ExpectedRevision: 1, CandidateSetID: saved.SplitSetID, Boundaries: []domain.EpisodeBoundary{
+			{SeqNo: 1, Title: "旧约", Start: 0, End: split},
+			{SeqNo: 2, Title: "归还", Start: split, End: split + len([]rune(secondText))},
+		},
+	}, time.Now().UTC())
+	require.NoError(t, err)
+	_, err = app.NewAdoptService(store, time.Now).Adopt(ctx, scriptActor(actor), app.AdoptCommand{
+		ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(),
+		ExpectedRevision: formal.ScriptRevision, ExpectedSplitRevision: formal.SplitRevision,
+	})
+	require.NoError(t, err)
+	require.Len(t, formal.Episodes, 2)
+	for _, label := range []string{"第2集", "归还", formal.Episodes[1].ID.String()} {
+		result, err := evidencepg.Search(db, project, evidence.Query{Text: label, Kinds: []string{"episode"}})
+		require.NoError(t, err)
+		require.Len(t, result.Items, 1)
+		item := result.Items[0]
+		require.Equal(t, formal.Episodes[1].ID, item.ID)
+		require.Equal(t, &saved.VersionID, item.ParentID)
+		require.NotNil(t, item.Start)
+		require.NotNil(t, item.End)
+		require.Equal(t, secondText, string([]rune(firstText + secondText)[*item.Start:*item.End]))
+	}
+	missing, err := evidencepg.MissingPassages(db, evidencepg.Policy{ProjectID: project, ReleaseID: uuid.New()})
+	require.NoError(t, err)
+	require.NotEmpty(t, missing)
+	for _, passage := range missing {
+		require.NotEqual(t, "episode", passage.Kind)
 	}
 }

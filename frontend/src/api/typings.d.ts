@@ -4781,6 +4781,42 @@ declare namespace API {
     update_time?: string;
   };
 
+  type ProjectEvidenceCitation = {
+    id: string;
+    kind: string;
+    part?: number;
+    version: string;
+  };
+
+  type ProjectEvidenceItem = {
+    draft?: boolean;
+    end?: number;
+    excerpt?: string;
+    id?: string;
+    kind?: string;
+    parent_id?: string;
+    part?: number;
+    position_unit?: string;
+    revision?: number;
+    start?: number;
+    title?: string;
+    version?: string;
+  };
+
+  type ProjectEvidenceQuery = {
+    kinds?: string[];
+    limit?: number;
+    query?: string;
+    shot_id?: string;
+  };
+
+  type ProjectEvidenceResult = {
+    items?: ProjectEvidenceItem[];
+    retrieval_mode?: string;
+    script_index_pending?: boolean;
+    status?: string;
+  };
+
   type ProjectFolderChangeResponse = {
     folder?: ProjectFolderResponse;
     placement?: ProjectFolderPlacementResponse;
@@ -5400,6 +5436,11 @@ declare namespace API {
     iid: string;
   };
 
+  type resolveProjectCitationParams = {
+    /** 项目 UUID */
+    pid: string;
+  };
+
   type resolvePromptSubmissionParams = {
     /** 项目 */
     pid: string;
@@ -5730,6 +5771,11 @@ declare namespace API {
   type ScalarSpan = {
     end?: number;
     start?: number;
+  };
+
+  type searchProjectKnowledgeParams = {
+    /** 项目 UUID */
+    pid: string;
   };
 
   type SecurityEventPageView = {

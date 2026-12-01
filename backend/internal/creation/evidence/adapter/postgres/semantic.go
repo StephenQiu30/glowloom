@@ -105,7 +105,10 @@ type Passage struct {
 }
 
 const passageText = "concat_ws(E'\\n',kind,nullif(title,''),nullif(aliases,''),nullif(excerpt,''))"
-const eligible = "kind<>'shot_decision' AND (title<>'' OR excerpt<>'') AND (kind<>'script_source' OR excerpt<>'')"
+
+// New evidence kinds are lexical-only until their external embedding use is approved.
+const eligible = `kind IN ?
+ AND (title<>'' OR excerpt<>'') AND (kind<>'script_source' OR excerpt<>'')`
 const currentJoin = "e.project_id=v.project_id AND e.kind=v.kind AND e.id=v.id AND e.part=v.part AND e.version=v.version"
 
 // MissingPassages enumerates a bounded batch. Only source locators survive the worker step.
@@ -114,7 +117,7 @@ func MissingPassages(tx *gorm.DB, p Policy) ([]Passage, error) {
 	const cursor = "e.kind||'/'||e.id::text||'/'||lpad(e.part::text,5,'0')"
 	err := tx.Raw(`SELECT e.kind,e.id,e.part,e.version,`+cursor+` AS cursor,`+passageText+` AS text FROM workspace.current_project_evidence e
  WHERE project_id=? AND `+eligible+` AND NOT EXISTS(SELECT 1 FROM workspace.evidence_embedding v WHERE `+currentJoin+` AND v.release_id=? AND v.profile=?)
- ORDER BY ((`+cursor+`) <= ?),cursor LIMIT 16`, p.ProjectID, p.ReleaseID, Profile, p.ScanCursor).Scan(&out).Error
+ ORDER BY ((`+cursor+`) <= ?),cursor LIMIT 16`, p.ProjectID, evidence.EmbeddingKinds(), p.ReleaseID, Profile, p.ScanCursor).Scan(&out).Error
 	return out, err
 }
 
@@ -127,7 +130,7 @@ func PublishVector(tx *gorm.DB, p Policy, ref evidence.Reference, vector []float
 	return tx.Exec(`INSERT INTO workspace.evidence_embedding(project_id,release_id,profile,kind,id,part,version,embedding)
  SELECT project_id,?,?,kind,id,part,version,?::public.vector FROM workspace.current_project_evidence
  WHERE project_id=? AND kind=? AND id=? AND part=? AND version=? AND `+eligible+` ON CONFLICT DO NOTHING`,
-		p.ReleaseID, Profile, string(encoded), p.ProjectID, ref.Kind, ref.ID, ref.Part, ref.Version).Error
+		p.ReleaseID, Profile, string(encoded), p.ProjectID, ref.Kind, ref.ID, ref.Part, ref.Version, evidence.EmbeddingKinds()).Error
 }
 
 // PruneVectors removes dropped sources and generations outside an active cutover.
@@ -149,7 +152,7 @@ func HybridSearch(tx *gorm.DB, p Policy, q evidence.Query, vector []float32) (ev
 	if err != nil || lexical.Exact || !p.QueryReady() || len(vector) == 0 {
 		return original, err
 	}
-	if _, err := uuid.Parse(q.Text); err == nil || q.ShotID != nil {
+	if !q.AllowsEmbedding() {
 		return original, nil
 	}
 	data, err := json.Marshal(vector)
@@ -157,7 +160,7 @@ func HybridSearch(tx *gorm.DB, p Policy, q evidence.Query, vector []float32) (ev
 		return original, err
 	}
 	base := tx.Table("workspace.current_project_evidence AS e").Joins("JOIN workspace.evidence_embedding AS v ON "+currentJoin).
-		Where("e.project_id=? AND v.release_id=? AND v.profile=? AND e.kind<>?", p.ProjectID, *p.ActiveReleaseID, Profile, "shot_decision")
+		Where("e.project_id=? AND v.release_id=? AND v.profile=? AND e.kind IN ?", p.ProjectID, *p.ActiveReleaseID, Profile, evidence.EmbeddingKinds())
 	if len(q.Kinds) > 0 {
 		base = base.Where("e.kind IN ?", q.Kinds)
 	}

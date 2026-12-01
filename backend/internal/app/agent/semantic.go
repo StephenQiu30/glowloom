@@ -32,11 +32,8 @@ func (b *Boundary) searchEvidence(ctx context.Context, in domain.CallInput) (dom
 			return err
 		}
 		lexical, err := lexicalEvidence(ctx, tx, s, q)
-		if err != nil || lexical.Exact || q.ShotID != nil || b.gateway == nil || b.gateway.Provider == nil {
+		if err != nil || lexical.Exact || !q.AllowsEmbedding() || b.gateway == nil || b.gateway.Provider == nil {
 			return err
-		}
-		if _, err := uuid.Parse(q.Text); err == nil {
-			return nil
 		}
 		p, err = evidencepg.ReadPolicy(tx, s.ProjectID)
 		return err

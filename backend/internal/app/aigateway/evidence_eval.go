@@ -202,8 +202,7 @@ func (r *Runtime) EvaluateEvidence(ctx context.Context, project, actor, trial uu
 		}
 		lexTime := time.Since(start)
 		hybrid = lexical
-		_, parseErr := uuid.Parse(q.Text)
-		if !lexical.Exact && parseErr != nil {
+		if !lexical.Exact && q.AllowsEmbedding() {
 			key := "rag/eval/" + trial.String() + "/" + domain.Digest([]byte(c.ID))
 			callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			v, err := r.EmbedEvidence(callCtx, p, policyActor(p), p.ReleaseID, "query", q.Text, key, check)

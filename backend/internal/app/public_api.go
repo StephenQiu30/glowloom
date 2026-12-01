@@ -183,6 +183,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	workspacehttp.NewProjectBudgetHandler(workspaceapp.NewProjectBudgetQuery(aigateway.Defaults{Runtime: gatewayRuntime})).Register(protected)
 	workspacehttp.NewProjectLifecycleHandler(workspaceapp.NewProjectLifecycle(workspaceStore, time.Now)).Register(protected)
 	workspacehttp.RegisterProjectMemory(protected, workspaceapp.NewProjectMemories(workspaceStore, time.Now))
+	workspacehttp.RegisterProjectKnowledge(protected, workspacewire.NewProjectKnowledge(database))
 	workspacehttp.NewProjectCreationRecoveryHandler(workspaceapp.NewProjectCreationRecoveryQuery(workspaceStore)).Register(protected)
 	copies := copywire.ProvideProjectCopyStoreWithObjects(database, mediawire.NewMediaScopeAccess)
 	transfers := mediawire.ProvideRoutedMediaTransferStore(database)

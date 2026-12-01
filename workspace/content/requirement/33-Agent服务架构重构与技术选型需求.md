@@ -40,7 +40,7 @@
 
 **解决方向。** 按项目和来源修订沉淀结构化事实与原文定位。先查当前镜头和明确实体，再用词法与语义检索补证。保持已采用版本、私人草案和模型推断各自的来源。证据不足时明确指出缺哪一段，创作者可以打开原文并改稿。
 
-**对应设计。** Go 项目证据服务统一授权与回源，PostgreSQL 持有关系和出处，pgvector 补充语义召回。[项目知识与向量检索设计](../design/50-创作项目知识库设计.md#project-vector-retrieval) · [向量方案取舍](../research/11-创作项目知识库向量检索技术选型调研.md)
+**对应设计。** Go 项目证据服务统一授权与回源，PostgreSQL 持有关系和出处，Milvus 承担外部向量索引和语义召回。[项目知识与向量检索设计](../design/50-创作项目知识库设计.md#project-vector-retrieval) · [向量方案取舍](../research/11-创作项目知识库向量检索技术选型调研.md)
 
 #### 1.5 流程跑完也可能给出不可采用的结果
 
@@ -56,7 +56,7 @@
 
 ### 2. 当前决定与待验证的取舍
 
-- **当前决定。** 按业务问题从头设计。选用 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 pgvector。框架能力以官方资料核实。已有源码和历史记录用于迁移与兼容盘点。[确认来源](#src-agv2-11) · [Pi、LangChain、LangGraph 对照](../research/01-Agent服务架构与技术选型调研.md#pi-langchain-langgraph)
+- **当前决定。** 按业务问题从头设计。选用 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus。框架能力以官方资料核实。已有源码和历史记录用于迁移与兼容盘点。[运行时确认](#src-agv2-11) · [向量库变更](#src-agv2-12) · [Pi、LangChain、LangGraph 对照](../research/01-Agent服务架构与技术选型调研.md#pi-langchain-langgraph)
 - **仍待验证。** 长对话摘要能否稳定保留关键约束，语义检索能否在项目授权范围内补足词法缺失，需用开发集及封存集验证。具体阈值、存量交接和 Langfuse 部署安排分别进入设计或执行计划。[验证安排](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc)
 
 ## 3. 软件需求规格（SRS）
@@ -221,5 +221,9 @@ BR-AGV2-01 保持公共接口、SSE、剧本、分镜、画布、审批与计费
 用户确认选型为 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 pgvector，要求补齐技术选型、向量数据库调研及与 LangChain、LangGraph 的对照，明确上下文管理、对话记忆、压缩和知识库如何落实。用户进一步说明「源码并不可靠，我们需要从头开始」。
 
 新服务以创作需求、官方技术资料与可重跑的 PoC 为设计依据。已有实现的兼容和迁移另行盘点。继续遵循既有的创作原则：短剧为首条验收场景，输出优先保证质量，项目知识独立授权，来源可核对，创作者可编辑，付费生成须明确确认。框架能力及建议见[研究01](../research/01-Agent服务架构与技术选型调研.md#pi-langchain-langgraph)和[研究11](../research/11-创作项目知识库向量检索技术选型调研.md)。
+
+<a id="src-agv2-12"></a>
+
+**SRC-AGV2-12｜项目向量迁往 Milvus（2026-12-01）**　用户决定自建日志管理系统，项目 RAG 向量数据库改选 Milvus，以降低 PostgreSQL 的压力。替代 SRC-AGV2-11 中的 pgvector 目标选型，其余运行时和既定嵌入模型按原合同执行。FR-AGV2-13 仍要求 Go 在回源和入模前核对项目授权及当前版本。验收对照同负载下的主库 CPU、I/O、WAL、业务延迟及证据质量，迁移结果待验证。[设计50](../design/50-创作项目知识库设计.md#project-vector-retrieval) · [实施与回退](../plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
 
 [需求导航](00-需求导航.md) · [设计48](../design/48-Agent服务Pi架构与技术选型设计.md) · [PRD34](../prd/34-Agent服务架构重构与技术选型.md)
