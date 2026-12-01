@@ -132,13 +132,13 @@ func TestLogCenterWorkflow(t *testing.T) {
 	api := r.Group("/api", func(c *gin.Context) { c.Set("principal", support) })
 	centerhttp.RegisterCenter(api, service, clock)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/platform/log-center?lookup="+op.String(), nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/api/platform/log-center?lookup="+op.String(), nil))
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte("PRIVATE_BODY")) || bytes.Contains(w.Body.Bytes(), []byte("attempt_id")) {
 		t.Fatalf("HTTP safe projection %d %s", w.Code, w.Body.String())
 	}
 	run(t, tx, "DELETE FROM log_center.access_grant WHERE account_id=?", support.ID)
 	w = httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/platform/log-center?lookup="+op.String(), nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", "/api/platform/log-center?lookup="+op.String(), nil))
 	if w.Code != 403 {
 		t.Fatal("revoked link", w.Code)
 	}

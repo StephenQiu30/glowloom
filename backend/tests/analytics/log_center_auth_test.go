@@ -47,7 +47,7 @@ func TestLogCenterDelegatedSessionThroughPlatformMiddleware(t *testing.T) {
 	api.GET("/platform/admin-only", func(c *gin.Context) { c.Status(200) })
 	call := func(method, path string, write bool) int {
 		t.Helper()
-		req := httptest.NewRequest(method, path, bytes.NewBufferString(`{"group":"00000000000000000000000000000000","state":"investigating","revision":0}`))
+		req := httptest.NewRequestWithContext(t.Context(), method, path, bytes.NewBufferString(`{"group":"00000000000000000000000000000000","state":"investigating","revision":0}`))
 		req.AddCookie(&http.Cookie{Name: "glowloom_session", Value: token})
 		if write {
 			req.Header.Set("Origin", "http://localhost:1122")
