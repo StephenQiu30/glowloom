@@ -21,7 +21,7 @@ import (
 
 func TestAuthOriginAndEnumeration(t *testing.T) {
 	tx := existingIdentityTransaction(t)
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	protector, err := credentialproof.New("test-only", []byte(strings.Repeat("h", 32)), []byte(strings.Repeat("e", 32)))
 	if err != nil {
 		t.Fatal(err)
