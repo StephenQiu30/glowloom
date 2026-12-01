@@ -80,33 +80,48 @@ func TestUploadStoreConcurrentKeysHaveOneOwnedObjectSet(t *testing.T) {
 		t.Run(map[bool]string{true: "same key", false: "same hash different keys"}[sameKey], func(t *testing.T) {
 			database := mediaStoreDB(t)
 			actor, project := mediaStoreProject(t, database)
-			gate := uploadBlockingProber{entered: make(chan struct{}, 2), release: make(chan struct{})}
-			objects := &uploadObjectsFake{}
-			service := mediaFixtureMockUpload(t, database, mediaTestStore(database), nil, gate, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, objects)
 			inputs := []mediaapp.UploadInput{uploadInput(t), uploadInput(t)}
+			prober := make(uploadPairProber, len(inputs))
 			for i := range inputs {
 				inputs[i].Actor = mediaActor(actor)
 				inputs[i].Request.ProjectID = project
+				prober[inputs[i].File] = uploadBlockingProber{entered: make(chan struct{}, 1), release: make(chan struct{})}
 			}
+			objects := &uploadObjectsFake{}
+			service := mediaFixtureMockUpload(t, database, mediaTestStore(database), nil, prober, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, objects)
 			if sameKey {
 				inputs[1].Request.Key = inputs[0].Request.Key
 			}
 			results := make([]mediaapp.UploadResult, 2)
 			errs := make([]error, 2)
 			var wg sync.WaitGroup
+			firstFinished := make(chan struct{})
 			for i := range inputs {
-				wg.Go(func() { results[i], errs[i] = fixtureProjectUpload(t.Context(), service, inputs[i]) })
+				wg.Go(func() {
+					results[i], errs[i] = fixtureProjectUpload(t.Context(), service, inputs[i])
+					if i == 0 {
+						close(firstFinished)
+					}
+				})
 			}
-			for range 2 {
+			for _, gate := range prober {
 				select {
 				case <-gate.entered:
 				case <-time.After(5 * time.Second):
-					close(gate.release)
+					for _, gate := range prober {
+						close(gate.release)
+					}
 					wg.Wait()
 					t.Fatal("concurrent uploads did not enter probe")
 				}
 			}
-			close(gate.release)
+			close(prober[inputs[0].File].release)
+			if sameKey {
+				// Both requests missed the initial receipt. First publish the shared key,
+				// then let the remaining upload contend for the now-closed admission.
+				<-firstFinished
+			}
+			close(prober[inputs[1].File].release)
 			wg.Wait()
 			if errs[0] != nil || errs[1] != nil || results[0].Asset.ID != results[1].Asset.ID {
 				t.Fatalf("concurrent results=%+v errs=%v", results, errs)
@@ -124,6 +139,16 @@ func TestUploadStoreConcurrentKeysHaveOneOwnedObjectSet(t *testing.T) {
 			}
 		})
 	}
+}
+
+type uploadPairProber map[*mediaapp.Downloaded]uploadBlockingProber
+
+func (p uploadPairProber) Probe(ctx context.Context, file *mediaapp.Downloaded) (mediaapp.ProbeResult, error) {
+	gate, ok := p[file]
+	if !ok {
+		return mediaapp.ProbeResult{}, errors.New("unexpected upload probe input")
+	}
+	return gate.Probe(ctx, file)
 }
 
 type archiveUploadProber struct{ afterProbe func() error }

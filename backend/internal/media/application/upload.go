@@ -248,10 +248,21 @@ func (s *UploadService) upload(ctx context.Context, in UploadInput, destination 
 		}
 		return &location, nil
 	}
+	resolveWriteFailure := func(writeErr error) (uploadAccepted, error) {
+		if !errors.Is(writeErr, ErrUploadConflict) {
+			return uploadAccepted{}, writeErr
+		}
+		// A concurrent request can accept the same admission after our initial
+		// replay lookup, closing it before we reserve the remaining objects.
+		accepted, found, err := destination.replay(ctx, r)
+		if err != nil || found {
+			return accepted, err
+		}
+		return uploadAccepted{}, writeErr
+	}
 	originalLocation, writeErr := put(key, file)
 	if writeErr != nil {
-		err = writeErr
-		return result, err
+		return resolveWriteFailure(writeErr)
 	}
 	sha := file.SHA256
 	if normalization != nil {
@@ -280,8 +291,7 @@ func (s *UploadService) upload(ctx context.Context, in UploadInput, destination 
 		objectKey := path.Join(strings.TrimSuffix(key, path.Ext(key)), string(rendition.Kind)+"."+rendition.Ext)
 		location, writeErr := put(objectKey, rendition.Result)
 		if writeErr != nil {
-			err = writeErr
-			return result, err
+			return resolveWriteFailure(writeErr)
 		}
 		width, height, size := rendition.Width, rendition.Height, rendition.Result.Size
 		rends = append(rends, domain.Rendition{ID: uuid.New(), MediaAssetID: id, Kind: rendition.Kind, ObjectKey: objectKey, ObjectLocation: location,
