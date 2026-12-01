@@ -21,7 +21,6 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import {
   prepareQuickOnboarding,
@@ -29,7 +28,11 @@ import {
   type FirstModelDraft,
   type OnboardingReview,
 } from "@/lib/ai-service-admin";
-import { SetupSelectField, type RunMutation } from "./admin-fields";
+import {
+  providerOption,
+  SetupSelectField,
+  type RunMutation,
+} from "./admin-fields";
 import { SupplierAccountForm } from "./supplier-account-form";
 import { ModelSettings, RouteForm } from "./admin-forms";
 import { OnboardingPanel } from "./onboarding-verification";
@@ -307,13 +310,13 @@ export function ModelOnboardingDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
-        className="flex max-h-[calc(100dvh-1rem)] flex-col gap-0 overflow-hidden p-0 motion-reduce:animate-none max-sm:max-w-[calc(100%-1rem)] sm:max-h-[calc(100dvh-3rem)] sm:max-w-4xl max-md:[&>[data-slot=dialog-close]]:size-11"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreFocus();
         }}
       >
-        <DialogHeader className="gap-1 px-5 pt-5 pr-14 pb-3 text-left sm:px-6 sm:pr-14">
+        <DialogHeader className="pr-8">
           <DialogTitle>{setup.existing ? "配置渠道" : "新增接入"}</DialogTitle>
           <DialogDescription className="sr-only">
             选择供应商和型号，配置价格并验证接入。
@@ -342,137 +345,86 @@ export function ModelOnboardingDialog({
         </DialogHeader>
 
         {existing ? (
-          <div className="flex min-h-0 min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+          <div className="min-w-0">{configurationPanel}</div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-5">
+            <SetupSelectField
+              label="供应商"
+              value={activeProvider}
+              disabled={catalogLocked}
+              onValueChange={chooseProvider}
+              options={[
+                ...providers.map(({ id, name }) =>
+                  providerOption(id, name, id),
+                ),
+                [
+                  customProvider,
+                  "自定义接入",
+                  { icon: <Settings2 aria-hidden="true" /> },
+                ],
+              ]}
+            />
+            {provider &&
+              !selected &&
+              !modelID &&
+              (configuration.supplier_accounts &&
+              configuration.key_endpoints?.some(
+                (endpoint) => endpoint.provider === provider.id,
+              ) &&
+              !individual ? (
+                <SupplierAccountForm
+                  key={provider.id}
+                  provider={provider}
+                  configuration={configuration}
+                  busy={busy}
+                  run={run}
+                  onDirty={onDirty}
+                  onCancel={onClose}
+                  onIndividual={() =>
+                    onChangeRequest(() => setIndividual(true))
+                  }
+                />
+              ) : (
+                <SetupModelCatalog
+                  key={provider.id}
+                  provider={provider}
+                  searchRef={modelSearch}
+                  disabled={catalogLocked}
+                  onSelect={chooseModel}
+                />
+              ))}
+            {selected && (
+              <Item className="min-w-0 px-0 py-0">
+                <ItemContent className="min-w-0">
+                  <ItemTitle
+                    title={selected.upstream}
+                    role="heading"
+                    aria-level={3}
+                    className="wrap-anywhere"
+                  >
+                    <ProviderLogo adapterKey={activeProvider} iconOnly />
+                    {selected.title}
+                  </ItemTitle>
+                </ItemContent>
+                {!modelID && (
+                  <ItemActions>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      className="shrink-0 max-md:min-h-11"
+                      onClick={returnToCatalog}
+                    >
+                      <ArrowLeft data-icon="inline-start" />
+                      更换型号
+                    </Button>
+                  </ItemActions>
+                )}
+              </Item>
+            )}
             {configurationPanel}
           </div>
-        ) : (
-          <Tabs
-            value={activeProvider}
-            onValueChange={chooseProvider}
-            orientation="vertical"
-            className="grid min-h-0 min-w-0 gap-0 overflow-y-auto md:h-[min(31rem,75dvh)] md:grid-cols-[12rem_minmax(0,1fr)] md:overflow-hidden"
-          >
-            <Item
-              variant="muted"
-              className="min-h-0 min-w-0 max-md:hidden md:block md:overflow-y-auto md:overscroll-contain"
-            >
-              <ItemTitle role="heading" aria-level={3} className="px-3 pb-2">
-                供应商
-              </ItemTitle>
-              <TabsList
-                aria-label="供应商"
-                className="h-auto w-full flex-col gap-1"
-              >
-                {providers.map(({ id, name }) => (
-                  <TabsTrigger
-                    key={id}
-                    value={id}
-                    disabled={catalogLocked}
-                    className="min-h-11 px-3"
-                  >
-                    <ProviderLogo adapterKey={id} iconOnly />
-                    {name}
-                  </TabsTrigger>
-                ))}
-                <TabsTrigger
-                  value={customProvider}
-                  disabled={catalogLocked}
-                  className="min-h-11 px-3"
-                >
-                  <Settings2 aria-hidden="true" />
-                  自定义接入
-                </TabsTrigger>
-              </TabsList>
-            </Item>
-            {[...providers.map(({ id }) => id), customProvider].map((id) => (
-              <TabsContent
-                key={id}
-                value={id}
-                className="min-h-0 min-w-0 px-5 pt-3 pb-5 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset md:overflow-y-auto md:overscroll-contain md:px-6"
-              >
-                {id === activeProvider && (
-                  <div className="flex min-w-0 flex-col gap-5">
-                    <div className="md:hidden">
-                      <SetupSelectField
-                        label="供应商"
-                        value={activeProvider}
-                        disabled={catalogLocked}
-                        onValueChange={chooseProvider}
-                        options={[
-                          ...providers.map(
-                            ({ id, name }) => [id, name] as const,
-                          ),
-                          [customProvider, "自定义接入"],
-                        ]}
-                      />
-                    </div>
-                    {provider &&
-                      !selected &&
-                      !modelID &&
-                      (configuration.supplier_accounts &&
-                      configuration.key_endpoints?.some(
-                        (endpoint) => endpoint.provider === provider.id,
-                      ) &&
-                      !individual ? (
-                        <SupplierAccountForm
-                          key={provider.id}
-                          provider={provider}
-                          configuration={configuration}
-                          busy={busy}
-                          run={run}
-                          onDirty={onDirty}
-                          onIndividual={() =>
-                            onChangeRequest(() => setIndividual(true))
-                          }
-                        />
-                      ) : (
-                        <SetupModelCatalog
-                          key={provider.id}
-                          provider={provider}
-                          searchRef={modelSearch}
-                          disabled={catalogLocked}
-                          onSelect={chooseModel}
-                        />
-                      ))}
-                    {selected && (
-                      <Item className="min-w-0 px-0 py-0">
-                        <ItemContent className="min-w-0">
-                          <ItemTitle
-                            role="heading"
-                            aria-level={3}
-                            className="wrap-anywhere"
-                          >
-                            {selected.title}
-                          </ItemTitle>
-                          {selected.title !== selected.upstream && (
-                            <ItemDescription className="line-clamp-none wrap-anywhere">
-                              {selected.upstream}
-                            </ItemDescription>
-                          )}
-                        </ItemContent>
-                        {!modelID && (
-                          <ItemActions>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={busy}
-                              className="shrink-0 max-md:min-h-11"
-                              onClick={returnToCatalog}
-                            >
-                              <ArrowLeft data-icon="inline-start" />
-                              更换型号
-                            </Button>
-                          </ItemActions>
-                        )}
-                      </Item>
-                    )}
-                    {configurationPanel}
-                  </div>
-                )}
-              </TabsContent>
-            ))}
-          </Tabs>
         )}
       </DialogContent>
     </Dialog>

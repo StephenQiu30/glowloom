@@ -1,6 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
   FieldDescription,
@@ -174,16 +181,60 @@ function usageFields(model: GatewayModel): {
   return model.protocol === "ark_embedding" ? [tokens[0]] : [...tokens];
 }
 
+export function PriceDialog({
+  title,
+  description,
+  busy,
+  onClose,
+  triggerID,
+  fallbackFocus,
+  children,
+}: {
+  title: string;
+  description: string;
+  busy: boolean;
+  onClose: () => void;
+  triggerID?: string;
+  fallbackFocus: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const trigger = triggerID ? document.getElementById(triggerID) : null;
+          (trigger ?? fallbackFocus.current)?.focus();
+        }}
+      >
+        <DialogHeader className="pr-8">
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function ModelPrice({
   model,
   route,
   supplierSnapshot,
+  onPublished,
   busy,
   run,
 }: {
   model: GatewayModel;
   route?: GatewayRoute;
   supplierSnapshot?: string;
+  onPublished?: () => void;
   busy: boolean;
   run: RunMutation;
 }) {
@@ -213,13 +264,11 @@ export function ModelPrice({
 
   return (
     <section
-      aria-labelledby="model-sale-heading"
+      aria-label={route ? "采购价" : "销售价"}
       className="flex flex-col gap-4"
     >
       <div className="flex flex-col gap-1">
-        <h2 id="model-sale-heading" className="font-medium">
-          {route ? "采购价" : "销售价"}
-        </h2>
+        {route && !onPublished && <h2 className="font-medium">采购价</h2>}
         <p className="text-sm text-muted-foreground">
           现行 {priceSummary(price, model.protocol)}
           {price.source?.mode === "supplier"
@@ -433,7 +482,10 @@ export function ModelPrice({
                         ),
                   `${label}已发布。`,
                 ).then((saved) => {
-                  if (saved) setPending(undefined);
+                  if (saved) {
+                    setPending(undefined);
+                    onPublished?.();
+                  }
                 });
               }}
             >

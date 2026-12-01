@@ -1,4 +1,5 @@
 "use client";
+import { cn } from "cn";
 import { createPortal } from "react-dom";
 import { IconAction } from "@/components/ui/icon-action";
 import { X } from "lucide-react";
@@ -41,7 +42,7 @@ export function AdminNavigation({ active }: { active: AdminSection }) {
       active={active}
       label="管理页面"
       links={adminDestinations}
-      className="admin-navigation"
+      className={cn("admin-navigation", active === "models" && "[&>a]:px-3")}
     />
   );
 }

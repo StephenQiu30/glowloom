@@ -315,7 +315,11 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
     models: [{ model, enabled: true }],
     routes: [
       {
-        route: { ...mediaRoute, id: verificationID },
+        route: {
+          ...mediaRoute,
+          id: verificationID,
+          group: `quick-ark/${supplier}`,
+        },
         provider_key: "volcengine_ark",
         enabled: true,
       },
@@ -353,10 +357,21 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   const entry = render(<AiServiceAdmin entry="providers" />);
   const table = await screen.findByRole("table", { name: "供应商" });
   expect(
-    within(table)
-      .getByRole("link", { name: "查看 火山方舟" })
-      .getAttribute("href"),
+    within(table).getByRole("link", { name: "火山方舟" }).getAttribute("href"),
   ).toBe("/admin/providers?provider=volcengine_ark");
+  fireEvent.click(within(table).getByRole("button", { name: "编辑采购价" }));
+  const overviewEditor = await screen.findByRole("dialog", {
+    name: "编辑采购价",
+  });
+  expect(within(overviewEditor).getByLabelText("倍率")).toBeTruthy();
+  expect(overviewEditor.textContent).not.toContain(supplier);
+  expect(within(overviewEditor).queryByRole("combobox")).toBeNull();
+  fireEvent.keyDown(overviewEditor, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(table).getByRole("button", { name: "编辑采购价" }),
+    ),
+  );
   expect(within(table).getAllByRole("row")).toHaveLength(2);
   const nav = screen.getByRole("navigation", { name: "AI 服务管理" });
   expect(
@@ -365,23 +380,66 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
       .map((link) => link.textContent),
   ).toEqual(["已接入模型", "接入渠道", "供应商与服务"]);
   expect(screen.queryByRole("tab", { name: "对账" })).toBeNull();
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  const recordLink = within(
+    screen.getByRole("navigation", { name: "渠道视图" }),
+  ).getByRole("link", { name: "接入记录" });
+  expect(recordLink.getAttribute("href")).toBe("/admin/providers?view=records");
+  entry.rerender(<AiServiceAdmin entry="providers" channelView="records" />);
   const pending = await screen.findByRole("table", { name: "接入记录" });
   expect(within(pending).getByText("pending-model")).toBeTruthy();
   expect(within(pending).getByText("unassigned-model")).toBeTruthy();
   expect(within(pending).getByText("线上版本已更新")).toBeTruthy();
-  expect(screen.getByRole("table", { name: "供应商" })).toBeTruthy();
-  expect(screen.queryByRole("tablist", { name: "渠道工作台" })).toBeNull();
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByRole("table", { name: "供应商" })).toBeNull();
 
   entry.rerender(
     <AiServiceAdmin entry="providers" initialProvider="volcengine_ark" />,
   );
   const routes = await screen.findByRole("table", { name: "供应商路由" });
+  fireEvent.click(within(routes).getByRole("button", { name: "编辑采购价" }));
+  const routeEditor = await screen.findByRole("dialog", { name: "编辑采购价" });
   expect(
-    within(routes).getByRole("link", { name: "查看路由" }).getAttribute("href"),
-  ).toBe(`/admin/providers/${verificationID}`);
-  expect(screen.getByRole("table", { name: "接入记录" })).toBeTruthy();
+    within(routeEditor).getByRole("button", { name: "发布采购价" }),
+  ).toBeTruthy();
+  expect(
+    within(routeEditor).queryByRole("button", { name: "发布售价" }),
+  ).toBeNull();
+  fireEvent.keyDown(routeEditor, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(routes).getByRole("button", { name: "编辑采购价" }),
+    ),
+  );
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByRole("table", { name: "接入记录" })).toBeNull();
+  entry.rerender(
+    <AiServiceAdmin
+      entry="providers"
+      initialProvider="volcengine_ark"
+      channelView="records"
+    />,
+  );
+  expect(await screen.findByRole("table", { name: "接入记录" })).toBeTruthy();
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByText("unassigned-model")).toBeNull();
   expect(screen.getByText("pending-model")).toBeTruthy();
   expect(screen.getByRole("button", { name: "查看回执" })).toBeTruthy();
+
+  for (const [view, name] of [
+    ["credentials", "供应商凭据"],
+    ["bindings", "待处理型号"],
+  ]) {
+    entry.rerender(
+      <AiServiceAdmin
+        entry="providers"
+        initialProvider="volcengine_ark"
+        channelView={view}
+      />,
+    );
+    expect(await screen.findByRole("table", { name })).toBeTruthy();
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+  }
 
   entry.rerender(<AiServiceAdmin entry="billing" />);
   expect(await screen.findByRole("table", { name: "积分赠送单" })).toBeTruthy();
@@ -397,6 +455,91 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   expect(screen.getByLabelText<HTMLInputElement>("原尝试 ID").value).toBe(
     verificationID,
   );
+});
+
+it("publishes procurement for the selected supplier route and refreshes its price", async () => {
+  const secondID = "55555555-5555-4555-8555-555555555555";
+  const path = `/api/ai/admin/routes/${secondID}/price`;
+  let published = false;
+  send.mockImplementation(async (url: string) => {
+    if (url === path) {
+      published = true;
+      return {};
+    }
+    if (!url.endsWith("/configuration"))
+      throw new Error("Unexpected request " + url);
+    return {
+      models: [{ model, enabled: true }],
+      routes: [
+        {
+          route: { ...mediaRoute, id: verificationID, group: "主渠道" },
+          provider_key: "volcengine_ark",
+          enabled: true,
+        },
+        {
+          route: {
+            ...mediaRoute,
+            id: secondID,
+            group: "备用渠道",
+            purchase_version: published ? 4 : 3,
+            purchase: {
+              ...mediaRoute.purchase,
+              multiplier: published ? "1.5" : "2",
+            },
+          },
+          provider_key: "volcengine_ark",
+          enabled: true,
+        },
+      ],
+    };
+  });
+  render(<AiServiceAdmin entry="providers" />);
+  const table = await screen.findByRole("table", { name: "供应商" });
+  const open = () =>
+    fireEvent.click(within(table).getByRole("button", { name: "编辑采购价" }));
+  open();
+  const editor = await screen.findByRole("dialog", { name: "编辑采购价" });
+  expect(
+    within(editor).queryByRole("button", { name: "发布采购价" }),
+  ).toBeNull();
+  await chooseOption("渠道型号", /主渠道/);
+  fireEvent.change(within(editor).getByLabelText("倍率"), {
+    target: { value: "9" },
+  });
+  await chooseOption("渠道型号", /备用渠道/);
+  const multiplier = within(editor).getByLabelText<HTMLInputElement>("倍率");
+  expect(multiplier.value).toBe("2");
+  fireEvent.change(multiplier, { target: { value: "1.5" } });
+  const publish = within(editor).getByRole("button", { name: "发布采购价" });
+  fireEvent.click(publish);
+  const confirmation = await screen.findByRole("alertdialog");
+  fireEvent.click(within(confirmation).getByRole("button", { name: "取消" }));
+  expect(send.mock.calls.filter(([url]) => url === path)).toHaveLength(0);
+  fireEvent.click(publish);
+  const confirm = within(
+    await screen.findByRole("alertdialog"),
+  ).getByRole<HTMLButtonElement>("button", { name: "确认发布" });
+  await waitFor(() => expect(confirm.disabled).toBe(false));
+  fireEvent.click(confirm);
+  await findFeedback("采购价已发布。");
+  expect(
+    send.mock.calls.filter(([url]) => url !== "/api/ai/admin/configuration"),
+  ).toEqual([
+    [
+      path,
+      expect.objectContaining({
+        method: "PUT",
+        data: {
+          version: 3,
+          price: { ...mediaRoute.purchase, multiplier: "1.5" },
+        },
+      }),
+    ],
+  ]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  open();
+  await chooseOption("渠道型号", /备用渠道/);
+  expect(screen.getByLabelText<HTMLInputElement>("倍率").value).toBe("1.5");
 });
 
 it("does not request gateway configuration for a non-admin account", () => {
@@ -505,7 +648,7 @@ it.each([
     const save = screen.getByRole<HTMLButtonElement>("button", {
       name: "准备验证",
     });
-    await chooseOption("供应商账号", /serving-account/);
+    await chooseOption("供应商账号", /11111111/);
     expect(screen.getByText("共享配额暂时无法验证")).toBeTruthy();
     expect(save.disabled).toBe(true);
 
@@ -1140,6 +1283,7 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   const draftID = "88888888-8888-4888-8888-888888888888";
   const videoID = "55555555-5555-4555-8555-555555555555";
   const routeID = "66666666-6666-4666-8666-666666666666";
+  const videoSupplier = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const disabledCredential = "77777777-7777-4777-8777-777777777777";
   send.mockResolvedValueOnce({
     models: [
@@ -1185,10 +1329,12 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
           ...mediaRoute,
           id: verificationID,
           model_id: videoID,
+          supplier: videoSupplier,
           credential: disabledCredential,
           upstream_model: "video-upstream",
         },
         enabled: true,
+        provider_key: "volcengine_ark",
       },
       {
         route: {
@@ -1202,7 +1348,7 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
     ],
     credentials: [
       { id: credential, supplier_id: supplier, state: "active" },
-      { id: disabledCredential, supplier_id: supplier, state: "draining" },
+      { id: disabledCredential, supplier_id: videoSupplier, state: "draining" },
     ],
     onboarding: [{ ...review, model_id: draftID, provider_key: "byteplus" }],
     quotas: [],
@@ -1211,19 +1357,31 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   render(<AiServiceAdmin />);
   const table = await screen.findByRole("table", { name: "已接入模型" });
   const toolbar = screen.getByRole("group", { name: "已接入模型工具栏" });
-  const abilitySelect = within(toolbar).getByRole("combobox", {
-    name: "模型能力",
-  });
-  expect(abilitySelect.textContent).toBe("全部能力");
+  const abilities = screen.getByRole("tablist", { name: "模型能力" });
+  const selectAbility = (label: string) => {
+    const tab = within(abilities).getByRole("tab", { name: label });
+    fireEvent.mouseDown(tab, { button: 0 });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+  };
+  expect(
+    within(abilities).getByRole("tab", { name: "全部", selected: true }),
+  ).toBeTruthy();
   expect(
     within(toolbar).getByRole("button", { name: "刷新配置" }),
   ).toBeTruthy();
   const imageRow = within(table).getByRole("row", { name: /Image model/ });
-  expect(
-    within(imageRow)
-      .getByRole("link", { name: "配置售价" })
-      .getAttribute("href"),
-  ).toBe(`/admin/models/${modelID}`);
+  expect(screen.queryByText(/个型号，来自/)).toBeNull();
+  fireEvent.click(within(imageRow).getByRole("button", { name: "编辑售价" }));
+  const editor = await screen.findByRole("dialog", { name: "编辑售价" });
+  expect(within(editor).getByText(/Image model/)).toBeTruthy();
+  expect(within(editor).getByLabelText("倍率")).toBeTruthy();
+  fireEvent.keyDown(editor, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(imageRow).getByRole("button", { name: "编辑售价" }),
+    ),
+  );
   expect(
     within(imageRow)
       .getByRole("cell", { name: "Image model" })
@@ -1233,24 +1391,26 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   const videoRow = within(table).getByRole("row", { name: /Video model/ });
   expect(within(videoRow).getByText("不可用")).toBeTruthy();
   expect(within(imageRow).getByText("可用")).toBeTruthy();
-  expect(
-    within(imageRow)
-      .getByRole("link", { name: "火山方舟" })
-      .getAttribute("href"),
-  ).toBe(`/admin/providers?provider=volcengine_ark#channel-${supplier}`);
+  const channelLink = within(imageRow).getByRole("link", { name: "火山方舟" });
+  expect(channelLink.textContent).toBe("火山方舟");
+  expect(channelLink.firstElementChild?.getAttribute("src")).toBe(
+    "/brand/providers/volcengine.svg",
+  );
+  expect(channelLink.getAttribute("href")).toBe(
+    `/admin/providers?provider=volcengine_ark#channel-${supplier}`,
+  );
   expect(within(table).queryByText("unfinished-upstream")).toBeNull();
   expect(within(table).queryByText("Pending model")).toBeNull();
   expect(
     within(toolbar).getByRole("button", { name: "新增接入" }),
   ).toBeTruthy();
-  await chooseOption("模型能力", "视频");
-  expect(abilitySelect.textContent).toBe("视频");
+  selectAbility("视频");
   expect(await screen.findByText("Video model")).toBeTruthy();
   expect(within(table).queryByText("Image model")).toBeNull();
-  await chooseOption("模型能力", "图片");
+  selectAbility("图片");
   expect(await screen.findByText("Image model")).toBeTruthy();
   expect(within(table).queryByText("Video model")).toBeNull();
-  await chooseOption("模型能力", "全部能力");
+  selectAbility("全部");
   expect(await screen.findByText("Video model")).toBeTruthy();
   expect(within(table).getByText("Image model")).toBeTruthy();
   const search = within(toolbar).getByRole("searchbox", {
@@ -1269,6 +1429,20 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   const grid = await screen.findByRole("list", { name: "已接入模型网格" });
   expect(within(grid).getByText("Video model")).toBeTruthy();
   expect(within(grid).getByText("不可用")).toBeTruthy();
+  const gridChannel = within(grid).getByRole("link", { name: "火山方舟" });
+  expect(gridChannel.textContent).toBe("火山方舟");
+  expect(gridChannel.getAttribute("href")).toBe(
+    `/admin/providers?provider=volcengine_ark#channel-${videoSupplier}`,
+  );
+  fireEvent.click(within(grid).getByRole("button", { name: "查看型号" }));
+  const details = await screen.findByRole("dialog", { name: "查看型号" });
+  expect(within(details).getByText(/Video model/)).toBeTruthy();
+  expect(
+    within(details).queryByRole("button", { name: "发布售价" }),
+  ).toBeNull();
+  fireEvent.keyDown(details, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(gridView.getAttribute("data-state")).toBe("on");
   fireEvent.click(within(toolbar).getByRole("radio", { name: "列表视图" }));
   expect(await screen.findByRole("table", { name: "已接入模型" })).toBeTruthy();
   fireEvent.click(within(toolbar).getByRole("button", { name: "新增接入" }));
@@ -1761,23 +1935,39 @@ it("requires a positive availability receipt before declaring a saved connection
 it("previews whole credits and publishes only the edited sale price", async () => {
   const route = { ...mediaRoute, id: verificationID };
   const saleURL = `/api/ai/admin/models/${modelID}/price`;
+  let published = false;
   send.mockImplementation(async (path: string) => {
     if (path.endsWith("/configuration"))
       return {
-        models: [{ model: { ...model, sale_version: 3 }, enabled: true }],
+        models: [
+          {
+            model: {
+              ...model,
+              sale_version: published ? 4 : 3,
+              price: { ...price, multiplier: published ? "1.25" : "1" },
+            },
+            enabled: true,
+          },
+        ],
         routes: [{ route, provider_key: "volcengine_ark", enabled: true }],
         credentials: [
           { id: credential, supplier_id: supplier, state: "active" },
         ],
       };
     if (path === `${saleURL}/preview`) return { credits: 2 };
-    if (path === saleURL) return { ...model, sale_version: 4 };
+    if (path === saleURL) {
+      published = true;
+      return { ...model, sale_version: 4 };
+    }
     throw new Error("Unexpected mutation");
   });
-  render(<AiServiceAdmin entityID={modelID} />);
+  render(<AiServiceAdmin />);
+  const edit = await screen.findByRole("button", { name: "编辑售价" });
+  fireEvent.click(edit);
+  const editor = await screen.findByRole("dialog", { name: "编辑售价" });
   const multiplier = await screen.findByLabelText("倍率");
   expect(screen.queryByText("采购价")).toBeNull();
-  expect(screen.queryByRole("button", { name: "新增接入" })).toBeNull();
+  expect(editor.textContent).toContain(model.name);
   fireEvent.change(multiplier, { target: { value: "1.25" } });
   fireEvent.click(screen.getByRole("button", { name: "预览积分" }));
   expect(await screen.findByText("预计 2 积分")).toBeTruthy();
@@ -1816,6 +2006,11 @@ it("previews whole credits and publishes only the edited sale price", async () =
       data: { version: 3, price: editedPrice },
     }),
   ]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "编辑售价" }));
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>("倍率").value).toBe("1.25"),
+  );
 });
 
 it("previews the current supplier snapshot at 1× with no discount and waits for explicit publication", async () => {
@@ -1902,6 +2097,72 @@ it("previews the current supplier snapshot at 1× with no discount and waits for
   ]);
 });
 
+it("shows provider logos in account onboarding and keeps the model choices collapsed until requested", async () => {
+  const baseURL = "https://api.deepseek.com";
+  send.mockResolvedValueOnce({
+    supplier_accounts: [
+      {
+        id: supplier,
+        credential_id: credential,
+        name: "主账号",
+        provider: "deepseek",
+        quota_group: "primary",
+        state: "active",
+        bindings: [],
+      },
+    ],
+    key_endpoints: [{ provider: "deepseek", base_url: baseURL }],
+    model_presets: [
+      {
+        key: "deepseek/flash",
+        provider: "DeepSeek",
+        adapter: "deepseek",
+        name: "DeepSeek Flash",
+        upstream: "deepseek-flash",
+        capability: "text.generate",
+        fields: [],
+        modes: [],
+        rates: [],
+        base_url: baseURL,
+        currency: "CNY",
+        request_micros: null,
+      },
+    ],
+  });
+  render(<AiServiceAdmin />);
+  fireEvent.click(await screen.findByRole("button", { name: "新增接入" }));
+  const dialog = within(screen.getByRole("dialog", { name: "新增接入" }));
+  for (const label of ["供应商", "接入渠道"]) {
+    expect(
+      dialog
+        .getByRole("combobox", { name: label })
+        .querySelector("img")
+        ?.getAttribute("src"),
+    ).toBe("/brand/providers/deepseek.svg");
+  }
+  expect(dialog.queryByLabelText("API Key")).toBeNull();
+  await chooseOption("接入渠道", "使用新 API Key");
+  expect(dialog.getByLabelText<HTMLInputElement>("API Key").type).toBe(
+    "password",
+  );
+  const advanced = dialog.getByRole("button", {
+    name: "高级型号配置（已选 0 个）",
+  });
+  expect(advanced.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(advanced);
+  fireEvent.click(dialog.getByRole("checkbox", { name: "DeepSeek Flash" }));
+  expect(
+    dialog.getByRole("button", { name: "高级型号配置（已选 1 个）" }),
+  ).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "取消" }));
+  expect(
+    screen.getByRole("alertdialog", { name: "离开当前表单？" }),
+  ).toBeTruthy();
+  expect(send.mock.calls.map(([path]) => path)).toEqual([
+    "/api/ai/admin/configuration",
+  ]);
+});
+
 it("opens the exact supplier preset with its original rates before preparing a channel", async () => {
   send.mockResolvedValueOnce({
     model_presets: [
@@ -1955,8 +2216,12 @@ it("opens the exact supplier preset with its original rates before preparing a c
   ).toBe("https://www.volcengine.com/docs/82379");
   fireEvent.click(within(dialog).getByRole("button", { name: "接入此预设" }));
   const setup = await screen.findByRole("dialog", { name: "新增接入" });
-  expect(within(setup).getByRole("heading", { name: "Seed" })).toBeTruthy();
-  expect(within(setup).getByText("doubao-seed")).toBeTruthy();
+  const selectedModel = within(setup).getByRole("heading", { name: "Seed" });
+  expect(selectedModel.title).toBe("doubao-seed");
+  expect(selectedModel.querySelector("img")?.getAttribute("src")).toBe(
+    "/brand/providers/volcengine.svg",
+  );
+  expect(within(setup).queryByText("doubao-seed")).toBeNull();
   const sale = within(setup).getByLabelText<HTMLInputElement>("销售输入价");
   expect(sale.value).toBe("6");
   expect(sale.readOnly).toBe(true);

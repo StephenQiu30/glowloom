@@ -1,17 +1,25 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import Link from "next/link";
+import {
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import {
   ArrowLeft,
   Check,
   ClipboardCheck,
-  Eye,
+  Pencil,
   Route,
   Save,
   X,
 } from "lucide-react";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -35,16 +43,33 @@ import {
 } from "@/components/ui/alert-dialog";
 
 import {
+  modelPreset,
   setCredentialState,
   type AiServiceConfiguration,
   type CredentialState,
+  type GatewayModel,
+  type GatewayRoute,
   type OnboardingSummary,
 } from "@/lib/ai-service-admin";
 import { AiServiceAction } from "./admin-action";
-import { FormDetails, priceSummary, type RunMutation } from "./admin-fields";
+import {
+  priceSummary,
+  SetupSelectField,
+  uuidPattern,
+  type RunMutation,
+} from "./admin-fields";
 import { AiServiceTable } from "./admin-table";
+import { ModelPrice, PriceDialog } from "./model-sale";
 import { onboardingState } from "./onboarding-verification";
 
+type PurchaseRoute = {
+  id: string;
+  model: GatewayModel;
+  route: GatewayRoute;
+  label: string;
+};
+
+const generatedGroup = new RegExp(`(?:^|/)${uuidPattern}$`);
 const emptySupplierID = "00000000-0000-0000-0000-000000000000";
 
 function hasAccount({ supplier_id }: OnboardingSummary) {
@@ -73,10 +98,73 @@ function RouteModel({ name, upstream }: { name?: string; upstream: string }) {
   );
 }
 
+const overviewViews = [
+  ["suppliers", "供应商"],
+  ["records", "接入记录"],
+] as const;
+const accountViews = [
+  ["routes", "模型路由"],
+  ["records", "接入记录"],
+  ["bindings", "待处理型号"],
+  ["credentials", "账号凭据"],
+] as const;
+
+function ChannelNavigation({
+  views,
+  current,
+  provider,
+  account,
+}: {
+  views: readonly (readonly [string, string])[];
+  current: string;
+  provider?: string;
+  account?: string;
+}) {
+  return (
+    <nav aria-label="渠道视图" className="flex gap-1 overflow-x-auto">
+      {views.map(([key, label]) => {
+        const params = new URLSearchParams();
+        if (provider) params.set("provider", provider);
+        if (key !== views[0][0]) params.set("view", key);
+        const href =
+          "/admin/providers" +
+          (params.size ? `?${params}` : "") +
+          (account ? `#channel-${account}` : "");
+        return (
+          <Button
+            key={key}
+            asChild
+            variant={current === key ? "secondary" : "ghost"}
+            size="sm"
+          >
+            <Link
+              href={href}
+              scroll={false}
+              aria-current={current === key ? "page" : undefined}
+            >
+              {label}
+            </Link>
+          </Button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function subscribeAccount(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    window.removeEventListener("hashchange", listener);
+    window.removeEventListener("popstate", listener);
+  };
+}
+
 export function ChannelCatalog({
   configuration,
   toolbarActions,
   provider,
+  view,
   openCandidate,
   startRoute,
   onDelete,
@@ -86,13 +174,27 @@ export function ChannelCatalog({
   configuration: AiServiceConfiguration;
   toolbarActions: ReactNode;
   provider?: string;
+  view?: string;
   openCandidate: (id: string) => void;
   startRoute: (id: string) => void;
   onDelete: (ids: string[]) => Promise<void>;
   busy: boolean;
   run: RunMutation;
 }) {
-  const { onboarding, models, quotas, credentials } = configuration;
+  const accountHash = useSyncExternalStore(
+    subscribeAccount,
+    () => window.location.hash,
+    () => "",
+  );
+  const catalogID = useId();
+  const catalogFocus = useRef<HTMLElement>(null);
+  const [editing, setEditing] = useState<{
+    provider: string;
+    selectRoute: boolean;
+    routeID?: string;
+    triggerID: string;
+  } | null>(null);
+  const { onboarding, models, credentials } = configuration;
   const routes = configuration.routes.filter(
     ({ pending_onboarding }) => !pending_onboarding,
   );
@@ -118,119 +220,206 @@ export function ChannelCatalog({
       !hasRecord.has(model.id) &&
       !modelIDsWithRoutes.has(model.id),
   );
-  const modelNames = new Map(models.map(({ model }) => [model.id, model.name]));
+  const modelsByID = new Map(models.map(({ model }) => [model.id, model]));
+  const purchaseRoutes = new Map<string, PurchaseRoute[]>();
+  const accountsByID = new Map(managed.map((account) => [account.id, account]));
+  for (const { route, provider_key } of routes) {
+    const model = modelsByID.get(route.model_id);
+    if (!model || !route.id) continue;
+    const providerKey = providerOf(provider_key);
+    const choices = purchaseRoutes.get(providerKey) ?? [];
+    const account = accountsByID.get(route.supplier);
+    const modelName =
+      model.name && model.name !== route.upstream_model
+        ? model.name
+        : (modelPreset(
+            configuration.model_presets,
+            model,
+            providerKey,
+            route.upstream_model,
+          )?.name ?? route.upstream_model);
+    const accountName =
+      account?.name || (generatedGroup.test(route.group) ? "" : route.group);
+    choices.push({
+      id: route.id,
+      model,
+      route,
+      label: accountName ? `${modelName} · ${accountName}` : modelName,
+    });
+    purchaseRoutes.set(providerKey, choices);
+  }
+
+  function editPriceButton(key: string, route?: GatewayRoute) {
+    const routeID = route?.id;
+    const options = purchaseRoutes.get(key) ?? [];
+    const targetID =
+      routeID ?? (options.length === 1 ? options[0].id : undefined);
+    const triggerID = `${catalogID}-price-${encodeURIComponent(routeID ?? key)}`;
+    return (
+      <AiServiceAction
+        key="price"
+        id={triggerID}
+        label="编辑采购价"
+        icon={Pencil}
+        aria-haspopup="dialog"
+        disabled={
+          busy || (route ? !modelsByID.has(route.model_id) : !options.length)
+        }
+        onClick={() =>
+          setEditing({
+            provider: key,
+            routeID: targetID,
+            selectRoute: !route && options.length > 1,
+            triggerID,
+          })
+        }
+      />
+    );
+  }
+
+  const choices = (editing && purchaseRoutes.get(editing.provider)) ?? [];
+  const selected = choices.find((item) => item.id === editing?.routeID);
+  const choiceLabels = new Set<string>();
+  const repeatedLabels = new Set<string>();
+  if (editing?.selectRoute) {
+    for (const { label } of choices) {
+      if (choiceLabels.has(label)) repeatedLabels.add(label);
+      choiceLabels.add(label);
+    }
+  }
+  function choiceLabel(item: PurchaseRoute) {
+    if (!repeatedLabels.has(item.label)) return item.label;
+    const shortID = item.id.slice(0, 8);
+    const needsFullID = choices.some(
+      (other) =>
+        other !== item &&
+        other.label === item.label &&
+        other.id.startsWith(shortID),
+    );
+    return `${item.label} · ${needsFullID ? item.id : shortID}`;
+  }
+  const closeEditor = () => setEditing(null);
+  const priceDialog = editing && (
+    <PriceDialog
+      title="编辑采购价"
+      description={
+        editing.selectRoute
+          ? nameOf(editing.provider)
+          : (selected?.label ?? "渠道已不可用")
+      }
+      busy={busy}
+      onClose={closeEditor}
+      triggerID={editing.triggerID}
+      fallbackFocus={catalogFocus}
+    >
+      {editing.selectRoute && (
+        <SetupSelectField
+          label="渠道型号"
+          placeholder="选择渠道型号"
+          value={selected?.id ?? ""}
+          disabled={busy}
+          onValueChange={(id) => setEditing({ ...editing, routeID: id })}
+          options={choices.map((item) => [item.id, choiceLabel(item)])}
+        />
+      )}
+      {selected && (
+        <ModelPrice
+          key={JSON.stringify([selected.id, selected.route.purchase_version])}
+          model={selected.model}
+          route={selected.route}
+          busy={busy}
+          run={run}
+          onPublished={closeEditor}
+        />
+      )}
+    </PriceDialog>
+  );
   const records = (
-    candidates: AiServiceConfiguration["onboarding"],
+    candidates: OnboardingSummary[],
     rawDrafts: typeof drafts = [],
   ) => (
-    <AiServiceTable
-      label="接入记录"
-      columns={["模型", "状态", "操作"]}
-      empty="暂无接入记录"
+    <ChannelRecords
+      candidates={candidates}
+      drafts={rawDrafts}
+      modelsByID={modelsByID}
+      providerName={(key) => nameOf(providerOf(key))}
+      openCandidate={openCandidate}
+      startRoute={startRoute}
       onDelete={onDelete}
-      rows={[
-        ...candidates.map((candidate) => ({
-          id: candidate.id,
-          deleteID:
-            candidate.state === "prepared" || candidate.state === "failed"
-              ? candidate.id
-              : undefined,
-          label: candidate.upstream_model,
-          terms: [
-            modelNames.get(candidate.model_id) ?? "",
-            nameOf(providerOf(candidate.provider_key)),
-            candidate.group ?? "",
-          ],
-          status: onboardingState[candidate.state],
-          cells: [
-            <RouteModel
-              key="model"
-              name={modelNames.get(candidate.model_id)}
-              upstream={candidate.upstream_model}
-            />,
-            onboardingState[candidate.state],
-            <AiServiceAction
-              key="open"
-              label={candidate.state === "prepared" ? "继续接入" : "查看回执"}
-              icon={ClipboardCheck}
-              onClick={() => openCandidate(candidate.id)}
-            />,
-          ],
-        })),
-        ...rawDrafts.map(({ model }) => ({
-          id: model.id,
-          label: model.name,
-          status: "待接入",
-          cells: [
-            model.name,
-            "待接入",
-            <AiServiceAction
-              key="continue"
-              label="继续接入"
-              icon={Route}
-              onClick={() => startRoute(model.id)}
-            />,
-          ],
-        })),
-      ]}
     />
   );
 
   if (!provider || !providers.includes(provider)) {
+    const current = view === "records" ? "records" : "suppliers";
     return (
-      <div className="flex min-w-0 flex-col gap-6">
-        <AiServiceTable
-          label="供应商"
-          columns={["供应商", "渠道账号", "待处理", "操作"]}
-          empty="暂无供应商"
-          toolbarActions={toolbarActions}
-          rows={providers.map((key) => ({
-            id: key,
-            label: nameOf(key),
-            cells: [
-              <ItemTitle key="provider">
-                <ProviderLogo adapterKey={key} iconOnly />
-                {nameOf(key)}
-              </ItemTitle>,
-              new Set([
-                ...managed.filter((a) => a.provider === key).map((a) => a.id),
-                ...routes
-                  .filter(
-                    ({ provider_key }) => providerOf(provider_key) === key,
-                  )
-                  .map(({ route }) => route.supplier),
-                ...accountRecords
-                  .filter(
-                    ({ provider_key }) => providerOf(provider_key) === key,
-                  )
-                  .map(({ supplier_id }) => supplier_id),
-              ]).size,
-              pendingRecords.filter(
-                (record) =>
-                  hasAccount(record) && providerOf(record.provider_key) === key,
-              ).length +
-                managed
-                  .filter((a) => a.provider === key)
-                  .reduce(
-                    (n, a) =>
-                      n +
-                      a.bindings.filter(
-                        (b) => b.state !== "active" && b.state !== "inactive",
-                      ).length,
-                    0,
-                  ),
-              <AiServiceAction
-                key="open"
-                label={`查看 ${nameOf(key)}`}
-                icon={Eye}
-                href={`/admin/providers?provider=${encodeURIComponent(key)}`}
-              />,
-            ],
-          }))}
-        />
-        {(pendingRecords.length > 0 || drafts.length > 0) &&
-          records(pendingRecords, drafts)}
-      </div>
+      <section
+        ref={catalogFocus}
+        tabIndex={-1}
+        className="flex min-w-0 flex-col gap-6"
+      >
+        <Toolbar className="flex-wrap gap-2">
+          <ChannelNavigation views={overviewViews} current={current} />
+          <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
+        </Toolbar>
+        {current === "records" ? (
+          records(onboarding, drafts)
+        ) : (
+          <AiServiceTable
+            label="供应商"
+            columns={["供应商", "渠道账号", "待处理", "操作"]}
+            empty="暂无供应商"
+            rows={providers.map((key) => ({
+              id: key,
+              label: nameOf(key),
+              cells: [
+                <Button
+                  key="provider"
+                  asChild
+                  variant="link"
+                  className="w-fit max-w-full px-0"
+                >
+                  <Link
+                    href={`/admin/providers?provider=${encodeURIComponent(key)}`}
+                  >
+                    <ProviderLogo adapterKey={key} iconOnly />
+                    {nameOf(key)}
+                  </Link>
+                </Button>,
+                new Set([
+                  ...managed.filter((a) => a.provider === key).map((a) => a.id),
+                  ...routes
+                    .filter(
+                      ({ provider_key }) => providerOf(provider_key) === key,
+                    )
+                    .map(({ route }) => route.supplier),
+                  ...accountRecords
+                    .filter(
+                      ({ provider_key }) => providerOf(provider_key) === key,
+                    )
+                    .map(({ supplier_id }) => supplier_id),
+                ]).size,
+                pendingRecords.filter(
+                  (record) =>
+                    hasAccount(record) &&
+                    providerOf(record.provider_key) === key,
+                ).length +
+                  managed
+                    .filter((a) => a.provider === key)
+                    .reduce(
+                      (n, a) =>
+                        n +
+                        a.bindings.filter(
+                          (b) => b.state !== "active" && b.state !== "inactive",
+                        ).length,
+                      0,
+                    ),
+                editPriceButton(key),
+              ],
+            }))}
+          />
+        )}
+        {priceDialog}
+      </section>
     );
   }
 
@@ -249,8 +438,20 @@ export function ChannelCatalog({
       ),
     ]),
   ];
+  const requestedAccount = accountHash.startsWith("#channel-")
+    ? accountHash.slice("#channel-".length)
+    : "";
+  const account = accounts.includes(requestedAccount)
+    ? requestedAccount
+    : (supplierRoutes[0]?.route.supplier ?? accounts[0]);
+  const managedAccount = accountsByID.get(account);
+  const current = accountViews.find(([key]) => key === view)?.[0] ?? "routes";
+  const accountName = (id: string) =>
+    accountsByID.get(id)?.name ?? `供应商账号 · ${id.slice(0, 8)}`;
   return (
     <section
+      ref={catalogFocus}
+      tabIndex={-1}
       aria-label={nameOf(provider)}
       className="flex min-w-0 flex-col gap-6"
     >
@@ -265,121 +466,181 @@ export function ChannelCatalog({
         </ItemTitle>
         <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
       </Toolbar>
-      {accounts.map((account) => {
-        const managedAccount = managed.find((a) => a.id === account);
-        const pendingBindings =
-          managedAccount?.bindings.filter(
-            (b) => b.state !== "active" && b.state !== "inactive",
-          ) ?? [];
-        const accountRoutes = supplierRoutes.filter(
-          ({ route }) => route.supplier === account,
-        );
-        const recordsForAccount = supplierRecords.filter(
-          ({ supplier_id }) => supplier_id === account,
-        );
-        const groups = new Set([
-          managedAccount?.quota_group,
-          ...accountRoutes.map(({ route }) => route.group),
-          ...recordsForAccount.map(({ group }) => group),
-        ]);
-        const accountQuotas = quotas.filter(({ name }) => groups.has(name));
-        const accountCredentials = credentials.filter(
-          ({ supplier_id }) => supplier_id === account,
-        );
-        const accountName =
-          managedAccount?.name ??
-          accountRoutes[0]?.route.group ??
-          recordsForAccount[0]?.group ??
-          account.slice(0, 8);
-        const pending = recordsForAccount.filter(needsAttention);
-        const history = recordsForAccount.filter(
-          (record) => !needsAttention(record),
-        );
-        return (
-          <section
-            key={account}
-            id={`channel-${account}`}
-            aria-label={`账号 ${accountName}`}
-            className="flex min-w-0 flex-col gap-3"
+      <Toolbar className="flex-wrap gap-2">
+        <ChannelNavigation
+          views={accountViews}
+          current={current}
+          provider={provider}
+          account={account}
+        />
+        {accounts.length > 1 && (
+          <Select
+            value={account}
+            onValueChange={(id) => {
+              window.location.hash = `channel-${id}`;
+            }}
           >
-            {(managedAccount || accounts.length > 1) && (
-              <ItemTitle role="heading" aria-level={3}>
-                {accountName}
-              </ItemTitle>
+            <SelectTrigger aria-label="选择渠道账号">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {accounts.map((id) => (
+                  <SelectItem value={id} key={id}>
+                    {accountName(id)}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )}
+      </Toolbar>
+      <section
+        key={`${account}:${current}`}
+        id={`channel-${account}`}
+        aria-label={`账号 ${accountName(account)}`}
+      >
+        {current === "routes" && (
+          <RoutesList
+            configuration={configuration}
+            routes={supplierRoutes.filter(
+              ({ route }) => route.supplier === account,
             )}
-            {accountRoutes.length > 0 && (
-              <RoutesList
-                configuration={configuration}
-                routes={accountRoutes}
-                onDelete={onDelete}
-              />
+            editPrice={(route) => editPriceButton(provider, route)}
+            onDelete={onDelete}
+          />
+        )}
+        {current === "records" &&
+          records(
+            supplierRecords.filter(
+              ({ supplier_id }) => supplier_id === account,
+            ),
+          )}
+        {current === "credentials" && (
+          <CredentialList
+            credentials={credentials.filter(
+              ({ supplier_id }) => supplier_id === account,
             )}
-            {pending.length > 0 && records(pending)}
-            {pendingBindings.length > 0 && (
-              <AiServiceTable
-                label="待处理型号"
-                columns={["型号", "状态"]}
-                empty="暂无待处理型号"
-                rows={pendingBindings.map((binding) => {
-                  const label =
-                    configuration.model_presets?.find(
-                      (p) => p.key === binding.key,
-                    )?.name ?? binding.key;
-                  const status =
-                    binding.state === "price_changed"
-                      ? "待核对价格"
-                      : binding.state === "configuration_required"
-                        ? "待补充规格或采购价"
-                        : "待验证型号授权";
-                  return {
-                    id: binding.key,
-                    label,
-                    status,
-                    cells: [label, status],
-                  };
-                })}
-              />
-            )}
-            <FormDetails label="账号设置" keepMounted={false}>
-              {accountCredentials.length > 0 && (
-                <CredentialList
-                  credentials={accountCredentials}
-                  busy={busy}
-                  run={run}
-                />
-              )}
-              {accountQuotas.length > 0 && (
-                <AiServiceTable
-                  label="共享配额"
-                  columns={["配额组", "并发", "请求／分钟"]}
-                  empty="暂无共享配额"
-                  rows={accountQuotas.map((quota) => ({
-                    id: quota.name,
-                    label: quota.name,
-                    cells: [quota.name, quota.concurrency, quota.rpm],
-                  }))}
-                />
-              )}
-            </FormDetails>
-            {history.length > 0 && (
-              <FormDetails label="验证记录" keepMounted={false}>
-                {records(history)}
-              </FormDetails>
-            )}
-          </section>
-        );
-      })}
+            busy={busy}
+            run={run}
+          />
+        )}
+        {current === "bindings" && (
+          <AiServiceTable
+            label="待处理型号"
+            columns={["型号", "状态"]}
+            empty="暂无待处理型号"
+            rows={(managedAccount?.bindings ?? [])
+              .filter(
+                (binding) =>
+                  binding.state !== "active" && binding.state !== "inactive",
+              )
+              .map((binding) => {
+                const label =
+                  configuration.model_presets?.find(
+                    (p) => p.key === binding.key,
+                  )?.name ?? binding.key;
+                const status =
+                  binding.state === "price_changed"
+                    ? "待核对价格"
+                    : binding.state === "configuration_required"
+                      ? "待补充规格或采购价"
+                      : "待验证型号授权";
+                return {
+                  id: binding.key,
+                  label,
+                  status,
+                  cells: [label, status],
+                };
+              })}
+          />
+        )}
+      </section>
+      {priceDialog}
     </section>
   );
 }
 
+function ChannelRecords({
+  candidates,
+  drafts,
+  modelsByID,
+  providerName,
+  onDelete,
+  openCandidate,
+  startRoute,
+}: {
+  candidates: OnboardingSummary[];
+  drafts: AiServiceConfiguration["models"];
+  modelsByID: Map<string, GatewayModel>;
+  providerName: (key?: string) => string;
+  onDelete: (ids: string[]) => Promise<void>;
+  openCandidate: (id: string) => void;
+  startRoute: (id: string) => void;
+}) {
+  return (
+    <AiServiceTable
+      label="接入记录"
+      columns={["模型", "状态", "操作"]}
+      empty="暂无接入记录"
+      onDelete={onDelete}
+      rows={[
+        ...candidates.map((candidate) => ({
+          id: candidate.id,
+          deleteID:
+            candidate.state === "prepared" || candidate.state === "failed"
+              ? candidate.id
+              : undefined,
+          label: candidate.upstream_model,
+          terms: [
+            modelsByID.get(candidate.model_id)?.name ?? "",
+            providerName(candidate.provider_key),
+          ],
+          status: onboardingState[candidate.state],
+          cells: [
+            <RouteModel
+              key="model"
+              name={modelsByID.get(candidate.model_id)?.name}
+              upstream={candidate.upstream_model}
+            />,
+            onboardingState[candidate.state],
+            <AiServiceAction
+              key="open"
+              label={candidate.state === "prepared" ? "继续接入" : "查看回执"}
+              icon={ClipboardCheck}
+              onClick={() => openCandidate(candidate.id)}
+            />,
+          ],
+        })),
+        ...drafts.map(({ model }) => ({
+          id: model.id,
+          label: model.name,
+          status: "待接入",
+          cells: [
+            model.name,
+            "待接入",
+            <AiServiceAction
+              key="continue"
+              label="继续接入"
+              icon={Route}
+              onClick={() => startRoute(model.id)}
+            />,
+          ],
+        })),
+      ]}
+    />
+  );
+}
+
 function RoutesList({
+  editPrice,
   configuration,
   routes,
   onDelete,
 }: {
   configuration: AiServiceConfiguration;
   routes: AiServiceConfiguration["routes"];
+  editPrice: (route: GatewayRoute) => ReactNode;
   onDelete: (ids: string[]) => Promise<void>;
 }) {
   const activeCredentials = new Set(
@@ -391,7 +652,7 @@ function RoutesList({
     <AiServiceTable
       label="供应商路由"
       onDelete={onDelete}
-      columns={["模型 / 上游型号", "配额组", "采购价", "状态", "操作"]}
+      columns={["模型 / 上游型号", "采购价", "状态", "操作"]}
       empty="暂无渠道"
       rows={routes.map(({ route, enabled }) => {
         const status = !enabled
@@ -416,7 +677,7 @@ function RoutesList({
             ]),
           deleteID: route.id,
           label: route.upstream_model,
-          terms: [modelName ?? "", route.group],
+          terms: [modelName ?? ""],
           status,
           cells: [
             <RouteModel
@@ -424,7 +685,6 @@ function RoutesList({
               name={modelName}
               upstream={route.upstream_model}
             />,
-            route.group,
             priceSummary(route.purchase, route.protocol),
             <Badge
               key="status"
@@ -432,13 +692,7 @@ function RoutesList({
             >
               {status}
             </Badge>,
-            route.id && (
-              <AiServiceAction
-                label="查看路由"
-                icon={Eye}
-                href={`/admin/providers/${route.id}`}
-              />
-            ),
+            route.id && editPrice(route),
           ],
         };
       })}

@@ -15,7 +15,8 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
-import { Toolbar } from "@/components/ui/toolbar";
+import { DialogFooter } from "@/components/ui/dialog";
+import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Input } from "@/components/ui/input";
 import {
   Item,
@@ -29,6 +30,7 @@ import {
   CheckField,
   FormDetails,
   priceSummary,
+  providerOption,
   SetupSelectField,
   type RunMutation,
 } from "./admin-fields";
@@ -49,6 +51,7 @@ export function SupplierAccountForm({
   run,
   onDirty,
   onIndividual,
+  onCancel,
 }: {
   provider: SetupProvider;
   configuration: AiServiceConfiguration;
@@ -56,6 +59,7 @@ export function SupplierAccountForm({
   run: RunMutation;
   onDirty: (value: boolean) => void;
   onIndividual: () => void;
+  onCancel: () => void;
 }) {
   const accounts =
     configuration.supplier_accounts?.filter(
@@ -113,66 +117,31 @@ export function SupplierAccountForm({
   }
   return (
     <FieldGroup>
-      {accounts.length > 0 && (
-        <SetupSelectField
-          label="供应商账号"
-          value={choice}
-          disabled={busy}
-          onValueChange={switchAccount}
-          options={[
-            ...accounts.map((a) => [a.id, a.name] as const),
-            ["new", "新增账号"],
-          ]}
-        />
-      )}
+      <SetupSelectField
+        label="接入渠道"
+        value={choice}
+        disabled={busy}
+        onValueChange={switchAccount}
+        options={[
+          ...accounts.map((a) => providerOption(a.id, a.name, a.provider)),
+          providerOption("new", "使用新 API Key", provider.id),
+        ]}
+      />
       {!account && choice === "new" && (
-        <>
-          <Field>
-            <FieldLabel htmlFor="supplier-account-name">账号名称</FieldLabel>
-            <Input
-              id="supplier-account-name"
-              maxLength={120}
-              value={name}
-              disabled={busy}
-              onChange={(e) => {
-                setName(e.target.value);
-                onDirty(true);
-              }}
-            />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="supplier-account-key">API Key</FieldLabel>
-            <Input
-              id="supplier-account-key"
-              type="password"
-              ref={secret}
-              required
-              maxLength={8192}
-              autoComplete="new-password"
-              disabled={busy}
-              onChange={() => onDirty(true)}
-            />
-          </Field>
-          {configuration.quotas.some((q) => !q.name.startsWith("local/")) && (
-            <FormDetails label="共享配额">
-              <SetupSelectField
-                label="配额组"
-                value={group || "new"}
-                disabled={busy}
-                onValueChange={(v) => {
-                  setGroup(v === "new" ? "" : v);
-                  onDirty(true);
-                }}
-                options={[
-                  ["new", "独立账号配额"],
-                  ...configuration.quotas
-                    .filter((q) => !q.name.startsWith("local/"))
-                    .map((q) => [q.name, q.name] as const),
-                ]}
-              />
-            </FormDetails>
-          )}
-        </>
+        <Field>
+          <FieldLabel htmlFor="supplier-account-key">API Key</FieldLabel>
+          <Input
+            id="supplier-account-key"
+            type="password"
+            placeholder="输入供应商 API Key"
+            ref={secret}
+            required
+            maxLength={8192}
+            autoComplete="new-password"
+            disabled={busy}
+            onChange={() => onDirty(true)}
+          />
+        </Field>
       )}
       {account?.state === "active" && (
         <FormDetails label="轮换凭据">
@@ -216,62 +185,127 @@ export function SupplierAccountForm({
           </Button>
         </FormDetails>
       )}
-      <FieldSet>
-        <FieldLegend variant="label">接入型号</FieldLegend>
-        <ItemGroup>
-          {presets.map((p) => {
-            const binding = bindings.get(p.key);
-            return (
-              <Item key={p.key} size="sm">
-                <ItemContent>
-                  <CheckField
-                    label={p.name}
-                    checked={keys.includes(p.key)}
-                    disabled={
-                      busy ||
-                      binding?.state === "active" ||
-                      account?.state === "revoked" ||
-                      account?.state === "draining"
-                    }
-                    onCheckedChange={(v) => {
-                      setKeys((prev) =>
-                        v === true
-                          ? [...prev, p.key]
-                          : prev.filter((k) => k !== p.key),
-                      );
-                      onDirty(true);
-                    }}
-                  />
-                  {keys.includes(p.key) && (
-                    <ItemDescription>
-                      {p.default_price
-                        ? priceSummary(p.default_price, p.protocols?.[0] ?? "")
-                        : p.rates.length
-                          ? p.rates.join(" · ")
-                          : p.price_snapshot
-                            ? "按供应商费率"
-                            : "待补充采购价"}
-                    </ItemDescription>
-                  )}
-                </ItemContent>
-                {binding?.state && (
-                  <ItemActions>
-                    <Badge variant="secondary">
-                      {bindingLabels[binding.state] ?? "待验证"}
-                    </Badge>
-                  </ItemActions>
-                )}
-              </Item>
-            );
-          })}
-        </ItemGroup>
-      </FieldSet>
+      <FormDetails label={`高级型号配置（已选 ${selected.length} 个）`}>
+        <FieldGroup>
+          {!account && choice === "new" && (
+            <Field>
+              <FieldLabel htmlFor="supplier-account-name">账号名称</FieldLabel>
+              <Input
+                id="supplier-account-name"
+                maxLength={120}
+                value={name}
+                disabled={busy}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  onDirty(true);
+                }}
+              />
+            </Field>
+          )}
+          {!account &&
+            choice === "new" &&
+            configuration.quotas.some((q) => !q.name.startsWith("local/")) && (
+              <FormDetails label="共享配额">
+                <SetupSelectField
+                  label="配额组"
+                  value={group || "new"}
+                  disabled={busy}
+                  onValueChange={(v) => {
+                    setGroup(v === "new" ? "" : v);
+                    onDirty(true);
+                  }}
+                  options={[
+                    ["new", "独立账号配额"],
+                    ...configuration.quotas
+                      .filter((q) => !q.name.startsWith("local/"))
+                      .map((q) => [q.name, q.name] as const),
+                  ]}
+                />
+              </FormDetails>
+            )}
+          <FieldSet>
+            <FieldLegend variant="label">接入型号</FieldLegend>
+            <ItemGroup>
+              {presets.map((p) => {
+                const binding = bindings.get(p.key);
+                return (
+                  <Item key={p.key} size="sm">
+                    <ItemContent>
+                      <CheckField
+                        label={
+                          <>
+                            <ProviderLogo adapterKey={p.adapter} iconOnly />
+                            {p.name}
+                          </>
+                        }
+                        checked={keys.includes(p.key)}
+                        disabled={
+                          busy ||
+                          binding?.state === "active" ||
+                          account?.state === "revoked" ||
+                          account?.state === "draining"
+                        }
+                        onCheckedChange={(v) => {
+                          setKeys((prev) =>
+                            v === true
+                              ? [...prev, p.key]
+                              : prev.filter((k) => k !== p.key),
+                          );
+                          onDirty(true);
+                        }}
+                      />
+                      {keys.includes(p.key) && (
+                        <ItemDescription>
+                          {p.default_price
+                            ? priceSummary(
+                                p.default_price,
+                                p.protocols?.[0] ?? "",
+                              )
+                            : p.rates.length
+                              ? p.rates.join(" · ")
+                              : p.price_snapshot
+                                ? "按供应商费率"
+                                : "待补充采购价"}
+                        </ItemDescription>
+                      )}
+                    </ItemContent>
+                    {binding?.state && (
+                      <ItemActions>
+                        <Badge variant="secondary">
+                          {bindingLabels[binding.state] ?? "待验证"}
+                        </Badge>
+                      </ItemActions>
+                    )}
+                  </Item>
+                );
+              })}
+            </ItemGroup>
+          </FieldSet>
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-fit"
+            disabled={busy}
+            onClick={onIndividual}
+          >
+            单型号配置
+          </Button>
+        </FieldGroup>
+      </FormDetails>
       {selected.length > 0 && (
         <FieldDescription>
-          本次仅做免费检查。首次售价采用供应商费率，倍率 1、10 折。
+          保存时进行免费检查，首次售价采用供应商费率。
         </FieldDescription>
       )}
-      <Toolbar>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onCancel}
+        >
+          取消
+        </Button>
         <Button
           type="button"
           disabled={busy || !keys.length || (!account && !name.trim())}
@@ -283,18 +317,9 @@ export function SupplierAccountForm({
             void run(submit, "已保存型号接入结果");
           }}
         >
-          接入所选型号
+          保存接入
         </Button>
-
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy}
-          onClick={onIndividual}
-        >
-          单型号配置
-        </Button>
-      </Toolbar>
+      </DialogFooter>
     </FieldGroup>
   );
 }

@@ -30,6 +30,7 @@ import {
 import {
   CheckField,
   mediaTariffSummary,
+  providerOption,
   FormDetails,
   InputField,
   SelectField,
@@ -953,7 +954,7 @@ function PreparedRouteForm({
   const supplierRoutes = new Map(
     configuration.routes
       .filter((row) => !preset || row.provider_key === preset.adapter)
-      .map(({ route }) => [route.supplier, route]),
+      .map(({ route, provider_key }) => [route.supplier, provider_key]),
   );
   const hasConnectionDefaults = Boolean(
     preset && (media ? driver?.base_url : preset.base_url),
@@ -1132,10 +1133,22 @@ function PreparedRouteForm({
             label="销售模型版本"
             value={model.id}
             onValueChange={chooseModel}
-            options={models.map(({ model, draft }) => [
-              model.id,
-              `${model.name} · ${draft ? "草稿" : "已启用"} · ${model.id.slice(0, 8)}`,
-            ])}
+            options={models.map(({ model }) => {
+              const source = configuration.routes.find(
+                ({ route }) => route.model_id === model.id,
+              );
+              const modelInfo = modelPreset(
+                configuration.model_presets,
+                model,
+                source?.provider_key,
+                source?.route.upstream_model,
+              );
+              return providerOption(
+                model.id,
+                modelInfo?.name ?? model.name,
+                modelInfo?.adapter ?? source?.provider_key,
+              );
+            })}
           />
         )}
         <FieldGroup className="grid sm:grid-cols-2">
@@ -1147,16 +1160,14 @@ function PreparedRouteForm({
               setGroupOverride(undefined);
             }}
             options={[
-              ["new", "新建供应商账号"],
-              ...accounts.map((a) => [a.id, a.name] as const),
+              providerOption("new", "新建供应商账号", preset?.adapter),
+              ...accounts.map((a) => providerOption(a.id, a.name, a.provider)),
               ...[...supplierRoutes]
                 .filter(([id]) => !accounts.some((a) => a.id === id))
-                .map(
-                  ([id, route]) =>
-                    [id, `${route.group} · ${id.slice(0, 8)}`] as const,
+                .map(([id, adapter]) =>
+                  providerOption(id, `供应商账号 · ${id.slice(0, 8)}`, adapter),
                 ),
             ]}
-            description="同一供应商账号请选择已有记录，以共享配额。"
           />
           <InputField
             label="供应商模型号"

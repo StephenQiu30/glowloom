@@ -110,10 +110,12 @@ export function AiServiceAdmin({
   entry = "models",
   entityID,
   initialProvider,
+  channelView,
 }: {
   entry?: Entry;
   entityID?: string;
   initialProvider?: string;
+  channelView?: string;
 }) {
   const session = useOptionalSession();
   if (!session || !isPlatformAdmin(session.actor.platform_role))
@@ -126,11 +128,12 @@ export function AiServiceAdmin({
     );
   return (
     <AiServiceConfigurationPage
-      key={`${session.actor.id}:${entry}:${entityID ?? ""}:${initialProvider ?? ""}`}
+      key={`${session.actor.id}:${entry}:${entityID ?? ""}:${initialProvider ?? ""}:${channelView ?? ""}`}
       actorID={session.actor.id}
       entry={entry}
       entityID={entityID}
       initialProvider={initialProvider}
+      channelView={channelView}
     />
   );
 }
@@ -140,11 +143,13 @@ function AiServiceConfigurationPage({
   entry,
   entityID,
   initialProvider,
+  channelView,
 }: {
   actorID: string;
   entry: Entry;
   entityID?: string;
   initialProvider?: string;
+  channelView?: string;
 }) {
   const { selected: space } = useSpace();
   const defaultScope = space?.writable ? space.id : undefined;
@@ -156,7 +161,9 @@ function AiServiceConfigurationPage({
   const [setup, setSetup] = useState<ModelOnboarding>();
   const [discard, setDiscard] = useState<() => void>();
   const [candidate, setCandidate] = useState<string>();
-  const [inDetail, setInDetail] = useState(Boolean(entityID));
+  const [inDetail, setInDetail] = useState(
+    entry === "providers" && Boolean(entityID),
+  );
   const [readError, setReadError] = useState(false);
   const [error, setError] = useState("");
   const feedbackID = useId();
@@ -355,12 +362,16 @@ function AiServiceConfigurationPage({
             ))}
           </TabsList>
         ) : (
-          <nav aria-label="AI 服务管理" className="flex flex-wrap gap-1">
+          <nav
+            aria-label="AI 服务管理"
+            className="flex max-w-full gap-1 overflow-x-auto"
+          >
             {serviceLinks.map(([key, href, label]) => (
               <Button
                 key={key}
                 variant={key === entry ? "secondary" : "ghost"}
                 size="sm"
+                className="px-3"
                 asChild
               >
                 <Link
@@ -403,8 +414,7 @@ function AiServiceConfigurationPage({
       {configuration &&
         wrapContent(
           inDetail && entityID ? (
-            <EntityDetail
-              entry={entry}
+            <ProviderDetail
               id={entityID}
               configuration={configuration}
               openCandidate={openCandidate}
@@ -424,6 +434,9 @@ function AiServiceConfigurationPage({
             />
           ) : entry === "models" ? (
             <ModelCatalog
+              initialModelID={entityID}
+              busy={busy}
+              run={run}
               toolbarActions={toolbarActions}
               configuration={configuration}
             />
@@ -432,6 +445,7 @@ function AiServiceConfigurationPage({
               toolbarActions={toolbarActions}
               configuration={configuration}
               provider={initialProvider}
+              view={channelView}
               openCandidate={openCandidate}
               startRoute={startRoute}
               onDelete={deleteChannels}
@@ -526,10 +540,7 @@ function AiServiceConfigurationPage({
         }}
       >
         {inDetail ? (
-          <AdminHeading
-            title={entry === "providers" ? "供应商路由详情" : "模型详情"}
-            detail
-          />
+          <AdminHeading title="供应商路由详情" detail />
         ) : (
           <h1 className="sr-only">{title}</h1>
         )}
@@ -600,83 +611,50 @@ function AiServiceConfigurationPage({
   );
 }
 
-function EntityDetail({
-  entry,
+function ProviderDetail({
   id,
   configuration,
   openCandidate,
   run,
   busy,
 }: {
-  entry: Entry;
   id: string;
   configuration: AiServiceConfiguration;
   openCandidate: (id: string) => void;
   run: RunMutation;
   busy: boolean;
 }) {
-  const modelRow =
-    entry === "models"
-      ? configuration.models.find(({ model }) => model.id === id)
-      : undefined;
-  const routeRow =
-    entry === "providers"
-      ? configuration.routes.find(({ route }) => route.id === id)
-      : undefined;
-  const candidate = configuration.onboarding.find((item) => item.id === id);
-  const model = modelRow?.model;
+  const routeRow = configuration.routes.find(({ route }) => route.id === id);
   const route = routeRow?.route;
-  const preset = model?.preset_key
-    ? configuration.model_presets?.find(({ key }) => key === model.preset_key)
-    : undefined;
-  const modelAvailable =
-    modelRow?.enabled &&
-    !modelRow.draft &&
-    configuration.routes.some(
-      ({ route, enabled, pending_onboarding }) =>
-        enabled &&
-        !pending_onboarding &&
-        route.model_id === modelRow.model.id &&
-        configuration.credentials.some(
-          ({ id, state }) => id === route.credential && state === "active",
-        ),
-    );
-  const linkedModel =
-    model ??
-    configuration.models.find((row) => row.model.id === route?.model_id)?.model;
+  const candidate = configuration.onboarding.find((item) => item.id === id);
+  const linkedModel = configuration.models.find(
+    (row) => row.model.id === route?.model_id,
+  )?.model;
   return (
     <div className="flex flex-col gap-4">
       <AiServiceAction
         label="返回列表"
         icon={ArrowLeft}
         href={
-          entry === "models"
-            ? "/admin/models"
-            : routeRow
-              ? `/admin/providers?provider=${encodeURIComponent(routeRow.provider_key || "custom")}#channel-${routeRow.route.supplier}`
-              : "/admin/providers"
+          routeRow
+            ? `/admin/providers?provider=${encodeURIComponent(routeRow.provider_key || "custom")}#channel-${routeRow.route.supplier}`
+            : "/admin/providers"
         }
       />
-      {model || route ? (
+      {route ? (
         <Card>
           <CardHeader>
             <CardTitle className="wrap-anywhere">
-              {model?.name ?? route?.upstream_model}
+              {route.upstream_model}
             </CardTitle>
             <CardDescription>
-              {protocolLabels[linkedModel?.protocol ?? route?.protocol ?? ""] ??
+              {protocolLabels[linkedModel?.protocol ?? route.protocol] ??
                 "供应商路由"}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Badge variant="secondary" className="w-fit">
-              {model
-                ? modelAvailable
-                  ? "可用"
-                  : "不可用"
-                : routeRow?.enabled
-                  ? "已启用"
-                  : "未启用"}
+              {routeRow.enabled ? "已启用" : "未启用"}
             </Badge>
             {linkedModel?.modes?.length ? (
               <Detail
@@ -684,33 +662,15 @@ function EntityDetail({
                 value={linkedModel.modes.map(modeLabel).join("、")}
               />
             ) : null}
-            {model && modelAvailable && (
+            <Detail label="供应商地址" value={route.base_url} />
+            {linkedModel && route.id && (
               <ModelPrice
-                key={JSON.stringify([model.id, model.sale_version])}
-                model={model}
-                supplierSnapshot={
-                  model.video_metering
-                    ? preset?.price_snapshots?.[model.video_metering.resolution]
-                    : (preset?.price_snapshot ?? undefined)
-                }
+                key={JSON.stringify([route.id, route.purchase_version])}
+                model={linkedModel}
+                route={route}
                 run={run}
                 busy={busy}
               />
-            )}
-            {route && (
-              <>
-                <Detail label="供应商地址" value={route.base_url} />
-                {linkedModel && route.id && (
-                  <ModelPrice
-                    key={JSON.stringify([route.id, route.purchase_version])}
-                    model={linkedModel}
-                    route={route}
-                    run={run}
-                    busy={busy}
-                  />
-                )}
-                <Detail label="共享配额组" value={route.group} />
-              </>
             )}
             <div className="flex flex-wrap gap-2">
               {candidate && (
@@ -723,7 +683,7 @@ function EntityDetail({
             </div>
           </CardContent>
         </Card>
-      ) : candidate && entry === "providers" ? (
+      ) : candidate ? (
         <Card>
           <CardHeader>
             <CardTitle>{candidate.upstream_model}</CardTitle>

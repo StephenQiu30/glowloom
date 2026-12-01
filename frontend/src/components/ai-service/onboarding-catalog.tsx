@@ -1,5 +1,6 @@
 import { useState, type Ref } from "react";
 import { ChevronRight, Search } from "lucide-react";
+import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Badge } from "@/components/ui/badge";
 import {
   Command,
@@ -15,12 +16,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
-import {
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/components/ui/item";
+import { ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
 import {
   Select,
   SelectContent,
@@ -264,14 +260,10 @@ export function SetupModelCatalog({
                 className="min-h-12"
               >
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="block max-w-full truncate">
-                    {model.title}
+                  <ItemTitle>
+                    <ProviderLogo adapterKey={provider.id} iconOnly />
+                    <span className="truncate">{model.title}</span>
                   </ItemTitle>
-                  {model.title !== model.upstream && (
-                    <ItemDescription className="truncate">
-                      {model.upstream}
-                    </ItemDescription>
-                  )}
                 </ItemContent>
                 {model.candidateState ? (
                   <Badge variant="secondary">
@@ -281,8 +273,6 @@ export function SetupModelCatalog({
                         ? "验证中"
                         : "待验证"}
                   </Badge>
-                ) : model.preset?.quick_onboarding ? (
-                  <Badge variant="outline">快速接入</Badge>
                 ) : null}
                 <ChevronRight aria-hidden="true" />
               </CommandItem>

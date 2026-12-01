@@ -3,6 +3,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { ChevronDown, Save, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Spinner } from "@/components/ui/spinner";
 
 import { arkEmbedding, type GatewayPrice } from "@/lib/ai-service-admin";
@@ -123,6 +124,14 @@ export function SelectField({
   );
 }
 
+export function providerOption(value: string, title: string, adapter?: string) {
+  return [
+    value,
+    title,
+    { icon: <ProviderLogo adapterKey={adapter} iconOnly /> },
+  ] as const;
+}
+
 export function SetupSelectField({
   label,
   options,
@@ -135,7 +144,7 @@ export function SetupSelectField({
   options: readonly (readonly [
     value: string,
     title: string,
-    detail?: { description: string; icon: ReactNode },
+    detail?: { description?: string; icon: ReactNode },
   ])[];
   placeholder?: string;
   description?: string;
@@ -164,9 +173,11 @@ export function SetupSelectField({
               <SelectItem
                 key={value}
                 value={value}
-                textValue={detail ? `${title} ${detail.description}` : title}
+                textValue={
+                  detail?.description ? `${title} ${detail.description}` : title
+                }
               >
-                {detail ? (
+                {detail?.description ? (
                   <span className="flex min-w-0 items-center gap-2.5">
                     <span className="flex shrink-0 items-center justify-center rounded-md bg-muted p-1.5">
                       {detail.icon}
@@ -179,7 +190,10 @@ export function SetupSelectField({
                     </span>
                   </span>
                 ) : (
-                  title
+                  <>
+                    {detail?.icon}
+                    {title}
+                  </>
                 )}
               </SelectItem>
             ))}
@@ -209,7 +223,7 @@ export function TextField({
 export function CheckField({
   label,
   ...props
-}: ComponentProps<typeof Checkbox> & { label: string }) {
+}: ComponentProps<typeof Checkbox> & { label: ReactNode }) {
   const id = useId();
   return (
     <Field orientation="horizontal" className="max-md:min-h-11">

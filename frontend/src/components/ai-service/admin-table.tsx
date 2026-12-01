@@ -1,5 +1,6 @@
 "use client";
 
+import { cn } from "cn";
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { Filters, type FilterField } from "@/components/insights/shared";
 import { SelectionBar } from "@/components/governance/admin-layout";
@@ -42,8 +43,8 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
   onDelete,
   externalFilterKey,
   toolbarActions,
+  inlineActions = false,
   filters,
-  summary,
   renderResults,
 }: {
   label: string;
@@ -53,8 +54,8 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
   onDelete?: (ids: string[]) => Promise<void>;
   externalFilterKey?: string;
   toolbarActions?: ReactNode;
+  inlineActions?: boolean;
   filters?: ReactNode;
-  summary?: ReactNode;
   renderResults?: (
     rows: Row[],
     selection: {
@@ -215,12 +216,13 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
           filters
         )}
         {(actions || toolbarActions) && (
-          <Toolbar className="ml-auto flex-wrap gap-1">
+          <Toolbar
+            className={cn("flex-wrap gap-1", !inlineActions && "ml-auto")}
+          >
             {actions || toolbarActions}
           </Toolbar>
         )}
       </Toolbar>
-      {summary}
       {renderResults ? (
         renderResults(visible, { selected, onChange: updateSelection })
       ) : (
