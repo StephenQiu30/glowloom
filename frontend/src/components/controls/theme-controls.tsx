@@ -121,19 +121,28 @@ export function ThemeMenuItems({
   );
 }
 
-export function ThemeToggle({ toolbar = false }: { toolbar?: boolean } = {}) {
+export function ThemeToggle({
+  toolbar = false,
+  variant = "ghost",
+}: {
+  toolbar?: boolean;
+  variant?: "ghost" | "outline";
+} = {}) {
   const selection = useThemeMenuSelection();
   const { theme, hydrated, pending } = selection;
   const Icon =
     themeOptions.find((option) => option.value === theme)?.icon ?? Moon;
+  const outlineToolbar = toolbar && variant === "outline";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="ghost"
-          size={toolbar ? "icon" : "icon-lg"}
-          data-size={toolbar ? "toolbar-icon" : undefined}
-          className={toolbar ? undefined : "max-md:size-11"}
+          variant={variant}
+          size={outlineToolbar || !toolbar ? "icon-lg" : "icon"}
+          data-size={
+            toolbar && variant === "ghost" ? "toolbar-icon" : undefined
+          }
+          className={outlineToolbar || !toolbar ? "max-md:size-11" : undefined}
           data-theme-trigger
           aria-label="切换主题"
           title="切换主题"

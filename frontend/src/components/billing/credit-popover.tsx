@@ -62,22 +62,16 @@ export function CreditPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="ghost"
-          size={canvasScopeID || navigation ? "sm" : "default"}
-          data-size={
-            canvasScopeID
-              ? "toolbar"
-              : navigation
-                ? "toolbar-adaptive"
-                : undefined
-          }
+          variant={navigation ? "outline" : "ghost"}
+          size={canvasScopeID ? "sm" : navigation ? "lg" : "default"}
+          data-size={canvasScopeID ? "toolbar" : undefined}
           aria-label="积分余额"
           title="积分余额"
           className={
             canvasScopeID
               ? "canvas-toolbar-button tabular-nums"
               : navigation
-                ? "product-credit-action tabular-nums [&_svg:not([class*='size-'])]:size-3.5"
+                ? "product-credit-action tabular-nums max-md:h-11 max-md:w-11 max-md:px-0"
                 : "max-[359px]:hidden max-md:size-11 max-md:p-0"
           }
         >

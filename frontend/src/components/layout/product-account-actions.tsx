@@ -1,7 +1,7 @@
 "use client";
 
 import { AccountToolbarItems } from "@/components/account/account-toolbar-items";
-import { ToolbarGroup } from "@/components/ui/toolbar";
+import { ButtonGroup } from "@/components/ui/button-group";
 
 export type ProductAccountActionsProps = {
   actor?: API.EmailSessionView["actor"];
@@ -11,12 +11,12 @@ export type ProductAccountActionsProps = {
 
 export function ProductAccountActions(props: ProductAccountActionsProps) {
   return (
-    <ToolbarGroup
+    <ButtonGroup
       data-account-actions
       data-guest-account={!props.actor || undefined}
       aria-label="通知与账号"
     >
       <AccountToolbarItems {...props} />
-    </ToolbarGroup>
+    </ButtonGroup>
   );
 }

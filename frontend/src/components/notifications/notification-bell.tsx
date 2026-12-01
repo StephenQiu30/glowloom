@@ -5,15 +5,22 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useNotificationCenter } from "./notification-center";
 
-export function NotificationBell({ onLogin }: { onLogin: () => void }) {
+export function NotificationBell({
+  onLogin,
+  variant = "outline",
+}: {
+  onLogin: () => void;
+  variant?: "ghost" | "outline";
+}) {
   const center = useNotificationCenter();
   const count = center?.summary?.unread_count;
+  const outline = variant === "outline";
   return (
     <Button
-      variant="ghost"
-      size="icon"
-      data-size="toolbar-icon"
-      className="relative"
+      variant={variant}
+      size={outline ? "icon-lg" : "icon"}
+      data-size={outline ? undefined : "toolbar-icon"}
+      className={outline ? "relative max-md:size-11" : "relative"}
       data-notification-trigger
       aria-label={
         !center?.signedIn
@@ -28,11 +35,11 @@ export function NotificationBell({ onLogin }: { onLogin: () => void }) {
         center?.signedIn ? center.setInboxOpen(!center.inboxOpen) : onLogin()
       }
     >
-      <Bell data-icon="inline-start" aria-hidden="true" />
+      <Bell aria-hidden="true" />
       {count ? (
         <Badge
           variant="secondary"
-          className="absolute -top-0.5 -right-0.5 h-4 min-w-4 px-1 text-[10px] leading-none"
+          className="absolute top-0.5 right-0.5 z-10 h-4 min-w-4 px-1 text-[10px] leading-none tabular-nums"
         >
           {count > 99 ? "99+" : count}
         </Badge>

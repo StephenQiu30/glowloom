@@ -951,12 +951,6 @@ button:not(:disabled),
   }
 }
 
-.account-toolbar-divider {
-  height: 0.75rem;
-  align-self: center;
-  margin-inline: 2px;
-  opacity: 0.75;
-}
 @media (width < 1280px) {
   .product-utility-navigation {
     display: none;
@@ -965,9 +959,6 @@ button:not(:disabled),
 @media (width < 768px) {
   .product-shell {
     --layout-header: 64px;
-  }
-  [data-account-actions] .account-toolbar-divider {
-    display: none;
   }
   .primary-navigation [data-slot="sidebar-menu-button"],
   .sidebar-history .sidebar-canvas-list [data-slot="sidebar-menu-button"],

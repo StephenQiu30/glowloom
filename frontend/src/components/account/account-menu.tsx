@@ -101,6 +101,7 @@ function MenuLinks({
 export function AccountMenu({
   actor,
   onLogout,
+  variant = "outline",
   disabled = false,
   navigationDisabled = false,
   compact,
@@ -108,6 +109,7 @@ export function AccountMenu({
 }: {
   actor: API.EmailSessionView["actor"];
   onLogout: () => void;
+  variant?: "ghost" | "outline";
   disabled?: boolean;
   navigationDisabled?: boolean;
   compact?: boolean;
@@ -193,10 +195,10 @@ export function AccountMenu({
     <DropdownMenu onOpenChange={() => setSection(null)}>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="ghost"
-          size="icon"
-          data-size="toolbar-icon"
-          className="ml-0.5 rounded-md"
+          variant={variant}
+          size={variant === "outline" ? "icon-lg" : "icon"}
+          data-size={variant === "outline" ? undefined : "toolbar-icon"}
+          className={variant === "outline" ? "max-md:size-11" : "rounded-md"}
           aria-label="账号菜单"
           data-notification-trigger={utilityItems ? "" : undefined}
           disabled={disabled}

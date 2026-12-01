@@ -5,7 +5,7 @@ import { CreditPopover } from "@/components/billing/credit-popover";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { AccountMenu } from "./account-menu";
 
 export function AccountToolbarItems({
@@ -25,37 +25,56 @@ export function AccountToolbarItems({
   canNavigate?: boolean;
   utilityItems?: ReactNode;
 }) {
+  const controlVariant = canvasScopeID ? "ghost" : "outline";
+
+  if (!actor) {
+    if (canvasScopeID) {
+      return (
+        <>
+          <ThemeToggle toolbar variant="ghost" />
+          {!compact && <NotificationBell onLogin={onLogin} variant="ghost" />}
+          <Button size="sm" data-size="toolbar" onClick={onLogin}>
+            登录
+          </Button>
+        </>
+      );
+    }
+    return (
+      <>
+        <ButtonGroup>
+          <ThemeToggle toolbar variant="outline" />
+          {!compact && <NotificationBell onLogin={onLogin} variant="outline" />}
+        </ButtonGroup>
+        <ButtonGroup>
+          <Button size="lg" className="max-md:h-11" onClick={onLogin}>
+            登录
+          </Button>
+        </ButtonGroup>
+      </>
+    );
+  }
+
   return (
     <>
-      {!actor && <ThemeToggle toolbar />}
-      {!compact && <NotificationBell onLogin={onLogin} />}
-      {actor && !compact && (
-        <>
-          <Separator
-            orientation="vertical"
-            className="account-toolbar-divider"
-          />
-          <CreditPopover
-            navigation={!canvasScopeID}
-            showBalance
-            canvasScopeID={canvasScopeID}
-            canNavigate={canNavigate}
-          />
-        </>
+      {!compact && (
+        <NotificationBell onLogin={onLogin} variant={controlVariant} />
       )}
-      {actor ? (
-        <AccountMenu
-          actor={actor}
-          compact={compact || undefined}
-          navigationDisabled={!canNavigate}
-          utilityItems={utilityItems}
-          onLogout={onLogout}
+      {!compact && (
+        <CreditPopover
+          navigation={!canvasScopeID}
+          showBalance
+          canvasScopeID={canvasScopeID}
+          canNavigate={canNavigate}
         />
-      ) : (
-        <Button size="sm" data-size="toolbar" onClick={onLogin}>
-          登录
-        </Button>
       )}
+      <AccountMenu
+        actor={actor}
+        variant={controlVariant}
+        compact={compact || undefined}
+        navigationDisabled={!canNavigate}
+        utilityItems={utilityItems}
+        onLogout={onLogout}
+      />
     </>
   );
 }
