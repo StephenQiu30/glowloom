@@ -1,5 +1,6 @@
 "use client";
 
+import { WalletSubscription } from "@/components/billing/wallet-subscription";
 import { ConversationProvider } from "@/components/conversations/conversation-context";
 import { ApplicationLayout } from "@/components/layout/application-layout";
 import { ThemeProvider } from "next-themes";
@@ -28,6 +29,7 @@ export function Providers({
       <SessionProvider>
         <NotificationProvider>
           <SpaceProvider blockUntilReady={false}>
+            <WalletSubscription />
             <ConversationProvider>
               <ProjectCreationProvider>
                 <TooltipProvider>

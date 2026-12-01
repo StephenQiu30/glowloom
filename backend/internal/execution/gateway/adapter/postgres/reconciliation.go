@@ -140,6 +140,26 @@ func (s *Store) Reconcile(ctx context.Context, in Reconciliation) (domain.Record
 
 // releaseHeld closes the original hold after affirmative terminal evidence.
 func releaseHeld(tx *gorm.DB, call domain.Call, out *domain.Record) error {
+	platform, err := validationExists(tx, call.ID)
+	if err != nil {
+		return err
+	}
+	if platform {
+		if err := closeValidation(tx, call.ID, 0); err != nil {
+			return err
+		}
+	} else if err := releaseWallet(tx, call, out); err != nil {
+		return err
+	}
+	if err := tx.Exec("UPDATE ai.request SET state='released',updated_at=clock_timestamp() WHERE id=?", call.ID).Error; err != nil {
+		return err
+	}
+	out.State = "released"
+	out.Released = out.Held
+	return nil
+}
+
+func releaseWallet(tx *gorm.DB, call domain.Call, out *domain.Record) error {
 	if err := budgetChange(tx, call, -out.Held, 0); err != nil {
 		return err
 	}
@@ -156,10 +176,5 @@ func releaseHeld(tx *gorm.DB, call domain.Call, out *domain.Record) error {
 	if err := tx.Exec("UPDATE ai.hold SET released=amount,closed=true WHERE request_id=? AND NOT closed", call.ID).Error; err != nil {
 		return err
 	}
-	if err := tx.Exec("UPDATE ai.request SET state='released',updated_at=clock_timestamp() WHERE id=?", call.ID).Error; err != nil {
-		return err
-	}
-	out.State = "released"
-	out.Released = out.Held
 	return nil
 }

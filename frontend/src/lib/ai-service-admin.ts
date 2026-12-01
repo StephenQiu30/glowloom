@@ -7,7 +7,7 @@ import {
   previewAiModelSale,
   publishAiModelSale,
   publishAiRoutePurchase,
-  submitAiCreditGrant,
+  issueAiCreditGrant,
 } from "@/api/aiGateway";
 
 export type TextRates = {
@@ -166,6 +166,7 @@ export type GatewayPreset = {
   rpm: number;
 };
 export type SupplierAccount = {
+  base_url: string;
   credential_id: string;
   id: string;
   name: string;
@@ -232,6 +233,11 @@ export function modelPreset(
 }
 
 export type OnboardingReview = OnboardingSummary & {
+  validation_budget?: {
+    limit_micros: number;
+    held_micros: number;
+    spent_micros: number;
+  };
   stored_credential?: boolean;
   scope_id: string;
   project_id: string;
@@ -252,10 +258,11 @@ export function isReadOnlyKeyCheck(plan: OnboardingReview["plan"]) {
 }
 
 export async function prepareQuickOnboarding(
-  input: API.QuickOnboardingInput,
+  input: API.PresetPreparation,
+  scope?: string,
 ): Promise<OnboardingReview> {
   const result = await prepareAiOnboardingPreset(input);
-  return preparedReview(result, input.scope_id, input.project_id);
+  return preparedReview(result, scope, input.project_id);
 }
 
 function preparedReview(
@@ -273,7 +280,8 @@ function preparedReview(
       uuid.test(result.model_id ?? "") &&
       (!modelID || result.model_id === modelID) &&
       ((!modelID && result.state !== "prepared") ||
-        (result.scope_id === scope &&
+        (uuid.test(result.scope_id ?? "") &&
+          (!scope || result.scope_id === scope) &&
           (!project || result.project_id === project))) &&
       Boolean(result.upstream_model) &&
       validStates.includes(result.state ?? "") &&
@@ -665,7 +673,7 @@ export async function loadAiServiceConfiguration(
         typeof order.reason === "string" &&
         typeof order.recipient_label === "string" &&
         ["personal", "team"].includes(order.recipient_kind) &&
-        ["pending", "issued", "rejected"].includes(order.state) &&
+        ["pending", "issued", "rejected", "withdrawn"].includes(order.state) &&
         (order.event_id === undefined || uuid.test(order.event_id)),
     ),
     "积分发放单无效",
@@ -703,9 +711,11 @@ export type FirstModelDraft = {
 };
 
 export async function prepareRoute(
-  value: Omit<GatewayRoute, "credential">,
+  value: Omit<GatewayRoute, "credential" | "group">,
   options: {
-    scope: string;
+    scope?: string;
+    presetConnection?: boolean;
+    managedAddress?: boolean;
     project?: string;
     replacement?: string;
     mediaTests?: Record<string, unknown>[];
@@ -727,7 +737,7 @@ export async function prepareRoute(
   } = options;
   id(value.model_id);
   id(value.supplier);
-  id(scope);
+  if (scope) id(scope);
   if (project) id(project);
   if (replacement) id(replacement);
   let endpoint: URL;
@@ -750,8 +760,7 @@ export async function prepareRoute(
     "供应商地址须为公开 HTTPS 基础地址",
   );
   requireValue(
-    Boolean(value.group.trim()) &&
-      Boolean(value.upstream_model.trim()) &&
+    Boolean(value.upstream_model.trim()) &&
       [
         "chat",
         "responses",
@@ -759,7 +768,7 @@ export async function prepareRoute(
         "media",
         arkEmbedding.protocol,
       ].includes(value.protocol),
-    "请填写配额组、供应商模型号与协议",
+    "请填写供应商模型号与协议",
   );
   requireValue(
     integer(value.priority) && integer(concurrency, 1, 1000) && integer(rpm, 1),
@@ -824,7 +833,6 @@ export async function prepareRoute(
   const {
     model_id,
     supplier,
-    group,
     base_url,
     upstream_model,
     protocol,
@@ -835,17 +843,17 @@ export async function prepareRoute(
     id: value.id ?? crypto.randomUUID(),
     model_id,
     supplier,
-    group: group.trim(),
-    base_url,
-    upstream_model: upstream_model.trim(),
+    ...(!options.managedAddress && !options.presetConnection && { base_url }),
+    ...(!options.presetConnection && { upstream_model: upstream_model.trim() }),
     protocol,
-    purchase: validatePrice(value.purchase),
+    ...(!options.presetConnection && {
+      purchase: validatePrice(value.purchase),
+    }),
     priority,
-    ...(driver_config ? { driver_config } : {}),
+    ...(!options.presetConnection && driver_config ? { driver_config } : {}),
   };
   const body = {
     route,
-    scope_id: scope,
     ...(project ? { project_id: project } : {}),
     ...(replacement ? { replaces_route_id: replacement } : {}),
     ...(options.credentialRoute
@@ -853,8 +861,6 @@ export async function prepareRoute(
       : {}),
     ...(generationTrial ? { verification: "generation_trial" } : {}),
     ...(mediaTests ? { media_tests: mediaTests } : {}),
-    concurrency,
-    rpm,
   };
   if (!firstModel) {
     return request<OnboardingReview>(`${prefix}/routes`, {
@@ -900,7 +906,6 @@ export function verifyOnboarding(
     method: "POST",
     data: {
       key,
-      credits: review.plan.credits,
       purchase_micros: review.plan.purchase_micros,
       ...(confirmTrial ? { confirm_trial: true } : {}),
     },
@@ -935,7 +940,7 @@ export async function submitCreditGrant(input: API.CreditGrantInput) {
     Boolean(key) && Boolean(reason) && integer(input.credits, 1, 1000000000),
     "请填写业务凭据和赠送原因，积分为 1–1000000000 的整数",
   );
-  return submitAiCreditGrant({ ...input, key, reason });
+  return issueAiCreditGrant({ ...input, key, reason });
 }
 export async function reconcileGateway(value: {
   request_id: string;

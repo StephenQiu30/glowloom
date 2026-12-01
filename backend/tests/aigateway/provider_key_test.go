@@ -99,7 +99,9 @@ func TestProviderKeyOnboardingSharesOnlyMatchingVerifiedScopes(t *testing.T) {
 	}).Register(api, session)
 	post := func(path string, raw []byte) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/ai/admin/"+path, bytes.NewReader(raw)))
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/ai/admin/"+path, bytes.NewReader(raw))
+		req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
+		engine.ServeHTTP(w, req)
 		return w
 	}
 	prepare := func(base, protocol string) (uuid.UUID, *httptest.ResponseRecorder) {
@@ -112,7 +114,7 @@ func TestProviderKeyOnboardingSharesOnlyMatchingVerifiedScopes(t *testing.T) {
 		require.Equal(t, http.StatusCreated, stage.Code, stage.Body.String())
 		route := domain.Route{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Group: uuid.NewString(), Protocol: protocol,
 			BaseURL: base, UpstreamModel: "fictional-model", Purchase: model.Price}
-		raw, err = json.Marshal(application.Onboarding{Route: route, Scope: actor.ScopeID, Concurrency: 1, RPM: 1})
+		raw, err = json.Marshal(routePreparation(application.Onboarding{Route: route}))
 		require.NoError(t, err)
 		return route.ID, post("routes", raw)
 	}
@@ -127,7 +129,7 @@ func TestProviderKeyOnboardingSharesOnlyMatchingVerifiedScopes(t *testing.T) {
 		return id
 	}
 	verify := func(id uuid.UUID, key string) *httptest.ResponseRecorder {
-		return post("onboarding/"+id.String()+"/verify", []byte(`{"key":"`+key+`","credits":0,"purchase_micros":0}`))
+		return post("onboarding/"+id.String()+"/verify", []byte(`{"key":"`+key+`","purchase_micros":0}`))
 	}
 
 	openAI := upstreams["openai"].base
@@ -268,7 +270,9 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 		raw, err := json.Marshal(input)
 		require.NoError(t, err)
 		w := httptest.NewRecorder()
-		engine.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/ai/admin/"+path, bytes.NewReader(raw)))
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/ai/admin/"+path, bytes.NewReader(raw))
+		req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
+		engine.ServeHTTP(w, req)
 		return w
 	}
 	prepare := func(adapter, capability, mode, sku string) uuid.UUID {
@@ -279,7 +283,7 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 		route := d.Route
 		route.ID, route.Supplier, route.Group = uuid.New(), uuid.New(), uuid.NewString()
-		w = post("routes", application.Onboarding{Route: route, Scope: actor.ScopeID, Concurrency: 1, RPM: 60})
+		w = post("routes", routePreparation(application.Onboarding{Route: route}))
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 		var review pg.OnboardingReview
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &review))
@@ -290,7 +294,7 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 	}
 	submit := func(id uuid.UUID, key string, trial bool) *httptest.ResponseRecorder {
 		return post("onboarding/"+id.String()+"/verify", map[string]any{
-			"key": key, "credits": 0, "purchase_micros": 0, "confirm_trial": trial,
+			"key": key, "purchase_micros": 0, "confirm_trial": trial,
 		})
 	}
 	tts := prepare("volcengine_speech", "audio.generate", "text2audio", "seed-tts-2.0")

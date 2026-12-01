@@ -29,6 +29,13 @@ func NewSink(client *redisclient.Client) *Sink {
 
 // Publish stores a replayable event before publishing the same payload.
 func (s *Sink) Publish(ctx context.Context, event application.Event) error {
+	if event.Type == "wallet.changed" {
+		if event.ScopeID == "" || event.Revision < 1 {
+			return application.ErrInvalidEvent
+		}
+		// Reconnecting subscribers read the authoritative snapshot; the message is only its version.
+		return s.client.Publish(ctx, application.WalletChannel(event.ScopeID), event.Revision).Err()
+	}
 	data, err := encodeEventData(event)
 	if err != nil {
 		return fmt.Errorf("encode realtime event data: %w", err)

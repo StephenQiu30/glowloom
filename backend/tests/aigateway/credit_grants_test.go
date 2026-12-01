@@ -18,7 +18,7 @@ import (
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-func TestCreditGrantRequiresIndependentReviewAndIssuesOnce(t *testing.T) {
+func TestCreditGrantImmediateIssuanceAndPendingWithdrawal(t *testing.T) {
 	db, wallet, _, operator := fixture(t, 10)
 	_, _, _, reviewer := fixture(t)
 	_, _, _, user := fixture(t)
@@ -48,78 +48,81 @@ func TestCreditGrantRequiresIndependentReviewAndIssuesOnce(t *testing.T) {
 		engine.ServeHTTP(w, req)
 		return w
 	}
+	walletFacts := func() int64 {
+		t.Helper()
+		var count int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM infra.outbox WHERE topic='glowloom.ai.wallet_changed.v1' AND partition_key=?", operator.ScopeID.String()).Scan(&count).Error)
+		return count
+	}
+	require.Equal(t, 404, post("operator", "", map[string]any{}).Code)
+	initialFacts := walletFacts()
 	in := domain.CreditGrantInput{ScopeID: operator.ScopeID, Key: "approval-" + uuid.NewString(), Credits: 25, Reason: "验收赠送"}
-	require.Equal(t, 403, post("creator", "", in).Code)
-	require.Equal(t, 400, post("operator", "", map[string]any{"scope_id": in.ScopeID, "key": in.Key, "credits": 2.5, "reason": in.Reason}).Code)
-	require.Equal(t, 400, post("operator", "", map[string]any{"scope_id": in.ScopeID, "key": in.Key, "credits": 25, "reason": in.Reason, "expires_at": "2027-01-01"}).Code)
-	first := post("operator", "", in)
-	require.Equal(t, 201, first.Code, first.Body.String())
-	var order domain.CreditGrantOrder
-	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &order))
-	require.Equal(t, "pending", order.State)
-	require.Equal(t, first.Body.String(), post("operator", "", in).Body.String())
-	changed := in
-	changed.ScopeID = reviewer.ScopeID
-	require.Equal(t, 409, post("operator", "", changed).Code)
-	changed = in
-	changed.Reason = "不同原因"
-	require.Equal(t, 409, post("operator", "", changed).Code)
-
-	balance, err := wallet.Wallet(t.Context(), operator.ScopeID)
-	require.NoError(t, err)
-	require.EqualValues(t, 10, balance["available"])
-	route := "/" + order.ID.String() + "/review"
-	approve := map[string]bool{"approve": true}
-	require.Equal(t, 403, post("operator", route, approve).Code)
-	require.Equal(t, 403, post("creator", route, approve).Code)
-
+	require.Equal(t, 403, post("creator", "/issue", in).Code)
+	require.Equal(t, 400, post("operator", "/issue", map[string]any{"scope_id": in.ScopeID, "key": in.Key, "credits": 2.5, "reason": in.Reason}).Code)
+	require.Equal(t, 400, post("operator", "/issue", map[string]any{"scope_id": in.ScopeID, "key": in.Key, "credits": 25, "reason": in.Reason, "expires_at": "2027-01-01"}).Code)
 	results := make([]*httptest.ResponseRecorder, 4)
 	var group sync.WaitGroup
 	for i := range results {
-		group.Go(func() { results[i] = post("reviewer", route, approve) })
+		group.Go(func() { results[i] = post("operator", "/issue", in) })
 	}
 	group.Wait()
-	for _, result := range results {
-		require.Equal(t, 200, result.Code, result.Body.String())
-		require.Equal(t, results[0].Body.String(), result.Body.String())
+	for _, res := range results {
+		require.Equal(t, 201, res.Code, res.Body.String())
+		require.Equal(t, results[0].Body.String(), res.Body.String())
 	}
 	var issued domain.CreditGrantOrder
 	require.NoError(t, json.Unmarshal(results[0].Body.Bytes(), &issued))
 	require.Equal(t, "issued", issued.State)
+	require.Equal(t, operator.ID, *issued.DecidedBy)
 	require.NotNil(t, issued.EventID)
-	require.Equal(t, 409, post("reviewer", route, map[string]bool{"approve": false}).Code)
-	balance, err = wallet.Wallet(t.Context(), operator.ScopeID)
+	changed := in
+	changed.ScopeID = reviewer.ScopeID
+	require.Equal(t, 409, post("operator", "/issue", changed).Code)
+	changed = in
+	changed.Reason = "不同原因"
+	require.Equal(t, 409, post("operator", "/issue", changed).Code)
+	require.Equal(t, 403, post("creator", "/"+issued.ID.String()+"/issue", nil).Code)
+	require.Equal(t, 409, post("operator", "/"+issued.ID.String()+"/withdraw", nil).Code)
+	balance, err := wallet.Wallet(t.Context(), operator.ScopeID)
 	require.NoError(t, err)
 	require.EqualValues(t, 35, balance["available"])
-	var count int
-	require.NoError(t, db.Raw("SELECT count(*) FROM ai.money_event WHERE id=? AND scope_id=? AND available_delta=25", issued.EventID, operator.ScopeID).Scan(&count).Error)
-	require.Equal(t, 1, count)
 	projected, err := (&aigateway.Runtime{DB: db}).Wallet(t.Context(), operator, nil, 10)
 	require.NoError(t, err)
 	require.Equal(t, "35", projected.GeneralCredits)
 	require.Equal(t, *issued.EventID, projected.Entries[0].ID)
 	require.Equal(t, "promotional", projected.Entries[0].Source)
-
-	rejectedInput := in
-	rejectedInput.Key += "-reject"
-	rejected := post("operator", "", rejectedInput)
-	require.Equal(t, 201, rejected.Code, rejected.Body.String())
-	require.NoError(t, json.Unmarshal(rejected.Body.Bytes(), &order))
-	rejection := post("reviewer", "/"+order.ID.String()+"/review", map[string]bool{"approve": false})
-	require.Equal(t, 200, rejection.Code, rejection.Body.String())
-	var decision domain.CreditGrantOrder
-	require.NoError(t, json.Unmarshal(rejection.Body.Bytes(), &decision))
-	require.Equal(t, "rejected", decision.State)
-	require.Nil(t, decision.EventID)
-
-	overflowInput := in
-	overflowInput.Key += "-rollback"
-	overflow := post("operator", "", overflowInput)
-	require.Equal(t, 201, overflow.Code, overflow.Body.String())
-	require.NoError(t, json.Unmarshal(overflow.Body.Bytes(), &order))
+	newPending := func() uuid.UUID {
+		id := uuid.New()
+		require.NoError(t, db.Exec("INSERT INTO ai.credit_grant_order(id,source_key,scope_id,proposer_id,credits,reason,recipient_kind,recipient_label) VALUES(?,?,?,?,1,'待处理测试','personal','AI Test')", id, id.String(), operator.ScopeID, operator.ID).Error)
+		return id
+	}
+	pending := newPending()
+	path := "/" + pending.String() + "/withdraw"
+	require.Equal(t, 403, post("reviewer", path, nil).Code)
+	first := post("operator", path, nil)
+	require.Equal(t, 200, first.Code)
+	require.Contains(t, first.Body.String(), "withdrawn")
+	require.Equal(t, first.Body.String(), post("operator", path, nil).Body.String())
+	require.Equal(t, 409, post("operator", "/"+pending.String()+"/issue", nil).Code)
+	require.Equal(t, initialFacts+1, walletFacts())
+	pending = newPending()
+	decisions := make([]*httptest.ResponseRecorder, 2)
+	group.Go(func() { decisions[0] = post("operator", "/"+pending.String()+"/issue", nil) })
+	group.Go(func() { decisions[1] = post("operator", "/"+pending.String()+"/withdraw", nil) })
+	group.Wait()
+	require.ElementsMatch(t, []int{200, 409}, []int{decisions[0].Code, decisions[1].Code})
+	var events int
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.money_event WHERE event_key=?", "credit-order/"+pending.String()).Row().Scan(&events))
+	if decisions[0].Code == 200 {
+		require.Equal(t, 1, events)
+	} else {
+		require.Zero(t, events)
+	}
+	in.Key = uuid.NewString()
 	require.NoError(t, db.Exec("UPDATE ai.account SET available=92233720368547 WHERE scope_id=?", operator.ScopeID).Error)
-	require.Equal(t, 409, post("reviewer", "/"+order.ID.String()+"/review", approve).Code)
-	require.Equal(t, overflow.Body.String(), post("operator", "", overflowInput).Body.String())
-	require.NoError(t, db.Raw("SELECT count(*) FROM ai.money_event WHERE event_key=?", "credit-order/"+order.ID.String()).Scan(&count).Error)
-	require.Zero(t, count)
+	before := walletFacts()
+	require.Equal(t, 409, post("operator", "/issue", in).Code)
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.credit_grant_order WHERE source_key=?", in.Key).Row().Scan(&events))
+	require.Zero(t, events)
+	require.Equal(t, before, walletFacts())
 }

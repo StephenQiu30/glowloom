@@ -268,7 +268,7 @@ func (s *Store) Bills(ctx context.Context, scope uuid.UUID) ([]domain.Record, er
 		if err != nil {
 			return err
 		}
-		query := "SELECT id FROM ai.request WHERE scope_id=?"
+		query := "SELECT id FROM ai.request WHERE scope_id=? AND EXISTS(SELECT 1 FROM ai.hold WHERE request_id=ai.request.id)"
 		args := []any{scope}
 		if !allowed {
 			query += " AND actor_id=?"

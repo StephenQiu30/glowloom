@@ -203,6 +203,12 @@ export function OnboardingPanel({
                 {trialLabel}已完成，已结算 {review.progress.length} 次。
               </p>
             )}
+          {review.validation_budget && (
+            <Summary
+              label="平台核验成本"
+              value={money(review.validation_budget.spent_micros)}
+            />
+          )}
           {review.sale_example && (
             <p className="text-sm text-muted-foreground">
               售价示例 · {review.sale_example.label} ·{" "}
@@ -226,18 +232,8 @@ export function OnboardingPanel({
               </div>
               {!keyCheck && (
                 <dl className="flex flex-wrap gap-x-6 gap-y-3">
-                  {typeof review.plan.estimated_credits === "number" && (
-                    <Summary
-                      label="预计验证积分"
-                      value={`${review.plan.estimated_credits} 积分`}
-                    />
-                  )}
                   <Summary
-                    label="最高验证积分"
-                    value={`${review.plan.credits} 积分`}
-                  />
-                  <Summary
-                    label="采购上限"
+                    label="平台核验预算"
                     value={money(review.plan.purchase_micros)}
                   />
                 </dl>
@@ -295,14 +291,6 @@ export function OnboardingPanel({
                       setRevision((value) => value + 1);
                       clearKey();
                     } catch (cause) {
-                      if (
-                        cause instanceof RequestError &&
-                        cause.code === "insufficient_credits"
-                      ) {
-                        throw new Error(
-                          `验证空间积分不足，需至少 ${review.plan.credits} 积分`,
-                        );
-                      }
                       if (!(
                         cause instanceof RequestError &&
                         [
@@ -339,9 +327,7 @@ export function OnboardingPanel({
                 )}
                 {!keyCheck && !back && (
                   <p className="text-sm text-muted-foreground">
-                    {typeof review.plan.estimated_credits === "number" &&
-                      `预计 ${review.plan.estimated_credits} 积分 · `}
-                    采购上限 {money(review.plan.purchase_micros)}
+                    平台核验预算 {money(review.plan.purchase_micros)}
                   </p>
                 )}
                 {!keyCheck && (
@@ -351,7 +337,7 @@ export function OnboardingPanel({
                       setTrialApproved(checked === true)
                     }
                     disabled={busy}
-                    label={`确认${trialLabel}，最多使用 ${review.plan.credits} 积分`}
+                    label={`确认${trialLabel}，平台最多支付 ${money(review.plan.purchase_micros)}`}
                   />
                 )}
                 <div>
@@ -386,7 +372,6 @@ export function OnboardingPanel({
                 </ul>
               )}
               <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Summary label="测试付款空间" value={review.scope_id} compact />
                 <Summary label="模型版本" value={review.model_id} compact />
                 <Summary label="接入记录" value={review.id} compact />
               </dl>

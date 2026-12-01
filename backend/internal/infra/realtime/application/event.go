@@ -12,6 +12,7 @@ var ErrInvalidEvent = errors.New("invalid realtime event")
 // Event is a project-scoped SSE event. ID stays equal to the Kafka event ID.
 type Event struct {
 	ID              string
+	ScopeID         string
 	ProjectID       string
 	Type            string
 	OperationID     string
@@ -24,3 +25,6 @@ type Event struct {
 	Change          string
 	AvailableMicros int64
 }
+
+// WalletChannel scopes wallet notifications independently of project streams.
+func WalletChannel(scope string) string { return "wallet:" + scope }

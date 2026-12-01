@@ -153,3 +153,23 @@ it("平台积分白名单拒绝内部入口、伪admin别名、未声明方法�
   ).toBe(422);
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it("钱包分页和赠送单撤回可从正式页面代理访问", async () => {
+  const fetcher = mockFn(async () => new Response("{}", { status: 200 }));
+  stubGlobal("fetch", fetcher);
+  const page = "billing/wallet";
+  const withdrawal = `ai/admin/credits/${command}/withdraw`;
+  const result = await GET(
+    new Request(`http://localhost/api/${page}?limit=20`),
+    context(page),
+  );
+  expect(result.status).toBe(200);
+  expect(String((fetcher.mock.calls[0] as unknown as [URL])[0])).toContain(
+    "billing/wallet?limit=20",
+  );
+  const decision = await POST(
+    new Request(`http://localhost/api/${withdrawal}`, { method: "POST" }),
+    context(withdrawal),
+  );
+  expect(decision.status).toBe(200);
+});

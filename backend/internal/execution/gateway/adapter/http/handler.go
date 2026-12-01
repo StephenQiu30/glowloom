@@ -82,8 +82,10 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.GET("/ai/admin/onboarding/:id", h.onboarding)
 	session.POST("/ai/admin/onboarding/:id/verify", h.verifyOnboarding)
 	session.POST("/ai/admin/onboarding/:id/rollback", h.rollbackOnboarding)
-	session.POST("/ai/admin/credits", h.credits)
-	session.POST("/ai/admin/credits/:id/review", h.reviewCredits)
+	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
+	session.POST("/ai/admin/credits/issue", h.credits)
+	session.POST("/ai/admin/credits/:id/issue", h.issuePendingCredits)
+	session.POST("/ai/admin/credits/:id/withdraw", h.withdrawCredits)
 	session.POST("/ai/admin/reconciliations", h.reconcile)
 	session.PUT("/ai/admin/credentials/:id", h.credential)
 }
@@ -317,15 +319,32 @@ func (h *Handler) read(c *gin.Context) {
 	c.JSON(200, out)
 }
 
+// creditRecipients searches authorized grant targets.
+// @Summary 搜索积分收款人或团队
+// @ID searchAiCreditRecipients
+// @Tags ai-gateway
+// @Produce json
+// @Param q query string false "名称或账号"
+// @Success 200 {array} pg.CreditRecipient
+// @Router /api/ai/admin/credits/recipients [get]
+func (h *Handler) creditRecipients(c *gin.Context) {
+	rows, err := h.store(identityhttp.Principal(c)).CreditRecipients(c.Request.Context(), c.Query("q"))
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, rows)
+}
+
 // credits 提交积分赠送单.
-// @Summary 提交积分赠送单
-// @ID submitAiCreditGrant
+// @Summary 发放赠送积分
+// @ID issueAiCreditGrant
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
 // @Param input body domain.CreditGrantInput true "赠送凭证与受款空间"
 // @Success 201 {object} domain.CreditGrantOrder
-// @Router /api/ai/admin/credits [post]
+// @Router /api/ai/admin/credits/issue [post]
 func (h *Handler) credits(c *gin.Context) {
 	var in domain.CreditGrantInput
 	if err := bindOnboarding(c, 4096, &in); err != nil {
@@ -340,29 +359,48 @@ func (h *Handler) credits(c *gin.Context) {
 	c.JSON(http.StatusCreated, out)
 }
 
-// reviewCredits 复核并处理积分赠送单.
-// @Summary 复核并处理积分赠送单
-// @ID reviewAiCreditGrant
+// issuePendingCredits completes an existing pending grant.
+// @Summary 发放已有待处理赠送单
+// @ID issuePendingAiCreditGrant
 // @Tags ai-gateway
-// @Accept json
 // @Produce json
-// @Param id path string true "发放单"
-// @Param input body domain.CreditGrantReview true "复核决定"
+// @Param id path string true "赠送单 ID"
 // @Success 200 {object} domain.CreditGrantOrder
-// @Router /api/ai/admin/credits/{id}/review [post]
-func (h *Handler) reviewCredits(c *gin.Context) {
+// @Router /api/ai/admin/credits/{id}/issue [post]
+func (h *Handler) issuePendingCredits(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
-	var in domain.CreditGrantReview
-	if err != nil || id == uuid.Nil || bindOnboarding(c, 4096, &in) != nil || in.Approve == nil {
+	if err != nil || id == uuid.Nil {
 		problem(c, domain.ErrInvalid)
 		return
 	}
-	out, err := h.store(identityhttp.Principal(c)).ReviewCreditGrant(c.Request.Context(), id, *in.Approve)
+	order, err := h.store(identityhttp.Principal(c)).IssuePendingGrant(c.Request.Context(), id)
 	if err != nil {
 		problem(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, out)
+	c.JSON(http.StatusOK, order)
+}
+
+// withdrawCredits 撤回本人提交的待处理赠送单.
+// @Summary 撤回待处理积分赠送单
+// @ID withdrawAiCreditGrant
+// @Tags ai-gateway
+// @Produce json
+// @Param id path string true "赠送单 ID"
+// @Success 200 {object} domain.CreditGrantOrder
+// @Router /api/ai/admin/credits/{id}/withdraw [post]
+func (h *Handler) withdrawCredits(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil || id == uuid.Nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	order, err := h.store(identityhttp.Principal(c)).WithdrawCreditGrant(c.Request.Context(), id)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, order)
 }
 
 // credential 调整账号可用状态.

@@ -50,21 +50,85 @@ func (h *Handler) model(c *gin.Context) {
 	c.Status(http.StatusCreated)
 }
 
+// RouteConnection is the administrator-supplied portion of a supplier channel.
+type RouteConnection struct {
+	ID            uuid.UUID       `json:"id"`
+	ModelID       uuid.UUID       `json:"model_id"`
+	Supplier      uuid.UUID       `json:"supplier"`
+	BaseURL       string          `json:"base_url,omitempty"`
+	UpstreamModel string          `json:"upstream_model,omitempty"`
+	Protocol      string          `json:"protocol"`
+	Purchase      domain.Price    `json:"purchase,omitempty"`
+	Priority      int             `json:"priority"`
+	DriverConfig  json.RawMessage `json:"driver_config,omitempty" swaggertype:"object"`
+}
+
+// RoutePreparation uses the authorized creation scope carried by the HTTP request.
+type RoutePreparation struct {
+	Route           RouteConnection   `json:"route"`
+	CredentialRoute uuid.UUID         `json:"credential_route,omitempty"`
+	Project         uuid.UUID         `json:"project_id,omitempty"`
+	Replacement     uuid.UUID         `json:"replaces_route_id,omitempty"`
+	Verification    string            `json:"verification,omitempty"`
+	MediaTests      []json.RawMessage `json:"media_tests,omitempty" swaggertype:"array,object"`
+}
+
+func (p RoutePreparation) command(scope uuid.UUID) application.Onboarding {
+	r := p.Route
+	return application.Onboarding{Scope: scope, Project: p.Project, Replacement: p.Replacement, CredentialRoute: p.CredentialRoute,
+		Verification: p.Verification, MediaTests: p.MediaTests,
+		Route: domain.Route{ID: r.ID, ModelID: r.ModelID, Supplier: r.Supplier, BaseURL: r.BaseURL,
+			UpstreamModel: r.UpstreamModel, Protocol: r.Protocol, Purchase: r.Purchase, Priority: r.Priority, DriverConfig: r.DriverConfig}}
+}
+
+// ModelPreparation contains model-specific terms and a candidate channel.
+type ModelPreparation struct {
+	RoutePreparation
+	Model            domain.Model  `json:"model"`
+	SaleOverride     *domain.Price `json:"sale_override,omitempty"`
+	Multiplier       string        `json:"multiplier,omitempty"`
+	Discount         string        `json:"discount,omitempty"`
+	ExpectedSnapshot string        `json:"expected_snapshot,omitempty"`
+}
+
+// PresetPreparation selects the catalogue entry and its existing project.
+type PresetPreparation struct {
+	PresetKey string    `json:"preset_key" binding:"required"`
+	ProjectID uuid.UUID `json:"project_id,omitempty"`
+}
+
+// onboardingScope provides an identity for project access and audit, independent of payment.
+func (h *Handler) onboardingScope(c *gin.Context) (uuid.UUID, error) {
+	if raw := c.GetHeader("X-Creation-Scope"); raw != "" {
+		return uuid.Parse(raw)
+	}
+	actor := identityhttp.Principal(c)
+	var scope uuid.UUID
+	err := h.db.WithContext(c.Request.Context()).Raw("SELECT id FROM workspace.creation_scope WHERE owner_user_id=? AND kind='personal'", actor.ID).Row().Scan(&scope)
+	return scope, err
+}
+
 // route 保存未启用的采购路由和验证计划.
 // @Summary 保存采购路由与验证计划
 // @ID prepareAiRoute
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
-// @Param input body object true "路由、采购价、验证付款范围及媒体测试输入，不含密钥"
+// @Param input body RoutePreparation true "渠道和验证选项"
 // @Success 201 {object} pg.OnboardingReview
 // @Router /api/ai/admin/routes [post]
 func (h *Handler) route(c *gin.Context) {
-	var in application.Onboarding
-	if err := bindOnboarding(c, 1<<20, &in); err != nil {
+	var data RoutePreparation
+	if err := bindOnboarding(c, 1<<20, &data); err != nil {
 		problem(c, err)
 		return
 	}
+	scope, err := h.onboardingScope(c)
+	if err != nil || scope == uuid.Nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	in := data.command(scope)
 	if in.Route.Purchase.Source != nil {
 		problem(c, domain.ErrInvalid)
 		return
@@ -86,16 +150,22 @@ func (h *Handler) route(c *gin.Context) {
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
-// @Param input body application.PrepareOnboardingInput true "模型、渠道、定价与验证范围，不含密钥"
+// @Param input body ModelPreparation true "模型、渠道、定价与验证范围，不含密钥"
 // @Success 201 {object} pg.OnboardingReview
 // @Router /api/ai/admin/onboarding [post]
 func (h *Handler) prepareOnboarding(c *gin.Context) {
-	var input application.PrepareOnboardingInput
+	var input ModelPreparation
 	if err := bindOnboarding(c, 1<<20, &input); err != nil {
 		problem(c, err)
 		return
 	}
-	review, err := h.store(identityhttp.Principal(c)).PrepareModelOnboarding(c.Request.Context(), input)
+	scope, err := h.onboardingScope(c)
+	if err != nil || scope == uuid.Nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	cmd := application.PrepareOnboardingInput{Onboarding: input.command(scope), Model: input.Model, SaleOverride: input.SaleOverride, Multiplier: input.Multiplier, Discount: input.Discount, ExpectedSnapshot: input.ExpectedSnapshot}
+	review, err := h.store(identityhttp.Principal(c)).PrepareModelOnboarding(c.Request.Context(), cmd)
 	if err != nil {
 		problem(c, err)
 		return
@@ -109,16 +179,21 @@ func (h *Handler) prepareOnboarding(c *gin.Context) {
 // @Tags ai-gateway
 // @Accept json
 // @Produce json
-// @Param input body domain.QuickOnboardingInput true "模型预设与验证空间"
+// @Param input body PresetPreparation true "模型预设"
 // @Success 200 {object} pg.OnboardingReview
 // @Router /api/ai/admin/onboarding/preset [post]
 func (h *Handler) quickOnboarding(c *gin.Context) {
-	var in domain.QuickOnboardingInput
+	var in PresetPreparation
 	if err := bindOnboarding(c, 4096, &in); err != nil {
 		problem(c, err)
 		return
 	}
-	out, err := h.store(identityhttp.Principal(c)).PrepareFromPreset(c.Request.Context(), in)
+	scope, err := h.onboardingScope(c)
+	if err != nil || scope == uuid.Nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).PrepareFromPreset(c.Request.Context(), domain.QuickOnboardingInput{PresetKey: in.PresetKey, ProjectID: in.ProjectID, ScopeID: scope})
 	if err != nil {
 		problem(c, err)
 		return
@@ -158,11 +233,10 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	var in struct {
 		Key            string `json:"key"`
-		Credits        *int64 `json:"credits"`
 		PurchaseMicros *int64 `json:"purchase_micros"`
 		ConfirmTrial   bool   `json:"confirm_trial"`
 	}
-	if err != nil || bindOnboarding(c, 16<<10, &in) != nil || in.Credits == nil || in.PurchaseMicros == nil ||
+	if err != nil || bindOnboarding(c, 16<<10, &in) != nil || in.PurchaseMicros == nil ||
 		len(in.Key) > 8192 || strings.ContainsAny(in.Key, "\r\n\x00") || strings.TrimSpace(in.Key) != in.Key {
 		problem(c, domain.ErrInvalid)
 		return
@@ -202,9 +276,9 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 	}
 	var candidate uuid.UUID
 	if review.Plan.ReadOnlyKey() {
-		candidate, err = store.ConfirmProviderAccess(ctx, id, *in.Credits, *in.PurchaseMicros, h.keyCheck.MACKey, in.Key, h.keyCheck.Discover, seal)
+		candidate, err = store.ConfirmProviderAccess(ctx, id, review.Plan.Credits, *in.PurchaseMicros, h.keyCheck.MACKey, in.Key, h.keyCheck.Discover, seal)
 	} else {
-		candidate, err = store.ConfirmOnboarding(ctx, id, *in.Credits, *in.PurchaseMicros, seal)
+		candidate, err = store.ConfirmOnboarding(ctx, id, review.Plan.Credits, *in.PurchaseMicros, seal)
 	}
 	if err != nil {
 		problem(c, err)

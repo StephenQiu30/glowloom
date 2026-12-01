@@ -9536,6 +9536,21 @@ CREATE TABLE ai.account (
  held bigint NOT NULL DEFAULT 0 CHECK(held>=0),
  version bigint NOT NULL DEFAULT 1 CHECK(version>0)
 );
+-- The spendable account and its notification commit or roll back together.
+CREATE FUNCTION ai.publish_wallet_change() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog AS $$
+DECLARE eid uuid := gen_random_uuid();
+BEGIN
+ INSERT INTO infra.outbox(id,topic,partition_key,payload)
+ VALUES(eid,'glowloom.ai.wallet_changed.v1',NEW.scope_id::text,
+ jsonb_build_object('event_type','glowloom.ai.wallet_changed.v1','event_id',eid,
+ 'scope_id',NEW.scope_id,'version',NEW.version,'occurred_at',transaction_timestamp()));
+ RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION ai.publish_wallet_change() FROM PUBLIC;
+CREATE TRIGGER ai_wallet_changed AFTER UPDATE OF version ON ai.account
+ FOR EACH ROW WHEN (NEW.version > OLD.version)
+ EXECUTE FUNCTION ai.publish_wallet_change();
 CREATE TABLE ai.model (
  id uuid PRIMARY KEY,name text NOT NULL CHECK(length(name) BETWEEN 1 AND 160),
  document jsonb NOT NULL CHECK(jsonb_typeof(document)='object'),
@@ -9625,7 +9640,7 @@ WHERE m.enabled AND m.document->>'protocol'<>'local';
 GRANT SELECT ON ai.available_model TO glowloom_app,glowloom_execution;
 
 CREATE TABLE ai.request (
- id uuid PRIMARY KEY,scope_id uuid NOT NULL REFERENCES ai.account(scope_id),actor_id uuid NOT NULL,
+ id uuid PRIMARY KEY,scope_id uuid NOT NULL REFERENCES workspace.creation_scope(id),actor_id uuid NOT NULL,
  project_id uuid,run_id uuid,origin text NOT NULL,
  idempotency_key text NOT NULL CHECK(length(idempotency_key) BETWEEN 1 AND 160),
  input_hash text NOT NULL CHECK(length(input_hash)=64),model_id uuid NOT NULL REFERENCES ai.model(id),
@@ -9671,16 +9686,19 @@ CREATE TABLE ai.credit_grant_order (
  UNIQUE(id,proposer_id)
 );
 CREATE INDEX ai_credit_grant_order_recent ON ai.credit_grant_order(created_at DESC,id DESC);
-CREATE TABLE ai.credit_grant_review (
- order_id uuid PRIMARY KEY,proposer_id uuid NOT NULL,reviewer_id uuid NOT NULL CHECK (reviewer_id<>proposer_id),
- approved boolean NOT NULL,event_id uuid UNIQUE REFERENCES ai.money_event(id),
- reviewed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- FOREIGN KEY(order_id,proposer_id) REFERENCES ai.credit_grant_order(id,proposer_id),
- CHECK (approved=(event_id IS NOT NULL))
+-- The primary key serializes issuance, rejection and withdrawal at the ledger boundary.
+CREATE TABLE ai.credit_grant_outcome (
+ order_id uuid PRIMARY KEY REFERENCES ai.credit_grant_order(id),
+ state text NOT NULL CHECK(state IN ('issued','rejected','withdrawn')),
+ actor_id uuid NOT NULL, decided_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ event_id uuid UNIQUE REFERENCES ai.money_event(id),
+ CHECK((state='issued')=(event_id IS NOT NULL))
 );
+CREATE TRIGGER ai_credit_grant_outcome_immutable BEFORE UPDATE OR DELETE ON ai.credit_grant_outcome FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
+GRANT SELECT,INSERT ON ai.credit_grant_outcome TO glowloom_app;
+
 CREATE TRIGGER ai_credit_grant_order_immutable BEFORE UPDATE OR DELETE ON ai.credit_grant_order FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
-CREATE TRIGGER ai_credit_grant_review_immutable BEFORE UPDATE OR DELETE ON ai.credit_grant_review FOR EACH ROW EXECUTE FUNCTION ai.immutable_fact();
-GRANT SELECT,INSERT ON ai.credit_grant_order,ai.credit_grant_review TO glowloom_app;
+GRANT SELECT,INSERT ON ai.credit_grant_order TO glowloom_app;
 
 CREATE FUNCTION ai.immutable_document() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -9726,6 +9744,27 @@ CREATE TABLE ai.onboarding (
 CREATE INDEX ai_onboarding_model ON ai.onboarding(model_id,created_at);
 CREATE TRIGGER ai_onboarding_document BEFORE UPDATE ON ai.onboarding FOR EACH ROW EXECUTE FUNCTION ai.immutable_document();
 GRANT SELECT,INSERT,UPDATE ON ai.onboarding TO glowloom_app,glowloom_execution;
+
+-- An administrator authorizes a single immutable verification plan in CNY micros.
+CREATE TABLE ai.validation_budget (
+ onboarding_id uuid PRIMARY KEY REFERENCES ai.onboarding(id),
+ actor_id uuid NOT NULL, limit_micros bigint NOT NULL CHECK(limit_micros>=0),
+ held_micros bigint NOT NULL DEFAULT 0 CHECK(held_micros>=0),
+ spent_micros bigint NOT NULL DEFAULT 0 CHECK(spent_micros>=0),
+ authorized_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE ai.validation_attempt (
+ request_id uuid PRIMARY KEY REFERENCES ai.request(id),
+ budget_id uuid NOT NULL REFERENCES ai.validation_budget(onboarding_id),
+ reserved_micros bigint NOT NULL CHECK(reserved_micros>=0),
+ actual_micros bigint CHECK(actual_micros>=0),
+ closed_at timestamptz,
+ CHECK((actual_micros IS NULL)=(closed_at IS NULL))
+);
+CREATE INDEX ai_validation_attempt_budget ON ai.validation_attempt(budget_id);
+GRANT SELECT,INSERT ON ai.validation_budget,ai.validation_attempt TO glowloom_execution,glowloom_app;
+GRANT UPDATE(held_micros,spent_micros) ON ai.validation_budget TO glowloom_execution,glowloom_app;
+GRANT UPDATE(actual_micros,closed_at) ON ai.validation_attempt TO glowloom_execution,glowloom_app;
 
 CREATE TABLE ai.integration_grant (
  id uuid PRIMARY KEY,token_hash text NOT NULL UNIQUE CHECK(length(token_hash)=64),

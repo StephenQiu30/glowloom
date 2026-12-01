@@ -65,7 +65,7 @@ func (onboardingSealer) Seal(uuid.UUID, uuid.UUID, json.RawMessage) ([]byte, err
 }
 
 func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
-	db, legacy, live, actor := fixture(t)
+	db, legacy, live, actor := fixture(t, 0)
 	entrypointProject(t, db, actor)
 	entrypointSession(t, db, actor)
 	store := pg.New(db, actor, aigateway.Authority)
@@ -108,6 +108,7 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), method, "/api/ai/admin/"+path, bytes.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
 		result := httptest.NewRecorder()
 		engine.ServeHTTP(result, req)
 		return result
@@ -121,11 +122,14 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 		Route: domain.Route{ID: uuid.New(), ModelID: next.ID, Supplier: uuid.New(), Group: uuid.NewString(), Protocol: "chat", BaseURL: "https://8.8.8.8/v1", UpstreamModel: "actual-supplier", Purchase: live.Price},
 		Scope: actor.ScopeID, Verification: application.GenerationTrial, Concurrency: 2, RPM: 10000,
 	}
+	// This supplier account has a verified limit of two concurrent calls, including one trial slot.
+	require.NoError(t, db.Exec("INSERT INTO ai.quota(name,concurrency,requests_per_minute) VALUES(?,2,10000)", "account/"+in.Route.Supplier.String()).Error)
+	require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "routes", in).Code, "caller-supplied billing scope or quota is not a preparation input")
 	require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "routes", map[string]any{"route": in.Route, "key": "not-allowed-here"}).Code)
 	invalid := in
 	invalid.Route.Priority = -1
-	require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "routes", invalid).Code)
-	w = request(http.MethodPost, "routes", in)
+	require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "routes", routePreparation(invalid)).Code)
+	w = request(http.MethodPost, "routes", routePreparation(in))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var review pg.OnboardingReview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &review))
@@ -138,8 +142,8 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 
 	path := "onboarding/" + in.Route.ID.String()
 	firstPath := path
-	approval := map[string]any{"key": "synthetic-api-key", "credits": review.Plan.Credits, "purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true}
-	badApproval := map[string]any{"key": "synthetic-api-key", "credits": review.Plan.Credits - 1, "purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true}
+	approval := map[string]any{"key": "synthetic-api-key", "purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true}
+	badApproval := map[string]any{"key": "synthetic-api-key", "purchase_micros": review.Plan.PurchaseMicros - 1, "confirm_trial": true}
 	delete(approval, "confirm_trial")
 	w = request(http.MethodPost, path+"/verify", approval)
 	require.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
@@ -174,14 +178,19 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 	require.Len(t, review.Probes, 4)
 	var settled int
 	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.money_event e JOIN ai.request r ON r.id=e.request_id WHERE r.run_id=? AND e.kind='settle'`, in.Route.ID).Row().Scan(&settled))
+	require.Zero(t, settled, "platform verification must not spend creator credits")
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.validation_attempt WHERE budget_id=? AND actual_micros IS NOT NULL", in.Route.ID).Row().Scan(&settled))
 	require.Equal(t, 4, settled)
+	var spent int64
+	require.NoError(t, db.Raw("SELECT spent_micros FROM ai.validation_budget WHERE onboarding_id=?", in.Route.ID).Row().Scan(&spent))
+	require.Positive(t, spent)
 
 	// A later candidate can stay indeterminate without unpublishing the active version.
 	later := next
 	later.ID = uuid.New()
 	require.Equal(t, http.StatusCreated, request(http.MethodPost, "models", later).Code)
 	in.Route.ID, in.Route.ModelID = uuid.New(), later.ID
-	w = request(http.MethodPost, "routes", in)
+	w = request(http.MethodPost, "routes", routePreparation(in))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	path = "onboarding/" + in.Route.ID.String()
 	require.Equal(t, http.StatusAccepted, request(http.MethodPost, path+"/verify", approval).Code)
@@ -244,7 +253,7 @@ func TestOnboardingConcurrentEquivalentRoutesShareOneBudget(t *testing.T) {
 	require.Equal(t, selected[0], selected[1])
 	require.EqualValues(t, 1, seals.Load())
 	var budgets int
-	require.NoError(t, db.Raw("SELECT count(*) FROM ai.budget WHERE scope_id=? AND id IN ?", actor.ScopeID, []uuid.UUID{candidates[0].ID, candidates[1].ID}).Scan(&budgets).Error)
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.validation_budget WHERE onboarding_id IN ?", []uuid.UUID{candidates[0].ID, candidates[1].ID}).Scan(&budgets).Error)
 	require.Equal(t, 1, budgets)
 }
 
@@ -471,6 +480,7 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 		body, err := json.Marshal(input)
 		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, req)
 		return rec
@@ -507,7 +517,7 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 	_, err := store.PrepareModelOnboarding(ctx, command)
 	require.ErrorIs(t, err, domain.ErrProviderKeyCheckUnsupported)
 	command.Verification = ""
-	prepared := post("/api/ai/admin/onboarding", command)
+	prepared := post("/api/ai/admin/onboarding", gatewayhttp.ModelPreparation{Model: m, ExpectedSnapshot: selected.Snapshot, RoutePreparation: gatewayhttp.RoutePreparation{Project: project, Route: gatewayhttp.RouteConnection{ID: in.Route.ID, ModelID: m.ID, Supplier: in.Route.Supplier, Protocol: m.Protocol}}})
 	require.Equal(t, http.StatusCreated, prepared.Code, prepared.Body.String())
 	var review pg.OnboardingReview
 	require.NoError(t, json.Unmarshal(prepared.Body.Bytes(), &review))
@@ -522,7 +532,7 @@ func TestOnboardingArkEmbeddingRequiresSettledVector(t *testing.T) {
 	require.Len(t, review.Plan.Probes, 1)
 	require.False(t, review.Plan.ReadOnlyKey())
 	require.Positive(t, review.Plan.Credits)
-	confirmation := map[string]any{"key": "fixture-secret", "credits": review.Plan.Credits, "purchase_micros": review.Plan.PurchaseMicros}
+	confirmation := map[string]any{"key": "fixture-secret", "purchase_micros": review.Plan.PurchaseMicros}
 	verify := "/api/ai/admin/onboarding/" + in.Route.ID.String() + "/verify"
 	require.Equal(t, http.StatusUnprocessableEntity, post(verify, confirmation).Code)
 	confirmation["confirm_trial"] = true
@@ -923,4 +933,9 @@ func TestOnboardingConfigurationExcludesHistoricalLocalSpeech(t *testing.T) {
 
 	_, err = application.Prepare(legacy, actor.ID, actor.ScopeID, uuid.Nil, uuid.Nil, "retired-local", "transcription", nil)
 	require.ErrorIs(t, err, domain.ErrInvalid)
+}
+
+func routePreparation(in application.Onboarding) gatewayhttp.RoutePreparation {
+	r := in.Route
+	return gatewayhttp.RoutePreparation{Route: gatewayhttp.RouteConnection{ID: r.ID, ModelID: r.ModelID, Supplier: r.Supplier, Protocol: r.Protocol, BaseURL: r.BaseURL, UpstreamModel: r.UpstreamModel, Purchase: r.Purchase, Priority: r.Priority, DriverConfig: r.DriverConfig}, Project: in.Project, Replacement: in.Replacement, Verification: in.Verification, MediaTests: in.MediaTests, CredentialRoute: in.CredentialRoute}
 }

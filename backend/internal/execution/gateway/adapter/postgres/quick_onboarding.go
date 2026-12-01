@@ -23,7 +23,7 @@ func quickOnboardingGroup(scope uuid.UUID) string {
 func (s *Store) PrepareFromPreset(ctx context.Context, req domain.QuickOnboardingInput) (OnboardingReview, error) {
 	version, modelKey, ok := strings.Cut(req.PresetKey, "/")
 	presetVersion, err := uuid.Parse(version)
-	if !ok || err != nil || presetVersion == uuid.Nil || modelKey == "" || len(req.PresetKey) > 200 || req.ScopeID == uuid.Nil || req.ProjectID == uuid.Nil {
+	if !ok || err != nil || presetVersion == uuid.Nil || modelKey == "" || len(req.PresetKey) > 200 || req.ScopeID == uuid.Nil {
 		return OnboardingReview{}, domain.ErrInvalid
 	}
 	var candidate uuid.UUID

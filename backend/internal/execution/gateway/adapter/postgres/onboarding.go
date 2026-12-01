@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"math"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
@@ -37,13 +39,21 @@ type OnboardingSummary struct {
 
 // OnboardingReview is the persisted verification plan and its current progress.
 type OnboardingReview struct {
-	StoredCredential bool `json:"stored_credential,omitempty"`
+	ValidationBudget *ValidationBudget `json:"validation_budget,omitempty"`
+	StoredCredential bool              `json:"stored_credential,omitempty"`
 	OnboardingSummary
 	SaleExample *application.SaleExample   `json:"sale_example,omitempty"`
 	Plan        application.OnboardingPlan `json:"plan"`
 	Project     uuid.UUID                  `json:"project_id"`
 	Probes      []OnboardingProgress       `json:"progress"`
 	Available   bool                       `json:"available"`
+}
+
+// ValidationBudget reports authorized, reserved and confirmed supplier costs in CNY micros.
+type ValidationBudget struct {
+	LimitMicros int64 `json:"limit_micros"`
+	HeldMicros  int64 `json:"held_micros"`
+	SpentMicros int64 `json:"spent_micros"`
 }
 
 // OnboardingProgress identifies a probe and its original ledger state.
@@ -161,6 +171,41 @@ func (s *Store) prepareRouteOnboarding(ctx context.Context, in application.Onboa
 		if managed.Error != nil {
 			return managed.Error
 		}
+		var preset accountPreset
+		autoLimits := in.Route.Group == "" && in.Concurrency == 0 && in.RPM == 0
+		if model.PresetKey != "" && (autoLimits || in.Route.UpstreamModel == "" || in.Route.BaseURL == "") {
+			docs, err := modelPresetDocuments(tx, model.PresetKey)
+			if err != nil {
+				return err
+			}
+			if len(docs) != 1 {
+				return domain.ErrUnavailable
+			}
+			if err := json.Unmarshal(docs[0], &preset); err != nil {
+				return err
+			}
+			in.Route.UpstreamModel = cmp.Or(in.Route.UpstreamModel, preset.Upstream)
+			in.Route.BaseURL = cmp.Or(in.Route.BaseURL, preset.BaseURL)
+			if in.Route.Protocol == "media" && len(in.Route.DriverConfig) == 0 {
+				in.Route.DriverConfig = preset.probeRoute().DriverConfig
+			}
+		}
+		if managed.RowsAffected == 1 {
+			in.Route.Group = cmp.Or(in.Route.Group, account.QuotaGroup)
+			in.Route.BaseURL = cmp.Or(in.Route.BaseURL, account.BaseURL)
+		} else if in.Route.Group == "" {
+			var groups []string
+			if err := tx.Raw("SELECT DISTINCT quota_group FROM ai.route WHERE document->>'supplier'=? AND deleted_at IS NULL LIMIT 2", in.Route.Supplier.String()).Scan(&groups).Error; err != nil {
+				return err
+			}
+			if len(groups) > 1 {
+				return domain.ErrConflict
+			}
+			in.Route.Group = "account/" + in.Route.Supplier.String()
+			if len(groups) == 1 {
+				in.Route.Group = groups[0]
+			}
+		}
 		if managed.RowsAffected == 1 {
 			endpoint, ok := application.KeyEndpointFor(in.Route)
 			if in.CredentialRoute != uuid.Nil || !ok || endpoint.Provider != account.Provider || in.Route.BaseURL != account.BaseURL || in.Route.Group != account.QuotaGroup || account.State != "active" {
@@ -180,6 +225,36 @@ func (s *Store) prepareRouteOnboarding(ctx context.Context, in application.Onboa
 				return err
 			}
 			in.Route.Credential = credential
+		}
+		if autoLimits {
+			var limits struct {
+				Concurrency int
+				RPM         int
+			}
+			if err := tx.Raw("SELECT concurrency, requests_per_minute AS rpm FROM ai.quota WHERE name=?", in.Route.Group).Scan(&limits).Error; err != nil {
+				return err
+			}
+			in.Concurrency = cmp.Or(limits.Concurrency, preset.Concurrency, 1)
+			in.RPM = cmp.Or(limits.RPM, preset.RPM, 60)
+			if model.PresetKey != "" && in.Route.Purchase.Currency == "" {
+				resolution := ""
+				if model.VideoMetering != nil {
+					resolution = model.VideoMetering.Resolution
+				}
+				price, err := preset.price(resolution)
+				if err != nil {
+					return err
+				}
+				in.Route.Purchase = price
+			}
+			if in.Route.Protocol == "media" {
+				var driver catalog.ProviderConfig
+				if err := decodeRouteDriver(in.Route.DriverConfig, &driver); err != nil {
+					return domain.ErrInvalid
+				}
+				driver.ConcurrencyLimit, driver.RateLimitPerMin = in.Concurrency, in.RPM
+				in.Route.DriverConfig = mustJSON(driver)
+			}
 		}
 		if err := validateRoute(model, in.Route, in.Concurrency, in.RPM); err != nil {
 			return err
@@ -334,6 +409,14 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 			SaleExample: application.OnboardingSaleExample(work.Model),
 			Probes:      make([]OnboardingProgress, 0, len(work.Plan.Probes)),
 		}
+		var budget ValidationBudget
+		r := tx.Raw("SELECT limit_micros,held_micros,spent_micros FROM ai.validation_budget WHERE onboarding_id=?", id).Scan(&budget)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected == 1 {
+			result.ValidationBudget = &budget
+		}
 		if row.State == "active" {
 			if err := tx.Raw("SELECT "+activeOnboardingRoute+" FROM ai.onboarding o WHERE o.id=?", id).Row().Scan(&result.Available); err != nil {
 				return err
@@ -427,17 +510,6 @@ func (s *Store) confirmOnboarding(ctx context.Context, id uuid.UUID, credits, pu
 			if err := application.ValidateKeyOnlyModel(work.Input, work.Model); err != nil {
 				return err
 			}
-		} else {
-			var available int64
-			if err := tx.Raw("SELECT COALESCE((SELECT available FROM ai.account WHERE scope_id=?),0)", work.Input.Scope).Row().Scan(&available); err != nil {
-				return err
-			}
-			if available < credits {
-				return domain.ErrFunds
-			}
-			if err := tx.Exec("INSERT INTO ai.account(scope_id) VALUES(?) ON CONFLICT DO NOTHING", work.Input.Scope).Error; err != nil {
-				return err
-			}
 		}
 		route := work.Input.Route
 		var cipher []byte
@@ -488,7 +560,7 @@ func (s *Store) confirmOnboarding(ctx context.Context, id uuid.UUID, credits, pu
 			}
 			return activateOnboarding(tx, row, work)
 		}
-		if err := tx.Exec("INSERT INTO ai.budget(scope_id,id,limit_credits) VALUES(?,?,?)", work.Input.Scope, id, credits).Error; err != nil {
+		if err := tx.Exec("INSERT INTO ai.validation_budget(onboarding_id,actor_id,limit_micros) VALUES(?,?,?)", id, s.actor.ID, purchase).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec("UPDATE ai.onboarding SET state='verifying',actor=?::jsonb,confirmed_at=clock_timestamp() WHERE id=?", string(mustJSON(s.actor)), id).Error; err != nil {

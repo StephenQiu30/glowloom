@@ -69,7 +69,6 @@ export function SupplierAccountForm({
     accounts.find((a) => a.state === "active")?.id ?? "new",
   );
   const [name, setName] = useState(provider.name);
-  const [group, setGroup] = useState("");
   const [keys, setKeys] = useState<string[]>([]);
   const [results, setResults] = useState<API.AccountBinding[]>([]);
   const newID = useRef<string | undefined>(undefined);
@@ -89,7 +88,6 @@ export function SupplierAccountForm({
     setChoice(value);
     setKeys([]);
     setResults([]);
-    setGroup("");
     onDirty(false);
   }
   async function submit() {
@@ -101,7 +99,6 @@ export function SupplierAccountForm({
       name: account?.name ?? name.trim(),
       ...(!account && {
         key: secret.current?.value,
-        quota_group: group || undefined,
       }),
       presets: selected.map((p) => ({
         key: p.key,
@@ -202,27 +199,6 @@ export function SupplierAccountForm({
               />
             </Field>
           )}
-          {!account &&
-            choice === "new" &&
-            configuration.quotas.some((q) => !q.name.startsWith("local/")) && (
-              <FormDetails label="共享配额">
-                <SetupSelectField
-                  label="配额组"
-                  value={group || "new"}
-                  disabled={busy}
-                  onValueChange={(v) => {
-                    setGroup(v === "new" ? "" : v);
-                    onDirty(true);
-                  }}
-                  options={[
-                    ["new", "独立账号配额"],
-                    ...configuration.quotas
-                      .filter((q) => !q.name.startsWith("local/"))
-                      .map((q) => [q.name, q.name] as const),
-                  ]}
-                />
-              </FormDetails>
-            )}
           <FieldSet>
             <FieldLegend variant="label">接入型号</FieldLegend>
             <ItemGroup>

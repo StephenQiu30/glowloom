@@ -2,7 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import { ClipboardCheck } from "lucide-react";
-import { reviewAiCreditGrant } from "@/api/aiGateway";
+import {
+  issuePendingAiCreditGrant,
+  withdrawAiCreditGrant,
+} from "@/api/aiGateway";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,9 +22,10 @@ import type { RunMutation } from "./admin-fields";
 import { AiServiceTable } from "./admin-table";
 
 const orderStates = {
-  pending: "待复核",
+  pending: "待发放",
   issued: "已入账",
   rejected: "已拒绝",
+  withdrawn: "已撤回",
 } satisfies Record<API.CreditGrantOrder["state"], string>;
 
 export function CreditGrants({
@@ -40,16 +44,27 @@ export function CreditGrants({
   const [selectedID, setSelectedID] = useState<string>();
   const [reviewFailed, setReviewFailed] = useState(false);
   const order = orders.find(({ id }) => id === selectedID);
-  const pending = order?.state === "pending" && order.proposer_id !== actorID;
+  const pending = order?.state === "pending";
 
-  async function review(approve: boolean) {
+  async function issue() {
     if (!order || !pending) return;
     setReviewFailed(false);
     const ok = await run(
-      () => reviewAiCreditGrant({ id: order.id }, { approve }),
-      approve ? "已复核入账。" : "已拒绝发放。",
+      () => issuePendingAiCreditGrant({ id: order.id }),
+      "赠送积分已到账。",
     );
     if (ok) setSelectedID(undefined);
+    else setReviewFailed(true);
+  }
+
+  async function withdraw() {
+    if (!order || order.state !== "pending" || order.proposer_id !== actorID)
+      return;
+    setReviewFailed(false);
+    if (
+      await run(() => withdrawAiCreditGrant({ id: order.id }), "赠送单已撤回。")
+    )
+      setSelectedID(undefined);
     else setReviewFailed(true);
   }
 
@@ -73,11 +88,7 @@ export function CreditGrants({
             <AiServiceAction
               key="inspect"
               icon={ClipboardCheck}
-              label={
-                row.state === "pending" && row.proposer_id !== actorID
-                  ? "复核赠送单"
-                  : "查看赠送单"
-              }
+              label={row.state === "pending" ? "处理赠送单" : "查看赠送单"}
               disabled={busy}
               onClick={() => {
                 setReviewFailed(false);
@@ -97,7 +108,7 @@ export function CreditGrants({
           <DialogContent className="max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {pending ? "复核积分赠送单" : "积分赠送单"}
+                {pending ? "处理积分赠送单" : "积分赠送单"}
               </DialogTitle>
               <DialogDescription>
                 {orderStates[order.state]} · {order.credits} 通用积分
@@ -128,10 +139,10 @@ export function CreditGrants({
                 <dt>提交人 ID</dt>
                 <dd>{order.proposer_id}</dd>
               </div>
-              {order.reviewer_id && (
+              {order.decided_by && (
                 <div>
-                  <dt>复核人 ID</dt>
-                  <dd>{order.reviewer_id}</dd>
+                  <dt>经办人 ID</dt>
+                  <dd>{order.decided_by}</dd>
                 </div>
               )}
               {order.event_id && (
@@ -144,29 +155,25 @@ export function CreditGrants({
             {reviewFailed && (
               <Alert variant="destructive" role="alert">
                 <AlertDescription>
-                  复核未完成。请刷新列表核对原单，再重试。
+                  操作未完成。请刷新列表核对原单，再重试。
                 </AlertDescription>
               </Alert>
             )}
-            {pending ? (
+            {pending && (
               <DialogFooter>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void review(false)}
-                >
-                  拒绝发放
-                </Button>
-                <Button disabled={busy} onClick={() => void review(true)}>
-                  批准并入账
+                {order.proposer_id === actorID && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void withdraw()}
+                  >
+                    撤回赠送单
+                  </Button>
+                )}
+                <Button disabled={busy} onClick={() => void issue()}>
+                  确认发放 {order.credits} 积分
                 </Button>
               </DialogFooter>
-            ) : (
-              order.state === "pending" && (
-                <p className="text-sm text-muted-foreground">
-                  此单由你提交，需由另一位管理员复核。
-                </p>
-              )
             )}
           </DialogContent>
         )}

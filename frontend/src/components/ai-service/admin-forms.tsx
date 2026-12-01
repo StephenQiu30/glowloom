@@ -29,8 +29,8 @@ import {
 } from "@/lib/ai-service-admin";
 import {
   CheckField,
-  mediaTariffSummary,
   providerOption,
+  mediaTariffSummary,
   FormDetails,
   InputField,
   SelectField,
@@ -42,6 +42,7 @@ import {
   uuidPattern,
   type RunMutation,
 } from "./admin-fields";
+import { CreditRecipientPicker } from "./credit-recipient-picker";
 import {
   MediaModelFields,
   modeLabel,
@@ -874,7 +875,6 @@ function PreparedRouteForm({
   const [address, setAddress] = useState<{ source: string; value: string }>();
   const [wantsTrial, setWantsTrial] = useState(false);
   const [customSale, setCustomSale] = useState(false);
-  const [groupOverride, setGroupOverride] = useState<string>();
   const draftRoute = configuration.routes.find(
     ({ route }) => route.supplier === supplier,
   )?.route;
@@ -883,12 +883,7 @@ function PreparedRouteForm({
       (a) => a.state === "active" && (!preset || a.provider === preset.adapter),
     ) ?? [];
   const account = accounts.find((a) => a.id === supplier);
-  const group = (
-    account?.quota_group ??
-    groupOverride ??
-    draftRoute?.group ??
-    ""
-  ).trim();
+  const group = (account?.quota_group ?? draftRoute?.group ?? "").trim();
   const quota = configuration.quotas.find((item) => item.name === group);
   const quotaFull =
     quota !== undefined &&
@@ -908,7 +903,8 @@ function PreparedRouteForm({
   const addressSource = `${driverKey}:${supplier}`;
   const defaultAddress = embedding
     ? arkEmbedding.baseURL
-    : (driver?.base_url ??
+    : (account?.base_url ??
+      driver?.base_url ??
       (preset?.text_tariff || preset?.media_tariff
         ? preset.base_url
         : (draftRoute?.base_url ?? preset?.base_url)));
@@ -924,7 +920,6 @@ function PreparedRouteForm({
         (provider === "anthropic") === (model.protocol === "messages"),
     ) ??
       false);
-  const autoGroup = preset && !supplier;
   const credentialRoute =
     !account &&
     supplier &&
@@ -978,7 +973,7 @@ function PreparedRouteForm({
           )}
         </>
       )}
-      {(!media || driver) && (
+      {!account && !preset && !embedding && (!media || driver) && (
         <FieldGroup className="grid sm:grid-cols-2">
           <InputField
             key={addressSource}
@@ -986,14 +981,7 @@ function PreparedRouteForm({
             name="base_url"
             type="url"
             placeholder="https://api.example.com/v1"
-            readOnly={
-              embedding ||
-              Boolean(driver && !driver.custom_url) ||
-              Boolean(
-                preset &&
-                (firstModel || preset.text_tariff || preset.media_tariff),
-              )
-            }
+            readOnly={Boolean(driver && !driver.custom_url)}
             value={defaultAddress}
             onChange={(event) =>
               setAddress({
@@ -1014,44 +1002,6 @@ function PreparedRouteForm({
       )}
     </>
   );
-  const quotaFields = (
-    <FieldGroup key={quota?.name ?? supplier} className="grid sm:grid-cols-2">
-      <InputField
-        label="共享并发"
-        name="concurrency"
-        type="number"
-        min={1}
-        max={1000}
-        value={quota?.concurrency ?? preset?.concurrency ?? 1}
-      />
-      <InputField
-        label="每分钟请求上限"
-        name="rpm"
-        type="number"
-        min={1}
-        max={media ? 100000 : Number.MAX_SAFE_INTEGER}
-        value={quota?.rpm ?? preset?.rpm ?? 60}
-      />
-      <InputField
-        label="路由优先级"
-        name="priority"
-        type="number"
-        min={0}
-        value={0}
-        description="数值越小，越优先尝试。"
-      />
-      {media && (
-        <InputField
-          label="请求超时（秒）"
-          name="timeout"
-          type="number"
-          min={5}
-          max={300}
-          value={60}
-        />
-      )}
-    </FieldGroup>
-  );
   return (
     <form
       aria-label="准备供应商路由与采购价"
@@ -1061,32 +1011,30 @@ function PreparedRouteForm({
         const data = new FormData(event.currentTarget);
         void run(async () => {
           if (media && !driver) throw new Error("请选择已安装的媒体驱动。");
-          const group = text(data, "group");
-          const concurrency = num(data, "concurrency");
-          const rpm = num(data, "rpm");
-          const baseURL = text(data, "base_url");
+          const concurrency = quota?.concurrency ?? preset?.concurrency ?? 1;
+          const rpm = quota?.rpm ?? preset?.rpm ?? 60;
+          const baseURL = baseAddress?.trim() ?? "";
           if (!supplier && !newSupplier.current)
             newSupplier.current = crypto.randomUUID();
           const route = {
             model_id: model.id,
             supplier: supplier || newSupplier.current!,
-            group:
-              group ||
-              (autoGroup ? `${preset.adapter}/${newSupplier.current}` : ""),
             base_url: baseURL,
-            upstream_model: text(data, "upstream_model"),
+            upstream_model:
+              preset?.upstream ??
+              (embedding ? arkEmbedding.model : text(data, "upstream_model")),
             protocol: model.protocol,
-            purchase: firstModel
-              ? { ...model.price, multiplier: "1", discount: "1" }
-              : readPrice(data, preset),
-            priority: num(data, "priority"),
+            purchase:
+              firstModel || model.preset_key
+                ? { ...model.price, multiplier: "1", discount: "1" }
+                : readPrice(data, preset),
+            priority: 0,
             ...(driver
               ? {
                   driver_config: mediaConfig(
                     driver,
                     model,
                     baseURL,
-                    data,
                     concurrency,
                     rpm,
                   ),
@@ -1094,8 +1042,11 @@ function PreparedRouteForm({
               : {}),
           };
           const options = {
-            scope: text(data, "scope_id"),
             project: text(data, "project_id"),
+            scope: defaultScope,
+            presetConnection: Boolean(model.preset_key),
+            managedAddress: Boolean(account),
+
             replacement: text(data, "replacement"),
             generationTrial,
             credentialRoute: credentialRoute || undefined,
@@ -1157,7 +1108,6 @@ function PreparedRouteForm({
             value={supplier || "new"}
             onValueChange={(value) => {
               setSupplier(value === "new" ? "" : value);
-              setGroupOverride(undefined);
             }}
             options={[
               providerOption("new", "新建供应商账号", preset?.adapter),
@@ -1169,20 +1119,14 @@ function PreparedRouteForm({
                 ),
             ]}
           />
-          <InputField
-            label="供应商模型号"
-            name="upstream_model"
-            value={embedding ? arkEmbedding.model : preset?.upstream}
-            readOnly={
-              embedding ||
-              Boolean(
-                preset &&
-                (firstModel || preset.text_tariff || preset.media_tariff),
-              )
-            }
-            placeholder="供应商返回的精确型号"
-            maxLength={160}
-          />
+          {!preset && !embedding && (
+            <InputField
+              label="供应商模型号"
+              name="upstream_model"
+              placeholder="供应商返回的精确型号"
+              maxLength={160}
+            />
+          )}
         </FieldGroup>
         {!hasConnectionDefaults && connectionFields}
         {replacements.length > 0 && (
@@ -1192,38 +1136,12 @@ function PreparedRouteForm({
             options={[
               ["", "增加路由"],
               ...replacements.map(
-                ({ route }) =>
-                  [
-                    route.id ?? "",
-                    `${route.upstream_model} · ${route.group}`,
-                  ] as const,
+                ({ route }) => [route.id ?? "", route.upstream_model] as const,
               ),
             ]}
             description="新版通过验证后才切换。"
           />
         )}
-        <FieldGroup className="grid sm:grid-cols-2">
-          <InputField
-            key={supplier}
-            label="共享配额组"
-            name="group"
-            value={account?.quota_group ?? draftRoute?.group}
-            readOnly={Boolean(account)}
-            onChange={(event) => setGroupOverride(event.currentTarget.value)}
-            placeholder={autoGroup ? "自动生成" : "例如 ark-team"}
-            required={!autoGroup}
-            maxLength={160}
-          />
-          <InputField
-            label={generationTrial ? "验证付款空间 ID" : "创作空间 ID"}
-            name="scope_id"
-            pattern={uuidPattern}
-            value={defaultScope}
-            description={
-              generationTrial ? "试跑积分从这个空间扣除。" : undefined
-            }
-          />
-        </FieldGroup>
         {noVerificationSlot && (
           <Alert variant="destructive">
             <AlertTitle>共享配额暂时无法验证</AlertTitle>
@@ -1231,9 +1149,6 @@ function PreparedRouteForm({
               线上路由需要保留一个并发名额和每分钟一个请求额度。请选择有验证余量的供应商账号。
             </AlertDescription>
           </Alert>
-        )}
-        {!preset && (
-          <FormDetails label="共享配额与超时">{quotaFields}</FormDetails>
         )}
         {firstModel && !preset && (
           <>
@@ -1254,23 +1169,9 @@ function PreparedRouteForm({
             )}
           </>
         )}
-        {firstModel && preset && (
-          <FormDetails label="渠道与配额设置">
-            {hasConnectionDefaults && connectionFields}
-            {quotaFields}
-          </FormDetails>
-        )}
-        {!firstModel && (
+        {!firstModel && !model.preset_key && (
           <PriceFields
             kind="采购"
-            advanced={
-              preset && (
-                <>
-                  {hasConnectionDefaults && connectionFields}
-                  {quotaFields}
-                </>
-              )
-            }
             preset={preset}
             embedding={embedding}
             media={media}
@@ -1283,7 +1184,7 @@ function PreparedRouteForm({
             }
           />
         )}
-        {canReadKey && (
+        {canReadKey && !account && !credentialRoute && (
           <SetupSelectField
             label="验证方式"
             value={generationTrial ? "trial" : "read-only"}
@@ -1329,7 +1230,6 @@ function mediaConfig(
   driver: MediaDriverOption,
   model: GatewayModel,
   baseURL: string,
-  form: FormData,
   concurrency: number,
   rpm: number,
 ) {
@@ -1347,7 +1247,7 @@ function mediaConfig(
     base_url: baseURL,
     region: driver.region,
     capabilities: [capability.replace(".generate", "")],
-    timeout_seconds: num(form, "timeout"),
+    timeout_seconds: 60,
     concurrency_limit: concurrency,
     rate_limit_per_min: rpm,
   };
@@ -1355,62 +1255,47 @@ function mediaConfig(
 export function CreditsForm({
   run,
   busy,
-  defaultScope,
 }: {
   run: RunMutation;
   busy: boolean;
-  defaultScope?: string;
 }) {
-  const [preview, setPreview] = useState<{
-    scope: string;
-    reference: string;
-    credits: number;
-    reason: string;
-  } | null>(null);
+  const [recipient, setRecipient] = useState<API.CreditRecipient>();
+  const attempt = useRef<{ payload: string; key: string } | null>(null);
   return (
     <form
-      aria-label="提交积分赠送单"
-      onChange={() => setPreview(null)}
+      aria-label="赠送积分"
       onSubmit={(event) => {
         event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        const next = {
-          scope: text(data, "scope"),
-          reference: text(data, "reference"),
+        const form = event.currentTarget;
+        const data = new FormData(form);
+        if (!recipient || busy) return;
+        const terms = {
+          scope_id: recipient.scope_id,
           credits: num(data, "credits"),
           reason: text(data, "reason"),
         };
-        if (!preview) {
-          setPreview(next);
-          return;
-        }
+        const payload = JSON.stringify(terms);
+        if (attempt.current?.payload !== payload)
+          attempt.current = { payload, key: crypto.randomUUID() };
+        const key = attempt.current.key;
         void run(
-          () =>
-            submitCreditGrant({
-              scope_id: next.scope,
-              key: next.reference,
-              credits: next.credits,
-              reason: next.reason,
-            }),
-          "已提交赠送单，等待另一位管理员复核。",
+          () => submitCreditGrant({ ...terms, key }),
+          "赠送积分已到账。",
         ).then((ok) => {
-          if (ok) setPreview(null);
+          if (ok) {
+            attempt.current = null;
+            form.reset();
+            setRecipient(undefined);
+          }
         });
       }}
     >
       <FieldGroup>
         <FieldGroup className="grid sm:grid-cols-2">
-          <InputField
-            label="积分空间 ID"
-            name="scope"
-            pattern={uuidPattern}
-            value={defaultScope}
-          />
-          <InputField
-            label="唯一业务凭据"
-            name="reference"
-            description="业务编号全局唯一。"
-            maxLength={120}
+          <CreditRecipientPicker
+            value={recipient}
+            onSelect={setRecipient}
+            disabled={busy}
           />
           <InputField
             label="赠送积分"
@@ -1422,16 +1307,11 @@ export function CreditsForm({
           />
         </FieldGroup>
         <InputField label="赠送原因" name="reason" maxLength={500} />
-        {preview ? (
-          <p role="status" className="break-all">
-            向空间 {preview.scope} 申请赠送 {preview.credits} 通用积分，凭据为
-            {preview.reference}。
-          </p>
-        ) : null}
         <SubmitButton
           busy={busy}
+          disabled={!recipient}
           icon={Coins}
-          label={preview ? "提交复核" : "核对赠送信息"}
+          label="确认发放"
         />
       </FieldGroup>
     </form>

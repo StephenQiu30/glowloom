@@ -1144,6 +1144,8 @@ declare namespace API {
   type CreditGrantOrder = {
     created_at: string;
     credits: number;
+    decided_at?: string;
+    decided_by?: string;
     event_id?: string;
     id: string;
     key: string;
@@ -1151,14 +1153,15 @@ declare namespace API {
     reason: string;
     recipient_kind: string;
     recipient_label: string;
-    reviewed_at?: string;
-    reviewer_id?: string;
     scope_id: string;
-    state: "pending" | "issued" | "rejected";
+    state: "pending" | "issued" | "rejected" | "withdrawn";
   };
 
-  type CreditGrantReview = {
-    approve: boolean;
+  type CreditRecipient = {
+    kind: string;
+    label: string;
+    login?: string;
+    scope_id: string;
   };
 
   type currentPromptSubmissionParams = {
@@ -2905,6 +2908,11 @@ declare namespace API {
     token?: string;
   };
 
+  type issuePendingAiCreditGrantParams = {
+    /** 赠送单 ID */
+    id: string;
+  };
+
   type ItemResult = {
     code?: string;
     favorite?: boolean;
@@ -3930,6 +3938,20 @@ declare namespace API {
     next_cursor?: string | null;
   };
 
+  type ModelPreparation = {
+    credential_route?: string;
+    discount?: string;
+    expected_snapshot?: string;
+    media_tests?: Record<string, any>[];
+    model?: Model;
+    multiplier?: string;
+    project_id?: string;
+    replaces_route_id?: string;
+    route?: RouteConnection;
+    sale_override?: Price;
+    verification?: string;
+  };
+
   type ModelPrice = {
     currency?: string;
     effective_from?: string;
@@ -4128,6 +4150,7 @@ declare namespace API {
     state?: string;
     stored_credential?: boolean;
     upstream_model?: string;
+    validation_budget?: ValidationBudget;
   };
 
   type OperationStatus =
@@ -4525,21 +4548,9 @@ declare namespace API {
     theme: string;
   };
 
-  type PrepareOnboardingInput = {
-    concurrency?: number;
-    credential_route?: string;
-    discount?: string;
-    expected_snapshot?: string;
-    media_tests?: Record<string, any>[];
-    model?: Model;
-    multiplier?: string;
+  type PresetPreparation = {
+    preset_key: string;
     project_id?: string;
-    replaces_route_id?: string;
-    route?: Route;
-    rpm?: number;
-    sale_override?: Price;
-    scope_id?: string;
-    verification?: string;
   };
 
   type Preview = {
@@ -5142,12 +5153,6 @@ declare namespace API {
     | "failed"
     | "cancelled";
 
-  type QuickOnboardingInput = {
-    preset_key: string;
-    project_id: string;
-    scope_id: string;
-  };
-
   type QuotedMessage = {
     content_hash: string;
     message_id: string;
@@ -5590,11 +5595,6 @@ declare namespace API {
     id: string;
   };
 
-  type reviewAiCreditGrantParams = {
-    /** 发放单 */
-    id: string;
-  };
-
   type ReviewInput = {
     local_review_confirmed?: boolean;
     project_id?: string;
@@ -5690,6 +5690,27 @@ declare namespace API {
     purchase_version?: number;
     supplier?: string;
     upstream_model?: string;
+  };
+
+  type RouteConnection = {
+    base_url?: string;
+    driver_config?: Record<string, any>;
+    id?: string;
+    model_id?: string;
+    priority?: number;
+    protocol?: string;
+    purchase?: Price;
+    supplier?: string;
+    upstream_model?: string;
+  };
+
+  type RoutePreparation = {
+    credential_route?: string;
+    media_tests?: Record<string, any>[];
+    project_id?: string;
+    replaces_route_id?: string;
+    route?: RouteConnection;
+    verification?: string;
   };
 
   type RunPage = {
@@ -5820,6 +5841,11 @@ declare namespace API {
   type ScalarSpan = {
     end?: number;
     start?: number;
+  };
+
+  type searchAiCreditRecipientsParams = {
+    /** 名称或账号 */
+    q?: string;
   };
 
   type searchProjectKnowledgeParams = {
@@ -6527,7 +6553,6 @@ declare namespace API {
     name?: string;
     presets?: AccountSelection[];
     provider?: string;
-    quota_group?: string;
   };
 
   type suspendPlatformTeamParams = {
@@ -7112,6 +7137,12 @@ declare namespace API {
     pid: string;
   };
 
+  type ValidationBudget = {
+    held_micros?: number;
+    limit_micros?: number;
+    spent_micros?: number;
+  };
+
   type Variable = {
     label?: string;
     placeholder?: string;
@@ -7368,6 +7399,11 @@ declare namespace API {
     redeemed_today?: string;
     restricted_credits?: string;
     version?: number;
+  };
+
+  type withdrawAiCreditGrantParams = {
+    /** 赠送单 ID */
+    id: string;
   };
 
   type withdrawProjectKnowledgeSourceParams = {

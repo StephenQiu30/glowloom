@@ -56,10 +56,11 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	model.Tools, model.Stream = false, false
 	model.Price = domain.Price{}
 	model.MaxInput, model.MaxOutput, model.PurchaseCap = 8192, 100, 10_000_000
-	route := domain.Route{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Group: uuid.NewString(), Protocol: "chat", BaseURL: "https://ark.cn-beijing.volces.com/api/v3", UpstreamModel: "doubao-seed-2-1-pro-260915"}
-	in := map[string]any{"model": model, "route": route, "scope_id": actor.ScopeID, "project_id": project, "concurrency": 1, "rpm": 10}
+	route := gatewayhttp.RouteConnection{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Protocol: "chat"}
+	in := map[string]any{"model": model, "route": route, "project_id": project}
 	post := func(data []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ai/admin/onboarding", bytes.NewReader(data))
+		req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, req)
 		return w
@@ -76,6 +77,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	var check application.PrepareOnboardingInput
 	cmd, _ := json.Marshal(in)
 	require.NoError(t, json.Unmarshal(cmd, &check))
+	check.Scope = actor.ScopeID
 	_, cause := store.PrepareModelOnboarding(t.Context(), check)
 	require.ErrorIs(t, cause, domain.ErrConflict)
 	require.Equal(t, 409, submit().Code)
@@ -137,7 +139,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 		require.True(t, stored)
 	}
 	require.Zero(t, keyChecks+generations)
-	auth := map[string]any{"key": "fixture-secret", "credits": 0, "purchase_micros": 0}
+	auth := map[string]any{"key": "fixture-secret", "purchase_micros": 0}
 	result := verify(route.ID, auth)
 	require.Equal(t, 200, result.Code, result.Body.String())
 	checkActive(route.ID, model)
@@ -153,7 +155,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	model.Name = "custom-" + model.ID.String()
 	route.ID, route.ModelID = uuid.New(), model.ID
 	route.BaseURL, route.UpstreamModel = "https://provider.example/v1", "custom-upstream"
-	route.Supplier, route.Group = uuid.New(), uuid.NewString()
+	route.Supplier = uuid.New()
 	in["verification"] = application.GenerationTrial
 	route.Purchase = domain.Price{Input: 2000000, Output: 3000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
 	in["model"], in["route"] = model, route
@@ -161,7 +163,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	require.Equal(t, 400, submit().Code)
 	require.NoError(t, db.Raw("SELECT count(*) FROM ai.model WHERE id=?", model.ID).Scan(&modelCount).Error)
 	require.Zero(t, modelCount)
-	in["concurrency"] = 1
+	delete(in, "concurrency")
 	result = submit()
 	require.Equal(t, 201, result.Code, result.Body.String())
 	work, err = store.OnboardingWork(t.Context(), route.ID)
@@ -170,7 +172,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	require.Equal(t, "1.5", work.Model.Price.Multiplier)
 	require.Equal(t, "1", work.Input.Route.Purchase.Multiplier)
 	require.Len(t, work.Plan.Probes, 1)
-	auth["credits"], auth["purchase_micros"] = work.Plan.Credits, work.Plan.PurchaseMicros
+	auth["purchase_micros"] = work.Plan.PurchaseMicros
 	require.Equal(t, 422, verify(route.ID, auth).Code)
 	require.Zero(t, generations)
 	auth["confirm_trial"] = true
@@ -190,8 +192,10 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	var settlements int
 	var spent int64
 	require.NoError(t, db.Raw("SELECT count(*),coalesce(sum(e.spent_delta),0) FROM ai.request r JOIN ai.money_event e ON e.request_id=r.id WHERE r.run_id=? AND r.state='settled' AND e.kind='settle'", route.ID).Row().Scan(&settlements, &spent))
-	require.Equal(t, 1, settlements)
-	require.EqualValues(t, 1, spent)
+	require.Zero(t, settlements)
+	require.Zero(t, spent)
+	require.NoError(t, db.Raw("SELECT spent_micros FROM ai.validation_budget WHERE onboarding_id=? AND held_micros=0", route.ID).Row().Scan(&spent))
+	require.Positive(t, spent)
 
 	// A separately authorized creator request can now use the custom model.
 	creation := aigateway.Creation{Runtime: &runtime}
@@ -227,7 +231,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	var review pg.OnboardingReview
 	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &review))
 	require.True(t, review.StoredCredential)
-	result = verify(route.ID, map[string]any{"credits": review.Plan.Credits, "purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true})
+	result = verify(route.ID, map[string]any{"purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true})
 	require.Equal(t, 202, result.Code, result.Body.String())
 	var credentials int
 	require.NoError(t, db.Raw("SELECT count(*) FROM ai.credential WHERE supplier_id=?", route.Supplier).Row().Scan(&credentials))
@@ -289,7 +293,7 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 			var input any
 			if row.Quick != nil {
 				path += "/preset"
-				input = domain.QuickOnboardingInput{PresetKey: row.Key, ScopeID: actor.ScopeID, ProjectID: project}
+				input = gatewayhttp.PresetPreparation{PresetKey: row.Key, ProjectID: project}
 			} else {
 				model := domain.Model{ID: uuid.New(), Name: row.Name, Protocol: row.Protocols[0], PresetKey: row.Key, MaxInput: 32768, MaxOutput: 4096, PurchaseCap: 10_000_000}
 				if row.TextTariff != nil && row.TextTariff.MaxInput > 0 {
@@ -301,7 +305,7 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 					require.NoError(t, err)
 					model.PurchaseCap = purchaseLimit
 				}
-				route := domain.Route{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Group: uuid.NewString(), UpstreamModel: row.Upstream, BaseURL: row.BaseURL, Protocol: model.Protocol}
+				route := gatewayhttp.RouteConnection{ID: uuid.New(), ModelID: model.ID, Supplier: uuid.New(), Protocol: model.Protocol}
 				if row.Capability != "text.generate" {
 					model.Protocol, route.Protocol = "media", "media"
 					model.Capability, model.Modes, model.OutputPolicy = row.Capability, row.Modes, "provider_success_v1"
@@ -312,11 +316,12 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 					require.NoError(t, err)
 					route.DriverConfig = config
 				}
-				input = application.PrepareOnboardingInput{Model: model, Onboarding: application.Onboarding{Scope: actor.ScopeID, Project: project, Route: route, Concurrency: 1, RPM: 10}, ExpectedSnapshot: row.PriceSnapshot}
+				input = gatewayhttp.ModelPreparation{Model: model, RoutePreparation: gatewayhttp.RoutePreparation{Project: project, Route: route}, ExpectedSnapshot: row.PriceSnapshot}
 			}
 			body, err := json.Marshal(input)
 			require.NoError(t, err)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewReader(body))
+			req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
 			res := httptest.NewRecorder()
 			engine.ServeHTTP(res, req)
 			require.Contains(t, []int{200, 201}, res.Code, res.Body.String())
@@ -330,7 +335,7 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 			require.True(t, review.Plan.ReadOnlyKey())
 			fixtures.current = t
 			fixtures.upstream = row.Upstream
-			verify := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ai/admin/onboarding/"+review.ID.String()+"/verify", strings.NewReader(`{"key":"directory-fixture","credits":0,"purchase_micros":0}`))
+			verify := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/ai/admin/onboarding/"+review.ID.String()+"/verify", strings.NewReader(`{"key":"directory-fixture","purchase_micros":0}`))
 			verified := httptest.NewRecorder()
 			engine.ServeHTTP(verified, verify)
 			require.Equal(t, http.StatusOK, verified.Code, verified.Body.String())

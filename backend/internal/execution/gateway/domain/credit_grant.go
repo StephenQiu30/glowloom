@@ -31,21 +31,16 @@ func (in CreditGrantInput) Normalize() (CreditGrantInput, error) {
 	return in, nil
 }
 
-// CreditGrantOrder includes the supervisor's decision and the wallet receipt after issuance.
+// CreditGrantOrder includes the operator's decision and the wallet receipt after issuance.
 type CreditGrantOrder struct {
 	CreditGrantInput
 	ID             uuid.UUID  `json:"id" binding:"required"`
 	ProposerID     uuid.UUID  `json:"proposer_id" binding:"required"`
 	RecipientKind  string     `json:"recipient_kind" binding:"required"`
 	RecipientLabel string     `json:"recipient_label" binding:"required"`
-	State          string     `json:"state" binding:"required" enums:"pending,issued,rejected"`
+	State          string     `json:"state" binding:"required" enums:"pending,issued,rejected,withdrawn"`
 	CreatedAt      time.Time  `json:"created_at" binding:"required"`
-	ReviewerID     *uuid.UUID `json:"reviewer_id,omitempty"`
-	ReviewedAt     *time.Time `json:"reviewed_at,omitempty"`
+	DecidedBy      *uuid.UUID `json:"decided_by,omitempty"`
+	DecidedAt      *time.Time `json:"decided_at,omitempty"`
 	EventID        *uuid.UUID `json:"event_id,omitempty"`
-}
-
-// CreditGrantReview explicitly approves or rejects a submitted grant order.
-type CreditGrantReview struct {
-	Approve *bool `json:"approve" binding:"required"`
 }

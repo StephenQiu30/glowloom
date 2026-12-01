@@ -151,6 +151,7 @@ func TestRealtimeHandlerDispatchesKnownTopicsAndRejectsUnknown(t *testing.T) {
 	sink := &eventSink{}
 	handler := realtimewire.NewHandler(store, sink)
 	wantTopics := []string{
+		realtimewire.WalletChangedTopic,
 		"glowloom.billing.budget_changed.v1",
 		"glowloom.billing.settled.v1",
 		"glowloom.operation.status_changed.v1",
@@ -192,5 +193,29 @@ func TestRealtimeHandlerDispatchesKnownTopicsAndRejectsUnknown(t *testing.T) {
 	}
 	if store.calls != 2 || len(store.seen) != 2 || len(sink.events) != 2 {
 		t.Fatalf("unknown topic reached effects: calls = %d, seen = %d, events = %d", store.calls, len(store.seen), len(sink.events))
+	}
+}
+
+func TestWalletChangedRoutesCommittedVersionOnlyOnceToItsScope(t *testing.T) {
+	store := &processedStore{seen: make(map[string]bool)}
+	sink := &eventSink{}
+	handler := realtimewire.NewHandler(store, sink)
+	scope, eventID := uuid.NewString(), uuid.NewString()
+	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": realtimewire.WalletChangedTopic, "scope_id": scope, "version": int64(27), "occurred_at": "2026-12-01T12:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := inbox.Record{Topic: realtimewire.WalletChangedTopic, Key: []byte(scope), Value: payload}
+	for range 2 {
+		if err := handler.Handle(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(sink.events) != 1 || sink.events[0].ScopeID != scope || sink.events[0].Revision != 27 || sink.events[0].ProjectID != "" {
+		t.Fatalf("unexpected wallet projection: %+v", sink.events)
+	}
+	record.Key = []byte(uuid.NewString())
+	if err := handler.Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
+		t.Fatalf("cross-scope record: %v", err)
 	}
 }

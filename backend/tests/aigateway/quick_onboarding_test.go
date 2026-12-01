@@ -56,12 +56,13 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 				raw, err := json.Marshal(input)
 				require.NoError(t, err)
 				req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/ai/admin/onboarding/"+path, bytes.NewReader(raw))
+				req.Header.Set("X-Creation-Scope", actor.ScopeID.String())
 				req.Header.Set("Content-Type", "application/json")
 				w := httptest.NewRecorder()
 				engine.ServeHTTP(w, req)
 				return w
 			}
-			in := domain.QuickOnboardingInput{PresetKey: arkPresetVersion + item.key, ScopeID: actor.ScopeID, ProjectID: project}
+			in := gatewayhttp.PresetPreparation{PresetKey: arkPresetVersion + item.key, ProjectID: project}
 			prepared := post("preset", in)
 			require.Equal(t, 200, prepared.Code, prepared.Body.String())
 			var review pg.OnboardingReview
@@ -94,10 +95,10 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 				require.Equal(t, review.Plan, reread.Plan)
 			}
 			path := review.ID.String() + "/verify"
-			budget := map[string]any{"key": "simulated-key", "credits": 120, "purchase_micros": 11988000}
+			budget := map[string]any{"key": "simulated-key", "purchase_micros": 11988000}
 			require.Equal(t, 402, post(path, budget).Code)
 			require.Zero(t, readCount)
-			budget["credits"], budget["purchase_micros"] = 0, 0
+			budget["purchase_micros"] = 0
 			rejected := post(path, budget)
 			require.Equal(t, 422, rejected.Code)
 			require.Contains(t, rejected.Body.String(), "provider_key_rejected")
@@ -124,7 +125,7 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 			require.NotContains(t, confirmed.Body.String(), "simulated-key")
 			require.Equal(t, 200, post(path, budget).Code)
 			require.Equal(t, 3, readCount, "an active route reuses the verification")
-			otherProject := in
+			otherProject := domain.QuickOnboardingInput{PresetKey: in.PresetKey, ScopeID: actor.ScopeID}
 			otherProject.ProjectID = entrypointProject(t, db, actor)
 			reused, err := store.PrepareFromPreset(ctx, otherProject)
 			require.NoError(t, err)
@@ -144,7 +145,7 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 			require.NoError(t, store.RollbackOnboarding(ctx, review.ID))
 			_, err = fixtureStore.Model(ctx, review.Upstream, "media")
 			require.ErrorIs(t, err, domain.ErrUnavailable)
-			retry, err := store.PrepareFromPreset(ctx, in)
+			retry, err := store.PrepareFromPreset(ctx, domain.QuickOnboardingInput{PresetKey: in.PresetKey, ScopeID: actor.ScopeID, ProjectID: project})
 			require.NoError(t, err)
 			require.NotEqual(t, review.ID, retry.ID)
 			require.Equal(t, "prepared", retry.State)

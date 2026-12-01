@@ -54,6 +54,10 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         {
+          source: "/api/billing/wallet/live",
+          destination: `${backend}/api/billing/wallet/live`,
+        },
+        {
           source: "/api/canvases/:id/live",
           destination: `${backend}/api/canvases/:id/live`,
         },

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"time"
 
@@ -207,6 +208,14 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
 	live.Register(socketLifetime, socketRoutes)
+	billinghttp.RegisterWalletLive(socketRoutes, socketLifetime, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
+		actor, err := auth.AuthenticateSocket(ctx, r, csrf)
+		if err != nil {
+			return err
+		}
+		_, err = scopewire.ProvideRequestScopeAccess(database).Resolve(ctx, actor, scope, false)
+		return err
+	})
 	canvashttp.NewHandler(canvasService).WithNotification(live.Notify).Register(protected)
 	canvashttp.NewAssistantHandler(canvasapp.NewAssistant(pgcanvas.NewAssistantStore(database, mediawire.NewCanvasProjectAccess))).Register(protected)
 	canvashttp.NewAssetHandler(canvasapp.NewAssetQuery(pgcanvas.NewAssetStore(database, canvaswire.AssetAuthority))).Register(protected)

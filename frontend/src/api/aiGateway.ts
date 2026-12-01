@@ -60,12 +60,46 @@ export async function changeAiCredentialState(
   });
 }
 
-/** 提交积分赠送单 POST /api/ai/admin/credits */
-export async function submitAiCreditGrant(
+/** 发放已有待处理赠送单 POST /api/ai/admin/credits/${param0}/issue */
+export async function issuePendingAiCreditGrant(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.issuePendingAiCreditGrantParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.CreditGrantOrder>(
+    `/api/ai/admin/credits/${param0}/issue`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 撤回待处理积分赠送单 POST /api/ai/admin/credits/${param0}/withdraw */
+export async function withdrawAiCreditGrant(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.withdrawAiCreditGrantParams,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<API.CreditGrantOrder>(
+    `/api/ai/admin/credits/${param0}/withdraw`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 发放赠送积分 POST /api/ai/admin/credits/issue */
+export async function issueAiCreditGrant(
   body: API.CreditGrantInput,
   options?: RequestOptions,
 ) {
-  return request<API.CreditGrantOrder>("/api/ai/admin/credits", {
+  return request<API.CreditGrantOrder>("/api/ai/admin/credits/issue", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -75,26 +109,19 @@ export async function submitAiCreditGrant(
   });
 }
 
-/** 复核并处理积分赠送单 POST /api/ai/admin/credits/${param0}/review */
-export async function reviewAiCreditGrant(
+/** 搜索积分收款人或团队 GET /api/ai/admin/credits/recipients */
+export async function searchAiCreditRecipients(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
-  params: API.reviewAiCreditGrantParams,
-  body: API.CreditGrantReview,
+  params: API.searchAiCreditRecipientsParams,
   options?: RequestOptions,
 ) {
-  const { id: param0, ...queryParams } = params;
-  return request<API.CreditGrantOrder>(
-    `/api/ai/admin/credits/${param0}/review`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      params: { ...queryParams },
-      data: body,
-      ...(options || {}),
+  return request<API.CreditRecipient[]>("/api/ai/admin/credits/recipients", {
+    method: "GET",
+    params: {
+      ...params,
     },
-  );
+    ...(options || {}),
+  });
 }
 
 /** 保存未启用的模型预设与销售价 POST /api/ai/admin/models */
@@ -155,7 +182,7 @@ export async function previewAiModelSale(
 
 /** 按供应商或自定义费率一次准备模型及渠道 POST /api/ai/admin/onboarding */
 export async function prepareAiOnboarding(
-  body: API.PrepareOnboardingInput,
+  body: API.ModelPreparation,
   options?: RequestOptions,
 ) {
   return request<API.OnboardingReview>("/api/ai/admin/onboarding", {
@@ -220,7 +247,7 @@ export async function verifyAiOnboarding(
 
 /** 依审核预设准备无密钥验证候选 POST /api/ai/admin/onboarding/preset */
 export async function prepareAiOnboardingPreset(
-  body: API.QuickOnboardingInput,
+  body: API.PresetPreparation,
   options?: RequestOptions,
 ) {
   return request<API.OnboardingReview>("/api/ai/admin/onboarding/preset", {
@@ -250,7 +277,7 @@ export async function reconcileAiRequest(
 
 /** 保存采购路由与验证计划 POST /api/ai/admin/routes */
 export async function prepareAiRoute(
-  body: Record<string, any>,
+  body: API.RoutePreparation,
   options?: RequestOptions,
 ) {
   return request<API.OnboardingReview>("/api/ai/admin/routes", {

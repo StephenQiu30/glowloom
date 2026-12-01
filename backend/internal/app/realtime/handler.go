@@ -42,6 +42,7 @@ func NewHandler(processed processedStore, sink eventSink) *Handler {
 		routes: map[string]projection{
 			operationdomain.StatusChangedTopic:  {decode: projectOperationStatus, label: "realtime"},
 			workspacesource.ProjectChangedTopic: {decode: projectChanged, label: "project realtime"},
+			WalletChangedTopic:                  {decode: walletChanged, label: "wallet realtime"},
 			billing.BudgetChangedTopic:          {decode: projectBudgetChanged, label: "budget realtime"},
 			billing.SettledTopic:                {decode: projectBillingSettled, label: "settlement realtime"},
 		},

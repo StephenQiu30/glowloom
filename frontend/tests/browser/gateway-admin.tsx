@@ -401,10 +401,14 @@ installDevelopmentTransport({
     ) {
       const input = options.data as {
         model: Omit<GatewayModel, "price">;
-        route: Omit<GatewayRoute, "purchase"> & {
+        route: Omit<
+          GatewayRoute,
+          "purchase" | "base_url" | "upstream_model"
+        > & {
+          base_url?: string;
+          upstream_model?: string;
           purchase?: GatewayModel["price"];
         };
-        scope_id: string;
         project_id?: string;
         expected_snapshot?: string;
         multiplier: string;
@@ -429,6 +433,8 @@ installDevelopmentTransport({
           "Expected one keyless candidate with default sale pricing",
         );
       }
+      let upstream = input.route.upstream_model ?? "";
+      let address = input.route.base_url ?? "";
       let price: GatewayModel["price"];
       if (input.model.preset_key) {
         const preset: GatewayPreset | undefined = [
@@ -439,7 +445,8 @@ installDevelopmentTransport({
         ].find((item) => item.key === input.model.preset_key);
         if (
           !preset ||
-          input.route.upstream_model !== preset.upstream ||
+          "upstream_model" in input.route ||
+          "base_url" in input.route ||
           (preset === responsesFixture &&
             (input.route.protocol !== "responses" ||
               input.model.protocol !== "responses")) ||
@@ -448,6 +455,8 @@ installDevelopmentTransport({
         ) {
           throw new Error("Expected the selected supplier price snapshot");
         }
+        upstream = preset.upstream;
+        address = preset.base_url;
         price = {
           ...managementPrice,
           input: preset.token_price?.input ?? 0,
@@ -474,6 +483,8 @@ installDevelopmentTransport({
       stagedTariffModel = { ...input.model, price };
       stagedRoute = {
         ...input.route,
+        upstream_model: upstream,
+        base_url: address,
         id: candidate.id,
         credential: managementRoute.credential,
         purchase: price,
@@ -481,9 +492,9 @@ installDevelopmentTransport({
       quickCandidate = {
         ...candidate,
         model_id: input.model.id,
-        scope_id: input.scope_id,
+        scope_id: candidate.scope_id,
         project_id: input.project_id ?? "00000000-0000-0000-0000-000000000000",
-        upstream_model: input.route.upstream_model,
+        upstream_model: upstream,
         plan:
           input.model.protocol === "ark_embedding"
             ? {
@@ -525,12 +536,9 @@ installDevelopmentTransport({
     }
     if (
       showCreditReview &&
-      url === `/api/ai/admin/credits/${creditOrder.id}/review` &&
+      url === `/api/ai/admin/credits/${creditOrder.id}/issue` &&
       options.method === "POST"
     ) {
-      if ((options.data as API.CreditGrantReview).approve !== true) {
-        throw new Error("Expected explicit grant approval");
-      }
       creditOrder = {
         ...creditOrder,
         state: "issued",
@@ -549,13 +557,9 @@ installDevelopmentTransport({
       url === "/api/ai/admin/onboarding/preset" &&
       options.method === "POST"
     ) {
-      const input = options.data as API.QuickOnboardingInput;
+      const input = options.data as API.PresetPreparation;
       const preset = quickPresets.find(({ key }) => key === input.preset_key);
-      if (
-        !preset ||
-        input.scope_id !== candidate.scope_id ||
-        input.project_id !== candidate.project_id
-      )
+      if (!preset || input.project_id)
         throw new Error("Invalid preset preparation");
       quickCandidate = {
         ...candidate,

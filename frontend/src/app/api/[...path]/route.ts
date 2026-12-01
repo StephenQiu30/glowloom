@@ -614,7 +614,7 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   { pattern: `projects/${identityUUID}/budget`, methods: ["GET"], query: [] },
-  { pattern: "billing/wallet", methods: ["GET"], query: ["cursor"] },
+  { pattern: "billing/wallet", methods: ["GET"], query: ["cursor", "limit"] },
   { pattern: "admin/model-price-preview", methods: ["POST"], query: [] },
   {
     pattern: `admin/model-releases/${identityUUID}/route-pool`,
@@ -1088,7 +1088,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
     },
     {
       pattern:
-        "ai/admin/(models|routes|routes/delete|credits|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
+        "ai/admin/(models|routes|routes/delete|credits/issue|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
       methods: ["POST"],
       query: [],
     },
@@ -1107,8 +1107,9 @@ async function forward(request: Request, resource: string, requestID?: string) {
       methods: ["PUT"],
       query: [],
     },
+    { pattern: "ai/admin/credits/recipients", methods: ["GET"], query: ["q"] },
     {
-      pattern: `ai/admin/credits/${identityUUID}/review`,
+      pattern: `ai/admin/credits/${identityUUID}/(issue|withdraw)`,
       methods: ["POST"],
       query: [],
     },

@@ -83,9 +83,14 @@ func setOnboardingPrices(tx *gorm.DB, in *application.PrepareOnboardingInput) er
 		if len(rows) != 1 {
 			return domain.ErrUnavailable
 		}
-		var preset onboardingPreset
+		var preset accountPreset
 		if err := json.Unmarshal(rows[0], &preset); err != nil {
 			return err
+		}
+		in.Route.BaseURL = cmp.Or(in.Route.BaseURL, preset.BaseURL)
+		in.Route.UpstreamModel = cmp.Or(in.Route.UpstreamModel, preset.Upstream)
+		if in.Route.Protocol == "media" && len(in.Route.DriverConfig) == 0 {
+			in.Route.DriverConfig = preset.probeRoute().DriverConfig
 		}
 		if err := preset.bindContract(&in.Model, in.Route); err != nil {
 			return err

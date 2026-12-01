@@ -2,7 +2,6 @@
 
 import { useRef, useState } from "react";
 import { ArrowLeft, Settings2 } from "lucide-react";
-import { ensureIndependentCreation } from "@/api/projects";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -146,14 +145,7 @@ export function ModelOnboardingDialog({
     if (!choice.preset?.quick_onboarding) return;
     const key = choice.preset.key;
     void run(async () => {
-      if (!scope) throw new Error("请先选择可写的验证空间。");
-      const project = await ensureIndependentCreation();
-      if (!project.id) throw new Error("当前空间的独立创作容器不可用。");
-      const review = await prepareQuickOnboarding({
-        preset_key: key,
-        scope_id: scope,
-        project_id: project.id,
-      });
+      const review = await prepareQuickOnboarding({ preset_key: key }, scope);
       showCandidate(review.id, review);
     }, "");
   }

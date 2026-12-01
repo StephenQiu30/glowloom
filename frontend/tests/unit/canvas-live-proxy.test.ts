@@ -11,6 +11,10 @@ it("routes Upgrade before the fetch catch-all to the build-owned backend", async
   expect(rewrites).toMatchObject({
     beforeFiles: [
       {
+        source: "/api/billing/wallet/live",
+        destination: "http://backend:18080/api/billing/wallet/live",
+      },
+      {
         source: "/api/canvases/:id/live",
         destination: "http://backend:18080/api/canvases/:id/live",
       },

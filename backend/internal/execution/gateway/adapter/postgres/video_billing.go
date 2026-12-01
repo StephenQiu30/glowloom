@@ -209,5 +209,14 @@ func (s *Store) reconcileVideoInvoice(tx *gorm.DB, in Reconciliation, digest str
 		in.Request, in.Attempt, s.actor.ID, digest, string(mustJSON(evidence))).Error; err != nil {
 		return domain.Record{}, err
 	}
+	platform, err := validationExists(tx, in.Request)
+	if err != nil {
+		return domain.Record{}, err
+	}
+	if platform {
+		if err := closeValidation(tx, in.Request, cost); err != nil {
+			return domain.Record{}, err
+		}
+	}
 	return scanRecord(tx, in.Request)
 }

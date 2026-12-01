@@ -25,11 +25,11 @@ type AccountSelection struct {
 
 // AccountOnboarding binds a selection of model presets to a supplier account.
 type AccountOnboarding struct {
-	ID         uuid.UUID          `json:"id"`
-	Name       string             `json:"name"`
-	Provider   string             `json:"provider"`
-	QuotaGroup string             `json:"quota_group,omitempty"`
-	Presets    []AccountSelection `json:"presets"`
+	ID       uuid.UUID `json:"id"`
+	Name     string    `json:"name"`
+	Provider string    `json:"provider"`
+
+	Presets []AccountSelection `json:"presets"`
 }
 
 // AccountBinding reports the activation state and route of one selected preset.
@@ -57,7 +57,7 @@ type accountSeal func(uuid.UUID, uuid.UUID) ([]byte, string, error)
 
 // OnboardAccount authenticates once, freezes model-specific evidence and publishes each qualified binding.
 func (s *Store) OnboardAccount(ctx context.Context, in AccountOnboarding, key string, macKey []byte, discover accountProbe, seal accountSeal, saved storedAccountProbe) ([]AccountBinding, error) {
-	if in.ID == uuid.Nil || in.Provider == "" || len(in.Presets) == 0 || len(in.Presets) > 100 || len(in.Name) > 120 || len(in.QuotaGroup) > 160 || len(key) > 8192 || strings.ContainsAny(key, "\x00\r\n") || strings.TrimSpace(key) != key {
+	if in.ID == uuid.Nil || in.Provider == "" || len(in.Presets) == 0 || len(in.Presets) > 100 || len(in.Name) > 120 || len(key) > 8192 || strings.ContainsAny(key, "\x00\r\n") || strings.TrimSpace(key) != key {
 		return nil, domain.ErrInvalid
 	}
 	results := make([]AccountBinding, len(in.Presets))
@@ -133,7 +133,7 @@ func (s *Store) openSupplierAccount(ctx context.Context, tx *gorm.DB, in Account
 		}
 	}
 	if q.RowsAffected == 1 {
-		if a.State != "active" || a.Provider != p.Adapter || a.BaseURL != p.BaseURL || key != "" && fingerprint != a.Fingerprint || in.QuotaGroup != "" && in.QuotaGroup != a.QuotaGroup {
+		if a.State != "active" || a.Provider != p.Adapter || a.BaseURL != p.BaseURL || key != "" && fingerprint != a.Fingerprint {
 			return a, domain.ErrConflict
 		}
 		// Replays read their persisted results. New and pending selections may need fresh grants.
@@ -199,10 +199,7 @@ func (s *Store) openSupplierAccount(ctx context.Context, tx *gorm.DB, in Account
 	if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 		return a, err
 	}
-	group := in.QuotaGroup
-	if group == "" {
-		group = "account/" + in.ID.String()
-	}
+	group := "account/" + in.ID.String()
 	a = managedAccount{ID: in.ID, Name: strings.TrimSpace(in.Name), Provider: p.Adapter, BaseURL: p.BaseURL, CredentialID: uuid.New(), QuotaGroup: group, ModelGrants: mustJSON(grants)}
 	if err := tx.Exec("INSERT INTO ai.quota(name,concurrency,requests_per_minute) VALUES(?,?,?) ON CONFLICT DO NOTHING", group, p.Concurrency, p.RPM).Error; err != nil {
 		return a, err

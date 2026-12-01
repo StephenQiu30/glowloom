@@ -79,7 +79,7 @@ const operationErrors = new Map([
   ["ai_invalid", "请核对模型协议、输入输出上限、计量规格和渠道配置。"],
   ["permission_error", "当前账号无权执行此操作"],
   ["idempotency_conflict", "数据已更新，请刷新后重试"],
-  ["insufficient_credits", "验证空间积分不足"],
+  ["insufficient_credits", "可用积分不足"],
   [
     "model_grant_pending",
     "账号鉴权通过，尚缺此型号的授权证据。可在单型号配置中确认生成试跑。",
@@ -465,9 +465,7 @@ function AiServiceConfigurationPage({
             <Card>
               <CardHeader>
                 <CardTitle>
-                  {billingAction === "fund"
-                    ? "提交积分赠送单"
-                    : "供应商账单对账"}
+                  {billingAction === "fund" ? "赠送积分" : "供应商账单对账"}
                 </CardTitle>
                 <CardAction>
                   <AiServiceAction
@@ -480,11 +478,7 @@ function AiServiceConfigurationPage({
               </CardHeader>
               <CardContent>
                 {billingAction === "fund" ? (
-                  <CreditsForm
-                    run={run}
-                    busy={busy}
-                    defaultScope={defaultScope}
-                  />
+                  <CreditsForm run={run} busy={busy} />
                 ) : (
                   <ReconciliationForm
                     run={run}

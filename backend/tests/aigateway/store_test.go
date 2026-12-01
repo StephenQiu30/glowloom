@@ -61,7 +61,9 @@ func fixture(t *testing.T, initial ...int64) (*gorm.DB, *pg.Store, domain.Model,
 	if len(initial) > 0 {
 		credits = initial[0]
 	}
-	require.NoError(t, store.Grant(t.Context(), actor.ScopeID, "initial", credits))
+	if credits > 0 {
+		require.NoError(t, store.Grant(t.Context(), actor.ScopeID, "initial", credits))
+	}
 	return db, store, model, actor
 }
 func call(t *testing.T, m domain.Model, a identity.Principal) domain.Call {

@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -11,13 +13,14 @@ import (
 )
 
 const creditGrantSelect = `SELECT o.id,o.scope_id,o.source_key AS key,o.credits,o.reason,o.proposer_id,
- o.recipient_kind,o.recipient_label,o.created_at,r.reviewer_id,r.reviewed_at,r.event_id,
- CASE WHEN r.approved THEN 'issued' WHEN r.approved=false THEN 'rejected' ELSE 'pending' END AS state
- FROM ai.credit_grant_order o LEFT JOIN ai.credit_grant_review r ON r.order_id=o.id`
+ o.recipient_kind,o.recipient_label,o.created_at,outcome.actor_id AS decided_by,outcome.decided_at,outcome.event_id,
+ COALESCE(outcome.state,'pending') AS state
+ FROM ai.credit_grant_order o
+ LEFT JOIN ai.credit_grant_outcome outcome ON outcome.order_id=o.id`
 
 func listCreditGrants(tx *gorm.DB) ([]domain.CreditGrantOrder, error) {
 	rows := make([]domain.CreditGrantOrder, 0)
-	err := tx.Raw(creditGrantSelect + ` ORDER BY (r.order_id IS NULL) DESC,o.created_at DESC,o.id DESC LIMIT 100`).Scan(&rows).Error
+	err := tx.Raw(creditGrantSelect + ` ORDER BY (outcome.order_id IS NULL) DESC,o.created_at DESC,o.id DESC LIMIT 100`).Scan(&rows).Error
 	return rows, err
 }
 
@@ -33,7 +36,7 @@ func readCreditGrant(tx *gorm.DB, clause string, key any) (domain.CreditGrantOrd
 	return order, nil
 }
 
-// SubmitCreditGrant records a globally unique immutable proposal, without moving credits.
+// SubmitCreditGrant records a grant and posts its wallet receipt in the same transaction.
 func (s *Store) SubmitCreditGrant(ctx context.Context, in domain.CreditGrantInput) (domain.CreditGrantOrder, error) {
 	var order domain.CreditGrantOrder
 	in, err := in.Normalize()
@@ -72,20 +75,62 @@ func (s *Store) SubmitCreditGrant(ctx context.Context, in domain.CreditGrantInpu
 		 VALUES(?,?,?,?,?,?,?,?)`, id, in.Key, in.ScopeID, s.actor.ID, in.Credits, in.Reason, kind, label).Error; err != nil {
 			return err
 		}
-		order, err = readCreditGrant(tx, " WHERE o.id=?", id)
+		order, err = s.issueGrant(tx, id)
 		return err
 	})
 	return order, err
 }
 
-// ReviewCreditGrant records a decision once. Approval posts the grant in the same transaction.
-func (s *Store) ReviewCreditGrant(ctx context.Context, id uuid.UUID, approve bool) (domain.CreditGrantOrder, error) {
+// IssuePendingGrant explicitly completes a pre-existing proposal. Migration never awards credits.
+func (s *Store) IssuePendingGrant(ctx context.Context, id uuid.UUID) (domain.CreditGrantOrder, error) {
+	var order domain.CreditGrantOrder
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+			return err
+		}
+		var err error
+		order, err = s.issueGrant(tx, id)
+		return err
+	})
+	return order, err
+}
+
+func (s *Store) issueGrant(tx *gorm.DB, id uuid.UUID) (domain.CreditGrantOrder, error) {
+	var order domain.CreditGrantOrder
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "credit-review/"+id.String()).Error; err != nil {
+		return order, err
+	}
+	order, err := readCreditGrant(tx, " WHERE o.id=?", id)
+	if err != nil || order.State == "issued" {
+		return order, err
+	}
+	if order.State != "pending" {
+		return order, domain.ErrConflict
+	}
+	if _, _, err = creditRecipient(tx, order.ScopeID); err != nil {
+		return order, err
+	}
+	payload, err := json.Marshal(order.CreditGrantInput)
+	if err != nil {
+		return order, err
+	}
+	event, err := s.grantCredits(tx, order.ScopeID, id.String(), "credit-order/"+id.String(), domain.Digest(payload), order.Credits)
+	if err != nil {
+		return order, err
+	}
+	if err := tx.Exec("INSERT INTO ai.credit_grant_outcome(order_id,state,actor_id,event_id) VALUES(?,'issued',?,?)", id, s.actor.ID, event).Error; err != nil {
+		return order, err
+	}
+	return readCreditGrant(tx, " WHERE o.id=?", id)
+}
+
+// WithdrawCreditGrant closes an unissued proposal without creating a wallet transaction.
+func (s *Store) WithdrawCreditGrant(ctx context.Context, id uuid.UUID) (domain.CreditGrantOrder, error) {
 	var out domain.CreditGrantOrder
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		// Decisions use their own row in order to keep the proposed terms immutable.
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", "credit-review/"+id.String()).Error; err != nil {
 			return err
 		}
@@ -93,37 +138,24 @@ func (s *Store) ReviewCreditGrant(ctx context.Context, id uuid.UUID, approve boo
 		if err != nil {
 			return err
 		}
-		if order.ProposerID == s.actor.ID {
+		if order.ProposerID != s.actor.ID {
 			return domain.ErrForbidden
 		}
-		if order.State != "pending" {
-			if (order.State == "issued") != approve {
-				return domain.ErrConflict
-			}
-			out = order
-			return nil
-		}
-		var eventID *uuid.UUID
-		if approve {
-			if _, _, err := creditRecipient(tx, order.ScopeID); err != nil {
+		switch order.State {
+		case "pending":
+			if err := tx.Exec("INSERT INTO ai.credit_grant_outcome(order_id,state,actor_id) VALUES(?,'withdrawn',?)", id, s.actor.ID).Error; err != nil {
 				return err
 			}
-			payload, err := json.Marshal(order.CreditGrantInput)
+			order, err = readCreditGrant(tx, " WHERE o.id=?", id)
 			if err != nil {
 				return err
 			}
-			event, err := s.grantCredits(tx, order.ScopeID, order.ID.String(), "credit-order/"+order.ID.String(), domain.Digest(payload), order.Credits)
-			if err != nil {
-				return err
-			}
-			eventID = &event
+		case "withdrawn":
+		default:
+			return domain.ErrConflict
 		}
-		if err := tx.Exec(`INSERT INTO ai.credit_grant_review(order_id,proposer_id,reviewer_id,approved,event_id)
-		 VALUES(?,?,?,?,?)`, order.ID, order.ProposerID, s.actor.ID, approve, eventID).Error; err != nil {
-			return err
-		}
-		out, err = readCreditGrant(tx, " WHERE o.id=?", id)
-		return err
+		out = order
+		return nil
 	})
 	return out, err
 }
@@ -156,4 +188,32 @@ func creditRecipient(tx *gorm.DB, scope uuid.UUID) (string, string, error) {
 		return "", "", domain.ErrInvalid
 	}
 	return recipient.Kind, named.Label, nil
+}
+
+// CreditRecipient identifies an eligible wallet in the grant picker.
+type CreditRecipient struct {
+	ScopeID uuid.UUID `json:"scope_id" binding:"required"`
+	Kind    string    `json:"kind" binding:"required"`
+	Label   string    `json:"label" binding:"required"`
+	Login   string    `json:"login,omitempty"`
+}
+
+func (s *Store) CreditRecipients(ctx context.Context, search string) ([]CreditRecipient, error) {
+	search = strings.TrimSpace(search)
+	if utf8.RuneCountInString(search) > 100 {
+		return nil, domain.ErrInvalid
+	}
+	rows := make([]CreditRecipient, 0)
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+			return err
+		}
+		return tx.Raw(`SELECT s.id AS scope_id,s.kind,COALESCE(u.display_name,t.name) AS label,COALESCE(u.login_name,'') AS login
+		 FROM workspace.creation_scope s
+		 LEFT JOIN identity."user" u ON u.id=s.owner_user_id AND u.status='active' AND NOT u.is_delete
+		 LEFT JOIN workspace.team t ON t.id=s.team_id AND t.status='active' AND NOT t.governance_blocked
+		 WHERE (u.id IS NOT NULL OR t.id IS NOT NULL) AND strpos(lower(concat_ws(' ',u.display_name,u.login_name,t.name,s.id::text)),lower(?))>0
+		 ORDER BY (s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC,label,s.id LIMIT 30`, search, s.actor.ID).Scan(&rows).Error
+	})
+	return rows, err
 }

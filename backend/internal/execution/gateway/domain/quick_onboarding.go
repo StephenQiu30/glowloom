@@ -8,11 +8,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// QuickOnboardingInput selects a versioned preset and an authorized verification wallet.
+// QuickOnboardingInput selects a versioned preset for an authorized administrator.
 type QuickOnboardingInput struct {
 	PresetKey string    `json:"preset_key" binding:"required"`
 	ScopeID   uuid.UUID `json:"scope_id" binding:"required"`
-	ProjectID uuid.UUID `json:"project_id" binding:"required"`
+	ProjectID uuid.UUID `json:"project_id,omitempty"`
 }
 
 // ArkQuickOnboarding is the reviewed initial release, independent of public estimate ranges.

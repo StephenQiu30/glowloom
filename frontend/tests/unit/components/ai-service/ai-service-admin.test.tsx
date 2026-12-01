@@ -25,7 +25,7 @@ jest.doMock("@/components/auth/session", () => ({
   }),
 }));
 
-const { render, findFeedback } =
+const { render: renderWithFeedback, findFeedback } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
@@ -44,6 +44,30 @@ const {
   require("@/lib/ai-service-admin") as typeof import("@/lib/ai-service-admin");
 
 const supplier = "11111111-1111-4111-8111-111111111111";
+function render(ui: React.ReactNode) {
+  const space = {
+    id: supplier,
+    name: "验收空间",
+    kind: "personal",
+    role: "owner",
+    team_id: "",
+    writable: true,
+  };
+  return renderWithFeedback(
+    <SpaceContext.Provider
+      value={{
+        selected: space,
+        spaces: [space],
+        pending: false,
+        error: "",
+        refresh: async () => {},
+        select: async () => {},
+      }}
+    >
+      {ui}
+    </SpaceContext.Provider>,
+  );
+}
 const credential = "22222222-2222-4222-8222-222222222222";
 const modelID = "33333333-3333-4333-8333-333333333333";
 const verificationID = "44444444-4444-4444-8444-444444444444";
@@ -105,20 +129,20 @@ const mediaRoute = {
   driver_config: mediaDriver,
 };
 type PreparedBody = {
-  scope_id: string;
   project_id?: string;
-  model: { id: string; protocol: string };
+  model: { id: string; protocol: string; preset_key?: string };
   route: { id: string; upstream_model: string };
 };
 
 const emptyProject = "00000000-0000-0000-0000-000000000000";
-function reviewPreparedModel(data: PreparedBody) {
+function reviewPreparedModel(data: PreparedBody, upstream?: string) {
   return {
     ...review,
     id: data.route.id,
     model_id: data.model.id,
-    upstream_model: data.route.upstream_model,
-    scope_id: data.scope_id,
+    upstream_model:
+      data.route.upstream_model ?? upstream ?? review.upstream_model,
+    scope_id: supplier,
     project_id: data.project_id ?? emptyProject,
     sale_example: { label: "样例用量", credits: 7 },
     plan:
@@ -137,13 +161,21 @@ function reviewPreparedModel(data: PreparedBody) {
   };
 }
 
-function serveOnboardingConfiguration(configuration: object) {
+function serveOnboardingConfiguration(configuration: {
+  model_presets?: { key: string; upstream: string; [key: string]: unknown }[];
+  [key: string]: unknown;
+}) {
   let prepared: ReturnType<typeof reviewPreparedModel> | undefined;
   send.mockImplementation(
     async (path: string, options?: { data: PreparedBody }) => {
       if (path.endsWith("/configuration")) return configuration;
       if (path === "/api/ai/admin/onboarding" && options) {
-        prepared = reviewPreparedModel(options.data);
+        prepared = reviewPreparedModel(
+          options.data,
+          configuration.model_presets?.find(
+            (p) => p.key === options.data.model.preset_key,
+          )?.upstream,
+        );
         return prepared;
       }
       if (prepared && path.endsWith(prepared.id)) return prepared;
@@ -190,13 +222,15 @@ async function chooseOption(label: string, name: string | RegExp) {
 
 async function submitPresetChannel() {
   fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
-  const scope = await screen.findByLabelText("创作空间 ID");
-  fireEvent.change(scope, { target: { value: supplier } });
+  expect(screen.queryByLabelText("创作空间 ID")).toBeNull();
+  expect(screen.queryByLabelText("共享配额组")).toBeNull();
   expect(screen.queryByLabelText("采购输入价")).toBeNull();
   expect(
     send.mock.calls.some(([, options]) => options?.method === "POST"),
   ).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "准备接入" }));
+  const submit = screen.getByRole("button", { name: "准备接入" });
+  await waitFor(() => expect(submit.matches(":disabled")).toBe(false));
+  fireEvent.click(submit);
   await waitFor(() =>
     expect(
       send.mock.calls.filter(([path]) => path === "/api/ai/admin/onboarding"),
@@ -253,7 +287,7 @@ it("opens a prepared model at API Key verification without requesting manual pri
   expect(within(dialog).queryByRole("button", { name: "验证详情" })).toBeNull();
   expect(
     within(dialog).getByRole("checkbox", {
-      name: "确认生成试跑，最多使用 2 积分",
+      name: "确认生成试跑，平台最多支付 ¥0.0005",
     }),
   ).toBeTruthy();
   expect(screen.queryByLabelText("销售输入价")).toBeNull();
@@ -550,35 +584,12 @@ it("does not request gateway configuration for a non-admin account", () => {
 });
 
 it("starts the provider entry on procurement and asks before discarding an edited form", async () => {
-  const space = {
-    id: supplier,
-    name: "验收空间",
-    kind: "personal",
-    role: "owner",
-    team_id: "",
-    writable: true,
-  };
-  render(
-    <SpaceContext.Provider
-      value={{
-        selected: space,
-        spaces: [space],
-        pending: false,
-        error: "",
-        refresh: async () => {},
-        select: async () => {},
-      }}
-    >
-      <AiServiceAdmin entry="providers" />
-    </SpaceContext.Provider>,
-  );
+  render(<AiServiceAdmin entry="providers" />);
   const procurement = await screen.findByRole("link", { name: "接入渠道" });
   expect(procurement.getAttribute("aria-current")).toBe("page");
   fireEvent.click(screen.getByRole("button", { name: "新增接入" }));
   fireEvent.click(screen.getByRole("button", { name: "使用已有模型" }));
-  expect(screen.getByLabelText<HTMLInputElement>("验证付款空间 ID").value).toBe(
-    space.id,
-  );
+  expect(screen.queryByLabelText("验证付款空间 ID")).toBeNull();
   fireEvent.change(screen.getByLabelText("供应商模型号"), {
     target: { value: "edited-model" },
   });
@@ -695,7 +706,7 @@ it("keeps supplier procurement independent from sale and refuses invalid amounts
     reason: "test",
     credits: 100,
   });
-  expect(send.mock.lastCall?.[0]).toBe("/api/ai/admin/credits");
+  expect(send.mock.lastCall?.[0]).toBe("/api/ai/admin/credits/issue");
 });
 
 it("saves the keyless procurement plan before showing API Key and budget confirmation", async () => {
@@ -707,8 +718,6 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
   fireEvent.click(screen.getByRole("button", { name: "使用已有模型" }));
   expect(screen.queryByLabelText("API Key")).toBeNull();
   for (const [label, value] of [
-    ["验证付款空间 ID", supplier],
-    ["共享配额组", "account-a"],
     ["供应商地址", "https://api.example.com/v1"],
     ["供应商模型号", "supplier-sku"],
     ["采购输入价", "0.20"],
@@ -720,7 +729,9 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
     await within(dialog).findByLabelText<HTMLInputElement>("API Key");
   expect(screen.getByRole("dialog", { name: "新增接入" })).toBe(dialog);
   expect(
-    screen.getByRole("checkbox", { name: "确认生成试跑，最多使用 2 积分" }),
+    screen.getByRole("checkbox", {
+      name: "确认生成试跑，平台最多支付 ¥0.0005",
+    }),
   ).toBeTruthy();
   expect(
     send.mock.calls.find(([path]) => path.endsWith("/routes"))?.[1].data,
@@ -732,7 +743,9 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
   fireEvent.change(secret, { target: { value: "secret-once" } });
   expect(verify.disabled).toBe(true);
   fireEvent.click(
-    screen.getByRole("checkbox", { name: "确认生成试跑，最多使用 2 积分" }),
+    screen.getByRole("checkbox", {
+      name: "确认生成试跑，平台最多支付 ¥0.0005",
+    }),
   );
   expect(verify.disabled).toBe(false);
   send.mockImplementation(async (path: string) => {
@@ -746,7 +759,6 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
     expect.objectContaining({
       data: {
         key: "secret-once",
-        credits: 2,
         purchase_micros: 500,
         confirm_trial: true,
       },
@@ -789,34 +801,35 @@ it("normalizes empty configuration and discards any credential read-back fields"
   });
 });
 
-it("previews a promotional grant and submits it for independent review", async () => {
+it("submits a promotional grant with an automatically generated reference and immediately issues it", async () => {
   render(<AiServiceAdmin entry="billing" />);
   await screen.findByRole("table", { name: "积分赠送单" });
   fireEvent.click(screen.getByRole("button", { name: "赠送积分" }));
-  fireEvent.change(screen.getByLabelText("积分空间 ID"), {
-    target: { value: supplier },
-  });
-  fireEvent.change(screen.getByLabelText("唯一业务凭据"), {
-    target: { value: "admin-invoice-001" },
-  });
-  fireEvent.change(screen.getByLabelText("赠送积分"), {
+  send.mockResolvedValueOnce([
+    {
+      scope_id: supplier,
+      label: "测试收款人",
+      login: "credit-test",
+      kind: "personal",
+    },
+  ]);
+  fireEvent.click(await screen.findByRole("option", { name: /测试收款人/ }));
+
+  fireEvent.change(screen.getByRole("spinbutton", { name: "赠送积分" }), {
     target: { value: "100" },
   });
   fireEvent.change(screen.getByLabelText("赠送原因"), {
     target: { value: "测试积分" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "核对赠送信息" }));
-  expect(send).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("status").textContent).toContain(supplier);
-  expect(screen.getByRole("status").textContent).toContain("100 通用积分");
-  fireEvent.click(screen.getByRole("button", { name: "提交复核" }));
+  expect(screen.queryByLabelText("唯一业务凭据")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "确认发放" }));
   await waitFor(() =>
     expect(send).toHaveBeenCalledWith(
-      "/api/ai/admin/credits",
+      "/api/ai/admin/credits/issue",
       expect.objectContaining({
         data: {
           scope_id: supplier,
-          key: "admin-invoice-001",
+          key: expect.stringMatching(/^[0-9a-f-]{36}$/),
           credits: 100,
           reason: "测试积分",
         },
@@ -898,9 +911,8 @@ it("prepares a supported media driver with an explicit probe and no key", async 
   expect(screen.queryByLabelText("验证项目 ID")).toBeNull();
   await chooseOption("验证方式", "生成试跑");
   for (const [label, value] of [
-    ["验证付款空间 ID", supplier],
     ["验证项目 ID", credential],
-    ["共享配额组", mediaRoute.group],
+
     ["供应商地址", mediaDriver.base_url],
     ["供应商模型号", mediaRoute.upstream_model],
     ["采购按次价", "0.001"],
@@ -990,11 +1002,7 @@ it.each([false, true])(
       send.mock.calls.some(([, options]) => options?.method === "POST"),
     ).toBe(false);
     await chooseOption("媒体驱动", /OpenAI/);
-    for (const [label, value] of [
-      ["共享配额组", "custom-image-account"],
-      ["供应商模型号", "custom-image"],
-      ["创作空间 ID", supplier],
-    ]) {
+    for (const [label, value] of [["供应商模型号", "custom-image"]]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     }
     expect(screen.queryByLabelText("采购按次价")).toBeNull();
@@ -1011,7 +1019,9 @@ it.each([false, true])(
       expect(sale.value).toBe("0.001895");
       fireEvent.change(sale, { target: { value: "0.00321" } });
     }
-    fireEvent.click(screen.getByRole("button", { name: "准备接入" }));
+    const submit = screen.getByRole("button", { name: "准备接入" });
+    await waitFor(() => expect(submit.matches(":disabled")).toBe(false));
+    fireEvent.click(submit);
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
         "/api/ai/admin/onboarding",
@@ -1251,9 +1261,11 @@ it("reads the reviewed vector input rate and prepares the native embedding trial
   expect(screen.queryByLabelText("销售输出价")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "继续配置渠道" }));
   expect(screen.queryByRole("combobox", { name: "验证方式" })).toBeNull();
-  fireEvent.change(await screen.findByLabelText("验证付款空间 ID"), {
-    target: { value: supplier },
-  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "准备验证" }).matches(":disabled"),
+    ).toBe(false),
+  );
   fireEvent.click(screen.getByRole("button", { name: "准备验证" }));
   await waitFor(() =>
     expect(
@@ -1268,14 +1280,15 @@ it("reads the reviewed vector input rate and prepares the native embedding trial
         max_output: 1,
       },
       route: {
-        upstream_model: arkEmbedding.model,
         protocol: arkEmbedding.protocol,
       },
     }),
   );
   expect(await screen.findByText("文本向量")).toBeTruthy();
   expect(
-    screen.getByRole("checkbox", { name: /确认生成试跑，最多使用 1 积分/ }),
+    screen.getByRole("checkbox", {
+      name: /确认生成试跑，平台最多支付 ¥0.00015/,
+    }),
   ).toBeTruthy();
 });
 
@@ -1744,16 +1757,19 @@ it("carries a selected supplier preset through draft and procurement without a k
       output_policy: "provider_success_v1",
       parameters: { speaker: { type: "string", default: "demo-voice" } },
     },
-    route: { upstream_model: preset.upstream, base_url: preset.base_url },
+
     multiplier: "1",
     discount: "1",
   });
+  for (const field of ["upstream_model", "base_url", "group"])
+    expect(body.route).not.toHaveProperty(field);
+  expect(body).not.toHaveProperty("scope_id");
   expect(body).not.toHaveProperty("key");
   expect(body).not.toHaveProperty("sale_override");
   expect(body.route).not.toHaveProperty("purchase");
 });
 
-it("shows insufficient verification credits in one centered toast and keeps the unsaved key for retry", async () => {
+it("shows platform validation budget errors in one centered toast and keeps the unsaved key for retry", async () => {
   const draft = { ...review, plan: { ...review.plan, credits: 120 } };
   let confirmed = false;
   send.mockImplementation(async (path: string) => {
@@ -1768,7 +1784,7 @@ it("shows insufficient verification credits in one centered toast and keeps the 
       };
     }
     if (path.endsWith("/verify") && !confirmed) {
-      throw new RequestError("insufficient_credits", 402);
+      throw new RequestError("budget_exceeded", 402);
     }
     return confirmed ? { ...draft, state: "verifying" } : draft;
   });
@@ -1782,11 +1798,11 @@ it("shows insufficient verification credits in one centered toast and keeps the 
   fireEvent.change(key, { target: { value: "fixture-key" } });
   fireEvent.click(
     within(dialog).getByRole("checkbox", {
-      name: "确认生成试跑，最多使用 120 积分",
+      name: "确认生成试跑，平台最多支付 ¥0.0005",
     }),
   );
   fireEvent.click(within(dialog).getByRole("button", { name: "确认并试跑" }));
-  const feedback = await findFeedback("验证空间积分不足，需至少 120 积分");
+  const feedback = await findFeedback("超出预算上限，请核对后重试");
   expect(
     feedback.closest("[data-sonner-toaster]")?.getAttribute("data-x-position"),
   ).toBe("center");
@@ -1852,7 +1868,7 @@ it("enables a Seedance channel after a zero-credit credential check", async () =
   expect(send).toHaveBeenCalledWith(
     `/api/ai/admin/onboarding/${verificationID}/verify`,
     expect.objectContaining({
-      data: { key: "simulated-key", credits: 0, purchase_micros: 0 },
+      data: { key: "simulated-key", purchase_micros: 0 },
     }),
   );
   expect(within(dialog).getByRole("status").textContent).toBe("可用");
