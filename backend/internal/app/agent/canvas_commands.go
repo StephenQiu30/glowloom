@@ -90,22 +90,30 @@ func (b *Boundary) executeCanvasCommands(ctx context.Context, in domain.CallInpu
 	if requested.CanvasID == uuid.Nil || grant.Scope.CanvasID != nil && *grant.Scope.CanvasID != requested.CanvasID {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
-	state, err := canvasStore(b.db).LoadYjs(ctx, app.Principal(grant.Scope), requested.CanvasID)
+	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	if state.Document.ProjectID != grant.Scope.ProjectID {
+	state, err := canvasStore(b.db).LoadYjs(ctx, app.Principal(target), requested.CanvasID)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	if state.Document.ProjectID != target.ProjectID {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	commandID := uuid.NewSHA1(grant.RootRunID, []byte("canvas-command:"+grant.SubmissionID.String()+":"+domain.ContentHash(in.Call)))
-	prepared, err := canvas.NewYjsService(canvasStore(b.db), b.canvasRuntime).PrepareCommands(ctx, app.Principal(grant.Scope), requested.CanvasID, canvas.YjsCommandInput{CommandID: commandID, SessionID: grant.SubmissionID, ExpectedRevision: requested.ExpectedRevision, ExpectedCommitSeq: requested.ExpectedCommitSeq, Operations: requested.Operations})
+	prepared, err := canvas.NewYjsService(canvasStore(b.db), b.canvasRuntime).PrepareCommands(ctx, app.Principal(target), requested.CanvasID, canvas.YjsCommandInput{CommandID: commandID, SessionID: grant.SubmissionID, ExpectedRevision: requested.ExpectedRevision, ExpectedCommitSeq: requested.ExpectedCommitSeq, Operations: requested.Operations})
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
 	}
 	// All expensive Node computation is complete. This lock encloses the current
 	// grant check, formal Yjs acceptance and original business call receipt.
 	return b.Store.ExecuteAtomicTool(ctx, "canvas_commands", in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		receipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(s), prepared)
+		target, err := canvasTargetScope(ctx, tx, s)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
+		receipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, app.Principal(target), prepared)
 		if err != nil {
 			return domain.CallResult{}, businessError(err)
 		}

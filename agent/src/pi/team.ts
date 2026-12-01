@@ -1,3 +1,4 @@
+import type { DomainExpert } from '../skills/domains.js';
 import { Mastra } from '@mastra/core';
 import { createScopedPiProducer, type ScopedPiProducer } from './producer.js';
 import {
@@ -64,6 +65,7 @@ export interface AgentTeam {
     extraInstructions?: string,
     workspace?: Workspace,
     stageOnly?: boolean,
+    experts?: readonly DomainExpert[],
   ): Promise<ScopedPiProducer>;
 }
 
@@ -134,6 +136,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       extraInstructions?: string,
       workspace?: Workspace,
       stageOnly?: boolean,
+      experts?: readonly DomainExpert[],
     ): Promise<ScopedPiProducer> {
       return createScopedPiProducer({
         model: modelFactory(identity, modelOptions),
@@ -141,6 +144,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
         extraInstructions,
         workspace,
         stageOnly,
+        experts,
       });
     },
   };

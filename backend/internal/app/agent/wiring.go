@@ -111,7 +111,15 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 						return nil
 					}
 				}
-				return domain.ErrNotFound
+				target, err := canvasTargetScope(ctx, tx, s)
+				if err != nil {
+					return err
+				}
+				doc, err := canvasService(tx).Get(ctx, app.Principal(target), *s.CanvasID)
+				if err != nil {
+					return businessError(err)
+				}
+				out["active_canvas"] = doc
 			}
 			return nil
 		})
@@ -189,6 +197,20 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 		}
 		return b.Store.ExecuteAtomicTool(ctx, name, in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
 			switch name {
+			case "canvas_get", "canvas_snapshot", "canvas_rename", storyboardReadTool:
+				target, err := canvasTargetScope(ctx, tx, s)
+				if err != nil {
+					return domain.CallResult{}, err
+				}
+				s = target
+			default:
+				if binding.descriptor.Effect == "write" {
+					if err := requireSourceWriteTarget(ctx, tx, s); err != nil {
+						return domain.CallResult{}, err
+					}
+				}
+			}
+			switch name {
 			case batchQuoteTool:
 				return b.quoteBatch(ctx, tx, s, key, in)
 			case batchProposeTool:
@@ -225,12 +247,11 @@ func (b *Boundary) BusinessHandler(token string) *agenthttp.BusinessHandler {
 
 // CheckCanvas checks current access to the scoped canvas.
 func (b *Boundary) CheckCanvas(ctx context.Context, a identity.Principal, project, id uuid.UUID) error {
-	document, err := canvasService(b.db).Get(ctx, a, id)
-	if err != nil {
-		return businessError(err)
-	}
-	if document.ProjectID != project {
-		return domain.ErrNotFound
-	}
-	return nil
+	return b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := scopewire.ProvideProjectContentAccess(tx).Authorize(ctx, a, project, false); err != nil {
+			return businessError(err)
+		}
+		_, err := canvasTargetScope(ctx, tx, domain.Scope{ActorID: a.ID, OrgID: a.OrgID, ScopeID: a.ScopeID, ProjectID: project, CanvasID: &id})
+		return err
+	})
 }

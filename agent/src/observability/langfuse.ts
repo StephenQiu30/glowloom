@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { resourceDirectory } from '../config.js';
 import { Langfuse } from 'langfuse';
 import { LangfuseExporter } from '@mastra/langfuse';
 import type { Logger } from 'pino';
@@ -15,6 +14,15 @@ export const promptByRole = {
   continuity_reviewer: 'continuity-reviewer',
 } as const;
 const promptNames = Object.values(promptByRole);
+const hostInstructions: Record<(typeof promptNames)[number], string> = {
+  producer:
+    '你是 Glowloom 的创作助手。围绕本轮目标组织答复，依据已提供的材料说明证据和缺口；操作结果以工具回执为准。',
+  scriptwriter: '根据本轮提供的材料提出文本候选并标明依据。',
+  'asset-director': '核对创作资料的引用、规格和待确认项。',
+  production: '依据输入与工具回执整理可执行的制作建议。',
+  'continuity-reviewer':
+    '独立核查材料中的陈述与证据。列出矛盾和待核实项，保持只读。',
+};
 const promptRevisionSchema = z.object({
   text: z.string().min(1),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -43,14 +51,14 @@ const promptTtlMs = 60_000;
 export class PromptRegistry {
   private readonly client: Langfuse | undefined;
   private readonly cache = new Map<string, CachedPrompt>();
-  private readonly promptsDir: string;
+  private readonly promptsDir: string | undefined;
 
   constructor(
     config: LangfuseConfig | undefined,
     private readonly logger: Logger,
     promptsDir?: string,
   ) {
-    this.promptsDir = promptsDir ?? resourceDirectory('prompts');
+    this.promptsDir = promptsDir;
     if (config) {
       this.client = new Langfuse({
         baseUrl: config.baseUrl,
@@ -65,9 +73,11 @@ export class PromptRegistry {
   }
 
   async validateLocal(): Promise<void> {
+    const directory = this.promptsDir;
+    if (!directory) return;
     await Promise.all(
       promptNames.map(async (name) => {
-        const file = path.join(this.promptsDir, `${name}.md`);
+        const file = path.join(directory, `${name}.md`);
         if (!(await readFile(file, 'utf8')).trim()) {
           throw new Error(`Required local prompt is empty: ${file}`);
         }
@@ -145,14 +155,15 @@ export class PromptRegistry {
     fallbackText?: string,
   ): Promise<string> {
     const safeName = name.replace(/[^a-zA-Z0-9_-]/g, '');
+    const fallback =
+      fallbackText ??
+      hostInstructions[promptNames.find((id) => id === safeName) ?? 'producer'];
+    if (!this.promptsDir) return fallback;
     const filePath = path.join(this.promptsDir, `${safeName}.md`);
     try {
       return (await readFile(filePath, 'utf8')).trim();
     } catch {
-      return (
-        fallbackText ??
-        `You are the Glowloom ${safeName} creative assistant. Follow project truth via MCP tools.`
-      );
+      return fallback;
     }
   }
 }

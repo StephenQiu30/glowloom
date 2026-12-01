@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,12 +29,40 @@ import (
 )
 
 func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
+	// The three legacy draft types are optional extensions. Supply small test-only
+	// packages so this check remains independent of the shipped domain catalog.
+	skillDir := t.TempDir()
+	for _, name := range []string{"episode-script-analysis", "chapter-asset-extraction", "short-drama-storyboard"} {
+		directory := filepath.Join(skillDir, name)
+		require.NoError(t, os.Mkdir(directory, 0700))
+		body := fmt.Sprintf("---\nname: %s\ndescription: Boundary fixture for editable canvas drafts.\ncatalog-title: %s\nallowed-tools: script_workspace\n---\n关键事实带有出处。请按用户要求准备画布草稿。\n", name, name)
+		require.NoError(t, os.WriteFile(filepath.Join(directory, "SKILL.md"), []byte(body), 0600))
+	}
+	t.Setenv("GLOWLOOM_AGENT_SKILLS_DIRS", skillDir)
 	env := boundaryEnvironment(t)
 	actor, project := agentfixture.CreationProject(t, env.db)
 	other, _ := agentfixture.CreationProject(t, env.db)
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	var modelCalls atomic.Int32
+	var modelCalls, methodCalls atomic.Int32
 	boundary := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, got domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
+		if got.CanvasID != nil && bytes.Contains(raw, []byte("每个问题引用触发它的短句")) {
+			var model modelInput
+			if err := json.Unmarshal(raw, &model); err != nil {
+				return domain.CallResult{}, err
+			}
+			for _, message := range model.Messages {
+				if bytes.Contains(message.Content, []byte(got.CanvasID.String())) {
+					return domain.CallResult{}, fmt.Errorf("text-only method received the bound canvas ID")
+				}
+			}
+			for _, tool := range model.Tools {
+				if strings.HasPrefix(tool.Name, "delegate_") || strings.HasPrefix(tool.Name, "glowloom_") {
+					return domain.CallResult{}, fmt.Errorf("unexpected project tool in text-only method: %s", tool.Name)
+				}
+			}
+			methodCalls.Add(1)
+			return completed(`{"output":"请确认成片时长。","usage":{"input_tokens":4,"output_tokens":3},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
+		}
 		if got.CanvasID == nil || !bytes.Contains(raw, []byte("关键事实带有出处")) {
 			return domain.CallResult{}, fmt.Errorf("bound canvas and selected script instructions required")
 		}
@@ -97,14 +127,19 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 	var skills []domain.SkillVersion
 	decode(t, requestJSON(t, client, http.MethodGet, base+"/skills", nil, nil, http.StatusOK), &skills)
 	var pins []map[string]string
+	var methodPin map[string]string
 	for _, skill := range skills {
 		switch skill.BuiltinName {
+		case "proposal-questions":
+			require.Len(t, skill.ResourceHash, 64)
+			methodPin = map[string]string{"name": skill.BuiltinName, "digest": skill.ResourceHash}
 		case "episode-script-analysis", "chapter-asset-extraction", "short-drama-storyboard":
 			require.Len(t, skill.ResourceHash, 64)
 			pins = append(pins, map[string]string{"name": skill.BuiltinName, "digest": skill.ResourceHash})
 		}
 	}
 	require.Len(t, pins, 3)
+	require.NotNil(t, methodPin)
 
 	create := map[string]any{"request_id": uuid.NewString(), "title": "解析第一集", "create_private_canvas": true}
 	var session, replay runtimeclient.SessionView
@@ -171,4 +206,16 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 			require.Equal(t, "创作者手改：铜铃改放桌下。", after[i].Text)
 		}
 	}
+	// A shipped text-only domain is selectable through the same public API.
+	method := cloneMap(body)
+	method["request_id"], method["expected_execution_revision"] = uuid.NewString(), replayed.State.ExecutionRevision
+	method["manifest"] = map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{methodPin}}
+	method["input"] = boundaryDraft("请从本轮广告提案列出待确认的问题。")
+	decode(t, requestJSON(t, client, http.MethodPost, endpoint+"/runs", method, nil, http.StatusAccepted), &run)
+	checked := waitState(t, client, endpoint+"/runs/"+run.RootRunId, "completed")
+	require.Contains(t, fmt.Sprint(checked.Manifest["builtin_skills"]), methodPin["digest"])
+	require.Contains(t, fmt.Sprint(checked.MessagesPage), "请确认成片时长")
+	require.EqualValues(t, 1, methodCalls.Load())
+	require.Equal(t, after, readNodes())
+
 }

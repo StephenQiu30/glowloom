@@ -13,6 +13,7 @@ import {
 import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
 import {
   pinnedSkillSchema,
+  pinSkill,
   SkillRegistry,
   skillWorkspace,
 } from '../src/skills/loader.js';
@@ -20,36 +21,44 @@ import {
 import { describe, expect, it } from '@jest/globals';
 
 describe('canvas Skill execution', () => {
-  it('discovers every packaged stage and reads the original reference, script, and image', async () => {
-    const registry = new SkillRegistry();
-    const packages = await registry.discover();
+  it('opens attachments from exactly the pinned stage packages, including inert script text and binary bytes', async () => {
+    const root = resourceDirectory('tests/fixtures/skills');
+    const registry = new SkillRegistry([root]);
     await registry.reload();
-    const definitions = await new PipelineRegistry().reload(registry);
-    const stages = new Set(
-      definitions.flatMap((pipeline) =>
-        pipeline.stages.map((stage) => stage.skill),
-      ),
+    const definitions = await new PipelineRegistry([
+      resourceDirectory('tests/fixtures/pipelines'),
+    ]).reload(registry);
+    const names = new Set(
+      definitions.flatMap((item) => item.stages.map((stage) => stage.skill)),
     );
-    expect(stages.size).toBeGreaterThan(0);
-    for (const name of ['short-drama-review', 'novel-staging'])
-      stages.add(name);
-    const selected = packages.filter((pkg) => stages.has(pkg.name));
-    expect(selected).toHaveLength(stages.size);
-    const workspace = await skillWorkspace(selected);
-    expect(await workspace.skills?.list()).toHaveLength(stages.size);
-    expect(await workspace.skills?.get('short-drama-review')).toBeTruthy();
-    for (const [name, file] of [
-      ['short-drama-review', 'references/stage-contract.md'],
-      ['novel-staging', 'scripts/novel-staging.mjs'],
-      ['novel-staging', 'assets/report.webp'],
-    ] as const) {
-      const original = await readFile(
-        path.join(resourceDirectory('skills'), name, file),
-      );
+    const selected = (await registry.discover()).filter((pkg) =>
+      names.has(pkg.name),
+    );
+    expect(selected.map((s) => s.name)).toEqual(['fixture-review']);
+    const files = new Map([
+      [
+        'SKILL.md',
+        Buffer.from(
+          '---\nname: attachment-sample\ndescription: Isolated attachment fixture\n---\n\nRead the attached files.',
+        ),
+      ],
+      ['scripts/example.mjs', Buffer.from('export const marker = "fixture";')],
+      ['assets/sample.bin', Buffer.from([0, 255, 3])],
+    ]);
+    const workspace = await skillWorkspace([
+      ...selected,
+      pinSkill('attachment-sample', files),
+    ]);
+    expect(await workspace.skills?.list()).toHaveLength(2);
+    expect(
+      await workspace.skills?.getAsset('fixture-review', 'references/check.md'),
+    ).toEqual(
+      await readFile(path.join(root, 'fixture-review', 'references/check.md')),
+    );
+    for (const file of ['scripts/example.mjs', 'assets/sample.bin'])
       expect(
-        (await workspace.skills?.getAsset(name, file))?.equals(original),
-      ).toBe(true);
-    }
+        await workspace.skills?.getAsset('attachment-sample', file),
+      ).toEqual(files.get(file));
   });
 
   it('discovers a replacement at runtime while a serialized run keeps its original bytes', async () => {

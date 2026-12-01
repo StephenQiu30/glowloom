@@ -77,6 +77,21 @@ const props = {
   onChooseProject: mockFn(),
 };
 
+it("opens the target canvas by its ID without treating the source project as the destination", () => {
+  setup({
+    session: {
+      id: "session",
+      project_id: props.projectID,
+      canvas_id: "target",
+      execution_revision: 0,
+    } as API.SessionView,
+  });
+  render(<ConversationWorkspace {...props} />);
+  expect(
+    screen.getByRole("link", { name: "打开画布" }).getAttribute("href"),
+  ).toBe("/canvas?canvas_id=target");
+});
+
 it("发送结果待确认时，即使错误文本被刷新清空也保留查询入口", async () => {
   const refresh = mockFn();
   const c = setup({

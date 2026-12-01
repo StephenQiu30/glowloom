@@ -1,3 +1,4 @@
+import { resourceDirectory } from '../src/config.js';
 import { Mastra } from '@mastra/core';
 import { InMemoryStore } from '@mastra/core/storage';
 import {
@@ -11,8 +12,12 @@ import { createAgentLogger } from '../src/observability/logger.js';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
 describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegistry', () => {
-  const skills = new SkillRegistry();
-  const pipelines = new PipelineRegistry();
+  const skills = new SkillRegistry([
+    resourceDirectory('tests/fixtures/skills'),
+  ]);
+  const pipelines = new PipelineRegistry([
+    resourceDirectory('tests/fixtures/pipelines'),
+  ]);
   let mastra: Mastra;
 
   beforeAll(async () => {
@@ -33,7 +38,7 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
     });
   });
 
-  it('executes declarative vertical-short-drama.json across all 6 stages and 3 HITL approval gates', async () => {
+  it('executes declarative fixture-review-sequence.json across all 6 stages and 3 HITL approval gates', async () => {
     const workflow = mastra.getWorkflow('dynamicPipelineWorkflow');
     const run = await workflow.createRun();
 
@@ -41,7 +46,7 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
       inputData: {
         runId: 'dyn-run-1',
         projectId: 'proj-drama-1',
-        pipelineId: 'vertical-short-drama',
+        pipelineId: 'fixture-review-sequence',
         requireBillableApprovals: true,
         context: { sourceKind: 'novel_text', episodeNumber: 1 },
       },
@@ -76,9 +81,9 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
         ),
       ).toBe(true);
       expect(done.result.approvals).toEqual({
-        assets_turnaround: 'dec-assets-1',
-        storyboard_grid_2x2: 'dec-grid-1',
-        video_i2v_audio: 'dec-video-1',
+        review_2: 'dec-assets-1',
+        review_4: 'dec-grid-1',
+        review_6: 'dec-video-1',
       });
     }
   });
@@ -91,11 +96,11 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
       instructions: 'Select emotional BGM cues aligned with scene beats.',
     });
 
-    const base = pipelines.get('vertical-short-drama');
+    const base = pipelines.get('fixture-review-sequence');
     expect(base).toBeDefined();
     const customPipeline = {
       ...base!,
-      id: 'vertical-short-drama-with-bgm',
+      id: 'fixture-review-sequence-with-bgm',
       stages: [
         ...base!.stages,
         {

@@ -10,9 +10,14 @@ import { temporalWorkflowId } from '../temporal/contracts.js';
 import type { AgentDatabase, RunStatus } from '../database/schema.js';
 import { runIdentifier } from '../business/run-identity.js';
 import {
+  promptByRole,
   promptSnapshotSchema,
   type PromptSnapshot,
 } from '../observability/langfuse.js';
+import {
+  domainSnapshotSchema,
+  type DomainSnapshot,
+} from '../skills/domains.js';
 import { pinnedSkillSchema, type PinnedSkill } from '../skills/loader.js';
 import { AgentError } from './errors.js';
 import type {
@@ -270,12 +275,18 @@ export class SessionStore {
     prepareResources: (
       runId: string,
       submissionId: string,
-    ) => Promise<{ skills: PinnedSkill[]; prompts: PromptSnapshot }>,
+    ) => Promise<{
+      skills: PinnedSkill[];
+      prompts: PromptSnapshot;
+      domain?: DomainSnapshot;
+    }>,
     temporalAvailable = false,
+    verifyDomainRetry?: (original?: DomainSnapshot) => Promise<void>,
   ): Promise<{
     workflowRunId: string | null;
     status: RunStatus;
     acceptedEvent?: RunEvent;
+    domain?: DomainSnapshot;
     runId: string;
     submissionId: string;
     acceptedRevision: number;
@@ -416,12 +427,16 @@ export class SessionStore {
       const submissionId = runIdentifier(runId, 'submission:initial');
       const workflowRunId = requiresApproval ? temporalWorkflowId(runId) : null;
       const status = requiresApproval ? 'queued' : 'running';
+      let domain: DomainSnapshot | undefined;
+      let domainResources: unknown;
+      let manifest = input.manifest;
       let skillRevisions: string[];
       let promptRevisions: PromptSnapshot;
       if (input.retryOfRunId) {
         const original = await trx
           .selectFrom('agent.service_runs')
           .select([
+            'manifest',
             'skill_revisions',
             'prompt_revisions',
             'status',
@@ -444,10 +459,40 @@ export class SessionStore {
             'revision_conflict',
             'The original paid run cannot be retried',
           );
+        const accepted = await trx
+          .selectFrom('agent.service_run_events')
+          .select('payload')
+          .where('run_id', '=', input.retryOfRunId)
+          .where('event_type', '=', 'run.accepted')
+          .orderBy('seq', 'asc')
+          .executeTakeFirst();
+        domain = domainSnapshotSchema
+          .optional()
+          .parse(accepted?.payload.domain_snapshot);
+        domainResources = accepted?.payload.domain_resources;
+        await verifyDomainRetry?.(domain);
+        if (domain)
+          manifest = {
+            ...manifest,
+            ...(original.manifest.domain_package !== undefined
+              ? { domain_package: original.manifest.domain_package }
+              : { builtin_skills: original.manifest.builtin_skills }),
+          };
         skillRevisions = original.skill_revisions;
         promptRevisions = promptSnapshotSchema.parse(original.prompt_revisions);
       } else {
-        const { skills, prompts } = await prepareResources(runId, submissionId);
+        const resources = await prepareResources(runId, submissionId);
+        const { skills, prompts } = resources;
+        domain = resources.domain;
+        if (domain)
+          domainResources = {
+            skills: skills.map(({ name, digest }) => ({ name, digest })),
+            experts: domain.contract.experts.map(({ id, role }) => ({
+              id,
+              role,
+              prompt_digest: prompts[promptByRole[role]].digest,
+            })),
+          };
         promptRevisions = prompts;
         skillRevisions = skills.map((skill) => skill.digest);
         if (skills.length > 0) {
@@ -481,7 +526,7 @@ export class SessionStore {
           request_id: input.requestId,
           content_hash: contentHash,
           goal: input.goal,
-          manifest: input.manifest,
+          manifest,
           prompt_revisions: promptRevisions,
           skill_revisions: sql<
             string[]
@@ -510,8 +555,12 @@ export class SessionStore {
         root_run_id: runId,
         session_id: input.sessionId,
         accepted_revision: nextRev,
+        ...(domain
+          ? { domain_snapshot: domain, domain_resources: domainResources }
+          : {}),
       });
       return {
+        ...(domain ? { domain } : {}),
         runId,
         status,
         workflowRunId,
@@ -544,6 +593,16 @@ export class SessionStore {
         throw new Error('Pinned Skill revision unavailable');
       return skill;
     });
+  }
+
+  async canvasIdForRun(runId: string): Promise<string | undefined> {
+    const session = await this.db
+      .selectFrom('agent.service_runs as r')
+      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
+      .select('s.canvas_id')
+      .where('r.id', '=', runId)
+      .executeTakeFirstOrThrow();
+    return session.canvas_id ?? undefined;
   }
 
   async canvasDraftTarget(

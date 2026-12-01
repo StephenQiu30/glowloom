@@ -13,14 +13,15 @@ import (
 
 // Agent errors classify invalid input, unavailable authority, conflicts and budget failures.
 var (
-	ErrInvalid     = errors.New("invalid_agent_request")
-	ErrConflict    = errors.New("agent_revision_conflict")
-	ErrNotFound    = errors.New("agent_not_found")
-	ErrBlocked     = errors.New("agent_authorization_blocked")
-	ErrTerminal    = errors.New("agent_run_terminal")
-	ErrGrant       = errors.New("agent_grant_invalid")
-	ErrBudget      = errors.New("agent_budget_exceeded")
-	ErrUnavailable = errors.New("agent_capability_unavailable")
+	ErrInvalid                     = errors.New("invalid_agent_request")
+	ErrConflict                    = errors.New("agent_revision_conflict")
+	ErrNotFound                    = errors.New("agent_not_found")
+	ErrBlocked                     = errors.New("agent_authorization_blocked")
+	ErrTerminal                    = errors.New("agent_run_terminal")
+	ErrGrant                       = errors.New("agent_grant_invalid")
+	ErrBudget                      = errors.New("agent_budget_exceeded")
+	ErrUnavailable                 = errors.New("agent_capability_unavailable")
+	ErrPrivateCanvasTargetRequired = errors.New("agent_private_canvas_target_required")
 )
 
 // Scope is established by authenticated Go entry points, never model arguments.

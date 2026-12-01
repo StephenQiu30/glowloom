@@ -26,6 +26,10 @@ const BILLABLE_TOOLS = new Set([
   'timeline_export_render',
 ]);
 
+export function isBillableTool(name: string): boolean {
+  return BILLABLE_TOOLS.has(name);
+}
+
 export class ToolBudgetExhaustedError extends Error {
   readonly code = 'tool_step_budget_exhausted';
 
@@ -66,7 +70,8 @@ export interface TaskProgressUpdate {
 
 export interface CanvasBridgeOptions {
   runId: string;
-  reserveToolStep?: () => Promise<BudgetReservation>;
+  reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
+  onToolFailure?: (name: string) => Promise<void>;
   onTaskProgress?: (update: TaskProgressUpdate) => Promise<void> | void;
   maxTaskWaitMs?: number;
   waitSliceMs?: number;
@@ -79,6 +84,24 @@ function asRecord(value: unknown): UnknownRecord | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as UnknownRecord)
     : undefined;
+}
+
+// Go MCP wraps a completed business read in a text receipt; direct harness
+// callers already return the graph itself.
+function canvasReadData(value: unknown): UnknownRecord | undefined {
+  const record = asRecord(value);
+  if (!record || record.isError === true) return undefined;
+  if (!Array.isArray(record.content)) return record;
+  const first = asRecord(record.content[0]);
+  if (typeof first?.text !== 'string') return undefined;
+  try {
+    const receipt = asRecord(JSON.parse(first.text));
+    return receipt?.status === 'completed'
+      ? asRecord(receipt.result)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function canonicalToolName(name: string): string {
@@ -159,6 +182,12 @@ export function projectCanvasReadView(
       : typeof record.version === 'number'
         ? record.version
         : 0;
+  const document = {
+    ...(typeof record.id === 'string' ? { id: record.id.slice(0, 128) } : {}),
+    ...(typeof record.name === 'string'
+      ? { name: record.name.slice(0, 256) }
+      : {}),
+  };
   const rawNodes = Array.isArray(record.nodes) ? record.nodes : [];
   const rawEdges = Array.isArray(record.edges)
     ? record.edges
@@ -181,6 +210,7 @@ export function projectCanvasReadView(
 
   const baseOverhead = Buffer.byteLength(
     JSON.stringify({
+      ...document,
       revision,
       totalNodes: rawNodes.length,
       totalEdges: rawEdges.length,
@@ -235,6 +265,7 @@ export function projectCanvasReadView(
   }
 
   return {
+    ...document,
     revision,
     totalNodes: rawNodes.length,
     totalEdges: rawEdges.length,
@@ -451,13 +482,13 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
     const isCanvasWrite =
       REBASABLE_CANVAS_WRITES.has(canon) ||
       NON_REBASABLE_CANVAS_WRITES.has(canon);
-    const isBillable = BILLABLE_TOOLS.has(canon);
+    const isBillable = isBillableTool(canon);
 
     wrapped[toolName] = {
       ...tool,
       execute: async (input: Record<string, unknown>, context?: unknown) => {
         if (options.reserveToolStep) {
-          const reservation = await options.reserveToolStep();
+          const reservation = await options.reserveToolStep(canon);
           if (!reservation.allowed) {
             throw new ToolBudgetExhaustedError(
               reservation.used,
@@ -500,20 +531,32 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
         try {
           result = await originalExecute(effectiveInput, context);
         } catch (error: unknown) {
+          await options.onToolFailure?.(canon);
           if (isCanvasWrite && isCanvasConflictError(error)) {
             externalConflict = true;
           }
           throw error;
         }
 
-        const nextRevision = extractRevision(result);
-        if (nextRevision !== undefined) {
-          knownRevision = nextRevision;
-        }
+        const data = isCanvasRead ? canvasReadData(result) : result;
+        if ((isCanvasRead && !data) || asRecord(result)?.isError === true)
+          await options.onToolFailure?.(canon);
+        if (isCanvasRead && !data)
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: 'Canvas read did not return a completed graph.',
+              },
+            ],
+          };
+        const nextRevision = extractRevision(data);
+        if (nextRevision !== undefined) knownRevision = nextRevision;
 
         if (isCanvasRead) {
           externalConflict = false;
-          return projectCanvasReadView(result);
+          return projectCanvasReadView(data);
         }
 
         if (isBillable) {

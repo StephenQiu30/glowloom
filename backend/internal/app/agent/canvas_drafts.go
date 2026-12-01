@@ -75,14 +75,18 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		}
 	}
 	id := *grant.Scope.CanvasID
-	actor := app.Principal(grant.Scope)
+	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	actor := app.Principal(target)
 	command := uuid.NewSHA1(input.SourceRunID, []byte("canvas:append-drafts"))
 	store := canvasStore(b.db)
 	state, err := store.LoadYjs(ctx, actor, id)
 	if err != nil {
 		return domain.CallReceipt{}, businessError(err)
 	}
-	if state.Document.ProjectID != grant.Scope.ProjectID || !state.Document.Permissions.Write {
+	if state.Document.ProjectID != target.ProjectID || !state.Document.Permissions.Write {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, input.SourceRunID, command)
@@ -99,7 +103,12 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 			return domain.CallReceipt{}, businessError(err)
 		}
 	}
-	receipt, err := b.Store.ExecuteAtomicTool(ctx, appendCanvasDraftsTool, in, func(tx *gorm.DB, _ domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+	receipt, err := b.Store.ExecuteAtomicTool(ctx, appendCanvasDraftsTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+		current, err := canvasTargetScope(ctx, tx, s)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
+		actor := app.Principal(current)
 		txStore := canvasStore(tx)
 		accepted, err := txStore.HasAcceptedYjsCommand(ctx, actor.ID, id, input.SourceRunID, command)
 		if err != nil {

@@ -311,12 +311,13 @@ PoC 使用同一批获准作品和固定预算，现有实现的历史输出可�
 
 | 资源或模块 | Pi 目标职责 |
 | --- | --- |
-| `agent/prompts/`、`skills/`、`pipelines/` | 保存 Prompt 本地兜底、声明式包和内置流程定义。多个角色可使用同一 Skill。 |
+| `agent/capabilities/<id>/` | 每个领域包用 `domain.json` 声明版本、输入输出、资料范围、工具及专家。直接使用的方法及附件随包发布。 |
 | `agent/src/server.ts`、`config.ts`、`transport/` | 配置校验、依赖装配、gRPC、健康探针和优雅关闭。 |
 | Pi 模型与角色装配 | 把统一网关的 `streamFn` 和角色受权工具装配到 Producer 与专家。Vercel AI SDK 负责受权 Provider。现有 `src/mastra/` 是迁出位置。 |
 | `src/business/`、`src/skills/` | 连接 Go 授权与标准 MCP，映射 Pi 工具及受控业务回执，加载和固定 Skill 资源。 |
 | `src/sessions/`、`src/database/` | Kysely + `pg` 保存会话、资源、结果、回执和用户进度。Temporal Worker 执行版本兼容的 Workflow 与 Activities。 |
-| `src/observability/`、`agent/evals/`、`agent/tests/` | Pino、OTel、Langfuse、离线评分、契约测试与隔离 PostgreSQL 恢复测试。 |
+| `src/observability/`、`agent/tests/` | 服务记录 Pino、OTel 和 Langfuse 观测，Jest 与隔离 PostgreSQL 验证宿主、审批和恢复合同。 |
+| 服务仓库外的产品评测资料 | 产品评测方保存作品、输入分发、权限变体、盲评表及计分器。运行镜像只包含服务资源。 |
 
 Go 管理供应商、凭据、模型目录和计价合同，以 MCP 和 gRPC 提供项目资源。模型可读的附件只来源于运行快照及显式授权的工具结果。[网关职责](#ai-runtime-ownership-review) · [创作项目知识库](50-创作项目知识库设计.md)
 
@@ -326,24 +327,22 @@ Go 管理供应商、凭据、模型目录和计价合同，以 MCP 和 gRPC 提
 
 | 资源 | 默认来源 | 扩展与版本规则 |
 | --- | --- | --- |
-| 角色指令 | `prompts/<role>.md`。启用 Langfuse 后优先解析远端发布版本 | 启动时验证本地兜底非空。运行受理时保存实际正文、摘要和可用的 Langfuse 版本 |
-| 内置与平台运营 Skill | `skills/<name>/SKILL.md` 及参考资料、附件 | `GLOWLOOM_AGENT_SKILLS_DIRS` 接受逗号分隔的容器绝对路径，部署以只读方式挂载。启动校验包内路径和重复名称 |
-| 工作流 | `pipelines/*.json` | `GLOWLOOM_AGENT_PIPELINES_DIRS` 支持只读扩展。启动校验目录、JSON、重复工作流/阶段/审批标识、角色与 Skill 引用 |
+| 角色指令 | 宿主默认角色指令，可选 Langfuse 发布版本 | 受理时固定实际正文、摘要和可用的发布版本。 |
+| 领域包 | `capabilities/<id>/domain.json`、同包 `skills/<name>/SKILL.md` 及附件 | `GLOWLOOM_AGENT_DOMAINS_DIRS` 追加只读包根目录。包标识唯一。公开、仅读本轮文本的方法由公共 Skill 目录发现。显式领域选择按项目、版本及当前授权解析。 |
+| 独立 Skill 与外部工作流 | 运营部署按需挂载 | 分别用 `GLOWLOOM_AGENT_SKILLS_DIRS` 和 `GLOWLOOM_AGENT_PIPELINES_DIRS` 配置。未配置时两项均为空。 |
 | 项目私有 Skill | Go MCP `skill_load_bundle` | 按项目授权及 `skill_id / version / resource_hash` 读取并固定原始附件。业务操作时再由 Go 校验当前授权 |
 
-扩展目录的配置统一从 `src/config.ts` 解析，再由 `src/server.ts` 注入注册表。默认镜像包含三类内置资源；额外挂载是部署选项。工作流标识、Skill 标识和业务资源 ID 由请求选择，物理目录由部署选择。容器根目录、Git 仓库、用户主目录和其他项目目录均在模型的文件访问范围之外。
+扩展目录的配置统一从 `src/config.ts` 解析，再由 `src/server.ts` 注入注册表。默认镜像随服务发布内置领域包。运营方可以额外挂载只读资源。工作流标识、Skill 标识和业务资源 ID 由请求选择，物理目录由部署选择。容器根目录、Git 仓库、用户主目录和其他项目目录均在模型的文件访问范围之外。
 
-需要发布平台扩展时，可在部署专用的 Compose 覆盖配置中按以下方式注入。两个挂载可以独立启用。
+需要发布平台扩展时，可在部署专用的 Compose 覆盖配置中按以下方式注入。各类目录可以独立启用。
 
 ```yaml
 services:
   agent:
     environment:
-      GLOWLOOM_AGENT_SKILLS_DIRS: /opt/glowloom/agent/skills
-      GLOWLOOM_AGENT_PIPELINES_DIRS: /opt/glowloom/agent/pipelines
+      GLOWLOOM_AGENT_DOMAINS_DIRS: /opt/glowloom/capabilities
     volumes:
-      - /srv/glowloom/agent-resources/skills:/opt/glowloom/agent/skills:ro
-      - /srv/glowloom/agent-resources/pipelines:/opt/glowloom/agent/pipelines:ro
+      - /srv/glowloom/capabilities:/opt/glowloom/capabilities:ro
 ```
 
 ##### 智能体一次运行如何使用目录
@@ -353,11 +352,17 @@ services:
 3. 角色、工作流阶段和 Skill 提供工具范围，Go 以当前 Run 授权再次核验实际调用。一般创作通过现有 MCP 工具读取或提交业务操作，收费阶段使用 Go 生成的报价和用户审批回执，具体出站、恢复与计费沿同一网关。
 4. 发布新资源后，新 Run 使用新版本。等待审批或恢复的 Run 沿原资源快照执行，项目与工具权限按当前授权核验。原定义缺失、审批内容不再匹配或权限撤回时，保留已完成阶段和原回执，结束或请求重新确认，不按当下目录内容继续收费步骤。
 
-例如短剧工作流 `vertical-short-drama` 的 `extract-event-graph` 阶段选择 `scriptwriter` 角色和 `novel-to-event-graph` Skill。原始小说按项目证据引用读取。后续角色资产或视频生成阶段取得相应审批后再提交网关。
+随包的 `proposal-questions` 只读本轮提案，主 Agent 直接使用问题清单。`material-check` 可委派素材核查专家，从获准工具读取当前画布。缺少可选依赖时，只有请求显式允许部分交付才可继续，输出应说明证据缺口。收费动作通过独立审批合同处理。
 
 **资源发布与执行。** 平台预设 Skill 和文件工作流随 Git/CI 发布，角色 Prompt 由 Langfuse 管理。第三方作者可在市场自助公开发布声明式 Skill，创作者可在画布上编辑流程图。运行时记录本次选用的内容摘要和流程。Producer 在项目授权内推荐或加载 Skill，Go 校验业务写入和付费清单。通用运行底座使用文件型工作流验证暂停与恢复。单项与整批生成使用 Go 正式报价、提案、授权延续及逐项业务回执，Temporal 等待创作者决定。执行范围与复验记录见[Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#batch-approval-acceptance)。
 
 **单一服务与持久化。** 所有 Run 使用同一个 Agent 服务合同、业务 Run ID 和受限 PostgreSQL `agent` schema。长任务额外关联唯一 Temporal Workflow ID，执行历史归 Temporal。会话受理时固定 Skill 摘要与实际 Prompt。流程首次执行时把定义、Skill 附件和角色指令持久化为运行快照，恢复时读取同一份记录。发布资源只改变新 Run 的资源解析结果。Langfuse 版本号和内容摘要用于追溯来源。测试库用完整 SQL 初始化，新结构要求会话 Run 具备 Prompt 快照。 [成熟 Agent 服务调研](../research/01-Agent服务架构与技术选型调研.md#durable-agent-platforms) · [验收标准](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance)
+
+##### 会话来源与可写作品
+
+Go 保留发起会话的项目、空间和创作者身份。团队来源的私有创作用作者个人空间的独立项目承载作品；显式选择现有团队画布时，作品目标是所选画布。会话回执必须包含本次已授权的绑定，重复创建使用相同目标。客户端凭 `canvas_id` 调用定位接口，取得当前可访问的作品项目和空间。
+
+项目知识、执行授权和付款归属均来自发起会话的空间。写入卡片或提交 Yjs 命令时，Go 在提交事务中复核授权与目标。团队成员资格撤销后，原会话和来源读取失效；个人画布的访问取决于作品自身的权限。实时共享、交付工程副本与跨空间实际扣费分别验收。[私有入口验收记录](../plan/44-AI短剧制作多Agent编排执行计划.md#私有创作入口验收记录)
 
 #### 7.9 用户故事与来源追踪
 

@@ -160,6 +160,8 @@ function message(error: unknown) {
       return "原任务尚有结果待核对，请先查看原任务。";
     if (error.code === "agent_budget_exceeded")
       return "当前预算不足，请核对预算后再操作。";
+    if (error.code === "agent_private_canvas_target_required")
+      return "请在个人空间创建私有画布，或打开要使用的团队画布后再发送。草稿已保留。";
     if (error.code.includes("conflict"))
       return "会话已发生变化，请刷新后核对原记录。";
   }
@@ -755,12 +757,20 @@ export function useConversation({
       if (
         !session.id ||
         session.project_id !== projectID ||
+        !session.canvas_id ||
         (command.body.canvas_id && session.canvas_id !== command.body.canvas_id)
-      )
-        throw new Error("invalid_session_receipt");
+      ) {
+        patch((old) => ({
+          ...old,
+          phase: "unknown",
+          canRetrySubmission: true,
+          error: "尚未确认本次创作的画布，草稿已保留。可重试原请求。",
+        }));
+        return;
+      }
       command.sessionID = session.id;
       sid.current = session.id;
-      if (session.canvas_id) command.body.canvas_id = session.canvas_id;
+      command.body.canvas_id = session.canvas_id;
       command.body.expected_execution_revision = session.execution_revision;
       patch((old) => ({ ...old, session, sessionID: session.id }));
     }

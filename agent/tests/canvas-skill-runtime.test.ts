@@ -1,3 +1,4 @@
+import { resourceDirectory } from '../src/config.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -81,8 +82,8 @@ afterAll(async () => {
         ? { skillName: extractionSkill, path: 'references/candidate-review.md' }
         : !hasUpstreamResult && text.includes('审查第一集')
           ? {
-              skillName: 'short-drama-review',
-              path: 'references/stage-contract.md',
+              skillName: 'fixture-review',
+              path: 'references/check.md',
             }
           : undefined;
       const hasToolOutput = body.messages.some(
@@ -151,7 +152,9 @@ afterAll(async () => {
       businessToken: 'test-token'.repeat(4),
       defaultModel: 'test-model',
     };
-    const skills = new SkillRegistry();
+    const skills = new SkillRegistry([
+      resourceDirectory('tests/fixtures/skills'),
+    ]);
     store = new SessionStore(db.db);
     const eventBus = new InMemoryEventBus();
     const team = createAgentTeam({
@@ -187,9 +190,11 @@ afterAll(async () => {
 
   it('pins a selected Glowloom Skill and reads its bundled reference in a conversation', async () => {
     const { identity, session } = await createSession();
-    const skill = (await new SkillRegistry().discover()).find(
-      ({ name }) => name === extractionSkill,
-    )!;
+    const skill = (
+      await new SkillRegistry([
+        resourceDirectory('tests/fixtures/skills'),
+      ]).discover()
+    ).find(({ name }) => name === extractionSkill)!;
     await expect(
       service.startRun({
         identity,
@@ -234,7 +239,7 @@ afterAll(async () => {
     expect(requests[1]?.messages).toContainEqual(
       expect.objectContaining({
         role: 'tool',
-        content: expect.stringContaining('正文无颜色描述时，颜色留待确定'),
+        content: expect.stringContaining('FIXTURE-DRAFT'),
       }),
     );
   });
@@ -276,14 +281,14 @@ afterAll(async () => {
           nodes: [
             {
               id: nodeId,
-              skill: 'short-drama-review',
+              skill: 'fixture-review',
               title: '交付审查',
               task: '读取阶段契约，返回审查结果',
               after: [],
             },
             {
               id: followupNodeId,
-              skill: 'short-drama-review',
+              skill: 'fixture-review',
               title: '复核意见',
               task: '只读复核上游问题单，保留原稿',
               after: [nodeId],
@@ -316,7 +321,7 @@ afterAll(async () => {
     expect(requests[1]?.messages).toContainEqual(
       expect.objectContaining({
         role: 'tool',
-        content: expect.stringContaining('REV-01'),
+        content: expect.stringContaining('FIXTURE-CHECK'),
       }),
     );
     expect(requests[2]?.messages).toContainEqual(
@@ -351,17 +356,15 @@ afterAll(async () => {
     expect((await service.startRun(start)).root_run_id).toBe(runId);
     const persisted = await new SessionStore(db.db).skillsForRun(runId);
     const prompts = await store.promptsForRun(runId);
-    expect(prompts.producer.text).toContain('Producer');
+    expect(prompts.producer.text).toContain('Glowloom');
     expect(prompts.producer.digest).toMatch(/^[a-f0-9]{64}$/);
-    expect(persisted.map((skill) => skill.name)).toEqual([
-      'short-drama-review',
-    ]);
+    expect(persisted.map((skill) => skill.name)).toEqual(['fixture-review']);
     const workspace = await skillWorkspace(persisted);
     expect(
       (
         await workspace.skills?.getAsset(
-          'short-drama-review',
-          'references/stage-contract.md',
+          'fixture-review',
+          'references/check.md',
         )
       )?.length,
     ).toBeGreaterThan(0);
@@ -408,14 +411,14 @@ afterAll(async () => {
           nodes: [
             {
               id: draft,
-              skill: 'short-drama-review',
+              skill: 'fixture-review',
               title: '初审',
               task: emptyTask,
               after: [],
             },
             {
               id: review,
-              skill: 'short-drama-review',
+              skill: 'fixture-review',
               title: '复核',
               task: nextTask,
               after: [draft],

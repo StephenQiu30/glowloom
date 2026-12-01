@@ -1,0 +1,46 @@
+{
+  "contract": {
+    "id": "material-check",
+    "title": "素材说明核查",
+    "version": "1.0.0",
+    "source": "Glowloom",
+    "appliesTo": "独立核查本轮素材说明，可读取当前项目的画布补充佐证",
+    "excludes": "改动画布、生成素材、查询其他项目",
+    "input": {
+      "type": "text",
+      "description": "要核查的素材说明和问题。已绑定画布的会话可直接引用当前画布。"
+    },
+    "output": {
+      "type": "text",
+      "description": "有来源的核查结论与待补证据"
+    },
+    "scope": "current-project",
+    "skills": [],
+    "experts": [
+      {
+        "id": "material_reviewer",
+        "role": "continuity_reviewer",
+        "instructions": "比对素材说明与当前可见证据，逐条指出吻合、矛盾或缺证之处，将判断与引用位置一并返回主助手。"
+      }
+    ],
+    "tools": [
+      {
+        "name": "canvas_get",
+        "effect": "read",
+        "optional": true,
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "canvas_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["canvas_id"]
+        }
+      }
+    ]
+  },
+  "access": {}
+}

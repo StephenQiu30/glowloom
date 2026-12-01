@@ -1,14 +1,6 @@
 import { z } from 'zod';
 import type { PinnedSkill } from './loader.js';
 
-const publicTitles = new Map([
-  ['episode-script-analysis', '剧本解析'],
-  ['chapter-asset-extraction', '章节资产提取'],
-  ['short-drama-storyboard', '短剧分镜'],
-  ['character-turnaround-sheet', '角色三视图'],
-  ['shot-delivery-review', '镜头交付核查'],
-]);
-
 const builtinSkillPins = z
   .array(
     z
@@ -18,7 +10,7 @@ const builtinSkillPins = z
       })
       .strict(),
   )
-  .max(publicTitles.size)
+  .max(32)
   .optional();
 
 export interface BuiltinSkill {
@@ -31,12 +23,18 @@ export interface BuiltinSkill {
 export function builtinSkillCatalog(
   skills: readonly PinnedSkill[],
 ): BuiltinSkill[] {
-  return [...publicTitles].flatMap(([name, title]) => {
-    const pkg = skills.find((skill) => skill.name === name);
-    return pkg
-      ? [{ name, title, description: pkg.description, digest: pkg.digest }]
-      : [];
-  });
+  return skills.flatMap((skill) =>
+    skill.catalogTitle
+      ? [
+          {
+            name: skill.name,
+            title: skill.catalogTitle,
+            description: skill.description,
+            digest: skill.digest,
+          },
+        ]
+      : [],
+  );
 }
 
 export function resolveBuiltinSkills(

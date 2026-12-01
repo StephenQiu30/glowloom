@@ -1,0 +1,57 @@
+{
+  "id": "fixture-review-sequence",
+  "version": "1.0.0",
+  "stages": [
+    {
+      "id": "test-step-1",
+      "name": "隔离步骤 1",
+      "role": "production",
+      "skill": "fixture-review"
+    },
+    {
+      "id": "test-step-2",
+      "name": "隔离步骤 2",
+      "role": "production",
+      "skill": "fixture-review",
+      "approvalGate": {
+        "required": true,
+        "stageKey": "review_2",
+        "summary": "Review step 2"
+      }
+    },
+    {
+      "id": "test-step-3",
+      "name": "隔离步骤 3",
+      "role": "production",
+      "skill": "fixture-review"
+    },
+    {
+      "id": "test-step-4",
+      "name": "隔离步骤 4",
+      "role": "production",
+      "skill": "fixture-review",
+      "approvalGate": {
+        "required": true,
+        "stageKey": "review_4",
+        "summary": "Review step 4"
+      }
+    },
+    {
+      "id": "test-step-5",
+      "name": "隔离步骤 5",
+      "role": "production",
+      "skill": "fixture-review"
+    },
+    {
+      "id": "test-step-6",
+      "name": "隔离步骤 6",
+      "role": "production",
+      "skill": "fixture-review",
+      "approvalGate": {
+        "required": true,
+        "stageKey": "review_6",
+        "summary": "Review step 6"
+      }
+    }
+  ]
+}

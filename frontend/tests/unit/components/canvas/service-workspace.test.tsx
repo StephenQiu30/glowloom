@@ -5,14 +5,12 @@ import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { mockFn, restoreEnv, stubEnv } from "../../../test-mocks";
 
 const scopeID = (() => "10000000-0000-4000-8000-000000000003")();
+const canvasID = "10000000-0000-4000-8000-000000000001";
+let entry: URLSearchParams;
 
 jest.doMock("next/navigation", () => ({
   useRouter: () => ({ replace: mockFn() }),
-  useSearchParams: () =>
-    new URLSearchParams({
-      canvas_id: "10000000-0000-4000-8000-000000000001",
-      project_id: "10000000-0000-4000-8000-000000000002",
-    }),
+  useSearchParams: () => entry,
 }));
 
 jest.doMock("@/components/auth/session", () => ({
@@ -57,11 +55,22 @@ const { ServiceCanvasWorkspace } =
 const { setCreationScope } =
   require("@/lib/request") as typeof import("@/lib/request");
 
-beforeEach(() => setCreationScope(scopeID));
+beforeEach(() => {
+  setCreationScope(scopeID);
+  entry = new URLSearchParams({
+    canvas_id: canvasID,
+    project_id: "10000000-0000-4000-8000-000000000002",
+  });
+});
 afterEach(() => {
   cleanup();
   setCreationScope(null);
   restoreEnv();
+});
+it("locates a canvas opened from a conversation without a destination project hint", async () => {
+  entry.delete("project_id");
+  render(<ServiceCanvasWorkspace />);
+  expect(await screen.findByText(`Yjs actor ${scopeID}`)).toBeTruthy();
 });
 it.each(["false", "true", ""])(
   "always uses the Yjs workspace, including obsolete flag %s",

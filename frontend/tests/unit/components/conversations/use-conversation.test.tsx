@@ -108,6 +108,7 @@ beforeEach(() => {
   calls.create.mockResolvedValue({
     id: sid,
     project_id: pid,
+    canvas_id: "00000000-0000-4000-8000-000000000099",
     title: "写一个故事",
     execution_revision: 0,
   });
@@ -331,6 +332,68 @@ it("finds the original accepted run after a lost response without starting anoth
     calls.start.mock.calls[0]![1].request_id,
   );
   expect(result.current.activeRunID).toBe(rid);
+});
+it.each([
+  { requestedCanvas: undefined, returnedCanvas: undefined },
+  {
+    requestedCanvas: "00000000-0000-4000-8000-000000000099",
+    returnedCanvas: "00000000-0000-4000-8000-000000000088",
+  },
+])(
+  "keeps the request and draft until the intended canvas is confirmed: %o",
+  async ({ requestedCanvas, returnedCanvas }) => {
+    calls.create.mockResolvedValueOnce({
+      id: sid,
+      project_id: pid,
+      canvas_id: returnedCanvas,
+      execution_revision: 0,
+    });
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/team",
+        projectID: pid,
+        canvasID: requestedCanvas,
+        enabled: true,
+        initialDraft: draft(),
+      }),
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    await act(() => result.current.send());
+    expect(calls.start).not.toHaveBeenCalled();
+    expect(calls.create).toHaveBeenCalledTimes(1);
+    expect(result.current.sessionID).toBeNull();
+    expect(result.current.draft).toEqual(draft());
+    expect(result.current.canRetrySubmission).toBe(true);
+    expect(result.current.error).toContain("画布");
+    await act(() => result.current.send());
+    expect(calls.create.mock.calls[1]![1]).toEqual(
+      calls.create.mock.calls[0]![1],
+    );
+    expect(calls.start).toHaveBeenCalledTimes(1);
+    expect(calls.start.mock.calls[0]![1].canvas_id).toBe(
+      "00000000-0000-4000-8000-000000000099",
+    );
+  },
+);
+
+it("preserves the draft when a team session requires an explicit canvas", async () => {
+  calls.create.mockRejectedValueOnce(
+    new RequestError("agent_private_canvas_target_required", 409),
+  );
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/team",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.start).not.toHaveBeenCalled();
+  expect(result.current.phase).toBe("idle");
+  expect(result.current.draft).toEqual(draft());
+  expect(result.current.error).toContain("个人空间");
 });
 it("does not reuse private session data after the owner changes", async () => {
   calls.read.mockResolvedValue({

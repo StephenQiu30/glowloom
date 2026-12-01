@@ -53,6 +53,8 @@ func send(c *gin.Context, value any, err error) {
 		status, code = 422, "conversation_reference_unavailable"
 	case errors.Is(err, domain.ErrConflict):
 		status, code = 409, "agent_revision_conflict"
+	case errors.Is(err, domain.ErrPrivateCanvasTargetRequired):
+		status, code = 409, "agent_private_canvas_target_required"
 	case errors.Is(err, domain.ErrNotFound):
 		status, code = 404, "agent_not_found"
 	case errors.Is(err, identity.ErrForbidden):

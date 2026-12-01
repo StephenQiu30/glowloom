@@ -12,5 +12,5 @@
     "types": ["node"],
     "sourceMap": true
   },
-  "include": ["src", "tests", "evals"]
+  "include": ["src", "tests"]
 }

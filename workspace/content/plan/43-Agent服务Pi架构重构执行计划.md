@@ -19,6 +19,12 @@
 
 ## 3. 分阶段任务、顺序与交付物
 
+### 首批领域接入验证（2026-12-01）
+
+`proposal-questions` 验证直接使用 Skill，`material-check` 验证按领域声明委派专家。正常会话验证项目授权、受理时固定资源、重试使用原版本、重复选择和依赖不满足时的处理。公开方法使用已有 Skill 目录及摘要选择。`TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime` 通过 Go 公共入口使用本轮文本方法，并检查模型看不到绑定画布编号。`TestPublicMaterialExpertReadsCanvasWithoutWriting` 让受控主模型从自己的消息取得当前画布编号，再委派专家通过正式 Go MCP 的 `canvas_get` 读取随机作品名。回执只有一次已完成的读取，作品内容及修订保持一致。两项均连接编译后的 Node Agent 与隔离 PostgreSQL。工作室推荐、创作者手选专家、付费工具审批与两种路由的同题质量比较分别跟随 AG-04、AG-09 和 AG-15。
+
+产品对标资料由评测方在仓库外管理。前期用四部原创作品验证分组、修订和撤权。正式封存、人工标注及双侧运行由评测方另行登记。
+
 ### 2. 重构任务与退出条件
 
 | ID | 工作 | 退出条件 |
@@ -52,7 +58,7 @@
 #### 3.2 实施阶段
 
 - 协议与数据库使用 Buf 检查、`go test ./tests/db/...`、受限 PostgreSQL 角色与已有记录样本。
-- Agent 使用 `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm eval` 和 `pnpm build`。长任务在隔离 Temporal 服务和业务 PostgreSQL 上验证跨 Worker 恢复、重复投递、数据库接收回执后的中断。
+- Agent 使用 `pnpm typecheck`、`pnpm lint`、`pnpm test` 和 `pnpm build`。长任务在隔离 Temporal 服务和业务 PostgreSQL 上验证跨 Worker 恢复、重复投递、数据库接收回执后的中断。
 - Go、Canvas 与前端按工程规范跑相关接口、类型、并发及浏览器回归。真实供应商调用使用已经授权的项目、模型、清单和报价，与模拟回执分别报告。
 
 <a id="pi-sdk-gateway-validation"></a>
@@ -134,9 +140,9 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 **复验步骤**
 
-1. 在 `agent/` 安装锁定依赖，运行 `pnpm typecheck`、`pnpm lint`、`pnpm build`。使用独立 PostgreSQL 18，以仓库 SQL 初始化测试数据库，将受限账号连接串分别设为 `GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN` 和 `GLOWLOOM_TEST_APPROVAL_DB_DSN`。两个连接指向不同的本地测试库。设置 `GLOWLOOM_TEST_TEMPORAL_ADDRESS` 后运行 `pnpm test` 和 `pnpm eval`。
+1. 在 `agent/` 安装锁定依赖，运行 `pnpm typecheck`、`pnpm lint`、`pnpm build`。使用独立 PostgreSQL 18，以仓库 SQL 初始化测试数据库，将受限账号连接串分别设为 `GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN` 和 `GLOWLOOM_TEST_APPROVAL_DB_DSN`。两个连接指向不同的本地测试库。设置 `GLOWLOOM_TEST_TEMPORAL_ADDRESS` 后运行 `pnpm test`。
 2. 用 Go 的 `tests/agentboundary` 复验创作者 HTTP 入口、组织范围、gRPC、Pi 网关调用和事件重连。用 `tests/agentbusiness` 复验真实数据库中原提案、隔离屏障和决定回执。上述用例使用测试模型或业务响应。
-3. 解析质量用 `pnpm eval:parse <gold.json> <candidate.json>` 保存各项错误与出处。跨集分镜用 `pnpm eval:review <gold.json> <candidate.json>` 对同一镜头分别检查标准证据和检索证据下的判断。是否采纳修改由创作专家盲评。原创夹具用于校验评分规则，真实作品质量仍需已获授权的剧本与封存标注。
+3. 按预先登记的评测规则保存双方实际作品、原始答案、引文和独评表。跨集审稿分开计算分类正确率与必要证据完整率。解析事实 F1 与检索指标由 AG-05、AG-07 在同一作品、同一修订上补齐。是否采纳修改由创作专家盲评。原创夹具用于校验评分规则，真实作品质量仍需已获授权的剧本与封存标注。
 
 正式报价会冻结原画布、生成节点或文本节点及其内容版本。已打开的可写画布按画布分页查询异步任务；回传版本与当前节点一致时，沿协作写入流程绑定结果。镜头级采用沿用分镜自己的命令。用户已修改节点或旧报价缺少原版本时，保留候选历史。仍需单独验收的链路包括关闭画布后的后台交付与绑镜、创作者新编流程图的逐节点 Temporal 恢复，以及真实剧集的盲评。项目知识权属和用户可采用的画布结果以[项目知识库设计](../design/50-创作项目知识库设计.md)为准。
 

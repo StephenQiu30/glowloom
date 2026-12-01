@@ -1,3 +1,4 @@
+import { resourceDirectory } from '../src/config.js';
 import { z } from 'zod';
 import { createGatewayModel } from '../src/business/gateway-provider.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
@@ -285,9 +286,11 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   );
 
   it('uses the pinned stage Skill to open its references while keeping expert delegation out of a canvas node', async () => {
-    const skill = (await new SkillRegistry().discover()).find(
-      (s) => s.name === 'short-drama-review',
-    )!;
+    const skill = (
+      await new SkillRegistry([
+        resourceDirectory('tests/fixtures/skills'),
+      ]).discover()
+    ).find((s) => s.name === 'fixture-review')!;
     const workspace = await skillWorkspace([skill]);
     const stage = createScopedPiProducer({
       model: model(),
@@ -302,7 +305,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
             name: 'skill_read',
             args: {
               skillName: skill.name,
-              path: 'references/stage-contract.md',
+              path: 'references/check.md',
             },
           }
         : '完成',
@@ -313,7 +316,7 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(
       requests[0]?.tools?.some((t) => t.function.name.startsWith('delegate_')),
     ).toBe(false);
-    expect(requests[1]?.messages.at(-1)?.content).toContain('REV-01');
+    expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
   });
 
   it.each([
@@ -322,9 +325,11 @@ describe('Pi creative runtime with the Vercel gateway', () => {
   ])(
     'carries a %s shot task receipt through the pinned read-only Skill',
     async (status, delivery, result) => {
-      const skill = (await new SkillRegistry().discover()).find(
-        ({ name }) => name === 'shot-delivery-review',
-      )!;
+      const skill = (
+        await new SkillRegistry([
+          resourceDirectory('tests/fixtures/skills'),
+        ]).discover()
+      ).find(({ name }) => name === 'fixture-review')!;
       const stage = createScopedPiProducer({
         model: model(),
         prompts,

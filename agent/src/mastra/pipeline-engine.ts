@@ -1,7 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { resourceDirectory } from '../config.js';
 import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 import {
@@ -94,7 +93,7 @@ export class PipelineRegistry {
   private readonly pipelines = new Map<string, PipelineDefinition>();
   private readonly dirs: string[];
 
-  constructor(dirs: string[] = [resourceDirectory('pipelines')]) {
+  constructor(dirs: string[] = []) {
     this.dirs = dirs;
   }
 

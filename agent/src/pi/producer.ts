@@ -1,3 +1,4 @@
+import type { DomainExpert } from '../skills/domains.js';
 import { runAgentLoop, type AgentTool } from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
@@ -23,9 +24,11 @@ interface ScopedPiOptions {
   extraInstructions: string | undefined;
   workspace: Workspace | undefined;
   stageOnly: boolean | undefined;
+  experts?: readonly DomainExpert[] | undefined;
 }
 
 interface GenerateOptions {
+  currentCanvasId?: string;
   history?: ReadonlyArray<{ role: 'user' | 'assistant'; content: string }>;
   maxSteps: number;
   abortSignal: AbortSignal;
@@ -66,7 +69,11 @@ const mediaConfirmationTools = new Set([
   'operation_batch_confirm',
 ]);
 
-function allowsRole(name: string, resource: unknown, role: AgentRole): boolean {
+export function allowsRole(
+  name: string,
+  resource: unknown,
+  role: AgentRole,
+): boolean {
   const parsed = toolPolicy.safeParse(resource);
   if (!parsed.success) return false;
   const { roles, effect } = parsed.data.mcp._meta;
@@ -187,6 +194,12 @@ export function createScopedPiProducer(
           [
             instructions,
             runtime.extraInstructions,
+            options.currentCanvasId &&
+            available.some(
+              (tool) => tool.name.replace(/^glowloom_/, '') === 'canvas_get',
+            )
+              ? `当前会话画布 canvas_id=${options.currentCanvasId}。画布内容与修订以 canvas_get 的授权回执为准。`
+              : undefined,
             inventory && `可用的固定版本 Skill\n${inventory}`,
           ]
             .filter(Boolean)
@@ -231,29 +244,35 @@ export function createScopedPiProducer(
 
       const experts: AgentTool[] = runtime.stageOnly
         ? []
-        : (Object.keys(goRoles) as AgentRole[])
-            .filter((role) => role !== 'producer')
-            .map((role) => ({
-              name: `delegate_${role}`,
-              label: role,
-              description: `将创作任务委派给 ${role} 专家，返回其审查或创作意见。`,
-              parameters: z.toJSONSchema(delegation),
-              async execute(_id, args, signal) {
-                const text = await run(
-                  runtime.prompts[promptByRole[role]].text,
-                  delegation.parse(args).task,
-                  await toolsForRole(role),
-                  signal
-                    ? AbortSignal.any([signal, options.abortSignal])
-                    : options.abortSignal,
-                  history,
-                );
-                return {
-                  content: [{ type: 'text', text }],
-                  details: undefined,
-                };
-              },
-            }));
+        : (
+            runtime.experts ??
+            (Object.keys(goRoles) as AgentRole[])
+              .filter((role) => role !== 'producer')
+              .map((role) => ({ id: role, role, instructions: '' }))
+          ).map(({ id, role, instructions }) => ({
+            name: `delegate_${id}`,
+            label: id,
+            description:
+              instructions || `将任务委派给 ${role} 专家，返回其意见。`,
+            parameters: z.toJSONSchema(delegation),
+            async execute(_id, args, signal) {
+              const text = await run(
+                [runtime.prompts[promptByRole[role]].text, instructions]
+                  .filter(Boolean)
+                  .join('\n\n'),
+                delegation.parse(args).task,
+                await toolsForRole(role),
+                signal
+                  ? AbortSignal.any([signal, options.abortSignal])
+                  : options.abortSignal,
+                history,
+              );
+              return {
+                content: [{ type: 'text', text }],
+                details: undefined,
+              };
+            },
+          }));
       const text = await run(
         runtime.stageOnly ? '' : runtime.prompts.producer.text,
         goal,

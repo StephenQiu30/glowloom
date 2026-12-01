@@ -3,7 +3,7 @@ module.exports = {
   testTimeout: 15_000,
   testEnvironment: 'node',
   extensionsToTreatAsEsm: ['.ts'],
-  testMatch: ['<rootDir>/{tests,evals}/**/*.test.ts'],
+  testMatch: ['<rootDir>/tests/**/*.test.ts'],
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },

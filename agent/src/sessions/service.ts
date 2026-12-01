@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import {
+  checkDomainSelection,
+  DomainError,
+  DomainRegistry,
+  domainTools,
+  grantsDomainTool,
+  validateDomainValue,
+  type DomainSnapshot,
+} from '../skills/domains.js';
+import { allowsRole } from '../pi/producer.js';
 import { loadPrivateSkills } from '../skills/run-skills.js';
 import {
   builtinSkillCatalog,
@@ -65,6 +75,7 @@ export interface SessionServiceOptions {
   agentTeam: AgentTeam;
   mcpConfig: BusinessMcpConfig;
   skills: SkillRegistry;
+  domains?: DomainRegistry;
   logger: Logger;
   leaseMs: number;
   recoveryPollMs: number;
@@ -79,7 +90,11 @@ export class SessionService implements AgentApplication {
   private stopping = false;
   private recovering = false;
 
-  constructor(private readonly options: SessionServiceOptions) {}
+  private readonly domains: DomainRegistry;
+
+  constructor(private readonly options: SessionServiceOptions) {
+    this.domains = options.domains ?? new DomainRegistry();
+  }
 
   async ready(): Promise<boolean> {
     if (this.stopping) return false;
@@ -87,7 +102,15 @@ export class SessionService implements AgentApplication {
   }
 
   async listBuiltinSkills() {
-    return builtinSkillCatalog(await this.options.skills.discover());
+    const [methods, skills] = await Promise.all([
+      this.domains.publicMethods(),
+      this.options.skills.discover(),
+    ]);
+    const catalog = [...methods, ...builtinSkillCatalog(skills)];
+    const counts = new Map<string, number>();
+    for (const item of catalog)
+      counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
+    return catalog.filter((item) => counts.get(item.name) === 1);
   }
 
   createSession(input: CreateSessionInput): Promise<SessionView> {
@@ -137,74 +160,124 @@ export class SessionService implements AgentApplication {
     ) {
       throw new AgentError('invalid_request', 'Conflicting Skill selections');
     }
-    const admitted = await this.options.store.admitRun(
-      input,
-      this.ownerId,
-      this.options.leaseMs,
-      async (runId, submissionId) => {
-        const names = graph
-          ? [...new Set(graph.nodes.map((node) => node.skill))]
-          : z
-              .array(z.string())
-              .max(32)
-              .optional()
-              .parse(input.manifest.skill_names);
-        const [all, privateSkills] = await Promise.all([
-          this.options.skills.discover(),
-          loadPrivateSkills(
-            this.options.mcpConfig,
-            {
-              actorId: input.identity.actorId,
-              orgId: input.identity.orgId ?? input.identity.actorId,
-              scopeId: input.identity.scopeId ?? input.identity.projectId,
-              projectId: input.identity.projectId,
-              sessionId: input.sessionId,
+    const admitted = await this.options.store
+      .admitRun(
+        input,
+        this.ownerId,
+        this.options.leaseMs,
+        async (runId, submissionId) => {
+          checkDomainSelection(input.manifest);
+          const selectedDomain =
+            input.manifest.domain_package !== undefined
+              ? await this.domains.select(
+                  input.manifest.domain_package,
+                  input.identity.projectId,
+                  input.goal,
+                )
+              : await this.domains.selectBuiltin(
+                  input.manifest.builtin_skills,
+                  input.identity.projectId,
+                  input.goal,
+                );
+          if (selectedDomain) {
+            if (
+              input.manifest.builtin_skills !== undefined &&
+              builtinSkillCatalog(await this.options.skills.discover()).some(
+                (skill) => skill.name === selectedDomain.domain.contract.id,
+              )
+            )
+              throw new DomainError(
+                'domain_contract_mismatch',
+                'Ambiguous public method name',
+              );
+            checkDomainSelection(input.manifest, selectedDomain.domain);
+            return {
+              ...selectedDomain,
+              prompts: await this.options.agentTeam.snapshotPrompts(),
+            };
+          }
+          const names = graph
+            ? [...new Set(graph.nodes.map((node) => node.skill))]
+            : z
+                .array(z.string())
+                .max(32)
+                .optional()
+                .parse(input.manifest.skill_names);
+          const [all, privateSkills] = await Promise.all([
+            this.options.skills.discover(),
+            loadPrivateSkills(
+              this.options.mcpConfig,
+              {
+                actorId: input.identity.actorId,
+                orgId: input.identity.orgId ?? input.identity.actorId,
+                scopeId: input.identity.scopeId ?? input.identity.projectId,
+                projectId: input.identity.projectId,
+                sessionId: input.sessionId,
+                runId,
+                ...(input.traceparent
+                  ? { traceparent: input.traceparent }
+                  : {}),
+              },
               runId,
-              ...(input.traceparent ? { traceparent: input.traceparent } : {}),
-            },
-            runId,
-            submissionId,
-            this.options.leaseMs,
-            input.manifest.skills,
-          ),
-        ]);
-        const explicitBuiltin = resolveBuiltinSkills(
-          all,
-          input.manifest.builtin_skills,
-        );
-        if ('error' in explicitBuiltin) {
-          throw new AgentError('invalid_request', explicitBuiltin.error);
-        }
-        const selected =
-          names === undefined
-            ? privateSkills.length === 0 &&
-              input.manifest.builtin_skills === undefined
-              ? all
-              : explicitBuiltin.skills
-            : [...new Set(names)].map((name) => {
-                const skill =
-                  privateSkills.find((pkg) => pkg.name === name) ??
-                  all.find((pkg) => pkg.name === name);
-                if (!skill)
-                  throw new AgentError(
-                    'invalid_request',
-                    `Unknown Skill: ${name}`,
-                  );
-                return skill;
-              });
-        const packages = [
-          ...selected,
-          ...privateSkills.filter((pkg) => !selected.includes(pkg)),
-        ];
-        if (new Set(packages.map((pkg) => pkg.name)).size !== packages.length)
-          throw new AgentError('invalid_request', 'Duplicate Skill in run');
-        return {
-          skills: packages,
-          prompts: await this.options.agentTeam.snapshotPrompts(),
-        };
-      },
-      Boolean(this.options.temporal && this.options.approval),
-    );
+              submissionId,
+              this.options.leaseMs,
+              input.manifest.skills,
+            ),
+          ]);
+          const explicitBuiltin = resolveBuiltinSkills(
+            all,
+            input.manifest.builtin_skills,
+          );
+          if ('error' in explicitBuiltin) {
+            throw new AgentError('invalid_request', explicitBuiltin.error);
+          }
+          const selected =
+            names === undefined
+              ? privateSkills.length === 0 &&
+                input.manifest.builtin_skills === undefined
+                ? all
+                : explicitBuiltin.skills
+              : [...new Set(names)].map((name) => {
+                  const skill =
+                    privateSkills.find((pkg) => pkg.name === name) ??
+                    all.find((pkg) => pkg.name === name);
+                  if (!skill)
+                    throw new AgentError(
+                      'invalid_request',
+                      `Unknown Skill: ${name}`,
+                    );
+                  return skill;
+                });
+          const packages = [
+            ...selected,
+            ...privateSkills.filter((pkg) => !selected.includes(pkg)),
+          ];
+          if (new Set(packages.map((pkg) => pkg.name)).size !== packages.length)
+            throw new AgentError('invalid_request', 'Duplicate Skill in run');
+          return {
+            skills: packages,
+            prompts: await this.options.agentTeam.snapshotPrompts(),
+          };
+        },
+        Boolean(this.options.temporal && this.options.approval),
+        async (previous) => {
+          if (!previous && input.manifest.domain_package !== undefined)
+            throw new DomainError(
+              'domain_contract_mismatch',
+              'A retry cannot add a domain to an older run',
+            );
+          checkDomainSelection(input.manifest, previous);
+          if (previous) {
+            validateDomainValue(input.goal, previous.contract.input);
+            await this.domains.reauthorize(previous, input.identity.projectId);
+          }
+        },
+      )
+      .catch((error: unknown) => {
+        if (error instanceof DomainError)
+          throw new AgentError('invalid_request', error.message);
+        throw error;
+      });
 
     if (admitted.acceptedEvent)
       await this.publishEvents([admitted.acceptedEvent]);
@@ -215,7 +288,7 @@ export class SessionService implements AgentApplication {
         subject_id: admitted.runId,
       });
     } else if (!admitted.deduplicated) {
-      void this.executeRun(admitted.runId, input);
+      void this.executeRun(admitted.runId, input, admitted.domain);
     }
 
     return {
@@ -752,7 +825,12 @@ export class SessionService implements AgentApplication {
     );
   }
 
-  private async executeRun(runId: string, input: StartRunInput): Promise<void> {
+  private async executeRun(
+    runId: string,
+    input: StartRunInput,
+    domain?: DomainSnapshot,
+  ): Promise<void> {
+    let failedDomainTool: DomainError | undefined;
     const controller = new AbortController();
     this.activeControllers.set(runId, controller);
     const leaseTimer = setInterval(
@@ -783,6 +861,7 @@ export class SessionService implements AgentApplication {
       ]);
       const workspace = await skillWorkspace(packages);
       const explicitlySelected =
+        domain !== undefined ||
         input.manifest.skill_names !== undefined ||
         input.manifest.builtin_skills !== undefined ||
         (Array.isArray(input.manifest.skills) &&
@@ -794,7 +873,9 @@ export class SessionService implements AgentApplication {
       const graph = canvasWorkflowSchema
         .optional()
         .parse(input.manifest.workflow);
-      const draftKinds = selectedDraftKinds(input.manifest, packages);
+      const draftKinds = domain
+        ? new Set<never>()
+        : selectedDraftKinds(input.manifest, packages);
       const draftTarget =
         !graph && draftKinds.size
           ? await this.options.store.canvasDraftTarget(runId)
@@ -816,27 +897,118 @@ export class SessionService implements AgentApplication {
         runId,
         ...(input.traceparent ? { traceparent: input.traceparent } : {}),
       };
+      const authorize = async () => {
+        if (failedDomainTool) throw failedDomainTool;
+        return (
+          domain && this.domains.reauthorize(domain, input.identity.projectId)
+        );
+      };
+      const current = await authorize();
       const modelOptions = {
         ...(modelKey ? { modelKey } : {}),
         ...(modelProtocol ? { protocol: modelProtocol } : {}),
-        reserveModelRequest: () =>
-          this.options.store.reserveModelRequest(runId),
+        reserveModelRequest: async () => {
+          await authorize();
+          return this.options.store.reserveModelRequest(runId);
+        },
       };
       const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
       const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
-      const discoveredTools = await mcpClient.listTools().catch((error) => {
-        this.options.logger.warn(
-          {
-            runId,
-            err: error instanceof Error ? error.message : String(error),
-          },
-          'Go MCP tool discovery unavailable',
+      const discoveredTools =
+        domain && domain.contract.tools.length === 0
+          ? {}
+          : await mcpClient.listTools().catch((error) => {
+              this.options.logger.warn(
+                {
+                  runId,
+                  err: error instanceof Error ? error.message : String(error),
+                },
+                'Go MCP tool discovery unavailable',
+              );
+              return {};
+            });
+      let scopedTools = discoveredTools;
+      let missing: string[] = [];
+      if (domain && current) {
+        const allowedBySkill =
+          packages.length && !domain.contract.experts.length
+            ? filterToolsByAllowlist(
+                discoveredTools,
+                packages.flatMap((pkg) => pkg.allowedTools),
+              )
+            : discoveredTools;
+        const available = Object.fromEntries(
+          Object.entries(allowedBySkill).filter(
+            ([name, tool]) =>
+              allowsRole(name, tool, 'producer') ||
+              domain.contract.experts.some((expert) =>
+                allowsRole(name, tool, expert.role),
+              ),
+          ),
         );
-        return {};
-      });
-      const rawTools = wrapMcpToolsetWithHarness(discoveredTools, {
+        const scoped = await domainTools(domain, current, available);
+        scopedTools = scoped.tools;
+        missing = scoped.missing;
+        if (missing.length)
+          await this.emitDurableEvent(runId, 'domain.partial', {
+            missing_tools: missing,
+          });
+      }
+      const currentCanvasId =
+        domain?.contract.scope === 'current-project' &&
+        Object.keys(scopedTools).some(
+          (name) => name.replace(/^glowloom_/, '') === 'canvas_get',
+        )
+          ? await this.options.store.canvasIdForRun(runId)
+          : undefined;
+      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
         runId,
-        reserveToolStep: () => this.options.store.reserveToolStep(runId),
+        ...(domain
+          ? {
+              onToolFailure: async (name: string) => {
+                const dependency = domain.contract.tools.find(
+                  (tool) => tool.name === name,
+                );
+                if (
+                  !dependency?.optional ||
+                  dependency.effect !== 'read' ||
+                  !domain.allowPartial
+                ) {
+                  failedDomainTool = new DomainError(
+                    'domain_dependency_unavailable',
+                    `The domain tool did not return a completed receipt: ${name}`,
+                  );
+                  throw failedDomainTool;
+                }
+                if (!missing.includes(name)) {
+                  missing.push(name);
+                  await this.emitDurableEvent(runId, 'domain.partial', {
+                    missing_tools: [...missing],
+                    reason: 'tool_failed',
+                  });
+                }
+              },
+            }
+          : {}),
+        reserveToolStep: async (toolName) => {
+          const latest = await authorize();
+          if (domain && latest && toolName) {
+            if (missing.includes(toolName))
+              throw new DomainError(
+                'domain_dependency_unavailable',
+                'Domain tool unavailable for this run',
+              );
+            const required = domain.contract.tools.find(
+              (item) => item.name === toolName,
+            );
+            if (!required || !grantsDomainTool(latest, required))
+              throw new DomainError(
+                'domain_access_revoked',
+                'Domain tool grant changed',
+              );
+          }
+          return this.options.store.reserveToolStep(runId);
+        },
         signal: controller.signal,
         onTaskProgress: async (progress) => {
           await this.emitDurableEvent(runId, 'task.progress', {
@@ -914,7 +1086,7 @@ export class SessionService implements AgentApplication {
       };
       const storyboardTargets = input.input?.storyboard_targets;
       const userGoal =
-        Array.isArray(storyboardTargets) && storyboardTargets.length
+        !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
           ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
           : input.goal;
       let assistantText = graph
@@ -985,19 +1157,35 @@ export class SessionService implements AgentApplication {
                   ? [skillInstructions, draftInstructions(draftKinds)]
                       .filter(Boolean)
                       .join('\n\n')
-                  : skillInstructions,
+                  : domain
+                    ? [
+                        skillInstructions,
+                        `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
+                        missing.length
+                          ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n\n')
+                    : skillInstructions,
                 workspace,
+                false,
+                domain?.contract.experts ??
+                  (input.retryOfRunId ? undefined : []),
               )
             ).generate(userGoal, {
+              ...(currentCanvasId ? { currentCanvasId } : {}),
               maxSteps: 8,
-              history: await this.options.store.conversationHistory(runId),
+              history: domain
+                ? []
+                : await this.options.store.conversationHistory(runId),
               abortSignal: controller.signal,
               modelSettings: {
                 timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
               } as Record<string, unknown>,
               toolsets: {
                 glowloom: toolsFor(
-                  explicitlySelected
+                  explicitlySelected && !domain
                     ? packages.flatMap((pkg) => pkg.allowedTools)
                     : undefined,
                 ),
@@ -1005,6 +1193,10 @@ export class SessionService implements AgentApplication {
             })
           ).text ?? '');
 
+      if (domain) {
+        await authorize();
+        validateDomainValue(assistantText, domain.contract.output);
+      }
       let draftStatus: string | undefined;
       if (draftTarget) {
         const result = parseDraftResult(assistantText, draftKinds);
@@ -1048,11 +1240,14 @@ export class SessionService implements AgentApplication {
                   canvas_id: draftTarget?.canvas_id,
                 },
               }
-            : {},
+            : missing.length
+              ? { missing_tools: missing }
+              : {},
           { assistantText },
         ),
       );
-    } catch (error: unknown) {
+    } catch (cause: unknown) {
+      const error = failedDomainTool ?? cause;
       if (controller.signal.aborted) {
         return;
       }
@@ -1070,12 +1265,17 @@ export class SessionService implements AgentApplication {
           'failed',
           'run.failed',
           {
-            code: 'execution_failed',
+            code:
+              error instanceof DomainError ? error.code : 'execution_failed',
+            ...(error instanceof DomainError ? { reason: error.message } : {}),
             ...(error instanceof CanvasNodeExecutionError
               ? { node_id: error.nodeId }
               : {}),
           },
-          { errorCode: 'execution_failed' },
+          {
+            errorCode:
+              error instanceof DomainError ? error.code : 'execution_failed',
+          },
         ),
       );
     } finally {

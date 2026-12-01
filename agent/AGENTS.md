@@ -9,7 +9,7 @@
 3. NodeNext 项目约定相对导入使用运行时 `.js` 扩展名，Node 内置模块用 `node:`。不使用 NestJS 装饰器或 `reflect-metadata`。
 4. 保持模块、函数与文件职责清晰。`src/` 遵循扁平两层包组织（`src/<package>/<module>.ts`），跨包相对导入不超过一层 `../<package>/<module>.js`，文件名统一 `kebab-case`，禁止手写 `index.ts` barrel 与无职责 `common`/`utils`。
 
-包内 Prompt、Skill 与工作流定义的归属、扩展目录配置和版本装配见[设计48 §7.8](../workspace/content/design/48-Agent服务Pi架构与技术选型设计.md#agent-resource-layout)。
+领域包、角色指令、外部流程和产品评测的归属、扩展配置与版本装配见[设计48 §7.8](../workspace/content/design/48-Agent服务Pi架构与技术选型设计.md#agent-resource-layout)。
 
 ## Pi 服务、协议与职责边界
 
@@ -28,11 +28,11 @@
 5. **混合编排、记忆与 Skill**：
    - 制作人与专家用 `pi-agent-core` 执行模型与工具循环。Temporal 工作流按受理时固定的流程定义安排 Activity 并等待已核准的审批信号。Activity 读取项目资料或提交外部操作，复用稳定业务标识核对原结果。
    - 运行存储记录会话与偏好。剧本、设定集、分镜、画布等权威数据不复制到 Agent 向量库，由 Go MCP 按需拉取。
-   - 声明式 Skill 存放于 `skills/*/SKILL.md` 并绑定 MCP 工具白名单；Agent 容器内严禁执行任何动态或第三方脚本。
+   - 新领域在 `capabilities/<id>/domain.json` 登记，随包方法存放于 `skills/<name>/SKILL.md`。工具依赖声明输入合同与效果，实际调用受角色与 Go 当前授权约束；Agent 容器内严禁执行任何动态或第三方脚本。
 6. **可观测性与双轨 Evals**：
-   - Pino 脱敏日志与 W3C `traceparent` 透传归 `observability/`；线上深度对接自托管 Langfuse（OTel Trace + Prompt 版本管理 + 本地 `prompts/` 缓存兜底）。
-   - 离线开发与 CI 回归门禁归 `evals/`，用 Jest 和独立评分器测解析事实及出处、检索召回和分镜判断，运行回归覆盖工具轨迹、审批和恢复。
+   - Pino 脱敏日志与 W3C `traceparent` 透传归 `observability/`；Langfuse 管理线上追踪与可选发布指令。默认角色指令随宿主代码发布，受理时固定实际正文及摘要。
+   - 运行回归归 `tests/`，用 Jest 验证资源快照、授权、工具轨迹、审批与恢复。产品对标资料由评测方在仓库外保管。受测服务只接收该题导出的资料，评审标注与答案由评测方保管。
 
 ## 质量门禁
 
-按变更范围执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。`pnpm test` 包含评测，`pnpm eval` 用于单独复跑评测。记录实际执行结果、未执行项与环境限制。
+按变更范围执行 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。`pnpm test` 验证服务。两侧实作与真人盲评使用独立保管的资料。记录实际执行结果、未执行项与环境限制。

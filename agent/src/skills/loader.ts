@@ -15,13 +15,12 @@ import {
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-import { resourceDirectory } from '../config.js';
-
 export const declarativeSkillSchema = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
   allowedTools: z.array(z.string()),
+  catalogTitle: z.string().trim().min(1).max(128).optional(),
 });
 export type DeclarativeSkill = z.infer<typeof declarativeSkillSchema>;
 
@@ -87,6 +86,7 @@ export function pinSkill(
     .object({
       name: z.string(),
       description: z.string(),
+      'catalog-title': z.string().trim().min(1).max(128).optional(),
       'allowed-tools': z.union([z.string(), z.array(z.string())]).optional(),
     })
     .parse(
@@ -122,6 +122,7 @@ export function pinSkill(
     name,
     description: meta.description,
     instructions: validation.instructions,
+    ...(meta['catalog-title'] ? { catalogTitle: meta['catalog-title'] } : {}),
     allowedTools:
       typeof tools === 'string'
         ? tools.split(/\s+/).filter(Boolean)
@@ -169,7 +170,7 @@ export async function skillWorkspace(
 export class SkillRegistry {
   private skills = new Map<string, DeclarativeSkill>();
   private pending: Promise<PinnedSkill[]> | undefined;
-  constructor(private readonly dirs = [resourceDirectory('skills')]) {}
+  constructor(private readonly dirs: string[] = []) {}
 
   discover(): Promise<PinnedSkill[]> {
     this.pending ??= this.scan().finally(() => {

@@ -182,6 +182,10 @@ func (h *PublicHandler) proxy(c *gin.Context, operation string, scope domain.Sco
 			send(c, nil, domain.ErrNotFound)
 			return
 		}
+		if operation == "createAgentSession" && scope.CanvasID != nil && (session.CanvasId == nil || *session.CanvasId != scope.CanvasID.String()) {
+			send(c, nil, domain.ErrUnavailable)
+			return
+		}
 	}
 	if response.StatusCode >= 200 && response.StatusCode < 300 && operation == "listAgentSessions" {
 		var page struct {
@@ -292,6 +296,8 @@ type CreateRequest struct {
 // @Param pid path string true "项目UUID"
 // @Param body body CreateRequest true "会话"
 // @Success 201 {object} runtimeclient.SessionView
+// @Failure 409 {object} map[string]interface{} "agent_private_canvas_target_required 表示私人目标不可用，会话尚未受理；agent_revision_conflict 表示幂等冲突"
+// @Failure 503 {object} map[string]interface{} "agent_unavailable 表示暂时无法确认结果，可用原请求键重试"
 // @Router /api/projects/{pid}/agent/sessions [post]
 func (h *PublicHandler) Create(c *gin.Context) {
 	scope, ok := h.scope(c, true)
@@ -315,6 +321,10 @@ func (h *PublicHandler) Create(c *gin.Context) {
 		canvasID, err := h.privateCanvas(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, in.RequestID, in.Title)
 		if err != nil {
 			send(c, nil, err)
+			return
+		}
+		if canvasID == nil || *canvasID == uuid.Nil {
+			send(c, nil, domain.ErrUnavailable)
 			return
 		}
 		scope.CanvasID = canvasID

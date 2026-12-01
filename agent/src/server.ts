@@ -9,6 +9,7 @@ import { createAgentLogger } from './observability/logger.js';
 import { createEventBus } from './sessions/event-bus.js';
 import { SessionService } from './sessions/service.js';
 import { SessionStore } from './sessions/store.js';
+import { DomainRegistry } from './skills/domains.js';
 import { SkillRegistry } from './skills/loader.js';
 import {
   startAgentGrpcServer,
@@ -25,6 +26,8 @@ const prompts = new PromptRegistry(config.langfuse, logger);
 await prompts.validateLocal();
 const skills = new SkillRegistry(config.skillDirectories);
 await skills.reload();
+const domains = new DomainRegistry(config.domainDirectories);
+await domains.validate();
 const pipelines = new PipelineRegistry(config.pipelineDirectories);
 await pipelines.reload(skills);
 
@@ -58,6 +61,7 @@ const service = new SessionService({
     businessToken: config.businessToken,
   },
   skills,
+  domains,
   logger,
   leaseMs: config.leaseMs,
   recoveryPollMs: config.recoveryPollMs,

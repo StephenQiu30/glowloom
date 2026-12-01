@@ -83,6 +83,9 @@ func (b *Boundary) executeSourcePublication(ctx context.Context, in domain.CallI
 		return domain.CallReceipt{}, domain.ErrInvalid
 	}
 	result, err := b.Store.ExecuteToolIntent(ctx, "script_source_publish", in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) error {
+		if err := requireSourceWriteTarget(ctx, tx, s); err != nil {
+			return err
+		}
 		hash, err := script.SourceCommandHash(requested.command(s, key))
 		if err != nil {
 			return err

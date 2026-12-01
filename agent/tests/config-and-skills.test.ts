@@ -1,4 +1,4 @@
-import { loadConfig } from '../src/config.js';
+import { loadConfig, resourceDirectory } from '../src/config.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
 import {
@@ -20,7 +20,6 @@ describe('config, declarative skills, and prompt fallback', () => {
     };
     const config = loadConfig(env);
     expect(config.skillDirectories).toEqual([
-      expect.stringMatching(/\/agent\/skills$/),
       '/opt/agent/skills',
       '/opt/agent/shared',
     ]);
@@ -51,67 +50,27 @@ describe('config, declarative skills, and prompt fallback', () => {
   );
 
   it('loads declarative SKILL.md bundles and filters MCP tools strictly by allowlist', async () => {
-    const skills = await loadDeclarativeSkills();
-    expect(skills.length).toBeGreaterThanOrEqual(2);
-    const scriptSkill = skills.find((s) => s.name === 'script-breakdown');
-    expect(scriptSkill).toBeDefined();
-    expect(scriptSkill?.allowedTools).toContain('read_project_script');
-
-    const extraction = skills.find(
-      (skill) => skill.name === 'chapter-asset-extraction',
+    expect(await loadDeclarativeSkills()).toEqual([]);
+    const skills = await loadDeclarativeSkills(
+      resourceDirectory('tests/fixtures/skills'),
     );
-    expect(extraction?.allowedTools).toEqual([
-      'search_project_evidence',
-      'read_project_evidence',
-    ]);
-
-    const production = skills.find(
-      (skill) => skill.name === 'short-drama-produce',
-    );
-    expect(production?.allowedTools).toEqual([
-      'operation_quote',
-      'operation_propose',
-      'operation_batch_quote',
-      'operation_batch_propose',
-    ]);
-
-    for (const skillName of [
-      'character-turnaround-sheet',
-      'grid-2x2-storyboard',
-      'i2v-motion-prompting',
-      'short-drama-storyboard',
-    ]) {
-      const preparation = skills.find((skill) => skill.name === skillName);
-      expect(preparation?.allowedTools).toContain('search_project_evidence');
-      expect(preparation?.allowedTools).toContain('read_project_evidence');
-      expect(preparation?.allowedTools).not.toContain('operation_propose');
-      expect(preparation?.allowedTools).not.toContain(
-        'operation_batch_propose',
-      );
-      expect(
-        preparation?.allowedTools.some((name) =>
-          name.startsWith('media_submit_'),
+    const pinned = skills.find((s) => s.name === 'fixture-review');
+    expect(pinned?.allowedTools).toEqual(['operation_task']);
+    expect(
+      Object.keys(
+        filterToolsByAllowlist(
+          { glowloom_operation_task: {}, glowloom_operation_confirm: {} },
+          pinned?.allowedTools ?? [],
         ),
-      ).toBe(false);
-    }
-
-    const filtered = filterToolsByAllowlist(
-      {
-        glowloom_read_project_script: { name: 'read_project_script' },
-        glowloom_submit_storyboard_generation: {
-          name: 'submit_storyboard_generation',
-        },
-      },
-      scriptSkill?.allowedTools ?? [],
-    );
-    expect(Object.keys(filtered)).toEqual(['glowloom_read_project_script']);
+      ),
+    ).toEqual(['glowloom_operation_task']);
   });
 
-  it('falls back to local prompts/ when Langfuse is not configured', async () => {
+  it('uses the host instructions when Langfuse is not configured', async () => {
     const logger = createAgentLogger('error');
     const registry = new PromptRegistry(undefined, logger);
     const prompt = await registry.resolve('producer');
-    expect(prompt).toContain('Producer');
+    expect(prompt).toContain('Glowloom');
     await registry.shutdown();
   });
 });

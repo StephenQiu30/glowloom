@@ -14,9 +14,8 @@ function Entry() {
   const search = useSearchParams();
   const session = useOptionalSession();
   const space = useSpace();
-  const canvasID = search.get("canvas_id"),
-    projectID = search.get("project_id");
-  if (!isProjectID(canvasID) || !isProjectID(projectID))
+  const canvasID = search.get("canvas_id");
+  if (!isProjectID(canvasID))
     return (
       <ContentState
         className="h-dvh"

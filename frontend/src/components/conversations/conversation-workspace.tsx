@@ -160,7 +160,7 @@ export function ConversationWorkspace({
         <div className="flex justify-end px-2">
           <Button asChild variant="ghost" size="sm">
             <a
-              href={`/canvas?${new URLSearchParams({ project_id: options.projectID, canvas_id: c.session.canvas_id })}`}
+              href={`/canvas?${new URLSearchParams({ canvas_id: c.session.canvas_id })}`}
             >
               打开画布
             </a>
@@ -276,9 +276,10 @@ export function ConversationWorkspace({
             }
             description={
               c.phase === "unknown"
-                ? c.canRetrySubmission
-                  ? "草稿已保留，可重试发送。"
-                  : "草稿已保留，请先查看状态。"
+                ? c.error ||
+                  (c.canRetrySubmission
+                    ? "草稿已保留，可重试发送。"
+                    : "草稿已保留，请先查看状态。")
                 : undefined
             }
             tone={

@@ -95,15 +95,23 @@ func (b *Boundary) executeStoryboardWrite(ctx context.Context, in domain.CallInp
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	key := uuid.NewSHA1(grant.RootRunID, []byte("storyboard:"+grant.SubmissionID.String()+":"+domain.ContentHash(in.Call)))
-	prepared, err := canvas.NewYjsService(canvasStore(b.db), b.canvasRuntime).PrepareStoryboard(ctx, app.Principal(grant.Scope), request.CanvasID, key, request.StoryboardCommand)
+	target, err := canvasTargetScope(ctx, b.db, grant.Scope)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	prepared, err := canvas.NewYjsService(canvasStore(b.db), b.canvasRuntime).PrepareStoryboard(ctx, app.Principal(target), request.CanvasID, key, request.StoryboardCommand)
 	if err != nil {
 		return domain.CallReceipt{}, storyboardBusinessError(err)
 	}
-	if prepared.View.ProjectID != grant.Scope.ProjectID {
+	if prepared.View.ProjectID != target.ProjectID {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
 	receipt, err := b.Store.ExecuteAtomicTool(ctx, storyboardWriteTool, in, func(tx *gorm.DB, s domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
-		view, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitStoryboard(ctx, app.Principal(s), prepared)
+		target, err := canvasTargetScope(ctx, tx, s)
+		if err != nil {
+			return domain.CallResult{}, err
+		}
+		view, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitStoryboard(ctx, app.Principal(target), prepared)
 		if err != nil {
 			return domain.CallResult{}, storyboardBusinessError(err)
 		}
