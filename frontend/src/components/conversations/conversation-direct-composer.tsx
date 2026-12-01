@@ -198,7 +198,7 @@ export function ConversationDirectComposer({
         <Button
           type="button"
           size="toolbar-icon"
-          className="creation-submit ml-auto"
+          className="creation-submit ml-auto rounded-full"
           disabled={!hasText}
           aria-label="生成"
           onClick={onChooseProject}

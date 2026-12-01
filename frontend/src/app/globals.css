@@ -956,7 +956,7 @@ button:not(:disabled),
 }
 
 .creation-input-surface {
-  --creation-prompt-min-height: calc(var(--spacing) * 16);
+  --creation-prompt-min-height: 4.75rem;
 }
 .workspace-section-heading {
   display: flex;
@@ -1040,11 +1040,8 @@ button:not(:disabled),
 .creation-panel > * {
   flex-shrink: 0;
 }
-.creation-editor-skeleton {
-  @apply h-40 w-full rounded-xl;
-}
 .creation-composer[data-slot="input-group"] {
-  @apply flex h-auto min-h-40 flex-col items-stretch gap-4 p-4;
+  @apply flex h-auto min-h-39 flex-col items-stretch gap-4 p-4;
 }
 [data-canvas-reference-layout] button[data-size="reference"] {
   width: 48px;
@@ -1057,10 +1054,22 @@ button:not(:disabled),
   box-shadow: none;
   background: transparent;
   color: var(--foreground);
-  @apply text-base wrap-anywhere whitespace-pre-wrap md:text-sm;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.prompt-editor::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+.prompt-editor::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--creation-track);
 }
 .creation-editor-body {
   display: flex;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
   min-height: var(--creation-prompt-min-height);
@@ -1077,11 +1086,12 @@ button:not(:disabled),
   min-width: 0;
 }
 .home-prompt-editor {
-  @apply max-h-80;
   min-height: var(--creation-prompt-min-height);
+  max-height: 22.5rem;
+  padding: 0 4px 0 0;
 }
 .creation-tools:is([data-slot="input-group-addon"], [data-composer-toolbar]) {
-  min-height: 36px;
+  min-height: 32px;
   height: auto;
   padding: 0;
   gap: 8px;
@@ -1128,6 +1138,11 @@ button:not(:disabled),
   position: absolute;
   inset: -4px -4px auto auto;
   z-index: 1;
+  opacity: 0.65;
+  transition: opacity var(--ui-motion-duration-fast) var(--ui-motion-ease);
+}
+.creation-expand[data-slot="button"]:is(:hover, :focus-visible) {
+  opacity: 1;
 }
 .conversation-composer[data-home-generation] .creation-expand {
   inset: 8px 8px auto auto;
@@ -1154,10 +1169,12 @@ button:not(:disabled),
 .creation-ready-prompt {
   min-width: 0;
   min-height: var(--creation-prompt-min-height);
+  max-height: 22.5rem;
   overflow-y: auto;
 }
 .creation-ready-prompt .tiptap {
   min-height: var(--creation-prompt-min-height);
+  padding: 0 4px 0 0;
 }
 [data-expanded] .creation-ready-prompt,
 [data-expanded] .creation-ready-prompt .tiptap {
@@ -1182,6 +1199,7 @@ button:not(:disabled),
   gap: 8px;
 }
 .home-canvas-card {
+  border: 1px dashed var(--border);
   background: var(--creation-card);
   color: var(--muted-foreground);
 }
@@ -1744,9 +1762,6 @@ button:not(:disabled),
   .creation-reference-tools > button {
     min-width: 44px;
     min-height: 44px;
-  }
-  .creation-editor-skeleton {
-    height: 200px;
   }
   .updates-strip {
     height: 216px;
@@ -2925,7 +2940,8 @@ button:not(:disabled),
   inset: 0 4px auto 0;
   color: var(--muted-foreground);
   pointer-events: none;
-  @apply text-base md:text-sm;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
 }
 .prompt-with-hint:has(
     .prompt-editor > p:only-child > br:only-child,
@@ -2935,14 +2951,17 @@ button:not(:disabled),
   display: block;
 }
 .prompt-inline-hint button {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline: 2px;
+  vertical-align: middle;
+  border-radius: 6px;
   border: 1px solid var(--creation-border);
   pointer-events: auto;
-  font-size: 13px;
+  font-size: 12px;
 }
 .prompt-inline-hint button:hover {
   background: var(--creation-track);
@@ -3211,7 +3230,7 @@ button:not(:disabled),
 
 /* Shared creation controls, used by home, conversations and canvas composers. */
 .composer-toolbar {
-  --toolbar-control-size: var(--ui-control-size-compact);
+  --toolbar-control-size: var(--ui-control-size-standard);
   display: flex;
   width: 100%;
   min-width: 0;
@@ -3220,6 +3239,17 @@ button:not(:disabled),
   gap: 8px;
   color: var(--foreground);
   font-weight: 400;
+}
+[data-slot="select-trigger"][data-variant="quiet"] {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+[data-slot="select-trigger"][data-variant="quiet"]:is(
+    :hover,
+    [data-state="open"]
+  ) {
+  background-color: var(--creation-track);
 }
 .composer-toolbar-actions {
   margin-left: auto;

@@ -42,6 +42,7 @@ import {
 } from "@/components/generation/composer-toolbar";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { AppButton as Button } from "@/components/shared-ui/button";
+import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -260,16 +261,16 @@ export function ConversationComposer({
     />
   );
   return (
-    <div
+    <InputGroup
+      variant="composer"
       className={cn(
-        "conversation-composer creation-input-surface relative w-full p-4 text-left",
+        "conversation-composer creation-input-surface creation-composer relative w-full flex-col items-stretch p-4 text-left",
         textReference && "p-3",
       )}
       data-welcome={welcome}
       data-storyboard-input={!!textReference || undefined}
       data-compact-entry={compactEntry || undefined}
       data-home-generation={homeGeneration || undefined}
-      role="group"
       aria-label="创作输入"
       onKeyDown={(event) => {
         if (
@@ -344,7 +345,7 @@ export function ConversationComposer({
               ? "h-[50dvh]"
               : textReference
                 ? "max-h-60 min-h-12"
-                : "max-h-80 min-h-(--creation-prompt-min-height)",
+                : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
           )}
           onKeyDownCapture={(event) => {
             const selection = session?.editor.state.selection;
@@ -683,6 +684,6 @@ export function ConversationComposer({
       <p id={hintID} className="sr-only">
         {c.sendReason ?? "发送当前需求"}
       </p>
-    </div>
+    </InputGroup>
   );
 }

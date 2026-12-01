@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
 import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
 import type { Screen } from "./routes";
 
 /** Announce the real pending operation once; the spinner is decorative. */
@@ -111,38 +112,45 @@ function LoadingBody({ layout }: { layout: LoadingLayout }) {
   switch (layout) {
     case "home":
       return (
-        <div className="home-page">
-          <div className="creation-hero flex flex-col items-center gap-4 md:gap-6">
-            <Skeleton className="h-9 w-full max-w-sm md:h-12 md:max-w-md" />
-            <Skeleton className="h-10 w-[228px] max-w-full rounded-full max-md:h-12" />
-            <div className="flex h-40 w-full flex-col justify-between rounded-3xl bg-card p-4 max-md:h-54">
-              <div className="flex items-start gap-3">
-                <Skeleton className="h-12 w-10 shrink-0 rounded-lg max-md:h-16 max-md:w-12" />
-                <Skeleton className="mt-1 h-4 w-3/5" />
-              </div>
-              <div className="flex items-center gap-2">
-                <Skeleton className="h-8 w-24 rounded-full" />
-                <Skeleton className="h-8 w-16 rounded-full" />
-                <Skeleton className="ml-auto size-9 shrink-0 rounded-full" />
-              </div>
+        <div className="home-page min-h-full px-(--layout-content-x) pt-7 pb-8 md:pt-[clamp(5.5rem,9cqi,8rem)] md:pb-(--layout-content-y)">
+          <div className="creation-hero mx-auto flex w-full max-w-[56rem] flex-col items-center">
+            <Skeleton className="mb-4 h-9 w-64 max-w-full rounded-xl md:mb-6 md:h-10 md:w-80" />
+            <div className="creation-toggle mb-4 flex h-12 w-52 max-w-full items-center gap-1 rounded-full border border-border/50 bg-secondary/75 p-1 md:mb-6 md:h-10">
+              <Skeleton className="h-full flex-1 rounded-full bg-card/90" />
+              <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
             </div>
+            <CreationComposerSkeleton />
           </div>
-          <div className="home-destinations flex flex-col gap-3">
-            <Skeleton className="h-5 w-24" />
-            <div className="home-destination-grid">
-              <Skeleton className="home-feature rounded-xl" />
-              <div className="home-destination-links">
+          <div className="home-destinations mx-auto mt-11 flex w-full max-w-7xl flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
+            <div className="flex items-center justify-between gap-4">
+              <Skeleton className="h-6 w-24 rounded-md" />
+              <Skeleton className="h-5 w-20 rounded-md" />
+            </div>
+            <div className="home-destination-grid grid grid-cols-1 gap-2 md:gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
+              <div className="home-feature flex min-h-48 flex-col justify-end rounded-2xl border border-border/50 bg-card/60 p-6">
+                <Skeleton className="h-5 w-32 rounded-md" />
+              </div>
+              <div className="home-destination-links grid grid-cols-2 gap-2 md:gap-3">
                 {placeholderRows.map((index) => (
-                  <Skeleton
+                  <div
                     key={index}
-                    className="h-[78px] rounded-xl max-md:h-[58px]"
-                  />
+                    className="flex h-[5.625rem] min-w-0 items-center gap-2.5 rounded-2xl border border-border/50 bg-card/60 p-1.5 max-md:h-20 md:gap-3 md:p-2"
+                  >
+                    <Skeleton className="h-full w-[29%] max-w-24 min-w-12 shrink-0 rounded-xl max-md:h-12 md:w-24" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <Skeleton className="h-4 w-20 max-w-full rounded-md" />
+                      <Skeleton className="h-3 w-28 max-w-full rounded-md" />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
           </div>
-          <div className="inspiration flex flex-col gap-4">
-            <Skeleton className="h-5 w-24" />
+          <div className="inspiration mx-auto mt-11 flex w-full max-w-7xl flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
+            <div className="flex items-center justify-between gap-4">
+              <Skeleton className="h-6 w-24 rounded-md" />
+              <Skeleton className="h-4 w-20 rounded-md" />
+            </div>
             <MediaGrid />
           </div>
         </div>

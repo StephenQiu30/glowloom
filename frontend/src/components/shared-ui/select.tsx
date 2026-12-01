@@ -24,6 +24,8 @@ export function AppSelectTrigger({
       data-variant={variant}
       className={cn(
         "max-w-full min-w-0 max-md:min-h-11 pointer-coarse:min-h-11 [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:flex-1 [&>[data-slot=select-value]]:truncate [&>[data-slot=select-value]]:text-left",
+        variant === "quiet" &&
+          "border-transparent bg-transparent shadow-none hover:bg-muted/60 data-[state=open]:bg-muted/60",
         size === "toolbar" && "h-(--toolbar-control-size)",
         className,
       )}

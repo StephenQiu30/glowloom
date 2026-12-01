@@ -1311,8 +1311,14 @@ function EditorWorkspace({
         inputGroup={compact}
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
-          compact ? "min-h-16" : "min-h-24",
-          presentation !== "canvas" && "max-h-80 overflow-y-auto",
+          presentation === "home"
+            ? "max-h-[22.5rem] min-h-[4.75rem] overflow-y-auto"
+            : compact
+              ? "min-h-16"
+              : "min-h-24",
+          presentation !== "canvas" &&
+            presentation !== "home" &&
+            "max-h-80 overflow-y-auto",
         )}
         placeholder={
           seed.creationType === "music"

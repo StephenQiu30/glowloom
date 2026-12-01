@@ -36,7 +36,6 @@ import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ProjectRequiredPopover } from "@/components/generation/project-required-popover";
 import { AppButton as Button } from "@/components/shared-ui/button";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
@@ -53,6 +52,8 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 
+import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
+
 const ConversationWorkspace = dynamic(() =>
   import("@/components/conversations/conversation-workspace").then(
     (module) => module.ConversationWorkspace,
@@ -65,12 +66,7 @@ const RichGeneration = dynamic(
       (module) => module.RichGeneration,
     ),
   {
-    loading: () => (
-      <Skeleton
-        className="creation-editor-skeleton"
-        aria-label="正在加载创作编辑器"
-      />
-    ),
+    loading: () => <CreationComposerSkeleton label="正在加载创作编辑器" />,
   },
 );
 import {
@@ -288,7 +284,9 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
   );
   return (
     <section className="creation-hero" data-mode={mode} aria-label="开始创作">
-      <h1>你好，今天想要创作什么？</h1>
+      <h1>
+        {mode === "canvas" ? "用画布，即刻造梦" : "你好，今天想要创作什么？"}
+      </h1>
       {inputRecovery.notice}
       {error || scope.error ? (
         <FeedbackToast message={error || "创作空间暂不可用，请重试。"} />
@@ -536,7 +534,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           <Button
                             type="submit"
                             size="toolbar-icon"
-                            className="creation-submit"
+                            className="creation-submit rounded-full"
                             disabled={supported && !hasInput}
                             aria-label={
                               supported

@@ -43,11 +43,20 @@ const ToggleSizeContext = createContext<ProjectToggleSize | undefined>(
 
 export function AppToggleGroup({
   density,
+  className,
   children,
   ...props
 }: ComponentProps<typeof ToggleGroup> & { density: ProjectToggleSize }) {
   return (
-    <ToggleGroup data-size={density} {...props}>
+    <ToggleGroup
+      data-size={density}
+      className={cn(
+        density === "hero" &&
+          "rounded-full border border-border/50 bg-secondary/80 p-1",
+        className,
+      )}
+      {...props}
+    >
       <ToggleSizeContext.Provider value={density}>
         {children}
       </ToggleSizeContext.Provider>
@@ -65,7 +74,12 @@ export function AppToggleGroupItem({
     <ToggleGroupItem
       size={density ? null : size}
       data-size={density}
-      className={cn(density && projectToggleSizes[density], className)}
+      className={cn(
+        density && projectToggleSizes[density],
+        density === "hero" &&
+          "rounded-full text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:shadow-xs",
+        className,
+      )}
       {...props}
     />
   );

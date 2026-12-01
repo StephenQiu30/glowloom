@@ -49,7 +49,7 @@ export function ReferenceStack({
   }
   const expanded = entries.length > 0 && (open || hovered);
   const card =
-    "pointer-events-none absolute top-2 left-2 border-[0.8px] border-foreground/80";
+    "pointer-events-none absolute top-1.5 left-2 border-[0.8px] border-foreground/80";
   const trigger = (
     <Button
       ref={entries.length ? main : addButtonRef}
@@ -60,7 +60,7 @@ export function ReferenceStack({
       className={
         inline
           ? undefined
-          : "relative h-[84px] w-16 rounded-none bg-transparent p-0 hover:bg-transparent"
+          : "relative h-[76px] w-16 rounded-none bg-transparent p-0 hover:bg-transparent"
       }
       aria-label={
         entries.length ? `展开参考，已添加${entries.length}项` : addLabel
@@ -79,9 +79,9 @@ export function ReferenceStack({
         <ReferenceThumbnail
           className={cn(
             card,
-            "-rotate-[8deg]",
+            "-rotate-[8deg] transition-transform duration-200",
             !entries.length &&
-              "reference-stack-empty border-0 bg-foreground/8 group-hover/reference:bg-foreground/12",
+              "reference-stack-empty border border-dashed border-foreground/20 bg-foreground/6 group-hover/reference:-translate-y-0.5 group-hover/reference:bg-foreground/10",
           )}
         >
           {entries[0]?.preview ??
@@ -99,7 +99,7 @@ export function ReferenceStack({
       ref={root}
       className={cn(
         "reference-stack group/reference relative shrink-0",
-        inline ? "flex items-center" : "h-[84px] w-16",
+        inline ? "flex items-center" : "h-[76px] w-16",
       )}
       data-inline={inline || undefined}
       data-reference-count={entries.length}
