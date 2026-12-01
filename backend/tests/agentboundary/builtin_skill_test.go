@@ -217,5 +217,4 @@ func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
 	require.Contains(t, fmt.Sprint(checked.MessagesPage), "请确认成片时长")
 	require.EqualValues(t, 1, methodCalls.Load())
 	require.Equal(t, after, readNodes())
-
 }

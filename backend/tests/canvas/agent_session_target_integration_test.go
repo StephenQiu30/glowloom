@@ -91,7 +91,7 @@ func TestTeamAgentSessionDistinguishesPrivateAndSelectedCanvas(t *testing.T) {
 		req.Header.Set("X-Creation-Scope", f.actor.ScopeID.String())
 		resp, err := f.server.Client().Do(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { require.NoError(t, resp.Body.Close()) }()
 		result, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
 		require.Equal(t, want, resp.StatusCode, string(result))
