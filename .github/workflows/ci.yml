@@ -161,7 +161,17 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
       - name: Start the isolated Temporal server
-        uses: ./.github/actions/start-test-temporal
+        shell: bash
+        run: &start_temporal |
+          docker run -d --name approval-temporal -p 127.0.0.1:7233:7233 \
+            temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e \
+            server start-dev --ip 0.0.0.0 --headless
+          for attempt in {1..30}; do
+            if docker exec approval-temporal temporal operator cluster health --address 127.0.0.1:7233; then exit 0; fi
+            sleep 1
+          done
+          docker logs approval-temporal
+          exit 1
       - name: Run backend Race tests
         run: |
           set -o pipefail
@@ -262,7 +272,8 @@ jobs:
           createdb -h 127.0.0.1 -U postgres --template=glowloom_agent_test glowloom_approval_ci_test
       - run: pnpm install --frozen-lockfile
       - name: Start the isolated Temporal server
-        uses: ./.github/actions/start-test-temporal
+        shell: bash
+        run: *start_temporal
       - name: Check Pi, Temporal and the quality evals
         run: |
           pnpm typecheck
