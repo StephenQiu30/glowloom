@@ -642,7 +642,7 @@ ON CONFLICT (adapter_key,provider_model_id) DO UPDATE SET
     currency=EXCLUDED.currency,source_url=EXCLUDED.source_url,reference_lines=EXCLUDED.reference_lines,
     official_price=EXCLUDED.official_price,official_price_observed_on=EXCLUDED.official_price_observed_on,
     unit=EXCLUDED.unit,rule=EXCLUDED.rule;
-INSERT INTO log_center.cursor_key(singleton) VALUES(true);
+INSERT INTO log_center.cursor_key(singleton) VALUES(true) ON CONFLICT (singleton) DO NOTHING;
 
 -- Default observation policy for the local diagnostic environment.
-INSERT INTO log_center.recovery_policy(environment,window_seconds,min_success) VALUES('local',300,5);
+INSERT INTO log_center.recovery_policy(environment,window_seconds,min_success) VALUES('local',300,5) ON CONFLICT (environment) DO NOTHING;
