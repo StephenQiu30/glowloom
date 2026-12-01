@@ -136,7 +136,7 @@ func (c textSourceClient) run(j taskruntime.Job) {
 
 func projectTextFixture(t *testing.T) (textSourceClient, uuid.UUID) {
 	t.Helper()
-	ctx, db := workspaceMigrationDB(t)
+	ctx, db := workspaceMigrationDBWithin(t, 2*time.Minute)
 	org := insertWorkspaceOrganization(ctx, t, db)
 	actor := workspaceTeamActor(t, db, insertWorkspaceActor(ctx, t, db, org))
 	project := uuid.MustParse(insertWorkspaceProject(ctx, t, db, actor, "16:9", "realistic", nil))

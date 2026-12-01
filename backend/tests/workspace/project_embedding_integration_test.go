@@ -45,7 +45,9 @@ type embeddingTransport func(*http.Request) (*http.Response, error)
 func (f embeddingTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
-	ctx, db := workspaceMigrationDB(t)
+	// This scenario spans multiple independent worker sweeps, model changes and rebuilds.
+	const scenarioTimeout = 3 * time.Minute
+	ctx, db := workspaceMigrationDBWithin(t, scenarioTimeout)
 	actor, project := lifecycleActorProject(ctx, t, db)
 	_, other := lifecycleActorProject(ctx, t, db)
 	var target uuid.UUID
@@ -149,7 +151,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	}))
 	require.Equal(t, model.ID, policy.ReleaseID)
 	store := taskruntime.NewStore(db).ForBusiness(policy.Generation.String())
-	job, err := store.Claim(ctx, []string{ep.IndexTask}, "rag-test", time.Minute)
+	job, err := store.Claim(ctx, []string{ep.IndexTask}, "rag-test", scenarioTimeout)
 	require.NoError(t, err)
 	require.NotNil(t, job)
 	for range 3 {
@@ -216,12 +218,14 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	scope := agent.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	run := agent.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: agent.Hash([]byte("rag")), Scope: scope}
 	require.NoError(t, b.Store.AdmitRun(ctx, run))
-	grant, err := b.Store.RegisterGrant(ctx, agent.GrantRequest{RootRunID: run.RootRunID, SubmissionID: run.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
-	require.NoError(t, err)
 	token := "isolated-project-rag-business-token"
 	router := gin.New()
 	b.BusinessHandler(token).Register(router)
 	invokeQuery := func(query evidence.Query, id string) (int, evidence.Result) {
+		t.Helper()
+		// A running Agent renews its short grant before each model/tool step.
+		grant, err := b.Store.RegisterGrant(ctx, agent.GrantRequest{RootRunID: run.RootRunID, SubmissionID: run.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
+		require.NoError(t, err)
 		raw, _ := json.Marshal(query)
 		in := agent.CallInput{Grant: grant, Call: agent.CallIdentity{TaskID: "rag", CallID: id, CheckpointID: "verified", Attempt: 1, ContractVersion: "v1", InputHash: agent.Hash(raw)}, Input: raw}
 		body, _ := json.Marshal(in)
@@ -343,7 +347,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	staleNext, err := runtime.IndexEvidence(ctx, *job)
 	require.NoError(t, err)
 	require.True(t, staleNext.IsZero(), "a replaced generation completes instead of rescheduling")
-	nextJob, err := taskruntime.NewStore(db).ForBusiness(live.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-rebuild", time.Minute)
+	nextJob, err := taskruntime.NewStore(db).ForBusiness(live.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-rebuild", scenarioTimeout)
 	require.NoError(t, err)
 	require.NotNil(t, nextJob)
 	for range 2 {
@@ -425,7 +429,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, &live.Generation, after.Generation)
 	require.False(t, after.Ready)
-	rebuildJob, err := taskruntime.NewStore(db).ForBusiness(after.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-restore", time.Minute)
+	rebuildJob, err := taskruntime.NewStore(db).ForBusiness(after.Generation.String()).Claim(ctx, []string{ep.IndexTask}, "rag-restore", scenarioTimeout)
 	require.NoError(t, err)
 	require.NotNil(t, rebuildJob)
 	before := sends

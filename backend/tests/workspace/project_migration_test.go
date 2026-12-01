@@ -16,11 +16,16 @@ import (
 
 func workspaceMigrationDB(t *testing.T) (context.Context, *gorm.DB) {
 	t.Helper()
+	return workspaceMigrationDBWithin(t, 30*time.Second)
+}
+
+func workspaceMigrationDBWithin(t *testing.T, timeout time.Duration) (context.Context, *gorm.DB) {
+	t.Helper()
 	dsn := os.Getenv("GLOWLOOM_TEST_WORKSPACE_DB_DSN")
 	if dsn == "" {
 		t.Skip("set GLOWLOOM_TEST_WORKSPACE_DB_DSN to an isolated PostgreSQL database initialized from db/schema.sql")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	t.Cleanup(cancel)
 	conn, err := db.Open(ctx, dsn, noop.NewTracerProvider())
 	if err != nil {
