@@ -72,7 +72,11 @@ function library(items: API.AssetSummary[], page = 1, total = items.length) {
 beforeEach(() => {
   vi.resetAllMocks();
   api.preview.mockImplementation(({ asset_id }) =>
-    Promise.resolve({ asset: asset_id === a.id ? a : b }),
+    Promise.resolve({
+      asset: asset_id === a.id ? a : b,
+      url: "https://example.invalid/asset.png",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    }),
   );
 });
 afterEach(() => {
@@ -109,7 +113,7 @@ it("对话文档选择在确认时重新核验当前项目身份和版本", asyn
   fireEvent.click(choice);
   expect(add).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "添加为参考" }));
-  await waitFor(() => expect(add).toHaveBeenCalledWith([document]));
+  await waitFor(() => expect(add).toHaveBeenCalledWith([document], new Map()));
   expect(api.detail).toHaveBeenCalledWith(
     { scope: "project", project_id: pid, item_id: b.id },
     expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -174,7 +178,12 @@ it("单选参考上传同类素材时替换原选择，异类上传不改变参�
   fireEvent.click(screen.getByRole("button", { name: "上传素材" }));
   act(() => api.upload.mock.lastCall![0].onUploaded(b));
   fireEvent.click(screen.getByRole("button", { name: "添加为参考" }));
-  await waitFor(() => expect(add).toHaveBeenCalledWith([b]));
+  await waitFor(() =>
+    expect(add).toHaveBeenCalledWith(
+      [b],
+      new Map([[b.id, "https://example.invalid/asset.png"]]),
+    ),
+  );
   fireEvent.click(screen.getByRole("button", { name: "上传素材" }));
   act(() => api.upload.mock.lastCall![0].onUploaded({ ...b, kind: "video" }));
   await waitFor(() => expect(api.list.mock.lastCall![0].kind).toBe("image"));
@@ -202,7 +211,12 @@ it("多选、搜索与分页保留已选资源身份，确认前不写入画布"
   ).toBeNull();
   expect(screen.getByText("已选择 2 个素材（最多 24 个）")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
-  await waitFor(() => expect(add).toHaveBeenCalledExactlyOnceWith([a, b]));
+  await waitFor(() =>
+    (() => {
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add).toHaveBeenCalledWith([a, b], expect.any(Map));
+    })(),
+  );
   expect(api.list.mock.calls[1][0]).toMatchObject({
     scope: "project",
     project_id: pid,
@@ -239,7 +253,7 @@ it("关闭弹窗中止读取，迟到回执不能继续更新弹窗", async () =
   const view = render(
     <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={vi.fn()} />,
   );
-  await waitFor(() => expect(api.list).toHaveBeenCalledOnce());
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
   const signal = api.list.mock.calls[0][1].signal as AbortSignal;
   view.unmount();
   expect(signal.aborted).toBe(true);
@@ -326,6 +340,33 @@ it("确认核验失败保留选择且不调用添加", async () => {
   expect(screen.getByText("已选择 1 个素材（最多 24 个）")).toBeTruthy();
 });
 
+it("项目素材确认拒绝失效回执并停止同批其他素材读取", async () => {
+  api.list.mockResolvedValue(library([a, b]));
+  api.preview
+    .mockResolvedValueOnce({
+      asset: a,
+      url: "https://example.invalid/asset.png",
+      expires_at: "2000-01-01T00:00:00Z",
+    })
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const add = vi.fn();
+  const view = render(
+    <ProjectAssetDialog projectID={pid} onClose={vi.fn()} onAdd={add} />,
+  );
+  await screen.findByRole("button", { name: "选择素材 海边香氛.png" });
+  fireEvent.click(screen.getByRole("button", { name: "选择本页" }));
+  fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  try {
+    expect((await findFeedback()).textContent).toContain(
+      "素材权限或版本已变化，请重新选择。",
+    );
+    expect(api.preview.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(add).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+  }
+});
+
 it("素材核验期间切换空间，旧失败不提示也不能重新确认旧选择", async () => {
   setCreationScope(pid);
   api.list.mockResolvedValue(library([a]));
@@ -346,9 +387,9 @@ it("素材核验期间切换空间，旧失败不提示也不能重新确认旧�
   expect(screen.queryByText("旧素材不可用")).toBeNull();
   expect(api.preview.mock.calls[0][1].signal.aborted).toBe(true);
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(close).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledTimes(1);
   fireEvent.click(confirm);
-  expect(api.preview).toHaveBeenCalledOnce();
+  expect(api.preview).toHaveBeenCalledTimes(1);
   expect(add).not.toHaveBeenCalled();
 });
 
@@ -363,7 +404,7 @@ it("项目素材弹窗退役时关闭已打开的上传表单", async () => {
   expect(screen.getByTestId("project-upload")).toBeTruthy();
   await act(async () => setCreationScope(b.id));
   expect(screen.queryByTestId("project-upload")).toBeNull();
-  expect(close).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 it("项目素材等待搜索消抖时切换空间，不发送旧请求", async () => {
@@ -381,7 +422,7 @@ it("项目素材等待搜索消抖时切换空间，不发送旧请求", async (
     setCreationScope(b.id);
     await vi.advanceTimersByTimeAsync(250);
   });
-  expect(api.list).toHaveBeenCalledOnce();
+  expect(api.list).toHaveBeenCalledTimes(1);
 });
 
 it("画布替换只列出允许类型，单选新素材替换旧选择", async () => {
@@ -408,7 +449,15 @@ it("画布替换只列出允许类型，单选新素材替换旧选择", async (
       .getAttribute("aria-pressed"),
   ).toBe("false");
   fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
-  await waitFor(() => expect(add).toHaveBeenCalledExactlyOnceWith([b]));
+  await waitFor(() =>
+    (() => {
+      expect(add).toHaveBeenCalledTimes(1);
+      expect(add).toHaveBeenCalledWith(
+        [b],
+        new Map([[b.id, "https://example.invalid/asset.png"]]),
+      );
+    })(),
+  );
 });
 it("切换媒体类型清除图片多选规格并从第一页读取，切回不复活条件", async () => {
   api.list.mockResolvedValue(library([]));

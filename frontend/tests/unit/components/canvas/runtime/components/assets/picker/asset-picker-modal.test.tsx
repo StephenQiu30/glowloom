@@ -6,7 +6,10 @@ const harness = vi.hoisted(() => ({
   session: 1,
   payload: vi.fn(),
   props: {} as {
-    onAdd: (assets: API.AssetSummary[]) => Promise<void>;
+    onAdd: (
+      assets: API.AssetSummary[],
+      urls: ReadonlyMap<string, string>,
+    ) => void;
     onUnifiedSubject?: (
       subject: import("@/components/subjects/unified-contracts").UnifiedSubject,
     ) => Promise<void>;
@@ -38,7 +41,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 const assets = [{ id: "one" }, { id: "two" }] as API.AssetSummary[];
-it("所有预览都解析成功后才插入；任一失败不留下部分节点", async () => {
+const urls = new Map([
+  ["one", "https://example.invalid/one"],
+  ["two", "https://example.invalid/two"],
+]);
+it("复用弹窗核验的签名，全部转换成功后再插入", () => {
   const insert = vi.fn();
   const close = vi.fn();
   render(
@@ -50,49 +57,32 @@ it("所有预览都解析成功后才插入；任一失败不留下部分节点"
     />,
   );
   harness.payload
-    .mockResolvedValueOnce({ kind: "image", title: "one" })
-    .mockRejectedValueOnce(new Error("预览失效"));
-  await expect(harness.props.onAdd(assets)).rejects.toThrow("预览失效");
+    .mockReturnValueOnce({ kind: "image", title: "one" })
+    .mockImplementationOnce(() => {
+      throw new Error("预览失效");
+    });
+  expect(() => harness.props.onAdd(assets, urls)).toThrow("预览失效");
   expect(insert).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
   harness.payload
-    .mockResolvedValueOnce({ kind: "image", title: "one" })
-    .mockResolvedValueOnce({ kind: "video", title: "two" });
-  await act(() => harness.props.onAdd(assets));
-  expect(insert.mock.calls.map((call) => call[0].title)).toEqual([
-    "one",
-    "two",
-  ]);
-  expect(close).toHaveBeenCalledOnce();
+    .mockReturnValueOnce({ kind: "image", title: "one" })
+    .mockReturnValueOnce({ kind: "video", title: "two" });
+  act(() => harness.props.onAdd(assets, urls));
+  expect(harness.payload).toHaveBeenLastCalledWith(assets[1], urls.get("two"));
+  expect(insert.mock.calls.map(([item]) => item.title)).toEqual(["one", "two"]);
+  expect(close).toHaveBeenCalledTimes(1);
 });
-it("关闭选择器后取消未完成请求，不插入迟到结果", async () => {
+it("关闭选择器后拒绝迟到的素材确认", () => {
   const insert = vi.fn();
-  let resolve!: (value: unknown) => void;
-  harness.payload.mockImplementation(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  );
   const props = { projectId: "project", onInsert: insert, onClose: vi.fn() };
   const view = render(<AssetPickerModal open {...props} />);
-  const pending = harness.props.onAdd([assets[0]]);
-  const signal = harness.payload.mock.calls[0][2] as AbortSignal;
+  const confirm = harness.props.onAdd;
   view.rerender(<AssetPickerModal open={false} {...props} />);
-  expect(signal.aborted).toBe(true);
-  resolve({ kind: "image", title: "one" });
-  await act(() => pending);
+  expect(() => confirm([assets[0]], urls)).toThrow("画布或创作空间已变化");
   expect(insert).not.toHaveBeenCalled();
 });
-it("账号范围改变后拒绝迟到素材，替换入口明确限制单选", async () => {
+it("账号范围改变后拒绝迟到素材，替换入口明确限制单选", () => {
   const insert = vi.fn();
-  let resolve!: (value: unknown) => void;
-  harness.payload.mockImplementation(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  );
   render(
     <AssetPickerModal
       open
@@ -104,10 +94,9 @@ it("账号范围改变后拒绝迟到素材，替换入口明确限制单选", a
   );
   expect(harness.props.selectionLimit).toBe(1);
   expect(harness.props.confirmLabel).toBe("替换素材");
-  const pending = harness.props.onAdd([assets[0]]);
+  const confirm = harness.props.onAdd;
   harness.session++;
-  resolve({ kind: "image", title: "one" });
-  await act(() => pending);
+  expect(() => confirm([assets[0]], urls)).toThrow("画布或创作空间已变化");
   expect(insert).not.toHaveBeenCalled();
 });
 
@@ -133,23 +122,17 @@ it("主体固定版本导入在历史恢复新epoch、空间切换、关闭后�
   view.rerender(<AssetPickerModal open={false} {...props} />);
   view.rerender(<AssetPickerModal open {...props} />);
   await act(() => harness.props.onUnifiedSubject!(subject));
-  expect(insert).toHaveBeenCalledExactlyOnceWith({ kind: "subject", subject });
+  expect(insert).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledWith({ kind: "subject", subject });
   harness.scope++;
   await expect(harness.props.onUnifiedSubject!(subject)).rejects.toThrow();
   view.unmount();
   await expect(harness.props.onUnifiedSubject!(subject)).rejects.toThrow();
-  expect(insert).toHaveBeenCalledOnce();
+  expect(insert).toHaveBeenCalledTimes(1);
 });
-it("媒体预览等待期间epoch变化不会把素材写入恢复后的画布", async () => {
+it("媒体核验后发现 epoch 已变化，拒绝写入恢复后的画布", () => {
   let epoch = "one";
-  let finish!: (value: unknown) => void;
   const insert = vi.fn();
-  harness.payload.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
   render(
     <AssetPickerModal
       open
@@ -159,10 +142,9 @@ it("媒体预览等待期间epoch变化不会把素材写入恢复后的画布",
       onClose={vi.fn()}
     />,
   );
-  const pending = harness.props.onAdd([assets[0]]);
+  const confirm = harness.props.onAdd;
   epoch = "two";
-  finish({ kind: "image", title: "one" });
-  await act(() => pending);
+  expect(() => confirm([assets[0]], urls)).toThrow("画布或创作空间已变化");
   expect(insert).not.toHaveBeenCalled();
 });
 

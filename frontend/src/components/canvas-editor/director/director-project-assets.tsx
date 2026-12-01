@@ -9,8 +9,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { getMediaPreview, listMediaLibrary } from "@/api/media";
-import type { RequestContext } from "@/lib/request";
+import { listMediaLibrary } from "@/api/media";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import { RequestError, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   directorProjectQuery,
@@ -172,25 +173,27 @@ function ProjectAssets({
     try {
       const place = beginSelection(kind, objectKind, controller);
       if (!isCurrent()) return;
-      const receipt = await getMediaPreview(
-        { pid: projectID, asset_id: asset.id! },
-        { signal },
+      if (!asset.id || asset.revision == null)
+        throw new RequestError("invalid_receipt");
+      const { asset: verified } = await readProjectMediaPreview(
+        projectID,
+        asset.id,
+        signal,
+        { expected: { kind, revision: asset.revision } },
       );
       if (!isCurrent()) return;
-      if (
-        latest.current.disabled ||
-        latest.current.objectKind !== objectKind ||
-        !receipt.asset ||
-        receipt.asset?.id !== asset.id ||
-        receipt.asset.project_id !== projectID ||
-        receipt.asset.kind !== kind ||
-        receipt.asset.revision !== asset.revision
-      )
+      if (latest.current.disabled || latest.current.objectKind !== objectKind)
         throw new Error("素材或编辑权限已变化，请重新选择");
-      place(receipt.asset);
+      place(verified);
     } catch (cause) {
       if (isCurrent())
-        setError(cause instanceof Error ? cause.message : "素材无法放置");
+        setError(
+          cause instanceof RequestError && cause.code === "invalid_receipt"
+            ? "素材或编辑权限已变化，请重新选择"
+            : cause instanceof Error
+              ? cause.message
+              : "素材无法放置",
+        );
     } finally {
       finish();
     }

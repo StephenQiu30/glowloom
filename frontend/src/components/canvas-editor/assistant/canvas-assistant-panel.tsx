@@ -26,7 +26,7 @@ import {
 } from "@/api/canvasAssistant";
 import { createPromptDraft, currentPromptSubmission } from "@/api/promptEditor";
 import { getOperation } from "@/api/operations";
-import { getMediaPreview } from "@/api/media";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { draftRequest, requireSaved } from "@/components/generation/draft-save";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import type { PromptDraft } from "@/components/generation/prompt-document";
@@ -283,20 +283,17 @@ function AssistantPanel({
                   o.media_asset_id,
               )
               .map((o) =>
-                getMediaPreview(
-                  { pid: projectID, asset_id: o.media_asset_id! },
-                  { signal },
-                ),
+                readProjectMediaPreview(projectID, o.media_asset_id!, signal, {
+                  expected: { kind: "image" },
+                }),
               ),
           );
           if (!valid()) return;
-          if (previews.some((p) => !p.url || !p.asset))
-            throw new RequestError("assistant_reply_unavailable");
           work.draft = assistantContinuation(
             task,
             projectID,
             operationID,
-            previews.map((p) => p.asset!),
+            previews.map((p) => p.asset),
           );
           work.previousOperationID = operationID;
         } else

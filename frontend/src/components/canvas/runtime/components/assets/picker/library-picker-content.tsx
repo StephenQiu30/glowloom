@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { getMediaPreview, uploadMediaAsset } from "@/api/media";
-import { requirePreview, validateUpload } from "@/components/media/library";
+import { uploadMediaAsset } from "@/api/media";
+import { validateUpload } from "@/components/media/library";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { isProjectID } from "@/components/projects/project";
 import type { InsertAssetPayload } from "./asset-picker-modal";
 
@@ -22,20 +23,12 @@ type Props = {
   sourceFiles?: readonly File[];
   onSourceFilesComplete?: () => void;
 };
-export async function canvasAssetPayload(
-  projectID: string,
+export function canvasAssetPayload(
   asset: API.AssetSummary,
-  signal?: AbortSignal,
-): Promise<InsertAssetPayload> {
-  if (!isProjectID(asset.id) || asset.project_id !== projectID)
-    throw new Error("素材身份不匹配");
-  const result = await getMediaPreview(
-    { pid: projectID, asset_id: asset.id },
-    { signal },
-  );
-  if (result.asset?.revision !== asset.revision)
-    throw new Error("素材版本已变化，请重新选择");
-  const url = requirePreview(result, asset.id);
+  url: string | undefined,
+): InsertAssetPayload {
+  if (!isProjectID(asset.id) || asset.revision == null || !url)
+    throw new Error("素材预览未确认，请重新选择");
   const shared = {
     title: asset.file_name ?? "素材",
     fileId: asset.id,
@@ -114,13 +107,22 @@ export function LibraryPickerContent({
           if (!value.asset) throw new Error("上传回执缺少素材");
           receipt.asset = value.asset;
         }
-        const payload = await canvasAssetPayload(
+        const asset = receipt.asset;
+        if (
+          !isProjectID(asset.id) ||
+          asset.project_id !== projectId ||
+          !asset.kind ||
+          asset.revision == null
+        )
+          throw new Error("上传回执缺少素材身份或版本");
+        const { url } = await readProjectMediaPreview(
           projectId,
-          receipt.asset,
+          asset.id,
           abort.signal,
+          { expected: { kind: asset.kind, revision: asset.revision } },
         );
         abort.signal.throwIfAborted();
-        onInsert(payload);
+        onInsert(canvasAssetPayload(asset, url));
         receipt.inserted = true;
       }
       onSourceFilesComplete?.();
@@ -178,12 +180,13 @@ export function LibraryPickerContent({
           projectID={projectId}
           initialKind={kinds?.[0] ?? "image"}
           onClose={() => setOpen(false)}
-          onAdd={async (assets) => {
-            for (const asset of assets) {
+          onAdd={(assets, urls) => {
+            const payloads = assets.map((asset) => {
               if (kinds && !kinds.includes(asset.kind ?? ""))
                 throw new Error("所选素材类型与节点不匹配");
-              onInsert(await canvasAssetPayload(projectId, asset));
-            }
+              return canvasAssetPayload(asset, urls?.get(asset.id!));
+            });
+            payloads.forEach((payload) => onInsert(payload));
             setOpen(false);
           }}
         />

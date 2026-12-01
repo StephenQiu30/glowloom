@@ -1,4 +1,8 @@
-import { getMediaPreview } from "@/api/media";
+import {
+  readProjectMediaPreview,
+  requireLiveProjectMediaPreview,
+} from "@/components/media/project-preview";
+import { RequestError } from "@/lib/request";
 import { usableTextOutput, type Task } from "@/components/generation/contracts";
 import { canonical } from "@/components/generation/draft-save";
 import type { CanvasYjsLiveSession } from "../yjs-live-session";
@@ -15,6 +19,7 @@ export function canvasOperationTarget(
     .document?.nodes.find((item) => item.id === nodeID);
   return canonical({
     epoch: client.getDocumentEpoch(),
+    type: node?.type,
     files: node?.documentData?.fileReferences ?? [],
     content:
       node?.type === "text"
@@ -102,15 +107,22 @@ export async function applyCanvasOperationResult(
     });
     return;
   }
+  if (
+    before.type !== "image" &&
+    before.type !== "video" &&
+    before.type !== "audio"
+  )
+    throw new Error("生成结果尚不可用");
+  const kind = before.type as "image" | "video" | "audio";
   const ordered = (task.outputs ?? [])
     .filter(
       (item) =>
-        item.kind === before.type &&
+        item.kind === kind &&
         item.moderation_status === "passed" &&
         item.media_asset_id,
     )
     .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-  const outputs = before.type === "image" ? ordered : ordered.slice(0, 1);
+  const outputs = kind === "image" ? ordered : ordered.slice(0, 1);
   if (!outputs.length) throw new Error("生成结果尚不可用");
   const references = (before.documentData?.fileReferences ?? []).filter(
     (ref) => ref.purpose === "CONTENT",
@@ -127,33 +139,38 @@ export async function applyCanvasOperationResult(
     return;
   }
   if (!canDeliver()) return "superseded";
-  const previews = await Promise.all(
-    outputs.map(async (output) => {
-      const preview = await getMediaPreview({
-        pid: projectID,
-        asset_id: output.media_asset_id!,
-      });
-      const asset = preview.asset;
-      if (
-        !asset ||
-        asset.id !== output.media_asset_id ||
-        asset.project_id !== projectID ||
-        asset.kind !== before.type ||
-        !Number.isSafeInteger(asset.revision) ||
-        asset.revision! < 1 ||
-        !preview.url
-      )
-        throw new Error("生成素材不可用");
-      return { asset, url: preview.url };
-    }),
-  );
+  const read = client.beginResultRead(() => {
+    target();
+    if (identity() !== original)
+      throw new Error("节点内容已变化，结果已保留在历史记录");
+  });
+  let previews;
+  try {
+    previews = await Promise.all(
+      outputs.map((output) =>
+        readProjectMediaPreview(
+          projectID,
+          output.media_asset_id!,
+          read.signal,
+          {
+            expected: { kind },
+          },
+        ),
+      ),
+    );
+    read.check();
+    previews.forEach(requireLiveProjectMediaPreview);
+  } catch (error) {
+    read.signal.throwIfAborted();
+    if (error instanceof RequestError && error.code === "invalid_receipt")
+      throw new Error("生成素材不可用", { cause: error });
+    throw error;
+  } finally {
+    read.release();
+  }
   const preview = previews[0],
     asset = preview.asset;
-  const graph = client.getSnapshot().document;
-  if (!graph || identity() !== original)
-    throw new Error("节点素材已变化，结果已保留在历史记录");
   const current = target();
-  const kind = current.type as "image" | "video" | "audio";
   let node = replaceCanvasNodeAsset(
     current,
     kind === "image"

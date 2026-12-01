@@ -631,6 +631,14 @@ it("keeps an active canvas background failure retryable", async () => {
   expect(scene().panorama?.asset_id).toBe(imageAssets[0].id);
 });
 
+function projectAssetPreview(asset: API.AssetSummary): API.Preview {
+  return {
+    asset,
+    url: "https://storage.example.test/director-asset",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+}
+
 function projectAsset(kind: "model" | "image" = "model") {
   const asset = {
     ...model,
@@ -688,11 +696,11 @@ it.each(["model", "panorama"] as const)(
     const current = pendingPreview();
     fireEvent.click(pick);
     expect(captured.preview).toHaveBeenCalledTimes(2);
-    await act(async () => old.resolve({ asset }));
+    await act(async () => old.resolve(projectAssetPreview(asset)));
     expect(client.changeDirector).not.toHaveBeenCalled();
     expect(captured.viewport!.placement).toBeUndefined();
     changeScope("conflict");
-    await act(async () => current.resolve({ asset }));
+    await act(async () => current.resolve(projectAssetPreview(asset)));
     if (kind === "model") act(() => captured.viewport!.onPlace!([1, 0, 2]));
     expect(client.changeDirector).toHaveBeenCalledTimes(1);
     expect(client.changeDirector.mock.calls[0][3]).toBe("new-epoch");
@@ -716,7 +724,7 @@ it("同代次开始预设放置会取消旧项目选择，迟到回执不抢占"
   const staged = captured.viewport!.placement;
   expect(staged).toBeTruthy();
   expect.soft(signal?.aborted).toBe(true);
-  await act(async () => old.resolve({ asset }));
+  await act(async () => old.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBe(staged);
   act(() => captured.viewport!.onPlace!([1, 0, 2]));
   expect(client.changeDirector).toHaveBeenCalledOnce();
@@ -739,7 +747,7 @@ it("同代次切换导演模式时结束旧核验并允许立即重新选择", a
   expect(captured.preview).toHaveBeenCalledTimes(2);
   await act(async () => pending.reject(new Error("旧模式请求失败")));
   expect(screen.queryByText("旧模式请求失败")).toBeNull();
-  await act(async () => active.resolve({ asset }));
+  await act(async () => active.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBeTruthy();
 });
 
@@ -773,9 +781,9 @@ it.each(["epoch", "client"] as const)(
     const current = pendingPreview();
     choose();
     await confirm();
-    await act(async () => pending.resolve({ asset }));
+    await act(async () => pending.resolve(projectAssetPreview(asset)));
     expect(captured.viewport!.placement).toBeUndefined();
-    await act(async () => current.resolve({ asset }));
+    await act(async () => current.resolve(projectAssetPreview(asset)));
     act(() => captured.viewport!.onPlace!([0, 0, 0]));
     expect(client.changeDirector).toHaveBeenCalledOnce();
     expect(client.changeDirector.mock.calls[0][3]).toBe(
@@ -794,7 +802,7 @@ it("取消已有放置时终止后续在途的项目核验", async () => {
   const signal = previewSignal();
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect.soft(signal?.aborted).toBe(true);
-  await act(async () => pending.resolve({ asset }));
+  await act(async () => pending.resolve(projectAssetPreview(asset)));
   expect(captured.viewport!.placement).toBeUndefined();
   expect(client.changeDirector).not.toHaveBeenCalled();
 });

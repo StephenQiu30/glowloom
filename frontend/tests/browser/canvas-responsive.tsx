@@ -132,9 +132,12 @@ installDevelopmentTransport({
     if (url.endsWith("/preview"))
       return {
         asset: {
-          id: id(
-            50 + Number(url.match(/items\/.+?(\d{12})\//)?.[1] ?? 20) - 20,
-          ),
+          id: url.includes("/projects/")
+            ? url.split("/").at(-2)
+            : id(
+                50 + Number(url.match(/items\/.+?(\d{12})\//)?.[1] ?? 20) - 20,
+              ),
+          project_id: projectID,
           kind: "image",
           revision: 1,
         },
@@ -309,7 +312,7 @@ function Fixture() {
                     projectID={projectID}
                     canvasPresentation
                     onClose={() => setPicker(null)}
-                    onAdd={() => {}}
+                    onAdd={() => setPicker(null)}
                   />
                 )}
                 {picker === "personal" && (

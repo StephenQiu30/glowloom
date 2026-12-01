@@ -865,6 +865,44 @@ export class CanvasYjsLiveSession {
       ? null
       : (this.session?.confirmed.epoch ?? null);
 
+  /** A result can be read only while its original canvas can still accept it. */
+  beginResultRead(checkTarget?: () => void, ownerSignal?: AbortSignal) {
+    const epoch = this.getDocumentEpoch();
+    const controller = new AbortController();
+    const local = ownerSignal
+      ? AbortSignal.any([controller.signal, ownerSignal])
+      : controller.signal;
+    const { signal } = this.requestContext.withSignal(local);
+    const check = () => {
+      signal.throwIfAborted();
+      const view = this.getSnapshot();
+      if (
+        !epoch ||
+        this.getDocumentEpoch() !== epoch ||
+        !view.writable ||
+        view.migration
+      )
+        throw problem("画布已变化或当前不可编辑，请重新确认采用");
+      checkTarget?.();
+    };
+    check();
+    const unsubscribe = this.subscribe(() => {
+      try {
+        check();
+      } catch (error) {
+        controller.abort(error);
+      }
+    });
+    return {
+      signal,
+      check,
+      release() {
+        unsubscribe();
+        controller.abort();
+      },
+    };
+  }
+
   private retainedDirectorEdits = new Map<string, API.DirectorConfig>();
   retainedDirector = (nodeID: string) => {
     const draft = this.retainedDirectorEdits.get(nodeID);

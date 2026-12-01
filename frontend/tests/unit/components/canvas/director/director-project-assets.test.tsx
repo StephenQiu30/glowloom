@@ -60,9 +60,16 @@ function mount() {
   };
   return { ...render(<DirectorProjectAssets {...props} />), props, place };
 }
+function receipt(current = asset) {
+  return {
+    asset: current,
+    url: "https://example.invalid/model.glb",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  };
+}
 beforeEach(() => {
   mocks.list.mockResolvedValue(page());
-  mocks.preview.mockResolvedValue({ asset });
+  mocks.preview.mockResolvedValue(receipt());
 });
 afterEach(() => {
   cleanup();
@@ -163,11 +170,11 @@ it("a list retry does not cancel an independent asset selection", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "重试" }));
   await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3));
   expect(signal.aborted).toBe(false);
-  await act(async () => preview.resolve({ asset }));
-  expect(place).toHaveBeenCalledOnce();
+  await act(async () => preview.resolve(receipt()));
+  expect(place).toHaveBeenCalledTimes(1);
 });
 it("rejects changed asset revisions before placement", async () => {
-  mocks.preview.mockResolvedValue({ asset: { ...asset, revision: 2 } });
+  mocks.preview.mockResolvedValue(receipt({ ...asset, revision: 2 }));
   const { place } = mount();
   fireEvent.click(await screen.findByRole("button", { name: /场景模型/ }));
   await screen.findByRole("alert");
@@ -221,7 +228,7 @@ it("does not dispatch a queued or newly keyed search from the retired library", 
     });
     rerender(<DirectorProjectAssets {...props} search="切换后" />);
     await act(async () => vi.advanceTimersByTimeAsync(200));
-    expect(mocks.list).toHaveBeenCalledOnce();
+    expect(mocks.list).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }

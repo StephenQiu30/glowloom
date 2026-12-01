@@ -3,7 +3,8 @@ import {
   applyCanvasOperationResult,
   canvasOperationTarget,
 } from "@/components/canvas/lib/canvas-operation-result";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { getRequestContext } from "@/lib/request";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { Task } from "@/components/generation/contracts";
 const preview = vi.hoisted(() => vi.fn());
@@ -59,14 +60,21 @@ function setup(existing = false) {
   const change = vi.fn((next) => {
     state.document = next;
   });
+  const listeners = new Set<() => void>();
   const client = {
+    beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
+    requestContext: getRequestContext(),
     getSnapshot: () => state,
     getDocumentEpoch: () => "epoch",
     canAccept: () => true,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     change,
     waitForSaved: async (check: () => void) => check(),
   } as unknown as CanvasYjsLiveSession;
-  return { state, client, change };
+  return { state, client, change, emit: () => listeners.forEach((fn) => fn()) };
 }
 beforeEach(() => {
   preview.mockReset().mockResolvedValue({
@@ -79,12 +87,67 @@ beforeEach(() => {
       height: 540,
     },
     url: "https://example.com/result.png",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
   });
+});
+it("任一结果预览回执已过期时取消同批读取，保留原节点", async () => {
+  const { client, change } = setup();
+  let siblingSignal: AbortSignal | undefined;
+  preview
+    .mockResolvedValueOnce({
+      asset: { id: aid, project_id: pid, kind: "image", revision: 1 },
+      url: "https://example.com/result.png",
+      expires_at: "2000-01-01T00:00:00Z",
+    })
+    .mockImplementationOnce((_params, options) => {
+      siblingSignal = options?.signal;
+      return new Promise(() => {});
+    });
+  const result = applyCanvasOperationResult(client, pid, cid, nid, {
+    ...task,
+    outputs: [
+      ...task.outputs!,
+      { kind: "image", moderation_status: "passed", media_asset_id: nid },
+    ],
+  });
+  await expect(result).rejects.toThrow();
+  expect(siblingSignal?.aborted).toBe(true);
+  expect(change).not.toHaveBeenCalled();
+});
+it("整批读取结束时拒绝已经过期的先到回执", async () => {
+  const { client, change } = setup();
+  const epoch = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(epoch);
+  const last = Promise.withResolvers<API.Preview>();
+  const receipt = (id: string, expiresAt: number) => ({
+    asset: { id, project_id: pid, kind: "image", revision: 1 },
+    url: "https://example.invalid/result.png",
+    expires_at: new Date(expiresAt).toISOString(),
+  });
+  try {
+    preview
+      .mockResolvedValueOnce(receipt(aid, epoch + 1000))
+      .mockReturnValueOnce(last.promise);
+    const result = applyCanvasOperationResult(client, pid, cid, nid, {
+      ...task,
+      outputs: [
+        ...task.outputs!,
+        { kind: "image", moderation_status: "passed", media_asset_id: nid },
+      ],
+    });
+    await Promise.resolve();
+    clock.mockReturnValue(epoch + 2000);
+    last.resolve(receipt(nid, epoch + 10_000));
+    await expect(result).rejects.toThrow("生成素材不可用");
+    expect(change).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });
 it("已审核结果直接写回原节点，并采用结果宽高比", async () => {
   const { client, state, change } = setup();
   await applyCanvasOperationResult(client, pid, cid, nid, task);
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
   expect(state.document.nodes[0].height).toBe(320);
   expect(state.document.nodes[0].width).toBeCloseTo(426.666);
   expect(state.document.nodes[0].id).toBe(nid);
@@ -95,7 +158,7 @@ it("已审核结果直接写回原节点，并采用结果宽高比", async () =
     aid,
   );
   await applyCanvasOperationResult(client, pid, cid, nid, task);
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
 });
 it("本次提交可替换已有结果，刷新恢复的任务不会覆盖现有素材", async () => {
   const { client, change } = setup(true);
@@ -114,12 +177,12 @@ it("本次提交可替换已有结果，刷新恢复的任务不会覆盖现有�
     task,
     canvasOperationTarget(client, nid),
   );
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
 });
 it.each(["输入", "素材", "删除", "只读"])(
   "查询结果期间%s变化不会被覆盖",
   async (kind) => {
-    const { client, state, change } = setup();
+    const { client, state, change, emit } = setup();
     let done!: (v: unknown) => void;
     preview.mockReturnValue(
       new Promise((r) => {
@@ -147,9 +210,12 @@ it.each(["输入", "素材", "删除", "只读"])(
       ];
     if (kind === "删除") state.document.nodes = [];
     if (kind === "只读") state.writable = false;
+    emit();
+    expect(preview.mock.calls[0][1]?.signal?.aborted).toBe(true);
     done({
       asset: { id: aid, project_id: pid, kind: "image", revision: 1 },
       url: "https://example.com/result.png",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
     });
     await expect(pending).rejects.toThrow();
     expect(change).not.toHaveBeenCalled();
@@ -191,7 +257,7 @@ it("文字生成在原节点显示正文，旧文本列表不覆盖新结果", a
     },
     canvasOperationTarget(client, nid),
   );
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
   expect(state.document.nodes[0].metadata).toMatchObject({
     content: "新的正文",
     texts: undefined,
@@ -216,7 +282,7 @@ it("本次结果写入的服务端修订确认不会被误报为并发覆盖", a
       canvasOperationTarget(client, nid),
     ),
   ).resolves.toBeUndefined();
-  expect(change).toHaveBeenCalledOnce();
+  expect(change).toHaveBeenCalledTimes(1);
 });
 
 it("批量图片按序一次写入，任一素材无权访问时不写入部分结果", async () => {
@@ -242,7 +308,8 @@ it("批量图片按序一次写入，任一素材无权访问时不写入部分�
       width: 720,
       height: 540,
     },
-    url: "/media/" + asset_id,
+    url: "https://example.invalid/media/" + asset_id,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
   }));
   await applyCanvasOperationResult(client, pid, cid, nid, batch);
   expect(
@@ -250,8 +317,11 @@ it("批量图片按序一次写入，任一素材无权访问时不写入部分�
   ).toEqual([aid, second]);
   expect(
     state.document.nodes[0].metadata?.images?.map((i) => i.content),
-  ).toEqual(["/media/" + aid, "/media/" + second]);
-  expect(change).toHaveBeenCalledOnce();
+  ).toEqual([
+    "https://example.invalid/media/" + aid,
+    "https://example.invalid/media/" + second,
+  ]);
+  expect(change).toHaveBeenCalledTimes(1);
 });
 
 it("adopts explicitly unreviewed bounded text but rejects a truncated preview", async () => {

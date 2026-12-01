@@ -11,21 +11,31 @@ export type ProjectPreviewSelection = {
   allowDevelopmentURL?: boolean;
 };
 
+function checkPreviewSignal(signal: RequestOptions["signal"]) {
+  if (signal?.aborted)
+    throw new DOMException("项目素材读取已取消", "AbortError");
+}
+
 export async function readProjectMediaPreview(
   projectID: string,
   assetID: string,
   signal?: RequestOptions["signal"],
   { expected, allowDevelopmentURL }: ProjectPreviewSelection = {},
 ) {
+  checkPreviewSignal(signal);
   const value = await getMediaPreview(
     { pid: projectID, asset_id: assetID },
     { signal },
   );
+  checkPreviewSignal(signal);
   const asset = value.asset;
   if (
     asset?.project_id !== projectID ||
     (expected &&
       (asset.kind !== expected.kind ||
+        typeof asset.revision !== "number" ||
+        !Number.isSafeInteger(asset.revision) ||
+        asset.revision < 1 ||
         (expected.revision !== undefined &&
           asset.revision !== expected.revision)))
   )
@@ -40,6 +50,13 @@ export async function readProjectMediaPreview(
 export type ProjectPreviewGrant = Awaited<
   ReturnType<typeof readProjectMediaPreview>
 >;
+
+export function requireLiveProjectMediaPreview(
+  grant: Pick<ProjectPreviewGrant, "expiresAt">,
+) {
+  if (grant.expiresAt <= Date.now()) throw new RequestError("invalid_receipt");
+}
+
 const contexts = new WeakMap<
   RequestContext,
   Map<string, ReturnType<typeof createEntry>>

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createCanvasAssistantAdoption } from "@/components/canvas/assistant/canvas-assistant-adoption";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { getRequestContext } from "@/lib/request";
 const api = vi.hoisted(() => ({ operation: vi.fn(), media: vi.fn() }));
 vi.mock("@/api/operations", () => ({ getOperation: api.operation }));
 vi.mock("@/api/media", () => ({ getMediaPreview: api.media }));
@@ -17,9 +18,16 @@ function client() {
     showImageInfo: false,
   };
   let epoch = "epoch-1";
+  const listeners = new Set<() => void>();
   const port = {
-    getSnapshot: () => ({ document: graph }),
+    beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
+    requestContext: getRequestContext(),
+    getSnapshot: () => ({ document: graph, writable: true, migration: false }),
     getDocumentEpoch: () => epoch,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     canAccept: vi.fn(() => true),
     change: vi.fn((next: CanvasEditorState) => {
       graph = next;
@@ -35,6 +43,7 @@ function client() {
     graph: () => graph,
     epoch: (value: string) => {
       epoch = value;
+      listeners.forEach((listener) => listener());
     },
   };
 }
@@ -62,7 +71,7 @@ describe("assistant adoption preserves save and epoch ownership", () => {
     await adopt.adoptText(operation, output);
     expect(c.graph().nodes).toHaveLength(1);
     expect(c.graph().nodes[0]?.metadata?.content).toBe("Verified text");
-    expect(c.mocks.waitForSaved).toHaveBeenCalledOnce();
+    expect(c.mocks.waitForSaved).toHaveBeenCalledTimes(1);
   });
   it("keeps one node when an unknown save is retried", async () => {
     const c = client(),
@@ -73,8 +82,8 @@ describe("assistant adoption preserves save and epoch ownership", () => {
     await adopt.adoptText(operation, output);
     expect(c.graph().nodes).toHaveLength(1);
     expect(c.graph().nodes[0]?.id).toBe(id);
-    expect(api.operation).toHaveBeenCalledOnce();
-    expect(c.mocks.change).toHaveBeenCalledOnce();
+    expect(api.operation).toHaveBeenCalledTimes(1);
+    expect(c.mocks.change).toHaveBeenCalledTimes(1);
   });
   it("rejects an old asynchronous result after epoch restoration", async () => {
     const c = client(),
@@ -110,6 +119,7 @@ describe("assistant adoption preserves save and epoch ownership", () => {
     api.media.mockResolvedValue({
       asset: { id: output, project_id: operation, kind: "image", revision: 3 },
       url: "https://example.invalid/asset.png",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
     });
     await expect(adopt.adoptMedia(output, "image")).rejects.toThrow();
     expect(c.graph().nodes).toHaveLength(0);
@@ -123,10 +133,27 @@ describe("assistant adoption preserves save and epoch ownership", () => {
         height: 1024,
       },
       url: "https://example.invalid/asset.png",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
     });
     await adopt.adoptMedia(output, "image");
     expect(c.graph().nodes[0]?.documentData?.fileReferences?.[0]?.version).toBe(
       "3",
     );
+  });
+  it("aborts an in-flight media receipt when the canvas changes epoch", async () => {
+    const c = client();
+    const pending = Promise.withResolvers<API.Preview>();
+    api.media.mockReturnValueOnce(pending.promise);
+    const adoption = createCanvasAssistantAdoption(c.port, project);
+    const result = adoption.adoptMedia(output, "image");
+    c.epoch("epoch-2");
+    expect(api.media.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    pending.resolve({
+      asset: { id: output, project_id: project, kind: "image", revision: 1 },
+      url: "https://example.invalid/asset.png",
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    });
+    await expect(result).rejects.toThrow("画布已变化");
+    expect(c.mocks.change).not.toHaveBeenCalled();
   });
 });

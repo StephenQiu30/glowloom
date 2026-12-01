@@ -61,7 +61,6 @@ export function AssetPickerModal({
   sourceFiles,
   onSourceFilesComplete,
 }: Props) {
-  const request = useRef<AbortController | null>(null);
   const epochReader = useRef(getDocumentEpoch);
   useEffect(() => {
     epochReader.current = getDocumentEpoch;
@@ -83,7 +82,6 @@ export function AssetPickerModal({
     };
     return () => {
       opened.current.active = false;
-      request.current?.abort();
     };
   }, [open, projectId]);
   function stillCurrent() {
@@ -123,26 +121,12 @@ export function AssetPickerModal({
         initialUpload={initialUpload}
         canvasPresentation
         onClose={onClose}
-        onAdd={async (assets) => {
+        onAdd={(assets, urls) => {
           if (!stillCurrent())
             throw new Error("画布或创作空间已变化，请关闭选择器后重新添加。");
-          request.current?.abort();
-          const controller = new AbortController();
-          request.current = controller;
-          const scope = getScopeGeneration();
-          const session = getSessionGeneration();
-          const payloads = await Promise.all(
-            assets.map((asset) =>
-              canvasAssetPayload(projectId, asset, controller.signal),
-            ),
+          const payloads = assets.map((asset) =>
+            canvasAssetPayload(asset, urls?.get(asset.id!)),
           );
-          if (
-            !stillCurrent() ||
-            controller.signal.aborted ||
-            scope !== getScopeGeneration() ||
-            session !== getSessionGeneration()
-          )
-            return;
           payloads.forEach((payload) => onInsert(payload));
           onClose();
         }}

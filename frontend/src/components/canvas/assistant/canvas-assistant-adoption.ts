@@ -1,5 +1,6 @@
 import { getOperation } from "@/api/operations";
-import { getMediaPreview } from "@/api/media";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import { RequestError } from "@/lib/request";
 import { requireTask } from "@/components/generation/contracts";
 import { canonical } from "@/components/generation/draft-save";
 import type { CanvasYjsLiveSession } from "../yjs-live-session";
@@ -38,7 +39,9 @@ export function createCanvasAssistantAdoption(
     });
   async function run(
     key: string,
-    load: () => Promise<(node: CanvasNodeData) => CanvasNodeData>,
+    load: (
+      signal: AbortSignal,
+    ) => Promise<(node: CanvasNodeData) => CanvasNodeData>,
     kind: "text" | "image" | "video" | "audio",
   ) {
     const epoch = client.getDocumentEpoch();
@@ -60,7 +63,19 @@ export function createCanvasAssistantAdoption(
     };
     const flight = (async () => {
       if (!owned.nodeID) {
-        const update = await load();
+        const read = client.beginResultRead();
+        let update;
+        try {
+          update = await load(read.signal);
+          read.check();
+        } catch (error) {
+          read.signal.throwIfAborted();
+          if (error instanceof RequestError && error.code === "invalid_receipt")
+            throw new Error("结果素材不可用", { cause: error });
+          throw error;
+        } finally {
+          read.release();
+        }
         const graph = current(epoch);
         const right = graph.nodes.reduce(
           (x, n) => Math.max(x, n.position.x + n.width),
@@ -96,9 +111,12 @@ export function createCanvasAssistantAdoption(
     adoptText: (operationID: string, outputID: string) =>
       run(
         `text/${operationID}/${outputID}`,
-        async () => {
+        async (signal) => {
           const task = requireTask(
-            await getOperation({ id: operationID, project_id: projectID }),
+            await getOperation(
+              { id: operationID, project_id: projectID },
+              { signal },
+            ),
             projectID,
           );
           const output = task.outputs?.find((o) => o.id === outputID);
@@ -127,21 +145,13 @@ export function createCanvasAssistantAdoption(
         return Promise.reject(new Error("不支持此结果类型"));
       return run(
         `media/${kind}/${assetID}`,
-        async () => {
-          const preview = await getMediaPreview({
-            pid: projectID,
-            asset_id: assetID,
-          });
-          const asset = preview.asset;
-          if (
-            asset?.id !== assetID ||
-            asset.project_id !== projectID ||
-            asset.kind !== kind ||
-            !Number.isSafeInteger(asset.revision) ||
-            asset.revision! < 1 ||
-            !preview.url
-          )
-            throw new Error("结果素材不可用");
+        async (signal) => {
+          const { asset, url } = await readProjectMediaPreview(
+            projectID,
+            assetID,
+            signal,
+            { expected: { kind } },
+          );
           return (node) =>
             replaceCanvasNodeAsset(
               node,
@@ -151,7 +161,7 @@ export function createCanvasAssistantAdoption(
                     title: node.title,
                     fileId: assetID,
                     fileVersion: String(asset.revision),
-                    dataUrl: preview.url!,
+                    dataUrl: url,
                     width: asset.width,
                     height: asset.height,
                   }
@@ -160,7 +170,7 @@ export function createCanvasAssistantAdoption(
                     title: node.title,
                     fileId: assetID,
                     fileVersion: String(asset.revision),
-                    url: preview.url!,
+                    url,
                   },
             );
         },

@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
 import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
 import { serviceGraph } from "@/components/canvas/service-graph";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { getRequestContext } from "@/lib/request";
 const captured = vi.hoisted(() => ({
   props: null as Parameters<typeof RichGeneration>[0] | null,
   get: vi.fn(),
@@ -68,10 +69,13 @@ function setup(
     return dto;
   });
   const changeInput = vi.fn().mockReturnValue(true);
-  const prepareInput = vi
-    .fn()
-    .mockResolvedValue({ kind: "canvas_input", node_id: nodeID });
+  const prepareInput = vi.fn().mockResolvedValue({
+    kind: "canvas_input",
+    node_id: nodeID,
+  });
   const client = {
+    beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
+    requestContext: getRequestContext(),
     changeInput,
     prepareInput,
     subscribe: () => () => {},
@@ -81,7 +85,7 @@ function setup(
     change: changed,
     waitForSaved,
   } as unknown as CanvasYjsLiveSession;
-  render(
+  const view = render(
     <CanvasGenerationPanel
       client={client}
       nodeID={nodeID}
@@ -90,7 +94,14 @@ function setup(
       onOperationReady={onOperationReady}
     />,
   );
-  return { state, changed, waitForSaved, changeInput, prepareInput };
+  return {
+    state,
+    changed,
+    waitForSaved,
+    changeInput,
+    prepareInput,
+    unmount: view.unmount,
+  };
 }
 
 it("生成时保存编辑器展示的完整输入，写入失败则不能用旧版本报价", async () => {
@@ -108,7 +119,7 @@ it("生成时保存编辑器展示的完整输入，写入失败则不能用旧�
   expect(prepareInput).not.toHaveBeenCalled();
   await expect(owner.flush(draft)).resolves.toMatchObject({ node_id: nodeID });
   expect(changeInput).toHaveBeenLastCalledWith(nodeID, draft, true);
-  expect(prepareInput).toHaveBeenCalledOnce();
+  expect(prepareInput).toHaveBeenCalledTimes(1);
 });
 
 it("正式生成回执绑定当前节点供节点内读取，保留原始操作身份", () => {
@@ -231,12 +242,12 @@ it("adopts a checked text result into the same resource only after durable save"
   captured.get.mockResolvedValue(textResult());
   const { state, changed, waitForSaved } = setup();
   await captured.props!.onAdoptText!(operationID, outputID);
-  expect(captured.get).toHaveBeenCalledWith({
-    id: operationID,
-    project_id: projectID,
-  });
-  expect(changed).toHaveBeenCalledOnce();
-  expect(waitForSaved).toHaveBeenCalledOnce();
+  expect(captured.get).toHaveBeenCalledWith(
+    { id: operationID, project_id: projectID },
+    { signal: expect.any(AbortSignal) },
+  );
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(waitForSaved).toHaveBeenCalledTimes(1);
   expect(state.document.nodes[0]).toMatchObject({
     id: nodeID,
     type: "text",
@@ -287,7 +298,8 @@ it("requires a fixed-version same-project media result", async () => {
   const { changed } = setup("image");
   captured.preview.mockResolvedValue({
     asset: { id: outputID, project_id: canvasID, kind: "image", revision: 1 },
-    url: "/preview",
+    url: "https://example.invalid/preview",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
   });
   await expect(captured.props!.onAdopt!(outputID, "image")).rejects.toThrow(
     "不可用",
@@ -302,13 +314,30 @@ it("requires a fixed-version same-project media result", async () => {
       width: 640,
       height: 480,
     },
-    url: "/preview",
+    url: "https://example.invalid/preview",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
   });
   await captured.props!.onAdopt!(outputID, "image");
-  expect(changed).toHaveBeenCalledOnce();
+  expect(changed).toHaveBeenCalledTimes(1);
   expect(
     changed.mock.calls[0][0].nodes[0].documentData.fileReferences[0],
   ).toMatchObject({ fileId: outputID, version: "3" });
+});
+
+it("cancels manual media adoption before writing when its panel unmounts", async () => {
+  const { changed, unmount } = setup("image");
+  const pending = Promise.withResolvers<API.Preview>();
+  captured.preview.mockReturnValueOnce(pending.promise);
+  const adoption = captured.props!.onAdopt!(outputID, "image");
+  unmount();
+  expect(captured.preview.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+  pending.resolve({
+    asset: { id: outputID, project_id: projectID, kind: "image", revision: 1 },
+    url: "https://example.invalid/preview",
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+  });
+  await expect(adoption).rejects.toMatchObject({ name: "AbortError" });
+  expect(changed).not.toHaveBeenCalled();
 });
 
 it("rejects an operation receipt arriving after a same-node history restore", async () => {
@@ -322,6 +351,6 @@ it("rejects an operation receipt arriving after a same-node history restore", as
   const adoption = captured.props!.onAdoptText!(operationID, outputID);
   state.epoch = "epoch-restored";
   resolve(textResult());
-  await expect(adoption).rejects.toThrow("节点结果已变化");
+  await expect(adoption).rejects.toThrow("画布已变化");
   expect(changed).not.toHaveBeenCalled();
 });

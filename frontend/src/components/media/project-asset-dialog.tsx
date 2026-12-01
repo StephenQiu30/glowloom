@@ -62,12 +62,12 @@ import { AppCard as Card } from "@/components/shared-ui/card";
 
 import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  getMediaPreview,
-  getMediaLibraryItem,
-  listMediaLibrary,
-} from "@/api/media";
+import { getMediaLibraryItem, listMediaLibrary } from "@/api/media";
 import { ProjectMediaPreview } from "@/components/media/project-media";
+import {
+  readProjectMediaPreview,
+  requireLiveProjectMediaPreview,
+} from "@/components/media/project-preview";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import { captureRequestContext, RequestError } from "@/lib/request";
 import "./project-asset-dialog.css";
@@ -111,7 +111,10 @@ export function ProjectAssetDialog({
   initialTab?: "assets" | "subjects";
   initialKind?: string;
   onClose: () => void;
-  onAdd: (assets: API.AssetSummary[]) => void | Promise<void>;
+  onAdd: (
+    assets: API.AssetSummary[],
+    urls?: ReadonlyMap<string, string>,
+  ) => void | Promise<void>;
   ownerSignal?: AbortSignal;
   reference?: boolean;
   allowDocumentSelection?: boolean;
@@ -438,32 +441,42 @@ export function ProjectAssetDialog({
                               "素材权限或版本已变化，请重新选择。",
                             );
                           return {
-                            ...current,
-                            project_id: projectID,
-                            width: current.width ?? undefined,
-                            height: current.height ?? undefined,
-                            duration_ms: current.duration_ms ?? undefined,
+                            asset: {
+                              ...current,
+                              project_id: projectID,
+                              width: current.width ?? undefined,
+                              height: current.height ?? undefined,
+                              duration_ms: current.duration_ms ?? undefined,
+                            },
                           };
                         }
-                        const result = await getMediaPreview(
-                          { pid: projectID, asset_id: asset.id! },
-                          { signal },
-                        );
-                        if (
-                          !result.asset ||
-                          result.asset.id !== asset.id ||
-                          result.asset.project_id !== projectID ||
-                          result.asset.kind !== asset.kind ||
-                          !Number.isSafeInteger(result.asset.revision) ||
-                          result.asset.revision! < 1 ||
-                          result.asset.revision !== asset.revision
-                        )
+                        if (!asset.id || !asset.kind || asset.revision == null)
                           throw new Error("素材权限或版本已变化，请重新选择。");
-                        return result.asset;
+                        return readProjectMediaPreview(
+                          projectID,
+                          asset.id,
+                          signal,
+                          {
+                            expected: {
+                              kind: asset.kind,
+                              revision: asset.revision,
+                            },
+                          },
+                        );
                       }),
                     );
                     if (!isCurrent()) return;
-                    await onAdd(verified);
+                    const urls = new Map<string, string>();
+                    for (const item of verified) {
+                      if ("expiresAt" in item && item.asset.id) {
+                        requireLiveProjectMediaPreview(item);
+                        urls.set(item.asset.id, item.url);
+                      }
+                    }
+                    await onAdd(
+                      verified.map((item) => item.asset),
+                      urls,
+                    );
                   } else if (
                     tab === "subjects" &&
                     unifiedSubject &&
@@ -491,14 +504,20 @@ export function ProjectAssetDialog({
                   if (isCurrent())
                     setConfirmError(
                       error instanceof RequestError
-                        ? readErrorMessage(error)
+                        ? tab === "assets" && error.code === "invalid_receipt"
+                          ? "素材权限或版本已变化，请重新选择。"
+                          : readErrorMessage(error)
                         : error instanceof Error
                           ? error.message
                           : "素材暂不可用，请重试。",
                     );
                 } finally {
-                  confirmLock.current = false;
-                  if (isCurrent()) setConfirming(false);
+                  controller.abort();
+                  if (confirmRequest.current === controller) {
+                    confirmRequest.current = null;
+                    confirmLock.current = false;
+                    if (dialogContext.isCurrent()) setConfirming(false);
+                  }
                 }
               }}
             >

@@ -3,6 +3,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import {
   useCallback,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +11,8 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
-import { getMediaPreview } from "@/api/media";
+import { readProjectMediaPreview } from "@/components/media/project-preview";
+import { RequestError } from "@/lib/request";
 import { getOperation } from "@/api/operations";
 import {
   emptyPromptDraft,
@@ -86,6 +88,20 @@ export function CanvasGenerationPanel({
   const editor = useRef<ComposerSession | null>(null);
   const motionButton = useRef<HTMLButtonElement>(null);
   const reportedOperation = useRef<string | null>(null);
+  const resultOwner = useRef<{
+    controller: AbortController;
+    client: CanvasYjsLiveSession;
+    nodeID: string;
+    projectID: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    resultOwner.current = { controller, client, nodeID, projectID };
+    return () => {
+      resultOwner.current = null;
+      controller.abort();
+    };
+  }, [client, nodeID, projectID]);
   const operationReady = useCallback(
     (operationID: string) => {
       if (reportedOperation.current === operationID) return;
@@ -199,17 +215,45 @@ export function CanvasGenerationPanel({
       throw new Error("结果目标已删除或不可编辑");
     return canonical({
       epoch,
+      type: current.type,
       text: current.metadata?.richText ?? current.metadata?.content ?? "",
       files: current.documentData?.fileReferences ?? [],
     });
   };
-  const apply = async (
-    before: string,
-    update: (current: NonNullable<typeof node>) => NonNullable<typeof node>,
+  const adoptResult = async (
+    load: (
+      signal: AbortSignal,
+    ) => Promise<
+      (current: NonNullable<typeof node>) => NonNullable<typeof node>
+    >,
   ) => {
+    const owner = resultOwner.current;
+    if (
+      !owner ||
+      owner.client !== client ||
+      owner.nodeID !== nodeID ||
+      owner.projectID !== projectID
+    )
+      throw new Error("采用入口已关闭，请重新打开节点");
+    const before = resultIdentity();
+    const read = client.beginResultRead(() => {
+      if (resultIdentity() !== before)
+        throw new Error("节点结果已变化，请重新确认采用");
+    }, owner.controller.signal);
+    let update;
+    try {
+      update = await load(read.signal);
+      read.check();
+    } catch (error) {
+      read.signal.throwIfAborted();
+      if (error instanceof RequestError && error.code === "invalid_receipt")
+        throw new Error("结果素材不可用", { cause: error });
+      throw error;
+    } finally {
+      read.release();
+    }
     const graph = client.getSnapshot().document;
-    if (!graph || resultIdentity() !== before)
-      throw new Error("节点结果已变化，请重新确认采用");
+    if (!graph) throw new Error("节点结果已变化，请重新确认采用");
     const next = {
       ...graph,
       nodes: graph.nodes.map((item) =>
@@ -284,69 +328,67 @@ export function CanvasGenerationPanel({
         onAdopt={async (assetID, kind) => {
           if (kind !== capability || kind === "text")
             throw new Error("结果类型与节点不一致");
-          const before = resultIdentity();
-          const preview = await getMediaPreview({
-            pid: projectID,
-            asset_id: assetID,
+          await adoptResult(async (signal) => {
+            const { asset, url } = await readProjectMediaPreview(
+              projectID,
+              assetID,
+              signal,
+              { expected: { kind } },
+            );
+            return (current) =>
+              replaceCanvasNodeAsset(
+                current,
+                kind === "image"
+                  ? {
+                      kind,
+                      title: current.title,
+                      fileId: assetID,
+                      fileVersion: String(asset.revision),
+                      dataUrl: url,
+                      width: asset.width,
+                      height: asset.height,
+                    }
+                  : {
+                      kind: kind as "video" | "audio",
+                      title: current.title,
+                      fileId: assetID,
+                      fileVersion: String(asset.revision),
+                      url,
+                    },
+              );
           });
-          const asset = preview.asset;
-          if (
-            asset?.id !== assetID ||
-            asset.project_id !== projectID ||
-            asset.kind !== kind ||
-            !asset.revision ||
-            !preview.url
-          )
-            throw new Error("结果素材不可用");
-          await apply(before, (current) =>
-            replaceCanvasNodeAsset(
-              current,
-              kind === "image"
-                ? {
-                    kind,
-                    title: current.title,
-                    fileId: assetID,
-                    fileVersion: String(asset.revision),
-                    dataUrl: preview.url!,
-                    width: asset.width,
-                    height: asset.height,
-                  }
-                : {
-                    kind: kind as "video" | "audio",
-                    title: current.title,
-                    fileId: assetID,
-                    fileVersion: String(asset.revision),
-                    url: preview.url!,
-                  },
-            ),
-          );
         }}
         onAdoptText={async (operationID, outputID) => {
           if (capability !== "text") throw new Error("此节点不能采用文字结果");
-          const before = resultIdentity();
-          const task = requireTask(
-            await getOperation({ id: operationID, project_id: projectID }),
-            projectID,
-          );
-          const output = task.outputs?.find((item) => item.id === outputID);
-          if (
-            task.status !== "completed" ||
-            output?.kind !== "json" ||
-            output.moderation_status !== "passed" ||
-            !output.text
-          )
-            throw new Error("文字结果尚未就绪");
-          await apply(before, (current) => ({
-            ...current,
-            metadata: {
-              ...current.metadata,
-              content: output.text!,
-              richText: {
-                schemaVersion: 1,
-                content: textToDocument(output.text!),
+          await adoptResult(async (signal) => {
+            const task = requireTask(
+              await getOperation(
+                { id: operationID, project_id: projectID },
+                { signal },
+              ),
+              projectID,
+            );
+            const output = task.outputs?.find((item) => item.id === outputID);
+            if (
+              task.status !== "completed" ||
+              output?.kind !== "json" ||
+              output.moderation_status !== "passed" ||
+              !output.text
+            )
+              throw new Error("文字结果尚未就绪");
+            const text = output.text;
+            return (current) => ({
+              ...current,
+              metadata: {
+                ...current.metadata,
+                content: text,
+                richText: {
+                  schemaVersion: 1,
+                  content: textToDocument(text),
+                },
               },
-            },
-          }));
+            });
+          });
         }}
       />
     </div>

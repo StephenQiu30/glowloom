@@ -11,9 +11,9 @@ import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-o
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { applyCanvasOperationResult } from "@/components/canvas/lib/canvas-operation-result";
 import { serviceGraph } from "@/components/canvas/service-graph";
-import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
+import { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import { installDevelopmentTransport } from "@/lib/development-transport";
-import { setCreationScope } from "@/lib/request";
+import { getRequestContext, setCreationScope } from "@/lib/request";
 import "../../src/app/globals.css";
 
 const pid = "11111111-1111-4111-8111-111111111111",
@@ -67,11 +67,14 @@ installDevelopmentTransport({
           width: 720,
           height: 540,
         },
-        url:
+        url: new URL(
           kind === "image"
             ? imageURL
             : "/tests/browser/fixtures/generation-result." +
-              (kind === "video" ? "mp4" : "wav"),
+                (kind === "video" ? "mp4" : "wav"),
+          location.origin,
+        ).href,
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
       };
     if (url.includes("/files/") || url.includes("/media/"))
       return { url: imageURL, revision: "1", file_id: aid };
@@ -115,6 +118,9 @@ function Fixture() {
     state.current = graph;
   }, [graph]);
   const client = useRef({
+    beginResultRead: CanvasYjsLiveSession.prototype.beginResultRead,
+    requestContext: getRequestContext(),
+    subscribe: () => () => {},
     getSnapshot: () => ({
       document: state.current,
       writable: true,
