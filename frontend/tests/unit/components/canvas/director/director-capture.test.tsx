@@ -5,7 +5,14 @@ import {
 } from "@/components/canvas-editor/director/director-workspaces.ts";
 import { createElement, type ImgHTMLAttributes } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { getRequestContext, setCreationScope } from "@/lib/request";
 import {
   DirectorCapture,
   DirectorGallery,
@@ -13,6 +20,7 @@ import {
 } from "@/components/canvas-editor/director/director-capture.tsx";
 import {
   emptyDirectorConfig,
+  newDirectorShot,
   type Director,
 } from "@/components/canvas-editor/director/director-model.ts";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
@@ -37,6 +45,7 @@ vi.mock("next/image", () => ({
 }));
 afterEach(() => {
   cleanup();
+  setCreationScope(null);
   vi.resetAllMocks();
   vi.unstubAllGlobals();
 });
@@ -233,6 +242,337 @@ it.each(["epoch", "scene"])(
     expect(f.client.changeDirector).not.toHaveBeenCalled();
   },
 );
+
+function gallery() {
+  setCreationScope("opening-space");
+  const scene = emptyDirectorConfig();
+  const image = output();
+  scene.shots[0].screenshots = [image];
+  scene.shots.push(newDirectorShot(scene.cameras[0].id));
+  let epoch = "opening-epoch";
+  let writable = true;
+  let document = {
+    nodes: [
+      {
+        id: nodeID,
+        position: { x: 0, y: 0 },
+        width: 300,
+        serviceData: { config: { director: scene } },
+      },
+    ],
+    edges: [],
+  };
+  const listeners = new Set<() => void>();
+  const client = {
+    getDocumentEpoch: () => epoch,
+    getSnapshot: () => ({ writable, document }),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    change: vi.fn((next: typeof document) => {
+      document = next;
+    }),
+    waitForSavedSnapshot: vi.fn<CanvasYjsLiveSession["waitForSavedSnapshot"]>(
+      async () => ({ document: { revision: "2" }, graphHash: "accepted" }),
+    ),
+  };
+  const scope = {
+    context: getRequestContext(),
+    client: client as unknown as CanvasYjsLiveSession,
+    nodeID,
+  };
+  const onChange = vi.fn();
+  const element = (scene: Director) => (
+    <DirectorGallery
+      {...scope}
+      scene={scene}
+      projectID={projectID}
+      disabled={false}
+      onChange={onChange}
+    />
+  );
+  let view = render(element(scene));
+  const open = () =>
+    fireEvent.click(screen.getByRole("button", { name: "镜头素材" }));
+  open();
+  fireEvent.click(screen.getByRole("checkbox", { name: `选择 ${image.name}` }));
+  return {
+    client,
+    open,
+    onChange,
+    reopenWorkspace: () => {
+      view.unmount();
+      view = render(element(scene));
+    },
+    rerenderShot: (index: number) =>
+      view.rerender(
+        element({ ...scene, active_shot_id: scene.shots[index].id }),
+      ),
+    removeAddedNode: () => {
+      document = { ...document, nodes: document.nodes.slice(0, 1) };
+      for (const listener of [...listeners]) listener();
+    },
+    removeShotAsset: () => {
+      const changed = structuredClone(scene);
+      delete changed.shots[0].screenshots;
+      document.nodes[0].serviceData.config.director = changed;
+      for (const listener of [...listeners]) listener();
+    },
+    switchShot: (index: number, rerender = true) => {
+      const selected = { ...scene, active_shot_id: scene.shots[index].id };
+      document.nodes[0].serviceData.config.director = selected;
+      for (const listener of [...listeners]) listener();
+      if (rerender) view.rerender(element(selected));
+    },
+    setEpoch: () => {
+      epoch = "restored-epoch";
+      for (const listener of [...listeners]) listener();
+    },
+    setReadOnly: () => {
+      writable = false;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+}
+
+const previewGrant = () => ({
+  asset: { ...asset(), revision: 2 },
+  url: "https://storage.example.test/image.png?signed=test",
+  expires_at: "2099-01-01T00:00:00Z",
+});
+
+it.each(["关闭弹窗", "切换空间"])("%s 即取消镜头原件下载", async (reason) => {
+  const result = Promise.withResolvers<Blob>();
+  api.downloadMediaOriginal.mockReturnValue(result.promise);
+  const { open } = gallery();
+  fireEvent.click(screen.getByRole("button", { name: "下载" }));
+  const signal = api.downloadMediaOriginal.mock.calls[0][1].signal;
+
+  if (reason === "关闭弹窗")
+    fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  else act(() => setCreationScope("new-space"));
+
+  expect.soft(signal.aborted).toBe(true);
+  expect.soft(screen.queryByRole("dialog")).toBeNull();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click");
+  try {
+    await act(async () => result.resolve(new Blob(["original"])));
+    expect(click).not.toHaveBeenCalled();
+  } finally {
+    click.mockRestore();
+  }
+  if (reason === "切换空间") {
+    open();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } else {
+    open();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "下载" }).disabled,
+    ).toBe(false);
+  }
+});
+
+it("画布换代会取消添加核验，旧回执不得添加画布节点", async () => {
+  const result = Promise.withResolvers<ReturnType<typeof previewGrant>>();
+  api.getMediaPreview.mockReturnValue(result.promise);
+  const { client, setEpoch } = gallery();
+  fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  const signal = api.getMediaPreview.mock.calls[0][1].signal;
+  act(setEpoch);
+  expect.soft(signal.aborted).toBe(true);
+  expect.soft(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => result.resolve(previewGrant()));
+  expect(client.change).not.toHaveBeenCalled();
+});
+
+it("同代次切换镜头会在界面重绘前取消原件下载", async () => {
+  const result = Promise.withResolvers<Blob>();
+  api.downloadMediaOriginal.mockReturnValue(result.promise);
+  const { switchShot } = gallery();
+  fireEvent.click(screen.getByRole("button", { name: "下载" }));
+  const signal = api.downloadMediaOriginal.mock.calls[0][1].signal;
+  act(() => {
+    switchShot(1, false);
+    expect(signal.aborted).toBe(true);
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await act(async () => result.resolve(new Blob(["late original"])));
+});
+
+it("仅界面切换镜头时取消旧弹窗，切回不恢复已取消状态", () => {
+  const { open, rerenderShot } = gallery();
+  act(() => rerenderShot(1));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => rerenderShot(0));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  open();
+  expect(screen.queryByRole("dialog")).not.toBeNull();
+});
+
+it("写权失效只取消添加，镜头素材仍可下载", async () => {
+  const result = Promise.withResolvers<ReturnType<typeof previewGrant>>();
+  api.getMediaPreview.mockReturnValue(result.promise);
+  const { client, setReadOnly } = gallery();
+  fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  const signal = api.getMediaPreview.mock.calls[0][1].signal;
+  act(setReadOnly);
+  expect.soft(signal.aborted).toBe(true);
+  expect
+    .soft(
+      screen.getByRole<HTMLButtonElement>("button", { name: "下载" }).disabled,
+    )
+    .toBe(false);
+  await act(async () => result.resolve(previewGrant()));
+  expect(client.change).not.toHaveBeenCalled();
+});
+
+it("界面重绘前已从镜头移除的素材不能重新绑定或添加", () => {
+  const { onChange, removeShotAsset } = gallery();
+  act(removeShotAsset);
+  fireEvent.click(screen.getByRole("button", { name: "设为封面 机位拍摄" }));
+  fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(api.getMediaPreview).not.toHaveBeenCalled();
+});
+
+it("镜头添加拒绝已到期的项目预览回执", async () => {
+  api.getMediaPreview.mockResolvedValue({
+    ...previewGrant(),
+    expires_at: "2000-01-01T00:00:00Z",
+  });
+  const { client } = gallery();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  });
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "添加到画布" })
+      .disabled,
+  ).toBe(false);
+  expect(client.change).not.toHaveBeenCalled();
+});
+
+it.each(["重开", "切换镜头后重开", "重新进入导演台"])(
+  "%s 重试沿用已添加的节点",
+  async (reopen) => {
+    api.getMediaPreview.mockResolvedValue(previewGrant());
+    const { client, open, switchShot, reopenWorkspace } = gallery();
+    const saved = { document: { revision: "2" }, graphHash: "accepted" };
+    const first = Promise.withResolvers<typeof saved>();
+    client.waitForSavedSnapshot.mockReturnValueOnce(first.promise);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+    });
+    const [, signal, matches] = client.waitForSavedSnapshot.mock.calls[0];
+    const accepted = client.getSnapshot().document.nodes.map((node) => node.id);
+    expect(accepted).toHaveLength(2);
+    expect(matches?.({ nodes: [] })).toBe(false);
+    const dto = {
+      id: accepted[1],
+      node_type: "image",
+      media_ref: { asset_id: assetID },
+      config: {
+        editor: {
+          files: [{ purpose: "CONTENT", fileId: assetID, version: "2" }],
+        },
+      },
+    };
+    expect(
+      matches?.({ nodes: [{ ...dto, media_ref: { asset_id: projectID } }] }),
+    ).toBe(false);
+    expect(
+      matches?.({
+        nodes: [
+          {
+            ...dto,
+            config: {
+              editor: {
+                files: [{ purpose: "CONTENT", fileId: assetID, version: "3" }],
+              },
+            },
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      matches?.({
+        nodes: [
+          {
+            ...dto,
+            config: {
+              editor: {
+                files: [
+                  { purpose: "CONTENT", fileId: assetID, version: "3" },
+                  ...dto.config.editor.files,
+                ],
+              },
+            },
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(matches?.({ nodes: [dto] })).toBe(true);
+    if (reopen === "重开")
+      fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+    else if (reopen === "切换镜头后重开") {
+      act(() => switchShot(1));
+      act(() => switchShot(0));
+    } else reopenWorkspace();
+    expect(signal?.aborted).toBe(true);
+    const newer = previewGrant();
+    api.getMediaPreview.mockResolvedValue({
+      ...newer,
+      asset: { ...newer.asset, revision: 3 },
+    });
+    open();
+    if (reopen !== "重开")
+      fireEvent.click(screen.getByRole("checkbox", { name: "选择 机位拍摄" }));
+    const second = Promise.withResolvers<typeof saved>();
+    client.waitForSavedSnapshot.mockReturnValueOnce(second.promise);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+    });
+    expect(client.waitForSavedSnapshot).toHaveBeenCalledTimes(2);
+    expect(
+      client.waitForSavedSnapshot.mock.calls[1][2]?.({ nodes: [dto] }),
+    ).toBe(true);
+    await act(async () => first.resolve(saved));
+    expect(
+      screen
+        .getByRole("checkbox", { name: "选择 机位拍摄" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await act(async () => second.resolve(saved));
+    expect(client.change).toHaveBeenCalledOnce();
+    expect(client.getSnapshot().document.nodes.map((node) => node.id)).toEqual(
+      accepted,
+    );
+    expect(
+      screen
+        .getByRole("checkbox", { name: "选择 机位拍摄" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  },
+);
+it("已确认节点删除后可以有意再次添加当前版本", async () => {
+  api.getMediaPreview.mockResolvedValue(previewGrant());
+  const { client, removeAddedNode } = gallery();
+  const add = () =>
+    fireEvent.click(screen.getByRole("button", { name: "添加到画布" }));
+  await act(async () => add());
+  const firstID = client.getSnapshot().document.nodes[1].id;
+  act(removeAddedNode);
+  const newer = previewGrant();
+  api.getMediaPreview.mockResolvedValue({
+    ...newer,
+    asset: { ...newer.asset, revision: 3 },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: "选择 机位拍摄" }));
+  await act(async () => add());
+  expect(client.change).toHaveBeenCalledTimes(2);
+  expect(client.getSnapshot().document.nodes[1].id).not.toBe(firstID);
+});
+
 it("rejects a foreign upload result without binding it to the scene", async () => {
   api.uploadMediaAsset.mockResolvedValue({
     asset: { ...asset(), project_id: crypto.randomUUID() },
@@ -294,6 +634,7 @@ it.each([
         <DirectorGallery
           scene={scene}
           projectID={projectID}
+          context={getRequestContext()}
           disabled={false}
           onChange={onChange}
         />,

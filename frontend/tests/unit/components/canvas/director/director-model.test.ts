@@ -172,7 +172,7 @@ it("builds real nonempty Three meshes, including an original geometric mannequin
   }
 });
 
-it("matches Go timestamp normalization without hiding changed capture identities", () => {
+it("matches Go timestamp and legacy image normalization while preserving capture identity and kind", () => {
   const scene = emptyDirectorConfig();
   scene.shots[0].screenshots = [
     {
@@ -180,11 +180,19 @@ it("matches Go timestamp normalization without hiding changed capture identities
       asset_id: crypto.randomUUID(),
       name: "拍摄",
       created_at: "2026-10-29T00:00:00.120Z",
+      kind: "",
     },
   ];
   const accepted = structuredClone(scene);
   accepted.shots[0].screenshots![0].created_at = "2026-10-29T00:00:00.12Z";
+  const [image] = accepted.shots[0].screenshots!;
+  delete image.kind;
   expect(directorFingerprint(accepted)).toBe(directorFingerprint(scene));
+  image.kind = "image";
+  expect(directorFingerprint(accepted)).toBe(directorFingerprint(scene));
+  image.kind = "video";
+  expect(directorFingerprint(accepted)).not.toBe(directorFingerprint(scene));
+  image.kind = "image";
   accepted.shots[0].screenshots![0].asset_id = crypto.randomUUID();
   expect(directorFingerprint(accepted)).not.toBe(directorFingerprint(scene));
 });

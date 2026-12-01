@@ -1189,13 +1189,13 @@ function DirectorWorkspace({
               }}
             />
             <DirectorGallery
-              key={`${scene.mode}:${scene.active_shot_id}`}
               client={client}
               nodeID={nodeID}
               scene={scene}
               projectID={projectID}
+              context={assetContext}
               disabled={readOnly}
-              onChange={(next) => save(next)}
+              onChange={save}
             />
           </>
         )}

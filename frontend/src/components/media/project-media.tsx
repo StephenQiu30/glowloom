@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FileText, ImageIcon, RotateCw } from "lucide-react";
 import { downloadDocumentAsset } from "@/api/media";
 import { DownloadButton } from "./download-button";
@@ -27,12 +27,17 @@ type PreviewProps = {
   playOnOpen?: boolean;
   compact?: boolean;
 };
-export function ProjectMediaPreview(props: PreviewProps) {
-  return (
-    <MediaPreview
-      key={JSON.stringify([props.projectID, props.id, props.kind])}
-      {...props}
-    />
+export function ProjectMediaPreview({
+  owner,
+  ...props
+}: PreviewProps & {
+  owner?: { context: RequestContext; signal: AbortSignal };
+}) {
+  const key = JSON.stringify([props.projectID, props.id, props.kind]);
+  return owner ? (
+    <AuthorizedProjectMedia key={key} {...props} {...owner} />
+  ) : (
+    <MediaPreview key={key} {...props} />
   );
 }
 function MediaPreview(props: PreviewProps) {
@@ -61,6 +66,18 @@ function MediaPreview(props: PreviewProps) {
     firstScope ? (scopeID ?? undefined) : undefined,
   );
   if (!current || (scopeID && context.scopeID !== scopeID)) return null;
+  return <AuthorizedProjectMedia context={context} {...props} />;
+}
+function AuthorizedProjectMedia({
+  context,
+  signal,
+  ...props
+}: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
+  const lifetime = useMemo(
+    () => (signal ? AbortSignal.any([context.signal, signal]) : undefined),
+    [context, signal],
+  );
+  if (!context.isCurrent() || signal?.aborted) return null;
   const canRead = context.scopeID !== null || hasDevelopmentTransport();
   if (props.kind === "document")
     return (
@@ -73,10 +90,10 @@ function MediaPreview(props: PreviewProps) {
             load={() =>
               downloadDocumentAsset(
                 { pid: props.projectID, asset_id: props.id },
-                { signal: context.signal, responseType: "blob" },
+                { signal: lifetime ?? context.signal, responseType: "blob" },
               )
             }
-            signal={context.signal}
+            signal={lifetime ?? context.signal}
             filename="参考文档"
           >
             下载原件
@@ -85,7 +102,12 @@ function MediaPreview(props: PreviewProps) {
       </div>
     );
   return canRead ? (
-    <PlayableProjectPreview key={context.key} context={context} {...props} />
+    <PlayableProjectPreview
+      key={context.key}
+      context={context}
+      signal={lifetime}
+      {...props}
+    />
   ) : (
     <PreviewSkeleton />
   );
@@ -101,6 +123,7 @@ function PreviewSkeleton() {
 
 function PlayableProjectPreview({
   context,
+  signal,
   projectID,
   id,
   kind = "image",
@@ -109,7 +132,7 @@ function PlayableProjectPreview({
   interactive = large,
   compact = false,
   playOnOpen = false,
-}: PreviewProps & { context: RequestContext }) {
+}: PreviewProps & { context: RequestContext; signal?: AbortSignal }) {
   const { url, error, bindSource, playback, fail, retry } = useProjectPreview(
     context,
     true,
@@ -117,6 +140,7 @@ function PlayableProjectPreview({
     id,
     {
       allowDevelopmentURL: true,
+      signal,
     },
   );
   const [decoded, setDecoded] = useState(false);

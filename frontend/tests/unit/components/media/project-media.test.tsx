@@ -11,7 +11,11 @@ import { StrictMode } from "react";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { SpaceContext } from "@/components/spaces/space-context";
 import { installDevelopmentTransport } from "@/lib/development-transport";
-import { setCreationScope, setCSRFToken } from "@/lib/request";
+import {
+  getRequestContext,
+  setCreationScope,
+  setCSRFToken,
+} from "@/lib/request";
 
 const api = vi.hoisted(() => ({ preview: vi.fn(), download: vi.fn() }));
 vi.mock("@/api/media", () => ({
@@ -105,6 +109,53 @@ it("会话退休拒绝仍返回的旧项目回执", async () => {
   await act(async () => pending.resolve(receipt()));
   expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
   expect(api.preview.mock.calls[0][1].signal.aborted).toBe(true);
+});
+
+it("局部所有者撤下媒体源，保留其他视图共用的签名", async () => {
+  api.preview.mockResolvedValue(receipt());
+  const context = getRequestContext();
+  const dialog = new AbortController();
+  render(
+    <ProjectMediaPreview
+      projectID="project"
+      id="asset"
+      kind="audio"
+      owner={{ context, signal: dialog.signal }}
+    />,
+  );
+  render(preview());
+  await waitFor(() =>
+    expect(screen.getAllByLabelText("音频素材")).toHaveLength(2),
+  );
+  const [local, sibling] = screen.getAllByLabelText("音频素材");
+  expect(api.preview).toHaveBeenCalledOnce();
+  act(() => {
+    dialog.abort();
+    expect(local.getAttribute("src")).toBeNull();
+    expect(sibling.getAttribute("src")).toBe(url);
+  });
+  expect(api.preview.mock.calls[0][1].signal.aborted).toBe(false);
+});
+
+it("最后一个局部所有者退出时立即中止签名请求", async () => {
+  const pending = Promise.withResolvers<ReturnType<typeof receipt>>();
+  api.preview.mockReturnValue(pending.promise);
+  const owner = new AbortController();
+  render(
+    <ProjectMediaPreview
+      projectID="project"
+      id="asset"
+      kind="audio"
+      owner={{ context: getRequestContext(), signal: owner.signal }}
+    />,
+  );
+  await waitFor(() => expect(api.preview).toHaveBeenCalledOnce());
+  act(() => {
+    owner.abort();
+    expect(api.preview.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+  await act(async () => pending.resolve(receipt()));
+  expect(screen.queryByLabelText("音频素材")).toBeNull();
 });
 
 it("StrictMode 首次挂载只申请一次签名，播放源仍绑定", async () => {
