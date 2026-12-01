@@ -32,7 +32,7 @@ type Store interface {
 	Unknown(context.Context, uuid.UUID, uuid.UUID) error
 	Backup(context.Context, Dispatch) (Dispatch, error)
 	Read(context.Context, uuid.UUID, uuid.UUID) (domain.Record, error)
-	ReleaseNotSent(context.Context, Dispatch) (domain.Record, error)
+	ReleaseNotSent(context.Context, Dispatch, error) (domain.Record, error)
 }
 
 // Provider handles one native request. ErrNotSent is permitted only with proof.
@@ -73,7 +73,7 @@ func (s *Service) ExecuteDispatch(ctx context.Context, d Dispatch, emit func(jso
 	var receipt domain.Receipt
 	var err error
 	if s.provider == nil {
-		return s.store.ReleaseNotSent(ctx, d)
+		return s.store.ReleaseNotSent(ctx, d, nil)
 	}
 	deadline := call.Deadline
 	if latest := time.Now().Add(180 * time.Second); deadline.After(latest) {
@@ -94,7 +94,7 @@ func (s *Service) ExecuteDispatch(ctx context.Context, d Dispatch, emit func(jso
 		saveCtx, stop = context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer stop()
 		if backupErr != nil || errors.Is(err, ErrNotSent) {
-			record, releaseErr := s.store.ReleaseNotSent(saveCtx, d)
+			record, releaseErr := s.store.ReleaseNotSent(saveCtx, d, err)
 			if releaseErr != nil {
 				return record, releaseErr
 			}

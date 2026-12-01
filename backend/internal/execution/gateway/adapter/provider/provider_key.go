@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,16 +21,30 @@ import (
 
 // VerifyProviderKey checks authentication on a provider's official read-only API.
 func (c *Client) VerifyProviderKey(ctx context.Context, route domain.Route, key string) error {
+	_, err := c.checkProviderKey(ctx, route, key, false)
+	return err
+}
+
+// DiscoverAccountModels returns only exact IDs from an authenticated model-access listing.
+// An authenticated endpoint without model evidence returns an empty result.
+func (c *Client) DiscoverAccountModels(ctx context.Context, route domain.Route, key string) ([]string, error) {
+	return c.checkProviderKey(ctx, route, key, true)
+}
+
+func (c *Client) checkProviderKey(ctx context.Context, route domain.Route, key string, discover bool) ([]string, error) {
 	endpoint, ok := application.KeyEndpointFor(route)
 	if !ok || key == "" || strings.ContainsAny(key, "\r\n\x00") {
-		return domain.ErrInvalid
+		return nil, domain.ErrInvalid
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	route.BaseURL = endpoint.BaseURL
 	requestURL := endpoint.BaseURL + endpoint.Path
+	if discover && endpoint.Provider == "anthropic" {
+		requestURL = endpoint.BaseURL + "/models?limit=1000"
+	}
 	if endpoint.Provider == "volcengine_speech" {
-		return c.verifySpeechKey(ctx, route, key, requestURL)
+		return nil, c.verifySpeechKey(ctx, route, key, requestURL)
 	}
 	method, body := http.MethodGet, ""
 	switch endpoint.Provider {
@@ -42,7 +57,7 @@ func (c *Client) VerifyProviderKey(ctx context.Context, route domain.Route, key 
 			model = catalog.VolcengineAvatarModel
 		}
 		if route.UpstreamModel != model {
-			return domain.ErrProviderKeyCheckUnsupported
+			return nil, domain.ErrProviderKeyCheckUnsupported
 		}
 		body = `{"req_key":"` + model + `","task_id":"0"}`
 	}
@@ -52,22 +67,49 @@ func (c *Client) VerifyProviderKey(ctx context.Context, route domain.Route, key 
 	}
 	req, err := http.NewRequestWithContext(ctx, method, requestURL, payload)
 	if err != nil {
-		return domain.ErrUnavailable
+		return nil, domain.ErrUnavailable
 	}
 	resp, err := (fenced{client: c, route: route, key: key}).Do(req)
 	if err != nil {
-		return domain.ErrUnavailable
+		return nil, domain.ErrUnavailable
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if err := keyCheckStatus(resp.StatusCode, http.StatusOK); err != nil {
-		return err
+		return nil, err
 	}
 	const maxResponse = 4 << 20
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil || len(raw) > maxResponse {
-		return domain.ErrUnavailable
+		return nil, domain.ErrUnavailable
 	}
-	return readKeyResponse(endpoint.Provider, raw)
+	if err := readKeyResponse(endpoint.Provider, raw); err != nil {
+		return nil, err
+	}
+	// Billing, task history and public catalogues only prove account authentication.
+	if !discover {
+		return nil, nil
+	}
+	switch endpoint.Provider {
+	case "openai", "deepseek", "anthropic":
+	default:
+		return nil, nil
+	}
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, domain.ErrUnavailable
+	}
+	models := make([]string, 0, len(list.Data))
+	for _, item := range list.Data {
+		if item.ID != "" && len(item.ID) <= 512 {
+			models = append(models, item.ID)
+		}
+	}
+	slices.Sort(models)
+	return slices.Compact(models), nil
 }
 
 func keyCheckStatus(status, success int) error {
@@ -182,4 +224,23 @@ func readKeyResponse(provider string, raw []byte) error {
 		}
 	}
 	return domain.ErrUnavailable
+}
+
+// DiscoverStoredModels repeats a read-only check using the original sealed account identity.
+func (c *Client) DiscoverStoredModels(ctx context.Context, r domain.Route) ([]string, error) {
+	if c.keys == nil {
+		return nil, domain.ErrUnavailable
+	}
+	raw, err := c.keys.Open(r.KeyID, r.Supplier, r.Credential, r.Ciphertext)
+	if err != nil {
+		return nil, domain.ErrUnavailable
+	}
+	defer clear(raw)
+	var envelope struct {
+		APIKey string `json:"api_key"`
+	}
+	if json.Unmarshal(raw, &envelope) != nil {
+		return nil, domain.ErrInvalid
+	}
+	return c.DiscoverAccountModels(ctx, r, envelope.APIKey)
 }

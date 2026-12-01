@@ -297,6 +297,43 @@ export async function deleteAiRoutes(
   });
 }
 
+/** 验证新 Key 的型号权限后轮换账号凭据 POST /api/ai/admin/supplier-accounts/${param0}/rotate */
+export async function rotateAiSupplierAccount(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.rotateAiSupplierAccountParams,
+  body: API.RotateAccountInput,
+  options?: RequestOptions,
+) {
+  const { id: param0, ...queryParams } = params;
+  return request<any>(`/api/ai/admin/supplier-accounts/${param0}/rotate`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    params: { ...queryParams },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 一次接入供应商账号下的多个型号 POST /api/ai/admin/supplier-accounts/onboard */
+export async function onboardAiSupplierAccount(
+  body: API.SupplierAccountInput,
+  options?: RequestOptions,
+) {
+  return request<API.AccountBinding[]>(
+    "/api/ai/admin/supplier-accounts/onboard",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取统一模型账单 GET /api/ai/bills */
 export async function listAiBills(options?: RequestOptions) {
   return request<Record<string, any>>("/api/ai/bills", {

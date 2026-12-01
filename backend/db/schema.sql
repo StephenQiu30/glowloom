@@ -9579,6 +9579,22 @@ CREATE TABLE ai.route (
  deleted_at timestamptz,deleted_by uuid,
  CHECK ((deleted_at IS NULL)=(deleted_by IS NULL)),CHECK (deleted_at IS NULL OR NOT enabled)
 );
+-- Managed accounts share one sealed credential and one quota across their bindings.
+CREATE TABLE ai.supplier_account (
+ id uuid PRIMARY KEY, name text NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+ provider text NOT NULL, base_url text NOT NULL,
+ credential_id uuid UNIQUE NOT NULL REFERENCES ai.credential(id),
+ quota_group text NOT NULL REFERENCES ai.quota(name),
+ fingerprint text UNIQUE NOT NULL, model_grants jsonb NOT NULL CHECK(jsonb_typeof(model_grants)='array'),
+ verified_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE ai.supplier_binding (
+ account_id uuid NOT NULL REFERENCES ai.supplier_account(id),preset_key text NOT NULL,
+ route_id uuid UNIQUE REFERENCES ai.route(id),state text NOT NULL
+ CHECK(state IN ('active','permission_pending','configuration_required','price_changed')),
+ CHECK((state='active')=(route_id IS NOT NULL)),PRIMARY KEY(account_id,preset_key)
+);
+GRANT SELECT,INSERT,UPDATE ON ai.supplier_account,ai.supplier_binding TO glowloom_app,glowloom_execution;
 CREATE INDEX ai_route_model ON ai.route(model_id,priority);
 CREATE TABLE ai.route_purchase (
  route_id uuid NOT NULL REFERENCES ai.route(id),version bigint NOT NULL CHECK(version>0),
@@ -9630,6 +9646,7 @@ CREATE TABLE ai.attempt (
  route_id uuid NOT NULL REFERENCES ai.route(id),credential_id uuid NOT NULL REFERENCES ai.credential(id),
  quota_group text NOT NULL REFERENCES ai.quota(name),contract jsonb NOT NULL,
  state text NOT NULL CHECK(state IN ('ready','sending','pending','unknown','not_sent','received','reconciled')),
+ transport_failed boolean NOT NULL DEFAULT false CHECK(NOT transport_failed OR state='not_sent'),
  claimed_at timestamptz,received_at timestamptz,receipt jsonb,digest text,output_duration_evidence jsonb CHECK (output_duration_evidence IS NULL OR jsonb_typeof(output_duration_evidence)='object'),started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(request_id,number),CHECK((receipt IS NULL)=(digest IS NULL))
 );
@@ -9689,7 +9706,7 @@ CREATE TABLE ai.provider_key_verification (
     base_url text NOT NULL,
     verified_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-GRANT SELECT,INSERT ON ai.provider_key_verification TO glowloom_app,glowloom_execution;
+GRANT SELECT,INSERT,UPDATE(verified_at) ON ai.provider_key_verification TO glowloom_app,glowloom_execution;
 
 -- A reviewed model and route may be prepared without credentials or live publication.
 CREATE TABLE ai.onboarding (

@@ -50,7 +50,7 @@ func TestSeedancePresetsCheckKeyAndEnableWithoutGeneratingOrCharging(t *testing.
 			engine := gin.New()
 			api := engine.Group("/api")
 			session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })
-			gatewayhttp.New(db, aigateway.Authority, client, onboardingSealer{}, gatewayhttp.KeyVerification{Verify: client.VerifyProviderKey, MACKey: testProviderKeyMAC(t)}).Register(api, session)
+			gatewayhttp.New(db, aigateway.Authority, client, onboardingSealer{}, gatewayhttp.KeyVerification{Discover: fixtureModelGrant(client.VerifyProviderKey), MACKey: testProviderKeyMAC(t)}).Register(api, session)
 			post := func(path string, input any) *httptest.ResponseRecorder {
 				t.Helper()
 				raw, err := json.Marshal(input)

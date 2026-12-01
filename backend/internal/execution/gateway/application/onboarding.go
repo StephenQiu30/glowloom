@@ -17,14 +17,15 @@ const OnboardingOrigin = "onboarding"
 
 // Onboarding is the immutable, keyless route and test plan reviewed before confirmation.
 type Onboarding struct {
-	Route        domain.Route      `json:"route"`
-	Scope        uuid.UUID         `json:"scope_id"`
-	Project      uuid.UUID         `json:"project_id"`
-	Replacement  uuid.UUID         `json:"replaces_route_id"`
-	Verification string            `json:"verification,omitempty"`
-	MediaTests   []json.RawMessage `json:"media_tests,omitempty" swaggertype:"array,object"`
-	Concurrency  int               `json:"concurrency"`
-	RPM          int               `json:"rpm"`
+	CredentialRoute uuid.UUID         `json:"credential_route,omitempty,omitzero"`
+	Route           domain.Route      `json:"route"`
+	Scope           uuid.UUID         `json:"scope_id"`
+	Project         uuid.UUID         `json:"project_id"`
+	Replacement     uuid.UUID         `json:"replaces_route_id"`
+	Verification    string            `json:"verification,omitempty"`
+	MediaTests      []json.RawMessage `json:"media_tests,omitempty" swaggertype:"array,object"`
+	Concurrency     int               `json:"concurrency"`
+	RPM             int               `json:"rpm"`
 }
 
 // PrepareOnboardingInput selects one price basis for a new model and its first route.

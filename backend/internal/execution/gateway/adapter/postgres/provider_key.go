@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,13 +35,26 @@ func requireConfirmedKey(tx *gorm.DB, id uuid.UUID, fingerprint string) error {
 	return nil
 }
 
-// ConfirmProviderKey verifies the key once per provider and address, then
-// rechecks the scoped onboarding contract before enabling this route.
-func (s *Store) ConfirmProviderKey(ctx context.Context, id uuid.UUID, credits, purchase int64, macKey []byte, key string, verify func(context.Context, domain.Route, string) error, seal func(uuid.UUID, uuid.UUID) ([]byte, string, error)) (uuid.UUID, error) {
+// ConfirmProviderAccess requires the exact model grant before a new single-model activation.
+// Previously active candidates retain idempotent readback without authorizing another route.
+func (s *Store) ConfirmProviderAccess(ctx context.Context, id uuid.UUID, credits, purchase int64, macKey []byte, key string, discover accountProbe, seal accountSeal) (uuid.UUID, error) {
+	if discover == nil {
+		return uuid.Nil, domain.ErrUnavailable
+	}
+	verify := func(ctx context.Context, route domain.Route, key string) error {
+		models, err := discover(ctx, route, key)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(models, route.UpstreamModel) {
+			return domain.ErrModelGrantPending
+		}
+		return nil
+	}
 	if credits != 0 || purchase != 0 {
 		return uuid.Nil, domain.ErrBudget
 	}
-	if len(macKey) != sha256.Size || verify == nil {
+	if len(macKey) != sha256.Size {
 		return uuid.Nil, domain.ErrUnavailable
 	}
 	var checked keyVerification
@@ -69,8 +83,18 @@ func (s *Store) ConfirmProviderKey(ctx context.Context, id uuid.UUID, credits, p
 		mac := hmac.New(sha256.New, macKey)
 		_, _ = mac.Write([]byte("glowloom/ai-provider-key/v1\x00" + endpoint.Provider + "\x00" + endpoint.BaseURL + "\x00" + key))
 		checked.fingerprint = hex.EncodeToString(mac.Sum(nil))
+		accountFingerprint := checked.fingerprint
+		_, _ = mac.Write([]byte("\x00model-grant\x00" + checked.route.Protocol + "\x00" + checked.route.UpstreamModel))
+		checked.fingerprint = hex.EncodeToString(mac.Sum(nil))
 		if row.State == "active" {
 			active = true
+			var legacy bool
+			if err := tx.Raw("SELECT key_check_fingerprint=? FROM ai.onboarding WHERE id=?", accountFingerprint, id).Row().Scan(&legacy); err != nil {
+				return err
+			}
+			if legacy {
+				return nil
+			}
 			return requireConfirmedKey(tx, id, checked.fingerprint)
 		}
 		if err := application.ValidateKeyOnlyModel(work.Input, work.Model); err != nil {
@@ -101,12 +125,12 @@ func (s *Store) verifyKeyOnce(ctx context.Context, endpoint application.KeyEndpo
 			return err
 		}
 		var exists bool
-		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.provider_key_verification WHERE fingerprint=?)", fingerprint).Row().Scan(&exists); err != nil || exists {
+		if err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ai.provider_key_verification WHERE fingerprint=? AND verified_at>=clock_timestamp()-interval '5 minutes')", fingerprint).Row().Scan(&exists); err != nil || exists {
 			return err
 		}
 		if err := verify(ctx); err != nil {
 			return err
 		}
-		return tx.Exec("INSERT INTO ai.provider_key_verification(fingerprint,provider,base_url) VALUES(?,?,?)", fingerprint, endpoint.Provider, endpoint.BaseURL).Error
+		return tx.Exec("INSERT INTO ai.provider_key_verification(fingerprint,provider,base_url) VALUES(?,?,?) ON CONFLICT(fingerprint) DO UPDATE SET verified_at=clock_timestamp()", fingerprint, endpoint.Provider, endpoint.BaseURL).Error
 	})
 }

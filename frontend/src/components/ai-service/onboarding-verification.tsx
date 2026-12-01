@@ -270,7 +270,12 @@ export function OnboardingPanel({
                 const form = event.currentTarget;
                 const data = new FormData(form);
                 const key = String(data.get("key") ?? "").trim();
-                if (!key || busy || (!keyCheck && !trialApproved)) return;
+                if (
+                  (!key && !review.stored_credential) ||
+                  busy ||
+                  (!keyCheck && !trialApproved)
+                )
+                  return;
                 const input = form.elements.namedItem("key");
                 function clearKey() {
                   if (input instanceof HTMLInputElement) input.value = "";
@@ -317,19 +322,21 @@ export function OnboardingPanel({
               }}
             >
               <FieldGroup className="gap-3">
-                <InputField
-                  label="API Key"
-                  disabled={busy}
-                  name="key"
-                  type="password"
-                  maxLength={8192}
-                  description={keyCheck ? "只读鉴权 · 0 积分" : undefined}
-                  onChange={(event) => {
-                    const hasKey = Boolean(event.currentTarget.value.trim());
-                    setKeyEntered(hasKey);
-                    onKeyDirty?.(hasKey);
-                  }}
-                />
+                {!review.stored_credential && (
+                  <InputField
+                    label="API Key"
+                    disabled={busy}
+                    name="key"
+                    type="password"
+                    maxLength={8192}
+                    description={keyCheck ? "只读鉴权 · 0 积分" : undefined}
+                    onChange={(event) => {
+                      const hasKey = Boolean(event.currentTarget.value.trim());
+                      setKeyEntered(hasKey);
+                      onKeyDirty?.(hasKey);
+                    }}
+                  />
+                )}
                 {!keyCheck && !back && (
                   <p className="text-sm text-muted-foreground">
                     {typeof review.plan.estimated_credits === "number" &&
@@ -350,7 +357,10 @@ export function OnboardingPanel({
                 <div>
                   <SubmitButton
                     busy={busy}
-                    disabled={!keyEntered || (!keyCheck && !trialApproved)}
+                    disabled={
+                      (!review.stored_credential && !keyEntered) ||
+                      (!keyCheck && !trialApproved)
+                    }
                     label={keyCheck ? "保存接入" : "确认并试跑"}
                     icon={ShieldCheck}
                   />

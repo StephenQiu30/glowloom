@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/input-group";
 import {
   ItemActions,
+  ItemContent,
   ItemDescription,
   ItemGroup,
   ItemTitle,
@@ -109,10 +110,14 @@ export function ModelCatalog({
       preset && model.name === preset.upstream ? preset.name : model.name;
     const provider = provider_key || "custom";
     const supplier = providerNames.get(provider) ?? providerLabel(provider);
+    const accountName = configuration.supplier_accounts?.find(
+      (a) => a.id === route.supplier,
+    )?.name;
     const channel =
-      (accounts.get(provider)?.size ?? 0) > 1
+      accountName ??
+      ((accounts.get(provider)?.size ?? 0) > 1
         ? `${supplier} · ${route.group}`
-        : supplier;
+        : supplier);
     const available =
       product.enabled && row.enabled && activeCredentials.has(route.credential);
     if (availability !== "all" && available !== (availability === "available"))
@@ -133,18 +138,32 @@ export function ModelCatalog({
         {name}
       </ItemTitle>
     );
+    const hasIndependentChannel = configuration.routes.some(
+      (other) =>
+        !other.pending_onboarding &&
+        other.enabled &&
+        other.route.model_id === route.model_id &&
+        other.route.supplier !== route.supplier &&
+        other.route.group !== route.group &&
+        activeCredentials.has(other.route.credential),
+    );
     const channelLink = (
-      <Button
-        asChild
-        variant="link"
-        className="h-auto justify-start p-0 whitespace-normal"
-      >
-        <Link
-          href={`/admin/providers?provider=${encodeURIComponent(provider)}#channel-${route.supplier}`}
+      <ItemContent>
+        <Button
+          asChild
+          variant="link"
+          className="h-auto justify-start p-0 whitespace-normal"
         >
-          {channel}
-        </Link>
-      </Button>
+          <Link
+            href={`/admin/providers?provider=${encodeURIComponent(provider)}#channel-${route.supplier}`}
+          >
+            {channel}
+          </Link>
+        </Button>
+        {available && !hasIndependentChannel && (
+          <ItemDescription>单渠道</ItemDescription>
+        )}
+      </ItemContent>
     );
     const price = priceSummary(model.price, model.protocol);
     const ability = capabilityLabel(capability);

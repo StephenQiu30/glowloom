@@ -95,7 +95,7 @@ func TestProviderKeyOnboardingSharesOnlyMatchingVerifiedScopes(t *testing.T) {
 	api := engine.Group("/api")
 	session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })
 	gatewayhttp.New(db, aigateway.Authority, client, onboardingSealer{}, gatewayhttp.KeyVerification{
-		Verify: client.VerifyProviderKey, MACKey: testProviderKeyMAC(t),
+		Discover: fixtureModelGrant(client.VerifyProviderKey), MACKey: testProviderKeyMAC(t),
 	}).Register(api, session)
 	post := func(path string, raw []byte) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -262,7 +262,7 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 	api := engine.Group("/api")
 	session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })
 	gatewayhttp.New(db, aigateway.Authority, client, onboardingSealer{}, gatewayhttp.KeyVerification{
-		Verify: client.VerifyProviderKey, MACKey: testProviderKeyMAC(t),
+		Discover: fixtureModelGrant(client.VerifyProviderKey), MACKey: testProviderKeyMAC(t),
 	}).Register(api, session)
 	post := func(path string, input any) *httptest.ResponseRecorder {
 		raw, err := json.Marshal(input)
@@ -316,7 +316,7 @@ func TestVolcengineMediaKeyOnboardingDoesNotGenerateOrCharge(t *testing.T) {
 		require.Equal(t, "active", active.State)
 		require.True(t, active.Available)
 	}
-	require.Equal(t, map[string]int{speechPath: 4, motionPath: 5, avatarPath: 1}, reads)
+	require.Equal(t, map[string]int{speechPath: 5, motionPath: 5, avatarPath: 1}, reads)
 
 	var rows int
 	require.NoError(t, db.Raw(`SELECT count(*) FROM ai.request WHERE origin='onboarding' AND scope_id=?`, actor.ScopeID).Row().Scan(&rows))
@@ -360,8 +360,8 @@ func TestReadOnlyOnboardingRequiresCallableTextContract(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, db.Exec("INSERT INTO ai.onboarding(id,model_id,document) VALUES(?,?,?::jsonb)", in.Route.ID, model.ID, string(contract)).Error)
 		checked, sealed := 0, 0
-		_, err = store.ConfirmProviderKey(ctx, in.Route.ID, 0, 0, testProviderKeyMAC(t), "test-key",
-			func(context.Context, domain.Route, string) error { checked++; return nil },
+		_, err = store.ConfirmProviderAccess(ctx, in.Route.ID, 0, 0, testProviderKeyMAC(t), "test-key",
+			func(context.Context, domain.Route, string) ([]string, error) { checked++; return nil, nil },
 			func(uuid.UUID, uuid.UUID) ([]byte, string, error) { sealed++; return []byte("test"), "fixture", nil })
 		require.ErrorIs(t, err, domain.ErrInvalid)
 		require.Zero(t, checked)

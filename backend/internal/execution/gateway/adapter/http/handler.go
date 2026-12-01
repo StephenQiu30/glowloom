@@ -39,8 +39,9 @@ type Handler struct {
 
 // KeyVerification supplies read-only upstream access and the secret used to fingerprint credentials.
 type KeyVerification struct {
-	Verify func(context.Context, domain.Route, string) error
-	MACKey []byte
+	Discover func(context.Context, domain.Route, string) ([]string, error)
+	Stored   func(context.Context, domain.Route) ([]string, error)
+	MACKey   []byte
 }
 
 // New binds transport, authority and credential encryption to the gateway.
@@ -74,6 +75,8 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.POST("/ai/admin/routes", h.route)
 	session.PUT("/ai/admin/routes/:id/price", h.publishRoutePurchase)
 	session.POST("/ai/admin/routes/delete", h.deleteRoutes)
+	session.POST("/ai/admin/supplier-accounts/:id/rotate", h.rotateSupplierAccount)
+	session.POST("/ai/admin/supplier-accounts/onboard", h.onboardAccount)
 	session.POST("/ai/admin/onboarding", h.prepareOnboarding)
 	session.POST("/ai/admin/onboarding/preset", h.quickOnboarding)
 	session.GET("/ai/admin/onboarding/:id", h.onboarding)
@@ -393,6 +396,8 @@ func problem(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalid):
 		status, kind = 400, "invalid_request_error"
+	case errors.Is(err, domain.ErrModelGrantPending):
+		status, kind = 422, "model_grant_pending"
 	case errors.Is(err, domain.ErrProviderKeyRejected):
 		status, kind = 422, "provider_key_rejected"
 	case errors.Is(err, domain.ErrProviderKeyScope):

@@ -802,7 +802,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 	// Exercise the saved catalogue through the same storage operations used by
 	// onboarding. The verifier records calls without reaching a supplier.
 	mac := testProviderKeyMAC(t)
-	checks := make(map[string]int)
+	checks := make(map[string]map[string]bool)
 	require.Len(t, generationPresets, 81)
 	for _, row := range generationPresets {
 		t.Run(row.Adapter+"/"+row.Upstream, func(t *testing.T) {
@@ -866,13 +866,18 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 				}))
 				routeID = route.ID
 			}
-			_, err := store.ConfirmProviderKey(ctx, routeID, 0, 0, mac, actor.ScopeID.String(),
-				func(_ context.Context, route domain.Route, _ string) error {
+			_, err := store.ConfirmProviderAccess(ctx, routeID, 0, 0, mac, actor.ScopeID.String(),
+				func(_ context.Context, route domain.Route, _ string) ([]string, error) {
 					endpoint, ok := application.KeyEndpointFor(route)
 					require.True(t, ok)
 					require.Equal(t, row.Adapter, endpoint.Provider)
-					checks[endpoint.Provider]++
-					return nil
+					if checks[endpoint.Provider] == nil {
+						checks[endpoint.Provider] = make(map[string]bool)
+					}
+					grant := endpoint.BaseURL + "/" + route.Protocol + "/" + route.UpstreamModel
+					require.False(t, checks[endpoint.Provider][grant], "repeated discovery for an identical grant")
+					checks[endpoint.Provider][grant] = true
+					return []string{route.UpstreamModel}, nil
 				},
 				func(uuid.UUID, uuid.UUID) ([]byte, string, error) {
 					return []byte("catalog-test-value"), "fixture", nil
@@ -888,7 +893,7 @@ FROM catalog.model_price_preset WHERE adapter_key='vercel' AND provider_model_id
 	}
 	require.Len(t, checks, 8)
 	for adapter, count := range checks {
-		require.Equal(t, 1, count, adapter)
+		require.NotEmpty(t, count, adapter)
 	}
 	var published, usingSupplierPrice int64
 	require.NoError(t, db.Raw(`SELECT count(*),

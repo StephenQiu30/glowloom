@@ -30,6 +30,7 @@ import {
   type OnboardingReview,
 } from "@/lib/ai-service-admin";
 import { SetupSelectField, type RunMutation } from "./admin-fields";
+import { SupplierAccountForm } from "./supplier-account-form";
 import { ModelSettings, RouteForm } from "./admin-forms";
 import { OnboardingPanel } from "./onboarding-verification";
 import {
@@ -87,6 +88,7 @@ export function ModelOnboardingDialog({
       ? customProvider
       : (setup.providerID ?? providers[0]?.id ?? customProvider),
   );
+  const [individual, setIndividual] = useState(false);
   const [existing, setExisting] = useState(Boolean(setup.existing));
   const [modelID, setModelID] = useState(setup.modelID);
   const [firstModel, setFirstModel] = useState<FirstModelDraft>();
@@ -132,6 +134,7 @@ export function ModelOnboardingDialog({
     if (id === activeProvider || catalogLocked) return;
     onChangeRequest(() => {
       resetSelection();
+      setIndividual(false);
       setProviderID(id);
     });
   }
@@ -403,15 +406,34 @@ export function ModelOnboardingDialog({
                         ]}
                       />
                     </div>
-                    {provider && !selected && !modelID && (
-                      <SetupModelCatalog
-                        key={provider.id}
-                        provider={provider}
-                        searchRef={modelSearch}
-                        disabled={catalogLocked}
-                        onSelect={chooseModel}
-                      />
-                    )}
+                    {provider &&
+                      !selected &&
+                      !modelID &&
+                      (configuration.supplier_accounts &&
+                      configuration.key_endpoints?.some(
+                        (endpoint) => endpoint.provider === provider.id,
+                      ) &&
+                      !individual ? (
+                        <SupplierAccountForm
+                          key={provider.id}
+                          provider={provider}
+                          configuration={configuration}
+                          busy={busy}
+                          run={run}
+                          onDirty={onDirty}
+                          onIndividual={() =>
+                            onChangeRequest(() => setIndividual(true))
+                          }
+                        />
+                      ) : (
+                        <SetupModelCatalog
+                          key={provider.id}
+                          provider={provider}
+                          searchRef={modelSearch}
+                          disabled={catalogLocked}
+                          onSelect={chooseModel}
+                        />
+                      ))}
                     {selected && (
                       <Item className="min-w-0 px-0 py-0">
                         <ItemContent className="min-w-0">

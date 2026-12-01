@@ -17,6 +17,10 @@ func modelPresets(tx *gorm.DB) ([]json.RawMessage, error) {
 }
 
 func modelPresetDocuments(tx *gorm.DB, key string) ([]json.RawMessage, error) {
+	return readModelPresetDocuments(tx, key, false)
+}
+
+func readModelPresetDocuments(tx *gorm.DB, key string, forAccount bool) ([]json.RawMessage, error) {
 	var rows []struct{ Document []byte }
 	err := tx.Raw(`SELECT jsonb_build_object(
  'key',v.id::text || '/' || m.model_key, 'provider',v.payload->>'name',
@@ -72,7 +76,8 @@ func modelPresetDocuments(tx *gorm.DB, key string) ([]json.RawMessage, error) {
      AND (price.official_price->>'input_cache_write') ~ '^[0-9]+([.][0-9]+){0,1}$'
      THEN trim_scale((price.official_price->>'input_cache_write')::numeric * 1000000000000) END,
    'output',(tariff.rule->>'output_micros_per_1k')::numeric * 1000
- )) END) AS document
+ )) END) || CASE WHEN ? THEN jsonb_build_object('account_driver',v.payload->'config','account_video_defaults',price.quick_onboarding)
+ ELSE '{}'::jsonb END AS document
  FROM catalog.provider_preset p
  JOIN LATERAL (SELECT id,payload FROM catalog.provider_preset_version WHERE preset_id=p.id
  ORDER BY version_no DESC LIMIT 1) v ON true
@@ -121,14 +126,14 @@ func modelPresetDocuments(tx *gorm.DB, key string) ([]json.RawMessage, error) {
  AND m.payload->>'requires_model_selection'='false'
  AND (m.payload->>'capability'<>'audio.generate' OR m.payload->>'adapter_key'='volcengine_speech')
  AND (?='' OR v.id::text || '/' || m.model_key=?)
- ORDER BY p.slug,m.ordinal,m.model_key`, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
+ ORDER BY p.slug,m.ordinal,m.model_key`, forAccount, domain.EmbeddingCapability, domain.EmbeddingBaseURL, domain.EmbeddingModel, key, key).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	out := make([]json.RawMessage, 0, len(rows))
 	for _, row := range rows {
 		document := json.RawMessage(row.Document)
-		if key == "" {
+		if key == "" && !forAccount {
 			var err error
 			document, err = addPriceSnapshots(document)
 			if err != nil {

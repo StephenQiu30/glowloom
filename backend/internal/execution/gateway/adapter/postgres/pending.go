@@ -43,6 +43,9 @@ func (s *Store) SavePending(ctx context.Context, d application.Dispatch, receipt
 		if q.RowsAffected != 1 {
 			return domain.ErrConflict
 		}
+		if err := restoreProbedQuota(tx, d.Attempt); err != nil {
+			return err
+		}
 		if err := tx.Exec("UPDATE ai.attempt SET state='pending' WHERE id=?", d.Attempt).Error; err != nil {
 			return err
 		}

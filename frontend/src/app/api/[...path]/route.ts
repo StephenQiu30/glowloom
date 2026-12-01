@@ -1072,7 +1072,12 @@ async function forward(request: Request, resource: string, requestID?: string) {
     },
     {
       pattern:
-        "ai/admin/(models|routes|routes/delete|credits|reconciliations|ark-video-estimate|onboarding|onboarding/preset)",
+        "ai/admin/(models|routes|routes/delete|credits|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
+      methods: ["POST"],
+      query: [],
+    },
+    {
+      pattern: `ai/admin/supplier-accounts/${identityUUID}/rotate`,
       methods: ["POST"],
       query: [],
     },

@@ -48,7 +48,7 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 			return nil, nil
 		}
 	})
-	gatewayhttp.New(db, aigateway.Authority, upstream, onboardingSealer{}, gatewayhttp.KeyVerification{Verify: upstream.VerifyProviderKey, MACKey: testProviderKeyMAC(t)}).Register(api, session)
+	gatewayhttp.New(db, aigateway.Authority, upstream, onboardingSealer{}, gatewayhttp.KeyVerification{Discover: fixtureModelGrant(upstream.VerifyProviderKey), MACKey: testProviderKeyMAC(t)}).Register(api, session)
 	store := pg.New(db, actor, aigateway.Authority)
 	model.ID = uuid.New()
 	model.Name = "draft-" + model.ID.String()
@@ -209,6 +209,29 @@ func TestCombinedOnboardingUsesReviewedPriceAndReplaysAtomically(t *testing.T) {
 	require.Equal(t, 2, generations, "one onboarding trial and one creator request")
 	require.NoError(t, db.Raw("SELECT count(*) FROM ai.money_event WHERE request_id=? AND kind='settle'", quote.OperationID).Row().Scan(&settlements))
 	require.Equal(t, 1, settlements)
+
+	// The same custom endpoint can add a model with its verified key. A changed endpoint cannot receive it.
+	in["credential_route"] = route.ID
+	model.ID = uuid.New()
+	model.Name = "custom-added-" + model.ID.String()
+	route.ID, route.ModelID = uuid.New(), model.ID
+	route.UpstreamModel = "custom-extra"
+	in["model"], in["route"] = model, route
+	other = route
+	other.BaseURL = "https://second.example/v1"
+	in["route"] = other
+	require.Equal(t, http.StatusConflict, submit().Code)
+	in["route"] = route
+	result = submit()
+	require.Equal(t, 201, result.Code, result.Body.String())
+	var review pg.OnboardingReview
+	require.NoError(t, json.Unmarshal(result.Body.Bytes(), &review))
+	require.True(t, review.StoredCredential)
+	result = verify(route.ID, map[string]any{"credits": review.Plan.Credits, "purchase_micros": review.Plan.PurchaseMicros, "confirm_trial": true})
+	require.Equal(t, 202, result.Code, result.Body.String())
+	var credentials int
+	require.NoError(t, db.Raw("SELECT count(*) FROM ai.credential WHERE supplier_id=?", route.Supplier).Row().Scan(&credentials))
+	require.Equal(t, 1, credentials)
 }
 
 func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T) {
@@ -223,7 +246,7 @@ func TestCombinedOnboardingCatalogueActivatesEveryGenerationPreset(t *testing.T)
 	api := engine.Group("/api")
 	session := api.Group("", func(c *gin.Context) { c.Set("principal", actor) })
 	fixtures := newPresetExecution(t, db, actor, project)
-	gatewayhttp.New(db, aigateway.Authority, fixtures.client, fixtures.sealer, gatewayhttp.KeyVerification{Verify: fixtures.client.VerifyProviderKey, MACKey: testProviderKeyMAC(t)}).Register(api, session)
+	gatewayhttp.New(db, aigateway.Authority, fixtures.client, fixtures.sealer, gatewayhttp.KeyVerification{Discover: fixtureModelGrant(fixtures.client.VerifyProviderKey), MACKey: testProviderKeyMAC(t)}).Register(api, session)
 	query := catalogapp.NewListModelsQuery(aigateway.Catalog{DB: db})
 	configuration := httptest.NewRecorder()
 	engine.ServeHTTP(configuration, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/ai/admin/configuration", nil))

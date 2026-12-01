@@ -17,6 +17,12 @@ declare namespace API {
     id: string;
   };
 
+  type AccountBinding = {
+    key: string;
+    route_id?: string;
+    state: string;
+  };
+
   type AccountInvitationRequest = {
     email?: string;
   };
@@ -28,6 +34,11 @@ declare namespace API {
     limit?: number;
     /** Invitation status */
     status?: string;
+  };
+
+  type AccountSelection = {
+    key?: string;
+    snapshot?: string;
   };
 
   type adoptBibleResultParams = {
@@ -4099,6 +4110,7 @@ declare namespace API {
     sale_example?: SaleExample;
     scope_id?: string;
     state?: string;
+    stored_credential?: boolean;
     upstream_model?: string;
   };
 
@@ -4499,6 +4511,7 @@ declare namespace API {
 
   type PrepareOnboardingInput = {
     concurrency?: number;
+    credential_route?: string;
     discount?: string;
     expected_snapshot?: string;
     media_tests?: Record<string, any>[];
@@ -5562,6 +5575,16 @@ declare namespace API {
     id: string;
   };
 
+  type RotateAccountInput = {
+    key?: string;
+    previous_credential?: string;
+  };
+
+  type rotateAiSupplierAccountParams = {
+    /** 供应商账号 */
+    id: string;
+  };
+
   type Route = {
     base_url?: string;
     credential?: string;
@@ -6401,6 +6424,15 @@ declare namespace API {
     content_sha256?: string;
     head?: Head;
     name?: string;
+  };
+
+  type SupplierAccountInput = {
+    id?: string;
+    key?: string;
+    name?: string;
+    presets?: AccountSelection[];
+    provider?: string;
+    quota_group?: string;
   };
 
   type suspendPlatformTeamParams = {

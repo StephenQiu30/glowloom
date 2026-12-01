@@ -37,6 +37,7 @@ type OnboardingSummary struct {
 
 // OnboardingReview is the persisted verification plan and its current progress.
 type OnboardingReview struct {
+	StoredCredential bool `json:"stored_credential,omitempty"`
 	OnboardingSummary
 	SaleExample *application.SaleExample   `json:"sale_example,omitempty"`
 	Plan        application.OnboardingPlan `json:"plan"`
@@ -154,6 +155,31 @@ func (s *Store) prepareRouteOnboarding(ctx context.Context, in application.Onboa
 		}
 		if q.RowsAffected != 1 || json.Unmarshal(snapshot.Document, &model) != nil {
 			return domain.ErrInvalid
+		}
+		var account managedAccount
+		managed := tx.Raw("SELECT a.id,a.credential_id,a.provider,a.base_url,a.quota_group,c.state FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? FOR SHARE OF a,c", in.Route.Supplier).Scan(&account)
+		if managed.Error != nil {
+			return managed.Error
+		}
+		if managed.RowsAffected == 1 {
+			endpoint, ok := application.KeyEndpointFor(in.Route)
+			if in.CredentialRoute != uuid.Nil || !ok || endpoint.Provider != account.Provider || in.Route.BaseURL != account.BaseURL || in.Route.Group != account.QuotaGroup || account.State != "active" {
+				return domain.ErrConflict
+			}
+			// Managed models with insufficient read-only evidence use the separately approved trial.
+			if in.Verification != application.GenerationTrial {
+				return domain.ErrInvalid
+			}
+			in.Route.Credential = account.CredentialID
+		} else if in.CredentialRoute != uuid.Nil {
+			if in.Verification != application.GenerationTrial {
+				return domain.ErrInvalid
+			}
+			credential, err := approvedRouteCredential(tx, in)
+			if err != nil {
+				return err
+			}
+			in.Route.Credential = credential
 		}
 		if err := validateRoute(model, in.Route, in.Concurrency, in.RPM); err != nil {
 			return err
@@ -303,6 +329,7 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 		}
 		result = OnboardingReview{
 			OnboardingSummary: OnboardingSummary{ID: id, ModelID: row.ModelID, State: row.State, Upstream: work.Input.Route.UpstreamModel, ScopeID: work.Input.Scope},
+			StoredCredential:  work.Input.Route.Credential != uuid.NewSHA1(id, []byte("credential")),
 			Plan:              work.Plan, Project: work.Input.Project,
 			SaleExample: application.OnboardingSaleExample(work.Model),
 			Probes:      make([]OnboardingProgress, 0, len(work.Plan.Probes)),
@@ -413,12 +440,41 @@ func (s *Store) confirmOnboarding(ctx context.Context, id uuid.UUID, credits, pu
 			}
 		}
 		route := work.Input.Route
-		cipher, keyID, err := seal(route.Supplier, route.Credential)
-		if err != nil {
-			return err
-		}
-		if len(cipher) == 0 || keyID == "" {
-			return domain.ErrInvalid
+		var cipher []byte
+		var keyID string
+		if route.Credential == uuid.NewSHA1(id, []byte("credential")) {
+			if seal == nil {
+				return domain.ErrInvalid
+			}
+			cipher, keyID, err = seal(route.Supplier, route.Credential)
+			if err != nil {
+				return err
+			}
+			if len(cipher) == 0 || keyID == "" {
+				return domain.ErrInvalid
+			}
+		} else {
+			if seal != nil || keyCheck {
+				return domain.ErrInvalid
+			}
+			if work.Input.CredentialRoute != uuid.Nil {
+				current, err := approvedRouteCredential(tx, work.Input)
+				if err != nil {
+					return err
+				}
+				if current != route.Credential {
+					return domain.ErrConflict
+				}
+			} else {
+				var current struct{ CredentialID uuid.UUID }
+				q := tx.Raw("SELECT a.credential_id FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id WHERE a.id=? AND a.base_url=? AND a.quota_group=? AND c.state='active' FOR SHARE OF a,c", route.Supplier, route.BaseURL, route.Group).Scan(&current)
+				if q.Error != nil {
+					return q.Error
+				}
+				if q.RowsAffected != 1 || current.CredentialID != route.Credential {
+					return domain.ErrConflict
+				}
+			}
 		}
 		if keyCheck {
 			route.KeyVerification = application.ReadOnlyKeyVerification

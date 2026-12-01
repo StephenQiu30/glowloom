@@ -136,7 +136,7 @@ func (s *Store) CancelQueued(ctx context.Context, call domain.Call) (domain.Reco
 		inner := *s
 		inner.db = tx
 		var err error
-		out, err = inner.ReleaseNotSent(ctx, application.Dispatch{Call: call, Attempt: a.ID})
+		out, err = inner.ReleaseNotSent(ctx, application.Dispatch{Call: call, Attempt: a.ID}, nil)
 		return err
 	})
 	return out, err

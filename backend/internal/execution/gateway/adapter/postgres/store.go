@@ -4,6 +4,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -376,7 +377,11 @@ func selectRoute(tx *gorm.DB, call domain.Call, excluded, verification uuid.UUID
      WHERE serving.quota_group=q.name AND serving.enabled
    ) THEN 1 ELSE 0 END AS serving_reserve
  ) capacity
- WHERE r.model_id=? AND ((?::uuid IS NULL AND r.enabled) OR (r.id=? AND NOT r.enabled)) AND r.id<>? AND (q.cooldown_until IS NULL OR q.cooldown_until<clock_timestamp())
+ WHERE r.model_id=? AND ((?::uuid IS NULL AND r.enabled) OR (r.id=? AND NOT r.enabled)) AND NOT EXISTS (SELECT 1 FROM ai.route failed WHERE failed.id=? AND
+ (failed.quota_group=r.quota_group OR failed.document->>'supplier'=r.document->>'supplier'))
+ AND (q.cooldown_until IS NULL OR (q.cooldown_until<=clock_timestamp() AND NOT EXISTS (
+ SELECT 1 FROM ai.attempt p WHERE p.quota_group=q.name AND p.started_at>=GREATEST(q.cooldown_until,clock_timestamp()-interval '30 seconds')
+ AND p.state IN ('ready','sending','unknown'))))
  AND (SELECT count(*) FROM ai.attempt a WHERE a.quota_group=q.name AND a.state IN ('ready','sending','pending','unknown'))<q.concurrency-capacity.serving_reserve
  AND (SELECT count(*) FROM ai.attempt a WHERE a.quota_group=q.name AND a.started_at>clock_timestamp()-interval '1 minute')<q.requests_per_minute-capacity.serving_reserve
  ORDER BY r.priority,r.id FOR SHARE OF r,c`, nullable(verification), call.Model.ID, nullable(verification), verification, excluded).Scan(&rows).Error
@@ -459,6 +464,9 @@ func (s *Store) SaveReceipt(ctx context.Context, request, attempt uuid.UUID, rec
 		var route domain.Route
 		if json.Unmarshal(row.Contract, &route) != nil {
 			return domain.ErrInvalid
+		}
+		if err := restoreProbedQuota(tx, attempt); err != nil {
+			return err
 		}
 		if model.UsesVideoDeliveryMeter() {
 			return saveVideoReceipt(ctx, tx, request, attempt, row.State, route, model.UsesOutputVideoDuration(), receipt, raw, hash)
@@ -634,7 +642,7 @@ func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (applic
 		if state != "sending" {
 			return domain.ErrUnknown
 		}
-		r = tx.Exec("UPDATE ai.attempt SET state='not_sent' WHERE id=? AND request_id=? AND number=1 AND state='sending' AND receipt IS NULL", failed.Attempt, failed.Call.ID)
+		r = tx.Exec("UPDATE ai.attempt SET state='not_sent',transport_failed=true WHERE id=? AND request_id=? AND number=1 AND state='sending' AND receipt IS NULL", failed.Attempt, failed.Call.ID)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -648,6 +656,9 @@ func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (applic
 		if err != nil {
 			return err
 		}
+		if err := coolDownUnsentQuota(tx, failed.Attempt); err != nil {
+			return err
+		}
 		next.Attempt = id
 		next.Route = route
 		next.Send = true
@@ -659,7 +670,7 @@ func (s *Store) Backup(ctx context.Context, failed application.Dispatch) (applic
 var _ application.Store = (*Store)(nil)
 
 // ReleaseNotSent is used only when our transport proves no request was sent.
-func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch) (domain.Record, error) {
+func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch, cause error) (domain.Record, error) {
 	var out domain.Record
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := verifyCallIdentity(tx, d.Call); err != nil {
@@ -672,12 +683,18 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch) (dom
 		if err := tx.Exec("SELECT id FROM ai.request WHERE id=? FOR UPDATE", d.Call.ID).Error; err != nil {
 			return err
 		}
-		r := tx.Exec("UPDATE ai.attempt SET state='not_sent' WHERE id=? AND request_id=? AND state='sending' AND receipt IS NULL", d.Attempt, d.Call.ID)
+		transportFailure := errors.Is(cause, application.ErrNotSent)
+		r := tx.Exec("UPDATE ai.attempt SET state='not_sent',transport_failed=? WHERE id=? AND request_id=? AND state='sending' AND receipt IS NULL", transportFailure, d.Attempt, d.Call.ID)
 		if r.Error != nil {
 			return r.Error
 		}
 		if r.RowsAffected != 1 {
 			return domain.ErrUnknown
+		}
+		if transportFailure {
+			if err := coolDownUnsentQuota(tx, d.Attempt); err != nil {
+				return err
+			}
 		}
 		var pending int64
 		if err := tx.Raw("SELECT count(*) FROM ai.attempt WHERE request_id=? AND state<>'not_sent'", d.Call.ID).Scan(&pending).Error; err != nil {
@@ -714,4 +731,23 @@ func (s *Store) ReleaseNotSent(ctx context.Context, d application.Dispatch) (dom
 		return nil
 	})
 	return out, err
+}
+
+// Only proven pre-send failures contribute to the circuit. Older admissions cannot extend a newer cooldown.
+func coolDownUnsentQuota(tx *gorm.DB, attempt uuid.UUID) error {
+	var group string
+	if err := tx.Raw("SELECT q.name FROM ai.attempt a JOIN ai.quota q ON q.name=a.quota_group WHERE a.id=? AND a.state='not_sent' FOR UPDATE OF q", attempt).Row().Scan(&group); err != nil {
+		return err
+	}
+	return tx.Exec(`UPDATE ai.quota q SET cooldown_until=clock_timestamp()+interval '30 seconds' FROM ai.attempt a
+ WHERE a.id=? AND q.name=? AND (a.started_at>=q.cooldown_until OR (q.cooldown_until IS NULL AND
+ (SELECT count(*)=3 AND bool_and(recent.transport_failed) FROM (
+   SELECT transport_failed FROM ai.attempt WHERE quota_group=q.name AND started_at>clock_timestamp()-interval '1 minute'
+   ORDER BY started_at DESC,id LIMIT 3) recent)))`, attempt, group).Error
+}
+
+// A receipt from a new admission after the cooldown proves this quota is reachable again.
+func restoreProbedQuota(tx *gorm.DB, attempt uuid.UUID) error {
+	return tx.Exec(`UPDATE ai.quota q SET cooldown_until=NULL FROM ai.attempt a
+ WHERE a.id=? AND q.name=a.quota_group AND a.started_at>=q.cooldown_until`, attempt).Error
 }

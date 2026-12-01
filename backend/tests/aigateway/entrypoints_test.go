@@ -346,7 +346,7 @@ func TestEntrypointFabricatedCrossScopeCannotMutateSendOrFunds(t *testing.T) {
 			forged.Scope, forged.Actor = b.ScopeID, b.ID
 			switch action {
 			case "release_not_sent":
-				_, err := outsider.ReleaseNotSent(t.Context(), application.Dispatch{Call: forged, Attempt: attempt})
+				_, err := outsider.ReleaseNotSent(t.Context(), application.Dispatch{Call: forged, Attempt: attempt}, nil)
 				require.Error(t, err)
 			case "cancel_queued":
 				_, err := outsider.CancelQueued(t.Context(), forged)
@@ -358,7 +358,7 @@ func TestEntrypointFabricatedCrossScopeCannotMutateSendOrFunds(t *testing.T) {
 			}
 			require.Equal(t, before, read(), "fabricated identity must leave the original attempt, hold and ledger untouched")
 			if action == "release_not_sent" {
-				released, err := owner.ReleaseNotSent(t.Context(), application.Dispatch{Call: original, Attempt: attempt})
+				released, err := owner.ReleaseNotSent(t.Context(), application.Dispatch{Call: original, Attempt: attempt}, nil)
 				require.NoError(t, err)
 				require.Equal(t, "released", released.State)
 			} else {

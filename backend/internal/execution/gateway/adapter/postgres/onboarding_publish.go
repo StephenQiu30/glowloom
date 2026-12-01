@@ -144,6 +144,12 @@ func activateOnboarding(tx *gorm.DB, row onboardingRow, work OnboardingWork) err
 	if err := tx.Exec("UPDATE ai.route SET enabled=true WHERE id=?", id).Error; err != nil {
 		return err
 	}
+	if work.Input.CredentialRoute == uuid.Nil && work.Model.PresetKey != "" && route.Credential != uuid.NewSHA1(id, []byte("credential")) {
+		if err := tx.Exec(`INSERT INTO ai.supplier_binding(account_id,preset_key,route_id,state) VALUES(?,?,?,'active')
+         ON CONFLICT(account_id,preset_key) DO UPDATE SET route_id=EXCLUDED.route_id,state='active'`, route.Supplier, work.Model.PresetKey, id).Error; err != nil {
+			return err
+		}
+	}
 	return tx.Exec("UPDATE ai.onboarding SET state='active' WHERE id=?", id).Error
 }
 

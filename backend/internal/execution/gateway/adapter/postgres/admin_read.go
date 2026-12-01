@@ -37,6 +37,19 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 			products = append(products, map[string]any{"model": model, "enabled": row.Enabled, "draft": row.Draft})
 		}
 		out["models"] = products
+		var accounts []struct{ Document []byte }
+		if err := tx.Raw(`SELECT jsonb_build_object('id',a.id,'name',a.name,'provider',a.provider,'quota_group',a.quota_group,'credential_id',c.id,'state',c.state,
+        'bindings',COALESCE((SELECT jsonb_agg(jsonb_build_object('key',b.preset_key,'state',
+        CASE WHEN b.route_id IS NOT NULL AND (NOT r.enabled OR NOT m.enabled OR c.state<>'active') THEN 'inactive' ELSE b.state END,'route_id',b.route_id) ORDER BY b.preset_key)
+        FROM ai.supplier_binding b LEFT JOIN ai.route r ON r.id=b.route_id LEFT JOIN ai.model m ON m.id=r.model_id WHERE b.account_id=a.id),'[]'::jsonb)) AS document
+        FROM ai.supplier_account a JOIN ai.credential c ON c.id=a.credential_id ORDER BY a.name,a.id`).Scan(&accounts).Error; err != nil {
+			return err
+		}
+		accountDocs := make([]json.RawMessage, 0, len(accounts))
+		for _, row := range accounts {
+			accountDocs = append(accountDocs, json.RawMessage(row.Document))
+		}
+		out["supplier_accounts"] = accountDocs
 		presets, err := modelPresets(tx)
 		if err != nil {
 			return err

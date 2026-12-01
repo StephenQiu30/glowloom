@@ -40,7 +40,7 @@ func TestRootMediaCostReconcilesOriginalSettlementWithoutNotification(t *testing
 			db, s, a, g, ledger, d, in := rootMediaCost(t)
 			kind := "settle"
 			if tc.release {
-				_, err := ledger.store.ReleaseNotSent(t.Context(), d)
+				_, err := ledger.store.ReleaseNotSent(t.Context(), d, nil)
 				require.NoError(t, err)
 				kind = "release"
 			} else {

@@ -877,7 +877,17 @@ function PreparedRouteForm({
   const draftRoute = configuration.routes.find(
     ({ route }) => route.supplier === supplier,
   )?.route;
-  const group = (groupOverride ?? draftRoute?.group ?? "").trim();
+  const accounts =
+    configuration.supplier_accounts?.filter(
+      (a) => a.state === "active" && (!preset || a.provider === preset.adapter),
+    ) ?? [];
+  const account = accounts.find((a) => a.id === supplier);
+  const group = (
+    account?.quota_group ??
+    groupOverride ??
+    draftRoute?.group ??
+    ""
+  ).trim();
   const quota = configuration.quotas.find((item) => item.name === group);
   const quotaFull =
     quota !== undefined &&
@@ -914,7 +924,28 @@ function PreparedRouteForm({
     ) ??
       false);
   const autoGroup = preset && !supplier;
-  const generationTrial = !canReadKey || wantsTrial;
+  const credentialRoute =
+    !account &&
+    supplier &&
+    configuration.routes.find(
+      ({ route, enabled }) =>
+        enabled &&
+        route.supplier === supplier &&
+        route.protocol === model.protocol &&
+        route.base_url === baseAddress &&
+        route.group === group &&
+        (!media ||
+          (route.driver_config?.adapter_key === driverKey &&
+            route.driver_config?.region === driver?.region)) &&
+        configuration.credentials.some(
+          (c) => c.id === route.credential && c.state === "active",
+        ) &&
+        configuration.onboarding.some(
+          (o) => o.id === route.id && o.state === "active",
+        ),
+    )?.route.id;
+  const generationTrial =
+    Boolean(account || credentialRoute) || !canReadKey || wantsTrial;
   const noVerificationSlot = generationTrial && quotaFull;
   const replacements = configuration.routes.filter(
     ({ route, enabled }) => enabled && route.model_id === model.id,
@@ -1066,6 +1097,7 @@ function PreparedRouteForm({
             project: text(data, "project_id"),
             replacement: text(data, "replacement"),
             generationTrial,
+            credentialRoute: credentialRoute || undefined,
             mediaTests:
               media && generationTrial
                 ? readMediaProbes(data, model)
@@ -1116,10 +1148,13 @@ function PreparedRouteForm({
             }}
             options={[
               ["new", "新建供应商账号"],
-              ...[...supplierRoutes].map(
-                ([id, route]) =>
-                  [id, `${route.group} · ${id.slice(0, 8)}`] as const,
-              ),
+              ...accounts.map((a) => [a.id, a.name] as const),
+              ...[...supplierRoutes]
+                .filter(([id]) => !accounts.some((a) => a.id === id))
+                .map(
+                  ([id, route]) =>
+                    [id, `${route.group} · ${id.slice(0, 8)}`] as const,
+                ),
             ]}
             description="同一供应商账号请选择已有记录，以共享配额。"
           />
@@ -1161,7 +1196,8 @@ function PreparedRouteForm({
             key={supplier}
             label="共享配额组"
             name="group"
-            value={draftRoute?.group}
+            value={account?.quota_group ?? draftRoute?.group}
+            readOnly={Boolean(account)}
             onChange={(event) => setGroupOverride(event.currentTarget.value)}
             placeholder={autoGroup ? "自动生成" : "例如 ark-team"}
             required={!autoGroup}

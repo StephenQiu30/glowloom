@@ -145,6 +145,7 @@ export type GatewayPreset = {
   currency: string | null;
   request_micros: number | null;
   price_unit?: string | null;
+  default_price?: GatewayPrice;
   price_snapshot?: string | null;
   price_snapshots?: Record<string, string>;
   price_fx?: string | null;
@@ -164,7 +165,17 @@ export type GatewayPreset = {
   concurrency: number;
   rpm: number;
 };
+export type SupplierAccount = {
+  credential_id: string;
+  id: string;
+  name: string;
+  provider: string;
+  quota_group: string;
+  state: CredentialState;
+  bindings: API.AccountBinding[];
+};
 export type AiServiceConfiguration = {
+  supplier_accounts?: SupplierAccount[];
   model_presets?: GatewayPreset[];
   key_endpoints?: {
     provider: string;
@@ -221,6 +232,7 @@ export function modelPreset(
 }
 
 export type OnboardingReview = OnboardingSummary & {
+  stored_credential?: boolean;
   scope_id: string;
   project_id: string;
   available?: boolean;
@@ -514,6 +526,7 @@ export async function loadAiServiceConfiguration(
     "media_drivers",
     "model_presets",
     "key_endpoints",
+    "supplier_accounts",
     "credit_grants",
     "unknown",
   ] as const) {
@@ -532,6 +545,26 @@ export async function loadAiServiceConfiguration(
           typeof endpoint.media_only === "boolean"),
     ),
     "供应商鉴权地址无效",
+  );
+  requireValue(
+    (result.supplier_accounts ?? []).every(
+      (account) =>
+        account &&
+        uuid.test(account.id) &&
+        uuid.test(account.credential_id) &&
+        typeof account.name === "string" &&
+        typeof account.provider === "string" &&
+        typeof account.quota_group === "string" &&
+        ["active", "draining", "revoked"].includes(account.state) &&
+        Array.isArray(account.bindings) &&
+        account.bindings.every(
+          (binding) =>
+            binding &&
+            typeof binding.key === "string" &&
+            typeof binding.state === "string",
+        ),
+    ),
+    "供应商账号配置无效",
   );
   const readablePrice = (price: GatewayPrice) =>
     price !== null &&
@@ -638,6 +671,7 @@ export async function loadAiServiceConfiguration(
     "积分发放单无效",
   );
   return {
+    supplier_accounts: result.supplier_accounts,
     model_presets: result.model_presets ?? [],
     key_endpoints: result.key_endpoints ?? [],
     models: result.models ?? [],
@@ -676,6 +710,7 @@ export async function prepareRoute(
     replacement?: string;
     mediaTests?: Record<string, unknown>[];
     generationTrial?: boolean;
+    credentialRoute?: string;
     concurrency: number;
     rpm: number;
   },
@@ -813,6 +848,9 @@ export async function prepareRoute(
     scope_id: scope,
     ...(project ? { project_id: project } : {}),
     ...(replacement ? { replaces_route_id: replacement } : {}),
+    ...(options.credentialRoute
+      ? { credential_route: options.credentialRoute }
+      : {}),
     ...(generationTrial ? { verification: "generation_trial" } : {}),
     ...(mediaTests ? { media_tests: mediaTests } : {}),
     concurrency,

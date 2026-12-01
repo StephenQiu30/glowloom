@@ -100,11 +100,13 @@ export function ChannelCatalog({
   const nameOf = (key: string) =>
     configuration.model_presets?.find(({ adapter }) => adapter === key)
       ?.provider ?? providerLabel(key);
+  const managed = configuration.supplier_accounts ?? [];
   const accountRecords = onboarding.filter(hasAccount);
   const pendingRecords = onboarding.filter(needsAttention);
   const modelIDsWithRoutes = new Set(routes.map(({ route }) => route.model_id));
   const providers = [
     ...new Set([
+      ...managed.map((account) => account.provider),
       ...routes.map(({ provider_key }) => providerOf(provider_key)),
       ...accountRecords.map(({ provider_key }) => providerOf(provider_key)),
     ]),
@@ -191,6 +193,7 @@ export function ChannelCatalog({
                 {nameOf(key)}
               </ItemTitle>,
               new Set([
+                ...managed.filter((a) => a.provider === key).map((a) => a.id),
                 ...routes
                   .filter(
                     ({ provider_key }) => providerOf(provider_key) === key,
@@ -205,7 +208,17 @@ export function ChannelCatalog({
               pendingRecords.filter(
                 (record) =>
                   hasAccount(record) && providerOf(record.provider_key) === key,
-              ).length,
+              ).length +
+                managed
+                  .filter((a) => a.provider === key)
+                  .reduce(
+                    (n, a) =>
+                      n +
+                      a.bindings.filter(
+                        (b) => b.state !== "active" && b.state !== "inactive",
+                      ).length,
+                    0,
+                  ),
               <AiServiceAction
                 key="open"
                 label={`查看 ${nameOf(key)}`}
@@ -229,6 +242,7 @@ export function ChannelCatalog({
   );
   const accounts = [
     ...new Set([
+      ...managed.filter((a) => a.provider === provider).map((a) => a.id),
       ...supplierRoutes.map(({ route }) => route.supplier),
       ...supplierRecords.flatMap(({ supplier_id }) =>
         supplier_id ? [supplier_id] : [],
@@ -252,6 +266,11 @@ export function ChannelCatalog({
         <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
       </Toolbar>
       {accounts.map((account) => {
+        const managedAccount = managed.find((a) => a.id === account);
+        const pendingBindings =
+          managedAccount?.bindings.filter(
+            (b) => b.state !== "active" && b.state !== "inactive",
+          ) ?? [];
         const accountRoutes = supplierRoutes.filter(
           ({ route }) => route.supplier === account,
         );
@@ -259,6 +278,7 @@ export function ChannelCatalog({
           ({ supplier_id }) => supplier_id === account,
         );
         const groups = new Set([
+          managedAccount?.quota_group,
           ...accountRoutes.map(({ route }) => route.group),
           ...recordsForAccount.map(({ group }) => group),
         ]);
@@ -267,6 +287,7 @@ export function ChannelCatalog({
           ({ supplier_id }) => supplier_id === account,
         );
         const accountName =
+          managedAccount?.name ??
           accountRoutes[0]?.route.group ??
           recordsForAccount[0]?.group ??
           account.slice(0, 8);
@@ -281,7 +302,7 @@ export function ChannelCatalog({
             aria-label={`账号 ${accountName}`}
             className="flex min-w-0 flex-col gap-3"
           >
-            {accounts.length > 1 && (
+            {(managedAccount || accounts.length > 1) && (
               <ItemTitle role="heading" aria-level={3}>
                 {accountName}
               </ItemTitle>
@@ -294,6 +315,31 @@ export function ChannelCatalog({
               />
             )}
             {pending.length > 0 && records(pending)}
+            {pendingBindings.length > 0 && (
+              <AiServiceTable
+                label="待处理型号"
+                columns={["型号", "状态"]}
+                empty="暂无待处理型号"
+                rows={pendingBindings.map((binding) => {
+                  const label =
+                    configuration.model_presets?.find(
+                      (p) => p.key === binding.key,
+                    )?.name ?? binding.key;
+                  const status =
+                    binding.state === "price_changed"
+                      ? "待核对价格"
+                      : binding.state === "configuration_required"
+                        ? "待补充规格或采购价"
+                        : "待验证型号授权";
+                  return {
+                    id: binding.key,
+                    label,
+                    status,
+                    cells: [label, status],
+                  };
+                })}
+              />
+            )}
             <FormDetails label="账号设置" keepMounted={false}>
               {accountCredentials.length > 0 && (
                 <CredentialList

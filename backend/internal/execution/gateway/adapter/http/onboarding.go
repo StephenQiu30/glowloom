@@ -163,14 +163,11 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 		ConfirmTrial   bool   `json:"confirm_trial"`
 	}
 	if err != nil || bindOnboarding(c, 16<<10, &in) != nil || in.Credits == nil || in.PurchaseMicros == nil ||
-		in.Key == "" || len(in.Key) > 8192 || strings.ContainsAny(in.Key, "\r\n\x00") || strings.TrimSpace(in.Key) != in.Key {
+		len(in.Key) > 8192 || strings.ContainsAny(in.Key, "\r\n\x00") || strings.TrimSpace(in.Key) != in.Key {
 		problem(c, domain.ErrInvalid)
 		return
 	}
-	if h.sealer == nil {
-		problem(c, domain.ErrUnavailable)
-		return
-	}
+
 	store := h.store(identityhttp.Principal(c))
 	ctx := c.Request.Context()
 	review, err := store.ReviewOnboarding(ctx, id)
@@ -178,14 +175,22 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 		problem(c, err)
 		return
 	}
-	seal := func(supplier, credential uuid.UUID) ([]byte, string, error) {
-		raw, err := json.Marshal(map[string]string{"api_key": in.Key})
-		if err != nil {
-			return nil, "", err
+	var seal func(uuid.UUID, uuid.UUID) ([]byte, string, error)
+	if review.StoredCredential {
+		if in.Key != "" {
+			problem(c, domain.ErrInvalid)
+			return
 		}
-		defer clear(raw)
-		sealed, err := h.sealer.Seal(supplier, credential, raw)
-		return sealed, h.sealer.KeyID(), err
+	} else {
+		if in.Key == "" {
+			problem(c, domain.ErrInvalid)
+			return
+		}
+		if h.sealer == nil {
+			problem(c, domain.ErrUnavailable)
+			return
+		}
+		seal = h.sealProviderKey(in.Key)
 	}
 	if review.Plan.ReadOnlyKey() && in.ConfirmTrial {
 		problem(c, domain.ErrInvalid)
@@ -197,7 +202,7 @@ func (h *Handler) verifyOnboarding(c *gin.Context) {
 	}
 	var candidate uuid.UUID
 	if review.Plan.ReadOnlyKey() {
-		candidate, err = store.ConfirmProviderKey(ctx, id, *in.Credits, *in.PurchaseMicros, h.keyCheck.MACKey, in.Key, h.keyCheck.Verify, seal)
+		candidate, err = store.ConfirmProviderAccess(ctx, id, *in.Credits, *in.PurchaseMicros, h.keyCheck.MACKey, in.Key, h.keyCheck.Discover, seal)
 	} else {
 		candidate, err = store.ConfirmOnboarding(ctx, id, *in.Credits, *in.PurchaseMicros, seal)
 	}
@@ -270,4 +275,79 @@ func (h *Handler) deleteRoutes(c *gin.Context) {
 	default:
 		problem(c, err)
 	}
+}
+
+func (h *Handler) sealProviderKey(key string) func(uuid.UUID, uuid.UUID) ([]byte, string, error) {
+	return func(supplier, credential uuid.UUID) ([]byte, string, error) {
+		raw, err := json.Marshal(map[string]string{"api_key": key})
+		if err != nil {
+			return nil, "", err
+		}
+		defer clear(raw)
+		sealed, err := h.sealer.Seal(supplier, credential, raw)
+		return sealed, h.sealer.KeyID(), err
+	}
+}
+
+type SupplierAccountInput struct {
+	pg.AccountOnboarding
+	Key string `json:"key,omitempty"`
+}
+
+// @Summary 一次接入供应商账号下的多个型号
+// @ID onboardAiSupplierAccount
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param input body SupplierAccountInput true "账号与型号，已有账号无需再次提交密钥"
+// @Success 200 {array} pg.AccountBinding
+// @Router /api/ai/admin/supplier-accounts/onboard [post]
+func (h *Handler) onboardAccount(c *gin.Context) {
+	var in SupplierAccountInput
+	if bindOnboarding(c, 64<<10, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	if in.Key != "" && h.sealer == nil {
+		problem(c, domain.ErrUnavailable)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).OnboardAccount(c.Request.Context(), in.AccountOnboarding, in.Key, h.keyCheck.MACKey, h.keyCheck.Discover, h.sealProviderKey(in.Key), h.keyCheck.Stored)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+type RotateAccountInput struct {
+	PreviousCredential uuid.UUID `json:"previous_credential"`
+	Key                string    `json:"key"`
+}
+
+// @Summary 验证新 Key 的型号权限后轮换账号凭据
+// @ID rotateAiSupplierAccount
+// @Tags ai-gateway
+// @Accept json
+// @Param id path string true "供应商账号"
+// @Param input body RotateAccountInput true "原凭据 ID 和新 Key"
+// @Success 204
+// @Router /api/ai/admin/supplier-accounts/{id}/rotate [post]
+func (h *Handler) rotateSupplierAccount(c *gin.Context) {
+	var in RotateAccountInput
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil || bindOnboarding(c, 16<<10, &in) != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	if h.sealer == nil {
+		problem(c, domain.ErrUnavailable)
+		return
+	}
+	err = h.store(identityhttp.Principal(c)).RotateAccount(c.Request.Context(), id, in.PreviousCredential, in.Key, h.keyCheck.MACKey, h.keyCheck.Discover, h.sealProviderKey(in.Key))
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

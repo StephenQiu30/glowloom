@@ -28,6 +28,8 @@ var (
 	ErrProviderKeyRejected = errors.New("provider API key rejected")
 	// ErrProviderKeyScope indicates that the key cannot use the provider's read-only endpoint.
 	ErrProviderKeyScope = errors.New("provider API key lacks required access")
+	// ErrModelGrantPending identifies a valid account without proof of model permission.
+	ErrModelGrantPending = errors.New("model grant not verified")
 	// ErrProviderKeyCheckUnsupported identifies a route without an official read-only check.
 	ErrProviderKeyCheckUnsupported = errors.New("provider does not support read-only key verification")
 	// ErrTrialConfirmationRequired indicates a metered trial was not approved.

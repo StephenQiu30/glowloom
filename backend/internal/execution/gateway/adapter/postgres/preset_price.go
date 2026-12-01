@@ -158,6 +158,7 @@ func addPriceSnapshots(raw json.RawMessage) (json.RawMessage, error) {
 	fields["protocols"] = mustJSON(p.protocols())
 	if price.Source != nil {
 		fields["price_snapshot"] = mustJSON(price.Source.Snapshot)
+		fields["default_price"] = mustJSON(price)
 	}
 	if len(snapshots) > 0 {
 		fields["price_snapshots"] = mustJSON(snapshots)
