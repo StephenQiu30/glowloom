@@ -1227,7 +1227,9 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   ).toBe(`/providers?provider=volcengine_ark#channel-${supplier}`);
   expect(within(table).queryByText("unfinished-upstream")).toBeNull();
   expect(within(table).queryByText("Pending model")).toBeNull();
-  expect(screen.queryByRole("button", { name: "新增接入" })).toBeNull();
+  expect(
+    within(toolbar).getByRole("button", { name: "新增接入" }),
+  ).toBeTruthy();
   await chooseOption("模型能力", "视频");
   expect(abilitySelect.textContent).toBe("视频");
   expect(await screen.findByText("Video model")).toBeTruthy();
@@ -1238,6 +1240,26 @@ it("retains unavailable bindings, excludes unfinished ones, and filters by capab
   await chooseOption("模型能力", "全部能力");
   expect(await screen.findByText("Video model")).toBeTruthy();
   expect(within(table).getByText("Image model")).toBeTruthy();
+  const search = within(toolbar).getByRole("searchbox", {
+    name: "搜索模型或渠道",
+  });
+  fireEvent.change(search, { target: { value: "  VIDEO-UPSTREAM " } });
+  expect(within(table).queryByText("Image model")).toBeNull();
+  expect(within(table).getByText("Video model")).toBeTruthy();
+  await chooseOption("模型可用状态", "可用");
+  expect(within(table).queryByText("Video model")).toBeNull();
+  await chooseOption("模型可用状态", "不可用");
+  expect(within(table).getByText("Video model")).toBeTruthy();
+  const gridView = within(toolbar).getByRole("radio", { name: "网格视图" });
+  fireEvent.click(gridView);
+  expect(gridView.getAttribute("data-state")).toBe("on");
+  const grid = await screen.findByRole("list", { name: "已接入模型网格" });
+  expect(within(grid).getByText("Video model")).toBeTruthy();
+  expect(within(grid).getByText("不可用")).toBeTruthy();
+  fireEvent.click(within(toolbar).getByRole("radio", { name: "列表视图" }));
+  expect(await screen.findByRole("table", { name: "已接入模型" })).toBeTruthy();
+  fireEvent.click(within(toolbar).getByRole("button", { name: "新增接入" }));
+  expect(await screen.findByRole("dialog", { name: "新增接入" })).toBeTruthy();
 });
 
 it("defaults text model sale rates to the supplier tariff and saves an override", async () => {

@@ -52,6 +52,7 @@ import {
 import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
 import { AppButton as Button } from "@/components/shared-ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ItemContent, ItemDescription } from "@/components/ui/item";
 
 import {
   Card,
@@ -298,7 +299,7 @@ function AiServiceConfigurationPage({
       {entry === "models" && (
         <ArkVideoEstimate presets={configuration?.model_presets} />
       )}
-      {entry === "providers" && (
+      {(entry === "models" || entry === "providers") && (
         <AiServiceAction
           icon={Plus}
           variant="default"
@@ -546,7 +547,7 @@ function AiServiceConfigurationPage({
             run={run}
             refresh={refresh}
             allowExistingModel={
-              entry === "providers" &&
+              (entry === "models" || entry === "providers") &&
               configuration.models.some(
                 ({ enabled, draft }) => enabled || draft,
               )
@@ -744,9 +745,9 @@ function EntityDetail({
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <dl className="flex flex-col gap-1 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="wrap-anywhere">{value}</dd>
-    </dl>
+    <ItemContent className="wrap-anywhere">
+      <ItemDescription>{label}</ItemDescription>
+      {value}
+    </ItemContent>
   );
 }

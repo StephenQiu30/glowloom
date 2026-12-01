@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { useState, type Ref } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -16,16 +16,33 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import {
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Toolbar } from "@/components/ui/toolbar";
+import {
   arkEmbedding,
   modelPreset,
   type AiServiceConfiguration,
   type GatewayPreset,
 } from "@/lib/ai-service-admin";
+import { modelCapabilityCategories } from "./admin-fields";
 
 export type SetupModel = {
   id: string;
   title: string;
   upstream: string;
+  capability?: string;
   preset?: GatewayPreset;
   candidateID?: string;
   candidateState?: "active" | "verifying" | "prepared";
@@ -138,6 +155,7 @@ export function setupProviders(
             ? model.name
             : (preset?.name ?? review.upstream_model),
         upstream: review.upstream_model,
+        capability: preset?.capability ?? model?.capability,
         preset,
         candidateID: review.id,
         candidateState: state,
@@ -151,6 +169,7 @@ export function setupProviders(
         id: preset.key,
         title: preset.name,
         upstream: preset.upstream,
+        capability: preset.capability,
         preset,
       });
     }
@@ -176,26 +195,48 @@ export function SetupModelCatalog({
   disabled: boolean;
   onSelect: (model: SetupModel) => void;
 }) {
+  const [category, setCategory] = useState("all");
+  const models = provider.models.filter(
+    ({ capability }) =>
+      category === "all" || capability?.startsWith(`${category}.`),
+  );
   return (
-    <section
+    <ItemGroup
+      role="group"
       aria-label={`${provider.name} 的模型`}
-      className="flex min-w-0 flex-col gap-4"
+      className="min-w-0"
     >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 className="text-base font-semibold">型号</h3>
-        <p className="text-xs text-muted-foreground">
-          {provider.models.length} 个型号
-        </p>
-      </div>
+      <Toolbar className="flex-wrap justify-between">
+        <ItemTitle role="heading" aria-level={3}>
+          型号
+        </ItemTitle>
+        <Select
+          value={category}
+          onValueChange={setCategory}
+          disabled={disabled}
+        >
+          <SelectTrigger aria-label="预设模型能力">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {modelCapabilityCategories.map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Toolbar>
 
       <Command
         label="搜索模型"
-        className="min-w-0 gap-2 p-0 max-md:[&_[data-slot=input-group]]:h-11!"
+        className="min-w-0 gap-2 p-0 max-md:[&_[data-slot=input-group]]:min-h-11"
       >
         <CommandInput
           ref={searchRef}
           placeholder="搜索名称或型号"
-          className="max-md:text-base"
           disabled={disabled}
         />
         <CommandList
@@ -213,23 +254,25 @@ export function SetupModelCatalog({
             </Empty>
           </CommandEmpty>
           <CommandGroup>
-            {provider.models.map((model) => (
+            {models.map((model) => (
               <CommandItem
                 key={model.id}
                 value={model.id}
                 keywords={[model.title, model.upstream]}
                 disabled={disabled}
                 onSelect={() => onSelect(model)}
-                className="min-h-12 cursor-pointer gap-3 px-3 py-2"
+                className="min-h-12"
               >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-medium">{model.title}</span>
+                <ItemContent className="min-w-0">
+                  <ItemTitle className="block max-w-full truncate">
+                    {model.title}
+                  </ItemTitle>
                   {model.title !== model.upstream && (
-                    <span className="truncate text-xs text-muted-foreground">
+                    <ItemDescription className="truncate">
                       {model.upstream}
-                    </span>
+                    </ItemDescription>
                   )}
-                </span>
+                </ItemContent>
                 {model.candidateState ? (
                   <Badge variant="secondary">
                     {model.candidateState === "active"
@@ -247,6 +290,6 @@ export function SetupModelCatalog({
           </CommandGroup>
         </CommandList>
       </Command>
-    </section>
+    </ItemGroup>
   );
 }

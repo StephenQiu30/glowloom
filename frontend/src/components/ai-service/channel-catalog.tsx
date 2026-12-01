@@ -13,6 +13,8 @@ import {
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
 import { Badge } from "@/components/ui/badge";
+import { ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { Toolbar } from "@/components/ui/toolbar";
 import {
   Select,
   SelectContent,
@@ -59,12 +61,14 @@ function needsAttention({ state }: OnboardingSummary) {
 
 function RouteModel({ name, upstream }: { name?: string; upstream: string }) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <span className="font-medium">{name || upstream}</span>
+    <ItemContent>
+      <ItemTitle className="wrap-anywhere">{name || upstream}</ItemTitle>
       {name && name !== upstream && (
-        <span className="text-xs text-muted-foreground">{upstream}</span>
+        <ItemDescription className="line-clamp-none wrap-anywhere">
+          {upstream}
+        </ItemDescription>
       )}
-    </div>
+    </ItemContent>
   );
 }
 
@@ -181,13 +185,10 @@ export function ChannelCatalog({
             id: key,
             label: nameOf(key),
             cells: [
-              <span
-                key="provider"
-                className="flex items-center gap-2 font-medium"
-              >
+              <ItemTitle key="provider">
                 <ProviderLogo adapterKey={key} iconOnly />
                 {nameOf(key)}
-              </span>,
+              </ItemTitle>,
               new Set([
                 ...routes
                   .filter(
@@ -238,15 +239,17 @@ export function ChannelCatalog({
       aria-label={nameOf(provider)}
       className="flex min-w-0 flex-col gap-6"
     >
-      <div className="flex flex-wrap items-center gap-3">
+      <Toolbar className="flex-wrap gap-3">
         <AiServiceAction
           label="返回供应商"
           icon={ArrowLeft}
           href="/providers"
         />
-        <h2 className="font-medium">{nameOf(provider)}</h2>
-        <div className="ml-auto flex items-center gap-2">{toolbarActions}</div>
-      </div>
+        <ItemTitle role="heading" aria-level={2}>
+          {nameOf(provider)}
+        </ItemTitle>
+        <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
+      </Toolbar>
       {accounts.map((account) => {
         const accountRoutes = supplierRoutes.filter(
           ({ route }) => route.supplier === account,
@@ -278,7 +281,9 @@ export function ChannelCatalog({
             className="flex min-w-0 flex-col gap-3"
           >
             {accounts.length > 1 && (
-              <h3 className="text-sm font-medium">{accountName}</h3>
+              <ItemTitle role="heading" aria-level={3}>
+                {accountName}
+              </ItemTitle>
             )}
             {accountRoutes.length > 0 && (
               <RoutesList
@@ -441,12 +446,12 @@ function CredentialList({
             ([key]) => key === credential.state,
           )?.[1],
           cells: [
-            <>
-              <p className="text-sm font-medium break-all">{credential.id}</p>
-              <p className="text-sm break-all text-muted-foreground">
+            <ItemContent key="credential">
+              <ItemTitle className="wrap-anywhere">{credential.id}</ItemTitle>
+              <ItemDescription className="line-clamp-none wrap-anywhere">
                 供应商 {credential.supplier_id}
-              </p>
-            </>,
+              </ItemDescription>
+            </ItemContent>,
             <Select
               key="state"
               value={states[credential.id] ?? credential.state}

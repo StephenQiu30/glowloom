@@ -4,6 +4,8 @@ import { useRef, useState, type ReactNode, type SetStateAction } from "react";
 import { Filters, type FilterField } from "@/components/insights/shared";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ItemContent, ItemGroup } from "@/components/ui/item";
 import {
   AlertDialog,
   AlertDialogHeader,
@@ -31,7 +33,7 @@ export type AiServiceTableRow = {
   cells: ReactNode[];
 };
 
-export function AiServiceTable({
+export function AiServiceTable<Row extends AiServiceTableRow>({
   label,
   columns,
   rows,
@@ -41,16 +43,24 @@ export function AiServiceTable({
   toolbarActions,
   filters,
   summary,
+  renderResults,
 }: {
   label: string;
   columns: string[];
-  rows: AiServiceTableRow[];
+  rows: Row[];
   empty: string;
   onDelete?: (ids: string[]) => Promise<void>;
   externalFilterKey?: string;
   toolbarActions?: ReactNode;
   filters?: ReactNode;
   summary?: ReactNode;
+  renderResults?: (
+    rows: Row[],
+    selection: {
+      selected: Row[];
+      onChange: (update: SetStateAction<Row[]>) => void;
+    },
+  ) => ReactNode;
 }) {
   const [filter, setFilter] = useState<Record<string, string>>({});
   const statuses = [
@@ -75,7 +85,7 @@ export function AiServiceTable({
           value.toLowerCase().includes(keyword),
         )),
   );
-  const [targets, setTargets] = useState<AiServiceTableRow[]>([]);
+  const [targets, setTargets] = useState<Row[]>([]);
   const [deleting, setDeleting] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
@@ -101,7 +111,7 @@ export function AiServiceTable({
   if (!filterChanged && page !== current) setCurrent(page);
   const visible = matching.slice(Math.max(0, start - 1), end);
 
-  function updateSelection(update: SetStateAction<AiServiceTableRow[]>) {
+  function updateSelection(update: SetStateAction<Row[]>) {
     setSelectedIds((previous) => {
       const pageSelection = visible.filter((row) => previous.has(row.id));
       const nextPage =
@@ -124,7 +134,7 @@ export function AiServiceTable({
     }
   }
 
-  function confirmDelete(rows: AiServiceTableRow[]) {
+  function confirmDelete(rows: Row[]) {
     setError("");
     setTargets(rows);
   }
@@ -185,7 +195,7 @@ export function AiServiceTable({
     ) : null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <ItemGroup role="group" className="min-w-0 gap-3">
       <Toolbar
         role="group"
         aria-label={`${label}工具栏`}
@@ -204,49 +214,53 @@ export function AiServiceTable({
           filters
         )}
         {(actions || toolbarActions) && (
-          <div className="ml-auto flex flex-wrap items-center gap-1">
+          <Toolbar className="ml-auto flex-wrap gap-1">
             {actions || toolbarActions}
-          </div>
+          </Toolbar>
         )}
       </Toolbar>
       {summary}
-      <DataTable<AiServiceTableRow>
-        label={label}
-        data={visible}
-        emptyTitle={Object.keys(filter).length ? "没有符合条件的记录" : empty}
-        columns={columns.map((title, index) => ({
-          id: title,
-          header: () => (
-            <span className={title === "操作" ? "block text-right" : undefined}>
-              {title}
-            </span>
-          ),
-          cell: ({ row }) => (
-            <div
-              className={
-                title === "操作"
-                  ? "flex justify-end gap-2"
-                  : "wrap-anywhere whitespace-normal max-md:w-max max-md:max-w-64"
-              }
-            >
-              {row.original.cells[index]}
-              {title === "操作" && onDelete && row.original.deleteID && (
-                <AiServiceAction
-                  label={`删除渠道 ${row.original.label}`}
-                  icon={Trash2}
-                  onClick={() => confirmDelete([row.original])}
-                />
-              )}
-            </div>
-          ),
-        }))}
-        selection={{
-          selected,
-          pageLabel: `全选本页${label}`,
-          getLabel: (row) => row.label,
-          onChange: updateSelection,
-        }}
-      />
+      {renderResults ? (
+        renderResults(visible, { selected, onChange: updateSelection })
+      ) : (
+        <DataTable<Row>
+          label={label}
+          data={visible}
+          emptyTitle={Object.keys(filter).length ? "没有符合条件的记录" : empty}
+          columns={columns.map((title, index) => ({
+            id: title,
+            header: () =>
+              title === "操作" ? (
+                <ItemContent className="items-end">{title}</ItemContent>
+              ) : (
+                title
+              ),
+            cell: ({ row }) =>
+              title === "操作" ? (
+                <Toolbar className="justify-end">
+                  {row.original.cells[index]}
+                  {onDelete && row.original.deleteID && (
+                    <AiServiceAction
+                      label={`删除渠道 ${row.original.label}`}
+                      icon={Trash2}
+                      onClick={() => confirmDelete([row.original])}
+                    />
+                  )}
+                </Toolbar>
+              ) : (
+                <ItemContent className="wrap-anywhere whitespace-normal max-md:w-max max-md:max-w-64">
+                  {row.original.cells[index]}
+                </ItemContent>
+              ),
+          }))}
+          selection={{
+            selected,
+            pageLabel: `全选本页${label}`,
+            getLabel: (row) => row.label,
+            onChange: updateSelection,
+          }}
+        />
+      )}
       {targets.length > 0 && (
         <AlertDialog
           open
@@ -266,9 +280,9 @@ export function AiServiceTable({
               </AlertDialogDescription>
             </AlertDialogHeader>
             {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
             <AlertDialogFooter>
               <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
@@ -297,6 +311,6 @@ export function AiServiceTable({
           setCurrent(1);
         }}
       />
-    </div>
+    </ItemGroup>
   );
 }

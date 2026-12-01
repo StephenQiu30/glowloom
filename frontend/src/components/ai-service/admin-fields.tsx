@@ -32,6 +32,14 @@ const capabilityLabels: Record<string, string> = {
   "text.generate": "文本生成",
 };
 
+export const modelCapabilityCategories = [
+  ["all", "全部能力"],
+  ["image", "图片"],
+  ["video", "视频"],
+  ["audio", "音频"],
+  ["text", "文本"],
+] as const;
+
 export function capabilityLabel(capability: string) {
   return capabilityLabels[capability] ?? capability;
 }

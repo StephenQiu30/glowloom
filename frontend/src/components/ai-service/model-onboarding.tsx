@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { ArrowLeft, Settings2 } from "lucide-react";
 import { ensureIndependentCreation } from "@/api/projects";
 import { ProviderLogo } from "@/components/providers/provider-logo";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,6 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+} from "@/components/ui/item";
 import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
   AppTabs as Tabs,
@@ -104,8 +112,8 @@ export function ModelOnboardingDialog({
     ({ model }) => model.id === modelID,
   )?.model;
   const modelSearch = useRef<HTMLInputElement>(null);
-  const modelHeading = useRef<HTMLHeadingElement>(null);
-  const routeHeading = useRef<HTMLHeadingElement>(null);
+  const modelHeading = useRef<HTMLDivElement>(null);
+  const routeHeading = useRef<HTMLDivElement>(null);
   const verificationHeading = useRef<HTMLHeadingElement>(null);
   const catalogLocked = busy || Boolean(modelID || firstModel);
 
@@ -178,9 +186,9 @@ export function ModelOnboardingDialog({
   const configurationPanel = (
     <>
       {error && (
-        <p className="sr-only" role="alert">
-          {error}
-        </p>
+        <Alert variant="destructive" className="sr-only">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {needsModel && !candidate && (
         <section
@@ -188,14 +196,15 @@ export function ModelOnboardingDialog({
           className="flex flex-col gap-4"
           onChangeCapture={() => onDirty(true)}
         >
-          <h3
+          <ItemTitle
             id="gateway-setup-model"
             ref={modelHeading}
             tabIndex={-1}
-            className="text-base font-semibold"
+            role="heading"
+            aria-level={3}
           >
             {selected ? "销售配置" : "自定义模型"}
-          </h3>
+          </ItemTitle>
           {firstModel && (
             <Button
               type="button"
@@ -231,16 +240,17 @@ export function ModelOnboardingDialog({
           className="flex flex-col gap-4"
           onChangeCapture={() => onDirty(true)}
         >
-          <h3
+          <ItemTitle
             id="gateway-setup-route"
             ref={routeHeading}
             tabIndex={-1}
-            className="text-base font-semibold"
+            role="heading"
+            aria-level={3}
           >
             供应商渠道
-          </h3>
+          </ItemTitle>
           {setup.existing && model && (
-            <p className="text-sm text-muted-foreground">{model.name}</p>
+            <ItemDescription>{model.name}</ItemDescription>
           )}
           {(existing || firstModel || model) && (
             <RouteForm
@@ -259,9 +269,7 @@ export function ModelOnboardingDialog({
       {selected?.preset?.quick_onboarding &&
         !candidate &&
         (busy ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            正在读取验证预算…
-          </p>
+          <ItemDescription role="status">正在读取验证预算…</ItemDescription>
         ) : (
           <Button
             type="button"
@@ -306,9 +314,7 @@ export function ModelOnboardingDialog({
         }}
       >
         <DialogHeader className="gap-1 px-5 pt-5 pr-14 pb-3 text-left sm:px-6 sm:pr-14">
-          <DialogTitle className="text-lg">
-            {setup.existing ? "配置渠道" : "新增接入"}
-          </DialogTitle>
+          <DialogTitle>{setup.existing ? "配置渠道" : "新增接入"}</DialogTitle>
           <DialogDescription className="sr-only">
             选择供应商和型号，配置价格并验证接入。
           </DialogDescription>
@@ -346,10 +352,13 @@ export function ModelOnboardingDialog({
             orientation="vertical"
             className="grid min-h-0 min-w-0 gap-0 overflow-y-auto md:h-[min(31rem,75dvh)] md:grid-cols-[12rem_minmax(0,1fr)] md:overflow-hidden"
           >
-            <div className="min-h-0 min-w-0 max-md:hidden md:overflow-y-auto md:overscroll-contain md:bg-muted/25 md:px-3 md:py-3">
-              <h3 className="px-3 pb-2 text-sm font-medium text-muted-foreground">
+            <Item
+              variant="muted"
+              className="min-h-0 min-w-0 max-md:hidden md:block md:overflow-y-auto md:overscroll-contain"
+            >
+              <ItemTitle role="heading" aria-level={3} className="px-3 pb-2">
                 供应商
-              </h3>
+              </ItemTitle>
               <TabsList
                 aria-label="供应商"
                 className="h-auto w-full flex-col gap-1"
@@ -362,7 +371,7 @@ export function ModelOnboardingDialog({
                     className="min-h-11 px-3"
                   >
                     <ProviderLogo adapterKey={id} iconOnly />
-                    <span className="truncate">{name}</span>
+                    {name}
                   </TabsTrigger>
                 ))}
                 <TabsTrigger
@@ -371,10 +380,10 @@ export function ModelOnboardingDialog({
                   className="min-h-11 px-3"
                 >
                   <Settings2 aria-hidden="true" />
-                  <span>自定义接入</span>
+                  自定义接入
                 </TabsTrigger>
               </TabsList>
-            </div>
+            </Item>
             {[...providers.map(({ id }) => id), customProvider].map((id) => (
               <TabsContent
                 key={id}
@@ -407,31 +416,37 @@ export function ModelOnboardingDialog({
                       />
                     )}
                     {selected && (
-                      <div className="flex min-w-0 items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <h3 className="text-lg font-semibold wrap-anywhere">
-                            {selected.title}
-                          </h3>
-                          {selected.title !== selected.upstream && (
-                            <p className="text-xs wrap-anywhere text-muted-foreground">
-                              {selected.upstream}
-                            </p>
-                          )}
-                        </div>
-                        {!modelID && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={busy}
-                            className="shrink-0 max-md:min-h-11"
-                            onClick={returnToCatalog}
+                      <Item className="min-w-0 px-0 py-0">
+                        <ItemContent className="min-w-0">
+                          <ItemTitle
+                            role="heading"
+                            aria-level={3}
+                            className="wrap-anywhere"
                           >
-                            <ArrowLeft data-icon="inline-start" />
-                            更换型号
-                          </Button>
+                            {selected.title}
+                          </ItemTitle>
+                          {selected.title !== selected.upstream && (
+                            <ItemDescription className="line-clamp-none wrap-anywhere">
+                              {selected.upstream}
+                            </ItemDescription>
+                          )}
+                        </ItemContent>
+                        {!modelID && (
+                          <ItemActions>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={busy}
+                              className="shrink-0 max-md:min-h-11"
+                              onClick={returnToCatalog}
+                            >
+                              <ArrowLeft data-icon="inline-start" />
+                              更换型号
+                            </Button>
+                          </ItemActions>
                         )}
-                      </div>
+                      </Item>
                     )}
                     {configurationPanel}
                   </div>

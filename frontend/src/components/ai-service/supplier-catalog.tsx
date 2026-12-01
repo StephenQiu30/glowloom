@@ -15,6 +15,12 @@ import {
 } from "@/components/ui/dialog";
 import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 import {
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -107,16 +113,17 @@ export function SupplierCatalog({
             label: preset.name,
             terms: [preset.provider, preset.upstream],
             cells: [
-              <span key="supplier" className="flex items-center gap-2">
+              <ItemTitle key="supplier">
                 <ProviderLogo adapterKey={preset.adapter} iconOnly />
                 {preset.provider}
-              </span>,
-              <span key="service" className="font-medium">
-                {preset.name}
-              </span>,
-              <span key="id" className="text-muted-foreground">
+              </ItemTitle>,
+              <ItemTitle key="service">{preset.name}</ItemTitle>,
+              <ItemDescription
+                key="id"
+                className="line-clamp-none wrap-anywhere"
+              >
                 {preset.upstream}
-              </span>,
+              </ItemDescription>,
               capabilityLabel(preset.capability),
               rates.length > 1 ? "查看费率" : (rates[0] ?? "—"),
               <Dialog key="details">
@@ -143,21 +150,27 @@ export function SupplierCatalog({
                       {preset.provider} · {preset.upstream}
                     </DialogDescription>
                   </DialogHeader>
-                  <div className="flex flex-col gap-2 text-sm">
-                    <h3 className="font-medium">官方费率</h3>
+                  <ItemContent>
+                    <ItemTitle role="heading" aria-level={3}>
+                      官方费率
+                    </ItemTitle>
                     {rates.length ? (
-                      <ul className="flex flex-col gap-1 text-muted-foreground">
+                      <ItemGroup aria-label="官方费率" className="gap-1">
                         {rates.map((rate, index) => (
-                          <li key={`${index}:${rate}`}>{rate}</li>
+                          <ItemContent key={`${index}:${rate}`} role="listitem">
+                            <ItemDescription className="line-clamp-none">
+                              {rate}
+                            </ItemDescription>
+                          </ItemContent>
                         ))}
-                      </ul>
+                      </ItemGroup>
                     ) : (
-                      <p className="text-muted-foreground">暂无官方费率</p>
+                      <ItemDescription>暂无官方费率</ItemDescription>
                     )}
                     {preset.official_price_observed_on && (
-                      <p className="text-muted-foreground">
+                      <ItemDescription>
                         核对日期 {preset.official_price_observed_on}
-                      </p>
+                      </ItemDescription>
                     )}
                     {source && (
                       <Button asChild variant="link" className="w-fit px-0">
@@ -167,7 +180,7 @@ export function SupplierCatalog({
                         </a>
                       </Button>
                     )}
-                  </div>
+                  </ItemContent>
                   {onboardable.has(preset.key) ? (
                     <DialogClose asChild>
                       <Button
