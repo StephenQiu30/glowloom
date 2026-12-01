@@ -5687,6 +5687,7 @@ declare namespace API {
   type SkillVersion = {
     builtin_name?: string;
     description?: string;
+    domain_kind?: string;
     enabled?: boolean;
     name?: string;
     resource_hash?: string;
@@ -5846,7 +5847,6 @@ declare namespace API {
   type SourceSpan = {
     end?: number;
     position?: number;
-    domain_kind?: string;
     source_id?: string;
     source_lineage_id?: string;
     start?: number;
