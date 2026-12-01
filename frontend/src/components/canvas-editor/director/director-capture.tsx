@@ -14,8 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { mediaError } from "@/components/media/library";
 import { readProjectMediaPreview } from "@/components/media/project-preview";

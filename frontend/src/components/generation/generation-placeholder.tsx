@@ -1,6 +1,6 @@
 "use client";
 import { Progress } from "@ui-sdk/react/progress";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 export function GenerationPlaceholder() {
   return (
     <Progress value={null} aria-label="生成中" className="size-full">

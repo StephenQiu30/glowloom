@@ -23,7 +23,7 @@ import {
   type PersonalReferenceItem,
   type ReferenceOwner,
 } from "@/components/media/personal-reference-picker";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -32,8 +32,9 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -120,7 +121,8 @@ export function StudioReferences({
   const trigger = compact ? (
     <Button
       variant="ghost"
-      size="toolbar-icon"
+      size="icon"
+      data-size="toolbar-icon"
       disabled={disabled}
       aria-label="添加参考素材"
     >
@@ -145,7 +147,8 @@ export function StudioReferences({
         {libraryOnly ? (
           <Button
             variant="ghost"
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             disabled={disabled}
             onClick={() => choose("library")}
           >

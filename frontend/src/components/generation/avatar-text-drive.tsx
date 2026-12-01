@@ -4,8 +4,13 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 const SpeechComposer = dynamic(() =>
   import("./rich-generation").then((m) => m.RichGeneration),
 );

@@ -4,8 +4,13 @@ import { useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import { BrandMark } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import { AuthView } from "./auth-view";
 
 export type AuthMode = "login" | "register";

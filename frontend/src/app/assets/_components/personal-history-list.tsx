@@ -28,12 +28,18 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
-import { AppButton as Button } from "@/components/shared-ui/button";
+
+import { Button } from "@/components/ui/button";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
-import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogDescription,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -460,7 +466,8 @@ export function PersonalHistoryList({
             已选择{selected.length}项内容
           </span>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             variant="ghost"
             disabled={
               locked || !selected.length || selected.length > smallActionLimit
@@ -476,7 +483,8 @@ export function PersonalHistoryList({
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  size="toolbar"
+                  size="sm"
+                  data-size="toolbar"
                   variant="ghost"
                   disabled={locked || !canBatchDownload(selected, kind)}
                 >
@@ -498,7 +506,8 @@ export function PersonalHistoryList({
             </DropdownMenu>
           ) : (
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked || !canBatchDownload(selected, kind)}
               onClick={() => void download(selected)}
@@ -508,7 +517,8 @@ export function PersonalHistoryList({
           )}
           {(kind === "image" || kind === "video") && (
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked || !canPublish}
               title={
@@ -522,7 +532,8 @@ export function PersonalHistoryList({
             </Button>
           )}
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             variant="ghost"
             disabled={locked || !canFavorite}
             title={
@@ -543,7 +554,8 @@ export function PersonalHistoryList({
               : "收藏"}
           </Button>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             data-batch-focus
             variant="ghost"
             disabled={locked}

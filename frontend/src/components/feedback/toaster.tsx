@@ -4,13 +4,13 @@ import type { ComponentProps, CSSProperties } from "react";
 import { useEffect } from "react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 
-export function AppToaster({
+export function Toaster({
   style,
   toastOptions,
   ...props
-}: ComponentProps<typeof Toaster>) {
+}: ComponentProps<typeof SonnerToaster>) {
   const { resolvedTheme } = useTheme();
   useEffect(() => {
     function dismissCurrent(event: KeyboardEvent) {
@@ -29,12 +29,26 @@ export function AppToaster({
       current.onDismiss?.(current);
       toast.dismiss(current.id);
     }
+    function keepToastInteraction(event: Event) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-sonner-toast]")
+      ) {
+        event.stopPropagation();
+      }
+    }
     document.addEventListener("keydown", dismissCurrent, true);
-    return () => document.removeEventListener("keydown", dismissCurrent, true);
+    document.body.addEventListener("pointerdown", keepToastInteraction);
+    document.body.addEventListener("focusin", keepToastInteraction);
+    return () => {
+      document.removeEventListener("keydown", dismissCurrent, true);
+      document.body.removeEventListener("pointerdown", keepToastInteraction);
+      document.body.removeEventListener("focusin", keepToastInteraction);
+    };
   }, []);
 
   return (
-    <Toaster
+    <SonnerToaster
       theme={resolvedTheme === "light" ? "light" : "dark"}
       position="top-center"
       offset={{ top: "calc(84px + var(--global-announcement-height, 0px))" }}

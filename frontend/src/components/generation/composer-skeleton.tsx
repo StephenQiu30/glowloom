@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /** Structured placeholder matching the hero composer footprint and internal rows. */
 export function CreationComposerSkeleton({

@@ -16,13 +16,13 @@ import {
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { ContentState } from "@/components/layout/content-state";
 import { ProjectMediaPreview } from "@/components/media/project-media";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { RequestError } from "@/lib/request";
 import { AudioSubtitles } from "./audio-subtitles";

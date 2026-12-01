@@ -28,7 +28,7 @@ import {
   PopoverContent,
   PopoverTitle,
 } from "@/components/ui/popover";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import type {
   CanvasYjsLiveSession,
   YjsPeer,
@@ -343,7 +343,8 @@ function Participants({
       <ParticipantList ids={ids} context={context}>
         <Button
           variant="ghost"
-          size="toolbar"
+          size="sm"
+          data-size="toolbar"
           className="[@media(pointer:fine)]:hidden"
           aria-label={`查看全部 ${ids.length} 位参与者`}
         >

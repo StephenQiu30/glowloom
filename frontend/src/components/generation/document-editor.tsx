@@ -30,7 +30,7 @@ import {
   X,
   ChevronDown,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -400,7 +400,12 @@ function DocumentToolbar({
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="toolbar" aria-label="文本样式">
+          <Button
+            variant="ghost"
+            size="sm"
+            data-size="toolbar"
+            aria-label="文本样式"
+          >
             {state.heading ? `标题 ${state.heading}` : "正文"}
             <ChevronDown />
           </Button>
@@ -429,7 +434,8 @@ function DocumentToolbar({
         <Button
           key={label}
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label={label}
           aria-pressed={active}
           onClick={run}
@@ -439,7 +445,12 @@ function DocumentToolbar({
       ))}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="toolbar-icon" aria-label="文本对齐">
+          <Button
+            variant="ghost"
+            size="icon"
+            data-size="toolbar-icon"
+            aria-label="文本对齐"
+          >
             {state.alignment === "center" ? (
               <AlignCenter />
             ) : state.alignment === "right" ? (
@@ -473,7 +484,8 @@ function DocumentToolbar({
         <Button
           key={label}
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label={label}
           aria-pressed={active}
           onClick={run}
@@ -483,7 +495,8 @@ function DocumentToolbar({
       ))}
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="撤销文本编辑"
         disabled={
           collaboration
@@ -500,7 +513,8 @@ function DocumentToolbar({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="重做文本编辑"
         disabled={
           collaboration
@@ -518,7 +532,8 @@ function DocumentToolbar({
       {!expanded && (
         <Button
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label="全屏编辑文本"
           onClick={onExpand}
         >

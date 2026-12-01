@@ -19,7 +19,7 @@ import { AuthEntry } from "../auth/auth-entry";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useThemeStore } from "@/components/canvas/runtime/store/use-theme-store";
 import {
   Popover,

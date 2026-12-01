@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Scan } from "lucide-react";
 import { listCanvasAssetTemplates } from "@/api/canvases";
 import { AssetCardCover, AssetCardTitle } from "./asset-card-parts";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ContentState } from "@/components/layout/content-state";
 import { RequestError } from "@/lib/request";
@@ -100,8 +100,10 @@ export function AssetTemplateList({
       {items.slice(0, limit).map((item) => (
         <Button
           key={item.key}
-          variant="asset-card"
-          size="asset-card"
+          variant="ghost"
+          data-variant="asset-card"
+          size="default"
+          data-size="asset-card"
           disabled={disabled}
           aria-label={`使用模板 · ${item.name}`}
           onClick={() => onUse(item)}

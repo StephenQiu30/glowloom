@@ -15,7 +15,7 @@ import {
 } from "@/lib/request";
 import { useProjectPreview } from "./use-project-preview";
 import { Button } from "@/components/ui/button";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
 type PreviewProps = {
   projectID: string;

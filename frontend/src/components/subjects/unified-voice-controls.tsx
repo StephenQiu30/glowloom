@@ -1,6 +1,6 @@
 "use client";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { useSubjectVoiceJob } from "./unified-voice-job";
 type Owner = ReturnType<typeof useSubjectVoiceJob>;
@@ -22,7 +22,8 @@ export function UnifiedSubjectVoiceControls({
         <Button
           type="button"
           variant="outline"
-          size="feedback"
+          size="sm"
+          data-size="feedback"
           disabled
           className="w-40 gap-2"
         >
@@ -57,7 +58,8 @@ export function UnifiedSubjectVoiceControls({
                 <Button
                   type="button"
                   variant="outline"
-                  size="feedback"
+                  size="sm"
+                  data-size="feedback"
                   disabled={disabled}
                   onClick={() => void owner.recover()}
                 >
@@ -68,7 +70,8 @@ export function UnifiedSubjectVoiceControls({
                 <Button
                   type="button"
                   variant="outline"
-                  size="feedback"
+                  size="sm"
+                  data-size="feedback"
                   disabled={disabled}
                   onClick={() => void owner.retryOriginal()}
                 >
@@ -79,7 +82,8 @@ export function UnifiedSubjectVoiceControls({
                 <Button
                   type="button"
                   variant="outline"
-                  size="feedback"
+                  size="sm"
+                  data-size="feedback"
                   disabled={disabled}
                   onClick={() => void owner.retryOriginal()}
                 >
@@ -90,7 +94,8 @@ export function UnifiedSubjectVoiceControls({
                 <Button
                   type="button"
                   variant="outline"
-                  size="feedback"
+                  size="sm"
+                  data-size="feedback"
                   disabled={disabled}
                   onClick={() => void owner.begin()}
                 >

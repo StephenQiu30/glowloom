@@ -1,5 +1,5 @@
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { CanvasColorTags } from "./canvas-color-tags.tsx";
 import type { CanvasColorTag } from "../lib/canvas-color-tags.ts";
 import {
@@ -140,7 +140,12 @@ export function CanvasSelectionToolbar({
           {canGroup && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="toolbar-icon" aria-label="编组">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-size="toolbar-icon"
+                  aria-label="编组"
+                >
                   <Group className="size-4" />
                   编组
                 </Button>
@@ -158,7 +163,12 @@ export function CanvasSelectionToolbar({
           {onLayout && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="toolbar-icon" aria-label="布局">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-size="toolbar-icon"
+                  aria-label="布局"
+                >
                   <LayoutDashboard className="size-4" />
                   布局
                 </Button>
@@ -254,7 +264,8 @@ function SelectionAction({
         <Button
           variant="ghost"
           type="button"
-          size="toolbar"
+          size="sm"
+          data-size="toolbar"
           onClick={() => onClick()}
           disabled={disabled}
           aria-label={title}

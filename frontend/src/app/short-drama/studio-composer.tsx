@@ -10,11 +10,14 @@ import {
   Plus,
   SlidersHorizontal,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelectOption } from "@/components/ui/native-select";
-import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
+import {
+  NativeSelectOption,
+  NativeSelect,
+} from "@/components/ui/native-select";
+
 import {
   Popover,
   PopoverContent,
@@ -161,7 +164,7 @@ export function StudioComposer({
       onChange={setStylePreset}
       disabled={disabled}
     >
-      <Button variant="ghost" size="toolbar">
+      <Button variant="ghost" size="sm" data-size="toolbar">
         <Paintbrush aria-hidden="true" />
         {stylePreset?.name ?? "风格"}
       </Button>
@@ -169,7 +172,8 @@ export function StudioComposer({
   ) : (
     <Button
       variant="ghost"
-      size="toolbar"
+      size="sm"
+      data-size="toolbar"
       onClick={onAuthenticate}
       disabled={disabled}
     >
@@ -299,7 +303,7 @@ export function StudioComposer({
               {settings.map(({ key, label, field, icon: Icon }) => (
                 <Popover key={key}>
                   <PopoverTrigger asChild>
-                    <Button size="toolbar" variant="ghost">
+                    <Button size="sm" data-size="toolbar" variant="ghost">
                       <Icon data-icon="inline-start" aria-hidden="true" />
                       {label}
                     </Button>

@@ -10,7 +10,7 @@ import {
 import { CanvasMediaSelectionContext } from "../lib/canvas-media-selection.ts";
 import dynamic from "next/dynamic";
 import { getMediaPreview } from "@/api/media";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -19,8 +19,9 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { canonical } from "@/components/generation/draft-save";
 import type { RequestContext } from "@/lib/request";
 import type { UnifiedSubject } from "@/components/subjects/unified-contracts";

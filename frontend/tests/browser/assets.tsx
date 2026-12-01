@@ -8,7 +8,7 @@ import { BasicLayout } from "../../src/components/layout/basic-layout";
 import { AssetWorkspace } from "../../src/app/assets/_components/asset-workspace";
 import { readAssetLocation } from "../../src/app/assets/_components/asset-location";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import { installDevelopmentTransport } from "../../src/lib/development-transport";
 import { RequestError } from "../../src/lib/request";
 import "../../src/app/globals.css";

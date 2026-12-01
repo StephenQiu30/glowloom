@@ -1,12 +1,15 @@
 "use client";
 
 import { useId } from "react";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
@@ -31,7 +34,13 @@ export function NotificationSelect({
         <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
-        <SelectContent className="max-md:[&_[data-slot=select-item]]:min-h-11">
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          className="max-md:[&_[data-slot=select-item]]:min-h-11"
+        >
           <SelectGroup>
             {options.map(([key, name]) => (
               <SelectItem key={key} value={key}>

@@ -66,12 +66,15 @@ import {
 } from "./reference-source";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import {
   useEffect,
   useEffectEvent,
@@ -88,13 +91,18 @@ import {
 } from "@/api/promptEditor";
 import { draftRequest } from "./draft-save";
 import { validatePromptDraft } from "./prompt-document";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import {
   ProjectMediaPicker,
   ProjectMediaPreview,
@@ -969,7 +977,12 @@ export function ReferenceControls({
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            position="popper"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+          >
             <SelectGroup>
               {roles.map((r) => (
                 <SelectItem key={r} value={r}>
@@ -1079,7 +1092,12 @@ export function ReferenceControls({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                position="popper"
+                align="start"
+                sideOffset={4}
+                collisionPadding={8}
+              >
                 <SelectGroup>
                   {roles.map((r) => (
                     <SelectItem key={r} value={r}>
@@ -1684,8 +1702,10 @@ export function ReferenceControls({
                         <PopoverTrigger asChild>
                           <Button
                             type="button"
-                            variant="reference"
-                            size="reference"
+                            variant="secondary"
+                            data-variant="reference"
+                            size="default"
+                            data-size="reference"
                             className={
                               assistant ? "sr-only" : referenceTileClass
                             }
@@ -1821,8 +1841,10 @@ export function ReferenceControls({
                   <PopoverTrigger asChild>
                     <Button
                       type="button"
-                      variant={assistant ? "ghost" : "reference"}
-                      size={assistant ? "icon-sm" : "reference"}
+                      variant={assistant ? "ghost" : "secondary"}
+                      size={assistant ? "icon-sm" : "default"}
+                      data-variant={assistant ? undefined : "reference"}
+                      data-size={assistant ? undefined : "reference"}
                       disabled={disabled}
                       aria-label={
                         assistant ? "从本地、画布或资产库添加" : "添加参考"
@@ -2234,8 +2256,10 @@ function ConnectedReference({
           : ImageIcon;
   const tile = (
     <Button
-      variant="reference"
-      size="reference"
+      variant="secondary"
+      data-variant="reference"
+      size="default"
+      data-size="reference"
       className={referenceTileClass}
       title={`${source.title} · ${status}`}
       aria-label={`${source.title}：${text ? "预览文本" : assetID ? "未引用" : "内容为空"}`}

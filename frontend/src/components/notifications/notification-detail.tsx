@@ -10,15 +10,16 @@ import {
 } from "react";
 import useSWR from "swr";
 import { getNotification, readNotification } from "@/api/notifications";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { ContentState } from "@/components/layout/content-state";
 import { PageLoading } from "@/components/layout/loading-state";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
@@ -86,7 +87,8 @@ export function NotificationDetail({
   const retryDetail = (
     <Button
       variant="outline"
-      size="feedback"
+      size="sm"
+      data-size="feedback"
       onClick={() => void detail.mutate().catch(() => {})}
     >
       重试

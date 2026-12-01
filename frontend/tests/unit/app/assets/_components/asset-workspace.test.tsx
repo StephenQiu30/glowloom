@@ -1491,7 +1491,7 @@ it("original-only documents expose real original downloads in card, detail and b
       expect(state.documentDownload).toHaveBeenCalledTimes(1),
     );
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    fireEvent.click(detail.getByRole("button", { name: "关闭对话框" }));
+    fireEvent.click(detail.getByRole("button", { name: "Close" }));
     fireEvent.pointerDown(
       screen.getByRole("button", { name: `更多 · ${task.prompt_preview}` }),
       { button: 0, ctrlKey: false },

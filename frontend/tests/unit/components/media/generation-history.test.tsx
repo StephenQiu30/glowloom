@@ -66,7 +66,7 @@ it("选择项目后读取真实任务并按原游标翻页，打开任务详情"
   fireEvent.click(screen.getByText("选择项目"));
   fireEvent.click(await screen.findByRole("button", { name: /测试模型/ }));
   expect(await screen.findByText(`任务详情 ${first}`)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   fireEvent.click(await screen.findByRole("button", { name: "更多记录" }));
   await waitFor(() => expect(listProjectOperations).toHaveBeenCalledTimes(2));
   expect(mockedFunction(listProjectOperations).mock.calls[1][0]).toMatchObject({

@@ -5,8 +5,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { RequestError } from "@/lib/request";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { CanvasNodeCropDialog } from "./canvas-node-crop-dialog.tsx";

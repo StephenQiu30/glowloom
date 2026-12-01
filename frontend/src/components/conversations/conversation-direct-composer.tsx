@@ -18,9 +18,8 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 import type { Project } from "@/components/projects/project";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
+import { Button } from "@/components/ui/button";
+import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
 
 const RichGeneration = dynamic(() =>
   import("@/components/generation/rich-generation").then(
@@ -96,7 +95,7 @@ export function ConversationDirectComposer({
   );
   return (
     <InputGroup
-      variant="composer"
+      data-variant="composer"
       className="creation-input-surface creation-composer"
     >
       <div className="creation-editor-body">
@@ -177,7 +176,8 @@ export function ConversationDirectComposer({
           <Button
             type="button"
             variant="ghost"
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             onClick={onChooseProject}
           >
             <SlidersHorizontal data-icon="inline-start" />
@@ -188,7 +188,8 @@ export function ConversationDirectComposer({
           <Button
             type="button"
             variant="ghost"
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             onClick={onChooseProject}
           >
             上传音频
@@ -197,7 +198,8 @@ export function ConversationDirectComposer({
         {projectSetting}
         <Button
           type="button"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           className="creation-submit ml-auto rounded-full"
           disabled={!hasText}
           aria-label="生成"

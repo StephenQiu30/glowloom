@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Separator } from "@/components/ui/separator";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   CanvasToolbarButton,
   CanvasToolbarGroup,
@@ -24,10 +24,7 @@ import {
   type CanvasAssetLayout,
 } from "@/components/canvas-editor/controls/canvas-asset-toolbar";
 import { PageHeader } from "@/components/layout/page-header";
-import {
-  AppToggleGroup as ToggleGroup,
-  AppToggleGroupItem as ToggleGroupItem,
-} from "@/components/shared-ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -37,8 +34,8 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 
 export const mediaKinds = [
   { id: "image", label: "图片" },
@@ -110,7 +107,8 @@ export function LibraryToolbar({
         ) : (
           <Button
             variant={filterActive ? "secondary" : "ghost"}
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             disabled={inactive}
             aria-label={
               filter.favorite
@@ -254,7 +252,8 @@ export function LibraryToolbar({
           <>
             <Button
               variant="ghost"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               className="library-desktop-action"
               disabled={inactive}
               onClick={onBatch}
@@ -265,7 +264,8 @@ export function LibraryToolbar({
             </Button>
             <Button
               variant="ghost"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               className="library-folder-action"
               disabled={inactive || !canCreateFolder}
               onClick={onFolder}
@@ -274,7 +274,8 @@ export function LibraryToolbar({
               新建文件夹
             </Button>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               aria-label="上传素材"
               disabled={inactive}
               onClick={onUpload}
@@ -289,7 +290,8 @@ export function LibraryToolbar({
       <div className="flex min-w-0 flex-col items-start gap-3">
         {onBack ? (
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             variant="ghost"
             disabled={locked}
             onClick={onBack}
@@ -297,13 +299,13 @@ export function LibraryToolbar({
             返回资产
           </Button>
         ) : (
-          <Button size="toolbar" variant="ghost" asChild>
+          <Button size="sm" data-size="toolbar" variant="ghost" asChild>
             <Link href="/assets">返回资产</Link>
           </Button>
         )}
         <CollectionFilterBar aria-label="参考素材筛选" className="w-full">
           <ToggleGroup
-            density="toolbar"
+            data-density="toolbar"
             spacing={1}
             type="single"
             value={filter.kind}
@@ -328,7 +330,8 @@ export function LibraryToolbar({
             {filterMenu}
             <Button
               variant="ghost"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               className="library-desktop-filter"
               disabled={inactive}
               aria-pressed={filter.recent}
@@ -340,7 +343,8 @@ export function LibraryToolbar({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="toolbar"
+                  size="sm"
+                  data-size="toolbar"
                   className="library-desktop-filter"
                   disabled={inactive}
                   aria-label="素材排序"

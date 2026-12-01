@@ -338,7 +338,7 @@ it("当前弹窗关闭后不连续补弹期间到达的下一条候选", async (
   await waitFor(() =>
     expect(api.getNotificationDisplay).toHaveBeenCalledTimes(2),
   );
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("dialog", { name: "公告B" })).toBeNull();
   expect(api.ackNotificationDisplay).toHaveBeenCalledTimes(1);

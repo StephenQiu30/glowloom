@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { CreditPopover } from "@/components/billing/credit-popover";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { NotificationBell } from "@/components/notifications/notification-bell";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { AccountMenu } from "./account-menu";
 
@@ -52,7 +52,7 @@ export function AccountToolbarItems({
           onLogout={onLogout}
         />
       ) : (
-        <Button size="toolbar" onClick={onLogin}>
+        <Button size="sm" data-size="toolbar" onClick={onLogin}>
           登录
         </Button>
       )}

@@ -6,8 +6,12 @@ import { downloadDocumentAsset, downloadMediaOriginal } from "@/api/media";
 import { DownloadButton } from "@/components/media/download-button";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogTitle,
+  DialogTrigger,
+  DialogContent,
+} from "@/components/ui/dialog";
 
 /** Reuses project-authorized media endpoints; never downloads the preview URL. */
 export function ResultMediaActions({

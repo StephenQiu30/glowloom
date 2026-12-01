@@ -9,8 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   AlertDialog,
   AlertDialogHeader,
@@ -18,8 +19,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { collaborationJournal } from "@glowloom/canvas/journal";
 type CanvasRecoveryUsage = Awaited<

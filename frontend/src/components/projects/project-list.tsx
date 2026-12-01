@@ -18,18 +18,21 @@ import {
   DropdownMenuItem,
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DataPagination,
   type PageSize,
 } from "@/components/media/data-pagination";
 
-import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
 import {
-  AppSelectTrigger as SelectTrigger,
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectValue,
+  SelectGroup,
+  SelectTrigger,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ProjectActionsDialog } from "@/components/projects/project-actions-dialog";
@@ -201,7 +204,8 @@ export function ProjectList({
                 <Button
                   key={action}
                   variant="outline"
-                  size="toolbar"
+                  size="sm"
+                  data-size="toolbar"
                   disabled={
                     loading ||
                     !!operation ||
@@ -217,7 +221,8 @@ export function ProjectList({
               ))}
               <Button
                 variant="ghost"
-                size="toolbar"
+                size="sm"
+                data-size="toolbar"
                 disabled={!!operation}
                 onClick={() => {
                   setManaging(false);
@@ -240,7 +245,8 @@ export function ProjectList({
               <Button
                 key={value}
                 variant={filter === value ? "secondary" : "ghost"}
-                size="toolbar"
+                size="sm"
+                data-size="toolbar"
                 aria-pressed={filter === value}
                 onClick={() => onFilterChange?.(value)}
               >
@@ -255,12 +261,17 @@ export function ProjectList({
             >
               <SelectTrigger
                 aria-label="画布排序"
-                variant="quiet"
+                data-variant="quiet"
                 className="w-32"
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                position="popper"
+                align="start"
+                sideOffset={4}
+                collisionPadding={8}
+              >
                 <SelectGroup>
                   <SelectItem value="recent_content">最近修改</SelectItem>
                   <SelectItem value="metadata">项目更新</SelectItem>
@@ -270,7 +281,8 @@ export function ProjectList({
             <Button
               className="ml-auto"
               variant="outline"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               disabled={!writable || loading || selectable.length === 0}
               onClick={() => setManaging(true)}
             >

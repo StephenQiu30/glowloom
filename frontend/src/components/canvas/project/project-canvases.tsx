@@ -21,20 +21,23 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Field,
   FieldDescription,
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 
 type CanvasOperation =
   | { kind: "create"; body: CanvasContract.ProjectCanvasCreateRequest }
@@ -277,7 +280,12 @@ export function ProjectCanvasDialog({
                         }
                       />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent
+                      position="popper"
+                      align="start"
+                      sideOffset={4}
+                      collisionPadding={8}
+                    >
                       <SelectGroup>
                         {available.data?.records.map((item) => (
                           <SelectItem

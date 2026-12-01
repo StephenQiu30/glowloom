@@ -21,7 +21,7 @@ import { useSpace } from "@/components/spaces/space-context";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -30,8 +30,9 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -345,7 +346,8 @@ export function AssetCanvasList({
             已选择{chosen.length}项内容
           </span>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             onPointerDown={rememberDialogTrigger}
             onFocus={rememberDialogTrigger}
             variant="ghost"
@@ -361,7 +363,8 @@ export function AssetCanvasList({
             删除
           </Button>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             variant="ghost"
             disabled={locked || !chosen.length || chosen.length > 100}
             onClick={() =>
@@ -378,7 +381,8 @@ export function AssetCanvasList({
               : "收藏"}
           </Button>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             data-batch-focus
             variant="ghost"
             disabled={locked}
@@ -509,8 +513,10 @@ export function AssetCanvasList({
           (!error || tailError) &&
           !hasAssetFilters(filters) && (
             <Button
-              variant="asset-card"
-              size="asset-card"
+              variant="ghost"
+              data-variant="asset-card"
+              size="default"
+              data-size="asset-card"
               aria-label={kind === "short_drama" ? "新建短剧画布" : "新建项目"}
               disabled={locked || !writable || pending}
               onClick={() => {
@@ -533,8 +539,10 @@ export function AssetCanvasList({
             aria-label={item.name}
           >
             <Button
-              variant="asset-card"
-              size="asset-card"
+              variant="ghost"
+              data-variant="asset-card"
+              size="default"
+              data-size="asset-card"
               asChild={!batch && !locked}
               disabled={locked}
               aria-pressed={batch ? selected.includes(item.id) : undefined}

@@ -7,7 +7,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useEffect, useRef, useState } from "react";
 import { VoiceFilters, emptyVoiceTags, type VoiceTags } from "./voice-filters";
 import { Star, Pencil, Trash2 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,13 +16,11 @@ import {
   DialogFooter,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   ProjectMediaPicker,
   ProjectMediaPreview,

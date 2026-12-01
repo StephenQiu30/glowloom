@@ -5,7 +5,7 @@ import {
 } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { toast } from "sonner";
-import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
+import { Toaster } from "@/components/feedback/toaster";
 
 import { afterEach } from "@jest/globals";
 

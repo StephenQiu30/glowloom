@@ -13,7 +13,7 @@ import {
 } from "@/components/generation/contracts";
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { RequestError } from "@/lib/request";
 
 export function CanvasOperationStatus(props: {

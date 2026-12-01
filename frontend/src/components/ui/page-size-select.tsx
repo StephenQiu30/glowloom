@@ -3,12 +3,14 @@
 import { useId } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { PAGE_SIZE_OPTIONS as pageSizes } from "@/lib/pagination";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 
 export type PageSize = (typeof pageSizes)[number];
 
@@ -39,13 +41,18 @@ export function PageSizeSelect({
       >
         <SelectTrigger
           id={id}
-          variant="quiet"
+          data-variant="quiet"
           aria-label={label}
           className="w-20 text-sm data-[size=default]:h-9 max-md:data-[size=default]:h-11"
         >
           <SelectValue />
         </SelectTrigger>
-        <SelectContent align="end">
+        <SelectContent
+          position="popper"
+          sideOffset={4}
+          collisionPadding={8}
+          align="end"
+        >
           <SelectGroup>
             {pageSizes.map((size) => (
               <SelectItem key={size} value={String(size)}>

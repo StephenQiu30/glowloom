@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { Button } from "../../src/components/ui/button";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import { CanvasProviders } from "../../src/components/canvas/editor";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";

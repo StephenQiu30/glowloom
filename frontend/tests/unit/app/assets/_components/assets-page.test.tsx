@@ -460,7 +460,7 @@ it("关闭素材预览恢复到打开它的封面按钮", async () => {
   const opener = await screen.findByRole("button", { name: "查看 焦点素材" });
   opener.focus();
   fireEvent.click(opener);
-  fireEvent.click(await screen.findByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Close" }));
   await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 it("手机管理菜单启动批量模式后关闭菜单", async () => {

@@ -439,7 +439,7 @@ it("starts the provider entry on procurement and asks before discarding an edite
   fireEvent.change(screen.getByLabelText("供应商模型号"), {
     target: { value: "edited-model" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByRole("alertdialog")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "继续填写" }));
   expect(screen.getByLabelText<HTMLInputElement>("供应商模型号").value).toBe(
@@ -613,7 +613,7 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
   expect(sessionStorage.length).toBe(0);
   expect(screen.queryByText("secret-once")).toBeNull();
   await findFeedback("cannot-save");
-  fireEvent.click(within(dialog).getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByRole("dialog", { name: "新增接入" })).toBeNull();
 });

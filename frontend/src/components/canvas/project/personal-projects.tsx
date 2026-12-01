@@ -22,8 +22,8 @@ import {
 } from "@/components/canvas-editor/lib/workspace-resources.ts";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { AppTabs as Tabs } from "@/components/shared-ui/tabs";
+import { TabsTrigger, TabsContent, Tabs } from "@/components/ui/tabs";
+
 import {
   useAppDispatch,
   useAppSelector,
@@ -49,12 +49,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasListEmptyState } from "@/components/projects/canvas-list-empty-state";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { Spinner } from "@/components/ui/spinner";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -64,8 +67,9 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Field,
   FieldDescription,
@@ -430,7 +434,12 @@ export function PersonalProjects({
                 <SelectTrigger className="w-30 shrink-0" aria-label="排序">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     <SelectItem value="updated">最近更新</SelectItem>
                     <SelectItem value="oldest">最早更新</SelectItem>

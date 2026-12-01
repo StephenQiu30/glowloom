@@ -19,20 +19,24 @@ import {
   CardContent,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import {
   Dialog,
   DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
 import { AssetGrantedPreview } from "../review/asset-granted-preview";
@@ -162,7 +166,12 @@ export function PublicAssetBrowser({
           <SelectTrigger className="w-auto" aria-label="公共素材类型">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            position="popper"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+          >
             <SelectGroup>
               {!kinds ? <SelectItem value="all">全部类型</SelectItem> : null}
               {!kinds || kinds.includes("image") ? (

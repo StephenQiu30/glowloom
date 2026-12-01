@@ -7,12 +7,15 @@ import { Slider } from "@/components/ui/slider";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import type { ParamField } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
 
@@ -111,7 +114,12 @@ export function GenerationParameters({
                   >
                     <SelectValue placeholder="尚未配置音色" />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       {typeof field.default === "string" && field.default && (
                         <SelectItem value={field.default}>默认音色</SelectItem>
@@ -164,7 +172,12 @@ export function GenerationParameters({
                   >
                     <SelectValue placeholder={"请选择"} />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       {field.enum.map((value) => (
                         <SelectItem key={String(value)} value={String(value)}>
@@ -198,6 +211,11 @@ export function GenerationParameters({
                     Number.isFinite(field.max) &&
                     field.max > field.min && (
                       <Slider
+                        ref={(root) => {
+                          root
+                            ?.querySelector('[role="slider"]')
+                            ?.setAttribute("aria-label", label);
+                        }}
                         aria-label={label}
                         disabled={disabled}
                         min={field.min / scale}
@@ -263,7 +281,12 @@ export function GenerationParameters({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                position="popper"
+                align="start"
+                sideOffset={4}
+                collisionPadding={8}
+              >
                 <SelectGroup>
                   {Array.from({ length: count }, (_, index) => index + 1).map(
                     (value) => (

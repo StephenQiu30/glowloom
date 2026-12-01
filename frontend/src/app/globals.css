@@ -289,6 +289,175 @@ button:not(:disabled),
     outline-offset: 2px;
   }
 }
+
+/* Shared application layout modifiers composed onto untouched shadcn/ui primitives. */
+[data-slot="skeleton"] {
+  @apply motion-reduce:animate-none;
+}
+[data-slot="alert-dialog-content"] {
+  max-height: calc(100dvh - 2rem);
+  width: calc(100% - 2rem);
+  overflow-y: auto;
+}
+[data-slot="dialog-content"] {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+}
+[data-slot="dialog-overlay"] {
+  @apply motion-reduce:animate-none;
+}
+[data-slot="dialog-overlay"]:has(+ .subject-control) {
+  background: var(--cover-overlay);
+}
+[data-slot="dropdown-menu-label"] {
+  padding: 0.5rem;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-body);
+  color: var(--popover-foreground);
+}
+[data-slot="tabs"] {
+  min-width: 0;
+}
+[data-slot="tabs-list"] {
+  @apply max-w-full group-data-horizontal/tabs:[scrollbar-width:none] group-data-horizontal/tabs:justify-start group-data-horizontal/tabs:overflow-x-auto group-data-horizontal/tabs:data-[variant=line]:h-9 group-data-horizontal/tabs:data-[variant=line]:pb-1.5;
+}
+[data-slot="select-trigger"] {
+  max-width: 100%;
+  min-width: 0;
+}
+[data-slot="select-trigger"] > [data-slot="select-value"] {
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+[data-slot="select-trigger"][data-size="toolbar"] {
+  height: var(--toolbar-control-size);
+}
+[data-slot="select-trigger"][data-variant="quiet"] {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+[data-slot="select-trigger"][data-variant="quiet"]:is(
+    :hover,
+    [data-state="open"],
+    [aria-expanded="true"]
+  ) {
+  background-color: color-mix(in srgb, var(--muted) 60%, transparent);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  [data-slot="select-trigger"] {
+    min-height: var(--ui-control-size-touch);
+  }
+}
+[data-slot="select-content"] {
+  max-width: var(--radix-select-content-available-width);
+}
+[data-slot="select-content"][data-align-trigger="false"] {
+  min-width: min(
+    var(--radix-select-trigger-width),
+    var(--radix-select-content-available-width)
+  );
+  transform: none;
+}
+[data-slot="select-content"] > [data-radix-select-viewport] {
+  height: auto !important;
+  width: 100%;
+  min-width: 0 !important;
+}
+[data-slot="select-item"] > span:last-child {
+  min-width: 0;
+  flex: 1 1 0%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-slot="card"][data-variant="media"] {
+  gap: 0.5rem;
+  padding: 0;
+}
+[data-slot="card"][data-variant="feature"] {
+  position: relative;
+  height: 100%;
+  gap: 0;
+  padding: 0;
+}
+[data-slot="input-group"][data-variant="composer"] {
+  @apply rounded-3xl border-border/60 bg-card/85 shadow-none backdrop-blur-2xl transition-shadow hover:shadow-md has-[[data-slot=input-group-control]:focus-visible]:border-border/60 has-[[data-slot=input-group-control]:focus-visible]:ring-0;
+}
+[data-slot="toggle-group"][data-density="hero"] {
+  @apply rounded-full border border-border/50 bg-secondary/80 p-1;
+}
+[data-slot="toggle-group"][data-density="hero"]
+  [data-slot="toggle-group-item"] {
+  @apply h-8 min-w-0 rounded-full px-3 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) font-medium data-[state=on]:bg-primary data-[state=on]:text-primary-foreground;
+}
+[data-slot="toggle"][data-size="toolbar"],
+[data-slot="toggle-group"][data-density="toolbar"]
+  [data-slot="toggle-group-item"] {
+  @apply h-(--toolbar-control-size) min-w-(--toolbar-control-size) px-2 text-xs leading-[18px] max-md:text-sm max-md:leading-5;
+}
+[data-slot="toggle"][data-size="workspace"],
+[data-slot="toggle-group"][data-density="workspace"]
+  [data-slot="toggle-group-item"] {
+  @apply h-(--toolbar-control-size) min-w-0 px-2 text-xs leading-[18px] font-normal max-md:text-sm max-md:leading-5;
+}
+[data-slot="button"][data-variant="asset-card"],
+[data-slot="button"][data-variant="navigation"] {
+  @apply hover:bg-muted hover:text-foreground;
+}
+[data-slot="button"][data-variant="filter"] {
+  @apply hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground;
+}
+[data-slot="button"][data-variant="filter"][data-active],
+[data-slot="button"][data-variant="navigation"][data-active] {
+  @apply bg-secondary;
+}
+[data-slot="button"][data-variant="reference"],
+[data-slot="button"][data-variant="tile"] {
+  @apply bg-secondary text-secondary-foreground hover:bg-secondary/80;
+}
+[data-slot="button"][data-variant="tile"] {
+  @apply flex-col;
+}
+[data-slot="button"][data-variant="upload"] {
+  @apply border-border bg-background hover:bg-muted;
+}
+[data-slot="button"][data-size="asset-card"] {
+  @apply h-auto w-full min-w-0 flex-col items-stretch justify-start gap-0 rounded-lg border-0 p-0 text-left text-sm leading-5 font-normal [&_svg:not([class*='size-'])]:size-6;
+}
+[data-slot="button"][data-size="toolbar"] {
+  @apply h-(--toolbar-control-size) min-w-(--toolbar-control-size) gap-1 rounded-md px-2 text-xs leading-5 font-medium;
+}
+[data-slot="button"][data-size="toolbar-icon"] {
+  @apply size-(--toolbar-control-size) rounded-md p-0;
+}
+[data-slot="button"][data-size="toolbar-adaptive"] {
+  @apply h-(--toolbar-control-size) min-w-(--toolbar-control-size) gap-1 rounded-md px-2 text-xs leading-5 font-medium max-md:w-(--toolbar-control-size) max-md:p-0;
+}
+[data-slot="button"][data-size="workspace"] {
+  @apply h-8 gap-1.5 px-2.5 max-md:min-h-(--ui-control-size-touch) pointer-coarse:min-h-(--ui-control-size-touch);
+}
+[data-slot="button"][data-size="reference"] {
+  @apply h-16 w-12 rounded-md;
+}
+[data-slot="button"][data-size="skill"] {
+  @apply h-9 gap-1.5 rounded-full px-3 text-sm;
+}
+[data-slot="button"][data-size="feedback"] {
+  @apply h-8 gap-2 px-3 max-md:min-h-(--ui-control-size-touch);
+}
+[data-slot="button"][data-size="inline"] {
+  @apply h-auto gap-1 p-0 text-xs;
+}
+[data-slot="button"][data-size="pill"] {
+  @apply h-10 gap-2 rounded-full px-5;
+}
+[data-slot="button"][data-size="icon-round"] {
+  @apply size-9 rounded-full;
+}
 .session-state {
   min-height: 100dvh;
   display: grid;

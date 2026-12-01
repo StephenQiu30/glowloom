@@ -8,14 +8,18 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
+
 import {
-  AppSelectTrigger as SelectTrigger,
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectValue,
+  SelectGroup,
+  SelectTrigger,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+
 import type { CanvasNodeData, CanvasConnection } from "../types/canvas.ts";
 import {
   canvasInputPort,
@@ -104,7 +108,12 @@ export function CanvasConnectionDialog({
                 <SelectTrigger aria-label="输入用途">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     {validOptions.map(([value, label]) => (
                       <SelectItem key={value} value={value}>
@@ -121,7 +130,12 @@ export function CanvasConnectionDialog({
                 <SelectTrigger aria-label="使用内容">
                   <SelectValue placeholder="选择内容" />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     {manualText && (
                       <SelectItem value="text">当前节点内容</SelectItem>
@@ -153,7 +167,12 @@ export function CanvasConnectionDialog({
                   <SelectTrigger aria-label="结果范围">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       <SelectItem value="ITEM">指定结果</SelectItem>
                       <SelectItem value="ALL">全部结果</SelectItem>

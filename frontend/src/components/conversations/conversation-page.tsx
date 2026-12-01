@@ -4,15 +4,16 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Folder, History } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import {
   Dialog,
   DialogTrigger,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { cn } from "cn";
 import { PageToolbar } from "@/components/layout/page-toolbar";
@@ -106,7 +107,8 @@ export function ConversationPage({
                 <DialogTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="toolbar-icon"
+                    size="icon"
+                    data-size="toolbar-icon"
                     aria-label="查看项目对话"
                     title="查看项目对话"
                   >
@@ -129,7 +131,8 @@ export function ConversationPage({
             <Button
               asChild
               variant="ghost"
-              size="toolbar-icon"
+              size="icon"
+              data-size="toolbar-icon"
               aria-label="资产库"
               title="资产库"
             >

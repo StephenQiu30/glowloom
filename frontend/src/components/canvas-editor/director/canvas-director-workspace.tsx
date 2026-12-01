@@ -41,23 +41,28 @@ import {
   PanelLeft,
   PanelRight,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import { TabsTrigger } from "@/components/ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
-import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
+  SelectGroup,
+  Select,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
-import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {
   DIRECTOR_COLORS,
@@ -230,6 +235,10 @@ function Choice({
           <SelectValue />
         </SelectTrigger>
         <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
           data-canvas-no-zoom
           onMouseDown={(e) => e.stopPropagation()}
         >
@@ -1544,7 +1553,8 @@ function DirectorWorkspace({
                 <Button
                   key={mode}
                   variant={tool === mode ? "secondary" : "ghost"}
-                  size="toolbar-icon"
+                  size="icon"
+                  data-size="toolbar-icon"
                   aria-label={label}
                   aria-pressed={tool === mode}
                   onClick={() => setTool(mode)}
@@ -1554,7 +1564,8 @@ function DirectorWorkspace({
               ))}
               <Button
                 variant="ghost"
-                size="toolbar-icon"
+                size="icon"
+                data-size="toolbar-icon"
                 aria-label="聚焦选中对象"
                 onClick={() => setFocus((v) => v + 1)}
               >
@@ -1562,7 +1573,8 @@ function DirectorWorkspace({
               </Button>
               <Button
                 variant="ghost"
-                size="toolbar"
+                size="sm"
+                data-size="toolbar"
                 disabled={!selected || locked}
                 onClick={() => {
                   const grounded =

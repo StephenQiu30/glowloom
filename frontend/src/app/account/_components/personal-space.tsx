@@ -9,13 +9,10 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import { PageLayout } from "@/components/layout/page-layout";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
-import { Dialog, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
+import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
+
 import { SettingsSkeleton } from "./settings-skeleton";
 import { ContentState } from "@/components/layout/content-state";
 

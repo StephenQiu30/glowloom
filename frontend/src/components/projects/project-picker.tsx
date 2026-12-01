@@ -15,12 +15,15 @@ import {
   InputGroupInput,
   InputGroupAddon,
 } from "@/components/ui/input-group";
-import { Select, SelectValue, SelectGroup } from "@/components/ui/select";
 import {
-  AppSelectTrigger as SelectTrigger,
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectValue,
+  SelectGroup,
+  SelectTrigger,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+
 import {
   Popover,
   PopoverContent,
@@ -115,7 +118,12 @@ export function ProjectPicker({
           >
             <SelectValue placeholder={loading ? "正在读取项目…" : "选择项目"} />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            position="popper"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+          >
             <SelectGroup>
               {value && !items.some((p) => p.id === value.id) && (
                 <SelectItem value={value.id}>{value.name}</SelectItem>

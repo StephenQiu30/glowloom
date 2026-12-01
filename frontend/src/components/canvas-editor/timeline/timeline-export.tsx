@@ -39,17 +39,21 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { Label } from "@/components/ui/label";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  SelectGroup,
+  Select,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -651,7 +655,12 @@ function TimelineExportSession({
                 <SelectTrigger id={`${fieldID}-destination`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     <SelectItem value="canvas">添加到画布</SelectItem>
                     <SelectItem value="local">下载到本地</SelectItem>
@@ -668,7 +677,12 @@ function TimelineExportSession({
                 <SelectTrigger id={`${fieldID}-resolution`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     {[
                       [480, "480P"],

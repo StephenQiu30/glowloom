@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { UploadDialog } from "../../src/components/media/upload-dialog";
 import { Button } from "../../src/components/ui/button";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import { installDevelopmentTransport } from "../../src/lib/development-transport";
 import { RequestError } from "../../src/lib/request";
 import "../../src/app/globals.css";

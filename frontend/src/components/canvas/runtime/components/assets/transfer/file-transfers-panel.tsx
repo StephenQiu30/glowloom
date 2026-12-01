@@ -23,8 +23,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { toast } from "@/components/feedback/notification";
 import * as api from "@/components/canvas/runtime/api/file-bff";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";

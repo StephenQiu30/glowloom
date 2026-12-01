@@ -13,8 +13,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import {
   Field,
@@ -46,7 +47,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useOptionalSession } from "@/components/auth/session";
 import { RequestError } from "@/lib/request";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   CanvasAssetSearch,
   type CanvasAssetLayout,
@@ -69,17 +70,19 @@ import {
   CardAction,
   CardTitle,
   CardDescription,
+  Card,
 } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+
+import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   listMediaLibrary,
   applyMediaLibraryCommand,
@@ -703,7 +706,7 @@ function Library({
                 {page?.items.map((item) => (
                   <Card
                     key={item.id}
-                    variant="media"
+                    data-variant="media"
                     className="asset-card"
                     role="listitem"
                   >

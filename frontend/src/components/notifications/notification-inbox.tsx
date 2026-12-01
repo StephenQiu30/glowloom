@@ -6,12 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import useSWR from "swr";
 import { listNotifications } from "@/api/notifications";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { Button } from "@/components/ui/button";
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -74,7 +71,8 @@ export function NotificationInbox() {
   const retryList = (
     <Button
       variant="outline"
-      size="feedback"
+      size="sm"
+      data-size="feedback"
       onClick={() => void page.mutate().catch(() => {})}
     >
       重试

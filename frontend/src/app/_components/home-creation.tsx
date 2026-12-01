@@ -35,14 +35,11 @@ import { ComposerToolbar } from "@/components/generation/composer-toolbar";
 import { ModelPicker } from "@/components/generation/model-picker";
 import { ReferenceStack } from "@/components/generation/reference-stack";
 import { ProjectRequiredPopover } from "@/components/generation/project-required-popover";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Field, FieldGroup } from "@/components/ui/field";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
-import {
-  AppToggleGroup as ToggleGroup,
-  AppToggleGroupItem as ToggleGroupItem,
-} from "@/components/shared-ui/toggle";
+import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
+
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ReferenceControls } from "@/components/generation/reference-controls";
@@ -293,7 +290,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
       ) : null}
       <ToggleGroup
         type="single"
-        density="hero"
+        data-density="hero"
         value={mode}
         disabled={locked || switching}
         onValueChange={(value) => {
@@ -388,7 +385,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   <FieldGroup>
                     <Field>
                       <InputGroup
-                        variant="composer"
+                        data-variant="composer"
                         className="creation-input-surface creation-composer"
                       >
                         <div
@@ -480,7 +477,8 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                               />
                             ) : (
                               <Button
-                                size="toolbar"
+                                size="sm"
+                                data-size="toolbar"
                                 type="button"
                                 variant="ghost"
                                 onClick={prepare}
@@ -493,7 +491,8 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           </div>
                           {projectEntry(
                             <Button
-                              size="toolbar"
+                              size="sm"
+                              data-size="toolbar"
                               type="button"
                               variant="ghost"
                               onClick={supported ? undefined : prepare}
@@ -509,7 +508,8 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                             <Button
                               type="button"
                               variant="ghost"
-                              size="toolbar-icon"
+                              size="icon"
+                              data-size="toolbar-icon"
                               aria-label="添加主体或素材引用"
                               onClick={() => {
                                 if (!session) login();
@@ -533,7 +533,8 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                           </span>
                           <Button
                             type="submit"
-                            size="toolbar-icon"
+                            size="icon"
+                            data-size="toolbar-icon"
                             className="creation-submit rounded-full"
                             disabled={supported && !hasInput}
                             aria-label={
@@ -561,7 +562,12 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
 
 function NewCanvasTile() {
   return (
-    <NewCanvasButton variant="tile" className="home-canvas-card" type="button">
+    <NewCanvasButton
+      variant="ghost"
+      data-variant="tile"
+      className="home-canvas-card"
+      type="button"
+    >
       <Plus aria-hidden="true" data-icon="inline-start" />
       <span className="home-canvas-card-title">新建画布</span>
     </NewCanvasButton>

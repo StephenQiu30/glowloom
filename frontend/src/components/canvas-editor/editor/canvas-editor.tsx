@@ -65,8 +65,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { useRouter } from "next/navigation";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { workspaceRoutes } from "@/components/canvas/runtime/components/layout/lib/workspace-routes";

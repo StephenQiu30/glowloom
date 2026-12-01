@@ -15,8 +15,9 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   DataTable,
   type DataTableColumn,
@@ -30,8 +31,9 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 const labels: Record<BatchStatus, string> = {
   ready: "将执行",
   running: "处理中",

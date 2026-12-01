@@ -5,12 +5,9 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { Button } from "@/components/ui/button";
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { ExploreSearch } from "@/components/layout/explore-search";
 import styles from "./search-results.module.css";
 const types = [

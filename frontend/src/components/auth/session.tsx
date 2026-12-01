@@ -34,7 +34,7 @@ import {
   ensureSessionFresh,
 } from "./session-renewal";
 export { ensureSessionFresh, disposeSessionRenewal } from "./session-renewal";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ApplicationLoading,
   ApplicationState,
@@ -448,11 +448,11 @@ export function SessionGate({
     content = (
       <ApplicationState title={error}>
         {canonicalLink ? (
-          <Button asChild size="feedback">
+          <Button asChild size="sm" data-size="feedback">
             <a href={canonicalLink}>使用可信网站地址打开</a>
           </Button>
         ) : (
-          <Button size="feedback" onClick={retry}>
+          <Button size="sm" data-size="feedback" onClick={retry}>
             重试
           </Button>
         )}
@@ -479,7 +479,7 @@ export function SessionGate({
           title={error}
           tone="error"
           actions={
-            <Button asChild variant="outline" size="feedback">
+            <Button asChild variant="outline" size="sm" data-size="feedback">
               <a href={canonicalLink}>使用可信网站地址打开</a>
             </Button>
           }

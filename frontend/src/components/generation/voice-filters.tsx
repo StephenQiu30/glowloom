@@ -1,11 +1,14 @@
 "use client";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  SelectGroup,
+  Select,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { useId } from "react";
 export const voiceCategories = {
   gender: { label: "性别", values: ["未标注", "男声", "女声"] },
@@ -53,7 +56,12 @@ export function VoiceFilters({
             <SelectTrigger id={`${id}-${key}`} className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 {filter && (
                   <SelectItem value="all" className="max-sm:min-h-11">

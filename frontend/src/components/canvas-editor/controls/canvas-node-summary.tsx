@@ -11,7 +11,7 @@ import {
   Box,
   Layers,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -57,7 +57,8 @@ export function CanvasNodeSummary({
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             className="canvas-node-summary-trigger shrink-0 tabular-nums"
             aria-label={`节点统计，共 ${nodes.length} 个节点`}
           >

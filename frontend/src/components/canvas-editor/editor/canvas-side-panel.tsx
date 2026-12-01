@@ -8,13 +8,15 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetContent,
+} from "@/components/ui/sheet";
+
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ChevronRight,

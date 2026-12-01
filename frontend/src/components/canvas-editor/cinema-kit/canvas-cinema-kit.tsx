@@ -4,7 +4,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { Camera, Palette, Clapperboard, MoveRight, X } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { canonical } from "@/components/generation/draft-save";
 import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session";
 import {

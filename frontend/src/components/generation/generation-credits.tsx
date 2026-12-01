@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CircleHelp, LoaderCircle, Sparkle } from "lucide-react";
-import { AppInputGroupButton as InputGroupButton } from "@/components/shared-ui/input-group";
+import { InputGroupButton } from "@/components/ui/input-group";
 import {
   Popover,
   PopoverContent,
@@ -145,7 +145,8 @@ export function GenerationCredits({ preview }: { preview: CreditPreview }) {
       <PopoverTrigger asChild>
         <InputGroupButton
           variant="ghost"
-          size="toolbar"
+          size="sm"
+          data-size="toolbar"
           aria-label={
             maximum ? `${description}，最多冻结 ${maximum} 积分` : description
           }

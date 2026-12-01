@@ -14,7 +14,7 @@ import { TextIntentInput } from "./text-intent-input";
 
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { cn } from "cn";
 import {
@@ -25,14 +25,17 @@ import {
   Minimize2,
   RefreshCw,
 } from "lucide-react";
-import { InputGroupAddon } from "@/components/ui/input-group";
-import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
+import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
+
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import {
   useCallback,
   useEffect,
@@ -42,14 +45,15 @@ import {
   useId,
   type ReactNode,
 } from "react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogFooter,
   DialogTitle,
   DialogDescription,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { getSession, getMyPreferences } from "@/api/identity";
 import {
   findProjectModelVersion,
@@ -1742,7 +1746,8 @@ function EditorWorkspace({
   const modelControl = modelError ? (
     <Button
       variant="ghost"
-      size="toolbar"
+      size="sm"
+      data-size="toolbar"
       aria-label="重试模型目录"
       disabled={reloadingModels || frozen}
       onClick={() => void retryModels()}
@@ -1955,7 +1960,7 @@ function EditorWorkspace({
         )}
         {presentation === "assistant" ? (
           <InputGroup
-            variant="composer"
+            data-variant="composer"
             className="creation-input-surface canvas-assistant-composer"
           >
             <div
@@ -1973,7 +1978,7 @@ function EditorWorkspace({
               {headerActions}
               <ComposerToolbarButton
                 aria-label="引用参考"
-                size="toolbar-icon"
+                size="icon"
                 disabled={frozen || !session}
                 onClick={() =>
                   session?.editor
@@ -1991,7 +1996,7 @@ function EditorWorkspace({
                 {creditDisplay}
                 <ComposerToolbarButton
                   className="rounded-full"
-                  size="toolbar-icon"
+                  size="icon"
                   variant="default"
                   aria-label={
                     current.submission
@@ -2040,7 +2045,7 @@ function EditorWorkspace({
           </InputGroup>
         ) : compact ? (
           <InputGroup
-            variant="composer"
+            data-variant="composer"
             className={cn(
               presentation === "home"
                 ? "creation-input-surface creation-composer creation-composer-ready"
@@ -2062,7 +2067,7 @@ function EditorWorkspace({
                 <ComposerToolbarButton
                   aria-label={full ? "收起编辑器" : "展开编辑器"}
                   title={full ? "收起编辑器" : "展开编辑器"}
-                  size="toolbar-icon"
+                  size="icon"
                   className="creation-expand"
                   onClick={() => setFull((value) => !value)}
                 >
@@ -2083,7 +2088,7 @@ function EditorWorkspace({
                 {presentation !== "home" && (
                   <ComposerToolbarButton
                     aria-label={full ? "收起编辑器" : "展开编辑器"}
-                    size="toolbar-icon"
+                    size="icon"
                     className="ml-auto"
                     onClick={() => setFull((value) => !value)}
                   >
@@ -2144,7 +2149,12 @@ function EditorWorkspace({
                     >
                       <SelectValue />
                     </ComposerSelectTrigger>
-                    <SelectContent>
+                    <SelectContent
+                      position="popper"
+                      align="start"
+                      sideOffset={4}
+                      collisionPadding={8}
+                    >
                       <SelectGroup>
                         {availableModelModes(model).map((mode) => (
                           <SelectItem key={mode} value={mode}>
@@ -2174,7 +2184,7 @@ function EditorWorkspace({
                   !["avatar", "motion"].includes(seed.creationType ?? "") && (
                     <ComposerToolbarButton
                       aria-label="提及素材或主体"
-                      size="toolbar-icon"
+                      size="icon"
                       disabled={frozen || !session}
                       onClick={() =>
                         session?.editor
@@ -2193,7 +2203,7 @@ function EditorWorkspace({
                 {creditDisplay}
                 {current.submission ? (
                   <ComposerToolbarButton
-                    size="toolbar"
+                    size="sm"
                     className="shrink-0"
                     variant="default"
                     disabled={pending}
@@ -2212,7 +2222,7 @@ function EditorWorkspace({
                 ) : (
                   <ComposerToolbarButton
                     className="rounded-full"
-                    size="toolbar-icon"
+                    size="icon"
                     variant="default"
                     aria-label={presentation === "canvas" ? "生成" : "检查费用"}
                     title={
@@ -2268,7 +2278,12 @@ function EditorWorkspace({
                   >
                     <SelectValue placeholder={"请选择模型"} />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       {models
                         .filter((m) => modelAvailableForMode(m, draft.mode))
@@ -2310,7 +2325,12 @@ function EditorWorkspace({
                       {draft.mode ? creationModeLabel(draft.mode) : undefined}
                     </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       {availableModelModes(model).map((m) => (
                         <SelectItem key={m} value={m}>
@@ -2323,7 +2343,7 @@ function EditorWorkspace({
               </Field>
             </div>
             <InputGroup
-              variant="composer"
+              data-variant="composer"
               className="h-auto min-h-32 p-3 [&_.tiptap]:min-h-24"
             >
               {promptControl}

@@ -41,8 +41,8 @@ import {
   ComposerPopoverContent,
 } from "@/components/generation/composer-toolbar";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { AppInputGroup as InputGroup } from "@/components/shared-ui/input-group";
+import { Button } from "@/components/ui/button";
+import { InputGroup } from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -202,7 +202,7 @@ export function ConversationComposer({
     <ComposerToolbarButton
       aria-label={expanded ? "收起输入" : "展开输入"}
       title={expanded ? "收起输入" : "展开输入"}
-      size="toolbar-icon"
+      size="icon"
       className={homeGeneration ? "creation-expand" : undefined}
       onClick={() => setExpanded((value) => !value)}
     >
@@ -262,7 +262,7 @@ export function ConversationComposer({
   );
   return (
     <InputGroup
-      variant="composer"
+      data-variant="composer"
       className={cn(
         "conversation-composer creation-input-surface creation-composer relative w-full flex-col items-stretch p-4 text-left",
         textReference && "p-3",
@@ -465,7 +465,7 @@ export function ConversationComposer({
             <ComposerToolbarButton
               type="button"
               variant="ghost"
-              size="toolbar"
+              size="sm"
               aria-label="创作设置"
             >
               <SlidersHorizontal aria-hidden="true" />
@@ -528,7 +528,7 @@ export function ConversationComposer({
               type="button"
               variant="ghost"
               aria-label="选择技能"
-              size="toolbar"
+              size="sm"
             >
               <WandSparkles aria-hidden="true" />
               <span className={canvasPanel ? "sr-only" : "max-sm:sr-only"}>
@@ -634,7 +634,7 @@ export function ConversationComposer({
           <ComposerToolbarButton
             type="button"
             variant="ghost"
-            size="toolbar-icon"
+            size="icon"
             aria-label="添加主体或素材引用"
             disabled={!session}
             onClick={mention}
@@ -654,7 +654,7 @@ export function ConversationComposer({
           <ComposerToolbarButton
             type="button"
             variant="default"
-            size="toolbar-icon"
+            size="icon"
             aria-label={label}
             aria-describedby={hintID}
             disabled={disabled}

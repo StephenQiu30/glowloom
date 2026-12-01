@@ -4,7 +4,7 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { useRef, useState } from "react";
 import { Download, Maximize2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -105,7 +105,8 @@ export function CanvasTextActions({
         >
           <DropdownMenuTrigger asChild>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               className="canvas-text-background-trigger"
               aria-label="背景色"
@@ -157,7 +158,8 @@ export function CanvasTextActions({
         <span className="canvas-text-action-divider" aria-hidden="true" />
         <Button
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           ref={expandRef}
           aria-label="全屏"
           aria-expanded={expanded}
@@ -170,7 +172,8 @@ export function CanvasTextActions({
         </Button>
         <Button
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label="下载文本"
           onClick={() => {
             void import("../runtime/components/editor/lib/rich-text-download.ts")

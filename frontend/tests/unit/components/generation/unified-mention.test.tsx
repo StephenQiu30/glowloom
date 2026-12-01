@@ -411,7 +411,7 @@ it.each(["创建主体", "全部主体"])(
     fireEvent.click(await screen.findByRole("option", { name: entry }));
     fireEvent.click(
       await screen.findByRole("button", {
-        name: entry === "创建主体" ? "取消设置" : "关闭对话框",
+        name: entry === "创建主体" ? "取消设置" : "Close",
       }),
     );
     await waitFor(() => expect(document.activeElement).toBe(editor.view.dom));

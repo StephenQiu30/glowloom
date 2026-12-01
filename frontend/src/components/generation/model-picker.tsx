@@ -7,7 +7,7 @@ import { ProviderLogo } from "@/components/providers/provider-logo";
 import { useState, type ComponentProps } from "react";
 import { providerConnectionName } from "@/lib/provider-connection-name";
 import { Box, ChevronDown } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ComposerSelectTrigger,
   ComposerPopoverContent,
@@ -21,11 +21,13 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
 
 export function ModelSelectList({
   compact,
@@ -38,6 +40,7 @@ export function ModelSelectList({
 }) {
   return (
     <SelectContent
+      position="popper"
       side="top"
       align={compact ? "end" : "start"}
       sideOffset={8}
@@ -160,7 +163,7 @@ export function ModelPicker({
           <ComposerToolbarButton
             type="button"
             variant="ghost"
-            size="toolbar"
+            size="sm"
             disabled={disabled}
             aria-label={label}
             aria-expanded={projectPromptOpen}

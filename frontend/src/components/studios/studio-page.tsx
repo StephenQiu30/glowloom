@@ -7,23 +7,28 @@ import Link from "next/link";
 import { Plus, X } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { Field, FieldLabel } from "@/components/ui/field";
 import { ContentState } from "@/components/layout/content-state";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
-import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
+import {
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
 import { useLoginDialog } from "@/components/layout/basic-layout";
@@ -85,7 +90,12 @@ function Parameter({
       <SelectTrigger aria-label={label} className="w-auto">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent
+        position="popper"
+        align="start"
+        sideOffset={4}
+        collisionPadding={8}
+      >
         <SelectGroup>
           {values.map((value) => (
             <SelectItem key={value} value={value}>
@@ -308,8 +318,10 @@ function StudioWorkspace({
                 <div className="studio-template-grid">
                   {visibleStyles.map((item) => (
                     <Button
-                      variant="asset-card"
-                      size="asset-card"
+                      variant="ghost"
+                      data-variant="asset-card"
+                      size="default"
+                      data-size="asset-card"
                       key={item.title}
                       type="button"
                       className="studio-template-card"

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X, ArrowUpRight } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -12,13 +12,19 @@ import {
 } from "@/components/ui/tooltip";
 import {
   Command,
-  CommandDialog,
   CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
   CommandShortcut,
 } from "@/components/ui/command";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { screens, screenHref } from "./routes";
 import { ExploreSearch } from "./explore-search";
 import { ProductInlineSearch } from "./product-inline-search";
@@ -110,7 +116,8 @@ function ProductCommandSearch({ search: current }: { search: PageSearch }) {
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
-              size="toolbar-icon"
+              size="icon"
+              data-size="toolbar-icon"
               aria-label={current.label}
               aria-haspopup="dialog"
               aria-expanded={open}
@@ -130,85 +137,89 @@ function ProductCommandSearch({ search: current }: { search: PageSearch }) {
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      <CommandDialog
-        open={open}
-        onOpenChange={setOpen}
-        title={current.label}
-        description="输入关键词后搜索，或选择页面跳转。"
-        showCloseButton
-        className="top-1/2 max-h-[calc(100dvh-2rem)] -translate-y-1/2"
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          const previous = returnFocusRef.current;
-          if (previous?.isConnected && previous !== document.body)
-            previous.focus();
-          else triggerRef.current?.focus();
-        }}
-      >
-        <Command shouldFilter={false} label={current.label}>
-          <CommandInput
-            aria-label={current.label}
-            placeholder={current.placeholder ?? current.label}
-            value={current.value}
-            onValueChange={current.onValueChange}
-            disabled={disabled}
-            maxLength={512}
-            onKeyDown={(event) => {
-              if (
-                event.key === "Enter" &&
-                (event.nativeEvent.isComposing || event.keyCode === 229)
-              )
-                event.preventDefault();
-            }}
-          />
-          <CommandList className="max-h-[min(18rem,calc(100dvh-8rem))]">
-            <CommandGroup heading="搜索">
-              <CommandItem
-                value="page-search"
-                disabled={disabled}
-                onSelect={() => submit(current.value)}
-                className="min-h-11"
-              >
-                <Search />
-                {current.label}
-                <CommandShortcut>↵</CommandShortcut>
-              </CommandItem>
-              {current.value ? (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          showCloseButton
+          className="top-1/2 max-h-[calc(100dvh-2rem)] -translate-y-1/2 overflow-hidden rounded-xl! p-0"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const previous = returnFocusRef.current;
+            if (previous?.isConnected && previous !== document.body)
+              previous.focus();
+            else triggerRef.current?.focus();
+          }}
+        >
+          <DialogHeader className="sr-only">
+            <DialogTitle>{current.label}</DialogTitle>
+            <DialogDescription>
+              输入关键词后搜索，或选择页面跳转。
+            </DialogDescription>
+          </DialogHeader>
+          <Command shouldFilter={false} label={current.label}>
+            <CommandInput
+              aria-label={current.label}
+              placeholder={current.placeholder ?? current.label}
+              value={current.value}
+              onValueChange={current.onValueChange}
+              disabled={disabled}
+              maxLength={512}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.nativeEvent.isComposing || event.keyCode === 229)
+                )
+                  event.preventDefault();
+              }}
+            />
+            <CommandList className="max-h-[min(18rem,calc(100dvh-8rem))]">
+              <CommandGroup heading="搜索">
                 <CommandItem
-                  value="clear-search"
+                  value="page-search"
                   disabled={disabled}
+                  onSelect={() => submit(current.value)}
                   className="min-h-11"
-                  onSelect={() => {
-                    current.onValueChange("");
-                    submit("");
-                  }}
                 >
-                  <X />
-                  清除搜索
+                  <Search />
+                  {current.label}
+                  <CommandShortcut>↵</CommandShortcut>
                 </CommandItem>
-              ) : null}
-            </CommandGroup>
-            {matches.length ? (
-              <CommandGroup heading="跳转">
-                {matches.map((screen) => (
+                {current.value ? (
                   <CommandItem
-                    key={screen.id}
-                    value={screen.id}
+                    value="clear-search"
+                    disabled={disabled}
                     className="min-h-11"
                     onSelect={() => {
-                      setOpen(false);
-                      router.push(screenHref(screen.id));
+                      current.onValueChange("");
+                      submit("");
                     }}
                   >
-                    <ArrowUpRight />
-                    {screen.name}
+                    <X />
+                    清除搜索
                   </CommandItem>
-                ))}
+                ) : null}
               </CommandGroup>
-            ) : null}
-          </CommandList>
-        </Command>
-      </CommandDialog>
+              {matches.length ? (
+                <CommandGroup heading="跳转">
+                  {matches.map((screen) => (
+                    <CommandItem
+                      key={screen.id}
+                      value={screen.id}
+                      className="min-h-11"
+                      onSelect={() => {
+                        setOpen(false);
+                        router.push(screenHref(screen.id));
+                      }}
+                    >
+                      <ArrowUpRight />
+                      {screen.name}
+                    </CommandItem>
+                  ))}
+                </CommandGroup>
+              ) : null}
+            </CommandList>
+          </Command>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

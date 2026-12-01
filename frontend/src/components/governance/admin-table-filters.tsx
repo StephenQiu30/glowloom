@@ -7,11 +7,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelectOption } from "@/components/ui/native-select";
-import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
+import {
+  NativeSelectOption,
+  NativeSelect,
+} from "@/components/ui/native-select";
 
 type FilterOption = { value: string; label: string };
 
@@ -49,7 +51,12 @@ export function AdminTableFilters<Key extends string>({
       className="admin-table-filters"
     >
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="toolbar" disabled={disabled}>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-size="toolbar"
+          disabled={disabled}
+        >
           <SlidersHorizontal data-icon="inline-start" />
           筛选条件{appliedCount ? ` · ${appliedCount}` : ""}
         </Button>
@@ -124,14 +131,16 @@ export function AdminTableFilters<Key extends string>({
           <div className="flex gap-2">
             <Button
               type="submit"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="outline"
               disabled={disabled}
             >
               筛选
             </Button>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               type="button"
               variant="ghost"
               disabled={disabled}

@@ -129,7 +129,7 @@ function Fixture() {
           <ComposerToolbarActions>
             <span>费用待确认</span>
             <ComposerToolbarButton
-              size="toolbar-icon"
+              size="icon"
               disabled
               variant="default"
               aria-label="生成"

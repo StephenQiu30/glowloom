@@ -9,12 +9,15 @@ import {
   FieldLabel,
   FieldGroup,
 } from "@/components/ui/field";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { useId, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { listMediaAssets } from "@/api/media";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
@@ -178,7 +181,12 @@ export function ReferenceSearch({
         <SelectTrigger aria-label="引用检索类型" className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             {Object.entries(kinds).map(([value, label]) => (
               <SelectItem key={value} value={value}>

@@ -17,8 +17,8 @@ import {
   CanvasListEmptyState,
   canvasListEmptyCopy,
 } from "@/components/projects/canvas-list-empty-state";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { SidebarMenu } from "@/components/ui/sidebar";
 
 /** Mounted with an actor/space key. Never retain another scope's private list. */
@@ -78,7 +78,8 @@ export function RecentCanvases({
         {projects?.slice(0, 3).map((project) => (
           <Button
             key={project.id}
-            variant="tile"
+            variant="secondary"
+            data-variant="tile"
             className="home-canvas-card"
             asChild
           >

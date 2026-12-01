@@ -20,8 +20,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { Input } from "@/components/ui/input";
 import { getScopeGeneration, getSessionGeneration } from "@/lib/request";
 import { ToolAssetPicker } from "./tool-asset-picker";

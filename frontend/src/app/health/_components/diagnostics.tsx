@@ -15,11 +15,8 @@ import { SessionGate } from "@/components/auth/session";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Badge } from "@/components/ui/badge";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   Table,
   TableHeader,
@@ -33,8 +30,9 @@ import {
   SheetHeader,
   SheetTitle,
   SheetDescription,
+  SheetContent,
 } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import {
   Filters,

@@ -124,7 +124,7 @@ it("普通未保存修改直接关闭，不提交也不增加离开确认", () =
   fireEvent.change(screen.getByRole("textbox", { name: "描述" }), {
     target: { value: "未保存" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(api.update).not.toHaveBeenCalled();
   expect(screen.queryByText("离开主体设置？")).toBeNull();

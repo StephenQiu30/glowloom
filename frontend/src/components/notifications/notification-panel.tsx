@@ -1,8 +1,13 @@
 "use client";
 
 import { Suspense, useRef } from "react";
-import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+import {
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetContent,
+} from "@/components/ui/sheet";
+
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PageLoading } from "@/components/layout/loading-state";
 import { NotificationInbox } from "./notification-inbox";

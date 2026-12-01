@@ -8,9 +8,14 @@ import { ContentState } from "@/components/layout/content-state";
 import type { Project } from "@/components/projects/project";
 import { ProjectPicker } from "@/components/projects/project-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+
+import {
+  Dialog,
+  DialogDescription,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { readErrorMessage } from "@/lib/read-error";

@@ -25,8 +25,9 @@ import {
   SheetHeader,
   SheetTitle,
   SheetDescription,
+  SheetContent,
 } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+
 import {
   Filters,
   dateFields,

@@ -16,8 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { AiServiceAction } from "./admin-action";
 import { InputField, SelectField } from "./admin-fields";
 

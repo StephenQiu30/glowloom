@@ -17,8 +17,8 @@ import {
   DialogFooter,
   DialogTitle,
   DialogTrigger,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
 
 /** 显式编辑原生参数名与 JSON 值，不生成占位参数。 */
 export function CanvasConfigParameterDialog({

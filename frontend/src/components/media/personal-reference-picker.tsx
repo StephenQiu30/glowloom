@@ -15,13 +15,11 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldLabel } from "@/components/ui/field";
 import { ContentState } from "@/components/layout/content-state";

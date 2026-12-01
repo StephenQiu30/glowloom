@@ -61,7 +61,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "@/components/feedback/notification";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Toggle } from "@/components/ui/toggle";
 import {
@@ -78,8 +78,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Popover,
   PopoverAnchor,
@@ -1079,7 +1080,8 @@ function EditorToolbar({
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             variant="ghost"
             className="rich-text-style-trigger"
             disabled={disabled}
@@ -1170,7 +1172,8 @@ function EditorToolbar({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="toolbar-icon"
+                    size="icon"
+                    data-size="toolbar-icon"
                     disabled={disabled}
                     className="canvas-text-alignment-trigger"
                     aria-label="段落对齐"
@@ -1226,7 +1229,8 @@ function EditorToolbar({
       <Button
         type="button"
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="撤销文字编辑"
         title="撤销文字编辑"
         disabled={disabled || !state.undo}
@@ -1237,7 +1241,8 @@ function EditorToolbar({
       <Button
         type="button"
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="重做文字编辑"
         title="重做文字编辑"
         disabled={disabled || !state.redo}
@@ -1251,7 +1256,8 @@ function EditorToolbar({
             <Button
               type="button"
               variant="ghost"
-              size="toolbar-icon"
+              size="icon"
+              data-size="toolbar-icon"
               disabled={disabled}
               aria-label="插入素材引用"
               title="插入素材引用"
@@ -1266,7 +1272,8 @@ function EditorToolbar({
           >
             {references.map((r) => (
               <Button
-                size="toolbar"
+                size="sm"
+                data-size="toolbar"
                 key={r.id}
                 variant="ghost"
                 className="w-full justify-start"
@@ -1305,7 +1312,8 @@ function EditorToolbar({
         <Button
           type="button"
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label="展开文档编辑"
           title="展开文档编辑"
           onClick={onExpand}

@@ -22,8 +22,8 @@ jest.doMock("@/lib/request", () => ({
 
 const { AuthView } =
   require("@/components/auth/auth-view") as typeof import("@/components/auth/auth-view");
-const { AppToaster: Toaster } =
-  require("@/components/shared-ui/toaster") as typeof import("@/components/shared-ui/toaster");
+const { Toaster } =
+  require("@/components/feedback/toaster") as typeof import("@/components/feedback/toaster");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 

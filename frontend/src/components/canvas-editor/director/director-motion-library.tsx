@@ -5,17 +5,17 @@ import { toast } from "@/components/feedback/notification";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { TabsTrigger } from "@/components/ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
-import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
-import {
-  AppSelectTrigger as SelectTrigger,
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-} from "@/components/shared-ui/select";
+  SelectGroup,
+  Select,
+  SelectValue,
+  SelectTrigger,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+
 import { DIRECTOR_BUILTIN_MOTION_PRESETS } from "./director-motion-catalog.ts";
 import {
   addDirectorMotionSource,
@@ -431,7 +431,12 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
             <SelectTrigger aria-label="文件内动作">
               <SelectValue placeholder="选择动作" />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 {names.map((name) => (
                   <SelectItem key={name} value={name}>

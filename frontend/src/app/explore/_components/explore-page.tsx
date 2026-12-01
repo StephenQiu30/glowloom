@@ -6,16 +6,13 @@ import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ExploreReferenceExamples,
   getExploreReferenceExamples,
 } from "@/components/inspiration/gallery";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { Separator } from "@/components/ui/separator";
 import { exploreCategories, featuredCategory } from "./explore-categories";
 import { OverflowNavigation } from "./overflow-navigation";

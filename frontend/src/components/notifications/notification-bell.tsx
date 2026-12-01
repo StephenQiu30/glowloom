@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useNotificationCenter } from "./notification-center";
 
@@ -11,7 +11,8 @@ export function NotificationBell({ onLogin }: { onLogin: () => void }) {
   return (
     <Button
       variant="ghost"
-      size="toolbar-icon"
+      size="icon"
+      data-size="toolbar-icon"
       className="relative"
       data-notification-trigger
       aria-label={

@@ -13,8 +13,9 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { Progress } from "@/components/ui/progress";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -353,6 +354,7 @@ function TimelineUploadSession({
                   {item.state === "uploading" && (
                     <Progress
                       aria-label={`${item.file.name} 上传进度`}
+                      aria-valuenow={item.progress ?? undefined}
                       value={item.progress}
                     />
                   )}

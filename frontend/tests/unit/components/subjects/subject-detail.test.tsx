@@ -137,7 +137,7 @@ it("详情刷新等待期间暂停写入，关闭弹窗可以取消刷新", asyn
     screen.getByRole<HTMLButtonElement>("button", { name: "删除主体" })
       .disabled,
   ).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(1);
   await act(async () => {
     view.unmount();

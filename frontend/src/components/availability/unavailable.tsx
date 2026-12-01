@@ -1,7 +1,12 @@
 import { ContentState } from "@/components/layout/content-state";
 import { CircleHelp } from "lucide-react";
-import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 export function UnavailableDialog({
   feature,
   onClose,

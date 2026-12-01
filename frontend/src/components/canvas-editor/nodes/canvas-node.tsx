@@ -35,8 +35,13 @@ import {
   PopoverContent,
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+import {
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetContent,
+} from "@/components/ui/sheet";
+
 import {
   ChevronRight,
   Plus,
@@ -929,8 +934,16 @@ export const CanvasNode = React.memo(function CanvasNode({
               if (isImeComposing(event)) event.preventDefault();
               event.stopPropagation();
             }}
-            onOverlayClick={() => onPanelClose?.(data.id)}
-            onPointerDownOutside={(event) => event.preventDefault()}
+            onPointerDownOutside={(event) => {
+              if (
+                event.target instanceof Element &&
+                event.target.closest('[data-slot="sheet-overlay"]')
+              ) {
+                onPanelClose?.(data.id);
+                return;
+              }
+              event.preventDefault();
+            }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
               nodeElement.current?.focus({ preventScroll: true });

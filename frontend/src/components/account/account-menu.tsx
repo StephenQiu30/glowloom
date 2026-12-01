@@ -24,7 +24,7 @@ import {
   useThemeMenuSelection,
 } from "@/components/controls/theme-controls";
 import { adminDestinations } from "@/components/governance/admin-destinations";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,8 +36,8 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
 
 import "./account-menu.css";
 
@@ -194,7 +194,8 @@ export function AccountMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           className="ml-0.5 rounded-md"
           aria-label="账号菜单"
           data-notification-trigger={utilityItems ? "" : undefined}

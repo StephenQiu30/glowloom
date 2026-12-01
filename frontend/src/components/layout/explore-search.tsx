@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Search, Trash2 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   InputGroup,
   InputGroupAddon,
@@ -119,7 +119,8 @@ function ExploreSearchControl({
       <Button
         ref={trigger}
         variant="outline"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label={search.label}
         aria-expanded={false}
         aria-keyshortcuts="Meta+K Control+K"

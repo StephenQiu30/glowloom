@@ -3,19 +3,19 @@ import { useState, useSyncExternalStore } from "react";
 import { subscribeContextChange, type RequestContext } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TabsTrigger } from "@/components/ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
-import { SelectGroup, Select, SelectValue } from "@/components/ui/select";
-import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
-import { Dialog, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+  SelectGroup,
+  Select,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
+import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
+
 import { DIRECTOR_ACTORS, DIRECTOR_GEOMETRIES } from "./director-assets.ts";
 import {
   DIRECTOR_MODELS,
@@ -218,7 +218,12 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
             <SelectTrigger aria-label="简模分类">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 <SelectItem value="all">全部分类</SelectItem>
                 {DIRECTOR_MODEL_CATEGORIES.map(([id, label]) => (

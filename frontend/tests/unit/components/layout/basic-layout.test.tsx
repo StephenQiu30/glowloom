@@ -378,7 +378,7 @@ it("四页共用导航和账号节点，分组状态独立并在切页和收起�
     expect(selected.getAttribute("data-active")).toBe("true");
     for (const link of within(sidebar).getAllByRole("link")) {
       if (link !== selected) {
-        expect(link.hasAttribute("data-active")).toBe(false);
+        expect(link.getAttribute("data-active")).not.toBe("true");
       }
     }
     expect(
@@ -482,7 +482,7 @@ it("游客仅从顶栏登录，手机抽屉只展示导航，关闭认证后恢�
     await screen.findByRole("dialog", { name: "欢迎登录织光" }),
   ).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "导航" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   const { waitFor } = await import("@testing-library/react");
   await waitFor(() => expect(document.activeElement).toBe(login));
 });
@@ -540,7 +540,7 @@ it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会�
   expect(screen.getByRole("tab", { name: "互动" })).toBeTruthy();
   expect(screen.getByRole("tab", { name: "官方消息" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "查看全部" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   const { waitFor } = await import("@testing-library/react");
   await waitFor(() =>
     expect(document.activeElement).toBe(

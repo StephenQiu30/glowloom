@@ -11,14 +11,15 @@ import {
   X,
 } from "lucide-react";
 import { createSubject, getSubject, updateSubject } from "@/api/subjects";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -26,12 +27,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { subjectTypes, type SubjectType } from "./unified-contracts";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -495,7 +499,12 @@ export function UnifiedSubjectEditor({
                     >
                       <SelectValue placeholder="选择类型" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent
+                      position="popper"
+                      align="start"
+                      sideOffset={4}
+                      collisionPadding={8}
+                    >
                       <SelectGroup>
                         <SelectItem value="unset">选择类型</SelectItem>
                         {subjectTypes.map((type) => (

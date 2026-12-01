@@ -22,11 +22,7 @@ import { Input } from "@/components/ui/input";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 const kinds = [
   { id: "character", label: "角色" },

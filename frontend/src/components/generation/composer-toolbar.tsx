@@ -3,9 +3,9 @@
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
-import { AppSelectTrigger as SelectTrigger } from "@/components/shared-ui/select";
+import { SelectTrigger } from "@/components/ui/select";
 import {
   Popover,
   PopoverContent,
@@ -46,7 +46,7 @@ export function ComposerToolbarButton({
   className,
   type = "button",
   variant = "ghost",
-  size = "toolbar",
+  size = "sm",
   ...props
 }: ComponentProps<typeof Button>) {
   return (
@@ -54,6 +54,7 @@ export function ComposerToolbarButton({
       type={type}
       variant={variant}
       size={size}
+      data-size={size === "icon" ? "toolbar-icon" : "toolbar"}
       className={cn("composer-control", className)}
       {...props}
     />
@@ -66,8 +67,9 @@ export function ComposerSelectTrigger({
 }: ComponentProps<typeof SelectTrigger>) {
   return (
     <SelectTrigger
-      variant="quiet"
-      size="toolbar"
+      data-variant="quiet"
+      size="default"
+      data-size="toolbar"
       className={cn("composer-control", className)}
       {...props}
     />

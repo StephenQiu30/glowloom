@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupInput } from "@/components/ui/input-group";
 import type { PageSearch } from "./product-search";
 
@@ -58,7 +58,8 @@ export function ProductInlineSearch({ search }: { search: PageSearch }) {
       <Button
         ref={trigger}
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label={search.label}
         aria-keyshortcuts="Meta+K Control+K"
         disabled={search.disabled}
@@ -117,7 +118,8 @@ export function ProductInlineSearch({ search }: { search: PageSearch }) {
       {search.value ? (
         <Button
           type="button"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           variant="ghost"
           aria-label="清空搜索"
           disabled={search.disabled}

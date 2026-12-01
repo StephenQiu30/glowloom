@@ -11,8 +11,9 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Item,
   ItemActions,
@@ -20,11 +21,8 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   prepareQuickOnboarding,
   type AiServiceConfiguration,
@@ -307,7 +305,6 @@ export function ModelOnboardingDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         className="flex max-h-[calc(100dvh-1rem)] flex-col gap-0 overflow-hidden p-0 motion-reduce:animate-none max-sm:max-w-[calc(100%-1rem)] sm:max-h-[calc(100dvh-3rem)] sm:max-w-4xl max-md:[&>[data-slot=dialog-close]]:size-11"
-        overlayClassName="motion-reduce:animate-none"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           restoreFocus();

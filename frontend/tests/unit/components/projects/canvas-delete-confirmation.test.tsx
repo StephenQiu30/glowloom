@@ -63,9 +63,7 @@ it("处理中或未知回执保持确认，不允许关闭；未知结果只重�
     "disabled",
     true,
   );
-  expect(
-    within(dialog).queryByRole("button", { name: "关闭对话框" }),
-  ).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(onClose).not.toHaveBeenCalled();
   view.rerender(

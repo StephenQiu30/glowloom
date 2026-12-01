@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { uploadProviderLogo } from "@/api/media";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
@@ -105,7 +105,8 @@ export function ProviderLogoPicker({
           <Button
             type="button"
             variant="ghost"
-            size="feedback"
+            size="sm"
+            data-size="feedback"
             disabled={disabled || uploading}
             onClick={() => {
               if (failedFile.current) void upload(failedFile.current);

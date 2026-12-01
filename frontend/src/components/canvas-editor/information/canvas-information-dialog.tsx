@@ -10,13 +10,15 @@ import { useRequestDialogContext } from "@/hooks/use-request-dialog-context";
 import { flowError } from "@/components/generation/contracts";
 import { ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import type { CanvasNodeData } from "../types/canvas.ts";
 import { canvasNodeStatistics, formatCanvasCharge } from "./node-statistics.ts";
 function requiredInformation(

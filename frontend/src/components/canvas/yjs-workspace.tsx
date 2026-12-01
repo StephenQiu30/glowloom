@@ -29,7 +29,7 @@ import {
 } from "./lib/canvas-operation-result";
 import type { Task } from "@/components/generation/contracts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasParticipants } from "@/components/canvas-editor/canvas-participants.tsx";
 import { SpaceSwitcher } from "@/components/spaces/space-context";
@@ -58,8 +58,9 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { getProject } from "@/api/projects";
 import {
   isProjectID,

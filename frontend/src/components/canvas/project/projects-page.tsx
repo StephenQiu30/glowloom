@@ -1,6 +1,6 @@
 "use client";
 import { Toolbar } from "@/components/ui/toolbar";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Square, PanelLeft, Plus, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useState } from "react";
@@ -13,12 +13,15 @@ import { workspaceActions } from "@/components/canvas/runtime/store/app-store";
 import { CanvasListEmptyState } from "@/components/projects/canvas-list-empty-state";
 import { Input } from "@/components/ui/input";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { useProjects } from "@/components/canvas/hooks/use-projects";
 import { ProjectReadEmpty } from "./project-feedback";
 import { useProjectActions } from "./project-action-provider";
@@ -159,13 +162,19 @@ function ProjectLibrary() {
             }}
           >
             <SelectTrigger
-              size="toolbar"
+              size="default"
+              data-size="toolbar"
               className="workspace-list-sort"
               aria-label="画布排序"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 <SelectItem value="updated">最近更新</SelectItem>
                 <SelectItem value="name">按名称排序</SelectItem>
@@ -241,7 +250,8 @@ function ProjectLibrary() {
             {selected.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  size="toolbar"
+                  size="sm"
+                  data-size="toolbar"
                   variant="ghost"
                   disabled={active || !selected.length}
                   onClick={() => setSelected([])}
@@ -249,7 +259,8 @@ function ProjectLibrary() {
                   清空选择
                 </Button>
                 <Button
-                  size="toolbar"
+                  size="sm"
+                  data-size="toolbar"
                   variant="destructive"
                   disabled={selectionDisabled || !selected.length}
                   onClick={() =>

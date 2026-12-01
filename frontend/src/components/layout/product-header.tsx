@@ -3,7 +3,7 @@
 import type { Ref } from "react";
 import { Menu } from "lucide-react";
 import { Brand } from "@/components/brand/brand";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   ProductHeaderActions,
   type ProductHeaderActionsProps,
@@ -73,7 +73,8 @@ export function ProductHeader({
           <>
             <Button
               variant="ghost"
-              size="toolbar-icon"
+              size="icon"
+              data-size="toolbar-icon"
               ref={navigationTriggerRef}
               className="mobile-navigation-trigger"
               aria-label="打开导航"

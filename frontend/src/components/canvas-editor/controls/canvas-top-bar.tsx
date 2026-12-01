@@ -13,8 +13,9 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
+
 import {
   Tooltip,
   TooltipProvider,

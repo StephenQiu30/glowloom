@@ -3,7 +3,7 @@ import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import type { Ref } from "react";
 import { ChevronDown, X } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
@@ -13,12 +13,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
-import {
-  AppToggleGroup as ToggleGroup,
-  AppToggleGroupItem as ToggleGroupItem,
-} from "@/components/shared-ui/toggle";
+
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   subjectTypes,
   type SubjectType,
@@ -62,7 +60,7 @@ export function UnifiedSubjectToolbar({
     <FilterBar role="group" aria-label="主体筛选" className="flex-wrap">
       {showTypes && (
         <ToggleGroup
-          density="toolbar"
+          data-density="toolbar"
           spacing={1}
           type="single"
           value={value.type || "all"}
@@ -102,8 +100,10 @@ export function UnifiedSubjectToolbar({
           <div className="group relative inline-flex min-w-0">
             <DropdownMenuTrigger asChild>
               <Button
-                size="toolbar"
-                variant="filter"
+                size="sm"
+                data-size="toolbar"
+                variant="ghost"
+                data-variant="filter"
                 data-active={value.favorite || undefined}
                 disabled={disabled}
                 className={
@@ -125,7 +125,8 @@ export function UnifiedSubjectToolbar({
             {value.favorite ? (
               <Button
                 variant="ghost"
-                size="toolbar-icon"
+                size="icon"
+                data-size="toolbar-icon"
                 disabled={disabled}
                 aria-label="清空筛选"
                 className="absolute top-0 right-0 h-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"
@@ -153,8 +154,10 @@ export function UnifiedSubjectToolbar({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              size="toolbar"
-              variant="filter"
+              size="sm"
+              data-size="toolbar"
+              variant="ghost"
+              data-variant="filter"
               disabled={disabled || searching}
             >
               排序
@@ -200,7 +203,8 @@ export function UnifiedSubjectToolbar({
       </ToolbarGroup>
       {showBatchAction ? (
         <Button
-          size="toolbar"
+          size="sm"
+          data-size="toolbar"
           variant="ghost"
           ref={batchTriggerRef}
           className="ml-auto"

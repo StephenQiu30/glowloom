@@ -1,7 +1,7 @@
 "use client";
 
 import { ToolbarGroup } from "@/components/ui/toolbar";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Keyboard, Moon, Puzzle, Sun } from "lucide-react";
 import type { CSSProperties } from "react";
 
@@ -35,7 +35,8 @@ export function AppToolbarActions({
         <Button
           type="button"
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           style={iconStyle}
           onClick={onOpenPlugins}
           aria-label={"节点插件"}
@@ -47,7 +48,8 @@ export function AppToolbarActions({
       <Button
         type="button"
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         className="transition-none active:translate-y-0"
         style={iconStyle}
         onClick={toggleTheme}
@@ -61,7 +63,8 @@ export function AppToolbarActions({
         <Button
           type="button"
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           style={iconStyle}
           onClick={onOpenShortcuts}
           aria-label={"快捷键"}

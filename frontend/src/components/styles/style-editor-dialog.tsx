@@ -7,8 +7,9 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Field,
   FieldDescription,

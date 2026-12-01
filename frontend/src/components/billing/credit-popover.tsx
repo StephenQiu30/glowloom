@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Coins, Sparkle } from "lucide-react";
 import { RequestError } from "@/lib/request";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { payerLabel } from "./wallet-presentation";
 import { useCreditWallet } from "./use-credit-wallet";
 import {
@@ -63,12 +63,13 @@ export function CreditPopover({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          size={
+          size={canvasScopeID || navigation ? "sm" : "default"}
+          data-size={
             canvasScopeID
               ? "toolbar"
               : navigation
                 ? "toolbar-adaptive"
-                : "default"
+                : undefined
           }
           aria-label="积分余额"
           title="积分余额"

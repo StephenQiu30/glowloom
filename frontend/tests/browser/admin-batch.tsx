@@ -5,7 +5,7 @@ import axios from "axios";
 import { ThemeProvider } from "next-themes";
 import { Input } from "../../src/components/ui/input";
 import { Button } from "../../src/components/ui/button";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import "../../src/app/globals.css";
 const ids = [
   "22222222-2222-4222-8222-222222222222",

@@ -1,14 +1,15 @@
 import Image from "next/image";
 import { cn } from "cn";
 import { ArrowUpRight, Check } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   CardAction,
   CardDescription,
   CardHeader,
   CardTitle,
+  Card,
 } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
+
 import type { ConversationSkillPin } from "./conversation-context";
 import { isSameSkillVersion, isVersionedSkill } from "./conversation-state";
 import styles from "./conversation-welcome.module.css";
@@ -83,7 +84,7 @@ export function ConversationWelcome({
               const action = chosen ? "已选用" : "试一试";
               return (
                 <li key={name} className="min-w-0">
-                  <Card variant="media" className="h-full gap-0">
+                  <Card data-variant="media" className="h-full gap-0">
                     <div
                       className={cn(
                         styles.cover,
@@ -107,7 +108,8 @@ export function ConversationWelcome({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="toolbar-adaptive"
+                          size="default"
+                          data-size="toolbar-adaptive"
                           disabled={disabled}
                           aria-label={`${action}：${name}`}
                           aria-pressed={skill ? Boolean(chosen) : undefined}

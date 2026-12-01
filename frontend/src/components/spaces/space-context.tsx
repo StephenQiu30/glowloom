@@ -25,12 +25,15 @@ import {
   setScopeSwitching,
   subscribeScopeDenied,
 } from "@/lib/request";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 export const SpaceContext = createContext<{
   spaces: API.SpaceView[];
   selected: API.SpaceView | null;
@@ -218,7 +221,12 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
         <SelectTrigger className="max-w-48 truncate" aria-label="当前创作空间">
           <SelectValue placeholder="正在读取空间" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             {spaces.map((s) => (
               <SelectItem key={s.id} value={s.id}>

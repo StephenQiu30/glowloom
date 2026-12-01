@@ -71,7 +71,7 @@ it("conversation results expose a focus-managed preview and original download on
   expect(screen.getAllByRole("button", { name: "下载原件" })).toHaveLength(1);
   fireEvent.click(preview);
   expect(await screen.findByRole("dialog", { name: "结果预览" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   api.get.mockRejectedValue(new RequestError("forbidden", 403));
   fireEvent.click(screen.getByRole("button", { name: "刷新任务" }));

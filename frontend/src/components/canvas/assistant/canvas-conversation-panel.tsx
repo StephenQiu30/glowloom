@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { History, X } from "lucide-react";
 import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
 import {
   findCanvasConversation,
@@ -158,7 +158,8 @@ export function CanvasConversationPanel({
                 actions={
                   <Button
                     variant="outline"
-                    size="feedback"
+                    size="sm"
+                    data-size="feedback"
                     onClick={() => {
                       setSessionError("");
                       setAttempt((value) => value + 1);

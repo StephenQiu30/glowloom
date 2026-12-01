@@ -4,21 +4,23 @@ import { ReferenceCover } from "./reference-cover";
 import { useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
+import { CardHeader, CardTitle, CardContent, Card } from "@/components/ui/card";
+
 import {
   InputGroup,
   InputGroupInput,
   InputGroupAddon,
 } from "@/components/ui/input-group";
 import { ContentState } from "@/components/layout/content-state";
-import { Dialog, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+  Dialog,
+  DialogTitle,
+  DialogTrigger,
+  DialogContent,
+} from "@/components/ui/dialog";
+
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 const homeCategories = [
   "精选",
   "广告营销",
@@ -178,7 +180,7 @@ function ReferenceGrid({ items }: { items: Preview[] }) {
             variant="ghost"
             className="work-entry h-auto p-0 whitespace-normal"
           >
-            <Card variant="media" className="w-full">
+            <Card data-variant="media" className="w-full">
               <CardContent>
                 <div className="work-cover">
                   <ReferenceCover image={w.image} />

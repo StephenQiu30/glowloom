@@ -81,8 +81,8 @@ jest.doMock("next/dynamic", () => ({
     },
 }));
 
-const { AppToaster: Toaster } =
-  require("@/components/shared-ui/toaster") as typeof import("@/components/shared-ui/toaster");
+const { Toaster } =
+  require("@/components/feedback/toaster") as typeof import("@/components/feedback/toaster");
 const { emptyPromptDraft } =
   require("@/components/generation/prompt-document") as typeof import("@/components/generation/prompt-document");
 const { setCreationScope } =

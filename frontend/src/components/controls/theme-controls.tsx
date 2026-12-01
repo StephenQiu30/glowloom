@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useOptionalSession } from "@/components/auth/session";
 import { getMyPreferences, updateMyPreferences } from "@/api/identity";
@@ -14,8 +14,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
+
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const themeOptions = [
@@ -130,7 +131,8 @@ export function ThemeToggle({ toolbar = false }: { toolbar?: boolean } = {}) {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size={toolbar ? "toolbar-icon" : "icon-lg"}
+          size={toolbar ? "icon" : "icon-lg"}
+          data-size={toolbar ? "toolbar-icon" : undefined}
           className={toolbar ? undefined : "max-md:size-11"}
           data-theme-trigger
           aria-label="切换主题"

@@ -50,16 +50,14 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
-  onOverlayClick,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
-  onOverlayClick?: () => void;
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay onClick={onOverlayClick} />
+      <SheetOverlay />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         data-side={side}
@@ -77,8 +75,8 @@ function SheetContent({
               className="absolute top-3 right-3"
               size="icon-sm"
             >
-              <XIcon data-icon="inline-start" />
-              <span className="sr-only">关闭</span>
+              <XIcon />
+              <span className="sr-only">Close</span>
             </Button>
           </SheetPrimitive.Close>
         )}

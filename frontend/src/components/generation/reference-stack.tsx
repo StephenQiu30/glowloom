@@ -7,7 +7,7 @@ import {
   type ReactElement,
 } from "react";
 import { Plus, X, ImageIcon } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { cn } from "cn";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 export interface ReferenceStackEntry {
@@ -55,7 +55,8 @@ export function ReferenceStack({
       ref={entries.length ? main : addButtonRef}
       type="button"
       variant="ghost"
-      size={inline ? "toolbar" : "default"}
+      size={inline ? "sm" : "default"}
+      data-size={inline ? "toolbar" : undefined}
       disabled={disabled}
       className={
         inline
@@ -133,7 +134,8 @@ export function ReferenceStack({
           ref={addButtonRef}
           type="button"
           variant="secondary"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           disabled={disabled}
           aria-label="继续添加参考"
           onClick={onAdd}

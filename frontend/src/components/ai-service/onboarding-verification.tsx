@@ -20,12 +20,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 import { Badge } from "@/components/ui/badge";
 import { FieldGroup } from "@/components/ui/field";
 import { AiServiceAction } from "./admin-action";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   arkEmbedding,
   isReadOnlyKeyCheck,

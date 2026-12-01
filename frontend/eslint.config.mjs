@@ -59,8 +59,8 @@ export default defineConfig([
     files: ["src/components/**/*.{ts,tsx}"],
     ignores: [
       "src/components/feedback/notification.ts",
+      "src/components/feedback/toaster.tsx",
       "src/components/ui/sonner.tsx",
-      "src/components/shared-ui/toaster.tsx",
     ],
     rules: {
       "no-restricted-imports": [

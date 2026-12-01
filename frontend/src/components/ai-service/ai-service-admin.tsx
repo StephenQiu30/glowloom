@@ -48,9 +48,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
-import { AppButton as Button } from "@/components/shared-ui/button";
+
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ItemContent, ItemDescription } from "@/components/ui/item";
 
@@ -62,11 +63,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   loadAiServiceConfiguration,
   type AiServiceConfiguration,
@@ -380,7 +378,12 @@ function AiServiceConfigurationPage({
           state="error"
           title="暂时无法读取 AI 服务"
           actions={
-            <Button variant="outline" size="feedback" onClick={reload}>
+            <Button
+              variant="outline"
+              size="sm"
+              data-size="feedback"
+              onClick={reload}
+            >
               重试
             </Button>
           }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -11,7 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { billingSections, type BillingSection } from "./billing-sections";
 
@@ -73,7 +73,7 @@ export function BillingView({
       ? "积分暂不可读取"
       : "积分服务暂未开放";
   const retry = walletError && !walletLoading && onRetry && (
-    <Button size="workspace" variant="outline" onClick={onRetry}>
+    <Button size="sm" data-size="workspace" variant="outline" onClick={onRetry}>
       重新读取
     </Button>
   );
@@ -152,7 +152,8 @@ export function BillingView({
                   {sizeControl}
                   {onPrevious && (
                     <Button
-                      size="workspace"
+                      size="sm"
+                      data-size="workspace"
                       variant="outline"
                       onClick={onPrevious}
                     >
@@ -160,7 +161,12 @@ export function BillingView({
                     </Button>
                   )}
                   {onNext && (
-                    <Button size="workspace" variant="outline" onClick={onNext}>
+                    <Button
+                      size="sm"
+                      data-size="workspace"
+                      variant="outline"
+                      onClick={onNext}
+                    >
                       下一页
                     </Button>
                   )}
@@ -187,7 +193,12 @@ export function BillingView({
               section === "membership" ? "会员计划即将上线" : "充值即将开放"
             }
             actions={
-              <Button size="workspace" variant="secondary" asChild>
+              <Button
+                size="sm"
+                data-size="workspace"
+                variant="secondary"
+                asChild
+              >
                 <Link href={billingSections.overview.href}>返回积分总览</Link>
               </Button>
             }

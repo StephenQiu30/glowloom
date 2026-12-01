@@ -519,9 +519,7 @@ it("回收处理中锁定弹窗，成功后自动关闭、刷新列表并只显�
     "disabled",
     true,
   );
-  expect(
-    within(dialog).queryByRole("button", { name: "关闭对话框" }),
-  ).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Close" })).toBeNull();
   fireEvent.keyDown(dialog, { key: "Escape" });
   fireEvent.click(submit);
   expect(screen.getByRole("dialog")).toBeTruthy();

@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -22,18 +22,15 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { PersonalMediaPreview } from "@/components/media/personal-reference-picker";
 import { RequestError } from "@/lib/request";
@@ -242,7 +239,8 @@ function ScopedStyleLibrary({
           {children ?? (
             <Button
               variant="ghost"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               disabled={disabled}
               aria-label="选择风格"
             >

@@ -14,8 +14,9 @@ import {
   AlertDialogFooter,
   AlertDialogAction,
   AlertDialogCancel,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 import { Copy, Trash2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { DataTable } from "@/components/canvas/runtime/components/account/list/data-table";

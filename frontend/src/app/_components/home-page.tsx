@@ -5,8 +5,8 @@ import { InspirationGallery } from "@/components/inspiration/gallery";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import type { CreationType } from "@/components/generation/creation-types";
 import { Button } from "@/components/ui/button";
-import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
+import { CardContent, CardHeader, CardTitle, Card } from "@/components/ui/card";
+
 import { HomeCreation } from "./home-creation";
 import "./home-page.css";
 
@@ -65,7 +65,7 @@ export function HomePage({
             </Button>
           </div>
           <div className="home-destination-grid">
-            <Card variant="feature" className="home-feature">
+            <Card data-variant="feature" className="home-feature">
               <CardContent>
                 <ReferenceCover image="amber-perfume" />
               </CardContent>

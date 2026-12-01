@@ -1,6 +1,6 @@
 "use client";
 
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { useNotificationCenter } from "./notification-center";
 
 export function ReadAllButton() {
@@ -9,7 +9,8 @@ export function ReadAllButton() {
   return (
     <Button
       variant="ghost"
-      size="feedback"
+      size="sm"
+      data-size="feedback"
       disabled={
         center.readAllPending ||
         !center.summary ||

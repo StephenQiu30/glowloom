@@ -5,7 +5,7 @@ import {
 } from "./canvas-toolbar-primitives.tsx";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/controls/theme-controls";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { CanvasGuideDialog } from "./canvas-guide-dialog.tsx";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
@@ -285,7 +285,8 @@ export function CanvasToolbar({
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="toolbar-icon"
+                    size="icon"
+                    data-size="toolbar-icon"
                     aria-label={label}
                     onClick={action}
                     disabled={!enabled}
@@ -300,7 +301,8 @@ export function CanvasToolbar({
             <CanvasGuideDialog kind="shortcuts">
               <Button
                 variant="ghost"
-                size="toolbar-icon"
+                size="icon"
+                data-size="toolbar-icon"
                 aria-label="快捷键"
                 title="快捷键"
               >
@@ -437,7 +439,8 @@ export function CanvasToolbar({
               >
                 <Button
                   type="button"
-                  size={isMobile ? "icon-round" : "pill"}
+                  size={isMobile ? "icon" : "lg"}
+                  data-size={isMobile ? "icon-round" : "pill"}
                   variant="secondary"
                   aria-label="与 AI 对话"
                   aria-expanded={assistantOpen}

@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Brand, BrandMark } from "@/components/brand/brand";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "./content-state";
 import { PageLoading, type LoadingLayout } from "./loading-state";
 
@@ -41,10 +41,10 @@ export function PageFailure({
 }) {
   const actions = (
     <>
-      <Button asChild variant="outline" size="feedback">
+      <Button asChild variant="outline" size="sm" data-size="feedback">
         <Link href="/">返回工作台</Link>
       </Button>
-      <Button size="feedback" onClick={retry}>
+      <Button size="sm" data-size="feedback" onClick={retry}>
         重试
       </Button>
     </>

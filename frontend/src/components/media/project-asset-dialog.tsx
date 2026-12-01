@@ -39,13 +39,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   InputGroup,
@@ -57,10 +55,10 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Card,
 } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
 
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { getMediaLibraryItem, listMediaLibrary } from "@/api/media";
 import { ProjectMediaPreview } from "@/components/media/project-media";
@@ -771,7 +769,7 @@ function MaterialList({
                 }
                 onClick={() => onToggle(a)}
               >
-                <Card variant="media" className="w-full">
+                <Card data-variant="media" className="w-full">
                   <CardContent>
                     <div className="canvas-material-preview">
                       {kind === "image" || kind === "video" ? (

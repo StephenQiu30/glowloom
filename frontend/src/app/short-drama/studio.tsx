@@ -15,14 +15,10 @@ import { defaultAssetFilters } from "@/app/assets/_components/asset-query";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Toolbar } from "@/components/ui/toolbar";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { StudioComposer } from "./studio-composer";
 import { saveStudioInput, type StudioInput } from "./studio-input";
@@ -88,7 +84,8 @@ function StudioWorkspace() {
               <Button
                 type="button"
                 variant="ghost"
-                size="toolbar"
+                size="sm"
+                data-size="toolbar"
                 className="ml-auto shrink-0"
                 disabled={createDisabled}
                 onClick={() => (session ? setCreating("canvas") : login())}

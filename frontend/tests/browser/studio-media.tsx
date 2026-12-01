@@ -12,7 +12,7 @@ import { SpaceContext } from "../../src/components/spaces/space-context";
 import { ConversationProvider } from "../../src/components/conversations/conversation-context";
 import { request, setCSRFToken, setCreationScope } from "../../src/lib/request";
 import { TooltipProvider } from "../../src/components/ui/tooltip";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import { Button } from "../../src/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../../src/components/ui/tabs";
 import { Checkbox } from "../../src/components/ui/checkbox";

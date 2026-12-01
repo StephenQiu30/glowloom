@@ -1,15 +1,16 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
+
 import type { AssetFilters, AssetKind } from "./asset-query";
 
 type Choice = { value: string; label: string };
@@ -93,8 +94,10 @@ export function AssetFilterMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          variant="filter"
-          size="toolbar"
+          variant="ghost"
+          data-variant="filter"
+          size="sm"
+          data-size="toolbar"
           data-active={active || undefined}
           disabled={disabled}
           aria-label={value.favorite ? "筛选资产：收藏" : "筛选资产"}

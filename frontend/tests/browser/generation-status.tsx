@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { SWRConfig } from "swr";
 import { ThemeProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
+import { Toaster } from "@/components/feedback/toaster";
 import { CanvasProviders } from "@/components/canvas/editor";
 import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";

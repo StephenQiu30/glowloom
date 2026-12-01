@@ -29,8 +29,9 @@ import {
   SheetHeader,
   SheetTitle,
   SheetFooter,
+  SheetContent,
 } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+
 import { FieldGroup } from "@/components/ui/field";
 import {
   NotificationSelect,

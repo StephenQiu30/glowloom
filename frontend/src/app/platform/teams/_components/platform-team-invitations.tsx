@@ -14,12 +14,15 @@ import type { ConfirmAction } from "@/components/governance/confirmation";
 import { useReadBoundary } from "@/components/governance/use-read-boundary";
 import { Item } from "@/components/ui/item";
 import { Button } from "@/components/ui/button";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 export function PlatformTeamInvitations({
   teamID,
   reload,
@@ -72,7 +75,12 @@ export function PlatformTeamInvitations({
         <SelectTrigger aria-label="平台团队邀请状态" className="max-w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             <SelectItem value="all">全部邀请状态</SelectItem>
             {["pending", "accepted", "declined", "revoked", "expired"].map(

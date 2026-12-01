@@ -12,17 +12,11 @@ import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { ContentState } from "@/components/layout/content-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { TabsContent, TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
-import {
-  AppToggleGroup as ToggleGroup,
-  AppToggleGroupItem as ToggleGroupItem,
-} from "@/components/shared-ui/toggle";
+import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import {
@@ -33,8 +27,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { AppDropdownMenuLabel as DropdownMenuLabel } from "@/components/shared-ui/dropdown-menu";
+
 import {
   Popover,
   PopoverContent,
@@ -270,7 +265,7 @@ function WorkspaceScope({
               view === "motion" ||
               view === "marketing") && (
               <ToggleGroup
-                density="toolbar"
+                data-density="toolbar"
                 spacing={1}
                 type="single"
                 value={kind}
@@ -304,7 +299,7 @@ function WorkspaceScope({
             )}
             {view === "canvas" && (
               <ToggleGroup
-                density="toolbar"
+                data-density="toolbar"
                 spacing={1}
                 type="single"
                 value={collection}
@@ -344,8 +339,10 @@ function WorkspaceScope({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
-                    variant="filter"
-                    size="toolbar"
+                    variant="ghost"
+                    data-variant="filter"
+                    size="sm"
+                    data-size="toolbar"
                     disabled={!authenticated || locked}
                     aria-label="资产排序"
                   >
@@ -401,8 +398,10 @@ function WorkspaceScope({
               </DropdownMenu>
               {filtered && (
                 <Button
-                  variant="filter"
-                  size="toolbar"
+                  variant="ghost"
+                  data-variant="filter"
+                  size="sm"
+                  data-size="toolbar"
                   disabled={locked}
                   onClick={clear}
                 >
@@ -534,8 +533,10 @@ function TimeFilter({
       >
         <PopoverTrigger asChild>
           <Button
-            variant="filter"
-            size="toolbar"
+            variant="ghost"
+            data-variant="filter"
+            size="sm"
+            data-size="toolbar"
             data-active={!!(value.from || value.through) || undefined}
             disabled={disabled}
           >

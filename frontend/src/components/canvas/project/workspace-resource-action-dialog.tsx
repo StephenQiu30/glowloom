@@ -10,8 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   AlertDialog,
   AlertDialogHeader,
@@ -20,8 +21,9 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 import { Spinner } from "@/components/ui/spinner";
 import { notifyError } from "@/components/canvas/runtime/components/feedback/error-notification";
 import { useWorkspaceCommand } from "../hooks/use-workspace-command";

@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { BrandMark } from "@/components/brand/brand";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -110,7 +110,11 @@ function NavigationSection({
       <SidebarGroup className="sidebar-section">
         <div className="sidebar-section-header">
           <CollapsibleTrigger asChild aria-controls={contentId}>
-            <Button variant="navigation" className="sidebar-section-toggle">
+            <Button
+              variant="ghost"
+              data-variant="navigation"
+              className="sidebar-section-toggle"
+            >
               {title}
               <ChevronDown aria-hidden="true" data-icon="inline-end" />
             </Button>
@@ -308,7 +312,8 @@ export function ProductSider({
                 <>
                   <Button
                     asChild
-                    variant="navigation"
+                    variant="ghost"
+                    data-variant="navigation"
                     size="xs"
                     className="sidebar-section-all"
                   >
@@ -321,7 +326,8 @@ export function ProductSider({
                     </Link>
                   </Button>
                   <NewCanvasButton
-                    variant="navigation"
+                    variant="ghost"
+                    data-variant="navigation"
                     size="icon-xs"
                     className="sidebar-section-create"
                     aria-label="新建画布"

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Action } from "sonner";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { FeedbackToast } from "./feedback-toast";
 import { FeedbackAlert } from "./feedback-alert";
 
@@ -24,7 +24,12 @@ export function FeedbackNotice({
       description={description}
       tone={tone}
       actions={
-        <Button variant="outline" size="feedback" onClick={action.onClick}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-size="feedback"
+          onClick={action.onClick}
+        >
           {action.label}
         </Button>
       }

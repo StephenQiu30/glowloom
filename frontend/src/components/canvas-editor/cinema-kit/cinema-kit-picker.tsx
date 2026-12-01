@@ -10,7 +10,7 @@ import {
   Pipette,
   ImagePlus,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CinemaCameraPicker } from "./cinema-camera-picker.tsx";
 import { Label } from "@/components/ui/label";
@@ -20,8 +20,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   Popover,
   PopoverTrigger,
@@ -379,7 +380,8 @@ export function CinemaKitPicker({
                   <PopoverTrigger asChild>
                     <Button
                       variant="ghost"
-                      size="asset-card"
+                      size="default"
+                      data-size="asset-card"
                       className="cinema-create-palette"
                     >
                       <span className="cinema-create-tile">

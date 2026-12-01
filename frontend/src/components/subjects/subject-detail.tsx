@@ -2,8 +2,13 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useRef, useState } from "react";
 import { toast } from "@/components/feedback/notification";
-import { Dialog, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import {
+  Dialog,
+  DialogTitle,
+  DialogDescription,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import { Button } from "@/components/ui/button";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { RequestError } from "@/lib/request";
@@ -266,7 +271,6 @@ export function SubjectDetail({
           }
           data-action={action ?? undefined}
           showCloseButton={!pending && !uncertain}
-          overlayClassName={action ? "bg-cover-overlay" : undefined}
           onInteractOutside={(e) => e.preventDefault()}
         >
           {!action && (

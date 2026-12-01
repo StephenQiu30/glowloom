@@ -19,12 +19,15 @@ import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 export function GovernanceLists({
   teamID,
   reload,
@@ -123,7 +126,12 @@ export function GovernanceLists({
             <SelectTrigger aria-label="邀请团队角色" className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 <SelectItem value="member">普通成员</SelectItem>
                 <SelectItem value="team_admin">团队管理员</SelectItem>
@@ -146,7 +154,12 @@ export function GovernanceLists({
         <SelectTrigger aria-label="邀请状态" className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             <SelectItem value="all">全部状态</SelectItem>
             {["pending", "accepted", "declined", "revoked", "expired"].map(
@@ -268,7 +281,12 @@ export function GovernanceLists({
         <SelectTrigger aria-label="授权提议状态" className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             <SelectItem value="all">全部提议状态</SelectItem>
             {["pending", "accepted", "declined", "expired", "cancelled"].map(

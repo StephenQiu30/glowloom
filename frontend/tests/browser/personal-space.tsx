@@ -9,7 +9,7 @@ import {
 import { PersonalSpace } from "../../src/app/account/_components/personal-space";
 import { installDevelopmentTransport } from "../../src/lib/development-transport";
 import { RequestError } from "../../src/lib/request";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import "../../src/app/globals.css";
 let avatarURL = "";
 let actor = {

@@ -8,9 +8,14 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { isFixedCanvasMedia } from "../lib/canvas-media-source.ts";
 import { useAppFeedback } from "@/components/canvas/runtime/components/feedback/app-feedback-provider";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -514,7 +519,8 @@ export function CanvasNodeHoverToolbar({
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              size="toolbar-icon"
+              size="icon"
+              data-size="toolbar-icon"
               aria-label="更多节点操作"
             >
               <Ellipsis />
@@ -757,7 +763,8 @@ function ToolbarAction({
       <TooltipTrigger asChild>
         <Button
           variant={danger ? "destructive" : active ? "secondary" : "ghost"}
-          size={hasText ? "toolbar" : "toolbar-icon"}
+          size={hasText ? "sm" : "icon"}
+          data-size={hasText ? "toolbar" : "toolbar-icon"}
           type="button"
           onClick={onClick}
           aria-label={title}

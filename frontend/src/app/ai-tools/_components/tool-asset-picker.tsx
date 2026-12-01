@@ -13,11 +13,8 @@ import {
 } from "@/components/media/library";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,

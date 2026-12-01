@@ -18,8 +18,9 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
+  SheetContent,
 } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -47,21 +47,29 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetContent,
+} from "@/components/ui/sheet";
+
+import {
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { useEffect, useId, useRef, useState } from "react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { listPlatformUsers, getPlatformUser } from "@/api/identity";
 import { RequestError } from "@/lib/request";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSession } from "@/components/auth/session";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import {
@@ -330,7 +338,8 @@ function UserAdministration() {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="toolbar-icon"
+                  size="icon"
+                  data-size="toolbar-icon"
                   aria-label="用户管理操作"
                 >
                   <Ellipsis aria-hidden="true" />
@@ -429,7 +438,12 @@ function UserAdministration() {
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     <SelectItem value="all">全部状态</SelectItem>
                     <SelectItem value="active">启用</SelectItem>
@@ -449,7 +463,12 @@ function UserAdministration() {
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  sideOffset={4}
+                  collisionPadding={8}
+                >
                   <SelectGroup>
                     <SelectItem value="all">全部角色</SelectItem>
                     <SelectItem value="creator">创作者</SelectItem>
@@ -562,7 +581,12 @@ function UserAdministration() {
                   <SelectTrigger id={`${filterId}-verified`} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       <SelectItem value="all">全部验证状态</SelectItem>
                       <SelectItem value="true">邮箱已验证</SelectItem>
@@ -607,7 +631,12 @@ function UserAdministration() {
                   <SelectTrigger id={`${filterId}-order`} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       <SelectItem value="created_desc">最新注册优先</SelectItem>
                       <SelectItem value="created_asc">最早注册优先</SelectItem>

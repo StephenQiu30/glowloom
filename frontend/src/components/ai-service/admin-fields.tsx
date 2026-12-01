@@ -14,14 +14,20 @@ import {
 } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NativeSelectOption } from "@/components/ui/native-select";
-import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  NativeSelectOption,
+  NativeSelect,
+} from "@/components/ui/native-select";
+
+import {
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { Textarea } from "@/components/ui/textarea";
 
 const capabilityLabels: Record<string, string> = {
@@ -147,7 +153,12 @@ export function SetupSelectField({
         >
           <SelectValue placeholder={placeholder}>{displayValue}</SelectValue>
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent
+          position="popper"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <SelectGroup>
             {options.map(([value, title, detail]) => (
               <SelectItem

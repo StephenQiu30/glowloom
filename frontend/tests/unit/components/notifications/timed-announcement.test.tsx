@@ -48,7 +48,7 @@ it("长期有效的手动关闭消息不启动停留或截止倒计时", () => {
   act(() => jest.advanceTimersByTime(120000));
   expect(close).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "暂停自动关闭" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(close).toHaveBeenCalledTimes(1);
 });
 

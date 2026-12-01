@@ -25,7 +25,7 @@ import { useConversation, type ConversationOptions } from "./use-conversation";
 import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
 
@@ -96,7 +96,8 @@ export function ConversationWorkspace({
     authorized && options.projectID && !independent ? (
       <Button
         variant="ghost"
-        size="toolbar"
+        size="sm"
+        data-size="toolbar"
         aria-label="项目记忆"
         title="项目记忆"
         onClick={() => openMemory("")}
@@ -321,7 +322,8 @@ export function ConversationWorkspace({
             <Button
               type="button"
               variant="ghost"
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               disabled={
                 c.modelCatalogLoading ||
                 c.phase !== "idle" ||
@@ -389,7 +391,8 @@ export function ConversationWorkspace({
                 <Button
                   key={`${skill.skill_id}/${skill.version}`}
                   variant={selected ? "secondary" : "outline"}
-                  size="skill"
+                  size="sm"
+                  data-size="skill"
                   className="max-md:min-h-11"
                   aria-pressed={selected}
                   disabled={c.active || c.phase !== "idle"}

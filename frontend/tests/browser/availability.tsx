@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import axios from "axios";
 import { ThemeProvider } from "next-themes";
-import { AppToaster as Toaster } from "../../src/components/shared-ui/toaster";
+import { Toaster } from "../../src/components/feedback/toaster";
 import { ModelPicker } from "../../src/components/generation/model-picker";
 import { Button } from "../../src/components/ui/button";
 import "../../src/app/globals.css";

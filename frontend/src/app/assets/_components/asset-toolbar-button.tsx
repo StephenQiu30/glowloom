@@ -2,7 +2,7 @@
 
 import type { ComponentProps } from "react";
 import type { LucideIcon } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -22,7 +22,8 @@ export function AssetToolbarButton({
       <TooltipTrigger asChild>
         <Button
           variant="ghost"
-          size="toolbar-icon"
+          size="icon"
+          data-size="toolbar-icon"
           aria-label={label}
           {...props}
         >

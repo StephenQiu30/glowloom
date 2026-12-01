@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasLoading } from "@/components/layout/loading-state";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 
 /** Presentation only: never converts an unconfirmed write into a success. */
 export function canvasConnectionMessage(message: string): string {
@@ -48,11 +48,11 @@ export function CanvasConnectionState({
           {scopeControl && /forbidden|not_found|权限|无权|空间/.test(message)
             ? scopeControl
             : null}
-          <Button asChild variant="outline" size="feedback">
+          <Button asChild variant="outline" size="sm" data-size="feedback">
             <Link href="/projects">返回画布列表</Link>
           </Button>
           {message !== "画布访问权限已失效" && (
-            <Button size="feedback" onClick={onRetry}>
+            <Button size="sm" data-size="feedback" onClick={onRetry}>
               重新连接
             </Button>
           )}

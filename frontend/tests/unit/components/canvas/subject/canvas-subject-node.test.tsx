@@ -280,7 +280,7 @@ function openSettings() {
   fireEvent.click(screen.getByRole("button", { name: "编辑主体" }));
 }
 function closeSettings() {
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
 }
 it.each([false, true])(
   "关闭设置后仅在原画布代次恢复原配音命令（代次变化 %s）",

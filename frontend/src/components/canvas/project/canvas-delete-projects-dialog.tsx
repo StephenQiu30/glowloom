@@ -10,8 +10,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import { useProjectCommand } from "@/components/canvas/hooks/use-projects";
 import {
   commandFor,

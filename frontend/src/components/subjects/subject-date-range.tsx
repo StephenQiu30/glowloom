@@ -9,7 +9,7 @@ import {
   ChevronRight,
   X,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -161,9 +161,11 @@ export function SubjectDateRange({
       <div className="group relative inline-flex min-w-0">
         <PopoverTrigger asChild>
           <Button
-            variant="filter"
+            variant="ghost"
+            data-variant="filter"
             data-active={active || undefined}
-            size="toolbar"
+            size="sm"
+            data-size="toolbar"
             disabled={disabled}
             aria-label="时间"
             className={active ? "pr-[var(--toolbar-control-size)]" : undefined}
@@ -181,7 +183,8 @@ export function SubjectDateRange({
         {active ? (
           <Button
             variant="ghost"
-            size="toolbar-icon"
+            size="icon"
+            data-size="toolbar-icon"
             disabled={disabled}
             aria-label="清空时间"
             className="absolute top-0 right-0 h-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100"

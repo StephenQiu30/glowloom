@@ -20,8 +20,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { NativeSelectOption } from "@/components/ui/native-select";
-import { AppNativeSelect as NativeSelect } from "@/components/shared-ui/native-select";
+import {
+  NativeSelectOption,
+  NativeSelect,
+} from "@/components/ui/native-select";
+
 import {
   emptyPromptDraft,
   type PromptDraft,

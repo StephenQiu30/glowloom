@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { listAgentSessions } from "@/api/agent";
 import { useOptionalSession } from "@/components/auth/session";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { SidebarMenu } from "@/components/ui/sidebar";
 import {
   SidebarEmpty,
@@ -228,7 +228,13 @@ export function NewConversationLink({
   className?: string;
 }) {
   return (
-    <Button asChild variant="navigation" size="icon-xs" className={className}>
+    <Button
+      asChild
+      variant="ghost"
+      data-variant="navigation"
+      size="icon-xs"
+      className={className}
+    >
       <Link href="/conversations" aria-label="新建对话" onClick={onNavigate}>
         {children}
       </Link>

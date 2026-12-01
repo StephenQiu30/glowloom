@@ -4,7 +4,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Plus, Search, UserRound, MapPin, Box } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import {
   DataPagination,
   type PageSize,
@@ -19,10 +19,11 @@ import {
   CardHeader,
   CardTitle,
   CardDescription,
+  Card,
 } from "@/components/ui/card";
-import { AppCard as Card } from "@/components/shared-ui/card";
+
 import { Badge } from "@/components/ui/badge";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
@@ -200,7 +201,8 @@ export function SubjectList({
         <div className="subject-grid">
           {!deleted && !query && (
             <Button
-              variant="tile"
+              variant="secondary"
+              data-variant="tile"
               className="subject-create"
               onClick={() => setCreate(true)}
             >
@@ -218,7 +220,7 @@ export function SubjectList({
                 key={s.head.id}
                 onClick={() => setSelected(s)}
               >
-                <Card variant="media" className="w-full">
+                <Card data-variant="media" className="w-full">
                   <CardContent>
                     <div className="subject-card-image">
                       {image ? (

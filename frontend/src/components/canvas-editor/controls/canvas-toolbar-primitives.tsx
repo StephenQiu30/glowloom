@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "cn";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 
@@ -43,7 +43,8 @@ export function CanvasToolbarButton({
       asChild={asChild}
       type={asChild ? undefined : "button"}
       variant={variant}
-      size={iconOnly ? "toolbar-icon" : "toolbar"}
+      size={iconOnly ? "icon" : "sm"}
+      data-size={iconOnly ? "toolbar-icon" : "toolbar"}
       className={cn("canvas-toolbar-button", className)}
       {...props}
     />

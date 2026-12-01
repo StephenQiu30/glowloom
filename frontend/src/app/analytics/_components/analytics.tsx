@@ -10,11 +10,8 @@ import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
-import { TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+
 import {
   Table,
   TableHeader,
@@ -23,7 +20,7 @@ import {
   TableRow,
   TableCell,
 } from "@/components/ui/table";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Collapsible,
   CollapsibleTrigger,

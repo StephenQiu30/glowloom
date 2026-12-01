@@ -40,7 +40,7 @@ it("弹窗用底部入口切换邮箱认证，默认聚焦邮箱，提交期间�
     "disabled",
     true,
   );
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(close).toHaveBeenCalledWith(false);
 });
 

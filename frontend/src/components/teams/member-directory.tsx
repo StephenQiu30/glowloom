@@ -21,12 +21,15 @@ import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 export function MemberDirectory({
   team,
   reload,
@@ -168,7 +171,12 @@ export function MemberDirectory({
           <SelectTrigger aria-label="团队角色筛选" className="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            position="popper"
+            align="start"
+            sideOffset={4}
+            collisionPadding={8}
+          >
             <SelectGroup>
               <SelectItem value="all">全部角色</SelectItem>
               <SelectItem value="member">普通成员</SelectItem>
@@ -186,7 +194,12 @@ export function MemberDirectory({
             <SelectTrigger aria-label="成员状态筛选" className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent
+              position="popper"
+              align="start"
+              sideOffset={4}
+              collisionPadding={8}
+            >
               <SelectGroup>
                 <SelectItem value="all">全部状态</SelectItem>
                 {["active", "suspended", "removed"].map((s) => (

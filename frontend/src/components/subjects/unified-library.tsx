@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { batchSubjects, exportSubjects } from "@/api/subjects";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -34,9 +34,10 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+
+import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "@/components/layout/content-state";
 import { CollectionContinuation } from "@/components/layout/collection-continuation";
 import { RequestError } from "@/lib/request";
@@ -366,7 +367,8 @@ function SubjectLibrary({
               已选择 {selected.length} 项内容
             </span>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked || !selected.length}
               onClick={() => openDelete(selected)}
@@ -375,7 +377,8 @@ function SubjectLibrary({
               删除
             </Button>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked || !selected.length}
               onClick={() => void download(selected)}
@@ -384,7 +387,8 @@ function SubjectLibrary({
               下载
             </Button>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked || !selected.length}
               onClick={() =>
@@ -395,7 +399,8 @@ function SubjectLibrary({
               {allFavorites ? "取消收藏" : "收藏"}
             </Button>
             <Button
-              size="toolbar"
+              size="sm"
+              data-size="toolbar"
               variant="ghost"
               disabled={locked}
               ref={cancelBatchTrigger}
@@ -410,7 +415,8 @@ function SubjectLibrary({
           </ToolbarGroup>
         ) : toolbarInHeader ? (
           <Button
-            size="toolbar-icon"
+            size="icon"
+            data-size="toolbar-icon"
             aria-label="批量操作"
             ref={batchTrigger}
             variant="ghost"
@@ -463,8 +469,10 @@ function SubjectLibrary({
           >
             {!searching && !filter.favorite && !batch && !onSelect ? (
               <Button
-                variant="asset-card"
-                size="asset-card"
+                variant="ghost"
+                data-variant="asset-card"
+                size="default"
+                data-size="asset-card"
                 className="unified-subject-new"
                 disabled={locked}
                 onClick={() => setEditing("new")}
@@ -527,7 +535,8 @@ function SubjectLibrary({
                       {!(batch && onSelect) ? (
                         <Button
                           variant="secondary"
-                          size="toolbar-icon"
+                          size="icon"
+                          data-size="toolbar-icon"
                           className={`absolute top-2 right-2 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 ${subject.favorite ? "text-[var(--favorite-foreground)] opacity-100" : "opacity-0"}`}
                           aria-label={`${subject.favorite ? "取消收藏" : "收藏"} ${subject.name}`}
                           aria-pressed={subject.favorite}
@@ -577,7 +586,8 @@ function SubjectLibrary({
                         <DropdownMenuTrigger asChild>
                           <Button
                             variant="secondary"
-                            size="toolbar-icon"
+                            size="icon"
+                            data-size="toolbar-icon"
                             className="absolute right-1 bottom-1 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100"
                             aria-label={`更多 ${subject.name}`}
                             disabled={locked}

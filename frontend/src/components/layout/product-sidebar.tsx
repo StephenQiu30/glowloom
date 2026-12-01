@@ -13,8 +13,8 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  SheetContent,
 } from "@/components/ui/sheet";
-import { AppSheetContent } from "@/components/shared-ui/sheet";
 
 export function ProductSidebarProvider({
   style,
@@ -40,7 +40,7 @@ export function ProductSidebar({
   ...props
 }: ComponentProps<typeof Sidebar> & {
   onMobileCloseAutoFocus?: ComponentProps<
-    typeof AppSheetContent
+    typeof SheetContent
   >["onCloseAutoFocus"];
 }) {
   const { isMobile, openMobile, setOpenMobile } = useSidebar();
@@ -49,7 +49,7 @@ export function ProductSidebar({
 
   return (
     <Sheet open={openMobile} onOpenChange={setOpenMobile}>
-      <AppSheetContent
+      <SheetContent
         aria-label={props["aria-label"]}
         side={props.side ?? "left"}
         dir={props.dir}
@@ -67,7 +67,7 @@ export function ProductSidebar({
           </SheetDescription>
         </SheetHeader>
         <div className="flex h-full w-full flex-col">{children}</div>
-      </AppSheetContent>
+      </SheetContent>
     </Sheet>
   );
 }

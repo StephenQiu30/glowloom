@@ -79,7 +79,7 @@ it("游客可浏览首页，提交时打开登录弹窗，关闭和切换模式�
   expect(
     screen.queryByRole("button", { name: "暂不登录，继续浏览" }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.getByLabelText("创作提示词").textContent).toBe(
     "保留这份创作想法",
   );

@@ -25,8 +25,13 @@ import {
   type DataTableColumn,
 } from "@/components/canvas/runtime/components/account/list/data-table";
 import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
-import { Sheet, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { AppSheetContent as SheetContent } from "@/components/shared-ui/sheet";
+import {
+  Sheet,
+  SheetHeader,
+  SheetTitle,
+  SheetContent,
+} from "@/components/ui/sheet";
+
 import {
   Collapsible,
   CollapsibleContent,
@@ -57,12 +62,15 @@ import {
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectGroup, SelectValue } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectGroup,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 export function PlatformTeamsPage() {
   const session = useSession();
   if (
@@ -327,7 +335,12 @@ function TeamAdministration() {
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent
+                position="popper"
+                align="start"
+                sideOffset={4}
+                collisionPadding={8}
+              >
                 <SelectGroup>
                   <SelectItem value="all">全部状态</SelectItem>
                   {Object.entries(statusLabels).map(([k, v]) => (
@@ -430,7 +443,12 @@ function TeamAdministration() {
                   >
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
                     <SelectGroup>
                       <SelectItem value="all">全部治理状态</SelectItem>
                       <SelectItem value="true">待接管</SelectItem>
@@ -776,7 +794,12 @@ function TeamAdministration() {
                       >
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent>
+                      <SelectContent
+                        position="popper"
+                        align="start"
+                        sideOffset={4}
+                        collisionPadding={8}
+                      >
                         <SelectGroup>
                           <SelectItem value="member">普通成员</SelectItem>
                           <SelectItem value="team_admin">团队管理员</SelectItem>

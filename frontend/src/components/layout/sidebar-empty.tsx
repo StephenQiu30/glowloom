@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function SidebarEmpty({ children }: { children: ReactNode }) {
   return (

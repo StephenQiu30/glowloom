@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { cn } from "cn";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { PageToolbar } from "./page-toolbar";
 
 function reveal(view: HTMLElement, item: Element) {
@@ -79,7 +79,8 @@ export function HeaderLinks({
         <Button
           key={id}
           variant={id === active ? "secondary" : "ghost"}
-          size="workspace"
+          size="sm"
+          data-size="workspace"
           asChild
         >
           <Link

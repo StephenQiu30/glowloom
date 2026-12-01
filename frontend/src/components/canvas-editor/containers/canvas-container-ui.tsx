@@ -1,9 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- These are authorized short-lived canvas media previews. */
 import { Toolbar } from "@/components/ui/toolbar";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogHeader,
+  DialogTitle,
+  DialogContent,
+} from "@/components/ui/dialog";
+
 import {
   DropdownMenuGroup,
   DropdownMenu,
@@ -203,7 +208,8 @@ export function CanvasContainerToolbar({
       <span className="px-2 text-sm">{members.length} 个节点</span>
       <Button
         variant="ghost"
-        size="toolbar"
+        size="sm"
+        data-size="toolbar"
         disabled={readOnly}
         onClick={onRelease}
       >
@@ -214,7 +220,12 @@ export function CanvasContainerToolbar({
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="toolbar" disabled={readOnly}>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-size="toolbar"
+                disabled={readOnly}
+              >
                 <LayoutGrid className="size-4" />
                 布局
               </Button>
@@ -235,7 +246,12 @@ export function CanvasContainerToolbar({
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="toolbar" disabled={readOnly}>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-size="toolbar"
+                disabled={readOnly}
+              >
                 <Palette className="size-4" />
                 背景色
               </Button>
@@ -272,7 +288,12 @@ export function CanvasContainerToolbar({
           </DropdownMenu>
         </>
       )}
-      <Button variant="ghost" size="toolbar" onClick={onDownload}>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-size="toolbar"
+        onClick={onDownload}
+      >
         <Download className="size-4" />
         下载
       </Button>

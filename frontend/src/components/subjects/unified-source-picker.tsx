@@ -5,13 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { getSubjectSource } from "@/api/subjects";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
-import { TabsTrigger } from "@/components/ui/tabs";
 import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+  Dialog,
+  DialogTitle,
+  DialogFooter,
+  DialogContent,
+} from "@/components/ui/dialog";
+
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { ContentState } from "@/components/layout/content-state";
 import { RequestError } from "@/lib/request";
 import { UnifiedSubjectMedia } from "./unified-media";

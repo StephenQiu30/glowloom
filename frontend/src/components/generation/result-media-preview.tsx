@@ -6,7 +6,7 @@ import { parseAspectRatio } from "@/components/canvas/runtime/lib/media/media-si
 import { NearViewport } from "@/components/media/near-viewport";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
-import { AppSkeleton as Skeleton } from "@/components/shared-ui/skeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export function ResultFrame({
   kind,

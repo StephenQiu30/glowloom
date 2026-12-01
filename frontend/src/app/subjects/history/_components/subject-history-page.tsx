@@ -13,11 +13,8 @@ import { ProjectPicker } from "@/components/projects/project-picker";
 import type { Project } from "@/components/projects/project";
 import { kinds } from "@/components/subjects/contracts";
 import { Button } from "@/components/ui/button";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { getRequestContext, subscribeContextChange } from "@/lib/request";
 
 const SubjectList = dynamic(() =>

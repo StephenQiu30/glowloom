@@ -2,8 +2,7 @@
 
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Dialog, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
 
 /** Move one portal host, so expanding never remounts the editor or upload owner. */
 export function ComposerSurface({

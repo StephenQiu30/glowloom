@@ -41,15 +41,12 @@ import {
   FolderOpen,
   MousePointer2,
 } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
-import { TabsTrigger } from "@/components/ui/tabs";
-import {
-  AppTabs as Tabs,
-  AppTabsList as TabsList,
-} from "@/components/shared-ui/tabs";
+import { Button } from "@/components/ui/button";
+import { TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
+
 import { Slider } from "@/components/ui/slider";
-import { Dialog, DialogTitle } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
+
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -760,7 +757,8 @@ function TimelineWorkspace({
     >
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="撤销"
         disabled={readOnly || !client.timelineHistoryState(nodeID).canUndo}
         onClick={() => changeHistory("undo")}
@@ -769,7 +767,8 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="重做"
         disabled={readOnly || !client.timelineHistoryState(nodeID).canRedo}
         onClick={() => changeHistory("redo")}
@@ -778,7 +777,8 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="分割"
         title={!cuttable ? "将播放头移动到目标片段内进行剪切。" : "分割"}
         disabled={readOnly || !cuttable}
@@ -790,7 +790,8 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="向左剪裁"
         title={!cuttable ? "将播放头移动到目标片段内进行剪切。" : "向左剪裁"}
         disabled={readOnly || !cuttable}
@@ -802,7 +803,8 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="向右剪裁"
         title={!cuttable ? "将播放头移动到目标片段内进行剪切。" : "向右剪裁"}
         disabled={readOnly || !cuttable}
@@ -814,7 +816,8 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="删除"
         disabled={readOnly || !selectedClip || selectedTrack?.locked}
         onClick={() => selected && edit({ type: "remove", id: selected })}
@@ -826,7 +829,8 @@ function TimelineWorkspace({
         <div className="timeline-audio-controls">
           <Button
             variant="ghost"
-            size="toolbar-icon"
+            size="icon"
+            data-size="toolbar-icon"
             disabled={readOnly || selectedTrack?.locked}
             aria-label={selectedClip.volume ? "静音片段" : "开启片段声音"}
             onClick={() =>
@@ -840,6 +844,11 @@ function TimelineWorkspace({
             {selectedClip.volume ? <Volume2 /> : <VolumeX />}
           </Button>
           <Slider
+            ref={(root) => {
+              root
+                ?.querySelector('[role="slider"]')
+                ?.setAttribute("aria-label", "片段音量");
+            }}
             aria-label="片段音量"
             className="w-[90px]"
             min={0}
@@ -867,7 +876,8 @@ function TimelineWorkspace({
 
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label={timeline.snapping ? "关闭自动吸附" : "开启自动吸附"}
         aria-pressed={timeline.snapping}
         disabled={readOnly}
@@ -884,13 +894,19 @@ function TimelineWorkspace({
       </Button>
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="缩小视图"
         onClick={() => changeZoom(zoom / 1.1)}
       >
         <CircleMinus />
       </Button>
       <Slider
+        ref={(root) => {
+          root
+            ?.querySelector('[role="slider"]')
+            ?.setAttribute("aria-label", "时间线缩放");
+        }}
         aria-label="时间线缩放"
         className="timeline-zoom w-20"
         min={14}
@@ -901,7 +917,8 @@ function TimelineWorkspace({
       />
       <Button
         variant="ghost"
-        size="toolbar-icon"
+        size="icon"
+        data-size="toolbar-icon"
         aria-label="放大视图"
         onClick={() => changeZoom(zoom * 1.1)}
       >
@@ -1405,6 +1422,11 @@ function TimelineWorkspace({
                 </Button>
                 {!compact && (
                   <Slider
+                    ref={(root) => {
+                      root
+                        ?.querySelector('[role="slider"]')
+                        ?.setAttribute("aria-label", "预览音量");
+                    }}
                     aria-label="预览音量"
                     className="timeline-preview-volume"
                     min={0}

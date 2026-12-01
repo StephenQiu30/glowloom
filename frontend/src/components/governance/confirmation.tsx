@@ -15,8 +15,9 @@ import {
   DialogFooter,
   DialogDescription,
   DialogTitle,
+  DialogContent,
 } from "@/components/ui/dialog";
-import { AppDialogContent as DialogContent } from "@/components/shared-ui/dialog";
+
 import {
   AlertDialog,
   AlertDialogHeader,
@@ -25,8 +26,9 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
+  AlertDialogContent,
 } from "@/components/ui/alert-dialog";
-import { AppAlertDialogContent as AlertDialogContent } from "@/components/shared-ui/alert-dialog";
+
 export type ConfirmAction = {
   title: string;
   effect: string;

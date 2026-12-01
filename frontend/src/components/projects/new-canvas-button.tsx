@@ -2,7 +2,7 @@
 
 import type { ComponentProps } from "react";
 import { Plus } from "lucide-react";
-import { AppButton as Button } from "@/components/shared-ui/button";
+import { Button } from "@/components/ui/button";
 import { useProjectCreation } from "./project-creation";
 
 export function NewCanvasButton({

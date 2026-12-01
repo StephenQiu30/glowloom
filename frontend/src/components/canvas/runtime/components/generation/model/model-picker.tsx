@@ -2,12 +2,13 @@ import { SelectGroup } from "@/components/ui/select";
 import { Cpu } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
-import { Select } from "@/components/ui/select";
 import {
-  AppSelectContent as SelectContent,
-  AppSelectItem as SelectItem,
-  AppSelectTrigger as SelectTrigger,
-} from "@/components/shared-ui/select";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
+
 import { cn } from "@/lib/utils";
 import {
   modelOptionLabel,
@@ -95,6 +96,7 @@ export function ModelPicker({
         </span>
       </SelectTrigger>
       <SelectContent
+        collisionPadding={8}
         data-canvas-no-zoom
         className="max-w-viewport-inset w-picker-panel"
         position="popper"

@@ -359,7 +359,7 @@ it.each(["关闭弹窗", "切换空间"])("%s 即取消镜头原件下载", asyn
   const signal = api.downloadMediaOriginal.mock.calls[0][1].signal;
 
   if (reason === "关闭弹窗")
-    fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
   else act(() => setCreationScope("new-space"));
 
   expect(signal.aborted).toBe(true);
@@ -520,7 +520,7 @@ it.each(["重开", "切换镜头后重开", "重新进入导演台"])(
     ).toBe(false);
     expect(matches?.({ nodes: [dto] })).toBe(true);
     if (reopen === "重开")
-      fireEvent.click(screen.getByRole("button", { name: "关闭对话框" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
     else if (reopen === "切换镜头后重开") {
       act(() => switchShot(1));
       act(() => switchShot(0));

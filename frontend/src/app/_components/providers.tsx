@@ -4,7 +4,7 @@ import { ConversationProvider } from "@/components/conversations/conversation-co
 import { ApplicationLayout } from "@/components/layout/application-layout";
 import { ThemeProvider } from "next-themes";
 import type { ReactNode } from "react";
-import { AppToaster as Toaster } from "@/components/shared-ui/toaster";
+import { Toaster } from "@/components/feedback/toaster";
 import { SessionProvider } from "@/components/auth/session";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SpaceProvider } from "@/components/spaces/space-context";
