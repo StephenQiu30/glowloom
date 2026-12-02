@@ -43,6 +43,7 @@ import {
   selectedDraftKinds,
   scriptExcerptPin,
   readScriptExcerpt,
+  runEpisodeStoryboards,
   readCanvasSelection,
   proposeShotField,
   shotFieldName,
@@ -1175,6 +1176,95 @@ export class SessionService implements AgentApplication {
             : selected
               ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
               : input.goal;
+      const generateText = async (goal: string) =>
+        (
+          await (
+            await this.options.agentTeam.createScopedProducer(
+              identity,
+              prompts,
+              modelOptions,
+              draftTarget
+                ? [skillInstructions, draftInstructions(draftKinds)]
+                    .filter(Boolean)
+                    .join('\n\n')
+                : domain
+                  ? [
+                      skillInstructions,
+                      `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
+                      missing.length
+                        ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n')
+                  : skillInstructions,
+              workspace,
+              false,
+              domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
+            )
+          ).generate(goal, {
+            ...(currentCanvasId ? { currentCanvasId } : {}),
+            maxSteps: 8,
+            history: domain
+              ? []
+              : await this.options.store.conversationHistory(runId),
+            abortSignal: controller.signal,
+            modelSettings: {
+              timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+            } as Record<string, unknown>,
+            toolsets: {
+              glowloom: toolsFor(
+                explicitlySelected && !domain
+                  ? packages.flatMap((pkg) => pkg.allowedTools)
+                  : undefined,
+              ),
+            },
+          })
+        ).text ?? '';
+      if (input.manifest.script_episode !== undefined) {
+        if (
+          !domain ||
+          domain.contract.id !== 'drama-scene-shots' ||
+          !draftTarget ||
+          graph ||
+          source ||
+          selectionRequired
+        )
+          throw new DomainError(
+            'domain_contract_mismatch',
+            '请选择整集制作与本集分镜能力。',
+          );
+        const progress = await runEpisodeStoryboards(
+          discoveredTools,
+          runId,
+          draftTarget.source_run_id,
+          draftTarget.canvas_id,
+          input.manifest.script_episode,
+          controller.signal,
+          (scene) => generateText(input.goal + '\n\n' + scene),
+          (episode, scene, total, title, shots) =>
+            this.emitDurableEvent(runId, 'episode.scene.completed', {
+              episode_id: episode,
+              total,
+              scene,
+              title,
+              shots,
+            }).then(() => undefined),
+        );
+        await this.publishEvents(
+          await this.options.store.transitionRun(
+            runId,
+            ['running'],
+            'completed',
+            'run.completed',
+            { episode_storyboard: progress },
+            {
+              assistantText: `本集 ${progress.scenes} 场分镜已齐备。本轮完成 ${progress.written} 场，其余沿用已有分镜。`,
+            },
+          ),
+        );
+        return;
+      }
       let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
             runId,
@@ -1233,51 +1323,7 @@ export class SessionService implements AgentApplication {
             },
             controller.signal,
           )
-        : ((
-            await (
-              await this.options.agentTeam.createScopedProducer(
-                identity,
-                prompts,
-                modelOptions,
-                draftTarget
-                  ? [skillInstructions, draftInstructions(draftKinds)]
-                      .filter(Boolean)
-                      .join('\n\n')
-                  : domain
-                    ? [
-                        skillInstructions,
-                        `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
-                        missing.length
-                          ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
-                          : '',
-                      ]
-                        .filter(Boolean)
-                        .join('\n\n')
-                    : skillInstructions,
-                workspace,
-                false,
-                domain?.contract.experts ??
-                  (input.retryOfRunId ? undefined : []),
-              )
-            ).generate(userGoal, {
-              ...(currentCanvasId ? { currentCanvasId } : {}),
-              maxSteps: 8,
-              history: domain
-                ? []
-                : await this.options.store.conversationHistory(runId),
-              abortSignal: controller.signal,
-              modelSettings: {
-                timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
-              } as Record<string, unknown>,
-              toolsets: {
-                glowloom: toolsFor(
-                  explicitlySelected && !domain
-                    ? packages.flatMap((pkg) => pkg.allowedTools)
-                    : undefined,
-                ),
-              },
-            })
-          ).text ?? '');
+        : await generateText(userGoal);
 
       if (domain) {
         await authorize();

@@ -63,7 +63,7 @@ func (b *Boundary) WithSourceObjects(objects script.PrivateObjects) *Boundary {
 	binding := tool("script_source_publish", "发布正式原创剧本素材的完整富文本快照，支持create/update/import/delete/reorder。必须读取script_workspace取得当前revision及原lineage；原调用未知时只查询原回执，禁止换call重发。真实私有对象写入与正式版本发布，成功回执给出version_id及source映射。", "write", commandSchema(ScriptSourcePublishInput{}), nil)
 	binding.descriptor.Roles = []string{"producer", "script"}
 	binding.descriptor.Replay = "unsafe"
-	for _, entry := range []toolBinding{binding, b.excerptTool()} {
+	for _, entry := range []toolBinding{binding, b.excerptTool(), tool(episodePlanTool, "读取本集已采用设定、剧本场次和各场已有分镜回执", "read", commandSchema(episodePlanInput{}), nil)} {
 		b.bindings = append(b.bindings, entry)
 		b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: entry.descriptor})
 	}

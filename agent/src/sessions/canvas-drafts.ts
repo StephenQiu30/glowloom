@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import { runIdentifier } from '../business/run-identity.js';
+import { DomainError } from '../skills/domains.js';
 import type { PinnedSkill } from '../skills/loader.js';
 
-import { draftCardKind as kinds, draftResult } from '../skills/draft-result.js';
-export { parseDraftResult } from '../skills/draft-result.js';
+import {
+  draftCardKind as kinds,
+  draftResult,
+  parseDraftResult,
+} from '../skills/draft-result.js';
+export { parseDraftResult };
 
 const skills = new Map<string, readonly z.infer<typeof kinds>[]>([
   ['episode-script-analysis', ['script']],
@@ -214,11 +219,15 @@ export async function readScriptExcerpt(
   runId: string,
   source: z.infer<typeof scriptExcerptPin>,
   signal: AbortSignal,
+  sceneKey?: string,
 ) {
   const tool = draftTool.parse(
     tools.glowloom_script_excerpt_read ?? tools.script_excerpt_read,
   );
-  const key = runIdentifier(runId, 'script:read-excerpt');
+  const key = runIdentifier(
+    runId,
+    sceneKey ? 'script:read-excerpt:' + sceneKey : 'script:read-excerpt',
+  );
   const reply = envelope.parse(
     await tool.execute(source, { toolCallId: key, abortSignal: signal }),
   );
@@ -252,12 +261,16 @@ export async function writeCanvasDrafts(
   signal: AbortSignal,
   targetCanvas?: string,
   source?: z.infer<typeof scriptExcerptPin>,
+  sceneKey?: string,
 ) {
   const tool = draftTool.safeParse(
     tools.glowloom_canvas_append_drafts ?? tools.canvas_append_drafts,
   );
   if (!tool.success) return { status: 'pending' as const };
-  const operationId = runIdentifier(runId, 'canvas:append-drafts');
+  const operationId = runIdentifier(
+    runId,
+    sceneKey ? 'canvas:append-drafts:' + sceneKey : 'canvas:append-drafts',
+  );
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
@@ -266,6 +279,7 @@ export async function writeCanvasDrafts(
           {
             operation_id: operationId,
             source_run_id: sourceRunId,
+            ...(sceneKey ? { episode_batch: true } : {}),
             cards,
             ...(source ? { source } : {}),
           },
@@ -289,4 +303,143 @@ export async function writeCanvasDrafts(
     }
   }
   return { status: 'pending' as const };
+}
+
+export const episodePin = z.strictObject({
+  episode_id: z.uuid(),
+  continuity: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+// Scene receipts are persisted by Go before advancing to the next model request.
+export async function runEpisodeStoryboards(
+  tools: Record<string, unknown>,
+  runId: string,
+  sourceRunId: string,
+  canvasId: string,
+  input: unknown,
+  signal: AbortSignal,
+  generate: (prompt: string) => Promise<string>,
+  sceneDone: (
+    episode: string,
+    sequence: number,
+    total: number,
+    title: string,
+    nodes: number,
+  ) => Promise<void>,
+) {
+  const pin = episodePin.parse(input);
+  const tool = draftTool.parse(
+    tools.glowloom_script_episode_storyboard_read ??
+      tools.script_episode_storyboard_read,
+  );
+  const reply = envelope.parse(
+    await tool.execute(pin, {
+      toolCallId: runIdentifier(runId, 'script:episode-plan'),
+      abortSignal: signal,
+    }),
+  );
+  if (reply.isError)
+    throw new DomainError(
+      'domain_dependency_unavailable',
+      '本集设定或权限已变化，请回工作室重新核对。',
+    );
+  const plan = z
+    .object({
+      status: z.literal('completed'),
+      result: z.object({
+        canvas_id: z.literal(canvasId),
+        episode_id: z.literal(pin.episode_id),
+        continuity: z.literal(pin.continuity),
+        scenes: z
+          .array(
+            z.object({
+              source: scriptExcerptPin,
+              title: z.string(),
+              deliveries: z
+                .array(
+                  z.object({
+                    command_id: z.uuid(),
+                    shot_titles: z.array(z.string()).optional(),
+                  }),
+                )
+                .nullish(),
+            }),
+          )
+          .min(1),
+      }),
+    })
+    .parse(JSON.parse(reply.content[0]!.text)).result;
+  let written = 0;
+  let preceding = '';
+  for (const [index, scene] of plan.scenes.entries()) {
+    signal.throwIfAborted();
+    if (
+      scene.source.episode_id !== pin.episode_id ||
+      scene.source.continuity !== pin.continuity
+    )
+      throw new DomainError(
+        'domain_contract_mismatch',
+        '场次与本集设定不匹配。',
+      );
+    if (scene.deliveries?.length) {
+      preceding =
+        scene.deliveries.length === 1
+          ? [scene.title, ...(scene.deliveries[0]?.shot_titles ?? [])].join(
+              '、',
+            )
+          : scene.title;
+      continue;
+    }
+    const key = String(index + 1);
+    const excerpt = await readScriptExcerpt(
+      tools,
+      runId,
+      scene.source,
+      signal,
+      key,
+    );
+    const raw = await generate(
+      `本集第${index + 1}场，共${plan.scenes.length}场。请只处理当前场。${preceding ? '\n前场分镜（用于衔接）：' + preceding : ''}\n<source>\n${excerpt}\n</source>`,
+    );
+    const cards = parseDraftResult(raw, new Set(['shot']));
+    if (cards?.cards.length !== 3)
+      throw new DomainError(
+        'domain_contract_mismatch',
+        `第 ${index + 1} 场的分镜不完整。可在整集制作中继续，已有场次将沿用。`,
+      );
+    const delivery = await writeCanvasDrafts(
+      tools,
+      runId,
+      sourceRunId,
+      cards.cards,
+      signal,
+      canvasId,
+      scene.source,
+      key,
+    );
+    if (
+      delivery.status === 'pending' ||
+      delivery.nodes?.length !== 3 ||
+      !delivery.content_revision ||
+      !delivery.source ||
+      delivery.source.continuity !== pin.continuity ||
+      Object.entries(scene.source).some(
+        ([k, v]) => delivery.source?.[k as keyof typeof scene.source] !== v,
+      )
+    )
+      throw new DomainError(
+        'domain_dependency_unavailable',
+        `第 ${index + 1} 场的画布写入待核对。继续制作时会先读取原回执。`,
+      );
+    preceding = [scene.title, ...delivery.nodes.map((n) => n.title)].join('、');
+    if (delivery.status === 'written') written++;
+    await sceneDone(
+      pin.episode_id,
+      index + 1,
+      plan.scenes.length,
+      scene.title,
+      delivery.nodes.length,
+    );
+  }
+  return { episode_id: pin.episode_id, scenes: plan.scenes.length, written };
 }

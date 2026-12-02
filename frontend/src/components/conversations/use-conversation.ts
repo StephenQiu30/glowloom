@@ -84,6 +84,7 @@ export interface ConversationOptions {
   canvasID?: string;
   createCanvas?: boolean;
   requiredPackage?: string;
+  scriptEpisode?: { episode_id: string; continuity: string };
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
   shotField?: "framing" | "dialogue";
@@ -224,6 +225,7 @@ export function useConversation({
   canvasID,
   createCanvas = false,
   requiredPackage,
+  scriptEpisode,
   scriptExcerpt,
   canvasSelection,
   shotField,
@@ -901,6 +903,7 @@ export function useConversation({
             ...(canvasSelection
               ? { canvas_selection: structuredClone(canvasSelection) }
               : {}),
+            ...(scriptEpisode ? { script_episode: { ...scriptEpisode } } : {}),
             ...(scriptExcerpt ? { script_excerpt: { ...scriptExcerpt } } : {}),
           },
           ...(selectedQuote ? { quoted_from: selectedQuote } : {}),

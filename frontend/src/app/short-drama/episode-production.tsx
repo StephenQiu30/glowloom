@@ -33,12 +33,17 @@ const TimelineExport = dynamic(() =>
 );
 
 type Props = {
+  initialEpisode?: string;
   owner: string;
   projectID: string;
   canvasID: string;
   head: API.ProjectState;
   writable: boolean;
   onChange: () => Promise<unknown>;
+  onEpisode: (
+    title: string,
+    pin: { episode_id: string; continuity: string },
+  ) => void;
   onPrepare: (title: string, source: ScriptExcerpt) => void;
 };
 export function EpisodeProduction(props: Props) {
@@ -48,7 +53,7 @@ export function EpisodeProduction(props: Props) {
     version ? [owner, projectID, version, "episode-split"] : null,
     () => listScriptEpisodes({ pid: projectID, version_id: version! }),
   );
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState(props.initialEpisode ?? "");
   const write = useScriptWrite();
   if (!version) return <p>先在剧本页保存本集正文。</p>;
   if (splits.error)
@@ -156,6 +161,7 @@ function EpisodeWorkspace({
   episode,
   writable,
   onPrepare,
+  onEpisode,
 }: Props & { episode: string }) {
   const params = { pid: projectID, eid: episode };
   const plan = useSWR(
@@ -356,6 +362,26 @@ function EpisodeWorkspace({
           采用本集设定
         </Button>
       </FieldSet>
+      <Button
+        className="w-fit"
+        disabled={
+          !writable ||
+          write.locked ||
+          !data.continuity ||
+          data.scenes?.every((s) => s.deliveries?.length)
+        }
+        onClick={() => {
+          if (data.continuity)
+            onEpisode(data.title ?? "本集", {
+              episode_id: episode,
+              continuity: data.continuity,
+            });
+        }}
+      >
+        {data.scenes?.some((s) => s.deliveries?.length)
+          ? "继续整集分镜"
+          : "制作整集分镜"}
+      </Button>
       <ol className="grid gap-3">
         {data.scenes?.map((scene, i) => {
           const src = scene.source;
@@ -422,7 +448,11 @@ function EpisodeWorkspace({
                 )}
                 {delivery && (
                   <Link
-                    href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
+                    href={
+                      delivery.first_node_id
+                        ? `/canvas?${new URLSearchParams({ canvas_id: canvasID, node_id: delivery.first_node_id })}`
+                        : `/short-drama/${projectID}?tab=create&session=${delivery.session_id}`
+                    }
                   >
                     打开本场分镜
                   </Link>

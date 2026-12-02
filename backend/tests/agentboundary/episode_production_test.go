@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -143,6 +144,8 @@ type episodeStudio struct {
 	admin           *gorm.DB
 	videos          []uuid.UUID
 	images          []uuid.UUID
+	calls           *[2]atomic.Int32
+	interrupt       *atomic.Bool
 	render          func(*testing.T, uuid.UUID)
 }
 
@@ -157,6 +160,8 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 	registry, profile := episodeObjects(t, env)
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
 	storage := scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(db))
+	interrupt := new(atomic.Bool)
+	calls := new([2]atomic.Int32)
 	boundary := agentwire.NewBoundary(db, func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		if !strings.Contains(string(raw), "靛蓝风衣") || !strings.Contains(string(raw), "铜扣红箱") {
 			return domain.CallResult{}, fmt.Errorf("model did not receive both confirmed definitions")
@@ -164,10 +169,19 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 		scene := "站台"
 		if strings.Contains(string(raw), "车厢内") {
 			scene = "车厢"
+			calls[1].Add(1)
+			if !strings.Contains(string(raw), "站台 · 特写") {
+				return domain.CallResult{}, fmt.Errorf("second scene is missing its preceding storyboard")
+			}
+		} else {
+			calls[0].Add(1)
 		}
 		var cards []map[string]string
 		for _, shot := range []string{"全景", "中景", "特写"} {
 			cards = append(cards, map[string]string{"kind": "shot", "title": scene + " · " + shot, "text": "阿禾带着行李箱。景别：" + shot})
+		}
+		if scene == "车厢" && interrupt.Swap(false) {
+			cards = nil
 		}
 		body, _ := json.Marshal(map[string]any{"cards": cards, "reply": "分镜已完成"})
 		out, _ := json.Marshal(map[string]any{"output": string(body), "usage": map[string]int{"input_tokens": 3, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
@@ -197,7 +211,7 @@ func openEpisodeStudio(t *testing.T) episodeStudio {
 	engine, err := toolff.NewRenderer(mediaflow.FFProber{})
 	require.NoError(t, err)
 	worker := toolapp.NewRoutedWorker(store, mediawire.ToolObjects(db, registry), projectexport.NewRenderer(engine), mediaflow.FFProber{}, mediaflow.FFUploadRenderer{})
-	s := episodeStudio{project: project, canvas: doc.ID, actor: actor, admin: env.db, render: func(t *testing.T, id uuid.UUID) {
+	s := episodeStudio{calls: calls, interrupt: interrupt, project: project, canvas: doc.ID, actor: actor, admin: env.db, render: func(t *testing.T, id uuid.UUID) {
 		taskfixture.RunWork(t, env.db, tooltask.Export, map[string]any{"job_id": id}, tooltask.ExportHandler(worker, store))
 	}}
 	for i, color := range []string{"red", "green", "blue", "yellow", "purple", "cyan"} {
@@ -271,18 +285,32 @@ func TestStudioEpisodeExport(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, hash)
-	for _, i := range []int{1, 0} {
+	s.interrupt.Store(true)
+	runEpisode := func(want string) runtimeclient.AcceptedRun {
 		var session runtimeclient.SessionView
-		decode(t, requestJSON(t, client, "POST", project+"/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": plan.Scenes[i].Title, "canvas_id": s.canvas}, nil, 201), &session)
+		decode(t, requestJSON(t, client, "POST", project+"/agent/sessions", map[string]any{"request_id": uuid.NewString(), "title": "整集分镜", "canvas_id": s.canvas}, nil, 201), &session)
 		url := project + "/agent/sessions/" + session.Id + "/runs"
 		var run runtimeclient.AcceptedRun
-		decode(t, requestJSON(t, client, "POST", url, map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": s.canvas, "input": boundaryDraft("拆分本场"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{{"name": "drama-scene-shots", "digest": hash}}, "script_excerpt": plan.Scenes[i].Source}}, nil, 202), &run)
-		waitState(t, client, url+"/"+run.RootRunId, "completed")
+		decode(t, requestJSON(t, client, "POST", url, map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": 0, "canvas_id": s.canvas, "input": boundaryDraft("制作整集分镜"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{{"name": "drama-scene-shots", "digest": hash}}, "script_episode": map[string]any{"episode_id": plan.EpisodeID, "continuity": plan.Continuity}}}, nil, 202), &run)
+		waitState(t, client, url+"/"+run.RootRunId, want)
+		return run
 	}
+	first := runEpisode("failed")
+	decode(t, get(ep+"/production"), &plan)
+	require.Len(t, plan.Scenes[0].Deliveries, 1, "first scene survives a failed second scene")
+	require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
+	require.Empty(t, plan.Scenes[1].Deliveries)
+	second := runEpisode("completed")
+	runEpisode("completed")
+	require.EqualValues(t, 1, s.calls[0].Load())
+	require.EqualValues(t, 2, s.calls[1].Load())
+
 	decode(t, get(ep+"/production"), &plan)
 	for _, sc := range plan.Scenes {
 		require.Len(t, sc.Deliveries, 1)
 	}
+	require.Equal(t, second.RootRunId, plan.Scenes[1].Deliveries[0].RunID.String())
+	require.Equal(t, first.RootRunId, plan.Scenes[0].Deliveries[0].RunID.String())
 	choice := app.EpisodeAssembly{Continuity: plan.Continuity, Commands: []uuid.UUID{plan.Scenes[0].Deliveries[0].CommandID, plan.Scenes[1].Deliveries[0].CommandID}}
 	var preview app.SceneTimeline
 	decode(t, post(ep+"/timeline", choice), &preview)

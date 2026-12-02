@@ -114,6 +114,13 @@ export function ConversationThread({
               const s = run.snapshot,
                 state = s.state,
                 latest = c.activeRunID === s.root_run_id;
+              const sceneProgress = s.events?.findLast(
+                (e) => e.event_type === "episode.scene.completed",
+              )?.payload;
+              const episode =
+                s.events?.findLast((e) => e.event_type === "run.completed")
+                  ?.payload.episode_storyboard?.episode_id ??
+                sceneProgress?.episode_id;
               const skillLabels = runBuiltinSkillLabels(s.manifest, c.skills);
               const delivery = readShotDeliveryProposal(
                 state.proposal?.candidate,
@@ -286,6 +293,26 @@ export function ConversationThread({
                           >
                             {status}
                           </p>
+                        )}
+                        {isProjectID(episode) && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {sceneProgress &&
+                              Number.isInteger(sceneProgress.scene) &&
+                              Number.isInteger(sceneProgress.total) && (
+                                <p role="status">
+                                  已完成第 {sceneProgress.scene} /{" "}
+                                  {sceneProgress.total} 场 ·{" "}
+                                  {String(sceneProgress.title ?? "")}
+                                </p>
+                              )}
+                            <Button asChild size="sm" variant="outline">
+                              <Link
+                                href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode })}`}
+                              >
+                                返回整集制作
+                              </Link>
+                            </Button>
+                          </div>
                         )}
                         <ShotFieldProposal
                           snapshot={s}

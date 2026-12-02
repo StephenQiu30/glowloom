@@ -22,14 +22,18 @@ import (
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 )
 
-func (b *Boundary) sceneDelivery(ctx context.Context, a domain.Authority, id uuid.UUID) (draftDelivery, error) {
+func (b *Boundary) sceneDelivery(ctx context.Context, a domain.Authority, id, command uuid.UUID) (draftDelivery, error) {
 	var delivery draftDelivery
 	var raw []byte
+	key := ""
+	if command != uuid.Nil {
+		key = command.String()
+	}
 	err := b.db.WithContext(ctx).Raw(`SELECT result FROM agent_business.call_receipt
  WHERE root_run_id=? AND name='canvas_append_drafts' AND status='completed'
  AND result->>'canvas_id'=? AND result->>'status' IN ('written','reused')
  AND result->'source'->>'version_id' IS NOT NULL
- AND result->'nodes' @> '[{"kind":"shot"}]'::jsonb ORDER BY created_at DESC, receipt_id DESC LIMIT 1`, a.RootRunID, id.String()).Row().Scan(&raw)
+ AND (? = '' OR result->>'command_id'=?) AND result->'nodes' @> '[{"kind":"shot"}]'::jsonb ORDER BY created_at DESC, receipt_id DESC LIMIT 1`, a.RootRunID, id.String(), key, key).Row().Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return delivery, domain.ErrNotFound
 	}
@@ -62,7 +66,7 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		return result, err
 	}
 	id := *target.CanvasID
-	original, err := b.sceneDelivery(ctx, a, id)
+	original, err := b.sceneDelivery(ctx, a, id, uuid.Nil)
 	if err != nil {
 		return result, err
 	}

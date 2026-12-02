@@ -44,6 +44,7 @@ const ConversationWorkspace = dynamic(
 type Tab = "script" | "create" | "assets" | "video" | "episodes";
 
 export function DramaProject(props: {
+  initialEpisode?: string;
   initialExcerpt?: ScriptExcerpt;
   projectID: string;
   initialTab: Tab;
@@ -80,6 +81,7 @@ export function DramaProject(props: {
 }
 
 type ProjectProps = {
+  initialEpisode?: string;
   initialExcerpt?: ScriptExcerpt;
   projectID: string;
   initialTab: Tab;
@@ -90,6 +92,7 @@ type ProjectProps = {
 };
 
 function ProjectWorkspace({
+  initialEpisode,
   initialExcerpt,
   projectID,
   initialTab,
@@ -124,6 +127,10 @@ function ProjectWorkspace({
     initialTab === "video" ? undefined : initialSession,
   );
   const [method, setMethod] = useState<string>();
+  const [episodeTask, setEpisodeTask] = useState<{
+    episode_id: string;
+    continuity: string;
+  }>();
   const [excerpt, setExcerpt] = useState<ScriptExcerpt>();
   const [generated, setGenerated] = useState("");
   const [scriptLocked, setScriptLocked] = useState(false);
@@ -211,7 +218,12 @@ function ProjectWorkspace({
     setTab(next);
     window.history.replaceState(null, "", tabURL(next));
   }
-  function prepareCards(name: string, source: string, pin: ScriptExcerpt) {
+  function prepareCards(
+    name: string,
+    source: string,
+    pin?: ScriptExcerpt,
+    episode?: { episode_id: string; continuity: string },
+  ) {
     const input = emptyPromptDraft();
     input.document.content = [
       {
@@ -222,6 +234,7 @@ function ProjectWorkspace({
     setDraft(input);
     setMethod(name);
     setExcerpt(pin);
+    setEpisodeTask(episode);
     setSessionID(undefined);
     setTab("create");
     window.history.replaceState(
@@ -304,8 +317,17 @@ function ProjectWorkspace({
               projectID={projectID}
               canvasID={project.data.canvas_id}
               head={script.data}
+              initialEpisode={initialEpisode}
               writable={canWrite}
               onChange={script.mutate}
+              onEpisode={(title, pin) =>
+                prepareCards(
+                  "drama-scene-shots",
+                  "为《" + title + "》制作尚未完成的各场分镜。",
+                  undefined,
+                  pin,
+                )
+              }
               onPrepare={(title, source) =>
                 prepareCards(
                   "drama-scene-shots",
@@ -334,12 +356,17 @@ function ProjectWorkspace({
               </p>
               {method && (
                 <p role="status" className="mb-2 text-sm">
-                  {method === "drama-scene-shots" ? "一场三镜" : "本场资产"} ·
-                  结果写到本项目画布
+                  {episodeTask
+                    ? "整集分镜"
+                    : method === "drama-scene-shots"
+                      ? "一场三镜"
+                      : "本场资产"}{" "}
+                  · 结果写到本项目画布
                 </p>
               )}
               <ConversationWorkspace
                 requiredPackage={method}
+                scriptEpisode={episodeTask}
                 scriptExcerpt={excerpt}
                 embedded
                 ownerKey={owner}

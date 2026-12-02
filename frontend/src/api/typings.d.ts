@@ -2223,8 +2223,10 @@ declare namespace API {
 
   type EpisodeDelivery = {
     command_id?: string;
+    first_node_id?: string;
     run_id?: string;
     session_id?: string;
+    shot_titles?: string[];
   };
 
   type EpisodeInheritStatus =

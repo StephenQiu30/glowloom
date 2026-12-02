@@ -9,6 +9,7 @@ export default async function Page({
 }: {
   params: Promise<{ projectID: string }>;
   searchParams: Promise<{
+    episode?: string;
     version?: string;
     lineage?: string;
     source?: string;
@@ -24,6 +25,7 @@ export default async function Page({
     { projectID },
     {
       tab,
+      episode,
       session,
       version,
       lineage,
@@ -70,6 +72,7 @@ export default async function Page({
     <PageLayout screen="short-drama" hideSearch>
       <DramaProject
         projectID={projectID}
+        initialEpisode={isProjectID(episode) ? episode : undefined}
         initialExcerpt={pin}
         initialVideo={initialVideo}
         initialTab={

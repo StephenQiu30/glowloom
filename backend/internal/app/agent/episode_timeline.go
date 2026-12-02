@@ -39,9 +39,13 @@ func (b *Boundary) loadEpisodeDeliveries(ctx context.Context, scope domain.Scope
 		if d.Source == nil || len(d.Nodes) != 3 {
 			continue
 		}
+		titles := make([]string, len(d.Nodes))
+		for k, node := range d.Nodes {
+			titles[k] = node.Title
+		}
 		for i := range p.Scenes {
 			if sameScene(*d.Source, p.Scenes[i].Source) {
-				p.Scenes[i].Deliveries = append(p.Scenes[i].Deliveries, app.EpisodeDelivery{CommandID: d.CommandID, SessionID: row.SessionID, RunID: row.RunID})
+				p.Scenes[i].Deliveries = append(p.Scenes[i].Deliveries, app.EpisodeDelivery{ShotTitles: titles, FirstNodeID: d.Nodes[0].NodeID, CommandID: d.CommandID, SessionID: row.SessionID, RunID: row.RunID})
 				break
 			}
 		}
@@ -70,7 +74,7 @@ func (b *Boundary) EpisodeTimeline(ctx context.Context, scope domain.Scope, id u
 		if ix < 0 {
 			return app.SceneTimeline{}, domain.ErrConflict
 		}
-		delivery, err := b.sceneDelivery(ctx, domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: scene.Deliveries[ix].RunID}}, p.CanvasID)
+		delivery, err := b.sceneDelivery(ctx, domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: scene.Deliveries[ix].RunID}}, p.CanvasID, choice.Commands[i])
 		if err != nil {
 			return app.SceneTimeline{}, err
 		}

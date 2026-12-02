@@ -49,10 +49,11 @@ type draftDelivery struct {
 }
 
 type appendCanvasDraftsInput struct {
-	Source      *scriptExcerptPin `json:"source,omitempty"`
-	OperationID uuid.UUID         `json:"operation_id"`
-	SourceRunID uuid.UUID         `json:"source_run_id"`
-	Cards       []draftCard       `json:"cards"`
+	EpisodeBatch bool              `json:"episode_batch,omitempty"`
+	Source       *scriptExcerptPin `json:"source,omitempty"`
+	OperationID  uuid.UUID         `json:"operation_id"`
+	SourceRunID  uuid.UUID         `json:"source_run_id"`
+	Cards        []draftCard       `json:"cards"`
 }
 
 func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
@@ -104,7 +105,22 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		return domain.CallReceipt{}, err
 	}
 	actor := app.Principal(target)
-	command := uuid.NewSHA1(input.SourceRunID, []byte("canvas:append-drafts"))
+	sessionKey := input.SourceRunID
+	if input.EpisodeBatch {
+		if input.Source == nil || input.Source.EpisodeID == nil || len(input.Cards) != 3 {
+			return domain.CallReceipt{}, domain.ErrInvalid
+		}
+		for _, c := range input.Cards {
+			if c.Kind != "shot" {
+				return domain.CallReceipt{}, domain.ErrInvalid
+			}
+		}
+		if _, err := episodeDefinitions(ctx, b.db, grant.Scope, *input.Source, false); err != nil {
+			return domain.CallReceipt{}, err
+		}
+		sessionKey = uuid.NewSHA1(grant.Scope.ActorID, []byte("episode-storyboard:"+domain.ContentHash(input.Source)))
+	}
+	command := uuid.NewSHA1(sessionKey, []byte("canvas:append-drafts"))
 	store := canvasStore(b.db)
 	state, err := store.LoadYjs(ctx, actor, id)
 	if err != nil {
@@ -113,14 +129,14 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 	if state.Document.ProjectID != target.ProjectID || !state.Document.Permissions.Write {
 		return domain.CallReceipt{}, domain.ErrNotFound
 	}
-	accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, input.SourceRunID, command)
+	accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, sessionKey, command)
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
 	var prepared canvas.PreparedYjsCommands
 	if !accepted {
 		prepared, err = canvas.NewYjsService(store, b.canvasRuntime).PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
-			CommandID: command, SessionID: input.SourceRunID, ExpectedRevision: int64(state.Document.Revision), ExpectedCommitSeq: &state.CommitSeq,
+			CommandID: command, SessionID: sessionKey, ExpectedRevision: int64(state.Document.Revision), ExpectedCommitSeq: &state.CommitSeq,
 			Operations: draftCardOperations(input.Cards, state.CommandDocument.Nodes, command),
 		})
 		if err != nil {
@@ -134,7 +150,7 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		}
 		actor := app.Principal(current)
 		txStore := canvasStore(tx)
-		accepted, err := txStore.HasAcceptedYjsCommand(ctx, actor.ID, id, input.SourceRunID, command)
+		accepted, err := txStore.HasAcceptedYjsCommand(ctx, actor.ID, id, sessionKey, command)
 		if err != nil {
 			return domain.CallResult{}, err
 		}

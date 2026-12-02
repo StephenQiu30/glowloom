@@ -37,7 +37,7 @@ func (b *Boundary) AdoptEpisodeTake(ctx context.Context, scope domain.Scope, id 
 				continue
 			}
 			a := domain.Authority{Admission: domain.Admission{Scope: scope, RootRunID: delivery.RunID}}
-			original, err = b.sceneDelivery(ctx, a, production.CanvasID)
+			original, err = b.sceneDelivery(ctx, a, production.CanvasID, in.CommandID)
 			if err != nil {
 				return empty, err
 			}

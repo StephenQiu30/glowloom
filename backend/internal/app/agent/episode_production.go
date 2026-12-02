@@ -386,3 +386,39 @@ func checkEpisodeDefinitions(ctx context.Context, db *gorm.DB, scope domain.Scop
 	}
 	return nil
 }
+
+const episodePlanTool = "script_episode_storyboard_read"
+
+type episodePlanInput struct {
+	EpisodeID  uuid.UUID `json:"episode_id"`
+	Continuity string    `json:"continuity"`
+}
+
+// readEpisodePlan serves the host an author-scoped, ordered list of scene pins and existing deliveries.
+func (b *Boundary) readEpisodePlan(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
+	if in.MaxMicros != 0 || in.Call.InputHash != domain.Hash(in.Input) {
+		return domain.CallReceipt{}, domain.ErrInvalid
+	}
+	var pin episodePlanInput
+	if err := decode(in.Input, &pin); err != nil {
+		return domain.CallReceipt{}, err
+	}
+	grant, err := b.Store.ValidateGrant(ctx, in.Grant)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	plan, err := b.EpisodeProduction(ctx, grant.Scope, pin.EpisodeID, nil)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	if grant.Scope.CanvasID == nil || plan.CanvasID != *grant.Scope.CanvasID || pin.Continuity == "" || plan.Continuity != pin.Continuity {
+		return domain.CallReceipt{}, domain.ErrConflict
+	}
+	payload, err := json.Marshal(plan)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	return b.Store.ExecuteAtomicTool(ctx, episodePlanTool, in, func(_ *gorm.DB, _ domain.Scope, _ uuid.UUID) (domain.CallResult, error) {
+		return domain.CallResult{Status: domain.CallStatusCompleted, Result: payload}, nil
+	})
+}
