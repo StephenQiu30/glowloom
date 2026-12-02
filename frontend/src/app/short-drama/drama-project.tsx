@@ -8,6 +8,12 @@ import { getProject } from "@/api/projects";
 import { getScriptWorkspace } from "@/api/script";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
+import {
+  StickyCategoryBar,
+  scrollToCategoryStart,
+} from "@/components/layout/sticky-category-bar";
+import styles from "./project-workspace.module.css";
 import { PageHeader } from "@/components/layout/page-header";
 import { ContentState } from "@/components/layout/content-state";
 import { canvasHref, requireProject } from "@/components/projects/project";
@@ -18,7 +24,7 @@ import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 import { RequestError } from "@/lib/request";
 import { EpisodeProduction } from "./episode-production";
 import { ScriptPanel } from "./script-panel";
-import { ProductionAssets } from "./production-assets";
+import { ProductionAssets, type ProductionAssetTab } from "./production-assets";
 import { VideoPanel } from "./video-panel";
 import {
   restoreStudioInput,
@@ -41,7 +47,14 @@ const ConversationWorkspace = dynamic(
   },
 );
 
-type Tab = "script" | "create" | "assets" | "video" | "episodes";
+const stages = [
+  ["script", "剧本"],
+  ["create", "剧本创作"],
+  ["episodes", "整集制作"],
+  ["assets", "制作资产库"],
+  ["video", "转绘与后期"],
+] as const;
+type Tab = (typeof stages)[number][0];
 
 export function DramaProject(props: {
   initialEpisode?: string;
@@ -101,6 +114,7 @@ function ProjectWorkspace({
   writable,
   initialVideo,
 }: ProjectProps) {
+  const stageGroup = useRef<HTMLDivElement>(null);
   const [studioInput] = useState(() => restoreStudioInput(owner, projectID));
   const [chooseSkill, setChooseSkill] = useState(
     studioInput?.kind === "create" && !!studioInput.chooseSkill,
@@ -111,6 +125,8 @@ function ProjectWorkspace({
   }
   function tabURL(next: Tab) {
     const query = new URLSearchParams({ tab: next });
+    if (next === "episodes" && openedEpisode)
+      query.set("episode", openedEpisode);
     if (next === "create" && sessionID) query.set("session", sessionID);
     if (next === "video") {
       if (videoRefs.current.uploadedID)
@@ -126,10 +142,12 @@ function ProjectWorkspace({
     if (tab === "video") window.history.replaceState(null, "", tabURL("video"));
   }
   const [tab, setTab] = useState(initialTab);
+  const [assetTab, setAssetTab] = useState<ProductionAssetTab>("media");
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
   const [sessionID, setSessionID] = useState(
     initialTab === "video" ? undefined : initialSession,
   );
+  const [linkedSession, setLinkedSession] = useState(initialSession);
   const [method, setMethod] = useState<string>();
   const [episodeTask, setEpisodeTask] = useState<{
     episode_id: string;
@@ -141,7 +159,9 @@ function ProjectWorkspace({
   const [agentLocked, setAgentLocked] = useState(false);
   const [videoLocked, setVideoLocked] = useState(false);
   const [assetsLocked, setAssetsLocked] = useState(false);
-  const locked = scriptLocked || agentLocked || videoLocked || assetsLocked;
+  const [episodeLocked, setEpisodeLocked] = useState(false);
+  const locked =
+    scriptLocked || agentLocked || videoLocked || assetsLocked || episodeLocked;
   const project = useSWR(
     [owner, projectID, "short-drama-project"],
     async () => {
@@ -218,10 +238,22 @@ function ProjectWorkspace({
   ) : null;
 
   const canvas = canvasHref(project.data);
+  function openStage(next: Tab, url = tabURL(next)) {
+    scrollToCategoryStart(stageGroup.current);
+    setTab(next);
+    window.history.replaceState(null, "", url);
+    // Programmatic handoffs also move keyboard focus out of the departing panel.
+    requestAnimationFrame(() => {
+      stageGroup.current
+        ?.querySelector<HTMLButtonElement>(
+          `[data-project-stage="${next}"][aria-selected="true"]`,
+        )
+        ?.focus({ preventScroll: true });
+    });
+  }
   function selectTab(next: Tab) {
     if (next !== "create") setChooseSkill(false);
-    setTab(next);
-    window.history.replaceState(null, "", tabURL(next));
+    openStage(next);
   }
   function prepareCards(
     name: string,
@@ -241,48 +273,46 @@ function ProjectWorkspace({
     setExcerpt(pin);
     setEpisodeTask(episode);
     setSessionID(undefined);
-    setTab("create");
-    window.history.replaceState(
-      null,
-      "",
-      `/short-drama/${projectID}?tab=create`,
-    );
+    openStage("create", `/short-drama/${projectID}?tab=create`);
   }
   const scriptDenied = accessDenied(script.error);
   return (
-    <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 pb-8">
-      <PageHeader title={project.data.name}>
-        <Button variant="ghost" asChild>
-          <Link href="/short-drama">短剧首页</Link>
-        </Button>
-        <Button variant="outline" asChild>
-          <Link href={canvas}>打开短剧画布</Link>
-        </Button>
-      </PageHeader>
+    <div className={styles.workspace}>
+      <div className={styles.projectHeader}>
+        <PageHeader title={project.data.name} />
+        <div className={styles.formActions}>
+          <Button variant="ghost" asChild>
+            <Link href="/short-drama">短剧首页</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={canvas}>打开短剧画布</Link>
+          </Button>
+        </div>
+      </div>
       <Tabs
-        className="min-w-0"
+        ref={stageGroup}
+        className={styles.stages}
         value={tab}
         onValueChange={(value) => {
           if (!locked) selectTab(value as Tab);
         }}
       >
-        <TabsList variant="line" aria-label="短剧项目阶段">
-          <TabsTrigger value="script" disabled={locked}>
-            剧本
-          </TabsTrigger>
-          <TabsTrigger value="create" disabled={locked}>
-            剧本创作
-          </TabsTrigger>
-          <TabsTrigger value="episodes" disabled={locked}>
-            整集制作
-          </TabsTrigger>
-          <TabsTrigger value="assets" disabled={locked}>
-            制作资产库
-          </TabsTrigger>
-          <TabsTrigger value="video" disabled={locked}>
-            转绘与后期
-          </TabsTrigger>
-        </TabsList>
+        <StickyCategoryBar className={styles.navigation}>
+          <OverflowNavigation label="短剧项目阶段">
+            <TabsList aria-label="短剧项目阶段">
+              {stages.map(([value, label]) => (
+                <TabsTrigger
+                  key={value}
+                  data-project-stage={value}
+                  value={value}
+                  disabled={locked}
+                >
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </OverflowNavigation>
+        </StickyCategoryBar>
         <TabsContent value="script" forceMount hidden={tab !== "script"}>
           {scriptDenied || (script.error && !script.data) ? (
             <ContentState
@@ -304,6 +334,7 @@ function ProjectWorkspace({
               initialInput={
                 studioInput?.kind === "upload" ? studioInput : undefined
               }
+              onOpenEpisodes={() => selectTab("episodes")}
               onPrepareCards={
                 canWrite && project.data.canvas_id ? prepareCards : undefined
               }
@@ -316,13 +347,48 @@ function ProjectWorkspace({
           )}
         </TabsContent>
         <TabsContent value="episodes">
-          {script.data && project.data.canvas_id ? (
+          {scriptDenied || (script.error && !script.data) ? (
+            <ContentState
+              state="error"
+              title="无法读取分集剧本"
+              actions={
+                <Button onClick={() => void script.mutate()}>重试</Button>
+              }
+            />
+          ) : script.data && project.data.canvas_id ? (
             <EpisodeProduction
               owner={owner}
               projectID={projectID}
               canvasID={project.data.canvas_id}
               head={script.data}
-              initialEpisode={openedEpisode}
+              selectedEpisode={openedEpisode}
+              onOpenSession={(id) => {
+                setLinkedSession(id);
+                setSessionID(id);
+                setMethod(undefined);
+                setEpisodeTask(undefined);
+                setExcerpt(undefined);
+                setChooseSkill(false);
+                setDraft(emptyPromptDraft());
+                openStage(
+                  "create",
+                  `/short-drama/${projectID}?tab=create&session=${id}`,
+                );
+              }}
+              onSelectEpisode={(id) => {
+                setOpenedEpisode(id);
+                window.history.replaceState(
+                  null,
+                  "",
+                  `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
+                );
+              }}
+              onOpenScript={() => selectTab("script")}
+              onOpenAssets={() => {
+                setAssetTab("character");
+                selectTab("assets");
+              }}
+              onLock={setEpisodeLocked}
               writable={canWrite}
               onChange={script.mutate}
               onEpisode={(title, pin) =>
@@ -342,16 +408,14 @@ function ProjectWorkspace({
               }
             />
           ) : (
-            <p role="status">
-              {script.error ? "无法读取分集剧本" : "正在读取分集剧本…"}
-            </p>
+            <ContentState state="loading" title="正在读取分集剧本" />
           )}
         </TabsContent>
         <TabsContent value="create">
           {referenceState ?? (
-            <>
-              <h2 className="mb-2 font-semibold">剧本创作</h2>
-              <p className="mb-3 text-sm text-muted-foreground">
+            <section className={styles.surface}>
+              <h2 className={styles.heading}>剧本创作</h2>
+              <p className="text-sm text-muted-foreground">
                 {method
                   ? "核对选段、模型与预算后发送。"
                   : "写下创作想法，选择模型与预算。回复完成后可以带入剧本草稿审阅。"}
@@ -374,10 +438,8 @@ function ProjectWorkspace({
                 requiredPackage={method}
                 onOpenEpisode={(id) => {
                   setOpenedEpisode(id);
-                  setTab("episodes");
-                  window.history.replaceState(
-                    null,
-                    "",
+                  openStage(
+                    "episodes",
                     `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
                   );
                 }}
@@ -388,7 +450,7 @@ function ProjectWorkspace({
                 projectID={projectID}
                 sessionID={sessionID}
                 canvasID={
-                  initialSession && sessionID === initialSession
+                  linkedSession && sessionID === linkedSession
                     ? undefined
                     : (project.data.canvas_id ?? undefined)
                 }
@@ -416,11 +478,14 @@ function ProjectWorkspace({
                     : undefined
                 }
               />
-            </>
+            </section>
           )}
         </TabsContent>
-        <TabsContent value="assets">
+        <TabsContent value="assets" forceMount hidden={tab !== "assets"}>
           <ProductionAssets
+            active={tab === "assets"}
+            tab={assetTab}
+            onTabChange={setAssetTab}
             projectID={projectID}
             owner={owner}
             writable={canWrite}

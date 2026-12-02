@@ -14,7 +14,7 @@ export default function Page() {
         <TopAtmosphere />
         <section className={styles.hero} aria-labelledby="canvas-home-title">
           <h1 id="canvas-home-title">
-            用<span className={styles.accent}>画布</span>，开始创作
+            用<span className="top-atmosphere-keyword">画布</span>，开始创作
           </h1>
           <CanvasEntry decoration={<CanvasEntryLight />} />
         </section>

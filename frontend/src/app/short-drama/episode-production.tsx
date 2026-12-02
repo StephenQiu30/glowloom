@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useSWR from "swr";
 import {
   getAgentEpisodeProduction,
@@ -10,6 +10,8 @@ import {
   assembleAgentEpisodeTimeline,
   adoptAgentEpisodeTake,
 } from "@/api/agent";
+import { ContentState } from "@/components/layout/content-state";
+import styles from "./project-workspace.module.css";
 import { EpisodeTakePicker } from "./episode-take-picker";
 import { listBibleEntries } from "@/api/bible";
 import { confirmScriptEpisodeSplit, listScriptEpisodes } from "@/api/script";
@@ -33,7 +35,12 @@ const TimelineExport = dynamic(() =>
 );
 
 type Props = {
-  initialEpisode?: string;
+  selectedEpisode?: string;
+  onSelectEpisode: (episode: string) => void;
+  onOpenScript: () => void;
+  onOpenSession: (sessionID: string) => void;
+  onOpenAssets: () => void;
+  onLock: (locked: boolean) => void;
   owner: string;
   projectID: string;
   canvasID: string;
@@ -53,16 +60,35 @@ export function EpisodeProduction(props: Props) {
     version ? [owner, projectID, version, "episode-split"] : null,
     () => listScriptEpisodes({ pid: projectID, version_id: version! }),
   );
-  const [selected, setSelected] = useState(props.initialEpisode ?? "");
+  const { selectedEpisode, onSelectEpisode, onLock } = props;
+  const [sceneLocked, setSceneLocked] = useState(false);
   const write = useScriptWrite();
-  if (!version) return <p>先在剧本页保存本集正文。</p>;
+  useEffect(() => {
+    onLock(write.locked || sceneLocked);
+    return () => onLock(false);
+  }, [onLock, write.locked, sceneLocked]);
+  if (!version)
+    return (
+      <ContentState
+        title="尚无分集剧本"
+        description="先在剧本页保存本集正文。"
+        actions={
+          <Button variant="outline" onClick={props.onOpenScript}>
+            打开剧本
+          </Button>
+        }
+      />
+    );
   if (splits.error)
     return (
-      <p role="alert">
-        无法读取分集。<Button onClick={() => void splits.mutate()}>重试</Button>
-      </p>
+      <ContentState
+        state="error"
+        title="无法读取分集"
+        actions={<Button onClick={() => void splits.mutate()}>重试</Button>}
+      />
     );
-  if (!splits.data) return <p role="status">正在读取分集…</p>;
+  if (!splits.data)
+    return <ContentState state="loading" title="正在读取分集" />;
   const current = splits.data;
   const episodes =
     current.episodes?.filter(
@@ -72,8 +98,8 @@ export function EpisodeProduction(props: Props) {
         !e.is_delete &&
         isProjectID(e.id),
     ) ?? [];
-  const id = episodes.some((e) => e.id === selected)
-    ? selected
+  const id = episodes.some((e) => e.id === selectedEpisode)
+    ? selectedEpisode
     : episodes[0]?.id;
   function confirm() {
     const candidate = current.candidate;
@@ -96,10 +122,20 @@ export function EpisodeProduction(props: Props) {
     });
   }
   return (
-    <section className="grid gap-4" aria-label="整集制作">
-      {!id ? (
+    <section className={styles.surface} aria-label="整集制作">
+      <h2 className={styles.heading}>整集制作</h2>
+      {!id && !current.candidate?.boundaries?.length ? (
+        <ContentState
+          title="暂无可确认的分集"
+          actions={
+            <Button variant="outline" onClick={props.onOpenScript}>
+              查看剧本
+            </Button>
+          }
+        />
+      ) : !id ? (
         <>
-          <ol>
+          <ol className={styles.sceneList}>
             {current.candidate?.boundaries?.map((e) => (
               <li key={e.seq_no}>
                 {e.title} · {e.span_start! + 1}–{e.span_end} 字
@@ -124,7 +160,8 @@ export function EpisodeProduction(props: Props) {
             分集{" "}
             <NativeSelect
               value={id}
-              onChange={(e) => setSelected(e.target.value)}
+              disabled={sceneLocked || write.locked}
+              onChange={(e) => onSelectEpisode(e.target.value)}
             >
               {episodes.map((e) => (
                 <NativeSelectOption key={e.id} value={e.id}>
@@ -133,7 +170,12 @@ export function EpisodeProduction(props: Props) {
               ))}
             </NativeSelect>
           </Label>
-          <EpisodeWorkspace key={id} {...props} episode={id} />
+          <EpisodeWorkspace
+            key={id}
+            {...props}
+            episode={id}
+            onLock={setSceneLocked}
+          />
         </>
       )}
       <WriteError write={write} />
@@ -162,6 +204,9 @@ function EpisodeWorkspace({
   writable,
   onPrepare,
   onEpisode,
+  onLock,
+  onOpenAssets,
+  onOpenSession,
 }: Props & { episode: string }) {
   const params = { pid: projectID, eid: episode };
   const plan = useSWR(
@@ -206,19 +251,27 @@ function EpisodeWorkspace({
     value: API.SceneTimeline;
   }>();
   const write = useScriptWrite();
+  useEffect(() => {
+    onLock(write.locked);
+    return () => onLock(false);
+  }, [onLock, write.locked]);
   const data = plan.data;
   if (plan.error || assets.error)
     return (
-      <p role="alert">
-        无法读取整集或制作资产。
-        <Button
-          onClick={() => void Promise.all([plan.mutate(), assets.mutate()])}
-        >
-          重试
-        </Button>
-      </p>
+      <ContentState
+        state="error"
+        title="无法读取整集或制作资产"
+        actions={
+          <Button
+            onClick={() => void Promise.all([plan.mutate(), assets.mutate()])}
+          >
+            重试
+          </Button>
+        }
+      />
     );
-  if (!data || !assets.data) return <p role="status">正在读取本集场次…</p>;
+  if (!data || !assets.data)
+    return <ContentState state="loading" title="正在读取本集场次" />;
   const refs = selected ?? (data.needs_review ? [] : data.definitions) ?? [];
   const storyboardComplete = Boolean(
     data.scenes?.length && data.scenes.every((s) => s.deliveries?.length),
@@ -350,7 +403,7 @@ function EpisodeWorkspace({
             )}
           </div>
         ))}
-        {!assets.data.length && <p>可在制作资产库确认角色或道具。</p>}
+
         {data.definitions?.map((d) => (
           <p className="text-sm" key={d.entry_id}>
             已采用 · {d.name}
@@ -365,6 +418,17 @@ function EpisodeWorkspace({
           采用本集设定
         </Button>
       </FieldSet>
+      {!assets.data.length && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={write.locked}
+          className="w-fit"
+          onClick={onOpenAssets}
+        >
+          查看角色与道具
+        </Button>
+      )}
       <Button
         className="w-fit"
         disabled={
@@ -384,7 +448,7 @@ function EpisodeWorkspace({
             ? "继续整集分镜"
             : "制作整集分镜"}
       </Button>
-      <ol className="grid gap-3">
+      <ol className={styles.sceneList}>
         {data.scenes?.map((scene, i) => {
           const src = scene.source;
           const delivery = scene.deliveries?.find(
@@ -429,6 +493,7 @@ function EpisodeWorkspace({
                   <Label>
                     采用分镜{" "}
                     <NativeSelect
+                      disabled={write.locked}
                       value={commands[i]}
                       onChange={(e) =>
                         setChoices({ ...choices, [i]: e.target.value })
@@ -448,17 +513,27 @@ function EpisodeWorkspace({
                     </NativeSelect>
                   </Label>
                 )}
-                {delivery && (
-                  <Link
-                    href={
-                      delivery.first_node_id
-                        ? `/canvas?${new URLSearchParams({ canvas_id: canvasID, node_id: delivery.first_node_id })}`
-                        : `/short-drama/${projectID}?tab=create&session=${delivery.session_id}`
-                    }
-                  >
-                    打开本场分镜
-                  </Link>
-                )}
+                {isProjectID(delivery?.first_node_id) ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link
+                      href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: delivery.first_node_id })}`}
+                    >
+                      打开本场分镜
+                    </Link>
+                  </Button>
+                ) : isProjectID(delivery?.session_id) ? (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link
+                      href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
+                      onNavigate={(event) => {
+                        event.preventDefault();
+                        if (!write.locked) onOpenSession(delivery.session_id!);
+                      }}
+                    >
+                      查看分镜会话
+                    </Link>
+                  </Button>
+                ) : null}
               </div>
             </li>
           );
@@ -467,6 +542,7 @@ function EpisodeWorkspace({
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
+          disabled={write.locked}
           onClick={() => {
             setReview(undefined);
             void plan.mutate();
@@ -487,16 +563,19 @@ function EpisodeWorkspace({
         </Button>
       </div>
       {preview && (
-        <>
-          <ol>
+        <section className="grid min-w-0 gap-3" aria-label="整集素材与时间线">
+          <h3 className={styles.heading}>整集素材与时间线</h3>
+          <ol className={styles.sceneList}>
             {preview.shots?.map((s, i) => (
-              <li key={s.node_id}>
-                第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
-                {s.status === "ready"
-                  ? "已采用"
-                  : s.status === "stale_asset"
-                    ? "素材已换版"
-                    : "待采用视频"}
+              <li className={styles.sectionHeader} key={s.node_id}>
+                <span>
+                  第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
+                  {s.status === "ready"
+                    ? "已采用"
+                    : s.status === "stale_asset"
+                      ? "素材已换版"
+                      : "待采用视频"}
+                </span>
                 {writable && s.node_id && (
                   <EpisodeTakePicker
                     projectID={projectID}
@@ -536,46 +615,54 @@ function EpisodeWorkspace({
           </ol>
           {preview.timeline_node_id ? (
             <>
-              <Link
-                className="underline"
-                href={`/canvas?${new URLSearchParams({ canvas_id: canvasID, node_id: preview.timeline_node_id })}`}
-              >
-                打开整集时间线
-              </Link>
-              {preview.export_revision && data.continuity ? (
-                <TimelineExport
-                  client={{
-                    prepareTimeline: async (nodeID) => {
-                      const fresh = await assembleAgentEpisodeTimeline(params, {
-                        continuity: data.continuity!,
-                        commands,
-                      });
-                      if (
-                        fresh.timeline_node_id !== nodeID ||
-                        fresh.digest !== preview.digest ||
-                        fresh.export_revision !== preview.export_revision ||
-                        !fresh.export_revision
-                      )
-                        throw new Error("剪辑或采用素材已变化，请重新核对整集");
-                      return {
-                        canvas_id: canvasID,
-                        node_id: nodeID,
-                        revision: fresh.export_revision,
-                      };
-                    },
-                  }}
-                  nodeID={preview.timeline_node_id}
-                  canvasID={canvasID}
-                  projectID={projectID}
-                  disabled={!writable}
-                  localDeliveryOnly
-                  hasVisual
-                  aspectRatio={preview.aspect_ratio ?? ""}
-                  nodeTitle={data.title}
-                />
-              ) : (
-                <p>请在时间线补齐全部已采用镜头，再核对整集。</p>
-              )}
+              <div className={styles.sectionHeader}>
+                <Button asChild variant="outline">
+                  <Link
+                    href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: preview.timeline_node_id })}`}
+                  >
+                    打开整集时间线
+                  </Link>
+                </Button>
+                {preview.export_revision && data.continuity ? (
+                  <TimelineExport
+                    client={{
+                      prepareTimeline: async (nodeID) => {
+                        const fresh = await assembleAgentEpisodeTimeline(
+                          params,
+                          {
+                            continuity: data.continuity!,
+                            commands,
+                          },
+                        );
+                        if (
+                          fresh.timeline_node_id !== nodeID ||
+                          fresh.digest !== preview.digest ||
+                          fresh.export_revision !== preview.export_revision ||
+                          !fresh.export_revision
+                        )
+                          throw new Error(
+                            "剪辑或采用素材已变化，请重新核对整集",
+                          );
+                        return {
+                          canvas_id: canvasID,
+                          node_id: nodeID,
+                          revision: fresh.export_revision,
+                        };
+                      },
+                    }}
+                    nodeID={preview.timeline_node_id}
+                    canvasID={canvasID}
+                    projectID={projectID}
+                    disabled={!writable}
+                    localDeliveryOnly
+                    hasVisual
+                    aspectRatio={preview.aspect_ratio ?? ""}
+                    nodeTitle={data.title}
+                  />
+                ) : (
+                  <p>请在时间线补齐全部已采用镜头，再核对整集。</p>
+                )}
+              </div>
             </>
           ) : (
             preview.digest && (
@@ -587,7 +674,7 @@ function EpisodeWorkspace({
               </Button>
             )
           )}
-        </>
+        </section>
       )}
       <WriteError write={write} />
     </div>

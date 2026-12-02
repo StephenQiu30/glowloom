@@ -1,4 +1,6 @@
 "use client";
+
+import styles from "./project-workspace.module.css";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
@@ -210,100 +212,104 @@ export function VideoPanel({
   }
 
   return (
-    <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">转绘与后期</h2>
-      {writable && (
-        <div className="flex flex-wrap items-end gap-2">
-          <Field className="max-w-sm">
-            <FieldLabel htmlFor="short-drama-video">
-              转绘源视频（MP4 / MOV，5–300 秒）
-            </FieldLabel>
-            <NativeSelect
-              id="short-drama-video"
-              value={selected.id}
-              onChange={(event) => setSelected({ id: event.target.value })}
-              disabled={locked || change.pending}
-            >
-              <NativeSelectOption value="">
-                选择已上传的项目视频
-              </NativeSelectOption>
-              {choices.map((asset) => (
-                <NativeSelectOption key={asset.id} value={asset.id}>
-                  {asset.file_name ?? "项目视频"}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            {hasMore && !media.error && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={media.isValidating || locked || change.pending}
-                onClick={() => void media.setSize(media.size + 1)}
+    <section className="grid min-w-0 gap-4">
+      <div className={styles.surface}>
+        <h2 className={styles.heading}>转绘与后期</h2>
+        {writable && (
+          <div className={styles.videoForm}>
+            <Field>
+              <FieldLabel htmlFor="short-drama-video">
+                转绘源视频（MP4 / MOV，5–300 秒）
+              </FieldLabel>
+              <NativeSelect
+                id="short-drama-video"
+                value={selected.id}
+                onChange={(event) => setSelected({ id: event.target.value })}
+                disabled={locked || change.pending}
               >
-                加载更多视频
-              </Button>
-            )}
-          </Field>
-          <Field className="max-w-52">
-            <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
-            <NativeSelect
-              id="short-drama-market"
-              value={market}
-              disabled={locked || change.pending}
-              onChange={(event) => setMarket(event.target.value)}
-            >
-              {redrawMarkets.map(([value, label]) => (
-                <NativeSelectOption key={value} value={value}>
-                  {label}
+                <NativeSelectOption value="">
+                  选择已上传的项目视频
                 </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field className="max-w-sm">
-            <FieldLabel htmlFor="short-drama-style">转绘风格</FieldLabel>
-            <Input
-              id="short-drama-style"
-              value={style}
-              maxLength={200}
-              disabled={locked || change.pending}
-              onChange={(event) => setStyle(event.target.value)}
-              placeholder="如复古胶片、二维动画"
-            />
-          </Field>
-          <Button
-            variant="outline"
-            disabled={locked || change.pending}
-            onClick={() => setUpload(true)}
-          >
-            上传视频素材
-          </Button>
-          <Button
-            disabled={!source || locked || change.pending}
-            onClick={() => {
-              if (source) selectSource(source);
-            }}
-          >
-            准备转绘
-          </Button>
-        </div>
-      )}
-      {(media.error || restored.error) && (
-        <Alert role="alert">
-          <AlertDescription>
-            无法读取项目视频。{" "}
-            <Button
-              variant="outline"
-              onClick={() => {
-                void media.mutate();
-                void restored.mutate();
-              }}
-            >
-              重试
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
+                {choices.map((asset) => (
+                  <NativeSelectOption key={asset.id} value={asset.id}>
+                    {asset.file_name ?? "项目视频"}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              {hasMore && !media.error && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={media.isValidating || locked || change.pending}
+                  onClick={() => void media.setSize(media.size + 1)}
+                >
+                  加载更多视频
+                </Button>
+              )}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
+              <NativeSelect
+                id="short-drama-market"
+                value={market}
+                disabled={locked || change.pending}
+                onChange={(event) => setMarket(event.target.value)}
+              >
+                {redrawMarkets.map(([value, label]) => (
+                  <NativeSelectOption key={value} value={value}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="short-drama-style">转绘风格</FieldLabel>
+              <Input
+                id="short-drama-style"
+                value={style}
+                maxLength={200}
+                disabled={locked || change.pending}
+                onChange={(event) => setStyle(event.target.value)}
+                placeholder="如复古胶片、二维动画"
+              />
+            </Field>
+            <div className={styles.formActions}>
+              <Button
+                variant="outline"
+                disabled={locked || change.pending}
+                onClick={() => setUpload(true)}
+              >
+                上传视频素材
+              </Button>
+              <Button
+                disabled={!source || locked || change.pending}
+                onClick={() => {
+                  if (source) selectSource(source);
+                }}
+              >
+                准备转绘
+              </Button>
+            </div>
+          </div>
+        )}
+        {(media.error || restored.error) && (
+          <Alert role="alert">
+            <AlertDescription>
+              无法读取项目视频。{" "}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void media.mutate();
+                  void restored.mutate();
+                }}
+              >
+                重试
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
       {change.error && <FeedbackToast message={change.error} />}
       {draft && writable && (
         <RichGeneration

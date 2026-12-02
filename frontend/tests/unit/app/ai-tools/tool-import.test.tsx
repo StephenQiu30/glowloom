@@ -128,6 +128,12 @@ it("rejects a changed asset version and can retry the same selection", async () 
   );
   fireEvent.click(screen.getByRole("button", { name: "从资产库选择" }));
   const picker = screen.getByRole("dialog", { name: "资产库" });
+  const back = within(picker).getByRole("button", { name: "返回智能编辑" });
+  expect(document.activeElement).toBe(back);
+  fireEvent.click(back);
+  const libraryButton = screen.getByRole("button", { name: "从资产库选择" });
+  expect(document.activeElement).toBe(libraryButton);
+  fireEvent.click(libraryButton);
   expect(
     within(picker)
       .getAllByRole("tab")
@@ -145,6 +151,9 @@ it("rejects a changed asset version and can retry the same selection", async () 
   expect(within(picker).getByText("已选择 1 个素材")).toBeTruthy();
   fireEvent.click(confirm);
   expect(await screen.findByRole("img", { name: "参考图" })).toBeTruthy();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "更换素材" }),
+  );
   expect(previewLibraryMediaAsset).toHaveBeenCalledWith(
     { item_id: itemID, scope: "personal" },
     expect.objectContaining({ signal: expect.any(AbortSignal) }),

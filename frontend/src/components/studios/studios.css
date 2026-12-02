@@ -1,66 +1,7 @@
-.studio-workspace {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  margin-inline: auto;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.studio-composer {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 16px;
-  padding: clamp(12px, 2cqi, 24px);
-  border: 1px solid var(--creation-border);
-  border-radius: 24px;
-  background: var(--card);
-}
-
-.studio-composer-input,
-.studio-references,
-.studio-parameters,
-.studio-submit {
-  display: flex;
-  min-width: 0;
-  gap: 8px;
-}
-
-.studio-parameters,
-.studio-submit {
-  align-items: center;
-}
-
-.studio-parameters {
-  flex-wrap: wrap;
-  border-top: 1px solid var(--creation-border);
-  padding-top: 12px;
-}
-
-.studio-submit {
-  margin-inline-start: auto;
-}
-
-.studio-reference[data-slot="button"] {
-  min-height: 64px;
-  width: clamp(68px, 8cqi, 94px);
-  flex-shrink: 0;
-  white-space: normal;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-
-.studio-prompt-field {
-  flex: 1;
-}
-
-textarea.studio-prompt {
-  min-height: 105px;
-  resize: vertical;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
+[data-slot="tabs"]
+  .studio-gallery-tabs[data-slot="tabs-list"][data-variant="line"] {
+  height: auto;
+  overflow: visible;
 }
 
 .studio-template-grid {
@@ -71,17 +12,15 @@ textarea.studio-prompt {
 
 .studio-template-card {
   height: auto;
+  min-width: 0;
   padding: 0;
   align-items: stretch;
   justify-content: flex-start;
   font-weight: 400;
-  display: flex;
-  min-width: 0;
   flex-direction: column;
   gap: 8px;
   text-align: start;
   border-radius: var(--radius-panel);
-  cursor: pointer;
 }
 
 .studio-template-card[aria-pressed="true"] .studio-template-cover {
@@ -92,41 +31,22 @@ textarea.studio-prompt {
 .studio-template-cover {
   position: relative;
   width: 100%;
-  aspect-ratio: 16/9;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--radius-panel);
   background: var(--muted);
 }
 
-.studio-workspace > section {
-  margin-block-start: clamp(4px, 1.5cqi, 20px);
-}
-
-@container product-content (width < 700px) {
-  .studio-composer-input {
-    flex-direction: column;
-  }
-  .studio-references {
-    flex-wrap: wrap;
-  }
-}
-
-@media (max-width: 767px) {
-  textarea.studio-prompt {
-    font-size: 16px;
-  }
-
+@container product-content (width < 42rem) {
   .studio-template-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
+}
 
-  .studio-submit {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .studio-workspace :is([data-slot="button"], [data-slot="select-trigger"]) {
-    min-height: var(--ui-control-size-touch);
+@media (max-width: 767px) {
+  .studio-template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
 }

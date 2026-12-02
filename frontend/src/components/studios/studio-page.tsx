@@ -4,14 +4,25 @@ import { useId, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import Link from "next/link";
-import { Plus, X } from "lucide-react";
-import { PageHeader } from "@/components/layout/page-header";
+import { cn } from "cn";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Paintbrush,
+  Plus,
+  ShoppingBag,
+  UserRound,
+  X,
+} from "lucide-react";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import type { ComposerSession } from "@/components/generation/composer-session";
+import { InputGroupText } from "@/components/ui/input-group";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
+import { StudioComposerCard, StudioEntry } from "./studio-entry";
+import { StudioPrompt } from "./studio-prompt";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
-import { Field, FieldLabel } from "@/components/ui/field";
 import { ContentState } from "@/components/layout/content-state";
 import {
   Select,
@@ -62,6 +73,12 @@ const marketingTemplates = [
   { title: "香氛广告", image: "amber-perfume", category: "创意广告" },
   { title: "柑橘静物", image: "citrus-still-life", category: "社媒营销" },
 ];
+const referenceTile =
+  "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-2 @2xl:min-h-0";
+const marketingSources = [
+  { label: "商品", icon: ShoppingBag },
+  { label: "角色", icon: UserRound },
+] as const;
 const marketingTools = [
   "视频复刻",
   "商品替换",
@@ -137,7 +154,7 @@ function StudioWorkspace({
   const marketing = kind === "marketing";
   const promptID = useId();
   const styleTrigger = useRef<HTMLButtonElement>(null);
-  const [prompt, setPrompt] = useState("");
+  const editor = useRef<ComposerSession>(null);
   const [style, setStyle] = useState("");
   const [styleOpen, setStyleOpen] = useState(false);
   const [source, setSource] = useState<string | null>(null);
@@ -163,140 +180,165 @@ function StudioWorkspace({
   }
   return (
     <PageLayout screen={marketing ? "marketing-studio" : "motion-studio"}>
-      <div className="studio-workspace">
-        <PageHeader
-          title={marketing ? "营销工作室" : "动效工作室"}
-          hideTitle
-          className="studio-heading"
+      <div className="flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10">
+        <StudioEntry
+          id={`${promptID}-title`}
+          title={marketing ? "聊聊你的营销创意" : "聊聊你的动效创意"}
         >
-          <Button variant="secondary" asChild>
-            <Link
-              href={
-                marketing ? "/assets?view=marketing" : "/assets?view=motion"
-              }
-            >
-              查看资产
-            </Link>
-          </Button>
-        </PageHeader>
-        <form
-          className="studio-composer"
-          onSubmit={(event) => event.preventDefault()}
-        >
-          <div className="studio-composer-input">
-            <div className="studio-references">
-              <Button
-                ref={styleTrigger}
-                type="button"
-                variant="ghost"
-                className="studio-reference"
-                onClick={() => setStyleOpen(true)}
-                aria-label="选择参考风格"
+          <StudioComposerCard
+            media={
+              <div
+                className={
+                  marketing
+                    ? "grid grid-cols-3 gap-2 @2xl:h-46 @2xl:auto-rows-fr @2xl:grid-cols-1"
+                    : undefined
+                }
               >
-                {style || "参考风格"}
-              </Button>
-              {marketing &&
-                ["商品", "角色"].map((target) => (
+                <Button
+                  ref={styleTrigger}
+                  type="button"
+                  variant="ghost"
+                  className={cn(referenceTile, !marketing && "@2xl:h-46")}
+                  onClick={() => setStyleOpen(true)}
+                  aria-label={style ? `选择参考风格：${style}` : "选择参考风格"}
+                >
+                  <Paintbrush aria-hidden="true" />
+                  <span className="max-w-full truncate">
+                    {style || "参考风格"}
+                  </span>
+                </Button>
+                {marketing &&
+                  marketingSources.map(({ label, icon: Icon }) => {
+                    const name = references[label]?.file_name;
+                    return (
+                      <Button
+                        key={label}
+                        type="button"
+                        variant="ghost"
+                        className={referenceTile}
+                        onClick={() => chooseSource(label)}
+                        aria-label={name ? `更换${label}：${name}` : label}
+                      >
+                        <Icon aria-hidden="true" />
+                        <span className="max-w-full truncate" title={name}>
+                          {name || label}
+                        </span>
+                      </Button>
+                    );
+                  })}
+              </div>
+            }
+            footer={
+              <>
+                <ToolbarGroup
+                  appearance="plain"
+                  separated
+                  className="min-w-0 flex-wrap"
+                  aria-label="创作参数"
+                >
                   <Button
-                    key={target}
                     type="button"
                     variant="ghost"
-                    className="studio-reference"
-                    onClick={() => chooseSource(target)}
+                    onClick={() => chooseSource("参考内容")}
                   >
-                    {references[target]?.file_name || target}
+                    <Plus aria-hidden="true" data-icon="inline-start" />
+                    参考内容
                   </Button>
-                ))}
-            </div>
-            <Field className="studio-prompt-field">
-              <FieldLabel htmlFor={promptID} className="sr-only">
-                提示词
-              </FieldLabel>
-              <Textarea
-                id={promptID}
-                className="studio-prompt"
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                placeholder={
-                  marketing ? "描述想创作的营销视频" : "描述你想制作的动效"
-                }
-              />
-            </Field>
-          </div>
-          <div className="studio-parameters">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => chooseSource("参考内容")}
-            >
-              <Plus aria-hidden="true" data-icon="inline-start" />
-              参考内容
-            </Button>
-            <Parameter
-              label="画幅"
-              value={ratio}
-              values={["16:9", "9:16", "1:1"]}
-              onChange={setRatio}
+                  <Parameter
+                    label="画幅"
+                    value={ratio}
+                    values={["16:9", "9:16", "1:1"]}
+                    onChange={setRatio}
+                  />
+                  <Parameter
+                    label="时长"
+                    value={duration}
+                    values={["5s", "10s", "15s"]}
+                    onChange={setDuration}
+                  />
+                </ToolbarGroup>
+                <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
+                  <InputGroupText id={`${promptID}-availability`}>
+                    生成暂未开放
+                  </InputGroupText>
+                  <Button
+                    type="button"
+                    size="icon"
+                    className="size-10 rounded-full"
+                    disabled
+                    aria-label="生成"
+                    aria-describedby={`${promptID}-availability`}
+                  >
+                    <ArrowUp aria-hidden="true" />
+                  </Button>
+                </Toolbar>
+                {Object.entries(references).length > 0 && (
+                  <Toolbar
+                    className="basis-full flex-wrap"
+                    role="group"
+                    aria-label="已选参考内容"
+                  >
+                    {Object.entries(references).map(([target, media]) => (
+                      <Button
+                        key={target}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="max-w-full"
+                        onClick={() =>
+                          setReferences((current) =>
+                            Object.fromEntries(
+                              Object.entries(current).filter(
+                                ([key]) => key !== target,
+                              ),
+                            ),
+                          )
+                        }
+                        aria-label={`移除${target} ${media.file_name}`}
+                      >
+                        <span
+                          className="max-w-48 min-w-0 truncate"
+                          title={media.file_name}
+                        >
+                          {target} · {media.file_name}
+                        </span>
+                        <X aria-hidden="true" data-icon="inline-end" />
+                      </Button>
+                    ))}
+                  </Toolbar>
+                )}
+              </>
+            }
+          >
+            <StudioPrompt
+              onEditorChange={(session) => {
+                editor.current = session;
+              }}
+              label="提示词"
+              placeholder={
+                marketing ? "描述想创作的营销视频" : "描述你想制作的动效"
+              }
             />
-            <Parameter
-              label="时长"
-              value={duration}
-              values={["5s", "10s", "15s"]}
-              onChange={setDuration}
-            />
-            <div className="studio-submit">
-              <span
-                id={`${promptID}-availability`}
-                className="text-sm text-muted-foreground"
-              >
-                生成暂未开放
-              </span>
-              <Button
-                type="submit"
-                disabled
-                aria-describedby={`${promptID}-availability`}
-              >
-                生成
-              </Button>
-            </div>
-          </div>
-          {Object.entries(references).length > 0 && (
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-label="已选参考内容"
-            >
-              {Object.entries(references).map(([target, media]) => (
-                <Button
-                  key={target}
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setReferences((current) =>
-                      Object.fromEntries(
-                        Object.entries(current).filter(
-                          ([key]) => key !== target,
-                        ),
-                      ),
-                    )
-                  }
-                  aria-label={`移除${target} ${media.file_name}`}
-                >
-                  <span className="max-w-48 truncate">
-                    {target} · {media.file_name}
-                  </span>
-                  <X />
-                </Button>
-              ))}
-            </div>
-          )}
-        </form>
+          </StudioComposerCard>
+        </StudioEntry>
         <section aria-labelledby={`${promptID}-templates`} className="min-w-0">
-          <div className="workspace-section-heading">
-            <h2 id={`${promptID}-templates`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id={`${promptID}-templates`}
+              className="text-section font-medium"
+            >
               {marketing ? "创作模板" : "参考风格"}
             </h2>
+            <Button asChild variant="ghost" size="sm">
+              <Link
+                href={
+                  marketing ? "/assets?view=marketing" : "/assets?view=motion"
+                }
+              >
+                查看资产{" "}
+                <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+              </Link>
+            </Button>
           </div>
           <Tabs
             value={category}
@@ -305,10 +347,15 @@ function StudioWorkspace({
           >
             <TabsList
               variant="line"
+              className="studio-gallery-tabs w-full flex-wrap"
               aria-label={marketing ? "营销模板分类" : "参考风格分类"}
             >
               {categories.map((value) => (
-                <TabsTrigger key={value} value={value}>
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="min-h-9 flex-none max-md:min-h-11"
+                >
                   {value}
                 </TabsTrigger>
               ))}
@@ -327,7 +374,9 @@ function StudioWorkspace({
                       className="studio-template-card"
                       onClick={() => {
                         setStyle(item.title);
-                        document.getElementById(promptID)?.focus();
+                        editor.current?.editor.commands.focus(undefined, {
+                          scrollIntoView: false,
+                        });
                       }}
                       aria-pressed={style === item.title}
                     >
@@ -349,21 +398,26 @@ function StudioWorkspace({
         </section>
         {marketing && (
           <section aria-labelledby={`${promptID}-tools`}>
-            <div className="workspace-section-heading">
-              <h2 id={`${promptID}-tools`}>营销工具</h2>
-            </div>
-            <div className="flex flex-wrap gap-2">
+            <h2
+              id={`${promptID}-tools`}
+              className="mb-3 text-section font-medium"
+            >
+              营销工具
+            </h2>
+            <Toolbar className="flex-wrap">
               {marketingTools.map((title) => (
                 <Button
                   key={title}
                   type="button"
-                  variant="secondary"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full px-3"
                   onClick={() => setTool(title)}
                 >
                   {title}
                 </Button>
               ))}
-            </div>
+            </Toolbar>
           </section>
         )}
       </div>

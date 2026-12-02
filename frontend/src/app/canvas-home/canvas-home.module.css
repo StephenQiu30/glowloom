@@ -25,29 +25,6 @@
   text-align: center;
   text-wrap: balance;
 }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .accent {
-    color: transparent;
-    background-image: linear-gradient(
-      110deg,
-      var(--foreground) 35%,
-      color-mix(in srgb, var(--foreground) 46%, var(--atmosphere-glow)),
-      var(--foreground) 65%
-    );
-    background-size: 320% 100%;
-    background-clip: text;
-    animation: title-light calc(4 * var(--ui-motion-duration-emphasis))
-      ease-in-out;
-  }
-}
-@keyframes title-light {
-  from {
-    background-position: 100% center;
-  }
-  to {
-    background-position: 0% center;
-  }
-}
 @media (width < 48rem) {
   .page {
     padding-block-start: var(--ui-control-size-standard);

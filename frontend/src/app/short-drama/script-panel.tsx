@@ -1,4 +1,6 @@
 "use client";
+
+import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -71,6 +73,7 @@ export function ScriptPanel({
   generatedText,
   initialInput,
   onConsumed,
+  onOpenEpisodes,
   onPrepareCards,
   initialExcerpt,
   onChange,
@@ -87,6 +90,7 @@ export function ScriptPanel({
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
+  onOpenEpisodes?: () => void;
   onPrepareCards?: (method: string, text: string, pin: ScriptExcerpt) => void;
 }) {
   const id = useId();
@@ -279,22 +283,23 @@ export function ScriptPanel({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className={styles.scriptGrid}>
       {writable && (
         <form
-          className="flex flex-col gap-4"
+          className={styles.surface}
           onSubmit={(event) => {
             event.preventDefault();
             save();
           }}
         >
-          <h2 className="font-semibold">上传剧本</h2>
+          <h2 className={styles.heading}>上传剧本</h2>
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor={id + "-file"}>上传文件</FieldLabel>
               <Input
                 ref={fileInput}
                 id={id + "-file"}
+                className={styles.fileInput}
                 type="file"
                 accept=".txt,.docx,.md"
                 disabled={write.locked}
@@ -392,8 +397,20 @@ export function ScriptPanel({
           </Button>
         </form>
       )}
-      <section className="flex min-w-0 flex-col gap-4">
-        <h2 className="font-semibold">剧本来源</h2>
+      <section className={styles.surface}>
+        <div className={styles.sectionHeader}>
+          <h2 className={styles.heading}>剧本来源</h2>
+          {headVersion && onOpenEpisodes && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={write.locked}
+              onClick={onOpenEpisodes}
+            >
+              查看分集
+            </Button>
+          )}
+        </div>
         {initialExcerpt && (
           <p className="text-sm text-muted-foreground">
             正在查看此次制作引用的剧本版本。
@@ -437,15 +454,17 @@ export function ScriptPanel({
               </Button>
             ),
         )}
-        <PageSizeSelect
-          value={pageSize}
-          label="剧本来源每页数量"
-          onChange={(size) => {
-            setSourcePage(0);
-            setPageSize(size);
-          }}
-          disabled={sources.isLoading}
-        />
+        {Boolean(sources.data?.items?.length || sourcePage) && (
+          <PageSizeSelect
+            value={pageSize}
+            label="剧本来源每页数量"
+            onChange={(size) => {
+              setSourcePage(0);
+              setPageSize(size);
+            }}
+            disabled={sources.isLoading}
+          />
+        )}
         {sourcePage > 0 && (
           <Button variant="ghost" onClick={() => setSourcePage(0)}>
             返回首批来源
@@ -530,7 +549,9 @@ export function ScriptPanel({
               )}
           </div>
         )}
-        <h2 className="font-semibold">文件导入记录</h2>
+        {Boolean(imports.data?.items?.length || imports.error) && (
+          <h2 className={styles.heading}>文件导入记录</h2>
+        )}
         {imports.error && (
           <Alert role="alert">
             <AlertDescription>无法读取文件导入记录。</AlertDescription>

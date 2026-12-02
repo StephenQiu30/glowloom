@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, FileImage, Upload, Video } from "lucide-react";
 import { cn } from "cn";
 import { previewLibraryMediaAsset } from "@/api/media";
@@ -50,6 +50,19 @@ export function ToolImportDialog({
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const primaryAction = useRef<HTMLButtonElement>(null);
+  const libraryAction = useRef<HTMLButtonElement>(null);
+  const pane = picking ? "library" : source ? "preview" : "import";
+  const previousPane = useRef(pane);
+  useLayoutEffect(() => {
+    if (previousPane.current === pane) return;
+    const action =
+      pane === "import" && previousPane.current === "library"
+        ? libraryAction
+        : primaryAction;
+    previousPane.current = pane;
+    action.current?.focus();
+  }, [pane]);
   const previewRequest = useRef<AbortController | null>(null);
   const localURL = source?.local ? source.url : undefined;
   useEffect(
@@ -136,8 +149,8 @@ export function ToolImportDialog({
     >
       <DialogContent
         className={cn(
-          "max-h-dialog overflow-y-auto",
-          picking ? "sm:max-w-2xl" : "sm:max-w-[27.5rem]",
+          "max-h-dialog w-[calc(100%_-_--spacing(8))] overflow-y-auto",
+          picking ? "sm:max-w-2xl" : "sm:max-w-md",
         )}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
@@ -153,6 +166,7 @@ export function ToolImportDialog({
         {picking && actorID ? (
           <>
             <Button
+              ref={primaryAction}
               variant="ghost"
               size="sm"
               onClick={backToImport}
@@ -193,6 +207,7 @@ export function ToolImportDialog({
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   <span className="truncate text-sm">{source.title}</span>
                   <Button
+                    ref={primaryAction}
                     variant="ghost"
                     size="sm"
                     onClick={() => {
@@ -215,11 +230,16 @@ export function ToolImportDialog({
               >
                 <p className="text-sm font-medium">将文件拖至此处添加</p>
                 <div className="flex flex-wrap justify-center gap-2">
-                  <Button size="sm" onClick={() => input.current?.click()}>
+                  <Button
+                    ref={primaryAction}
+                    size="sm"
+                    onClick={() => input.current?.click()}
+                  >
                     <Upload data-icon="inline-start" />
                     从本地上传
                   </Button>
                   <Button
+                    ref={libraryAction}
                     size="sm"
                     variant="secondary"
                     onClick={() => {

@@ -1,8 +1,8 @@
 .tool-directory {
   --tools-inset-start: calc(var(--layout-content-x) + var(--spacing) * 2);
-  --tools-inset-end: calc(var(--spacing) * 4);
+  --tools-inset-end: var(--secondary-tab-gap);
   --tools-gap: calc(var(--spacing) * 4);
-  --tools-hero-top: var(--home-hero-top);
+  --tools-hero-top: calc(var(--spacing) * 20);
   --tools-hero-gap: calc(var(--spacing) * 4);
   --tools-columns: 4;
   position: relative;
@@ -22,6 +22,10 @@
   text-wrap: balance;
 }
 
+/* Keep short filtered results at the dock while the user is browsing there. */
+.tool-directory [data-slot="tabs"]:has(> [data-at-header]) {
+  min-block-size: var(--category-scrollport-height);
+}
 .tool-directory-navigation [data-slot="tabs-list"] {
   display: flex;
   gap: var(--secondary-tab-gap);
@@ -36,7 +40,7 @@
   flex: none;
   min-width: calc(var(--spacing) * 16);
   min-height: var(--ui-control-size-default);
-  padding-inline: var(--secondary-tab-padding-inline);
+  padding-inline: var(--ui-tab-padding-inline);
   border: 0;
   border-radius: var(--radius-full, 100vmax);
   color: var(--muted-foreground);
@@ -64,7 +68,7 @@
   color: var(--foreground);
   font-size: var(--ui-text-control);
   font-weight: var(--font-weight-medium);
-  line-height: var(--ui-leading-control);
+  line-height: calc(var(--ui-leading-section) + var(--spacing));
 }
 .tool-directory-grid {
   display: grid;
@@ -83,6 +87,10 @@
   border-radius: var(--radius-2xl);
   text-align: start;
   white-space: normal;
+  scroll-margin-block-start: calc(
+    var(--product-floating-inset) + var(--ui-control-size-touch) +
+      var(--tools-gap)
+  );
 }
 .tool-directory-card-action:focus-visible {
   outline: thin solid var(--ring);
@@ -117,6 +125,28 @@
     transform: scale(var(--ui-motion-scale-cover));
   }
 }
+.tool-directory-use {
+  position: absolute;
+  inset-inline-end: calc(var(--spacing) * 3);
+  inset-block-end: calc(var(--spacing) * 3);
+  padding: var(--spacing) calc(var(--spacing) * 3);
+  border-radius: var(--radius-control);
+  background: var(--tool-card-action-bg);
+  color: var(--tool-card-action-fg);
+  font-size: var(--ui-text-caption);
+  line-height: var(--ui-leading-control);
+  opacity: 0;
+  transition: opacity var(--ui-motion-duration-layout) var(--ui-motion-ease);
+  pointer-events: none;
+}
+.tool-directory-card-action:focus-visible .tool-directory-use {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tool-directory-card-action:hover .tool-directory-use {
+    opacity: 1;
+  }
+}
 .tool-directory-card-body[data-slot="card-header"] {
   display: grid;
   gap: var(--spacing);
@@ -130,13 +160,14 @@
   min-width: 0;
 }
 .tool-directory-title-row [data-slot="badge"] {
-  height: auto;
-  padding-inline: var(--spacing);
+  height: calc(var(--spacing) * 4);
+  padding: 0 var(--spacing);
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--tool-badge-new-bg);
   color: var(--tool-badge-new-fg);
-  font-size: var(--ui-text-caption);
+  font-size: calc(var(--spacing) * 2.25);
+  line-height: 1;
   font-weight: var(--font-weight-normal);
 }
 .tool-directory-card-title,
@@ -148,13 +179,13 @@
 .tool-directory-card-title[data-slot="card-title"] {
   font-size: var(--ui-text-prompt);
   font-weight: var(--font-weight-medium);
-  line-height: var(--ui-leading-control);
+  line-height: var(--ui-leading-section);
 }
 .tool-directory-card-description[data-slot="card-description"] {
   color: var(--muted-foreground);
   font-size: var(--ui-text-caption);
   font-weight: var(--font-weight-normal);
-  line-height: var(--ui-leading-caption);
+  line-height: var(--ui-leading-control);
 }
 
 @container product-content (width >= 96rem) {

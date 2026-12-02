@@ -1,4 +1,7 @@
 "use client";
+
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
+import styles from "./project-workspace.module.css";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
@@ -32,14 +35,21 @@ const kinds = [
   { id: "prop", label: "道具" },
 ] as const;
 type Kind = (typeof kinds)[number]["id"];
+export type ProductionAssetTab = Kind | "media";
 
 export function ProductionAssets({
+  active,
+  tab,
+  onTabChange,
   projectID,
   owner,
   writable,
   canvas,
   onLock,
 }: {
+  active: boolean;
+  tab: ProductionAssetTab;
+  onTabChange: (tab: ProductionAssetTab) => void;
   projectID: string;
   owner: string;
   writable: boolean;
@@ -49,24 +59,37 @@ export function ProductionAssets({
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors.at(-1);
-  const [tab, setTab] = useState<Kind | "media">("media");
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<string>();
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const [drafts, setDrafts] = useState<
+    Partial<Record<Kind, { name: string; description: string }>>
+  >({});
+  const draft = tab === "media" ? undefined : drafts[tab];
+  const { name = "", description = "" } = draft ?? {};
+  function editDraft(
+    kind: Kind,
+    change: { name?: string; description?: string },
+  ) {
+    setDrafts((current) => ({
+      ...current,
+      [kind]: { name: "", description: "", ...current[kind], ...change },
+    }));
+  }
   const write = useScriptWrite();
   useEffect(() => {
     onLock(write.locked);
     return () => onLock(false);
   }, [onLock, write.locked]);
   const media = useSWR(
-    tab === "media"
+    active && tab === "media"
       ? [owner, projectID, "production-media", pageSize, cursor]
       : null,
     () => listMediaAssets({ pid: projectID, limit: pageSize, cursor }),
   );
   const entities = useSWR(
-    tab !== "media" ? [owner, projectID, "production-assets", tab] : null,
+    active && tab !== "media"
+      ? [owner, projectID, "production-assets", tab]
+      : null,
     () => listBibleEntries({ pid: projectID, kind: tab as Kind }),
   );
   function create(kind: Kind) {
@@ -84,16 +107,15 @@ export function ProductionAssets({
       if (!isProjectID(receipt.entry_id) || receipt.kind !== kind)
         throw new RequestError("invalid_receipt");
       if (signal.aborted) return;
-      setName("");
-      setDescription("");
+      editDraft(kind, { name: "", description: "" });
       void entities.mutate();
     });
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">制作资产库</h2>
+    <section className={styles.surface}>
+      <header className={styles.sectionHeader}>
+        <h2 className={styles.heading}>制作资产库</h2>
         <div className="flex flex-wrap gap-2">
           {writable && (
             <Button variant="outline" onClick={() => setUpload(true)}>
@@ -108,22 +130,21 @@ export function ProductionAssets({
       <Tabs
         value={tab}
         onValueChange={(value) => {
-          if (!write.locked) {
-            setTab(value as Kind | "media");
-            setName("");
-          }
+          if (!write.locked) onTabChange(value as ProductionAssetTab);
         }}
       >
-        <TabsList variant="line" aria-label="制作资产分类">
-          <TabsTrigger value="media" disabled={write.locked}>
-            项目素材
-          </TabsTrigger>
-          {kinds.map(({ id, label }) => (
-            <TabsTrigger key={id} value={id} disabled={write.locked}>
-              {label}
+        <OverflowNavigation label="制作资产分类">
+          <TabsList variant="line" aria-label="制作资产分类">
+            <TabsTrigger value="media" disabled={write.locked}>
+              项目素材
             </TabsTrigger>
-          ))}
-        </TabsList>
+            {kinds.map(({ id, label }) => (
+              <TabsTrigger key={id} value={id} disabled={write.locked}>
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </OverflowNavigation>
         <TabsContent value="media">
           {media.error && (
             <Alert role="alert">
@@ -208,13 +229,13 @@ export function ProductionAssets({
           <TabsContent key={id} value={id}>
             {writable && (
               <form
-                className="mb-4 flex flex-wrap items-end gap-2"
+                className={styles.assetForm}
                 onSubmit={(event) => {
                   event.preventDefault();
                   create(id);
                 }}
               >
-                <Field className="max-w-sm">
+                <Field>
                   <FieldLabel htmlFor={`asset-name-${id}`}>
                     {label}名称
                   </FieldLabel>
@@ -223,17 +244,21 @@ export function ProductionAssets({
                     maxLength={80}
                     value={name}
                     disabled={write.locked}
-                    onChange={(event) => setName(event.target.value)}
+                    onChange={(event) =>
+                      editDraft(id, { name: event.target.value })
+                    }
                   />
                 </Field>
-                <Field className="max-w-sm">
+                <Field>
                   <FieldLabel htmlFor={`asset-description-${id}`}>
                     外观设定
                   </FieldLabel>
                   <Input
                     id={`asset-description-${id}`}
                     value={description}
-                    onChange={(e) => setDescription(e.target.value)}
+                    onChange={(e) =>
+                      editDraft(id, { description: e.target.value })
+                    }
                     disabled={write.locked}
                   />
                 </Field>
@@ -332,6 +357,6 @@ export function ProductionAssets({
           }}
         />
       )}
-    </div>
+    </section>
   );
 }

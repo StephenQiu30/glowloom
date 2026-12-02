@@ -7,13 +7,22 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata = { title: "3D渲染插件 · 织光" };
 
-export default function Page() {
+export default async function Page({
+  searchParams,
+}: PageProps<"/ai-tools/3d-render-plugin">) {
+  const { category } = await searchParams;
+  const query =
+    category === "精选" || category === "镜头与动态"
+      ? `?${new URLSearchParams({ category })}`
+      : "";
+  const returnHref = `/ai-tools${query}#ai-tool-3d-render-plugin`;
+
   return (
     <PageLayout screen="ai-tools" hideSearch>
       <section className="flex w-full max-w-3xl flex-col gap-(--layout-gap)">
         <PageHeader title="3D渲染插件">
           <Button variant="ghost" asChild>
-            <Link href="/ai-tools">返回 AI工具</Link>
+            <Link href={returnHref}>返回 AI工具</Link>
           </Button>
         </PageHeader>
         <div className="grid gap-4 sm:grid-cols-2">

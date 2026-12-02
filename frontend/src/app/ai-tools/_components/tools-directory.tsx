@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import {
@@ -46,20 +47,39 @@ const allSections = [
 const tabs = ["全部", ...categories.map(({ name }) => name)];
 
 export function ToolsDirectory() {
-  const [active, setActive] = useState("全部");
+  const category = useSearchParams().get("category");
+  const active = category && tabs.includes(category) ? category : "全部";
   const categoryGroup = useRef<HTMLDivElement>(null);
   const { launch, locked, dialog } = useToolLauncher();
 
+  useEffect(() => {
+    const target = document.getElementById(window.location.hash.slice(1));
+    if (
+      target &&
+      categoryGroup.current?.contains(target) &&
+      target.matches(".tool-directory-card-action")
+    ) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    }
+  }, [active]);
+
   function selectCategory(name: string) {
+    const url = new URL(window.location.href);
+    if (name === "全部") url.searchParams.delete("category");
+    else url.searchParams.set("category", name);
+    url.hash = "";
+    window.history.replaceState(null, "", url);
     scrollToCategoryStart(categoryGroup.current);
-    setActive(name);
   }
 
   return (
     <PageLayout screen="ai-tools" fullBleed>
       <div className="tool-directory">
         <TopAtmosphere scrollFade />
-        <h1 className="tool-directory-heading">创作所需 一应俱全</h1>
+        <h1 className="tool-directory-heading">
+          <span className="top-atmosphere-keyword">创作</span>所需 一应俱全
+        </h1>
         <Tabs
           ref={categoryGroup}
           value={active}
@@ -84,23 +104,35 @@ export function ToolsDirectory() {
                 : tab === "精选"
                   ? [featured]
                   : categories.filter(({ name }) => tab === name)
-              ).map(({ name, tools }) => (
+              ).map(({ name, tools }, sectionIndex) => (
                 <section
                   key={name}
                   aria-label={name}
                   className="tool-directory-section"
                 >
-                  <h2 className="tool-directory-section-title">{name}</h2>
+                  {tab === "全部" && (
+                    <h2 className="tool-directory-section-title">{name}</h2>
+                  )}
                   <ul className="tool-directory-grid">
-                    {tools.map((tool) => {
-                      const titleID = `ai-tool-${tool.id}`;
+                    {tools.map((tool, index) => {
+                      const cardID = `ai-tool-${tool.id}`;
+                      const titleID = `${cardID}-title`;
                       const descID = `${titleID}-description`;
                       const card = (
                         <Card className="tool-directory-card ring-0">
                           <CardContent className="tool-directory-cover">
                             <div className="tool-directory-cover-inner">
-                              <ToolCover tool={tool} />
+                              <ToolCover
+                                tool={tool}
+                                eager={sectionIndex === 0 && index === 0}
+                              />
                             </div>
+                            <span
+                              className="tool-directory-use"
+                              aria-hidden="true"
+                            >
+                              去使用
+                            </span>
                           </CardContent>
                           <CardHeader className="tool-directory-card-body">
                             <div className="tool-directory-title-row">
@@ -128,7 +160,21 @@ export function ToolsDirectory() {
                         <li key={tool.id} className="min-w-0">
                           {"href" in tool ? (
                             <Link
-                              href={tool.href}
+                              id={cardID}
+                              onNavigate={() => {
+                                const url = new URL(window.location.href);
+                                url.hash = cardID;
+                                window.history.replaceState(null, "", url);
+                              }}
+                              href={
+                                tool.id === "3d-render-plugin" &&
+                                active !== "全部"
+                                  ? {
+                                      pathname: tool.href,
+                                      query: { category: active },
+                                    }
+                                  : tool.href
+                              }
                               aria-labelledby={titleID}
                               aria-describedby={descID}
                               className="tool-directory-card-action"
@@ -137,6 +183,7 @@ export function ToolsDirectory() {
                             </Link>
                           ) : (
                             <Button
+                              id={cardID}
                               variant="ghost"
                               type="button"
                               aria-haspopup="dialog"
