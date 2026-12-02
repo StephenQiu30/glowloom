@@ -6,7 +6,10 @@ import {
 } from '../business/approval.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { sql, type Kysely, type Transaction } from 'kysely';
-import { temporalWorkflowId } from '../temporal/contracts.js';
+import {
+  temporalWorkflowId,
+  type DeclinedAction,
+} from '../temporal/contracts.js';
 import type { AgentDatabase, RunStatus } from '../database/schema.js';
 import { runIdentifier } from '../business/run-identity.js';
 import {
@@ -51,6 +54,16 @@ function cursorSequence(cursor: string): string {
 }
 
 type StoreTransaction = Transaction<AgentDatabase>;
+
+interface RunTransitionOptions {
+  temporal?: boolean;
+  expired?: boolean;
+  errorCode?: string | null;
+  expectedErrorCode?: string;
+  assistantText?: string;
+  appliedDecisionId?: string;
+}
+
 export interface TemporalDispatch {
   kind: 'run' | 'control';
   subject_id: string;
@@ -62,6 +75,19 @@ async function enqueueTemporal(trx: StoreTransaction, task: TemporalDispatch) {
     .insertInto('agent.recovery_backoff')
     .values({ ...task, attempts: 0, code: 'temporal_dispatch' })
     .execute();
+}
+
+async function markDecisionApplied(
+  trx: StoreTransaction,
+  runId: string,
+  decisionId: string,
+): Promise<void> {
+  await trx
+    .updateTable('agent.service_control_inbox')
+    .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
+    .where('root_run_id', '=', runId)
+    .where('decision_id', '=', decisionId)
+    .executeTakeFirstOrThrow();
 }
 
 async function insertEvent(
@@ -730,9 +756,11 @@ export class SessionStore {
       .execute();
   }
 
-  async recordDecision(
-    input: ApplyDecisionInput,
-  ): Promise<{ deduplicated: boolean; workflowRunId: string | null }> {
+  async recordDecision(input: ApplyDecisionInput): Promise<{
+    deduplicated: boolean;
+    workflowRunId: string | null;
+    stopEvents?: RunEvent[];
+  }> {
     if (
       !z.uuid().safeParse(input.decisionId).success ||
       !Number.isSafeInteger(input.authorizationRevision) ||
@@ -804,41 +832,59 @@ export class SessionStore {
             'Decision ID reused with different payload',
           );
         }
-        return { deduplicated: true, workflowRunId: run.workflow_run_id };
       }
 
-      const settledStop =
-        run.workflow_run_id === temporalWorkflowId(run.id) &&
-        isTerminalStatus(run.status) &&
-        (input.action === 'stop' || input.action === 'cancel');
+      const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
+      const stopping = input.action === 'stop' || input.action === 'cancel';
+      const terminal = isTerminalStatus(run.status);
+      if (!existing) {
+        await trx
+          .insertInto('agent.service_control_inbox')
+          .values({
+            decision_id: input.decisionId,
+            root_run_id: run.id,
+            authorization_revision: input.authorizationRevision,
+            content_hash: contentHash,
+            input: input.payload,
+            receipt: {
+              accepted: true,
+              action: input.action,
+              ...(temporal && stopping && terminal ? { applied: true } : {}),
+            },
+          })
+          .execute();
 
-      await trx
-        .insertInto('agent.service_control_inbox')
-        .values({
-          decision_id: input.decisionId,
-          root_run_id: input.runId,
-          authorization_revision: input.authorizationRevision,
-          content_hash: contentHash,
-          input: input.payload,
-          receipt: {
-            accepted: true,
-            action: input.action,
-            ...(settledStop ? { applied: true } : {}),
-          },
-        })
-        .execute();
-
-      if (
-        run.workflow_run_id === temporalWorkflowId(run.id) &&
-        !isTerminalStatus(run.status)
-      ) {
-        await enqueueTemporal(trx, {
-          kind: 'control',
-          subject_id: input.decisionId,
-          root_run_id: run.id,
-        });
+        if (temporal && !terminal) {
+          await enqueueTemporal(trx, {
+            kind: 'control',
+            subject_id: input.decisionId,
+            root_run_id: run.id,
+          });
+        }
       }
-      return { deduplicated: false, workflowRunId: run.workflow_run_id };
+
+      const recorded = {
+        deduplicated: Boolean(existing),
+        workflowRunId: run.workflow_run_id,
+      };
+      if (temporal || !stopping) return recorded;
+      if (existing?.receipt?.applied) return { ...recorded, stopEvents: [] };
+
+      // Older workers may have committed only the inbox row before stopping.
+      if (terminal) {
+        await markDecisionApplied(trx, run.id, input.decisionId);
+        return { ...recorded, stopEvents: [] };
+      }
+      const stopEvents = await this.transitionRunInTransaction(
+        trx,
+        run.id,
+        [run.status],
+        'cancelled',
+        'run.cancelled',
+        { decision_id: input.decisionId },
+        { appliedDecisionId: input.decisionId },
+      );
+      return { ...recorded, stopEvents };
     });
   }
 
@@ -1005,8 +1051,8 @@ export class SessionStore {
     };
   }
 
-  async temporalDecision(runId: string, decisionId: string) {
-    const row = await this.db
+  async temporalDecision(runId: string, decisionId: string, db = this.db) {
+    const row = await db
       .selectFrom('agent.service_control_inbox as c')
       .innerJoin('agent.service_runs as r', 'r.id', 'c.root_run_id')
       .select(['c.receipt', 'c.input', 'c.authorization_revision'])
@@ -1038,6 +1084,42 @@ export class SessionStore {
       : undefined;
   }
 
+  async finishDeclinedRun(
+    runId: string,
+    decisionId: string,
+    action: DeclinedAction,
+  ): Promise<RunEvent[] | undefined> {
+    return this.db.transaction().execute(async (trx) => {
+      // Decisions are also recorded under this lock. A newer revision cannot
+      // appear between checking the decision and committing the terminal state.
+      const run = await trx
+        .selectFrom('agent.service_runs')
+        .select('status')
+        .where('id', '=', runId)
+        .where('workflow_run_id', '=', temporalWorkflowId(runId))
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (
+        (await this.temporalDecision(runId, decisionId, trx))?.action !== action
+      )
+        return undefined;
+      if (isTerminalStatus(run.status)) {
+        if (action === 'stop' || action === 'cancel')
+          await markDecisionApplied(trx, runId, decisionId);
+        return [];
+      }
+      return this.transitionRunInTransaction(
+        trx,
+        runId,
+        [run.status],
+        'cancelled',
+        'run.cancelled',
+        { decision_id: decisionId, action },
+        { temporal: true, appliedDecisionId: decisionId },
+      );
+    });
+  }
+
   async acknowledgeStoppedRun(
     runId: string,
     decisionId: string,
@@ -1063,7 +1145,7 @@ export class SessionStore {
       .execute();
   }
 
-  async temporalDecisionReceipt(
+  async decisionReceipt(
     input: ApplyDecisionInput,
   ): Promise<Record<string, unknown>> {
     const row = await this.db
@@ -1091,7 +1173,7 @@ export class SessionStore {
     if (!row.superseded && !row.receipt?.applied)
       throw new AgentError(
         'internal_error',
-        'Temporal decision awaits application',
+        'Control decision awaits application',
         503,
       );
     return {
@@ -1111,89 +1193,99 @@ export class SessionStore {
     status: RunStatus,
     event: string,
     details: Record<string, unknown> = {},
-    options: {
-      temporal?: boolean;
-      expired?: boolean;
-      errorCode?: string | null;
-      expectedErrorCode?: string;
-      assistantText?: string;
-      appliedDecisionId?: string;
-    } = {},
+    options: RunTransitionOptions = {},
   ): Promise<RunEvent[]> {
-    return this.db.transaction().execute(async (trx) => {
-      const changed = await trx
-        .updateTable('agent.service_runs')
-        .set({
-          status,
-          updated_at: sql`clock_timestamp()`,
-          ...(options.errorCode !== undefined
-            ? { error_code: options.errorCode }
-            : {}),
-          ...(isTerminalStatus(status)
-            ? { completed_at: sql`clock_timestamp()`, lease_until: null }
-            : {}),
-        })
-        .where('id', '=', runId)
-        .where('status', 'in', from)
-        .$if(options.expectedErrorCode !== undefined, (q) =>
-          q.where('error_code', '=', options.expectedErrorCode ?? null),
-        )
-        .$if(Boolean(options.temporal), (q) =>
-          q.where('workflow_run_id', '=', temporalWorkflowId(runId)),
-        )
-        .$if(!options.temporal, (q) =>
-          q.where((eb) =>
-            eb.or([
-              eb('workflow_run_id', 'is', null),
-              eb('workflow_run_id', 'not like', 'temporal:%'),
-            ]),
-          ),
-        )
-        .$if(Boolean(options.expired), (q) =>
-          q.where('lease_until', '<', sql<Date>`clock_timestamp()`),
-        )
-        .returning('id')
-        .executeTakeFirst();
-      if (!changed) return [];
-      if (options.appliedDecisionId)
-        await trx
-          .updateTable('agent.service_control_inbox')
-          .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
-          .where('root_run_id', '=', runId)
-          .where('decision_id', '=', options.appliedDecisionId)
-          .executeTakeFirstOrThrow();
-      const events = [];
-      if (options.assistantText !== undefined) {
-        const message = await insertMessage(
+    return this.db
+      .transaction()
+      .execute((trx) =>
+        this.transitionRunInTransaction(
           trx,
           runId,
-          'assistant',
-          options.assistantText,
-        );
-        events.push(
-          await insertEvent(trx, runId, 'message.completed', {
-            root_run_id: runId,
-            message_parts: [message],
-          }),
-        );
-      }
+          from,
+          status,
+          event,
+          details,
+          options,
+        ),
+      );
+  }
+
+  private async transitionRunInTransaction(
+    trx: StoreTransaction,
+    runId: string,
+    from: RunStatus[],
+    status: RunStatus,
+    event: string,
+    details: Record<string, unknown>,
+    options: RunTransitionOptions,
+  ): Promise<RunEvent[]> {
+    const changed = await trx
+      .updateTable('agent.service_runs')
+      .set({
+        status,
+        updated_at: sql`clock_timestamp()`,
+        ...(options.errorCode !== undefined
+          ? { error_code: options.errorCode }
+          : {}),
+        ...(isTerminalStatus(status)
+          ? { completed_at: sql`clock_timestamp()`, lease_until: null }
+          : {}),
+      })
+      .where('id', '=', runId)
+      .where('status', 'in', from)
+      .$if(options.expectedErrorCode !== undefined, (q) =>
+        q.where('error_code', '=', options.expectedErrorCode ?? null),
+      )
+      .$if(Boolean(options.temporal), (q) =>
+        q.where('workflow_run_id', '=', temporalWorkflowId(runId)),
+      )
+      .$if(!options.temporal, (q) =>
+        q.where((eb) =>
+          eb.or([
+            eb('workflow_run_id', 'is', null),
+            eb('workflow_run_id', 'not like', 'temporal:%'),
+          ]),
+        ),
+      )
+      .$if(Boolean(options.expired), (q) =>
+        q.where('lease_until', '<', sql<Date>`clock_timestamp()`),
+      )
+      .returning('id')
+      .executeTakeFirst();
+    if (!changed) return [];
+    if (options.appliedDecisionId)
+      await markDecisionApplied(trx, runId, options.appliedDecisionId);
+    const events = [];
+    if (options.assistantText !== undefined) {
+      const message = await insertMessage(
+        trx,
+        runId,
+        'assistant',
+        options.assistantText,
+      );
       events.push(
-        await insertEvent(trx, runId, event, {
+        await insertEvent(trx, runId, 'message.completed', {
           root_run_id: runId,
-          ...details,
+          message_parts: [message],
         }),
       );
-      if (options.temporal && isTerminalStatus(status)) {
-        await trx
-          .updateTable('agent.recovery_backoff')
-          .set({ parked_at: sql`clock_timestamp()` })
-          .where('root_run_id', '=', runId)
-          .where('code', '=', 'temporal_dispatch')
-          .where('parked_at', 'is', null)
-          .execute();
-      }
-      return events;
-    });
+    }
+    events.push(
+      await insertEvent(trx, runId, event, {
+        root_run_id: runId,
+        ...details,
+      }),
+    );
+    if (options.temporal && isTerminalStatus(status)) {
+      await trx
+        .updateTable('agent.recovery_backoff')
+        .set({ parked_at: sql`clock_timestamp()` })
+        .where('root_run_id', '=', runId)
+        .where('code', '=', 'temporal_dispatch')
+        .where('parked_at', 'is', null)
+        .execute();
+    }
+    return events;
   }
 
   async conversationHistory(

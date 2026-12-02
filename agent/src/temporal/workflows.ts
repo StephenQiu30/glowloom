@@ -3,6 +3,7 @@ import {
   CancellationScope,
   condition,
   defineSignal,
+  patched,
   proxyActivities,
   setHandler,
   sleep,
@@ -93,6 +94,17 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
         action !== 'ignore' &&
         (!active || action === 'cancel' || action === 'stop')
       ) {
+        // Preserve the command order when replaying older Workflow histories.
+        if (!active && patched('decline-settled-before-closing')) {
+          const settled = await store.finishDeclinedRun(runId, next, action);
+          if (!settled) {
+            approval = undefined;
+            continue;
+          }
+          prepScope.cancel();
+          await preparing;
+          return;
+        }
         prepScope.cancel();
         active?.cancel();
         await Promise.all([preparing, completion]);

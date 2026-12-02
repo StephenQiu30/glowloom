@@ -9,11 +9,12 @@ export interface TemporalRunGateway {
 export interface TemporalRunActivities {
   markWaiting(runId: string): Promise<'ready' | 'closed'>;
   resolveDecision(runId: string, decisionId: string): Promise<TemporalDecision>;
+  // False means the decision is no longer current and the workflow should keep waiting.
   finishDeclinedRun(
     runId: string,
     decisionId: string,
     action: DeclinedAction,
-  ): Promise<void>;
+  ): Promise<boolean>;
   executeApprovedRun(
     runId: string,
     decisionId: string,

@@ -48,7 +48,7 @@ const { createAgentLogger } = await import('../src/observability/logger.js');
 const { PromptRegistry } = await import('../src/observability/langfuse.js');
 const { InMemoryEventBus } = await import('../src/sessions/event-bus.js');
 const { SessionService } = await import('../src/sessions/service.js');
-const { SessionStore } = await import('../src/sessions/store.js');
+const { SessionStore, hashContent } = await import('../src/sessions/store.js');
 const { SkillRegistry } = await import('../src/skills/loader.js');
 const { runIdentifier } = await import('../src/business/run-identity.js');
 const { temporalWorkflowId } = await import('../src/temporal/contracts.js');
@@ -277,6 +277,138 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         manifest: {},
       };
     }
+
+    it.each(['new', 'pending', 'completed'] as const)(
+      'acknowledges an ordinary stop exactly once (%s)',
+      async (initial) => {
+        const input = await draft();
+        const { runId, acceptedRevision, status } = await store.admitRun(
+          input,
+          randomUUID(),
+          30_000,
+          async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+        );
+        const stop = {
+          identity: input.identity,
+          runId,
+          decisionId: randomUUID(),
+          action: 'stop',
+          authorizationRevision: 2,
+          payload: {},
+        };
+        if (initial === 'pending') {
+          // Old workers could commit the inbox row before updating the Run.
+          await db.db
+            .insertInto('agent.service_control_inbox')
+            .values({
+              decision_id: stop.decisionId,
+              root_run_id: runId,
+              authorization_revision: stop.authorizationRevision,
+              content_hash: hashContent(stop.payload),
+              input: stop.payload,
+              receipt: { accepted: true, action: 'stop' },
+            })
+            .execute();
+        }
+        if (initial === 'completed') {
+          expect(
+            await store.transitionRun(
+              runId,
+              [status],
+              'completed',
+              'run.completed',
+            ),
+          ).toHaveLength(1);
+        }
+        const receipts = await Promise.all([
+          service.applyDecision(stop),
+          service.applyDecision(stop),
+        ]);
+        const receipt = {
+          receipt_id: runIdentifier(stop.decisionId, 'applied-receipt'),
+          decision_id: stop.decisionId,
+          authorization_revision: stop.authorizationRevision,
+          execution_revision: acceptedRevision,
+          status: 'applied',
+        };
+        expect(receipts).toEqual([receipt, receipt]);
+        const view = await service.getRun(input.identity, runId);
+        expect(view.state.status).toBe(
+          initial === 'completed' ? 'completed' : 'cancelled',
+        );
+        expect(
+          view.events.filter((event) => event.event_type === 'run.cancelled'),
+        ).toHaveLength(initial === 'completed' ? 0 : 1);
+      },
+    );
+
+    it('leaves a waiting Run unchanged when a newer decision replaces a decline', async () => {
+      const input = await draft();
+      const operationId = randomUUID();
+      const runId = z.uuid().parse(
+        (
+          await service.startRun({
+            ...input,
+            manifest: {
+              requires_approval: true,
+              approval_operation_id: operationId,
+            },
+          })
+        ).root_run_id,
+      );
+      approval.prepare.mockResolvedValueOnce({
+        root_run_id: runId,
+        proposal_id: randomUUID(),
+        candidate_hash: 'a'.repeat(64),
+        authorization_revision: 2,
+        canvas_revision: 0,
+        quote_micros: 1,
+        candidate: { operation_id: operationId },
+      });
+      expect(await service.markWaiting(runId)).toBe('ready');
+      const reject = {
+        identity: input.identity,
+        runId,
+        decisionId: randomUUID(),
+        action: 'reject',
+        authorizationRevision: 3,
+        payload: {},
+      };
+      const stop = {
+        ...reject,
+        action: 'stop',
+        decisionId: randomUUID(),
+        authorizationRevision: 4,
+      };
+      await store.recordDecision(reject);
+      expect(await service.resolveDecision(runId, reject.decisionId)).toBe(
+        'reject',
+      );
+      await store.recordDecision(stop);
+      expect(
+        await service.finishDeclinedRun(runId, reject.decisionId, 'reject'),
+      ).toBe(false);
+      expect((await service.getRun(input.identity, runId)).state.status).toBe(
+        'waiting_approval',
+      );
+      expect(await service.applyDecision(reject)).toMatchObject({
+        status: 'superseded',
+      });
+      expect(
+        await service.finishDeclinedRun(runId, stop.decisionId, 'stop'),
+      ).toBe(true);
+      expect(
+        await service.finishDeclinedRun(runId, stop.decisionId, 'stop'),
+      ).toBe(true);
+      expect(await service.applyDecision(stop)).toMatchObject({
+        status: 'applied',
+      });
+      const view = await service.getRun(input.identity, runId);
+      expect(view.state.status).toBe('cancelled');
+      expect(
+        view.events.filter((event) => event.event_type === 'run.cancelled'),
+      ).toHaveLength(1);
+    });
 
     async function checkHandoff(batch: boolean) {
       const input = await draft();

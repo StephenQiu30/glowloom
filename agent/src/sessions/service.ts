@@ -413,6 +413,11 @@ export class SessionService implements AgentApplication {
     input: ApplyDecisionInput,
   ): Promise<Record<string, unknown>> {
     const recorded = await this.options.store.recordDecision(input);
+    if (recorded.stopEvents) {
+      this.activeControllers.get(input.runId)?.abort();
+      await this.publishEvents(recorded.stopEvents);
+      return this.options.store.decisionReceipt(input);
+    }
     if (recorded.workflowRunId === temporalWorkflowId(input.runId)) {
       await this.dispatchTemporal({
         kind: 'control',
@@ -424,27 +429,13 @@ export class SessionService implements AgentApplication {
           input.runId,
           input.decisionId,
         );
-      return this.options.store.temporalDecisionReceipt(input);
+      return this.options.store.decisionReceipt(input);
     }
     if (recorded.deduplicated) {
       return {
         decision_id: input.decisionId,
         applied: true,
         deduplicated: true,
-      };
-    }
-
-    if (input.action === 'stop' || input.action === 'cancel') {
-      this.activeControllers.get(input.runId)?.abort();
-      await this.options.store.updateRunStatus(input.runId, 'cancelled');
-      await this.emitDurableEvent(input.runId, 'run.cancelled', {
-        root_run_id: input.runId,
-        decision_id: input.decisionId,
-      });
-      return {
-        decision_id: input.decisionId,
-        applied: true,
-        status: 'cancelled',
       };
     }
 
@@ -658,20 +649,15 @@ export class SessionService implements AgentApplication {
     runId: string,
     decisionId: string,
     action: DeclinedAction,
-  ): Promise<void> {
-    if ((await this.resolveDecision(runId, decisionId)) !== action) return;
-    await this.publishEvents(
-      await this.options.store.transitionRun(
-        runId,
-        ['queued', 'waiting_approval', 'running'],
-        'cancelled',
-        'run.cancelled',
-        { decision_id: decisionId, action },
-        { temporal: true, appliedDecisionId: decisionId },
-      ),
+  ): Promise<boolean> {
+    const events = await this.options.store.finishDeclinedRun(
+      runId,
+      decisionId,
+      action,
     );
-    if (action === 'stop' || action === 'cancel')
-      await this.options.store.acknowledgeStoppedRun(runId, decisionId);
+    if (!events) return false;
+    await this.publishEvents(events);
+    return true;
   }
 
   async executeApprovedRun(

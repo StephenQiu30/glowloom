@@ -58,7 +58,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
           .mockResolvedValue(undefined),
         finishDeclinedRun: jest
           .fn<TemporalRunActivities['finishDeclinedRun']>()
-          .mockResolvedValue(undefined),
+          .mockResolvedValue(true),
         markExecutionUncertain: jest
           .fn<TemporalRunActivities['markExecutionUncertain']>()
           .mockResolvedValue(undefined),
@@ -136,6 +136,43 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         ).toEqual([[runId, replacement]]);
       } finally {
         release.resolve('ready');
+        await runtime.close();
+      }
+    }, 45_000);
+
+    it('continues to the replacement approval when a decline is superseded during application', async () => {
+      const runId = randomUUID();
+      const rejectedId = randomUUID();
+      const approvedId = randomUUID();
+      const runtime = await open(`approval-test-${runId}`);
+      const activities = fakeActivities();
+      const superseded = Promise.withResolvers<void>();
+      activities.resolveDecision.mockResolvedValueOnce('reject');
+      activities.finishDeclinedRun.mockImplementationOnce(async () => {
+        await superseded.promise;
+        return false;
+      });
+      try {
+        await runtime.startWorker(activities);
+        await runtime.gateway.signalDecision(runId, rejectedId);
+        await retryAssertion(() =>
+          expect(activities.finishDeclinedRun).toHaveBeenCalledWith(
+            runId,
+            rejectedId,
+            'reject',
+          ),
+        );
+        await runtime.gateway.signalDecision(runId, approvedId);
+        superseded.resolve();
+        await client.workflow.getHandle(temporalWorkflowId(runId)).result();
+        expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1);
+        expect(activities.executeApprovedRun).toHaveBeenCalledWith(
+          runId,
+          approvedId,
+          expect.any(AbortSignal),
+        );
+      } finally {
+        superseded.resolve();
         await runtime.close();
       }
     }, 45_000);
