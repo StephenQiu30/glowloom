@@ -12,7 +12,18 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
-import { MoreHorizontal, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { getProject } from "@/api/projects";
+import { requireProject, type Project } from "@/components/projects/project";
+import {
+  Copy,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { applyCanvasAssetCommand, listAssetCanvases } from "@/api/canvases";
 import { publishProjectInvalidation } from "@/components/projects/project-presentation-store";
 import { CanvasDeleteConfirmation } from "@/components/projects/canvas-delete-confirmation";
@@ -61,6 +72,12 @@ import {
 import { formatAssetTime } from "./asset-time";
 import { assetActionFeedback } from "./asset-action-feedback";
 
+const ProjectCopyDialog = dynamic(() =>
+  import("@/components/projects/project-copy-dialog").then(
+    (module) => module.ProjectCopyDialog,
+  ),
+);
+
 type Intent = {
   key: string;
   body: Parameters<typeof applyCanvasAssetCommand>[0];
@@ -105,6 +122,10 @@ export function AssetCanvasList({
   const [selected, setSelected] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<AssetCanvasItem[] | null>(null);
   const [renaming, setRenaming] = useState<AssetCanvasItem | null>(null);
+  const homeRecent = recent && kind === "canvas";
+  const [copySource, setCopySource] = useState<Project | null>(null);
+  const editName = useRef<HTMLInputElement>(null);
+  const openingDialog = useRef(false);
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
   function rememberDialogTrigger(event: { currentTarget: HTMLButtonElement }) {
     dialogTrigger.current = event.currentTarget;
@@ -150,7 +171,7 @@ export function AssetCanvasList({
         ...assetDateRange(filters.from, filters.through),
         sort: filters.sort,
         order: filters.order,
-        limit: recent ? (kind === "canvas" ? 3 : 2) : DEFAULT_PAGE_SIZE,
+        limit: recent ? (kind === "canvas" ? 5 : 2) : DEFAULT_PAGE_SIZE,
         cursor,
       },
       { signal: controller.signal },
@@ -209,6 +230,36 @@ export function AssetCanvasList({
         ? previous.filter((key) => key !== id)
         : [...previous, id],
     );
+  }
+  async function openProjectCopy(item: AssetCanvasItem) {
+    if (busy.current) return;
+    const controller = new AbortController();
+    flight.current = controller;
+    busy.current = true;
+    setWriting(true);
+    onLock(true);
+    try {
+      const project = requireProject(
+        await getProject(
+          { pid: item.project_id },
+          { signal: controller.signal },
+        ),
+      );
+      if (project.id !== item.project_id)
+        throw new RequestError("invalid_receipt");
+      if (!controller.signal.aborted) setCopySource(project);
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setNoticeTone("error");
+        setNotice(readErrorMessage(reason));
+      }
+    } finally {
+      busy.current = false;
+      if (!controller.signal.aborted) {
+        setWriting(false);
+        onLock(false);
+      }
+    }
   }
   async function command(
     action: "favorite" | "rename" | "delete",
@@ -586,7 +637,7 @@ export function AssetCanvasList({
                 onCheckedChange={() => toggle(item.id)}
               />
             ) : (
-              <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none max-md:opacity-100">
+              <div className="opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:opacity-100 motion-reduce:transition-none max-md:opacity-100 pointer-coarse:opacity-100">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -617,11 +668,22 @@ export function AssetCanvasList({
                       <MoreHorizontal aria-hidden="true" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="canvas-card-menu">
+                  <DropdownMenuContent
+                    align="end"
+                    collisionPadding={8}
+                    className="canvas-card-menu"
+                    onCloseAutoFocus={(event) => {
+                      if (openingDialog.current) {
+                        event.preventDefault();
+                        openingDialog.current = false;
+                      }
+                    }}
+                  >
                     <DropdownMenuGroup>
                       <DropdownMenuItem
                         disabled={!writable}
                         onSelect={() => {
+                          openingDialog.current = true;
                           setRenaming(item);
                           setName(item.name);
                         }}
@@ -629,19 +691,30 @@ export function AssetCanvasList({
                         <Pencil size={16} aria-hidden="true" />
                         重命名
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() =>
-                          void command("favorite", [item], !item.favorite)
-                        }
-                      >
-                        <Star size={16} aria-hidden="true" />
-                        {item.favorite ? "取消收藏" : "收藏"}
-                      </DropdownMenuItem>
+                      {homeRecent && item.can_copy_project ? (
+                        <DropdownMenuItem
+                          disabled={!writable}
+                          onSelect={() => void openProjectCopy(item)}
+                        >
+                          <Copy aria-hidden="true" />
+                          复制项目
+                        </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            void command("favorite", [item], !item.favorite)
+                          }
+                        >
+                          <Star size={16} aria-hidden="true" />
+                          {item.favorite ? "取消收藏" : "收藏"}
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         disabled={!writable}
                         onSelect={() => {
                           setNotice("");
+                          openingDialog.current = true;
                           setDeleting([item]);
                         }}
                       >
@@ -711,6 +784,16 @@ export function AssetCanvasList({
           onCloseAutoFocus={restoreDialogFocus}
         />
       )}
+      {copySource && (
+        <ProjectCopyDialog
+          project={copySource}
+          onCloseAutoFocus={restoreDialogFocus}
+          onClose={() => {
+            setCopySource(null);
+            readPage();
+          }}
+        />
+      )}
       {renaming && (
         <Dialog
           open
@@ -718,11 +801,21 @@ export function AssetCanvasList({
             if (!open && !locked) setRenaming(null);
           }}
         >
-          <DialogContent showCloseButton={!locked}>
+          <DialogContent
+            className="gap-3 rounded-2xl p-6 sm:max-w-[28.5rem] sm:p-8"
+            showCloseButton={!locked}
+            onCloseAutoFocus={restoreDialogFocus}
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              editName.current?.select();
+            }}
+          >
             <DialogTitle>
               重命名{kind === "short_drama" ? "短剧" : "画布"}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription
+              className={renaming.is_main ? undefined : "sr-only"}
+            >
               {renaming.is_main
                 ? "主画布名称将同时更新所属项目名称。"
                 : "更新画布名称。"}
@@ -731,22 +824,38 @@ export function AssetCanvasList({
               className="grid gap-5"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (name.trim()) void command("rename", [renaming]);
+                if (name.trim() && (intent || name.trim() !== renaming.name))
+                  void command("rename", [renaming]);
               }}
             >
               <Field>
-                <FieldLabel htmlFor="asset-rename-name">名称</FieldLabel>
-                <Input
-                  id="asset-rename-name"
-                  name="name"
-                  autoComplete="off"
-                  maxLength={50}
-                  value={name}
-                  disabled={locked}
-                  onChange={(event) => setName(event.target.value)}
-                />
+                <FieldLabel className="sr-only" htmlFor="asset-rename-name">
+                  名称
+                </FieldLabel>
+                <div className="relative">
+                  <Input
+                    ref={editName}
+                    className="h-9 pr-16"
+                    id="asset-rename-name"
+                    name="name"
+                    autoComplete="off"
+                    maxLength={50}
+                    value={name}
+                    disabled={locked}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground tabular-nums"
+                  >
+                    {name.length} / 50
+                  </span>
+                </div>
               </Field>
-              <DialogFooter>
+              <DialogFooter
+                separated
+                className="m-0 flex-row justify-end gap-2 border-0 bg-transparent p-0"
+              >
                 <Button
                   type="button"
                   variant="ghost"
@@ -755,7 +864,14 @@ export function AssetCanvasList({
                 >
                   取消
                 </Button>
-                <Button type="submit" disabled={writing || !name.trim()}>
+                <Button
+                  type="submit"
+                  disabled={
+                    writing ||
+                    !name.trim() ||
+                    (!intent && name.trim() === renaming.name)
+                  }
+                >
                   {writing ? "正在保存…" : intent ? "重试原操作" : "保存"}
                 </Button>
               </DialogFooter>

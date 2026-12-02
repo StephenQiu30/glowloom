@@ -969,7 +969,8 @@
   padding: 8px var(--layout-content-x) var(--layout-content-y);
 }
 .canvas-card-menu {
-  width: 196px;
+  width: min(196px, var(--radix-dropdown-menu-content-available-width));
+  border-radius: 12px;
   min-width: 0;
   padding: 4px;
 }
@@ -980,12 +981,14 @@
 }
 .canvas-card-menu [data-slot="dropdown-menu-item"] {
   min-height: 36px;
-  padding: 9px 12px;
+  padding: 0 12px;
+  border-radius: 8px;
   gap: 8px;
 }
 .canvas-card-menu [data-slot="dropdown-menu-separator"] {
-  height: 9px;
-  margin: 0 12px;
+  height: 1px;
+  flex: none;
+  margin: 2px 12px 1px;
 }
 @media (max-width: 767px) {
   .canvas-card-menu [data-slot="dropdown-menu-item"] {

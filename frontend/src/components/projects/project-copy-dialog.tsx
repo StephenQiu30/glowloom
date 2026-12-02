@@ -34,9 +34,11 @@ import {
 export function ProjectCopyDialog({
   project,
   onClose,
+  onCloseAutoFocus,
 }: {
   project: Project;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const { proof, namespace } = useProjectPresentation(project, false);
   const storageKey = namespace
@@ -216,7 +218,7 @@ export function ProjectCopyDialog({
         if (!open && !pending) onClose();
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogTitle>复制画布</DialogTitle>
         <DialogDescription>
           复制画布、项目素材与主体，保留原项目。

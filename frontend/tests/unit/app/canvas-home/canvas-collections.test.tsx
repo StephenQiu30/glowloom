@@ -54,7 +54,7 @@ it("keeps the seven tool entries and labeled work previews public while protecti
   expect(await screen.findByRole("dialog", { name: "雾港来信" })).toBeTruthy();
 });
 
-it("reads the three most recently updated canvases and aborts the old scope on a switch", async () => {
+it("reads up to five recently updated canvases and aborts the old scope on a switch", async () => {
   actor = "account-a";
   list.mockImplementationOnce(() => new Promise(() => {}));
   list.mockResolvedValueOnce({ items: [], next_cursor: null });
@@ -66,7 +66,7 @@ it("reads the three most recently updated canvases and aborts the old scope on a
     collection: "current",
     order: "desc",
     sort: "updated",
-    limit: 3,
+    limit: 5,
   });
   expect(signal.aborted).toBe(false);
   space = "space-b";
