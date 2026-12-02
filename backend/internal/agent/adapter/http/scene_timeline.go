@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/hex"
 
+	"github.com/gin-gonic/gin"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
-	"github.com/gin-gonic/gin"
 )
 
+// SceneTimelineChoice identifies the exact three takes reviewed by the author.
 type SceneTimelineChoice struct {
 	Digest string `json:"digest" binding:"required"`
 }
 
+// WithSceneTimeline connects the public action to the authorized canvas writer.
 func (h *PublicHandler) WithSceneTimeline(action func(context.Context, domain.Authority, string) (app.SceneTimeline, error)) *PublicHandler {
 	h.sceneTimeline = action
 	return h

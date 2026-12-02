@@ -1,14 +1,16 @@
 package agent
 
 import (
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	operation "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 func TestShotDeliveryReadsAdoptedVideoAndFrozenInput(t *testing.T) {

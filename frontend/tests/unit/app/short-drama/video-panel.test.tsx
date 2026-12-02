@@ -15,6 +15,7 @@ import { mockFn } from "../../../test-mocks";
 const guard = (() => ({
   flush: mockFn(),
   list: mockFn(),
+  preview: mockFn(),
   project: "11111111-1111-4111-8111-111111111111",
   videos: [
     "11111111-1111-4111-8111-111111111112",
@@ -24,6 +25,7 @@ const guard = (() => ({
 
 jest.doMock("@/api/media", () => ({
   listMediaAssets: guard.list,
+  getMediaPreview: guard.preview,
 }));
 
 function video(id: string, index: number) {
@@ -56,8 +58,10 @@ jest.doMock("next/dynamic", () => ({
   default: () =>
     function Generation({
       onCloseGuard,
+      draftID,
       seed,
     }: {
+      draftID?: string;
       onCloseGuard: (value: (() => Promise<boolean>) | null) => void;
       seed: {
         composer: { references: Array<{ source: { sourceId: string } }> };
@@ -69,7 +73,7 @@ jest.doMock("next/dynamic", () => ({
       }, [onCloseGuard]);
       return (
         <div aria-label="转绘编辑器">
-          {seed.composer.references[0]?.source.sourceId}
+          {draftID ?? seed.composer.references[0]?.source.sourceId}
         </div>
       );
     },
@@ -82,7 +86,12 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
 });
-function openVideoPanel() {
+function openVideoPanel(initialInput?: {
+  style: string;
+  market: string;
+  uploadedID: string;
+  draftID: string;
+}) {
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <VideoPanel
@@ -97,6 +106,7 @@ function openVideoPanel() {
         }}
         owner="actor/space"
         canvas="/canvas"
+        initialInput={initialInput}
         writable
         onLock={() => {}}
       />
@@ -172,4 +182,18 @@ it("selects the accepted upload when the refreshed page precedes that video", as
   await waitFor(() => expect(chooser.value).toBe(guard.videos[1]));
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   expect(await screen.findByText(guard.videos[1])).toBeTruthy();
+});
+
+it("用服务端回执重开草稿和当前页以外的项目视频", async () => {
+  const assetID = guard.videos[1],
+    draftID = "22222222-1111-4111-8111-111111111111";
+  guard.list.mockResolvedValue({ items: [] });
+  guard.preview.mockResolvedValue({ asset: video(assetID, 1) });
+  openVideoPanel({ uploadedID: assetID, draftID, style: "", market: "" });
+  expect(await screen.findByText(draftID)).toBeTruthy();
+  await screen.findByRole("option", { name: "素材2.mp4" });
+  expect(guard.preview).toHaveBeenCalledWith({
+    pid: guard.project,
+    asset_id: assetID,
+  });
 });

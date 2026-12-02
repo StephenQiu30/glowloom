@@ -1,12 +1,14 @@
 package http
 
 import (
+	"github.com/gin-gonic/gin"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
-	"github.com/gin-gonic/gin"
 )
 
+// ShotFieldChoice records whether the author accepts the proposed field change.
 type ShotFieldChoice struct {
 	Decision string `json:"decision" binding:"required" enums:"adopted,discarded"`
 }

@@ -6,11 +6,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
-	"github.com/google/uuid"
-	"gorm.io/gorm"
 )
 
 // A shot draft keeps its identity when nodes are rearranged and when proposal calls replay.

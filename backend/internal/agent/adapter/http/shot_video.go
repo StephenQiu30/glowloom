@@ -1,10 +1,11 @@
 package http
 
 import (
+	"github.com/gin-gonic/gin"
+
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
-	"github.com/gin-gonic/gin"
 )
 
 // PrepareShotVideo opens the selected shot's editable video input.

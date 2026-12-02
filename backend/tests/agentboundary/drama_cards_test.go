@@ -10,6 +10,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
@@ -30,10 +35,6 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/storagefixture"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
-	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 )
 
 // Exercises the distributed catalog, public admission, Pi, MCP and a real short-drama Yjs document.

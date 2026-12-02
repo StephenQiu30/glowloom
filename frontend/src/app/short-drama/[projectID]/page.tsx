@@ -16,13 +16,34 @@ export default async function Page({
     end?: string;
     tab?: string | string[];
     session?: string | string[];
+    video_asset?: string | string[];
+    video_draft?: string | string[];
   }>;
 }) {
   const [
     { projectID },
-    { tab, session, version, lineage, source, start, end },
+    {
+      tab,
+      session,
+      version,
+      lineage,
+      source,
+      start,
+      end,
+      video_asset,
+      video_draft,
+    },
   ] = await Promise.all([params, searchParams]);
   if (!isProjectID(projectID)) notFound();
+  if (
+    (video_asset !== undefined && !isProjectID(video_asset)) ||
+    (video_draft !== undefined && !isProjectID(video_draft))
+  )
+    notFound();
+  const initialVideo =
+    tab === "video" && (video_asset || video_draft)
+      ? { uploadedID: video_asset, draftID: video_draft }
+      : undefined;
   const hasSource = [version, lineage, source, start, end].some(
     (v) => v !== undefined,
   );
@@ -50,6 +71,7 @@ export default async function Page({
       <DramaProject
         projectID={projectID}
         initialExcerpt={pin}
+        initialVideo={initialVideo}
         initialTab={
           tab === "create"
             ? "create"

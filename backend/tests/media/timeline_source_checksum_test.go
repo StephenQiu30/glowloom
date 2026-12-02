@@ -5,9 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	tool "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/application"
-	"github.com/google/uuid"
 )
 
 // A reviewed cut stays attached to the adopted bytes even if catalog facts change.

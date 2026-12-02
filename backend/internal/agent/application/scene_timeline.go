@@ -12,6 +12,7 @@ type SceneTimeline struct {
 	TimelineNodeID *uuid.UUID          `json:"timeline_node_id,omitempty"`
 }
 
+// SceneTimelineShot reports the current media binding for one ordered shot.
 type SceneTimelineShot struct {
 	NodeID     uuid.UUID  `json:"node_id"`
 	Title      string     `json:"title"`

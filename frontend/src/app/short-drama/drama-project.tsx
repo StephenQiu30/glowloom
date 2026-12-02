@@ -3,7 +3,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getProject } from "@/api/projects";
 import { getScriptWorkspace } from "@/api/script";
 import { useOptionalSession } from "@/components/auth/session";
@@ -19,11 +19,11 @@ import { RequestError } from "@/lib/request";
 import { ScriptPanel } from "./script-panel";
 import { ProductionAssets } from "./production-assets";
 import { VideoPanel } from "./video-panel";
-import type { StudioInput } from "./studio-input";
 import {
   restoreStudioInput,
   consumeStudioInput,
   rememberRedraw,
+  type RedrawProgress,
 } from "./studio-handoff";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { emptyPromptDraft } from "@/components/generation/prompt-document";
@@ -47,6 +47,7 @@ export function DramaProject(props: {
   projectID: string;
   initialTab: Tab;
   initialSession?: string;
+  initialVideo?: RedrawProgress;
 }) {
   const session = useOptionalSession();
   const space = useSpace();
@@ -68,7 +69,7 @@ export function DramaProject(props: {
     );
   const owner = `${session.actor.id}/${space.selected.id}`;
   return (
-    <ProjectHandoff
+    <ProjectWorkspace
       key={`${owner}/${props.projectID}`}
       {...props}
       owner={owner}
@@ -82,34 +83,10 @@ type ProjectProps = {
   projectID: string;
   initialTab: Tab;
   initialSession?: string;
+  initialVideo?: RedrawProgress;
   owner: string;
   writable: boolean;
 };
-
-function ProjectHandoff(props: ProjectProps) {
-  const input = useSWR(
-    [props.owner, props.projectID, "studio-handoff"],
-    async () => ({
-      value: await restoreStudioInput(props.owner, props.projectID),
-    }),
-    {
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-      revalidateOnMount: true,
-    },
-  );
-  if (input.error)
-    return (
-      <ContentState
-        state="error"
-        title="无法恢复此项目的短剧输入"
-        actions={<Button onClick={() => void input.mutate()}>重新读取</Button>}
-      />
-    );
-  if (!input.data || input.isLoading)
-    return <ContentState state="loading" title="正在读取短剧输入" />;
-  return <ProjectWorkspace {...props} studioInput={input.data.value} />;
-}
 
 function ProjectWorkspace({
   initialExcerpt,
@@ -118,14 +95,28 @@ function ProjectWorkspace({
   initialSession,
   owner,
   writable,
-  studioInput,
-}: ProjectProps & { studioInput?: StudioInput }) {
-  const [handoffError, setHandoffError] = useState("");
+  initialVideo,
+}: ProjectProps) {
+  const [studioInput] = useState(() => restoreStudioInput(owner, projectID));
+  const videoRefs = useRef<RedrawProgress>(initialVideo ?? {});
   function consume() {
-    if (studioInput)
-      void consumeStudioInput(owner, projectID).catch(() =>
-        setHandoffError("操作已受理，本机原始输入尚未清除。"),
-      );
+    consumeStudioInput(owner, projectID);
+  }
+  function tabURL(next: Tab) {
+    const query = new URLSearchParams({ tab: next });
+    if (next === "create" && sessionID) query.set("session", sessionID);
+    if (next === "video") {
+      if (videoRefs.current.uploadedID)
+        query.set("video_asset", videoRefs.current.uploadedID);
+      if (videoRefs.current.draftID)
+        query.set("video_draft", videoRefs.current.draftID);
+    }
+    return `/short-drama/${projectID}?${query}`;
+  }
+  function recordVideo(progress: RedrawProgress) {
+    videoRefs.current = { ...videoRefs.current, ...progress };
+    rememberRedraw(owner, projectID, progress);
+    if (tab === "video") window.history.replaceState(null, "", tabURL("video"));
   }
   const [tab, setTab] = useState(initialTab);
   const [sessionID, setSessionID] = useState(
@@ -217,15 +208,11 @@ function ProjectWorkspace({
   const canvas = canvasHref(project.data);
   function selectTab(next: Tab) {
     setTab(next);
-    const id = next === "create" ? sessionID : undefined;
-    const query = new URLSearchParams({ tab: next });
-    if (id) query.set("session", id);
-    window.history.replaceState(null, "", `/short-drama/${projectID}?${query}`);
+    window.history.replaceState(null, "", tabURL(next));
   }
   const scriptDenied = accessDenied(script.error);
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 pb-8">
-      {handoffError && <p role="alert">{handoffError}</p>}
       <PageHeader title={project.data.name}>
         <Button variant="ghost" asChild>
           <Link href="/short-drama">短剧首页</Link>
@@ -383,20 +370,22 @@ function ProjectWorkspace({
               writable={canWrite}
               canvas={canvas}
               initialInput={
-                studioInput?.kind === "redraw" ? studioInput : undefined
+                studioInput?.kind === "redraw"
+                  ? studioInput
+                  : initialVideo
+                    ? { style: "", market: "", ...initialVideo }
+                    : undefined
               }
               styleAssets={referenceCopy.assets?.filter(
                 (asset) => asset.kind === "image",
               )}
-              onProgress={
-                studioInput?.kind === "redraw"
-                  ? (progress) =>
-                      rememberRedraw(owner, projectID, progress).catch(() =>
-                        setHandoffError("转绘进度尚未保存到本机。"),
-                      )
-                  : undefined
-              }
-              onConsumed={studioInput?.kind === "redraw" ? consume : undefined}
+              onProgress={recordVideo}
+              onConsumed={() => {
+                consume();
+                videoRefs.current = {};
+                if (tab === "video")
+                  window.history.replaceState(null, "", tabURL("video"));
+              }}
               onLock={setVideoLocked}
             />
           )}

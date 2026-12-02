@@ -5,9 +5,10 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { listMediaAssets } from "@/api/media";
+import { getMediaPreview, listMediaAssets } from "@/api/media";
 import { isProjectID, type Project } from "@/components/projects/project";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
@@ -89,7 +90,7 @@ export function VideoPanel({
   onProgress?: (progress: {
     uploadedID?: string;
     draftID?: string;
-  }) => Promise<void>;
+  }) => void | Promise<void>;
 }) {
   const [selected, setSelected] = useState<{
     id: string;
@@ -142,6 +143,22 @@ export function VideoPanel({
   // A completed upload can sort beyond the pages already loaded.
   if (selected.uploaded && hasMore && !media.error && !videos.has(selected.id))
     videos.set(selected.id, selected.uploaded);
+  const restored = useSWR(
+    active &&
+      selected.id === initialInput?.uploadedID &&
+      isProjectID(selected.id) &&
+      !videos.has(selected.id)
+      ? ([owner, project.id, "studio-video-receipt", selected.id] as const)
+      : null,
+    async ([, pid, , asset_id]) => {
+      const result = await getMediaPreview({ pid, asset_id });
+      if (result.asset?.id !== asset_id || !eligibleVideo(result.asset, pid))
+        throw new Error("转绘素材已不可用");
+      return result.asset;
+    },
+  );
+  if (restored.data?.id === selected.id && !videos.has(selected.id))
+    videos.set(selected.id, restored.data);
   const choices = [...videos.values()].filter((asset) =>
     eligibleVideo(asset, project.id),
   );
@@ -186,6 +203,7 @@ export function VideoPanel({
       }
       setDraftID(undefined);
       setDraft(next);
+      await onProgress?.({ uploadedID: asset.id!, draftID: undefined });
     });
   }
 
@@ -268,11 +286,17 @@ export function VideoPanel({
           </Button>
         </div>
       )}
-      {media.error && (
+      {(media.error || restored.error) && (
         <Alert role="alert">
           <AlertDescription>
             无法读取项目视频。{" "}
-            <Button variant="outline" onClick={() => void media.mutate()}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                void media.mutate();
+                void restored.mutate();
+              }}
+            >
               重试
             </Button>
           </AlertDescription>

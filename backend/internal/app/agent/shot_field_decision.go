@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"strconv"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -46,6 +47,7 @@ func loadShotDecision(tx *gorm.DB, authority domain.Authority, id uuid.UUID, loc
 	return proposal.ShotField, app.ShotFieldDecision{ProposalID: id, Status: row.Status, ContentRevision: row.Revision, CommitSeq: row.Seq}, nil
 }
 
+// ShotFieldDecision reads or records the author's decision on a single field proposal.
 func (b *Boundary) ShotFieldDecision(ctx context.Context, authority domain.Authority, id uuid.UUID, decision string) (app.ShotFieldDecision, error) {
 	var out app.ShotFieldDecision
 	if decision != "" && decision != "adopted" && decision != "discarded" {
