@@ -8,6 +8,15 @@
 >
 > **适用边界**　本文记录外部实现、协议实测、织光接入建议和待验收项。火宝依据固定提交分析，未对其云模型下单。织光验证覆盖现有隔离测试，部署环境的 Skill 目录、多人协作与真实成片仍需单独验收。
 
+## 从当前主线验证三个入口
+
+外部项目的源码分析仍按页首所列提交复查。以下步骤适用于织光完成三镜时间线接入后的主线；下文的「最小初始化与调用顺序」保留为旧版对照。[三入口接入](https://github.com/StephenQiu30/glowloom/commit/e367d83755efaea37f289a7eb3712b2b103d8dfe) · [三镜时间线](https://github.com/StephenQiu30/glowloom/commit/182b4af9240e24682d24043fdbc271d8a1cb94fb)
+
+1. **初始化服务。** 在配置好的开发环境按仓库 README 启动 Compose，执行 `docker compose ps` 核对 `frontend`、`backend`、`agent`、`canvas` 和 `temporal`。Agent 使用受限 PostgreSQL 角色，Go 与 Agent 使用两个方向独立的令牌。工作台经 Go 校验登录态与项目权限；Agent 通过内部 MCP 调用业务工具，Go 通过 CanvasRuntime 写入同一张 Yjs 画布。部署所需配置及启动命令见仓库说明。[开发环境](https://github.com/StephenQiu30/glowloom/blob/182b4af9240e24682d24043fdbc271d8a1cb94fb/README.md)
+2. **选择入口和第一份产物。** 在生成区提交创意或问题，文字结果回到当前会话；媒体任务通过报价和确认进入生成服务。在无限画布提交指令时绑定当前画布，要改哪张卡就选中哪张。在短剧工作室选择正式剧本的一个选段，核对项目及目标画布，生成三张带原文定位的可编辑分镜。三个入口复用同一个 Agent 服务，分别传入会话、选区或剧本来源；领域 Skill 负责约束产物，业务写入由 Go 校验。[入口输入输出](../design/24-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](../design/48-Agent服务Pi架构与技术选型设计.md#agent-entry-organization)
+3. **把分镜做成可编辑交付件。** 从三镜回执选择一镜并准备视频草稿，在生成器中确认模型、费用和时长。作者采用视频后，在同一回执核对三镜素材；齐备后创建本场时间线。每个片段引用采用的源文件，保留原镜序和实际时长。作者可在画布中调整剪辑，再从同一时间线导出成片和工程包。[分镜视频接入](https://github.com/StephenQiu30/glowloom/commit/7cb7cfcbdd2d5d55436634092ec38ef0ef4550b7) · [使用路径和验收记录](../plan/44-AI短剧制作多Agent编排执行计划.md)
+4. **复查交付。** `TestPublicShippedSceneCards` 使用编译后的 Node Agent、公开 Go 接口、隔离 PostgreSQL 和 Yjs 画布。文本模型和视频报价受控，三份源视频由本机 FFmpeg 生成。用例检查过期采用版本、重复确认、重开保留剪辑，实际渲染 MP4 并逐帧抽查，还解析 FCPXML 包中的镜序和媒体文件。实际供应商出片、多场整集编排与剪辑软件中的人工操作分别取证。[业务链路用例](https://github.com/StephenQiu30/glowloom/blob/182b4af9240e24682d24043fdbc271d8a1cb94fb/backend/tests/agentboundary/drama_cards_test.go) · [导出验证](https://github.com/StephenQiu30/glowloom/blob/182b4af9240e24682d24043fdbc271d8a1cb94fb/backend/tests/agentboundary/scene_exports_test.go)
+
 ## 1. 建议先打通一场戏的三张分镜卡
 
 这一场戏用于验收短剧领域的首轮写回。整个平台的首轮还要分别验证生成区交付对话或素材、首页带指令起画布和已有画布内续作。[三入口实施与验收](../plan/43-Agent服务Pi架构重构执行计划.md#agent-entry-validation)
