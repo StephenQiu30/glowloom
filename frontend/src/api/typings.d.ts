@@ -5174,6 +5174,7 @@ declare namespace API {
   };
 
   type ProjectEvidenceQuery = {
+    after_part?: number;
     episode_id?: string;
     kinds?: string[];
     limit?: number;
@@ -5183,6 +5184,7 @@ declare namespace API {
 
   type ProjectEvidenceResult = {
     items?: ProjectEvidenceItem[];
+    next_after_part?: number;
     retrieval_mode?: string;
     script_index_pending?: boolean;
     status?: string;

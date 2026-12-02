@@ -70,18 +70,19 @@
             "episode_id": {
               "type": "string",
               "format": "uuid"
+            },
+            "after_part": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
             }
           },
           "oneOf": [
             {
-              "required": [
-                "query"
-              ]
+              "required": ["query"]
             },
             {
-              "required": [
-                "shot_id"
-              ]
+              "required": ["shot_id"]
             }
           ],
           "additionalProperties": false
@@ -129,10 +130,7 @@
               "pattern": "^[a-f0-9]{64}$"
             }
           },
-          "required": [
-            "kind",
-            "id"
-          ],
+          "required": ["kind", "id"],
           "additionalProperties": false
         }
       }

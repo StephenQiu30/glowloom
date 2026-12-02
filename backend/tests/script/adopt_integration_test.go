@@ -205,6 +205,22 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 			require.Equal(t, []evidence.Item{item}, reopened.Items)
 		}
 	}
+	second := formal.Episodes[1].ID
+	browse := evidence.Query{EpisodeID: &second, Text: second.String(), Kinds: []string{"episode_passage"}, Limit: 1}
+	firstPage, err := evidencepg.Search(db, project, browse)
+	require.NoError(t, err)
+	require.Len(t, firstPage.Items, 1)
+	require.Equal(t, secondText, firstPage.Items[0].Excerpt)
+	require.Equal(t, 1, firstPage.NextAfterPart)
+	browse.AfterPart = firstPage.NextAfterPart
+	secondPage, err := evidencepg.Search(db, project, browse)
+	require.NoError(t, err)
+	require.Len(t, secondPage.Items, 1)
+	require.Equal(t, lastText, secondPage.Items[0].Excerpt)
+	require.Zero(t, secondPage.NextAfterPart)
+	browse.Text = "戒指"
+	_, err = evidencepg.Search(db, project, browse)
+	require.ErrorIs(t, err, evidence.ErrInvalid)
 	missing, err := evidencepg.MissingPassages(db, evidencepg.Policy{ProjectID: project, ReleaseID: uuid.New()})
 	require.NoError(t, err)
 	require.NotEmpty(t, missing)

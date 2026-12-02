@@ -85,7 +85,15 @@ it("已采用分集可以直接打开本集的分段原文", async () => {
     status: "ok",
     items: [episode],
   });
-  api.searchProjectKnowledge.mockResolvedValue({ status: "ok", items: [item] });
+  api.searchProjectKnowledge.mockImplementation(
+    async (_params: unknown, query: { after_part?: number }) =>
+      query.after_part
+        ? {
+            status: "ok",
+            items: [{ ...item, part: 7, excerpt: "本集最后一段。" }],
+          }
+        : { status: "ok", items: [item], next_after_part: 6 },
+  );
   render(
     <ProjectKnowledgeDialog
       projectID="project"
@@ -98,8 +106,31 @@ it("已采用分集可以直接打开本集的分段原文", async () => {
   await screen.findByText(item.excerpt);
   expect(api.searchProjectKnowledge).toHaveBeenCalledWith(
     { pid: "project" },
-    { episode_id: source.id, query: source.id, kinds: ["episode_passage"] },
+    {
+      episode_id: source.id,
+      query: source.id,
+      kinds: ["episode_passage"],
+      limit: 6,
+    },
   );
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByText("本集最后一段。");
+  expect(api.searchProjectKnowledge).toHaveBeenCalledWith(
+    { pid: "project" },
+    {
+      episode_id: source.id,
+      query: source.id,
+      kinds: ["episode_passage"],
+      limit: 6,
+      after_part: 6,
+    },
+  );
+  expect(screen.getByRole("button", { name: "下一页" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+  await screen.findByText(item.excerpt);
 });
 it("来源管理使用素材条目的版本登记，发布时固定候选版本", async () => {
   const entry = { id: source.id, title: "车票设定", revision: 5, kind: "text" };

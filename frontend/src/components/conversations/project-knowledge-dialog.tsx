@@ -132,6 +132,8 @@ type Props = {
   onClose: () => void;
   onUse?: (s: ProjectSource) => void;
 };
+const episodePageSize = 6;
+
 function Knowledge({
   projectID,
   initial,
@@ -151,6 +153,7 @@ function Knowledge({
       : null,
     ([, pid, q]) => searchProjectKnowledge({ pid }, q),
   );
+  const nextAfterPart = search.data?.next_after_part;
   if (source)
     return (
       <div className="grid gap-4">
@@ -180,6 +183,7 @@ function Knowledge({
               episode_id: s.id,
               query: s.id,
               kinds: ["episode_passage"],
+              limit: episodePageSize,
             });
           }}
         />
@@ -302,6 +306,40 @@ function Knowledge({
                 ) : (
                   <p role="status">当前项目没有匹配的原文。</p>
                 )}
+                {query &&
+                  (!!query.after_part || !!nextAfterPart) && (
+                    <nav aria-label="分集原文分页" className="flex gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!query.after_part}
+                        onClick={() =>
+                          setQuery({
+                            ...query,
+                            after_part: Math.max(
+                              0,
+                              (query.after_part ?? 0) - episodePageSize,
+                            ),
+                          })
+                        }
+                      >
+                        上一页
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!nextAfterPart}
+                        onClick={() =>
+                          setQuery({
+                            ...query,
+                            after_part: nextAfterPart,
+                          })
+                        }
+                      >
+                        下一页
+                      </Button>
+                    </nav>
+                  )}
               </>
             )
           )}

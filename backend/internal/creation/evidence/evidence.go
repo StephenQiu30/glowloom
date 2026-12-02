@@ -41,6 +41,7 @@ func EmbeddingKinds() []string {
 type Query struct {
 	Text      string     `json:"query"`
 	EpisodeID *uuid.UUID `json:"episode_id,omitempty"`
+	AfterPart int        `json:"after_part,omitempty"`
 	ShotID    *uuid.UUID `json:"shot_id,omitempty"`
 	Kinds     []string   `json:"kinds,omitempty"`
 	Limit     int        `json:"limit,omitempty"`
@@ -55,6 +56,9 @@ func (q Query) Normalize() (Query, error) {
 		return Query{}, ErrInvalid
 	}
 	q.Text = strings.Join(strings.Fields(q.Text), " ")
+	if q.AfterPart < 0 || q.AfterPart > 10000 || (q.AfterPart > 0 && !q.ListsEpisodePassages()) {
+		return Query{}, ErrInvalid
+	}
 	if q.Limit == 0 {
 		q.Limit = 6
 	}
@@ -74,6 +78,11 @@ func (q Query) Normalize() (Query, error) {
 		}
 	}
 	return q, nil
+}
+
+// ListsEpisodePassages identifies a sequential read of one adopted episode.
+func (q Query) ListsEpisodePassages() bool {
+	return q.EpisodeID != nil && strings.EqualFold(q.Text, q.EpisodeID.String()) && len(q.Kinds) == 1 && q.Kinds[0] == "episode_passage"
 }
 
 // AllowsEmbedding reports whether a normalized query can use an external embedding.
@@ -126,6 +135,7 @@ type Item struct {
 // Result distinguishes an empty search, ambiguous names and an outdated locator.
 type Result struct {
 	RetrievalMode      string `json:"retrieval_mode,omitempty"`
+	NextAfterPart      int    `json:"next_after_part,omitempty"`
 	Exact              bool   `json:"-"` // An exact title, alias or business locator needs no semantic lookup.
 	Status             string `json:"status"`
 	Items              []Item `json:"items"`

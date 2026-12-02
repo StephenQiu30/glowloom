@@ -19,8 +19,8 @@ func evidenceTools() []toolBinding {
 	searchKinds, _ := json.Marshal(evidence.SearchableKinds())
 	readKinds, _ := json.Marshal(evidence.ReadableKinds())
 	return []toolBinding{
-		tool(evidence.SearchTool, "在当前项目的可读资料中按稳定 ID、名称、别名或原词查找证据。项目启用语义检索后也可用自然语言描述查找。用已核实的 shot_id 单独读取该镜已确认的局部约定。已知已采用的集 ID 时，可用 episode_id 限定该集的原文、场景和剧本行。带回来源 ID、版本及定位。遇到歧义让用户选择。", "read",
-			`{"type":"object","properties":{"query":{"type":"string","maxLength":160},"episode_id":{"type":"string","format":"uuid"},"shot_id":{"type":"string","format":"uuid"},"kinds":{"type":"array","items":{"type":"string","enum":`+string(searchKinds)+`}},"limit":{"type":"integer","minimum":1,"maximum":12}},"oneOf":[{"required":["query"]},{"required":["shot_id"]}],"additionalProperties":false}`,
+		tool(evidence.SearchTool, "在当前项目的可读资料中按稳定 ID、名称、别名或原词查找证据。项目启用语义检索后也可用自然语言描述查找。用已核实的 shot_id 单独读取该镜已确认的局部约定。已知已采用的集 ID 时，可用 episode_id 限定该集的原文、场景和剧本行。逐页通读时将 query 和 episode_id 均设为该集 ID，kinds 仅选 episode_passage；有 next_after_part 时将它作为下一次的 after_part。带回来源 ID、版本及定位。遇到歧义让用户选择。", "read",
+			`{"type":"object","properties":{"query":{"type":"string","maxLength":160},"episode_id":{"type":"string","format":"uuid"},"after_part":{"type":"integer","minimum":0,"maximum":10000},"shot_id":{"type":"string","format":"uuid"},"kinds":{"type":"array","items":{"type":"string","enum":`+string(searchKinds)+`}},"limit":{"type":"integer","minimum":1,"maximum":12}},"oneOf":[{"required":["query"]},{"required":["shot_id"]}],"additionalProperties":false}`,
 			func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
 				var q evidence.Query
 				if err := decode(raw, &q); err != nil {

@@ -47,7 +47,8 @@ func search(tx *gorm.DB, project uuid.UUID, query evidence.Query, candidates int
 	if err != nil {
 		return result, err
 	}
-	if candidates > q.Limit && q.ShotID == nil {
+	browse := q.ListsEpisodePassages()
+	if candidates > q.Limit && q.ShotID == nil && !browse {
 		q.Limit = candidates
 	}
 	base := tx.Table("workspace.current_project_evidence").Where("project_id=?", project)
@@ -70,7 +71,12 @@ func search(tx *gorm.DB, project uuid.UUID, query evidence.Query, candidates int
 			return result, err
 		}
 	} else if id, err := uuid.Parse(q.Text); err == nil {
-		err = base.Select(columns).Where("id=? AND kind<>?", id, "shot_decision").Order("kind,part").Limit(q.Limit).Scan(&rows).Error
+		limit := q.Limit
+		if browse {
+			base = base.Where("part>?", q.AfterPart)
+			limit++
+		}
+		err = base.Select(columns).Where("id=? AND kind<>?", id, "shot_decision").Order("kind,part").Limit(limit).Scan(&rows).Error
 		if err != nil {
 			return result, err
 		}
@@ -99,6 +105,9 @@ func search(tx *gorm.DB, project uuid.UUID, query evidence.Query, candidates int
 	}
 	if len(rows) > 1 && rows[0].Rank >= 4 && rows[1].Rank >= 4 && (rows[0].ID != rows[1].ID || rows[0].Kind != rows[1].Kind) {
 		result.Status = "ambiguous"
+	}
+	if browse && len(rows) > q.Limit {
+		result.NextAfterPart = rows[q.Limit-1].Part
 	}
 	for _, r := range rows[:min(q.Limit, len(rows))] {
 		result.Items = append(result.Items, r.item())
