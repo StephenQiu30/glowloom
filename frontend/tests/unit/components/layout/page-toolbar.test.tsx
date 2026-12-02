@@ -9,7 +9,12 @@ jest.doMock("next/navigation", () => ({
   useRouter: () => ({ push: mockFn() }),
 }));
 
-const { PageToolbar, PageToolbarContext } =
+const {
+  PageToolbar,
+  PageToolbarContext,
+  PageActionsContext,
+  PageActionToolbar,
+} =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
 const { ProductHeader } =
   require("@/components/layout/product-header") as typeof import("@/components/layout/product-header");
@@ -24,10 +29,15 @@ function Counter() {
 }
 function ResponsiveHeader({ mobile }: { mobile: boolean }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
+  const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
+  const [, setPresentation] = useState<
+    import("@/components/layout/page-toolbar").PageActionsRegistration | null
+  >(null);
   return (
     <TooltipProvider>
       <ProductHeader
         toolbarRef={setHost}
+        pageActionsRef={setActionsHost}
         isMobile={mobile}
         navigationOpen={false}
         onOpenNavigation={mockFn()}
@@ -39,20 +49,36 @@ function ResponsiveHeader({ mobile }: { mobile: boolean }) {
           <Counter />
         </PageToolbar>
       </PageToolbarContext.Provider>
+      <PageActionsContext.Provider
+        value={{ target: actionsHost, setPresentation }}
+      >
+        <PageActionToolbar label="Page controls">
+          <Counter />
+        </PageActionToolbar>
+      </PageActionsContext.Provider>
     </TooltipProvider>
   );
 }
 it("changing breakpoint preserves the portal host, child state, and visual keyboard order", () => {
   const view = render(<ResponsiveHeader mobile={false} />);
-  const counter = screen.getByRole("button", { name: "Filter 0" });
+  const counter = view.container.querySelector<HTMLButtonElement>(
+    ".product-header-toolbar button",
+  )!;
+  const actions = screen.getByRole("group", { name: "Page controls" });
+  const action = actions.querySelector("button")!;
+  const actionsHost = action.closest(".product-header-page-actions");
   const host = counter.closest(".product-header-toolbar");
   const common = view.container.querySelector(".product-header-actions")!;
   expect(
     host!.compareDocumentPosition(common) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   fireEvent.click(counter);
+  fireEvent.click(action);
   view.rerender(<ResponsiveHeader mobile />);
-  expect(screen.getByRole("button", { name: "Filter 1" })).toBe(counter);
+  expect(counter.textContent).toBe("Filter 1");
+  expect(action.textContent).toBe("Filter 1");
+  expect(screen.getByRole("group", { name: "Page controls" })).toBe(actions);
+  expect(action.closest(".product-header-page-actions")).toBe(actionsHost);
   expect(counter.closest(".product-header-toolbar")).toBe(host);
   expect(
     common.compareDocumentPosition(host!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -83,7 +109,7 @@ it("管理工作台不注入跨页管理导航，顶栏槽位交由当前管理�
   try {
     const view = render(
       <PageToolbarContext.Provider value={host}>
-        <AdminWorkspace active="models">
+        <AdminWorkspace>
           <AdminHeaderTitle title="AI 服务" />
           <AdminHeading title="接入详情">
             <button>刷新详情</button>

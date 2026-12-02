@@ -210,15 +210,12 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 	}
 	first := map[string]time.Time{}
 	if a.Details {
-		column := "actor_id"
-		if f.Unit == "project" {
-			column = "project_id"
-		}
+		// Funnel grouping is selectable; D7 cohorts are always people.
 		var starts []struct {
 			ID string
 			At time.Time
 		}
-		rr := base().Select(column+" AS id,min(at) AS at").Where("kind IN ('request','operation','manual','collaboration','adoption','reuse','work','ai_work') AND "+column+" IS NOT NULL AND at<?", p.end).Group(column).Having("min(at)>=?", p.start).Limit(100001).Scan(&starts)
+		rr := base().Select("actor_id AS id,min(at) AS at").Where("kind IN ('request','operation','manual','collaboration','adoption','reuse','work','ai_work') AND actor_id IS NOT NULL AND at<?", p.end).Group("actor_id").Having("min(at)>=?", p.start).Limit(100001).Scan(&starts)
 		if rr.Error != nil {
 			return out, rr.Error
 		}

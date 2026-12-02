@@ -1,12 +1,14 @@
 import {
   cleanup,
   act,
-  render,
+  render as testingRender,
+  type RenderOptions,
   screen,
   fireEvent,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
+import { SWRConfig } from "swr";
 import { ThemeProvider, useTheme } from "next-themes";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -45,6 +47,15 @@ const { SessionGate, SessionProvider, revokeSession, useOptionalSession } =
   require("@/components/auth/session") as typeof import("@/components/auth/session");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
+
+function render(ui: ReactNode, options?: RenderOptions) {
+  return testingRender(ui, {
+    ...options,
+    wrapper: ({ children }) => (
+      <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
+    ),
+  });
+}
 
 const router = { replace: mockFn() };
 const navigation = { pathname: "/" };

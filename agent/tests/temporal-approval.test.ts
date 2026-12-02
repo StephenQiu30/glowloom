@@ -177,6 +177,60 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       }
     }, 45_000);
 
+    it.each(['activity result', 'reconciliation'] as const)(
+      'applies a newer rejection when an active approval is superseded (%s)',
+      async (outcome) => {
+        const runId = randomUUID();
+        const approvedId = randomUUID();
+        const rejectedId = randomUUID();
+        const runtime = await open(`approval-test-${runId}`);
+        const activities = fakeActivities();
+        const release = Promise.withResolvers<void>();
+        activities.resolveDecision.mockImplementation(
+          async (_id, decisionId) =>
+            decisionId === approvedId ? 'approve' : 'reject',
+        );
+        activities.executeApprovedRun.mockImplementation(async () => {
+          await release.promise;
+          if (outcome === 'reconciliation') throw new Error('lost result');
+          return 'superseded';
+        });
+        activities.markExecutionUncertain.mockResolvedValue('superseded');
+        const handle = client.workflow.getHandle(temporalWorkflowId(runId));
+        try {
+          await runtime.startWorker(activities);
+          await runtime.gateway.signalDecision(runId, approvedId);
+          await retryAssertion(() =>
+            expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1),
+          );
+          await runtime.gateway.signalDecision(runId, rejectedId);
+          await retryAssertion(() =>
+            expect(activities.resolveDecision).toHaveBeenCalledWith(
+              runId,
+              rejectedId,
+            ),
+          );
+          release.resolve();
+          await handle.result();
+          expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1);
+          expect(activities.finishDeclinedRun).toHaveBeenCalledTimes(1);
+          expect(activities.finishDeclinedRun).toHaveBeenCalledWith(
+            runId,
+            rejectedId,
+            'reject',
+          );
+          await Worker.runReplayHistory(
+            { workflowBundle: bundle },
+            await handle.fetchHistory(),
+          );
+        } finally {
+          release.resolve();
+          await runtime.close();
+        }
+      },
+      45_000,
+    );
+
     it('records a rejected early decision without dispatching any generation', async () => {
       const runId = randomUUID();
       const decisionId = randomUUID();
@@ -235,47 +289,97 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       }
     }, 45_000);
 
-    it('cancels an in-flight approved activity using the persisted stop decision', async () => {
-      const runId = randomUUID();
-      const stopId = randomUUID();
-      const approvedId = randomUUID();
-      const runtime = await open(`approval-test-${runId}`);
-      const activities = fakeActivities();
-      activities.resolveDecision
-        .mockResolvedValueOnce('approve')
-        .mockResolvedValueOnce('stop');
-      activities.executeApprovedRun.mockImplementation(
-        async (_id, _decision, signal) => {
-          if (!signal) throw new Error('Missing cancellation signal');
-          await new Promise<void>((resolve) => {
-            signal.addEventListener('abort', () => resolve(), { once: true });
-          });
-        },
-      );
-      try {
-        await runtime.startWorker(activities);
-        await runtime.gateway.signalDecision(runId, approvedId);
-        await retryAssertion(
-          () => expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1),
-          { timeout: 10_000 },
+    it.each([false, true])(
+      'cancels an in-flight approved activity (stop superseded: %s)',
+      async (superseded) => {
+        const runId = randomUUID();
+        const stopId = randomUUID();
+        const cancelId = randomUUID();
+        const approvedId = randomUUID();
+        const runtime = await open(`approval-test-${runId}`);
+        const activities = fakeActivities();
+        activities.resolveDecision
+          .mockResolvedValueOnce('approve')
+          .mockResolvedValueOnce('stop')
+          .mockResolvedValueOnce('cancel');
+        if (superseded)
+          activities.finishDeclinedRun.mockResolvedValueOnce(false);
+        const release = Promise.withResolvers<void>();
+        activities.executeApprovedRun.mockImplementation(
+          async (_id, _decision, signal) => {
+            if (!signal) throw new Error('Missing cancellation signal');
+            signal.throwIfAborted();
+            const cancelled = Promise.withResolvers<void>();
+            const stop = () => cancelled.resolve();
+            signal.addEventListener('abort', stop, { once: true });
+            try {
+              await Promise.race([cancelled.promise, release.promise]);
+            } finally {
+              signal.removeEventListener('abort', stop);
+            }
+          },
         );
-        await runtime.gateway.signalDecision(runId, stopId);
-        await client.workflow.getHandle(temporalWorkflowId(runId)).result();
-        expect(activities.finishDeclinedRun).toHaveBeenCalledTimes(1);
-        expect(activities.finishDeclinedRun).toHaveBeenCalledWith(
-          runId,
-          stopId,
-          'stop',
-        );
-        expect(activities.markExecutionUncertain).toHaveBeenCalledTimes(1);
-        expect(activities.markExecutionUncertain).toHaveBeenCalledWith(
-          runId,
-          approvedId,
-          false,
-        );
-      } finally {
-        await runtime.close();
-      }
-    }, 60_000);
+        try {
+          await runtime.startWorker(activities);
+          await runtime.gateway.signalDecision(runId, approvedId);
+          await retryAssertion(
+            () =>
+              expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1),
+            { timeout: 10_000 },
+          );
+          await runtime.gateway.signalDecision(runId, stopId);
+          const handle = client.workflow.getHandle(temporalWorkflowId(runId));
+          if (superseded) {
+            // Allow execution to settle only after Temporal persists the cancellation.
+            await retryAssertion(
+              async () => {
+                const history = await handle.fetchHistory();
+                expect(
+                  history.events?.some(
+                    (event) => event.activityTaskCancelRequestedEventAttributes,
+                  ),
+                ).toBe(true);
+              },
+              { timeout: 10_000 },
+            );
+            release.resolve();
+            await retryAssertion(
+              () =>
+                expect(activities.finishDeclinedRun).toHaveBeenCalledWith(
+                  runId,
+                  stopId,
+                  'stop',
+                ),
+              { timeout: 10_000 },
+            );
+            await runtime.gateway.signalDecision(runId, cancelId);
+          }
+          await handle.result();
+          expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1);
+          expect(activities.finishDeclinedRun).toHaveBeenCalledTimes(
+            superseded ? 2 : 1,
+          );
+          expect(activities.finishDeclinedRun).toHaveBeenLastCalledWith(
+            runId,
+            superseded ? cancelId : stopId,
+            superseded ? 'cancel' : 'stop',
+          );
+          await Worker.runReplayHistory(
+            { workflowBundle: bundle },
+            await handle.fetchHistory(),
+          );
+          expect(activities.markExecutionUncertain).toHaveBeenCalledTimes(1);
+          expect(activities.markExecutionUncertain).toHaveBeenCalledWith(
+            runId,
+            approvedId,
+            false,
+          );
+        } finally {
+          release.resolve();
+          await runtime.close();
+        }
+      },
+      60_000,
+    );
   },
 );

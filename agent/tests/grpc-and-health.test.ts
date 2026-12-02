@@ -20,7 +20,7 @@ import {
   type HealthServer,
 } from '../src/transport/health-server.js';
 
-import { afterAll, beforeAll, describe, expect, it } from '@jest/globals';
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 const serviceToken = 't'.repeat(32);
 
@@ -50,6 +50,41 @@ function loadRuntimeClient(
     address,
     grpc.credentials.createInsecure(),
   );
+}
+
+interface RunEventFrame {
+  id: string;
+  event: string;
+  data_json: Buffer;
+}
+
+function openRunEventStream(address: string, runId: string) {
+  const client = loadRuntimeClient(address) as unknown as grpc.Client & {
+    StreamRunEvents(
+      request: Record<string, unknown>,
+      metadata: grpc.Metadata,
+      options: grpc.CallOptions,
+    ): grpc.ClientReadableStream<RunEventFrame>;
+  };
+  const metadata = new grpc.Metadata();
+  metadata.set('authorization', `Bearer ${serviceToken}`);
+  metadata.set('x-agent-audience', 'agent');
+  const stream = client.StreamRunEvents(
+    {
+      identity: { actor_id: 'actor-1', project_id: 'proj-1' },
+      run_id: runId,
+      last_event_id: '1:0',
+    },
+    metadata,
+    { deadline: Date.now() + 2_000 },
+  );
+  const frames: RunEventFrame[] = [];
+  const done = new Promise<RunEventFrame[]>((resolve, reject) => {
+    stream.on('data', (frame: RunEventFrame) => frames.push(frame));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(frames));
+  }).finally(() => client.close());
+  return { stream, done, frames };
 }
 
 describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () => {
@@ -330,6 +365,109 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
     } finally {
       client.close();
+    }
+  });
+
+  it.each([
+    { source: 'replay', terminalEvent: 'run.completed' },
+    { source: 'buffer', terminalEvent: 'run.failed' },
+    { source: 'live', terminalEvent: 'run.cancelled' },
+  ])(
+    'closes on a $source terminal event with a stale status',
+    async ({ source, terminalEvent }) => {
+      const runId = `stream-${source}`;
+      const event = (seq: number, event: string): RunEvent => ({
+        id: `${seq}:0`,
+        seq,
+        runId,
+        event,
+        data: { root_run_id: runId, seq },
+      });
+      const accepted = event(1, 'run.accepted');
+      const started = event(2, 'run.started');
+      const progress = event(3, 'run.progress');
+      const terminal = event(4, terminalEvent);
+      const snapshot = jest
+        .spyOn(stubService, 'listRunEventsAfter')
+        .mockImplementationOnce(async () => {
+          if (source === 'buffer') {
+            await eventBus.publish(terminal);
+            await eventBus.publish(progress);
+            await eventBus.publish(started);
+          }
+          return {
+            events:
+              source === 'replay'
+                ? [accepted, started, progress, terminal]
+                : [accepted, started],
+            terminal: false,
+          };
+        });
+
+      try {
+        const { stream, done } = openRunEventStream(grpcServer.address, runId);
+        if (source === 'live') {
+          stream.once('data', () => {
+            void eventBus.publish(started);
+            void eventBus.publish(accepted);
+            void eventBus.publish(progress);
+            void eventBus.publish(terminal);
+          });
+        }
+        const frames = await done;
+        expect(
+          frames.map((frame) => ({
+            id: frame.id,
+            event: frame.event,
+            data: JSON.parse(frame.data_json.toString('utf8')),
+          })),
+        ).toEqual(
+          [started, progress, terminal].map(({ id, event, data }) => ({
+            id,
+            event,
+            data,
+          })),
+        );
+      } finally {
+        snapshot.mockRestore();
+      }
+    },
+  );
+
+  it('unsubscribes once when the caller cancels during the snapshot lookup', async () => {
+    const started = Promise.withResolvers<void>();
+    const cancelled = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<{
+      events: RunEvent[];
+      terminal: boolean;
+    }>();
+    const unsubscribe = jest.fn(() => cancelled.resolve());
+    const subscription = jest
+      .spyOn(stubService, 'subscribeRunEvents')
+      .mockReturnValueOnce(unsubscribe);
+    const snapshot = jest
+      .spyOn(stubService, 'listRunEventsAfter')
+      .mockImplementationOnce(() => {
+        started.resolve();
+        return release.promise;
+      });
+    const runId = 'stream-cancelled';
+    const { stream, done, frames } = openRunEventStream(
+      grpcServer.address,
+      runId,
+    );
+
+    try {
+      await Promise.race([started.promise, done]);
+      stream.cancel();
+      await expect(done).rejects.toMatchObject({ code: grpc.status.CANCELLED });
+      await cancelled.promise;
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(frames).toEqual([]);
+    } finally {
+      release.resolve({ events: [], terminal: true });
+      subscription.mockRestore();
+      snapshot.mockRestore();
     }
   });
 

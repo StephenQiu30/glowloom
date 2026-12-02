@@ -4,6 +4,8 @@ import type { Ref } from "react";
 import { Menu } from "lucide-react";
 import { Brand } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { ProductSearch } from "./product-search";
 import {
   ProductHeaderActions,
   type ProductHeaderActionsProps,
@@ -17,7 +19,7 @@ export function ProductHeader({
   pageActionsRef,
   replaceBase = false,
   search,
-  showSearch,
+  showSearch = true,
   showUtilities,
   showCanvasHistory,
   actor,
@@ -39,22 +41,28 @@ export function ProductHeader({
   onOpenNavigation: () => void;
 } & ProductHeaderActionsProps) {
   const stackMobileActions = isMobile && !inlineNavigation;
+  const commandSearch = search && (!search.mode || search.mode === "command");
   const navigation = (
     <div key="navigation" className="product-header-toolbar" ref={toolbarRef} />
   );
   const pageActions = (
-    <div
+    <ButtonGroup
       key="page-actions"
       className="product-header-page-actions"
-      ref={pageActionsRef}
-    />
+      aria-label="页面工具"
+      orientation={null}
+    >
+      {commandSearch && (
+        <ProductSearch search={search} hidden={!showSearch || replaceBase} />
+      )}
+      <div className="product-header-page-action-slot" ref={pageActionsRef} />
+    </ButtonGroup>
   );
   const common = (
     <ProductHeaderActions
       key="common"
-      search={search}
-      pageActionsRef={stackMobileActions ? undefined : pageActionsRef}
-      showSearch={showSearch && !replaceBase}
+      search={commandSearch ? undefined : search}
+      showSearch={!commandSearch && showSearch && !replaceBase}
       showUtilities={showUtilities}
       showCanvasHistory={showCanvasHistory}
       actor={actor}
@@ -91,7 +99,7 @@ export function ProductHeader({
       </div>
       {stackMobileActions
         ? [common, navigation, pageActions]
-        : [navigation, common]}
+        : [navigation, pageActions, common]}
     </div>
   );
 }

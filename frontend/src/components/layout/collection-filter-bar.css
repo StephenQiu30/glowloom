@@ -43,9 +43,29 @@
   margin-inline: calc(var(--spacing) * 2);
   align-self: center;
 }
-.collection-filter-bar > [data-slot="toolbar-group"] {
+.collection-filter-bar > [data-slot="button-group"] {
   max-inline-size: 100%;
-  gap: var(--spacing);
+}
+.collection-filter-bar
+  > [data-slot="button-group"]:not([data-separated])
+  > [data-variant="filter"]:not(:first-child),
+.collection-filter-bar
+  > [data-slot="button-group"]:not([data-separated])
+  > .collection-filter-field:not(:first-child)
+  > [data-variant="filter"] {
+  border-inline-start-width: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.collection-filter-bar
+  > [data-slot="button-group"]:not([data-separated])
+  > [data-variant="filter"]:not(:last-child),
+.collection-filter-bar
+  > [data-slot="button-group"]:not([data-separated])
+  > .collection-filter-field:not(:last-child)
+  > [data-variant="filter"] {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
 }
 .collection-filter-bar [data-slot="button"][data-variant="filter"] {
   height: var(--toolbar-control-size);

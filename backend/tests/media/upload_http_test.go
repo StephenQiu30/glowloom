@@ -34,7 +34,7 @@ func uploadHTTPRouter(repo *uploadRepoFake, prober mediaapp.Prober) *gin.Engine 
 		c.Set("principal", mediaActor(identityapp.Principal{ID: uuid.New(), OrgID: uuid.New(), SessionID: uuid.New(), CredentialEpoch: 1, Role: identitydomain.RoleProducer}))
 		c.Next()
 	})
-	service := unitRoutedUploadService(repo, nil, prober, mediaflow.FFUploadNormalizer{}, mediaflow.FFUploadRenderer{}, &uploadObjectsFake{})
+	service := unitRoutedUploadService(repo, nil, prober, mediawire.ProvideUploadNormalizer(), mediaflow.FFUploadRenderer{}, &uploadObjectsFake{})
 	mediahttp.NewUploadHandler(service, fixtureMediaActor).Register(group)
 	group.POST("/json", func(c *gin.Context) {
 		var input struct {
@@ -49,15 +49,20 @@ func uploadHTTPRouter(repo *uploadRepoFake, prober mediaapp.Prober) *gin.Engine 
 
 func uploadHTTPRequest(t *testing.T, fields []string) *http.Request {
 	t.Helper()
+	return uploadHTTPRequestWithFile(t, fields, "参考.png", uploadPNG(t))
+}
+
+func uploadHTTPRequestWithFile(t *testing.T, fields []string, filename string, data []byte) *http.Request {
+	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	for _, field := range fields {
 		if field == "file" {
-			part, err := writer.CreateFormFile("file", "参考.png")
+			part, err := writer.CreateFormFile("file", filename)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := part.Write(uploadPNG(t)); err != nil {
+			if _, err := part.Write(data); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -118,6 +123,18 @@ func TestUploadHTTPMultipartIsStrictAndPreservesJSONLimit(t *testing.T) {
 	router.ServeHTTP(response, req)
 	if response.Code != 413 {
 		t.Fatalf("JSON body cap changed: status=%d", response.Code)
+	}
+}
+
+func TestUploadHTTPReturns415ForUnsupportedWebM(t *testing.T) {
+	repo := &uploadRepoFake{}
+	router := uploadHTTPRouter(repo, mediaflow.FFUploadProber{})
+	webm := uploadWebMFixture(t, "libvpx-vp9", "0.3")
+	request := uploadHTTPRequestWithFile(t, []string{"file", "local_review_confirmed=true"}, "recording.webm", webm[:80])
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusUnsupportedMediaType || repo.commits != 0 {
+		t.Fatalf("unsupported WebM returned status=%d commits=%d body=%s, want 415 and no commit", response.Code, repo.commits, response.Body.String())
 	}
 }
 

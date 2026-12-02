@@ -13,6 +13,7 @@ export function CanvasToolbarGroup({
 }) {
   return (
     <ToolbarGroup
+      separated
       className={cn("canvas-toolbar-group", className)}
       data-layout={layout}
       {...props}

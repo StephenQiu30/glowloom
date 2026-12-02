@@ -77,15 +77,26 @@ import (
 )
 
 // NewBusinessRouter assembles the public workspace API.
-// Its stores are the same injected dependencies used by the API role.
+// Its stores are the same injected dependencies used by the API role, but it
+// does not start the Agent control delivery loop.
 // @title Glowloom API
 // @version 0.1
 // @description Glowloom local workspace API for projects, canvases, media, scripts, bible, model catalog and operations.
 // @BasePath /
 func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
-	return newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, lifetime...)
+	routes, err := newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, lifetime...)
+	if err != nil {
+		return nil, err
+	}
+	return routes.router, nil
 }
-func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase, analysisDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
+
+type businessRoutes struct {
+	router               *gin.Engine
+	deliverAgentControls func(context.Context)
+}
+
+func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase, analysisDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*businessRoutes, error) {
 	if database == nil {
 		return nil, fmt.Errorf("public API requires database")
 	}
@@ -215,7 +226,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	socketRoutes := api.Group("")
 	socketRoutes.Use(auth.RequireSession())
 	live.Register(socketLifetime, socketRoutes)
-	billinghttp.RegisterWalletLive(socketRoutes, socketLifetime, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
+	billinghttp.RegisterWalletLive(socketLifetime, socketRoutes, cfg.PublicOrigin, sessions.RedisClient, func(ctx context.Context, r *http.Request, scope uuid.UUID, csrf string) error {
 		actor, err := auth.AuthenticateSocket(ctx, r, csrf)
 		if err != nil {
 			return err
@@ -251,11 +262,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	}
 	uploadStore := pgmedia.NewScopedStore(database, mediawire.NewMediaScopeAccess)
 	registry := subjectObjects.Registry()
-	normalizer, err := mediawire.ProvideUploadNormalizer(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("configure media normalization: %w", err)
-	}
-	scopedUpload := mediaapp.NewRoutedUploadService(uploadStore, uploadStore, pgmedia.NewUploadAdmission(uploadStore), mediaflow.NewUploadProber(modelValidator), normalizer, mediaflow.FFUploadRenderer{}, mediaobjects.NewRoutedUploadObjects(registry, pgmedia.NewStorageRoutes(database)), time.Now)
+	scopedUpload := mediaapp.NewRoutedUploadService(uploadStore, uploadStore, pgmedia.NewUploadAdmission(uploadStore), mediaflow.NewUploadProber(modelValidator), mediawire.ProvideUploadNormalizer(), mediaflow.FFUploadRenderer{}, mediaobjects.NewRoutedUploadObjects(registry, pgmedia.NewStorageRoutes(database)), time.Now)
 	uploadHandler := mediahttp.NewUploadHandler(scopedUpload, resolveLegacyMediaActor)
 	uploadHandler.Register(protected)
 	videoLinks, err := mediaflow.NewPublicVideoLinkResolver(mediaflow.VideoLinkResolverOptions{})
@@ -295,7 +302,8 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return nil, fmt.Errorf("configure agent model gateway: %w", err)
 	}
 	documentExtractor := scriptwire.NewSourceExtractor()
-	if err := RegisterAgentBoundary(socketLifetime, router, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger); err != nil {
+	deliverAgentControls, err := registerAgentBoundary(router, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger)
+	if err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}
 	(aigateway.Creation{Runtime: gatewayRuntime}).RegisterCreation(protected)
@@ -317,7 +325,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		stopLaunchCleanup := mediawire.StartExportLaunchCleanup(socketLifetime, exports, logger)
 		context.AfterFunc(socketLifetime, stopLaunchCleanup)
 	}
-	return router, nil
+	return &businessRoutes{router: router, deliverAgentControls: deliverAgentControls}, nil
 }
 
 func resolveLegacyScriptActor(c *gin.Context) (scriptapp.Actor, error) {

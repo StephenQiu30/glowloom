@@ -52,12 +52,6 @@
 }
 
 @media (width < 768px) {
-  .admin-navigation {
-    padding-inline: calc(
-      var(--layout-content-x) - var(--product-header-mobile-inset)
-    );
-  }
-
   .admin-page {
     gap: calc(var(--spacing) * 4);
   }

@@ -1,4 +1,6 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import {
   AdminHeaderTitle,
   SelectionToolbar,
@@ -124,30 +126,35 @@ function Events() {
       <section className="admin-page">
         <AdminHeaderTitle title="审计日志" />
         <h1 className="sr-only">审计日志</h1>
-        <div className="admin-toolbar">
-          <form
-            className="flex min-w-0 flex-[0_1_22rem] items-center gap-2 max-sm:w-full max-sm:flex-auto"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const next: Record<string, string> = {
-                ...query,
-                action: (draft.action ?? "").trim(),
-              };
-              if (!next.action) delete next.action;
-              applyFilters(next);
-            }}
-          >
-            <Input
-              className="min-w-0 flex-1"
-              aria-label="搜索操作代码"
-              placeholder="搜索操作代码"
-              value={draft.action ?? ""}
-              onChange={(event) =>
-                setDraft({ ...draft, action: event.target.value })
-              }
-            />
-            <IconAction type="submit" icon={Search} label="查询审计事件" />
-          </form>
+        <PageActionToolbar label="审计工具栏">
+          <PageToolPanel label="审计搜索" icon={Search}>
+            {(close) => (
+              <form
+                className="flex min-w-0 flex-[0_1_22rem] items-center gap-2 max-sm:w-full max-sm:flex-auto"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const next: Record<string, string> = {
+                    ...query,
+                    action: (draft.action ?? "").trim(),
+                  };
+                  if (!next.action) delete next.action;
+                  applyFilters(next);
+                  close();
+                }}
+              >
+                <Input
+                  className="min-w-0 flex-1"
+                  aria-label="搜索操作代码"
+                  placeholder="搜索操作代码"
+                  value={draft.action ?? ""}
+                  onChange={(event) =>
+                    setDraft({ ...draft, action: event.target.value })
+                  }
+                />
+                <IconAction type="submit" icon={Search} label="查询审计事件" />
+              </form>
+            )}
+          </PageToolPanel>
           <SelectionToolbar>
             {" "}
             <TableFilters
@@ -165,7 +172,7 @@ function Events() {
               onClick={restart}
             />
           </SelectionToolbar>
-        </div>
+        </PageActionToolbar>
         {read.error ? <ReadState error={read.error} retry={restart} /> : null}
         {!d ? (
           read.pending ? (

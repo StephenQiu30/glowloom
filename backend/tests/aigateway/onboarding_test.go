@@ -340,6 +340,38 @@ func TestOnboardingCompetingCandidatesAndTransactionFailure(t *testing.T) {
 	require.Equal(t, 1, dispatches)
 }
 
+func TestVideoTrialSeparatesPurchaseEstimateFromApprovalCeiling(t *testing.T) {
+	db, _, _, actor := fixture(t)
+	project := entrypointProject(t, db, actor)
+	entrypointSession(t, db, actor)
+	store := pg.New(db, actor, aigateway.Authority)
+	preset := domain.ArkQuickOnboarding{
+		Resolution: "720p", Ratio: "16:9", TestDurationSeconds: 5,
+		TestPrompt: "A ceramic cup", SaleMicrosPerMillion: 36_000_000,
+	}
+	model, price, probe, err := preset.SeedanceDraft("", "video-trial-"+uuid.NewString(), domain.ArkVideoEstimateProfile{
+		FramesPerSecond: 24, PixelsPerToken: 1024, MinOutputSeconds: 4, MaxOutputSeconds: 15,
+		Resolutions: map[string]domain.ArkVideoEstimateRate{
+			"720p": {CNYPerMillionWithoutVideo: 23, Geometries: map[string]domain.VideoGeometry{"16:9": {Width: 1280, Height: 720}}},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.StageModel(t.Context(), model))
+	route := mediaDispatch(t, "volcengine_ark", model.Capability, probe.Mode, "fixture-video").Route
+	route.ID, route.ModelID, route.Supplier, route.Group, route.Purchase = uuid.New(), model.ID, uuid.New(), uuid.NewString(), price
+	raw, err := json.Marshal(probe)
+	require.NoError(t, err)
+	require.NoError(t, store.PrepareOnboarding(t.Context(), application.Onboarding{
+		Route: route, Scope: actor.ScopeID, Project: project, Verification: application.GenerationTrial,
+		MediaTests: []json.RawMessage{raw}, Concurrency: 1, RPM: 60,
+	}))
+	review, err := store.ReviewOnboarding(t.Context(), route.ID)
+	require.NoError(t, err)
+	require.NotNil(t, review.Plan.EstimatedPurchaseMicros)
+	require.EqualValues(t, 2_484_000, *review.Plan.EstimatedPurchaseMicros)
+	require.EqualValues(t, 7_452_000, review.Plan.PurchaseMicros)
+}
+
 func TestOnboardingMediaWaitsForOriginalPollAndDelivery(t *testing.T) {
 	db, legacy, _, actor := fixture(t)
 	project := entrypointProject(t, db, actor)

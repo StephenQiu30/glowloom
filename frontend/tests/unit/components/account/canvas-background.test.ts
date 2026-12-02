@@ -34,22 +34,30 @@ beforeEach(() => {
   mockedFunction(getMyPreferences).mockResolvedValue(initial);
 });
 afterEach(cleanup);
-it("reads server preferences and saves only the background with CAS", async () => {
-  const { result } = renderHook(() => useCanvasBackground("a"), { wrapper });
-  await waitFor(() => expect(result.current[2].data).toEqual(initial));
+it("shares one preference read across consumers and publishes the CAS receipt", async () => {
+  const { result } = renderHook(
+    () => [useCanvasBackground("a"), useCanvasBackground("a")] as const,
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current[0][2].data).toEqual(initial));
+  expect(getMyPreferences).toHaveBeenCalledTimes(1);
   const saved = {
     ...initial,
     canvas_background: "lines" as const,
     revision: "2",
   };
   mockedFunction(updateMyPreferences).mockResolvedValue(saved);
-  mockedFunction(getMyPreferences).mockResolvedValue(saved);
-  await act(() => result.current[1]("lines"));
-  expect(updateMyPreferences).toHaveBeenCalledWith({
-    expected_revision: "1",
-    canvas_background: "lines",
-  });
-  expect(result.current[0]).toBe("lines");
+  await act(() => result.current[0][1]("lines"));
+  expect(updateMyPreferences).toHaveBeenCalledWith(
+    {
+      expected_revision: "1",
+      canvas_background: "lines",
+    },
+    undefined,
+  );
+  expect(getMyPreferences).toHaveBeenCalledTimes(1);
+  expect(result.current[0][0]).toBe("lines");
+  expect(result.current[1][0]).toBe("lines");
 });
 it("retains the last confirmed value after a failed write", async () => {
   const { result } = renderHook(() => useCanvasBackground("a"), { wrapper });

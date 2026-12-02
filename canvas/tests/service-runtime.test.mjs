@@ -52,6 +52,53 @@ test("bounded binary decoding handles multi-megabyte states without regex stack 
     /INVALID_UPDATE/,
   );
 });
+test("initialize normalizes adjacent rich-text atoms in Yjs without rewriting the source DTO", async () => {
+  const input = request();
+  const richText = {
+    schemaVersion: 1,
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: "甲 " },
+            { type: "text", text: " " },
+          ],
+        },
+      ],
+    },
+  };
+  input.document.nodes = [
+    {
+      id: randomUUID(),
+      node_type: "text",
+      node_action: "resource",
+      title: "正文",
+      x: 0,
+      y: 0,
+      parent_id: null,
+      z_index: 1,
+      content_version: "1",
+      config: { format: "tiptap", format_version: 1, rich_text: richText },
+    },
+  ];
+  const original = structuredClone(input.document);
+  const result = await computeCandidate("initialize", input);
+  assert.deepEqual(input.document, original);
+  assert.deepEqual(result.projection, original);
+  const reopened = new Y.Doc();
+  try {
+    Y.applyUpdate(reopened, Buffer.from(result.state, "base64"));
+    const text = readCanvasDocument(reopened).graph.nodes[0].textDocument;
+    assert.deepEqual(text.content.content[0].content, [
+      { type: "text", text: "甲  " },
+    ]);
+  } finally {
+    reopened.destroy();
+  }
+});
+
 test("stateless prepare binds isolated candidate to exact authority, rejects unknown roots without contaminating the baseline", async () => {
   const req = request(),
     initial = await computeCandidate("initialize", req),
@@ -239,14 +286,28 @@ test("ordinary character tombstones still merge a concurrent insertion into a li
     Y.applyUpdate(b, Buffer.from(initial.state, "base64"));
     const text = (doc) =>
       doc.getMap("canvas").get("nodes").get(id).get("body").get(0).get(0);
+    const beforeDelete = Y.encodeStateVector(a);
     text(a).delete(0, 1);
+    assert.deepEqual(Y.encodeStateVector(a), beforeDelete);
+    const deletion = Y.encodeStateAsUpdate(a, beforeDelete);
+    const committed = await computeCandidate("prepare", {
+      ...req,
+      state: initial.state,
+      updateId: randomUUID(),
+      update: Buffer.from(deletion).toString("base64"),
+      payloadHash: digest(deletion),
+    });
+    assert.equal(committed.effect, "VISIBLE_CHANGE");
+
     const changes = [];
     b.on("update", (u) => changes.push(u));
     text(b).insert(1, "并发");
     const update = Y.mergeUpdates(changes);
     const result = await computeCandidate("prepare", {
       ...req,
-      state: Buffer.from(Y.encodeStateAsUpdate(a)).toString("base64"),
+      commitSeq: "1",
+      document: committed.projection,
+      state: committed.state,
       updateId: randomUUID(),
       update: Buffer.from(update).toString("base64"),
       payloadHash: digest(update),

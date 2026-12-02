@@ -37,12 +37,12 @@ type AgentBoundaryOptions struct {
 	CreditOperationSagaEnabled          bool
 }
 
-// RegisterAgentBoundary installs current routes. Go never starts or supervises
-// Node, and unavailable Agent configuration does not gate unrelated Go APIs.
-func RegisterAgentBoundary(ctx context.Context, router *gin.Engine, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) error {
+// registerAgentBoundary installs the routes and returns the control delivery loop
+// when the Agent runtime is configured. The API role owns the loop's lifetime.
+func registerAgentBoundary(router *gin.Engine, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) (func(context.Context), error) {
 	configured := options.Origin != "" || options.ServiceToken != "" || options.BusinessToken != ""
 	if configured && (options.Origin == "" || len(options.ServiceToken) < 32 || len(options.BusinessToken) < 32 || options.ServiceToken == options.BusinessToken) {
-		return fmt.Errorf("agent boundary requires origin and independent direction credentials")
+		return nil, fmt.Errorf("agent boundary requires origin and independent direction credentials")
 	}
 	boundary := agentwire.NewBoundary(database, options.Model)
 	boundary.WithGateway(options.Gateway)
@@ -64,7 +64,7 @@ func RegisterAgentBoundary(ctx context.Context, router *gin.Engine, protected *g
 		var err error
 		runtime, err = runtimeclient.New(options.Origin, options.ServiceToken)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var client agenthttp.Runtime
@@ -82,14 +82,16 @@ func RegisterAgentBoundary(ctx context.Context, router *gin.Engine, protected *g
 		builtinSkills = runtime.ListBuiltinSkills
 	}
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
-	if runtime != nil {
-		go runtime.DeliverControls(ctx, boundary.Store, func(err error) {
+	if runtime == nil {
+		return nil, nil
+	}
+	return func(ctx context.Context) {
+		runtime.DeliverControls(ctx, boundary.Store, func(err error) {
 			if logger != nil {
 				logger.Warn("Agent control delivery pending", zap.Error(err))
 			}
 		})
-	}
-	return nil
+	}, nil
 }
 
 // ConfigureAgentBoundaryModel composes the credential-bearing Go model exit.

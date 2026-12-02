@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { Toolbar } from "@/components/ui/toolbar";
 
 export const PageToolbarContext = createContext<HTMLElement | null | undefined>(
   undefined,
@@ -45,7 +46,14 @@ export function PageToolbar({
   const target = slot === "actions" ? actions?.target : navigation;
   const setPresentation = actions?.setPresentation;
   useLayoutEffect(() => {
-    if (!inHeader || slot !== "actions" || !target || !setPresentation) return;
+    if (
+      !inHeader ||
+      slot !== "actions" ||
+      presentation !== "replace-base" ||
+      !target ||
+      !setPresentation
+    )
+      return;
     const id = owner.current;
     setPresentation({ owner: id, presentation });
     return () =>
@@ -53,4 +61,27 @@ export function PageToolbar({
   }, [inHeader, slot, target, setPresentation, presentation]);
   if (!inHeader || target === undefined) return children;
   return target ? createPortal(children, target) : null;
+}
+
+export function PageActionToolbar({
+  children,
+  label = "页面操作",
+  selection = false,
+}: {
+  children: ReactNode;
+  label?: string;
+  selection?: boolean;
+}) {
+  return (
+    <PageToolbar inHeader slot="actions">
+      <Toolbar
+        role="group"
+        aria-label={label}
+        className="product-page-action-group"
+        data-toolbar-selection={selection || undefined}
+      >
+        {children}
+      </Toolbar>
+    </PageToolbar>
+  );
 }

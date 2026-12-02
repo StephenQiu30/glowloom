@@ -19,12 +19,12 @@ export interface TemporalRunActivities {
     runId: string,
     decisionId: string,
     signal?: AbortSignal,
-  ): Promise<void>;
+  ): Promise<'superseded' | void>;
   markExecutionUncertain(
     runId: string,
     decisionId: string,
     finalAttempt: boolean,
-  ): Promise<'pending' | void>;
+  ): Promise<'pending' | 'superseded' | void>;
 }
 
 export function temporalWorkflowId(runId: string): string {

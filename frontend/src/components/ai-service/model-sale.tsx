@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   FieldDescription,
   FieldGroup,
@@ -420,7 +421,7 @@ export function ModelPrice({
               )}
             </FieldSet>
           )}
-          <div className="flex flex-wrap gap-2">
+          <ButtonGroup aria-label="编辑定价操作" className="max-w-full">
             {!route && (
               <Button
                 type="submit"
@@ -444,7 +445,7 @@ export function ModelPrice({
             <Button type="submit" disabled={busy}>
               发布{label}
             </Button>
-          </div>
+          </ButtonGroup>
         </FieldSet>
       </form>
       <AlertDialog

@@ -93,18 +93,22 @@ func TestPublicRouterGeneratedSwaggerContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := make(map[string]struct{})
-	liveRegistered := false
+	// WebSocket upgrades have separate frame contracts and no HTTP fetch client.
+	webSocketRoutes := map[string]bool{
+		"/api/canvases/:id/live":   false,
+		"/api/billing/wallet/live": false,
+	}
 	for _, route := range router.Routes() {
-		if route.Method == http.MethodGet && route.Path == "/api/canvases/:id/live" {
-			// Upgrade/frame contracts are exercised by the real WS/PG suite;
-			// generating an HTTP fetch client for them would be misleading.
-			liveRegistered = true
+		if _, ok := webSocketRoutes[route.Path]; ok && route.Method == http.MethodGet {
+			webSocketRoutes[route.Path] = true
 			continue
 		}
 		routes[route.Method+" "+route.Path] = struct{}{}
 	}
-	if !liveRegistered {
-		t.Fatal("canvas WebSocket route missing")
+	for path, registered := range webSocketRoutes {
+		if !registered {
+			t.Errorf("WebSocket route missing: GET %s", path)
+		}
 	}
 	if err := validatePublicSwagger(schema, routes); err != nil {
 		t.Fatal(err)

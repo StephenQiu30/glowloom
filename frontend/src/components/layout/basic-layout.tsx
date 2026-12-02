@@ -152,11 +152,7 @@ function Shell({
           <PageOptionsContext.Provider value={setPageOptions}>
             <PageToolbarContext.Provider value={toolbarTarget}>
               <PageActionsContext.Provider value={actionsContext}>
-                {adminSection ? (
-                  <AdminWorkspace active={adminSection}>{page}</AdminWorkspace>
-                ) : (
-                  page
-                )}
+                {adminSection ? <AdminWorkspace>{page}</AdminWorkspace> : page}
               </PageActionsContext.Provider>
             </PageToolbarContext.Provider>
           </PageOptionsContext.Provider>

@@ -32,3 +32,5 @@ jobs:
       - run: pnpm format:check
       - name: Build Workspace and check TypeScript
         run: pnpm build
+      - name: Verify standalone Markdown negotiation and raw documents
+        run: node --test tests/markdown-standalone.test.mjs

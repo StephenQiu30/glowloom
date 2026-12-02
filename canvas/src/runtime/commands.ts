@@ -1,12 +1,11 @@
 import * as Y from "yjs";
-import { digest } from "./admission.js";
+import { digest, MAX_UPDATE_BYTES } from "./admission.js";
 import { canonicalJson } from "../document/canonical.js";
 import { serviceSnapshot, serviceProjection } from "../document/projection.js";
 import {
   readCanvasDocument,
   applyCommandCanvasChanges,
 } from "../document/model.js";
-const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const fail = (code: string) =>
   Object.assign(new Error(code), { code, definitive: true });
 // Go persists these identity-addressed collections ordered by UUID; the shared
@@ -22,8 +21,6 @@ function comparableProjection(value: any) {
 // applies native shared operations; it never constructs or patches opaque bytes.
 export function prepareCommands(request: any, state: Uint8Array) {
   if (
-    !uuid.test(request.updateId) ||
-    !request.projection ||
     [
       "id",
       "project_id",
@@ -87,7 +84,7 @@ export function prepareCommands(request: any, state: Uint8Array) {
     }
     applyCommandCanvasChanges(doc, before, target);
     const update = Y.encodeStateAsUpdate(doc, vector);
-    if (update.byteLength > 768 * 1024) throw fail("UPDATE_TOO_LARGE");
+    if (update.byteLength > MAX_UPDATE_BYTES) throw fail("UPDATE_TOO_LARGE");
     return {
       update: Buffer.from(update).toString("base64"),
       payloadHash: digest(update),

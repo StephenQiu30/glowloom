@@ -218,7 +218,7 @@ export function CollectionDateRange({
       >
         <PopoverTrigger asChild>
           <Button
-            variant="ghost"
+            variant="outline"
             data-variant="filter"
             data-active={active || undefined}
             size="sm"

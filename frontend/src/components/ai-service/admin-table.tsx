@@ -1,5 +1,7 @@
 "use client";
 
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { cn } from "cn";
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
 import {
@@ -28,6 +30,7 @@ import { ListPagination } from "@/components/layout/list-pagination";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { AiServiceAction } from "./admin-action";
 import { Toolbar } from "@/components/ui/toolbar";
+import { ButtonGroup } from "@/components/ui/button-group";
 
 export type AiServiceTableRow = {
   id: string;
@@ -178,6 +181,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
   const actions =
     selected.length > 0 ? (
       <SelectionBar
+        inToolbar
         count={selected.length}
         disabled={deleting}
         onClear={() => setSelectedIds(new Set())}
@@ -201,11 +205,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
 
   return (
     <ItemGroup role="group" className="min-w-0 gap-3">
-      <Toolbar
-        role="group"
-        aria-label={`${label}工具栏`}
-        className="admin-toolbar"
-      >
+      <PageActionToolbar label={`${label}工具栏`}>
         {externalFilterKey === undefined ? (
           <TableFilters
             fields={fields}
@@ -215,17 +215,19 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
               setSelectedIds(new Set());
             }}
           />
-        ) : (
-          filters
-        )}
-        {(actions || toolbarActions) && (
-          <Toolbar
-            className={cn("flex-wrap gap-1", !inlineActions && "ml-auto")}
-          >
-            {actions || toolbarActions}
-          </Toolbar>
-        )}
-      </Toolbar>
+        ) : filters ? (
+          <PageToolPanel label={`${label}筛选`}>{filters}</PageToolPanel>
+        ) : null}
+        {actions ||
+          (toolbarActions && (
+            <Toolbar
+              data-toolbar-default
+              className={cn("flex-wrap gap-1", !inlineActions && "ml-auto")}
+            >
+              {toolbarActions}
+            </Toolbar>
+          ))}
+      </PageActionToolbar>
       {renderResults ? (
         renderResults(visible, { selected, onChange: updateSelection })
       ) : (
@@ -243,7 +245,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
               ),
             cell: ({ row }) =>
               title === "操作" ? (
-                <Toolbar className="justify-end">
+                <ButtonGroup className="ml-auto" aria-label="条目操作">
                   {row.original.cells[index]}
                   {onDelete && row.original.deleteID && (
                     <AiServiceAction
@@ -252,7 +254,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
                       onClick={() => confirmDelete([row.original])}
                     />
                   )}
-                </Toolbar>
+                </ButtonGroup>
               ) : (
                 <ItemContent className="wrap-anywhere whitespace-normal max-md:w-max max-md:max-w-64">
                   {row.original.cells[index]}

@@ -252,6 +252,7 @@ export type OnboardingReview = OnboardingSummary & {
     method?: "ark_models" | "read_only_key";
     credits: number;
     estimated_credits?: number;
+    estimated_purchase_micros?: number;
     purchase_micros: number;
     probes: { name: string; input: unknown }[];
   };
@@ -309,6 +310,8 @@ function requireOnboardingReview(
       plan != null &&
       integer(plan.credits ?? -1) &&
       integer(plan.purchase_micros ?? -1) &&
+      (plan.estimated_purchase_micros === undefined ||
+        integer(plan.estimated_purchase_micros, 0, plan.purchase_micros)) &&
       Array.isArray(plan.probes) &&
       (isReadOnlyKeyCheck(plan)
         ? plan.credits === 0 &&

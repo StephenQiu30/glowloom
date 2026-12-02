@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -126,7 +127,9 @@ func (r *Runtime) AgentModel(ctx context.Context, scope agent.Scope, id uuid.UUI
 	record, err := application.New(store, r.Provider).Execute(ctx, call, nil)
 	if err != nil {
 		var durable int64
-		readErr := r.DB.WithContext(context.WithoutCancel(ctx)).Raw("SELECT count(*) FROM ai.request WHERE id=? AND actor_id=? AND scope_id=?", id, actor.ID, actor.ScopeID).Scan(&durable).Error
+		probeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		readErr := r.DB.WithContext(probeCtx).Raw("SELECT count(*) FROM ai.request WHERE id=? AND actor_id=? AND scope_id=?", id, actor.ID, actor.ScopeID).Scan(&durable).Error
+		cancel()
 		if errors.Is(err, domain.ErrUnknown) || readErr != nil || durable == 1 {
 			return agent.CallResult{Status: agent.CallStatusUnknown, Result: json.RawMessage(`{"code":"ai_result_unknown"}`)}, nil
 		}

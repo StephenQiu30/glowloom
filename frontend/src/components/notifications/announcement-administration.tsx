@@ -38,9 +38,14 @@ import {
 } from "@/components/ui/collapsible";
 import { toast } from "@/components/feedback/notification";
 import { RequestError } from "@/lib/request";
-import { requireAnnouncement, notificationDate } from "./contracts";
-import { positionOptions, audienceOptions } from "./announcement-editor";
-import { announcementStatus, optionLabel } from "./announcement-list";
+import {
+  requireAnnouncement,
+  notificationDate,
+  positionOptions,
+  audienceOptions,
+  announcementStatus,
+  optionLabel,
+} from "./contracts";
 import { useNotificationCenter } from "./notification-center";
 
 export function AnnouncementAdministration({ id }: { id: string }) {
@@ -145,7 +150,7 @@ export function AnnouncementAdministration({ id }: { id: string }) {
   }
   return (
     <div className="admin-page">
-      <AdminHeading title={content.title ?? "通知详情"} detail>
+      <AdminHeading title={content.title ?? "通知详情"}>
         <Button variant="outline" asChild>
           <Link href={`/admin/notifications/${id}/edit`}>编辑</Link>
         </Button>

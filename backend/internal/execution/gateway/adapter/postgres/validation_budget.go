@@ -1,9 +1,10 @@
 package postgres
 
 import (
-	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
 // The approved plan bounds procurement before dispatch. Unknown upstream outcomes retain their reserve.

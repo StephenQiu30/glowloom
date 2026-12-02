@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -303,7 +304,7 @@ export function SubjectEditor({
                 </p>
               )}
               {error && <FeedbackToast message={error} />}
-              <div className="flow-actions">
+              <ButtonGroup className="ml-auto" aria-label="编辑主体操作">
                 <Button
                   type="button"
                   variant="outline"
@@ -319,7 +320,7 @@ export function SubjectEditor({
                 >
                   {pending ? "正在保存…" : frozen ? "重试原保存" : "保存主体"}
                 </Button>
-              </div>
+              </ButtonGroup>
             </FieldGroup>
           </form>
         </DialogContent>

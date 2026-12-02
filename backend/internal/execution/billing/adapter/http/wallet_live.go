@@ -16,8 +16,8 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
 )
 
-// RegisterWalletLive streams version hints after a same-origin, session-bound subscription.
-func RegisterWalletLive(group *gin.RouterGroup, lifetime context.Context, origin string, client *redis.Client, authorize func(context.Context, *http.Request, uuid.UUID, string) error) {
+// RegisterWalletLive registers the session-bound, same-origin wallet hint stream for the API lifetime.
+func RegisterWalletLive(lifetime context.Context, group *gin.RouterGroup, origin string, client *redis.Client, authorize func(context.Context, *http.Request, uuid.UUID, string) error) {
 	group.GET("/billing/wallet/live", func(c *gin.Context) {
 		if origin == "" || c.GetHeader("Origin") != origin {
 			httpapi.WriteProblem(c, 403, "origin_forbidden", nil)
@@ -27,7 +27,7 @@ func RegisterWalletLive(group *gin.RouterGroup, lifetime context.Context, origin
 		if err != nil {
 			return
 		}
-		defer conn.CloseNow()
+		defer func() { _ = conn.CloseNow() }()
 		conn.SetReadLimit(2048)
 		var open struct {
 			Scope uuid.UUID `json:"scope_id"`
@@ -46,7 +46,7 @@ func RegisterWalletLive(group *gin.RouterGroup, lifetime context.Context, origin
 		ctx := conn.CloseRead(lifetime)
 		channel := realtime.WalletChannel(open.Scope.String())
 		sub := client.Subscribe(ctx, channel)
-		defer sub.Close()
+		defer func() { _ = sub.Close() }()
 		changes := sub.ChannelWithSubscriptions()
 		heartbeat := time.NewTicker(20 * time.Second)
 		defer heartbeat.Stop()

@@ -664,22 +664,20 @@ export class SessionService implements AgentApplication {
     runId: string,
     decisionId: string,
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<'superseded' | void> {
     if (!this.options.approval)
       throw new Error('Missing business approval service');
-    if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
-      throw new Error('Missing recorded approval');
     signal?.throwIfAborted();
     const { target, canvasRevision } =
       await this.options.store.temporalApproval(runId);
-    const started = await this.options.store.transitionRun(
+    const started = await this.options.store.transitionCurrentApproval(
       runId,
-      ['waiting_approval'],
+      decisionId,
       'running',
       'approval.accepted',
       { decision_id: decisionId, ...target },
-      { temporal: true },
     );
+    if (!started) return 'superseded';
     if (!started.length) return;
     await this.publishEvents(started);
     signal?.throwIfAborted();
@@ -756,14 +754,35 @@ export class SessionService implements AgentApplication {
     runId: string,
     decisionId: string,
     finalAttempt = true,
-  ): Promise<'pending' | void> {
+  ): Promise<'pending' | 'superseded' | void> {
     if (!this.options.approval)
       throw new Error('Missing business approval service');
     const run = await this.options.store.temporalApproval(runId);
-    if (run.status !== 'waiting_approval' && run.status !== 'running') return;
-    if (run.status === 'running') {
-      if (run.acceptedDecisionId !== decisionId) return;
-    } else if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
+    if (run.status === 'waiting_approval') {
+      if ((await this.resolveDecision(runId, decisionId)) !== 'approve')
+        return 'superseded';
+      if (!finalAttempt) return 'pending';
+      // Only a persisted approval.accepted event can precede a Go dispatch.
+      const events = await this.options.store.transitionCurrentApproval(
+        runId,
+        decisionId,
+        'failed',
+        'run.failed',
+        {
+          decision_id: decisionId,
+          ...run.target,
+          code: 'approval_execution_not_started',
+        },
+        {
+          appliedDecisionId: decisionId,
+          errorCode: 'approval_execution_not_started',
+        },
+      );
+      if (!events) return 'superseded';
+      await this.publishEvents(events);
+      return;
+    }
+    if (run.status !== 'running' || run.acceptedDecisionId !== decisionId)
       return;
     let confirmed: ApprovalConfirmation | undefined;
     try {
@@ -792,7 +811,7 @@ export class SessionService implements AgentApplication {
     await this.publishEvents(
       await this.options.store.transitionRun(
         runId,
-        ['waiting_approval', 'running'],
+        ['running'],
         'failed',
         'run.failed',
         {
@@ -803,9 +822,7 @@ export class SessionService implements AgentApplication {
         {
           temporal: true,
           errorCode: 'execution_outcome_unknown',
-          ...(run.acceptedDecisionId === decisionId
-            ? { appliedDecisionId: decisionId }
-            : {}),
+          appliedDecisionId: decisionId,
         },
       ),
     );

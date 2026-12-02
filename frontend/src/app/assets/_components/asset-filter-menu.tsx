@@ -111,7 +111,7 @@ export function AssetFilterMenu({
       >
         <DropdownMenuTrigger asChild>
           <Button
-            variant="ghost"
+            variant="outline"
             data-variant="filter"
             size="sm"
             data-size="toolbar"

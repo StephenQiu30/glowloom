@@ -35,8 +35,15 @@ jest.doMock("@/components/auth/session", () => ({
   revokeSession: mockFn(),
 }));
 
-const { render } =
+const { render: renderWithFeedback } =
   require("../../../../feedback") as typeof import("../../../../feedback");
+function render(ui: React.ReactNode) {
+  return renderWithFeedback(ui, {
+    wrapper: ({ children }) => (
+      <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
+    ),
+  });
+}
 const { Dialog, DialogContent } =
   require("@/components/ui/dialog") as typeof import("@/components/ui/dialog");
 const { Settings } =
@@ -276,7 +283,7 @@ it("profile read error stays in the dialog and retry replaces it with loading", 
   );
 });
 
-it("theme is applied only after a matching service readback", async () => {
+it("theme is applied only after a matching preference receipt", async () => {
   const original = mockedFunction(request).getMockImplementation()!;
   let committed = false;
   mockedFunction(request).mockImplementation(async (url, options) => {
@@ -300,13 +307,12 @@ it("theme is applied only after a matching service readback", async () => {
   ).toBeTruthy();
   expect(mocks.theme).toHaveBeenLastCalledWith("dark");
   expect(
-    mockedFunction(request).mock.calls.some(
-      ([url, options]) =>
-        url === "/api/me/preferences" && options?.method === "PATCH",
-    ),
-  ).toBe(true);
+    mockedFunction(request)
+      .mock.calls.filter(([url]) => url === "/api/me/preferences")
+      .map(([, options]) => options?.method),
+  ).toEqual(["GET", "PATCH"]);
 });
-it("a mismatched preference readback keeps the choice open and does not announce success", async () => {
+it("a mismatched preference receipt keeps the choice open and does not announce success", async () => {
   render(<Settings />);
   fireEvent.click(
     await screen.findByRole("button", { name: /主题模式.*跟随系统/ }),
@@ -348,11 +354,7 @@ it("saves biography then background using the new revision in a scoped cache", a
     }
     return { items: [] };
   });
-  render(<Settings initialView="profile" />, {
-    wrapper: ({ children }) => (
-      <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>
-    ),
-  });
+  render(<Settings initialView="profile" />);
   fireEvent.change(await screen.findByLabelText("个人简介"), {
     target: { value: "光影创作者" },
   });

@@ -46,7 +46,9 @@ import {
   DialogContent,
 } from "@/components/ui/dialog";
 
-import { getSession, getMyPreferences } from "@/api/identity";
+import { getSession } from "@/api/identity";
+import { useOptionalSession } from "@/components/auth/session";
+import { useReadAccountPreferences } from "@/components/account/account-preferences";
 import {
   findProjectModelVersion,
   readProjectModelCatalog,
@@ -179,6 +181,8 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "请求失败，请重试。";
 }
 export function RichGeneration(props: Props) {
+  const session = useOptionalSession();
+  const readPreferences = useReadAccountPreferences();
   const [bootKey] = useState(() => crypto.randomUUID()),
     [retry, setRetry] = useState(0),
     [opened, setOpened] = useState(props.draftID),
@@ -197,8 +201,10 @@ export function RichGeneration(props: Props) {
     const { isCurrent: inModelContext } = captureRequestContext();
     async function boot() {
       try {
+        const identityRequest =
+          session ?? getSession({ signal: controller.signal });
         const [identity, catalog, preferences] = await Promise.all([
-          getSession({ signal: controller.signal }),
+          identityRequest,
           readProjectModelCatalog(
             {
               project_id: props.projectID,
@@ -214,7 +220,17 @@ export function RichGeneration(props: Props) {
               models: [] as API.ModelResponse[],
               error: errorText(error),
             })),
-          getMyPreferences({ signal: controller.signal }),
+          !props.canvas &&
+          !opened &&
+          !bootDraft.current &&
+          props.seed.capability !== "audio" &&
+          !["avatar", "motion"].includes(props.seed.creationType ?? "")
+            ? Promise.resolve(identityRequest).then((identity) =>
+                active && inModelContext() && identity.actor?.id
+                  ? readPreferences(identity.actor.id)
+                  : undefined,
+              )
+            : undefined,
         ]);
         if (!active || !inModelContext()) return;
         if (!identity.actor?.id) throw new RequestError("session_invalid");
@@ -245,11 +261,7 @@ export function RichGeneration(props: Props) {
               draft = structuredClone(props.seed.reuse.editor_draft);
             }
             draft = structuredClone(draft);
-            if (
-              preferences.prompt_suffix &&
-              props.seed.capability !== "audio" &&
-              !["avatar", "motion"].includes(props.seed.creationType ?? "")
-            )
+            if (preferences?.prompt_suffix)
               draft.document.content.push({
                 type: "paragraph",
                 content: [{ type: "text", text: preferences.prompt_suffix }],

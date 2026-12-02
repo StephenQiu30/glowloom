@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonGroup } from "@/components/ui/button-group";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
@@ -40,6 +41,8 @@ import { NotificationSelect } from "./notification-filters";
 import {
   requireAnnouncement,
   isSidebarPlacement,
+  positionOptions,
+  audienceOptions,
   sidebarPromotionTargets,
   sidebarStudioTargets,
   type Announcement,
@@ -70,20 +73,6 @@ function initialDraft(): Draft {
     inbox: true,
   };
 }
-const positionOptions = [
-  ["banner", "顶部公告"],
-  ["modal", "消息弹窗"],
-  ["inbox", "仅消息中心"],
-  ["sidebar_badge", "侧栏 New 标记"],
-  ["sidebar", "侧栏推广"],
-] as const;
-const audienceOptions = [
-  ["public", "公开用户（含游客）"],
-  ["authenticated", "全部登录用户"],
-  ["team", "指定团队"],
-] as const;
-export { positionOptions, audienceOptions };
-
 export function AnnouncementEditor({
   announcement,
   dialog,
@@ -562,7 +551,7 @@ export function AnnouncementEditor({
                 </CollapsibleContent>
               </Collapsible>
             </FieldSet>
-            <div className="flex flex-wrap gap-2">
+            <ButtonGroup aria-label="编辑通知操作" className="max-w-full">
               <Button
                 type="button"
                 variant="outline"
@@ -585,7 +574,7 @@ export function AnnouncementEditor({
               <Button value="publish" disabled={busy || conflict || uncertain}>
                 {busy ? "保存中…" : "发布"}
               </Button>
-            </div>
+            </ButtonGroup>
             {uncertain ? (
               <Button
                 type="button"

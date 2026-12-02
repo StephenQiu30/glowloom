@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonGroup } from "@/components/ui/button-group";
 import * as React from "react";
 import { cn } from "cn";
 import { Dialog as SheetPrimitive } from "radix-ui";
@@ -97,9 +98,12 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
 
 function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
+    <ButtonGroup
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
+      className={cn(
+        "mt-auto w-full justify-end p-4 max-sm:[&>button]:min-h-11",
+        className,
+      )}
       {...props}
     />
   );

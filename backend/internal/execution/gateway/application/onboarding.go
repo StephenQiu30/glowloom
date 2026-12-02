@@ -66,11 +66,12 @@ func DefaultOnboardingVerification(protocol string) string {
 
 // OnboardingPlan is the plan shown to a payer before uploading a key.
 type OnboardingPlan struct {
-	Method           string  `json:"method,omitempty"`
-	Probes           []Probe `json:"probes"`
-	Credits          int64   `json:"credits"`
-	EstimatedCredits *int64  `json:"estimated_credits,omitempty"`
-	PurchaseMicros   int64   `json:"purchase_micros"`
+	Method                  string  `json:"method,omitempty"`
+	Probes                  []Probe `json:"probes"`
+	Credits                 int64   `json:"credits"`
+	EstimatedCredits        *int64  `json:"estimated_credits,omitempty"`
+	EstimatedPurchaseMicros *int64  `json:"estimated_purchase_micros,omitempty"`
+	PurchaseMicros          int64   `json:"purchase_micros"`
 }
 
 // ReadOnlyKey includes the original method name for persisted Ark reviews.

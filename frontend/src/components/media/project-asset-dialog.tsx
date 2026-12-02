@@ -349,7 +349,7 @@ export function ProjectAssetDialog({
             )}
           </Tabs>
           {confirmError && <FeedbackToast message={confirmError} />}
-          <DialogFooter className="canvas-material-footer">
+          <DialogFooter separated className="canvas-material-footer">
             <p
               className="mr-auto text-xs text-muted-foreground"
               aria-live="polite"

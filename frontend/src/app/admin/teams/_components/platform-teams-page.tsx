@@ -1,4 +1,7 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import {
@@ -406,185 +409,198 @@ function TeamAdministration() {
     <div className="admin-page">
       <AdminHeaderTitle title="平台团队" />
       <h1 className="sr-only">平台团队</h1>
-      <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
-        <form
-          aria-label="团队筛选"
-          className="flex min-w-0 flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (locked) return;
-            const data = new FormData(event.currentTarget);
-            const next: Record<string, string | boolean> = {};
-            for (const [key, value] of data) {
-              if (
-                typeof value === "string" &&
-                value.trim() &&
-                !(
-                  ["status", "governance_blocked"].includes(key) &&
-                  value === "all"
-                )
-              ) {
-                next[key] =
-                  key === "governance_blocked"
-                    ? value === "true"
-                    : value.trim();
-              }
-            }
-            applyFilters(next);
-          }}
-          onReset={() => {
-            setFilterStatus("all");
-            setFilterGovernance("all");
-            applyFilters({});
-          }}
-        >
-          <div className="admin-toolbar">
-            <Input
-              name="search"
-              ref={searchInput}
-              aria-label="搜索团队名称"
-              placeholder="团队名称"
-              className="max-sm:min-w-[calc(100%-3.25rem)] max-sm:flex-1 sm:w-56 xl:w-60"
-              disabled={locked}
-            />
-            <Select
-              name="status"
-              disabled={locked}
-              value={filterStatus}
-              onValueChange={setFilterStatus}
-            >
-              <SelectTrigger
-                aria-label="团队状态"
-                className="max-w-full max-sm:order-1"
+      <PageActionToolbar label="团队管理工具栏">
+        <PageToolPanel label="团队筛选">
+          {(close) => (
+            <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
+              <form
+                aria-label="团队筛选"
+                className="flex min-w-0 flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (locked) return;
+                  const data = new FormData(event.currentTarget);
+                  const next: Record<string, string | boolean> = {};
+                  for (const [key, value] of data) {
+                    if (
+                      typeof value === "string" &&
+                      value.trim() &&
+                      !(
+                        ["status", "governance_blocked"].includes(key) &&
+                        value === "all"
+                      )
+                    ) {
+                      next[key] =
+                        key === "governance_blocked"
+                          ? value === "true"
+                          : value.trim();
+                    }
+                  }
+                  applyFilters(next);
+                  close();
+                }}
+                onReset={() => {
+                  setFilterStatus("all");
+                  setFilterGovernance("all");
+                  applyFilters({});
+                  close();
+                }}
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
-                <SelectGroup>
-                  <SelectItem value="all">全部状态</SelectItem>
-                  {Object.entries(statusLabels).map(([k, v]) => (
-                    <SelectItem key={k} value={k}>
-                      {v}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+                <div className="admin-toolbar">
+                  <Input
+                    name="search"
+                    defaultValue={filters.search}
+                    ref={searchInput}
+                    aria-label="搜索团队名称"
+                    placeholder="团队名称"
+                    className="max-sm:min-w-[calc(100%-3.25rem)] max-sm:flex-1 sm:w-56 xl:w-60"
+                    disabled={locked}
+                  />
+                  <Select
+                    name="status"
+                    disabled={locked}
+                    value={filterStatus}
+                    onValueChange={setFilterStatus}
+                  >
+                    <SelectTrigger
+                      aria-label="团队状态"
+                      className="max-w-full max-sm:order-1"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent
+                      position="popper"
+                      align="start"
+                      sideOffset={4}
+                      collisionPadding={8}
+                    >
+                      <SelectGroup>
+                        <SelectItem value="all">全部状态</SelectItem>
+                        {Object.entries(statusLabels).map(([k, v]) => (
+                          <SelectItem key={k} value={k}>
+                            {v}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
 
-            <div
-              className="flex flex-wrap items-center gap-2 max-sm:order-1"
-              role="group"
-              aria-label="筛选操作"
-            >
-              <IconAction
-                disabled={locked}
-                icon={Search}
-                label="查询"
-                type="submit"
-              />
-              <IconAction
-                type="reset"
-                variant="outline"
-                disabled={locked}
-                icon={FunnelX}
-                label="重置筛选"
-              />
-              <CollapsibleTrigger asChild>
-                <IconAction
-                  icon={SlidersHorizontal}
-                  label={
-                    advanced
-                      ? "收起筛选"
-                      : `更多筛选${appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`
-                  }
-                  variant={
-                    advanced || appliedAdvancedCount ? "secondary" : "ghost"
-                  }
-                />
-              </CollapsibleTrigger>
-            </div>
-            <IconAction
-              type="button"
-              variant="outline"
-              disabled={locked}
-              onClick={() => {
-                setLoading(true);
-                setReload((n) => n + 1);
-              }}
-              className="max-sm:order-1"
-              icon={RefreshCw}
-              label="刷新"
-            />
-            <SelectionToolbar>
-              {" "}
-              <IconAction
-                label="创建团队"
-                icon={Plus}
-                href="/teams#team-create"
-                variant="default"
-                className="ml-auto"
-              />
-            </SelectionToolbar>
-          </div>
-          <CollapsibleContent
-            forceMount
-            hidden={!advanced}
-            className="border-t pt-3"
-          >
-            <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
-              <Field>
-                <FieldLabel htmlFor={`${filterId}-administrator`}>
-                  团队管理员 ID
-                </FieldLabel>
-                <Input
-                  id={`${filterId}-administrator`}
-                  name="administrator_id"
-                  disabled={locked}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${filterId}-team`}>团队 ID</FieldLabel>
-                <Input id={`${filterId}-team`} name="id" disabled={locked} />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${filterId}-governance`}>
-                  治理状态
-                </FieldLabel>
-                <Select
-                  name="governance_blocked"
-                  disabled={locked}
-                  value={filterGovernance}
-                  onValueChange={setFilterGovernance}
+                  <ButtonGroup className="max-sm:order-1" aria-label="筛选操作">
+                    <IconAction
+                      disabled={locked}
+                      icon={Search}
+                      label="查询"
+                      type="submit"
+                    />
+                    <IconAction
+                      type="reset"
+                      variant="outline"
+                      disabled={locked}
+                      icon={FunnelX}
+                      label="重置筛选"
+                    />
+                    <CollapsibleTrigger asChild>
+                      <IconAction
+                        icon={SlidersHorizontal}
+                        label={
+                          advanced
+                            ? "收起筛选"
+                            : `更多筛选${appliedAdvancedCount ? `（${appliedAdvancedCount}）` : ""}`
+                        }
+                        variant={
+                          advanced || appliedAdvancedCount
+                            ? "secondary"
+                            : "outline"
+                        }
+                      />
+                    </CollapsibleTrigger>
+                  </ButtonGroup>
+                </div>
+                <CollapsibleContent
+                  forceMount
+                  hidden={!advanced}
+                  className="border-t pt-3"
                 >
-                  <SelectTrigger
-                    id={`${filterId}-governance`}
-                    className="w-full"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
-                    <SelectGroup>
-                      <SelectItem value="all">全部治理状态</SelectItem>
-                      <SelectItem value="true">待接管</SelectItem>
-                      <SelectItem value="false">正常</SelectItem>
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </Field>
-            </div>
-          </CollapsibleContent>
-        </form>
-      </Collapsible>
+                  <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+                    <Field>
+                      <FieldLabel htmlFor={`${filterId}-administrator`}>
+                        团队管理员 ID
+                      </FieldLabel>
+                      <Input
+                        id={`${filterId}-administrator`}
+                        name="administrator_id"
+                        defaultValue={filters.administrator_id}
+                        disabled={locked}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${filterId}-team`}>
+                        团队 ID
+                      </FieldLabel>
+                      <Input
+                        id={`${filterId}-team`}
+                        name="id"
+                        defaultValue={filters.id}
+                        disabled={locked}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor={`${filterId}-governance`}>
+                        治理状态
+                      </FieldLabel>
+                      <Select
+                        name="governance_blocked"
+                        disabled={locked}
+                        value={filterGovernance}
+                        onValueChange={setFilterGovernance}
+                      >
+                        <SelectTrigger
+                          id={`${filterId}-governance`}
+                          className="w-full"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent
+                          position="popper"
+                          align="start"
+                          sideOffset={4}
+                          collisionPadding={8}
+                        >
+                          <SelectGroup>
+                            <SelectItem value="all">全部治理状态</SelectItem>
+                            <SelectItem value="true">待接管</SelectItem>
+                            <SelectItem value="false">正常</SelectItem>
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                </CollapsibleContent>
+              </form>
+            </Collapsible>
+          )}
+        </PageToolPanel>
+        <IconAction
+          type="button"
+          variant="outline"
+          disabled={locked}
+          onClick={() => {
+            setLoading(true);
+            setReload((n) => n + 1);
+          }}
+          icon={RefreshCw}
+          label="刷新"
+        />
+        <SelectionToolbar>
+          {" "}
+          <IconAction
+            label="创建团队"
+            icon={Plus}
+            href="/teams#team-create"
+            variant="default"
+          />
+        </SelectionToolbar>
+      </PageActionToolbar>
       {error ? (
         <ContentState
           state="error"

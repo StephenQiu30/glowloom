@@ -18,7 +18,10 @@ func TestBackendCIEnforcesFullGoQuality(t *testing.T) {
 	if got := config.GetString("jobs.backend.defaults.run.working-directory"); got != "backend" {
 		t.Fatalf("Go quality checks run outside the canonical module: %q", got)
 	}
-	var steps []struct{ Run string }
+	var steps []struct {
+		Run             string
+		ContinueOnError bool `mapstructure:"continue-on-error"`
+	}
 	if err := config.UnmarshalKey("jobs.backend.steps", &steps); err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +29,11 @@ func TestBackendCIEnforcesFullGoQuality(t *testing.T) {
 	for _, step := range steps {
 		commands.WriteString(step.Run)
 		commands.WriteByte('\n')
-		if !strings.Contains(step.Run, "golangci-lint") {
+		if !strings.Contains(step.Run, "golangci-lint") && !strings.Contains(step.Run, "govulncheck") {
 			continue
+		}
+		if step.ContinueOnError {
+			t.Error("Go quality step must fail CI on error")
 		}
 		for _, bypass := range []string{"--new", "--issues-exit-code", "|| true"} {
 			if strings.Contains(step.Run, bypass) {
@@ -36,11 +42,13 @@ func TestBackendCIEnforcesFullGoQuality(t *testing.T) {
 		}
 	}
 	run := commands.String()
-	pinned := regexp.MustCompile(`go install github\.com/golangci/golangci-lint/v2/cmd/golangci-lint@v\d+\.\d+\.\d+(\s|$)`)
-	if !pinned.MatchString(run) {
-		t.Error("CI does not pin the Go quality tool to a reproducible version")
+	for _, tool := range []string{"github.com/golangci/golangci-lint/v2/cmd/golangci-lint", "golang.org/x/vuln/cmd/govulncheck"} {
+		pinned := regexp.MustCompile(`go install ` + regexp.QuoteMeta(tool) + `@v\d+\.\d+\.\d+(\s|$)`)
+		if !pinned.MatchString(run) {
+			t.Errorf("CI does not pin %s to a reproducible version", tool)
+		}
 	}
-	for _, command := range []string{"golangci-lint\" run ./...", "go vet ./...", "go build ./..."} {
+	for _, command := range []string{"golangci-lint\" run ./...", "go vet ./...", "go build ./...", "govulncheck\" ./..."} {
 		if !strings.Contains(run, command) {
 			t.Errorf("CI is missing full module check %q", command)
 		}

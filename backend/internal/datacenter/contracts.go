@@ -44,6 +44,7 @@ type Criteria struct {
 type period struct {
 	start, end, previous, priorEnd time.Time
 	days                           int
+	comparisonOffset               int
 	loc                            *time.Location
 }
 
@@ -105,12 +106,12 @@ func parse(q url.Values, asOf time.Time) (Criteria, period, error) {
 	for t := start; !t.After(endDay); t = t.AddDate(0, 0, 1) {
 		p.days++
 	}
-	offset := p.days
+	p.comparisonOffset = p.days
 	if f.Compare == "weekday" {
-		offset = (offset + 6) / 7 * 7
+		p.comparisonOffset = (p.days + 6) / 7 * 7
 	}
-	p.previous = p.start.AddDate(0, 0, -offset)
-	p.priorEnd = p.end.AddDate(0, 0, -offset)
+	p.previous = p.start.AddDate(0, 0, -p.comparisonOffset)
+	p.priorEnd = p.end.AddDate(0, 0, -p.comparisonOffset)
 	if f.Day != "" {
 		if _, e = time.ParseInLocation(dayLayout, f.Day, loc); e != nil {
 			return f, p, errFilter

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -125,8 +126,15 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		return nil, nil, err
 	}
 	runtimeCtx, stopRouter := context.WithCancel(ctx)
-	stopRuntimes := func() { stopRouter(); _ = analysisConn.Close(); _ = logConn.Close(); stopStorageRuntime() }
-	router, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
+	var agentControls sync.WaitGroup
+	stopRuntimes := func() {
+		stopRouter()
+		agentControls.Wait()
+		_ = analysisConn.Close()
+		_ = logConn.Close()
+		stopStorageRuntime()
+	}
+	routes, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
 	if err != nil {
 		stopRuntimes()
 		return nil, nil, err
@@ -155,9 +163,12 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		cleanup()
 		stopRuntimes()
 	}
+	if routes.deliverAgentControls != nil {
+		agentControls.Go(func() { routes.deliverAgentControls(runtimeCtx) })
+	}
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           router,
+		Handler:           routes.router,
 		ReadHeaderTimeout: 10 * time.Second,
 	}, stopIdentity, nil
 }

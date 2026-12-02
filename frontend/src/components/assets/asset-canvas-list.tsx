@@ -411,16 +411,15 @@ export function AssetCanvasList({
   );
   return (
     <div className="grid min-w-0 gap-5">
-      {!recent &&
-        (batch ? (
-          toolbar
-        ) : (
-          <Toolbar aria-label="画布操作" className="empty:hidden">
-            <PageToolbar inHeader={toolbarInHeader} slot="actions">
-              {batchAction}
-            </PageToolbar>
-          </Toolbar>
-        ))}
+      {!recent && (
+        <PageToolbar inHeader={toolbarInHeader} slot="actions">
+          {batch ? (
+            toolbar
+          ) : (
+            <Toolbar aria-label="画布操作">{batchAction}</Toolbar>
+          )}
+        </PageToolbar>
+      )}
       {intent && !deleting && !renaming && (
         <Button
           className="justify-self-start"

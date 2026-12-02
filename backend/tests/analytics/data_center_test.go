@@ -117,6 +117,38 @@ func TestDataCenterPublicationDrillExportAndRevocation(t *testing.T) {
 	}
 }
 
+func TestDataCenterD7CountsCreatorReturningToAnotherProject(t *testing.T) {
+	tx := analyticsTransaction(t)
+	now := time.Now().UTC()
+	actor := seedActor(t, tx, now, uuid.New())
+	first := seedProject(t, tx, actor, actor.ScopeID)
+	second := seedProject(t, tx, actor, actor.ScopeID)
+	day := now.Truncate(24*time.Hour).AddDate(0, 0, -9)
+	seedOperation(t, tx, day.Add(4*time.Hour), actor, first, "completed")
+	returned := seedOperation(t, tx, day.AddDate(0, 0, 7).Add(4*time.Hour), actor, second, "completed")
+	run(t, tx, "INSERT INTO data_center.grant_scope(actor_id,scope_id,details) VALUES(?,?,true)", actor.ID, actor.ScopeID)
+	if err := dc.Publish(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	store := dc.Store{DB: tx, Environment: "local", Clock: time.Now}
+	for _, unit := range []string{"actor", "project"} {
+		q := url.Values{
+			"zone": {"UTC"}, "from": {day.Format("2006-01-02")}, "to": {day.Format("2006-01-02")},
+			"scope": {actor.ScopeID.String()}, "unit": {unit}, "metric": {"d7-returned"},
+		}
+		report, err := store.Report(t.Context(), actor, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(report.Cohorts) != 1 || report.Cohorts[0].Mature != 1 || report.Cohorts[0].Returned != 1 {
+			t.Fatalf("%s funnel: D7 should count one returning creator, got %+v", unit, report.Cohorts)
+		}
+		if len(report.Rows) != 1 || report.Rows[0].TaskID != returned.String() {
+			t.Fatalf("%s funnel: D7 drill should show the return in the other project, got %+v", unit, report.Rows)
+		}
+	}
+}
+
 func TestDataCenterOriginalCurrencyAndClosedCohort(t *testing.T) {
 	tx := analyticsTransaction(t)
 	now := time.Now().UTC()

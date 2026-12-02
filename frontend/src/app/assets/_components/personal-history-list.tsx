@@ -588,15 +588,13 @@ export function PersonalHistoryList({
   );
   return (
     <div className="grid min-w-0 gap-5">
-      {batch ? (
-        toolbar
-      ) : (
-        <Toolbar aria-label="生成历史操作" className="empty:hidden">
-          <PageToolbar inHeader slot="actions">
-            {batchAction}
-          </PageToolbar>
-        </Toolbar>
-      )}
+      <PageToolbar inHeader slot="actions">
+        {batch ? (
+          toolbar
+        ) : (
+          <Toolbar aria-label="生成历史操作">{batchAction}</Toolbar>
+        )}
+      </PageToolbar>
       {intent && !deleting && (
         <Button
           disabled={writing}

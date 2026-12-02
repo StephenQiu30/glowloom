@@ -41,7 +41,7 @@ const config = {
     return [
       {
         source: '/docs/:path*.md',
-        destination: '/llms.mdx/docs/:path*.md',
+        destination: '/docs-original/:path*',
       },
       {
         source: '/docs/:path*.txt',

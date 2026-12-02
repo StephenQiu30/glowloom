@@ -6,7 +6,7 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useOptionalSession } from "@/components/auth/session";
-import { getMyPreferences, updateMyPreferences } from "@/api/identity";
+import { useAccountPreferences } from "@/components/account/account-preferences";
 import { toast } from "@/components/feedback/notification";
 import {
   DropdownMenu,
@@ -51,6 +51,7 @@ function useThemeSelection() {
 export function useThemeMenuSelection() {
   const selection = useThemeSelection();
   const session = useOptionalSession();
+  const { save: savePreferences } = useAccountPreferences(session?.actor.id);
   const [pending, setPending] = useState(false);
   const flight = useRef<AbortController | null>(null);
   useEffect(() => () => flight.current?.abort(), [session?.actor.id]);
@@ -66,20 +67,8 @@ export function useThemeMenuSelection() {
     flight.current = controller;
     setPending(true);
     try {
-      const current = await getMyPreferences({ signal: controller.signal });
+      const saved = await savePreferences({ theme: value }, controller.signal);
       if (controller.signal.aborted) return;
-      if (current.theme !== value)
-        await updateMyPreferences(
-          {
-            expected_revision: current.revision,
-            theme: value,
-            prompt_suffix: current.prompt_suffix,
-          },
-          { signal: controller.signal },
-        );
-      const saved = await getMyPreferences({ signal: controller.signal });
-      if (controller.signal.aborted) return;
-      if (saved.theme !== value) throw new Error("theme_conflict");
       selection.setTheme(saved.theme);
     } catch {
       if (!controller.signal.aborted) toast("主题未能保存，请重试");

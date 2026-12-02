@@ -86,16 +86,22 @@ it("仅向平台管理员提供管理入口", async () => {
   });
   await screen.findByRole("menuitem", { name: "用户管理" });
   expect(
-    screen.getByRole("menuitem", { name: "用户管理" }).getAttribute("href"),
-  ).toBe("/admin/users");
-  for (const [name, href] of [
+    screen
+      .getAllByRole("menuitem")
+      .filter((item) => item.getAttribute("href")?.startsWith("/admin/"))
+      .map((item) => [item.textContent, item.getAttribute("href")]),
+  ).toEqual([
+    ["用户管理", "/admin/users"],
     ["平台团队", "/admin/teams"],
+    ["AI 服务", "/admin/models"],
+    ["平台账务", "/admin/billing"],
     ["平台设置", "/admin/settings"],
-  ]) {
-    expect(screen.getByRole("menuitem", { name }).getAttribute("href")).toBe(
-      href,
-    );
-  }
+    ["通知管理", "/admin/notifications"],
+    ["数据管理中心", "/admin/analytics"],
+    ["日志服务中心", "/admin/logs"],
+    ["运行诊断", "/admin/health"],
+    ["审计日志", "/admin/audit"],
+  ]);
 });
 it("平台管理员从账号菜单进入统一 AI 服务", async () => {
   await openMenu({ ...actor, platform_role: "platform_admin" });

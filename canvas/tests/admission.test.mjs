@@ -212,6 +212,10 @@ test("unauthorized, malformed and oversized updates fail before persistence", as
     ),
     { code: "UPDATE_TOO_LARGE" },
   );
+  await assert.rejects(
+    gate(store).submit(scope, request(new Uint8Array(768 * 1024 + 1))),
+    { code: "UPDATE_TOO_LARGE" },
+  );
   assert.equal(store.commits.length, 0);
 });
 

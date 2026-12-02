@@ -1,14 +1,14 @@
 "use client";
+import { IconAction } from "@/components/ui/icon-action";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useState } from "react";
 import { Search, Link2, Download, RefreshCw } from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
 import { EventList } from "./event-list";
 import { Investigation, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
-import {
-  AdminHeaderTitle,
-  AdminHeading,
-} from "@/components/governance/admin-layout";
+import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -184,51 +184,54 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
-        {!data && <AdminHeaderTitle title="日志服务中心" />}
-        <AdminHeading title="日志服务中心">
-          <Button
-            size="sm"
-            variant="ghost"
+        <AdminHeaderTitle title="日志服务中心" />
+        <h1 className="sr-only">日志服务中心</h1>
+        <PageActionToolbar label="日志服务工具栏">
+          <PageToolPanel label="日志定位" icon={Search}>
+            {(close) => (
+              <form
+                className="lc-search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const id = lookup.trim();
+                  if (
+                    id &&
+                    !/^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(
+                      id,
+                    )
+                  ) {
+                    toast.error("请输入有效的业务 UUID 或追踪 ID");
+                    return;
+                  }
+                  const range: Q = {};
+                  if (q.from && q.to) {
+                    range.from = q.from;
+                    range.to = q.to;
+                  }
+                  open(id ? { ...range, lookup: id } : range);
+                  close();
+                }}
+              >
+                <Input
+                  aria-label="任务、请求、运行、尝试或追踪编号"
+                  placeholder="输入任务、请求、运行、尝试或追踪编号"
+                  value={lookup}
+                  onChange={(e) => setLookup(e.target.value)}
+                />
+                <Button type="submit">
+                  <Search />
+                  定位
+                </Button>
+              </form>
+            )}
+          </PageToolPanel>
+          <IconAction
+            label="刷新"
+            icon={RefreshCw}
+            variant="outline"
             onClick={() => setRevision((n) => n + 1)}
-            aria-label="刷新"
-          >
-            <RefreshCw />
-          </Button>
-        </AdminHeading>
-        <form
-          className="lc-search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const id = lookup.trim();
-            if (
-              id &&
-              !/^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(
-                id,
-              )
-            ) {
-              toast.error("请输入有效的业务 UUID 或追踪 ID");
-              return;
-            }
-            const range: Q = {};
-            if (q.from && q.to) {
-              range.from = q.from;
-              range.to = q.to;
-            }
-            open(id ? { ...range, lookup: id } : range);
-          }}
-        >
-          <Input
-            aria-label="任务、请求、运行、尝试或追踪编号"
-            placeholder="输入任务、请求、运行、尝试或追踪编号"
-            value={lookup}
-            onChange={(e) => setLookup(e.target.value)}
           />
-          <Button type="submit">
-            <Search />
-            定位
-          </Button>
-        </form>
-        <div className="lc-tools">
+
           {history.length > 0 && (
             <Button
               size="sm"
@@ -264,7 +267,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
               )}
             </>
           )}
-        </div>
+        </PageActionToolbar>
         {read.error ? (
           <ReadState error={read.error} retry={read.refresh} />
         ) : !data ? (
@@ -453,7 +456,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                     )}
                   </TabsContent>
                   <TabsContent value="events">
-                    <div className="lc-tools">
+                    <PageActionToolbar label="实时日志操作">
                       {data.role !== "support" && (
                         <Button
                           size="sm"
@@ -490,14 +493,14 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                           onForbidden={read.invalidate}
                         />
                       )}
-                      <small>
-                        {follow
-                          ? "每 5 秒更新"
-                          : fixed
-                            ? "已固定查询时段"
-                            : "最近 24 小时"}
-                      </small>
-                    </div>
+                    </PageActionToolbar>
+                    <small>
+                      {follow
+                        ? "每 5 秒更新"
+                        : fixed
+                          ? "已固定查询时段"
+                          : "最近 24 小时"}
+                    </small>
                     {events.length ? (
                       <EventList
                         events={events}

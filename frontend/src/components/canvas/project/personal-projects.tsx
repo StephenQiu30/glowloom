@@ -1,4 +1,6 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 
 import { FilterToolbar } from "@/components/canvas/runtime/components/layout/workspace/filter-toolbar";
@@ -411,43 +413,45 @@ export function PersonalProjects({
           </TabsTrigger>
         </TabsList>
         <TabsContent value={kind} className="flex flex-1 flex-col gap-5">
-          <FilterToolbar className="project-resource-filters">
-            <Input
-              className="min-w-0"
-              aria-label="搜索名称"
-              placeholder="搜索名称…"
-              maxLength={100}
-              value={keyword}
-              onChange={(event) => {
-                setKeyword(event.target.value);
-                setPage(1);
-              }}
-            />
-            <div className="flex justify-end">
-              <Select
-                value={sort}
-                onValueChange={(value) => {
-                  setSort(value);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-30 shrink-0" aria-label="排序">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
+          <PageActionToolbar label="项目工具栏">
+            <PageToolPanel label="项目筛选">
+              <FilterToolbar aria-label="项目筛选">
+                <Input
+                  className="min-w-0"
+                  aria-label="搜索名称"
+                  placeholder="搜索名称…"
+                  maxLength={100}
+                  value={keyword}
+                  onChange={(event) => {
+                    setKeyword(event.target.value);
+                    setPage(1);
+                  }}
+                />
+                <Select
+                  value={sort}
+                  onValueChange={(value) => {
+                    setSort(value);
+                    setPage(1);
+                  }}
                 >
-                  <SelectGroup>
-                    <SelectItem value="updated">最近更新</SelectItem>
-                    <SelectItem value="oldest">最早更新</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-          </FilterToolbar>
+                  <SelectTrigger className="w-30 shrink-0" aria-label="排序">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent
+                    position="popper"
+                    align="start"
+                    sideOffset={4}
+                    collisionPadding={8}
+                  >
+                    <SelectGroup>
+                      <SelectItem value="updated">最近更新</SelectItem>
+                      <SelectItem value="oldest">最早更新</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </FilterToolbar>
+            </PageToolPanel>
+          </PageActionToolbar>
           <div className="project-resource-selection" aria-label="内容批量管理">
             <div className="project-resource-selection-info">
               <Field orientation="horizontal" className="min-h-10 w-auto">
@@ -490,8 +494,8 @@ export function PersonalProjects({
                 {selected.length > 0 ? `已选 ${selected.length} 项` : null}
               </span>
             </div>
-            <div className="flex min-h-10 justify-end gap-2">
-              {selected.length > 0 && (
+            {selected.length > 0 && (
+              <PageActionToolbar label="项目批量操作" selection>
                 <>
                   <Button
                     variant="ghost"
@@ -526,8 +530,8 @@ export function PersonalProjects({
                     删除选中
                   </Button>
                 </>
-              )}
-            </div>
+              </PageActionToolbar>
+            )}
           </div>
           {failed && (
             <div role="status" className="flex items-center gap-3 text-sm">

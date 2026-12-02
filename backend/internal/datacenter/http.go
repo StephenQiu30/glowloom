@@ -84,8 +84,8 @@ func (s Store) report(c *gin.Context) {
 // @Router /api/platform/data-center/views [post]
 func (s Store) save(c *gin.Context) {
 	var in ReferenceRequest
-	if e := c.ShouldBindJSON(&in); e != nil {
-		respond(c, nil, errFilter)
+	c.Header("Cache-Control", "private, no-store")
+	if !httpapi.Decode(c, &in) {
 		return
 	}
 	out, e := s.Save(c.Request.Context(), identityhttp.Principal(c), in)

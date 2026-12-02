@@ -13,7 +13,8 @@ import {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { getSession, deleteSession, getMyPreferences } from "@/api/identity";
+import { getSession, deleteSession } from "@/api/identity";
+import { useAccountPreferences } from "@/components/account/account-preferences";
 import {
   RequestError,
   setCSRFToken,
@@ -345,22 +346,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       channel?.close();
     };
   }, [session]);
-  const accountID = session?.actor.id;
+  const {
+    query: { data: preferences },
+  } = useAccountPreferences(session?.actor.id);
+  const accountTheme = preferences?.theme;
   const restoreTheme = useEffectEvent((value: string) => setTheme(value));
   useEffect(() => {
-    if (!accountID) return;
-    const controller = new AbortController();
-    getMyPreferences({ signal: controller.signal })
-      .then((value) => {
-        if (
-          !controller.signal.aborted &&
-          ["light", "dark", "system"].includes(value.theme)
-        )
-          restoreTheme(value.theme);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [accountID]);
+    if (accountTheme && ["light", "dark", "system"].includes(accountTheme))
+      restoreTheme(accountTheme);
+  }, [session?.actor.id, accountTheme]);
   const retrySession = useCallback(() => {
     setError("");
     setRetry((n) => n + 1);

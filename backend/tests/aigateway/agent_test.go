@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,18 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 				}
 			}))
 			t.Cleanup(func() { require.NoError(t, db.Callback().Raw().Remove(callback)) })
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var probeTimeout time.Duration
+			receiptProbe := "agent-receipt-probe-" + id.String()
+			require.NoError(t, db.Callback().Row().Before("gorm:row").Register(receiptProbe, func(tx *gorm.DB) {
+				if strings.HasPrefix(tx.Statement.SQL.String(), "SELECT count(*) FROM ai.request WHERE id=") {
+					deadline, _ := tx.Statement.Context.Deadline()
+					probeTimeout = time.Until(deadline)
+					require.NoError(t, tx.Statement.Context.Err())
+				}
+			}))
+			t.Cleanup(func() { require.NoError(t, db.Callback().Row().Remove(receiptProbe)) })
 			runtime := &aigateway.Runtime{DB: db, Provider: providerFunc(func(_ context.Context, d application.Dispatch, _ func(json.RawMessage) error) (domain.Receipt, error) {
 				sends.Add(1)
 				require.Contains(t, string(d.Call.Raw), "original tool result")
@@ -67,11 +80,14 @@ func TestAgentThreeProtocolsToolHistoryOriginalRecoveryAndSingleBudgetProjection
 				cost, err := d.Route.Purchase.Cost(usage)
 				require.NoError(t, err)
 				settlementFault.Store(true)
+				cancel()
 				return domain.Receipt{Body: json.RawMessage(body), Usage: usage, PurchaseMicros: cost}, nil
 			})}
-			result, err := runtime.AgentModel(t.Context(), scope, id, input, maximum)
+			result, err := runtime.AgentModel(ctx, scope, id, input, maximum)
 			require.NoError(t, err)
 			require.Equal(t, agent.CallStatusUnknown, result.Status, string(result.Result))
+			require.Positive(t, probeTimeout, "receipt probe needs a live deadline after request cancellation")
+			require.LessOrEqual(t, probeTimeout, 5*time.Second)
 			require.EqualValues(t, 1, sends.Load())
 			require.NoError(t, db.Transaction(func(tx *gorm.DB) error { _, err := agentpg.CompleteCall(tx, id, result); return err }))
 			settlementFault.Store(false)

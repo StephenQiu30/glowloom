@@ -1,5 +1,6 @@
 "use client";
 
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import {
   useId,
@@ -347,7 +348,9 @@ export function ChannelCatalog({
       >
         <Toolbar className="flex-wrap gap-2">
           <ChannelNavigation views={overviewViews} current={current} />
-          <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
+          <PageActionToolbar label="渠道操作">
+            {toolbarActions}
+          </PageActionToolbar>
         </Toolbar>
         {current === "records" ? (
           records(onboarding, drafts)
@@ -452,7 +455,7 @@ export function ChannelCatalog({
         <ItemTitle role="heading" aria-level={2}>
           {nameOf(provider)}
         </ItemTitle>
-        <Toolbar className="ml-auto">{toolbarActions}</Toolbar>
+        <PageActionToolbar label="渠道操作">{toolbarActions}</PageActionToolbar>
       </Toolbar>
       <Toolbar className="flex-wrap gap-2">
         <ChannelNavigation
@@ -462,25 +465,27 @@ export function ChannelCatalog({
           account={account}
         />
         {accounts.length > 1 && (
-          <Select
-            value={account}
-            onValueChange={(id) => {
-              window.location.hash = `channel-${id}`;
-            }}
-          >
-            <SelectTrigger aria-label="选择渠道账号">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {accounts.map((id) => (
-                  <SelectItem value={id} key={id}>
-                    {accountName(id)}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <PageActionToolbar label="渠道筛选">
+            <Select
+              value={account}
+              onValueChange={(id) => {
+                window.location.hash = `channel-${id}`;
+              }}
+            >
+              <SelectTrigger aria-label="选择渠道账号">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {accounts.map((id) => (
+                    <SelectItem value={id} key={id}>
+                      {accountName(id)}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </PageActionToolbar>
         )}
       </Toolbar>
       <section

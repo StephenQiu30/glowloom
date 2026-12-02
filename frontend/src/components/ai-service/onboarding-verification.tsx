@@ -230,14 +230,7 @@ export function OnboardingPanel({
                   </p>
                 )}
               </div>
-              {!keyCheck && (
-                <dl className="flex flex-wrap gap-x-6 gap-y-3">
-                  <Summary
-                    label="平台核验预算"
-                    value={money(review.plan.purchase_micros)}
-                  />
-                </dl>
-              )}
+              {!keyCheck && <TrialPurchaseQuote plan={review.plan} />}
             </>
           )}
           {!keyCheck && (back || review.state === "prepared") && (
@@ -288,6 +281,7 @@ export function OnboardingPanel({
                       );
                       setReview(next);
                       trackingTrial.current = next.state === "verifying";
+                      if (!trackingTrial.current) refreshConfiguration();
                       setRevision((value) => value + 1);
                       clearKey();
                     } catch (cause) {
@@ -306,6 +300,7 @@ export function OnboardingPanel({
                     }
                   },
                   keyCheck ? "接入已保存" : "试跑已提交",
+                  false,
                 );
               }}
             >
@@ -326,9 +321,7 @@ export function OnboardingPanel({
                   />
                 )}
                 {!keyCheck && !back && (
-                  <p className="text-sm text-muted-foreground">
-                    平台核验预算 {money(review.plan.purchase_micros)}
-                  </p>
+                  <TrialPurchaseQuote plan={review.plan} />
                 )}
                 {!keyCheck && (
                   <CheckField
@@ -434,6 +427,22 @@ export function OnboardingPanel({
         </>
       )}
     </div>
+  );
+}
+
+function TrialPurchaseQuote({ plan }: { plan: OnboardingReview["plan"] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-6 gap-y-3">
+      <Summary
+        label="预计平台支出"
+        value={
+          plan.estimated_purchase_micros == null
+            ? "暂无可靠估算"
+            : money(plan.estimated_purchase_micros)
+        }
+      />
+      <Summary label="平台支出上限" value={money(plan.purchase_micros)} />
+    </dl>
   );
 }
 

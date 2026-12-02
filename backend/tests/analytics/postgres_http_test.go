@@ -21,6 +21,7 @@ import (
 	analytical "github.com/StephenQiu30/glowloom-server/backend/internal/analytics/application"
 	analyticsdomain "github.com/StephenQiu30/glowloom-server/backend/internal/analytics/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/insights"
+	dc "github.com/StephenQiu30/glowloom-server/backend/internal/datacenter"
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/memory"
@@ -91,6 +92,29 @@ func seedOperation(t *testing.T, tx *gorm.DB, now time.Time, a identity.Principa
 	run(t, tx, `INSERT INTO operation.operation(id,project_id,target_type,capability,mode,input_hash,origin,status,model_profile_version_id,region,confirmed_by,confirmed_at,quote_micros,quote_expires_at,create_time)VALUES(?,?,'free','image.generate','standard','synthetic','canvas',?,?,'domestic',?,?,9007199254740993,?,?)`, id, project, status, uuid.New(), a.ID, now.Add(-time.Hour), now.Add(time.Hour), now.Add(-2*time.Hour))
 	return id
 }
+func TestDataCenterViewRejectsAmbiguousJSON(t *testing.T) {
+	router := gin.New()
+	dc.Store{}.Register(router.Group("/api"))
+	for _, tc := range []struct {
+		name, contentType, body string
+		want                    int
+	}{
+		{name: "unknown field", contentType: "application/json", body: `{"purpose":"fixed","unrecognized":true}`, want: 422},
+		{name: "multiple objects", contentType: "application/json", body: `{"purpose":"fixed"} {}`, want: 422},
+		{name: "wrong media type", contentType: "text/plain", body: `{}`, want: 415},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), "POST", "/api/platform/data-center/views", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", tc.contentType)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != tc.want || w.Header().Get("Cache-Control") != "private, no-store" {
+				t.Fatalf("status = %d, headers = %v; want %d and private, no-store", w.Code, w.Header(), tc.want)
+			}
+		})
+	}
+}
+
 func TestPostgresCreatorOwnershipPlatformRevocationAndSafeHTTP(t *testing.T) {
 	tx := analyticsTransaction(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)

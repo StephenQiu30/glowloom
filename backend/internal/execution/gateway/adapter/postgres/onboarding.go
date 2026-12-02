@@ -9,9 +9,10 @@ import (
 	"strings"
 	"time"
 
-	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -422,7 +423,8 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 				return err
 			}
 		}
-		var estimated int64
+		var estimated, estimatedPurchase int64
+		purchaseEstimateAvailable := work.Model.VideoMetering != nil && len(work.Plan.Probes) > 0
 		for i, probe := range work.Plan.Probes {
 			call, err := application.OnboardingCall(work.Input, work.Model, work.Actor.ID, probe, i)
 			if err != nil {
@@ -435,6 +437,15 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 				}
 				estimated += credits
 			}
+			if purchaseEstimateAvailable {
+				// Use the frozen supplier tariff, not the creator-facing sale price.
+				amount, err := work.Input.Route.Purchase.Cost(domain.Usage{Output: call.EstimatedVideoTokens})
+				if err != nil || amount > work.Plan.PurchaseMicros-estimatedPurchase {
+					purchaseEstimateAvailable = false
+				} else {
+					estimatedPurchase += amount
+				}
+			}
 			var state string
 			if err := tx.Raw("SELECT state FROM ai.request WHERE id=? AND origin=? AND run_id=?", call.ID, application.OnboardingOrigin, id).Scan(&state).Error; err != nil {
 				return err
@@ -445,6 +456,9 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 		}
 		if work.Model.VideoMetering != nil && work.Plan.Method == "" {
 			result.Plan.EstimatedCredits = &estimated
+		}
+		if purchaseEstimateAvailable {
+			result.Plan.EstimatedPurchaseMicros = &estimatedPurchase
 		}
 		return nil
 	})

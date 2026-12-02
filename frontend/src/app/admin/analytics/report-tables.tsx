@@ -1,6 +1,10 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   Table as DataTable,
   TableHead,
@@ -9,7 +13,28 @@ import {
   TableCell,
   TableRow,
 } from "@/components/ui/table";
-import { Label } from "@/components/ui/label";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -21,17 +46,16 @@ import {
 } from "@/components/ui/collapsible";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/insights/shared";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+
+const ReportBars = dynamic(() =>
+  import("./report-charts").then((module) => module.ReportBars),
+);
+const TrendChart = dynamic(() =>
+  import("./report-charts").then((module) => module.TrendChart),
+);
 
 export type Report = API.DataCenterReport;
 export type Changes = Record<string, string | number | undefined>;
@@ -71,11 +95,14 @@ export const labels: Record<string, string> = {
   previous: "上期",
 };
 export function fmt(n?: number) {
-  return (n ?? 0).toLocaleString("zh-CN");
+  return n?.toLocaleString("zh-CN") ?? "—";
 }
 export function rate(n?: number, d?: number) {
-  return d ? (((n ?? 0) * 100) / d).toFixed(1) + "%" : "—";
+  const value = percentage(n, d);
+  return value == null ? "—" : value.toFixed(1) + "%";
 }
+const percentage = (value?: number, base?: number) =>
+  base ? ((value ?? 0) * 100) / base : null;
 function change(a: number, b: number) {
   const n = a - b;
   return (n > 0 ? "+" : "") + fmt(n);
@@ -116,54 +143,83 @@ export function Table({
           ))}
         </TableBody>
       </DataTable>
-      {!rows.length && <p className="dc-empty">{empty}</p>}
+      {!rows.length && (
+        <Empty className="py-6">
+          <EmptyHeader>
+            <EmptyTitle>{empty}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      )}
     </div>
   );
 }
 export function Overview({ r, href }: { r: Report; href: Href }) {
-  const ms: Record<string, API.DataCenterPair> = r.metrics ?? {};
+  const metrics: Record<string, API.DataCenterPair> = r.metrics ?? {};
   return (
     <>
-      <div className="dc-kpis">
-        {["creators", "productive", "delivered", "failure"].map((k) => {
-          const x = ms[k] ?? {};
-          const n = x.current ?? 0,
-            b = x.previous ?? 0;
-          const diff =
-            k === "failure"
-              ? x.current_base && x.previous_base
-                ? ((n / x.current_base - b / x.previous_base) * 100).toFixed(
-                    1,
-                  ) + " 个百分点"
-                : "—"
-              : change(n, b);
-          return (
+      <div className="grid min-w-0 grid-cols-2 gap-3 xl:grid-cols-4">
+        {["creators", "productive", "delivered", "failure"].map((key) => {
+          const pair = metrics[key];
+          const current = pair?.current ?? (r.suppressed ? undefined : 0);
+          const previous = pair?.previous ?? (r.suppressed ? undefined : 0);
+          const isRate = key === "failure";
+          const difference = isRate
+            ? pair?.current_base && pair.previous_base
+              ? ((current ?? 0) / pair.current_base -
+                  (previous ?? 0) / pair.previous_base) *
+                100
+              : null
+            : current != null && previous != null
+              ? current - previous
+              : null;
+          const value = isRate
+            ? rate(current, pair?.current_base)
+            : fmt(current);
+          const baseline = isRate
+            ? rate(previous, pair?.previous_base)
+            : fmt(previous);
+          const content = (
+            <Card size="sm" className="h-full">
+              <CardHeader>
+                <CardDescription>{labels[key]}</CardDescription>
+                <CardTitle className="font-semibold tabular-nums group-data-[size=sm]/card:text-2xl">
+                  {value}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-center gap-1.5 tabular-nums">
+                <span className="text-xs text-muted-foreground">
+                  上期 {baseline}
+                </span>
+                {difference !== null && difference !== 0 && (
+                  <Badge variant="secondary">
+                    {difference > 0 ? "+" : ""}
+                    {isRate
+                      ? difference.toFixed(1) + " 个百分点"
+                      : fmt(difference)}
+                  </Badge>
+                )}
+              </CardContent>
+            </Card>
+          );
+          return r.suppressed || !r.authority?.details ? (
+            <div key={key}>{content}</div>
+          ) : (
             <Link
-              key={k}
+              key={key}
+              aria-label={labels[key] + "，查看明细"}
+              className="min-w-0 rounded-xl"
               href={href({
-                metric: r.suppressed ? undefined : k,
-                drill: r.suppressed ? undefined : 1,
+                metric: key,
+                period: "current",
+                drill: 1,
                 group: undefined,
                 day: undefined,
+                lookup: undefined,
+                record: undefined,
                 page: 0,
               })}
-              className="dc-kpi"
-              aria-label={labels[k] + "，查看明细"}
             >
-              <span>{labels[k]}</span>
-              <strong>
-                {k === "failure" ? rate(n, x.current_base) : fmt(n)}
-              </strong>
-              <small>
-                上期 {k === "failure" ? rate(b, x.previous_base) : fmt(b)} ·{" "}
-                {diff}
-              </small>
-              {k === "failure" && (
-                <small>
-                  失败 / 终态　{fmt(n)} / {fmt(x.current_base)}　上期 {fmt(b)} /{" "}
-                  {fmt(x.previous_base)}
-                </small>
-              )}
+              {content}
             </Link>
           );
         })}
@@ -204,244 +260,311 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
     </>
   );
 }
+function DataDisclosure({ children }: { children: ReactNode }) {
+  return (
+    <Collapsible className="mt-2">
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" size="sm">
+          查看明细
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-2">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+const percentValue = (value?: number, base?: number) => {
+  const ratio = percentage(value, base);
+  return ratio == null ? null : Number(ratio.toFixed(1));
+};
+
 export function Trend({ r, href }: { r: Report; href: Href }) {
   const router = useRouter();
   const metric = r.criteria?.metric || "failure";
   const isRate = metric === "failure";
   const points = (r.trend ?? []).map((x) => ({
     ...x,
-    本期: isRate
-      ? x.current_base
-        ? (100 * (x.current ?? 0)) / x.current_base
-        : null
-      : x.current,
-    上期: isRate
-      ? x.previous_base
-        ? (100 * (x.previous ?? 0)) / x.previous_base
-        : null
-      : x.previous,
+    current: isRate
+      ? percentValue(x.current, x.current_base)
+      : (x.current ?? 0),
+    previous: isRate
+      ? percentValue(x.previous, x.previous_base)
+      : (x.previous ?? 0),
   }));
+  const title =
+    labels[metric] ?? r.catalog?.find((d) => d.kind === metric)?.name ?? metric;
+  const drill = (day: string | undefined, period: string) =>
+    href({
+      day,
+      period,
+      drill: 1,
+      group: undefined,
+      lookup: undefined,
+      record: undefined,
+      page: 0,
+    });
   return (
-    <Panel
-      title={
-        (labels[metric] ??
-          r.catalog?.find((d) => d.kind === metric)?.name ??
-          metric) + "趋势"
-      }
-    >
-      <div className="dc-switch">
-        <Link
-          href={href({ interval: "day", day: undefined })}
-          aria-current={r.criteria?.interval === "day" ? "true" : undefined}
-        >
-          按日
-        </Link>
-        <Link
-          href={href({ interval: "week", day: undefined })}
-          aria-current={r.criteria?.interval === "week" ? "true" : undefined}
-        >
-          按周
-        </Link>
-      </div>
-      <div className="dc-chart" aria-hidden="true">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <LineChart
-            data={points}
-            accessibilityLayer={false}
-            onClick={(state) => {
-              if (typeof state.activeLabel === "string")
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle role="heading" aria-level={2}>
+          {title}趋势
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <PageActionToolbar label="趋势粒度工具">
+          {" "}
+          <ToggleGroup
+            type="single"
+            size="sm"
+            value={r.criteria?.interval ?? "day"}
+            onValueChange={(value) => {
+              if (value)
                 router.push(
                   href({
-                    day: state.activeLabel,
-                    drill: 1,
-                    period: "current",
+                    interval: value,
+                    day: undefined,
+                    record: undefined,
                     page: 0,
                   }),
                 );
             }}
+            aria-label="趋势粒度"
+            className="self-start"
           >
-            <CartesianGrid
-              vertical={false}
-              stroke="var(--border)"
-              strokeDasharray="3 4"
-            />
-            <XAxis
-              dataKey="day"
-              tickFormatter={(v) => String(v).slice(5)}
-              tickLine={false}
-              axisLine={false}
-              minTickGap={34}
-            />
-            <YAxis
-              unit={isRate ? "%" : ""}
-              width={54}
-              tickLine={false}
-              axisLine={false}
-            />
-            <Tooltip />
-            <Line
-              type="linear"
-              dataKey="上期"
-              stroke="var(--muted-foreground)"
-              strokeDasharray="5 4"
-              dot={false}
-              isAnimationActive={false}
-            />
-            <Line
-              type="linear"
-              dataKey="本期"
-              stroke="var(--primary)"
-              strokeWidth={2}
-              dot={points.length < 12}
-              isAnimationActive={false}
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-      <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" type="button">
-            查看趋势数据与明细
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+            <ToggleGroupItem value="day">按日</ToggleGroupItem>
+            <ToggleGroupItem value="week">按周</ToggleGroupItem>
+          </ToggleGroup>
+        </PageActionToolbar>
+        <TrendChart
+          points={points}
+          isRate={isRate}
+          onPick={(day) => router.push(drill(day, "current"))}
+        />
+        <DataDisclosure>
           <Table
-            heads={["日期", "本期", "上期", "核查"]}
+            heads={["日期", "本期", "上期"]}
             rows={points.map((x) => [
               x.day,
-              isRate ? rate(x.current, x.current_base) : fmt(x.current),
-              isRate ? rate(x.previous, x.previous_base) : fmt(x.previous),
-              <Link
-                key="day"
-                href={href({
-                  day: x.day,
-                  drill: 1,
-                  period: "current",
-                  page: 0,
-                })}
-              >
-                本期明细
+              <Link key="current" href={drill(x.day, "current")}>
+                {x.current == null
+                  ? "—"
+                  : isRate
+                    ? x.current.toFixed(1) + "%"
+                    : fmt(x.current)}
+              </Link>,
+              <Link key="previous" href={drill(x.day, "previous")}>
+                {x.previous == null
+                  ? "—"
+                  : isRate
+                    ? x.previous.toFixed(1) + "%"
+                    : fmt(x.previous)}
               </Link>,
             ])}
           />
-        </CollapsibleContent>
-      </Collapsible>
-    </Panel>
+        </DataDisclosure>
+      </CardContent>
+    </Card>
   );
 }
+
 export function Groups({ r, href }: { r: Report; href: Href }) {
   const router = useRouter();
-  const order = useSearchParams().get("sort") ?? "delta";
-  const rateSort = (v: API.DataCenterBreakdown) =>
-    v.current_base ? (v.current ?? 0) / v.current_base : -1;
+  const isRate = (r.criteria?.metric || "failure") === "failure";
+  const savedOrder = useSearchParams().get("sort");
+  const order =
+    savedOrder === "count" || (savedOrder === "rate" && isRate)
+      ? savedOrder
+      : "delta";
+  const groupValue = (value: API.DataCenterBreakdown) =>
+    percentage(value.current, value.current_base) ?? -1;
   const groups = [...(r.groups ?? [])].sort((a, b) =>
     order === "rate"
-      ? rateSort(b) - rateSort(a)
+      ? groupValue(b) - groupValue(a)
       : order === "count"
         ? (b.current ?? 0) - (a.current ?? 0)
         : (b.current ?? 0) -
           (b.previous ?? 0) -
           ((a.current ?? 0) - (a.previous ?? 0)),
   );
+  const drill = (group: string | undefined, period: string) =>
+    href({
+      group,
+      period,
+      drill: 1,
+      page: 0,
+      day: undefined,
+      lookup: undefined,
+      record: undefined,
+    });
+  const groupLabel = (g: API.DataCenterBreakdown) =>
+    g.label || labels[g.key ?? ""] || g.key || "未归属";
+  const labelCounts = new Map<string, number>();
+  for (const group of groups) {
+    const label = groupLabel(group);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+  }
+  const displayGroupLabel = (group: API.DataCenterBreakdown) => {
+    const label = groupLabel(group);
+    return group.key && (labelCounts.get(label) ?? 0) > 1
+      ? label + " · " + group.key.slice(-6)
+      : label;
+  };
+  const chartRows = groups.slice(0, 8).map((g) => ({
+    key: g.key ?? "",
+    label: displayGroupLabel(g),
+    current:
+      order === "rate" ? percentValue(g.current, g.current_base) : g.current,
+    previous:
+      order === "rate" ? percentValue(g.previous, g.previous_base) : g.previous,
+  }));
   return (
     <Panel title="变化拆解">
-      <nav aria-label="分析指标" className="dc-switch">
-        {[
-          "failure",
-          "tasks",
-          "creators",
-          "outputs",
-          "productive",
-          "delivered",
-          "adopted",
-        ].map((k) => (
-          <Link
-            key={k}
-            aria-current={
-              (r.criteria?.metric || "failure") === k ? "true" : undefined
-            }
-            href={href({
-              metric: k,
-              group: undefined,
-              day: undefined,
-              page: 0,
-            })}
+      <PageActionToolbar label="拆解工具栏">
+        <PageToolPanel label="拆解设置">
+          {" "}
+          <ButtonGroup
+            aria-label="拆解筛选"
+            className="mb-2 max-w-full [&>[data-slot=native-select-wrapper]]:min-w-0"
           >
-            {labels[k]}
-          </Link>
-        ))}
-      </nav>
-      <div className="dc-switch">
-        {[
-          "model",
-          "organization",
-          "space_type",
-          "scope",
-          "project",
-          "actor",
-          "origin",
-          "modality",
-        ].map((k) => (
-          <Link
-            key={k}
-            aria-current={r.criteria?.dimension === k ? "true" : undefined}
-            href={href({ dimension: k, group: undefined, page: 0 })}
-          >
-            {labels[k]}
-          </Link>
-        ))}
-        <Label>
-          排序{" "}
-          <NativeSelect
-            value={order}
-            onChange={(e) =>
-              router.replace(href({ sort: e.target.value }), { scroll: false })
-            }
-          >
-            <NativeSelectOption value="delta">新增数量</NativeSelectOption>
-            <NativeSelectOption value="count">本期数量</NativeSelectOption>
-            <NativeSelectOption value="rate">本期占比</NativeSelectOption>
-          </NativeSelect>
-        </Label>
-      </div>
-      <Table
-        heads={[
-          labels[r.criteria?.dimension ?? "model"],
-          "本期",
-          "上期",
-          "变化",
-          "本期 / 上期分母",
-          "本期 / 上期率",
-          "增量贡献",
-        ]}
-        rows={groups.map((g) => [
-          <Link
-            key="group"
-            href={href({ group: g.key, drill: 1, page: 0, day: undefined })}
-          >
-            {g.label || labels[g.key ?? ""] || g.key}
-          </Link>,
-          fmt(g.current),
-          fmt(g.previous),
-          change(g.current ?? 0, g.previous ?? 0),
-          r.criteria?.metric === "failure" || !r.criteria?.metric
-            ? fmt(g.current_base) + " / " + fmt(g.previous_base)
-            : "—",
-          rate(g.current, g.current_base) +
-            " / " +
-            rate(g.previous, g.previous_base),
-          g.contribution == null ? "—" : g.contribution.toFixed(1) + "%",
-        ])}
+            <NativeSelect
+              className="min-w-0 shrink"
+              aria-label="拆解指标"
+              value={r.criteria?.metric || "failure"}
+              onChange={(e) =>
+                router.push(
+                  href({
+                    metric: e.target.value,
+                    group: undefined,
+                    day: undefined,
+                    lookup: undefined,
+                    record: undefined,
+                    page: 0,
+                  }),
+                )
+              }
+            >
+              {[
+                "failure",
+                "tasks",
+                "creators",
+                "outputs",
+                "productive",
+                "delivered",
+                "adopted",
+              ].map((k) => (
+                <NativeSelectOption value={k} key={k}>
+                  {labels[k]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              className="min-w-0 shrink"
+              aria-label="拆解维度"
+              value={r.criteria?.dimension ?? "model"}
+              onChange={(e) =>
+                router.push(
+                  href({
+                    dimension: e.target.value,
+                    group: undefined,
+                    day: undefined,
+                    lookup: undefined,
+                    record: undefined,
+                    page: 0,
+                  }),
+                )
+              }
+            >
+              {[
+                "model",
+                "organization",
+                "space_type",
+                "scope",
+                "project",
+                "actor",
+                "origin",
+                "modality",
+              ].map((k) => (
+                <NativeSelectOption value={k} key={k}>
+                  {labels[k]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            <NativeSelect
+              className="min-w-0 shrink"
+              aria-label="拆解排序"
+              value={order}
+              onChange={(e) =>
+                router.replace(href({ sort: e.target.value }), {
+                  scroll: false,
+                })
+              }
+            >
+              <NativeSelectOption value="delta">数量变化</NativeSelectOption>
+              <NativeSelectOption value="count">本期数量</NativeSelectOption>
+              {isRate && (
+                <NativeSelectOption value="rate">本期失败率</NativeSelectOption>
+              )}
+            </NativeSelect>
+          </ButtonGroup>
+        </PageToolPanel>
+      </PageActionToolbar>
+      <ReportBars
+        rows={chartRows}
+        horizontal
+        percent={order === "rate"}
+        onPick={(key) => router.push(drill(key, "current"))}
       />
+      <DataDisclosure>
+        <Table
+          heads={[
+            labels[r.criteria?.dimension ?? "model"] ?? "维度",
+            "本期",
+            "上期",
+            "变化",
+            ...(isRate ? ["本期 / 上期分母", "本期 / 上期率"] : []),
+            "增量贡献",
+          ]}
+          rows={groups.map((g) => [
+            displayGroupLabel(g),
+            <Link key="current" href={drill(g.key, "current")}>
+              {fmt(g.current)}
+            </Link>,
+            <Link key="previous" href={drill(g.key, "previous")}>
+              {fmt(g.previous)}
+            </Link>,
+            change(g.current ?? 0, g.previous ?? 0),
+            ...(isRate
+              ? [
+                  fmt(g.current_base) + " / " + fmt(g.previous_base),
+                  rate(g.current, g.current_base) +
+                    " / " +
+                    rate(g.previous, g.previous_base),
+                ]
+              : []),
+            g.contribution == null ? "—" : g.contribution.toFixed(1) + "%",
+          ])}
+        />
+      </DataDisclosure>
     </Panel>
   );
 }
 export function Growth({ r, href }: { r: Report; href: Href }) {
   return (
-    <Panel
-      title="D7 创作留存"
-      description="按首次实际创作所在周分组，第七个自然日再次创作计为回访。"
-    >
+    <Panel title="D7 创作留存">
+      <ReportBars
+        rows={(r.cohorts ?? []).flatMap((c) =>
+          c.week
+            ? [
+                {
+                  key: c.week,
+                  label: c.week.slice(5),
+                  current: percentValue(c.returned, c.mature),
+                },
+              ]
+            : [],
+        )}
+        config={{ current: { label: "D7 留存率", color: "var(--chart-2)" } }}
+        percent
+      />
       <Table
         heads={["首创周", "已成熟", "D7 回访", "留存率", "待成熟"]}
         rows={(r.cohorts ?? []).map((c) => [
@@ -487,16 +610,20 @@ export function Growth({ r, href }: { r: Report; href: Href }) {
 }
 export function Funnel({ r, href }: { r: Report; href: Href }) {
   return (
-    <Panel
-      title="创作到交付"
-      description={
-        "按" +
-        (r.criteria?.unit === "project" ? "项目" : "用户") +
-        "追踪同一对象，观察窗 " +
-        r.criteria?.window +
-        " 天。"
-      }
-    >
+    <Panel title="创作到交付">
+      <ReportBars
+        horizontal
+        rows={(r.funnel ?? []).map((step, i) => ({
+          key: String(i),
+          label: step.name ?? "",
+          current: step.completed,
+          previous: step.entered,
+        }))}
+        config={{
+          current: { label: "完成", color: "var(--chart-2)" },
+          previous: { label: "进入", color: "var(--chart-3)" },
+        }}
+      />
       <Table
         heads={[
           "阶段",
@@ -551,10 +678,21 @@ function exactCost(value: string | undefined, divisor = 1) {
 }
 export function Adoption({ r, href }: { r: Report; href: Href }) {
   return (
-    <Panel
-      title="成功产物采用率"
-      description="按稳定产物编号去重。以首次可用时间归期，观察窗内的引用、发布及对应版本的交付均可核查。"
-    >
+    <Panel title="成功产物采用率">
+      <ReportBars
+        rows={[
+          {
+            key: "adoption",
+            label: "采用率",
+            current: percentValue(r.adoption?.adopted, r.adoption?.eligible),
+            previous: percentValue(
+              r.prior_adoption?.adopted,
+              r.prior_adoption?.eligible,
+            ),
+          },
+        ]}
+        percent
+      />
       <Table
         heads={["周期", "已走完观察窗", "已采用", "采用率", "仍在观察"]}
         rows={[
@@ -597,6 +735,15 @@ export function Outcomes({ r, href }: { r: Report; href: Href }) {
   const values: Record<string, API.DataCenterPair> = r.outcomes ?? {};
   return (
     <Panel title="任务状态">
+      <ReportBars
+        rows={Object.entries(values).map(([k, x]) => ({
+          key: k,
+          label: labels[k] ?? k,
+          current: x.current,
+          previous: x.previous,
+        }))}
+        horizontal
+      />
       <Table
         heads={["受理批次的状态", "本期", "上期"]}
         rows={Object.entries(values).map(([k, x]) => [
@@ -657,18 +804,10 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
   );
 }
 export function Finance({ r, href }: { r: Report; href: Href }) {
-  if (!r.authority?.finance)
-    return (
-      <Panel title="采购与积分">
-        <p>查看账务明细需要当前范围的财务授权。</p>
-      </Panel>
-    );
+  if (!r.authority?.finance) return null;
   return (
     <>
-      <Panel
-        title="单位成功产出采购成本"
-        description="按任务受理时间归期，各币种使用同批成功产物数作为分母，成本含重试。待核对时仅显示已核对小计。"
-      >
+      <Panel title="单位成功产出采购成本">
         <Table
           heads={[
             "原币",
@@ -690,7 +829,7 @@ export function Finance({ r, href }: { r: Report; href: Href }) {
       </Panel>
       <Panel title="积分账务">
         <Table
-          heads={["单位 / 业务动作", "净额", "凭据"]}
+          heads={["单位 / 业务动作", "净额（所列单位）", "凭据"]}
           rows={Object.entries(r.ledger ?? {}).map(([k, v]) => [
             k,
             String(v),
@@ -712,16 +851,12 @@ export function Finance({ r, href }: { r: Report; href: Href }) {
             </Link>,
           ])}
         />
-        <p className="dc-note">
-          {r.catalog?.find((d) => d.kind === "cash")?.available
-            ? "实收与退款按币种分别展示，金额为原币最小单位。"
-            : "当前范围暂无经支付渠道核销的实收与退款凭据。"}
-        </p>
       </Panel>
     </>
   );
 }
 export function Catalog({ r, href }: { r: Report; href: Href }) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const defs = (r.catalog ?? []).filter((d) =>
     [d.name, d.kind, d.domain, d.source, d.rule, d.key_field]
@@ -731,34 +866,56 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   );
   return (
     <Panel title="业务对象目录">
-      {r.authority?.details && (
-        <form
-          className="dc-inline"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const value = new FormData(e.currentTarget).get("id");
-            if (value)
-              window.location.assign(
-                href({
-                  metric: "all",
-                  lookup: String(value).trim(),
-                  drill: 1,
-                  page: 0,
-                  day: undefined,
-                  group: undefined,
-                }),
-              );
-          }}
-        >
-          <Input
-            name="id"
-            aria-label="按完整业务编号定位"
-            placeholder="按任务、项目或凭据编号定位"
-            required
-          />
-          <Button variant="outline">定位对象</Button>
-        </form>
-      )}
+      <PageActionToolbar label="数据目录工具栏">
+        <PageToolPanel label="目录搜索" icon={Search}>
+          <FieldGroup className="my-2 max-w-md">
+            <Field>
+              <FieldLabel htmlFor="catalog-search" className="sr-only">
+                搜索对象、指标或来源
+              </FieldLabel>
+              <Input
+                id="catalog-search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="例如：采购、任务、ai.request"
+              />
+            </Field>
+          </FieldGroup>
+          {r.authority?.details && (
+            <form
+              className="dc-inline"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const value = new FormData(e.currentTarget).get("id");
+                if (value)
+                  router.push(
+                    href({
+                      metric: "all",
+                      lookup: String(value).trim(),
+                      period: "current",
+                      record: undefined,
+                      drill: 1,
+                      page: 0,
+                      day: undefined,
+                      group: undefined,
+                    }),
+                  );
+              }}
+            >
+              <ButtonGroup className="max-w-full" aria-label="业务编号定位">
+                <Input
+                  name="id"
+                  aria-label="按完整业务编号定位"
+                  placeholder="任务、项目或凭据编号"
+                  required
+                />
+                <Button variant="outline">定位</Button>
+              </ButtonGroup>
+            </form>
+          )}
+        </PageToolPanel>
+      </PageActionToolbar>
+
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="sm" type="button">
@@ -800,50 +957,71 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
           />
         </CollapsibleContent>
       </Collapsible>
-      <Label className="dc-field">
-        搜索对象、指标或来源
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="例如：采购、任务、ai.request"
-        />
-      </Label>
+
       <Table
         heads={[
           "业务域 / 对象",
-          "权威来源",
-          "口径与主键",
+          "数据来源",
           "责任方",
-          "所选时段覆盖",
-          "核查",
+          "本期记录",
+          "口径",
+          "凭据",
         ]}
         rows={defs.map((d) => [
           <>
             <small>{d.domain}</small>
             {d.name}
           </>,
-          d.source,
-          <>
-            {d.rule}
-            <small>
-              {d.key_field} · {d.time_field}
-              <br />
-              首条可见凭据 {d.history_from?.slice(0, 10) ?? "暂无"} ·{" "}
-              {d.finance ? "财务授权" : "业务授权"}
-            </small>
-          </>,
+          <code key="source">{d.source}</code>,
           d.owner,
-          d.available
-            ? r.suppressed
-              ? "受限汇总"
-              : d.count
-                ? fmt(d.count) +
-                  " 笔 · " +
-                  (d.first ?? "").slice(0, 10) +
-                  " 至 " +
-                  (d.last ?? "").slice(0, 10)
-                : "时段内无凭据"
-            : "未接入",
+          d.available ? (
+            r.suppressed ? (
+              <Badge key="restricted" variant="secondary">
+                受限
+              </Badge>
+            ) : (
+              fmt(d.count ?? 0)
+            )
+          ) : (
+            <Badge key="unavailable" variant="outline">
+              未接入
+            </Badge>
+          ),
+          <Popover key="definition">
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label={"查看" + (d.name ?? "对象") + "口径"}
+              >
+                查看
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="flex w-72 flex-col gap-2">
+              <p className="font-medium">{d.name}</p>
+              <p className="text-sm text-muted-foreground">{d.rule}</p>
+              <dl className="flex flex-col gap-1 text-sm">
+                <div>
+                  <dt className="inline text-muted-foreground">主键 </dt>
+                  <dd className="inline">{d.key_field}</dd>
+                </div>
+                <div>
+                  <dt className="inline text-muted-foreground">时间依据 </dt>
+                  <dd className="inline">{d.time_field}</dd>
+                </div>
+                <div>
+                  <dt className="inline text-muted-foreground">可用起点 </dt>
+                  <dd className="inline">
+                    {d.history_from?.slice(0, 10) ?? "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="inline text-muted-foreground">授权 </dt>
+                  <dd className="inline">{d.finance ? "财务" : "业务"}</dd>
+                </div>
+              </dl>
+            </PopoverContent>
+          </Popover>,
           d.available && r.authority?.details ? (
             <Link
               href={href({
@@ -901,47 +1079,79 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
           name(r.criteria?.metric))
       }
     >
-      <div className="dc-switch">
-        <Link
-          href={href({ period: "current", page: 0, day: undefined })}
-          aria-current={r.criteria?.period === "current" ? "true" : undefined}
-        >
-          本期
-        </Link>
-        <Link
-          href={href({ period: "previous", page: 0, day: undefined })}
-          aria-current={r.criteria?.period === "previous" ? "true" : undefined}
-        >
-          上期
-        </Link>
-        <Link
-          href={href({
-            drill: undefined,
-            lookup: undefined,
-            group: undefined,
-            day: undefined,
-            page: undefined,
-          })}
-        >
-          返回分析
-        </Link>
-      </div>
-      <form
-        className="dc-inline"
-        action={href({})}
-        onSubmit={(e) => {
-          e.preventDefault();
-          window.location.assign(href({ lookup, drill: 1, page: 0 }));
-        }}
-      >
-        <Input
-          aria-label="查找业务编号"
-          value={lookup}
-          onChange={(e) => setLookup(e.target.value)}
-          placeholder="输入完整任务、项目或凭据编号"
-        />
-        <Button variant="outline">查找</Button>
-      </form>
+      <PageActionToolbar label="凭据工具栏">
+        <PageToolPanel label="查找业务编号" icon={Search}>
+          {(close) => (
+            <form
+              className="dc-inline"
+              action={href({})}
+              onSubmit={(e) => {
+                e.preventDefault();
+                router.push(
+                  href({
+                    lookup: lookup.trim(),
+                    drill: 1,
+                    page: 0,
+                    day: undefined,
+                    group: undefined,
+                    record: undefined,
+                  }),
+                );
+                close();
+              }}
+            >
+              <ButtonGroup className="max-w-full" aria-label="业务编号查询">
+                <Input
+                  aria-label="查找业务编号"
+                  value={lookup}
+                  onChange={(e) => setLookup(e.target.value)}
+                  placeholder="任务、项目或凭据编号"
+                />
+                <Button variant="outline">查找</Button>
+              </ButtonGroup>
+            </form>
+          )}
+        </PageToolPanel>
+        <ButtonGroup aria-label="明细操作" className="max-w-full">
+          <Button variant="outline" asChild>
+            <Link
+              href={href({ period: "current", page: 0, record: undefined })}
+              aria-current={
+                r.criteria?.period === "current" ? "true" : undefined
+              }
+            >
+              本期
+            </Link>
+          </Button>
+          {!/^(d7-|stage-|loss-)/.test(r.criteria?.metric ?? "") && (
+            <Button variant="outline" asChild>
+              <Link
+                href={href({ period: "previous", page: 0, record: undefined })}
+                aria-current={
+                  r.criteria?.period === "previous" ? "true" : undefined
+                }
+              >
+                上期
+              </Link>
+            </Button>
+          )}
+          <Button variant="outline" asChild>
+            <Link
+              href={href({
+                drill: undefined,
+                lookup: undefined,
+                group: undefined,
+                day: undefined,
+                record: undefined,
+                page: undefined,
+              })}
+            >
+              返回分析
+            </Link>
+          </Button>
+        </ButtonGroup>
+      </PageActionToolbar>
+
       <Table
         heads={["时间", "对象", "业务编号", "状态", "凭据"]}
         rows={(r.rows ?? []).map((x) => [
@@ -962,55 +1172,69 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         ])}
       />
       {selected && (
-        <section className="dc-receipt" aria-label="凭据详情">
-          <h3>{name(selected.kind)}</h3>
-          <dl>
-            {Object.entries(selected).map(([k, v]) => (
-              <div key={k}>
-                <dt>
-                  {{
-                    key: "来源主键",
-                    at: "业务时间",
-                    kind: "对象",
-                    status: "状态",
-                    task: "任务",
-                    currency: "单位",
-                    amount: "数量",
-                    ...labels,
-                  }[k] ?? k}
-                </dt>
-                <dd>
-                  {["scope", "project", "actor", "model", "task"].includes(
-                    k,
-                  ) ? (
-                    <Link
-                      href={href({
-                        lookup: String(v),
-                        metric: "all",
-                        group: undefined,
-                        day: undefined,
-                        record: undefined,
-                        page: 0,
-                      })}
-                    >
-                      {String(v)}
-                    </Link>
-                  ) : (
-                    String(v)
-                  )}
-                </dd>
+        <Sheet
+          open
+          onOpenChange={(open) => {
+            if (!open) pick(null);
+          }}
+        >
+          <SheetContent
+            className="overflow-y-auto"
+            aria-describedby={undefined}
+          >
+            <SheetHeader>
+              <SheetTitle>{name(selected.kind)}凭据</SheetTitle>
+            </SheetHeader>
+            <dl className="grid gap-3 px-4 text-sm">
+              {Object.entries(selected).map(([k, v]) => (
+                <div
+                  key={k}
+                  className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2"
+                >
+                  <dt className="text-muted-foreground">
+                    {{
+                      key: "来源主键",
+                      at: "业务时间",
+                      kind: "对象",
+                      status: "状态",
+                      task: "任务",
+                      currency: "单位",
+                      amount: "数量",
+                      ...labels,
+                    }[k] ?? k}
+                  </dt>
+                  <dd className="min-w-0 wrap-anywhere">
+                    {["scope", "project", "actor", "model", "task"].includes(
+                      k,
+                    ) ? (
+                      <Link
+                        href={href({
+                          lookup: String(v),
+                          metric: "all",
+                          group: undefined,
+                          day: undefined,
+                          record: undefined,
+                          page: 0,
+                        })}
+                      >
+                        {String(v)}
+                      </Link>
+                    ) : (
+                      String(v)
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {log(selected) && (
+              <div className="px-4 py-2">
+                <Button variant="outline" asChild>
+                  <Link href={log(selected)!}>在日志中心排查此任务</Link>
+                </Button>
               </div>
-            ))}
-          </dl>
-          {log(selected) ? (
-            <Link href={log(selected)!}>在日志中心排查此任务</Link>
-          ) : (
-            <p>该凭据没有可交接的任务号，或已超出日志保留期。</p>
-          )}
-          <Button variant="ghost" onClick={() => pick(null)}>
-            收起凭据
-          </Button>
-        </section>
+            )}
+          </SheetContent>
+        </Sheet>
       )}
       <div className="dc-switch">
         {(r.page ?? 0) > 0 && (

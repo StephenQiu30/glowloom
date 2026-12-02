@@ -95,11 +95,7 @@ export function UnifiedSubjectToolbar({
       {showTypes && (
         <Separator orientation="vertical" className="max-md:hidden" />
       )}
-      <ToolbarGroup
-        appearance="plain"
-        className="flex-wrap"
-        aria-label="筛选与排序"
-      >
+      <ToolbarGroup appearance="plain" aria-label="筛选与排序">
         <DropdownMenu>
           <CollectionFilterField
             active={value.favorite}
@@ -111,7 +107,7 @@ export function UnifiedSubjectToolbar({
               <Button
                 size="sm"
                 data-size="toolbar"
-                variant="ghost"
+                variant="outline"
                 data-variant="filter"
                 data-active={value.favorite || undefined}
                 disabled={disabled}

@@ -278,6 +278,42 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       };
     }
 
+    it('persists configured request and tool limits at admission', async () => {
+      const input = await draft();
+      const configured = new SessionStore(db.db, {
+        maxModelRequests: 1,
+        maxToolSteps: 2,
+      });
+      const { runId } = await configured.admitRun(
+        input,
+        randomUUID(),
+        30_000,
+        async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
+      );
+      // Reservation by another worker still uses the admitting worker's limits.
+      expect(await store.reserveModelRequest(runId)).toEqual({
+        allowed: true,
+        used: 1,
+        max: 1,
+      });
+      expect(await store.reserveModelRequest(runId)).toEqual({
+        allowed: false,
+        used: 1,
+        max: 1,
+      });
+      expect(await store.reserveToolStep(runId)).toMatchObject({
+        allowed: true,
+      });
+      expect(await store.reserveToolStep(runId)).toMatchObject({
+        allowed: true,
+      });
+      expect(await store.reserveToolStep(runId)).toEqual({
+        allowed: false,
+        used: 2,
+        max: 2,
+      });
+    });
+
     it.each(['new', 'pending', 'completed'] as const)(
       'acknowledges an ordinary stop exactly once (%s)',
       async (initial) => {
@@ -408,6 +444,74 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       expect(
         view.events.filter((event) => event.event_type === 'run.cancelled'),
       ).toHaveLength(1);
+    });
+
+    it('never dispatches an approval superseded before the durable running transition', async () => {
+      const input = await draft();
+      const operationId = randomUUID();
+      const runId = z.uuid().parse(
+        (
+          await service.startRun({
+            ...input,
+            manifest: {
+              requires_approval: true,
+              approval_operation_id: operationId,
+            },
+          })
+        ).root_run_id,
+      );
+      approval.prepare.mockResolvedValueOnce({
+        root_run_id: runId,
+        proposal_id: randomUUID(),
+        candidate_hash: 'a'.repeat(64),
+        authorization_revision: 2,
+        canvas_revision: 0,
+        quote_micros: 1,
+        candidate: { operation_id: operationId },
+      });
+      expect(await service.markWaiting(runId)).toBe('ready');
+      const approve = {
+        identity: input.identity,
+        runId,
+        decisionId: randomUUID(),
+        action: 'approve',
+        authorizationRevision: 3,
+        payload: {},
+      };
+      const reject = {
+        ...approve,
+        decisionId: randomUUID(),
+        action: 'reject',
+        authorizationRevision: 4,
+      };
+      await store.recordDecision(approve);
+      expect(await service.resolveDecision(runId, approve.decisionId)).toBe(
+        'approve',
+      );
+      await store.recordDecision(reject);
+      approval.confirm.mockClear();
+      expect(await service.executeApprovedRun(runId, approve.decisionId)).toBe(
+        'superseded',
+      );
+      expect(
+        await service.markExecutionUncertain(runId, approve.decisionId),
+      ).toBe('superseded');
+      expect((await service.getRun(input.identity, runId)).state.status).toBe(
+        'waiting_approval',
+      );
+      expect(approval.confirm).not.toHaveBeenCalled();
+      expect(await service.applyDecision(approve)).toMatchObject({
+        status: 'superseded',
+      });
+      expect(
+        await service.finishDeclinedRun(runId, reject.decisionId, 'reject'),
+      ).toBe(true);
+      expect(await service.applyDecision(reject)).toMatchObject({
+        status: 'applied',
+      });
+      expect((await service.getRun(input.identity, runId)).state.status).toBe(
+        'cancelled',
+      );
     });
 
     async function checkHandoff(batch: boolean) {

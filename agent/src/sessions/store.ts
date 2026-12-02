@@ -152,7 +152,13 @@ async function insertMessage(
 }
 
 export class SessionStore {
-  constructor(private readonly db: Kysely<AgentDatabase>) {}
+  constructor(
+    private readonly db: Kysely<AgentDatabase>,
+    private readonly runBudget?: {
+      maxModelRequests: number;
+      maxToolSteps: number;
+    },
+  ) {}
 
   async ready(): Promise<boolean> {
     try {
@@ -565,6 +571,10 @@ export class SessionStore {
             ? null
             : sql`clock_timestamp() + (${leaseMs} || ' milliseconds')::interval`,
           workflow_run_id: workflowRunId,
+          ...(this.runBudget && {
+            max_model_requests: this.runBudget.maxModelRequests,
+            max_tool_steps: this.runBudget.maxToolSteps,
+          }),
           error_code: null,
           input: input.input ?? null,
           retry_of_run_id: input.retryOfRunId ?? null,
@@ -1082,6 +1092,41 @@ export class SessionStore {
           revision: Number(row.authorization_revision),
         }
       : undefined;
+  }
+
+  async transitionCurrentApproval(
+    runId: string,
+    decisionId: string,
+    status: 'running' | 'failed',
+    event: 'approval.accepted' | 'run.failed',
+    details: Record<string, unknown>,
+    options: RunTransitionOptions = {},
+  ): Promise<RunEvent[] | undefined> {
+    return this.db.transaction().execute(async (trx) => {
+      // recordDecision takes the same lock before inserting a newer revision.
+      const run = await trx
+        .selectFrom('agent.service_runs')
+        .select('status')
+        .where('id', '=', runId)
+        .where('workflow_run_id', '=', temporalWorkflowId(runId))
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (run.status !== 'waiting_approval') return [];
+      if (
+        (await this.temporalDecision(runId, decisionId, trx))?.action !==
+        'approve'
+      )
+        return undefined;
+      return this.transitionRunInTransaction(
+        trx,
+        runId,
+        ['waiting_approval'],
+        status,
+        event,
+        details,
+        { ...options, temporal: true },
+      );
+    });
   }
 
   async finishDeclinedRun(

@@ -1,4 +1,5 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
@@ -391,11 +392,7 @@ function DiagnosticsContent() {
               <TabsTrigger value="logs">日志</TabsTrigger>
             </TabsList>
           </HeaderNavigation>
-          <div
-            role="group"
-            aria-label="运行诊断工具栏"
-            className="admin-toolbar"
-          >
+          <PageActionToolbar label="运行诊断工具栏">
             <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
             <SelectionToolbar>
               <IconAction
@@ -404,7 +401,7 @@ function DiagnosticsContent() {
                 onClick={() => setRevision((n) => n + 1)}
               />
             </SelectionToolbar>
-          </div>
+          </PageActionToolbar>
           <TabsContent value="overview">
             <div className="flex flex-col gap-5">
               <Overview query={query} revision={revision} />

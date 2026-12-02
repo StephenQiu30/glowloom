@@ -198,6 +198,7 @@ type CreditRecipient struct {
 	Login   string    `json:"login,omitempty"`
 }
 
+// CreditRecipients searches eligible grant wallets for a platform administrator.
 func (s *Store) CreditRecipients(ctx context.Context, search string) ([]CreditRecipient, error) {
 	search = strings.TrimSpace(search)
 	if utf8.RuneCountInString(search) > 100 {

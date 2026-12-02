@@ -6,6 +6,8 @@ import {
   within,
 } from "@testing-library/react";
 
+import { SWRConfig } from "swr";
+
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { mockFn } from "../../../test-mocks";
@@ -57,18 +59,20 @@ function render(ui: React.ReactNode) {
     writable: true,
   };
   return renderWithFeedback(
-    <SpaceContext.Provider
-      value={{
-        selected: space,
-        spaces: [space],
-        pending: false,
-        error: "",
-        refresh: async () => {},
-        select: async () => {},
-      }}
-    >
-      {ui}
-    </SpaceContext.Provider>,
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <SpaceContext.Provider
+        value={{
+          selected: space,
+          spaces: [space],
+          pending: false,
+          error: "",
+          refresh: async () => {},
+          select: async () => {},
+        }}
+      >
+        {ui}
+      </SpaceContext.Provider>
+    </SWRConfig>,
   );
 }
 const credential = "22222222-2222-4222-8222-222222222222";
@@ -2270,4 +2274,28 @@ it("opens the exact supplier preset with its original rates before preparing a c
   expect(send.mock.calls.map(([path]) => path)).toEqual([
     "/api/ai/admin/configuration",
   ]);
+});
+
+it("复用同一管理员在 AI 服务页面间已读取的配置，仍支持手动刷新", async () => {
+  const reads = () =>
+    send.mock.calls.filter(([path]) => path === "/api/ai/admin/configuration");
+  const cache = new Map();
+  const wrapper = (entry: "models" | "providers") => (
+    <SWRConfig value={{ provider: () => cache }}>
+      <AiServiceAdmin entry={entry} />
+    </SWRConfig>
+  );
+  const view = renderWithFeedback(wrapper("models"));
+  const refresh = await screen.findByRole("button", { name: "刷新配置" });
+  await waitFor(() => expect(refresh.hasAttribute("disabled")).toBe(false));
+  expect(reads()).toHaveLength(1);
+  view.rerender(wrapper("providers"));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "刷新配置" }).hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  expect(reads()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "刷新配置" }));
+  await waitFor(() => expect(reads()).toHaveLength(2));
 });

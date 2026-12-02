@@ -253,12 +253,6 @@
   line-height: 20px;
   color: var(--muted-foreground);
 }
-.workspace-page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: calc(var(--spacing) * 2);
-}
 @media (max-width: 767px), (pointer: coarse) {
   .studio-heading [data-slot="button"] {
     min-height: 44px;

@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "cn";
+import { ButtonGroup } from "@/components/ui/button-group";
 
 export function Toolbar({
   className,
@@ -21,15 +22,17 @@ export function Toolbar({
 export function ToolbarGroup({
   className,
   appearance = "surface",
+  separated = false,
   ...props
 }: ComponentProps<"div"> & {
   appearance?: "surface" | "plain";
+  separated?: boolean;
 }) {
   return (
-    <div
-      role="group"
-      data-slot="toolbar-group"
+    <ButtonGroup
+      orientation={separated ? null : "horizontal"}
       data-appearance={appearance}
+      data-separated={separated || undefined}
       className={cn("toolbar-group", className)}
       {...props}
     />

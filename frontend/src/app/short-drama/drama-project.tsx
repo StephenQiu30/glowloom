@@ -109,16 +109,22 @@ function ProjectWorkspace({
       return value;
     },
   );
-  const script = useSWR([owner, projectID, "script-workspace"], async () => {
-    const response = await getScriptWorkspace({ pid: projectID });
-    if (
-      response.state?.project_id !== projectID ||
-      !Number.isSafeInteger(response.state.revision) ||
-      response.state.revision! < 0
-    )
-      throw new RequestError("invalid_receipt");
-    return response.state;
-  });
+  const script = useSWR(
+    tab === "script" && !accessDenied(project.error)
+      ? [owner, projectID, "script-workspace"]
+      : null,
+    async () => {
+      const response = await getScriptWorkspace({ pid: projectID });
+      if (
+        response.state?.project_id !== projectID ||
+        !Number.isSafeInteger(response.state.revision) ||
+        response.state.revision! < 0
+      )
+        throw new RequestError("invalid_receipt");
+      return response.state;
+    },
+    { keepPreviousData: true },
+  );
   const [draft, setDraft] = useState(() => createStudioDraft(studioInput));
   const referenceCopy = useStudioReferenceCopy(
     studioInput,
@@ -127,29 +133,15 @@ function ProjectWorkspace({
     writable && Boolean(project.data) && project.data?.status !== "archived",
     (assets) => setDraft(createStudioDraft(studioInput, assets)),
   );
-  if (
-    accessDenied(project.error) ||
-    accessDenied(script.error) ||
-    (project.error && !project.data) ||
-    (script.error && !script.data)
-  )
+  if (accessDenied(project.error) || (project.error && !project.data))
     return (
       <ContentState
         state="error"
         title="无法打开短剧项目"
-        actions={
-          <Button
-            onClick={() => {
-              void project.mutate();
-              void script.mutate();
-            }}
-          >
-            重试
-          </Button>
-        }
+        actions={<Button onClick={() => void project.mutate()}>重试</Button>}
       />
     );
-  if (!project.data || !script.data)
+  if (!project.data)
     return (
       <ContentState
         state="loading"
@@ -157,15 +149,11 @@ function ProjectWorkspace({
         title="正在读取短剧项目"
       />
     );
-  if (
-    !referenceCopy.assets &&
-    (!writable || project.data.status === "archived")
-  )
-    return (
+  const canWrite = writable && project.data.status !== "archived";
+  const referenceState = !referenceCopy.assets ? (
+    !canWrite ? (
       <ContentState state="error" title="当前项目不可写，无法接收参考素材" />
-    );
-  if (!referenceCopy.assets)
-    return (
+    ) : (
       <ContentState
         state={referenceCopy.error ? "error" : "loading"}
         title={referenceCopy.error || "正在把参考素材保存到本项目"}
@@ -180,10 +168,10 @@ function ProjectWorkspace({
           ) : undefined
         }
       />
-    );
+    )
+  ) : null;
 
   const canvas = canvasHref(project.data);
-  const canWrite = writable && project.data.status !== "archived";
   function selectTab(next: Tab) {
     setTab(next);
     const id = next === "create" ? sessionID : undefined;
@@ -191,7 +179,7 @@ function ProjectWorkspace({
     if (id) query.set("session", id);
     window.history.replaceState(null, "", `/short-drama/${projectID}?${query}`);
   }
-  const activeTab = tab;
+  const scriptDenied = accessDenied(script.error);
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 pb-8">
       <PageHeader title={project.data.name}>
@@ -204,7 +192,7 @@ function ProjectWorkspace({
       </PageHeader>
       <Tabs
         className="min-w-0"
-        value={activeTab}
+        value={tab}
         onValueChange={(value) => {
           if (!locked) selectTab(value as Tab);
         }}
@@ -223,55 +211,72 @@ function ProjectWorkspace({
             转绘与后期
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="script" forceMount hidden={activeTab !== "script"}>
-          <ScriptPanel
-            projectID={projectID}
-            owner={owner}
-            head={script.data}
-            writable={canWrite}
-            generatedText={generated}
-            initialInput={
-              studioInput?.kind === "upload" ? studioInput : undefined
-            }
-            onChange={script.mutate}
-            onLock={setScriptLocked}
-          />
+        <TabsContent value="script" forceMount hidden={tab !== "script"}>
+          {scriptDenied || (script.error && !script.data) ? (
+            <ContentState
+              state="error"
+              title="无法读取剧本"
+              actions={
+                <Button onClick={() => void script.mutate()}>重试</Button>
+              }
+            />
+          ) : script.data ? (
+            <ScriptPanel
+              active={tab === "script"}
+              projectID={projectID}
+              owner={owner}
+              head={script.data}
+              writable={canWrite}
+              generatedText={generated}
+              initialInput={
+                studioInput?.kind === "upload" ? studioInput : undefined
+              }
+              onChange={script.mutate}
+              onLock={setScriptLocked}
+            />
+          ) : (
+            <ContentState state="loading" title="正在读取剧本" />
+          )}
         </TabsContent>
         <TabsContent value="create">
-          <h2 className="mb-2 font-semibold">剧本创作</h2>
-          <p className="mb-3 text-sm text-muted-foreground">
-            写下创作想法，选择模型与预算。回复完成后可以带入剧本草稿审阅。
-            {draft.references.some(
-              (reference) => reference.mediaKind === "video",
-            ) && " 视频参考将读取带时间戳的采样画面，不包含完整音轨理解。"}
-          </p>
-          <ConversationWorkspace
-            embedded
-            ownerKey={owner}
-            projectID={projectID}
-            sessionID={sessionID}
-            enabled={canWrite}
-            initialDraft={draft}
-            onDraftChange={setDraft}
-            onChooseProject={noProjectChange}
-            onLock={setAgentLocked}
-            onAccepted={(id) => {
-              setSessionID(id);
-              window.history.replaceState(
-                null,
-                "",
-                `/short-drama/${projectID}?tab=create&session=${id}`,
-              );
-            }}
-            onUseReply={
-              canWrite
-                ? (text) => {
-                    setGenerated(text);
-                    selectTab("script");
-                  }
-                : undefined
-            }
-          />
+          {referenceState ?? (
+            <>
+              <h2 className="mb-2 font-semibold">剧本创作</h2>
+              <p className="mb-3 text-sm text-muted-foreground">
+                写下创作想法，选择模型与预算。回复完成后可以带入剧本草稿审阅。
+                {draft.references.some(
+                  (reference) => reference.mediaKind === "video",
+                ) && " 视频参考将读取带时间戳的采样画面，不包含完整音轨理解。"}
+              </p>
+              <ConversationWorkspace
+                embedded
+                ownerKey={owner}
+                projectID={projectID}
+                sessionID={sessionID}
+                enabled={canWrite}
+                initialDraft={draft}
+                onDraftChange={setDraft}
+                onChooseProject={noProjectChange}
+                onLock={setAgentLocked}
+                onAccepted={(id) => {
+                  setSessionID(id);
+                  window.history.replaceState(
+                    null,
+                    "",
+                    `/short-drama/${projectID}?tab=create&session=${id}`,
+                  );
+                }}
+                onUseReply={
+                  canWrite
+                    ? (text) => {
+                        setGenerated(text);
+                        selectTab("script");
+                      }
+                    : undefined
+                }
+              />
+            </>
+          )}
         </TabsContent>
         <TabsContent value="assets">
           <ProductionAssets
@@ -282,20 +287,25 @@ function ProjectWorkspace({
             onLock={setAssetsLocked}
           />
         </TabsContent>
-        <TabsContent value="video" forceMount hidden={activeTab !== "video"}>
-          <VideoPanel
-            owner={owner}
-            project={project.data}
-            writable={canWrite}
-            canvas={canvas}
-            initialInput={
-              studioInput?.kind === "redraw" ? studioInput : undefined
-            }
-            styleAssets={referenceCopy.assets.filter(
-              (asset) => asset.kind === "image",
-            )}
-            onLock={setVideoLocked}
-          />
+        <TabsContent value="video" forceMount hidden={tab !== "video"}>
+          {studioInput?.kind === "redraw" && referenceState ? (
+            referenceState
+          ) : (
+            <VideoPanel
+              active={tab === "video"}
+              owner={owner}
+              project={project.data}
+              writable={canWrite}
+              canvas={canvas}
+              initialInput={
+                studioInput?.kind === "redraw" ? studioInput : undefined
+              }
+              styleAssets={referenceCopy.assets?.filter(
+                (asset) => asset.kind === "image",
+              )}
+              onLock={setVideoLocked}
+            />
+          )}
         </TabsContent>
       </Tabs>
     </div>

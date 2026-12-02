@@ -163,7 +163,7 @@ it("高级筛选收起后仍可查询，重置清除条件并返回第一页", a
   fireEvent.change(screen.getByLabelText("注册时间起"), {
     target: { value: from },
   });
-  fireEvent.click(screen.getByRole("button", { name: "收起筛选" }));
+  fireEvent.click(screen.getByRole("button", { name: "收起更多筛选" }));
   expect(screen.queryByLabelText("注册时间起")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "查询" }));
   await screen.findByRole("button", { name: "更多筛选（1）" });

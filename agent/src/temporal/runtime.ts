@@ -108,12 +108,13 @@ export async function connectTemporalRuns(
           context.heartbeat();
           const timer = setInterval(() => context.heartbeat(), 5_000);
           try {
-            await service.executeApprovedRun(
+            const outcome = await service.executeApprovedRun(
               runId,
               decisionId,
               context.cancellationSignal,
             );
             context.cancellationSignal.throwIfAborted();
+            return outcome;
           } catch {
             // Upstream errors can contain private prompts or provider payloads.
             context.cancellationSignal.throwIfAborted();

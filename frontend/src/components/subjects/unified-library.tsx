@@ -1,4 +1,5 @@
 "use client";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "@/components/feedback/notification";
@@ -335,29 +336,35 @@ function SubjectLibrary({
     );
   }
   if (!available) return null;
+  const filterTools = (
+    <UnifiedSubjectToolbar
+      showTypes={embedded}
+      batchTriggerRef={batchTrigger}
+      showBatchAction={!toolbarInHeader}
+      searching={!!query.trim()}
+      value={filter}
+      disabled={locked}
+      onChange={changeFilter}
+      onBatch={() => {
+        setBatch(true);
+        setSelected([]);
+      }}
+    />
+  );
   return (
     <section
       className="unified-subject-library flex min-w-0 flex-col gap-5"
       aria-label="主体"
     >
-      <PageToolbar inHeader={toolbarInHeader && !embedded}>
-        {toolbarInHeader || !batch ? (
-          <UnifiedSubjectToolbar
-            showTypes={embedded}
-            batchTriggerRef={batchTrigger}
-            showBatchAction={!toolbarInHeader}
-            searching={!!query.trim()}
-            value={filter}
-            disabled={locked}
-            onChange={changeFilter}
-            onBatch={() => {
-              setBatch(true);
-              setSelected([]);
-            }}
-          />
-        ) : null}
-      </PageToolbar>
-      <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
+      {toolbarInHeader && !embedded ? (
+        <PageToolbar inHeader slot="actions">
+          <PageToolPanel label="主体筛选">{filterTools}</PageToolPanel>
+        </PageToolbar>
+      ) : !batch ? (
+        filterTools
+      ) : null}
+
+      <PageToolbar inHeader={toolbarInHeader && !embedded} slot="actions">
         {batch ? (
           <Toolbar
             className={cn(

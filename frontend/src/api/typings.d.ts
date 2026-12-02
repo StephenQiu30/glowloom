@@ -4317,6 +4317,7 @@ declare namespace API {
   type OnboardingPlan = {
     credits?: number;
     estimated_credits?: number;
+    estimated_purchase_micros?: number;
     method?: string;
     probes?: Probe[];
     purchase_micros?: number;

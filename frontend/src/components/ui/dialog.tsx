@@ -1,5 +1,6 @@
 "use client";
 
+import { ButtonGroup } from "@/components/ui/button-group";
 import * as React from "react";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -97,16 +98,20 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogFooter({
   className,
   showCloseButton = false,
+  separated = false,
   children,
   ...props
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean;
+  separated?: boolean;
 }) {
   return (
-    <div
+    <ButtonGroup
+      orientation={separated ? null : "horizontal"}
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+        "-mx-4 -mb-4 w-auto flex-wrap justify-end rounded-b-xl border-t bg-muted/50 p-4 max-sm:[&>button]:min-h-11",
+        separated && "flex-col-reverse gap-2 sm:flex-row",
         className,
       )}
       {...props}
@@ -117,7 +122,7 @@ function DialogFooter({
           <Button variant="outline">Close</Button>
         </DialogPrimitive.Close>
       )}
-    </div>
+    </ButtonGroup>
   );
 }
 

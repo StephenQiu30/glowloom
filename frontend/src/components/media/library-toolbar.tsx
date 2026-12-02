@@ -1,5 +1,7 @@
 "use client";
 
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 import { CollectionFilterBar } from "@/components/layout/collection-filter-bar";
 import type { ReactNode } from "react";
@@ -106,7 +108,7 @@ export function LibraryToolbar({
           </CanvasToolbarButton>
         ) : (
           <Button
-            variant="ghost"
+            variant="outline"
             data-variant="filter"
             size="sm"
             data-size="toolbar"
@@ -304,81 +306,89 @@ export function LibraryToolbar({
             <Link href="/assets">返回资产</Link>
           </Button>
         )}
-        <CollectionFilterBar aria-label="参考素材筛选" className="w-full">
-          <ToggleGroup
-            data-density="toolbar"
-            spacing={1}
-            type="single"
-            value={filter.kind}
-            onValueChange={(kind) => {
-              if (kind) onFilter({ ...filter, kind });
-            }}
-            aria-label="素材类型"
-          >
-            {mediaKinds.map((kind) => (
-              <ToggleGroupItem
-                key={kind.id}
-                value={kind.id}
-                disabled={inactive}
+        <PageActionToolbar label="参考素材工具栏">
+          <PageToolPanel label="参考素材筛选">
+            <CollectionFilterBar aria-label="参考素材筛选" className="w-full">
+              <ToggleGroup
+                data-density="toolbar"
+                spacing={1}
+                type="single"
+                value={filter.kind}
+                onValueChange={(kind) => {
+                  if (kind) onFilter({ ...filter, kind });
+                }}
+                aria-label="素材类型"
               >
-                {kind.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <Separator orientation="vertical" className="max-md:hidden" />
-          <ToolbarGroup appearance="plain" className="flex-wrap">
-            {filterMenu}
-            <Button
-              variant="ghost"
-              data-variant="filter"
-              data-active={filter.recent || undefined}
-              size="sm"
-              data-size="toolbar"
-              className="library-desktop-filter"
-              disabled={inactive}
-              aria-pressed={filter.recent}
-              onClick={() => onFilter({ ...filter, recent: !filter.recent })}
-            >
-              最近30天
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+                {mediaKinds.map((kind) => (
+                  <ToggleGroupItem
+                    key={kind.id}
+                    value={kind.id}
+                    disabled={inactive}
+                  >
+                    {kind.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <Separator orientation="vertical" className="max-md:hidden" />
+              <ToolbarGroup appearance="plain">
+                {filterMenu}
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   data-variant="filter"
+                  data-active={filter.recent || undefined}
                   size="sm"
                   data-size="toolbar"
                   className="library-desktop-filter"
                   disabled={inactive}
-                  aria-label="素材排序"
+                  aria-pressed={filter.recent}
+                  onClick={() =>
+                    onFilter({ ...filter, recent: !filter.recent })
+                  }
                 >
-                  {orders.find((o) => o.value === filter.order)?.label}
-                  <ChevronDown data-icon="inline-end" />
+                  最近30天
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                className="collection-filter-menu"
-              >
-                <DropdownMenuGroup>
-                  <DropdownMenuRadioGroup
-                    value={filter.order}
-                    onValueChange={(order) => onFilter({ ...filter, order })}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      data-variant="filter"
+                      size="sm"
+                      data-size="toolbar"
+                      className="library-desktop-filter"
+                      disabled={inactive}
+                      aria-label="素材排序"
+                    >
+                      {orders.find((o) => o.value === filter.order)?.label}
+                      <ChevronDown data-icon="inline-end" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="start"
+                    className="collection-filter-menu"
                   >
-                    {orders.map((order) => (
-                      <DropdownMenuRadioItem
-                        key={order.value}
-                        value={order.value}
+                    <DropdownMenuGroup>
+                      <DropdownMenuRadioGroup
+                        value={filter.order}
+                        onValueChange={(order) =>
+                          onFilter({ ...filter, order })
+                        }
                       >
-                        {order.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </ToolbarGroup>
-        </CollectionFilterBar>
+                        {orders.map((order) => (
+                          <DropdownMenuRadioItem
+                            key={order.value}
+                            value={order.value}
+                          >
+                            {order.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </ToolbarGroup>
+            </CollectionFilterBar>
+          </PageToolPanel>
+        </PageActionToolbar>
       </div>
     </>
   );

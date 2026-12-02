@@ -36,6 +36,7 @@ export function ComposerToolbarActions({
   return (
     <ToolbarGroup
       appearance="plain"
+      separated
       className={cn("composer-toolbar-actions", className)}
       {...props}
     />

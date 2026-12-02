@@ -26,7 +26,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { useCanvasBackground } from "@/components/canvas/hooks/use-canvas-background";
+import { useAccountPreferences } from "@/components/account/account-preferences";
 import { BoundAvatar } from "@/components/account/avatar-editor";
 import { ProfileAvatarPicker, type AvatarDraft } from "./profile-avatar-picker";
 import { getMyAvatar, uploadMyAvatar } from "@/api/media";
@@ -41,8 +41,6 @@ import { authErrorMessage, requireAccepted } from "@/components/auth/contracts";
 import {
   getMe,
   updateMe,
-  getMyPreferences,
-  updateMyPreferences,
   getMySessions,
   deleteSession,
   revokeOtherSessions,
@@ -73,28 +71,31 @@ export function Settings({
   const router = useRouter();
   const { setTheme } = useTheme();
   const [tab, setTab] = useState(initialView);
-  const [background, saveBackground, backgroundQuery] = useCanvasBackground(
-    session.actor.id,
-  );
-  const { mutate: publishPreferences } = backgroundQuery;
+  const {
+    query: {
+      data: preferences,
+      error: preferenceError,
+      isLoading: loadingPreferences,
+      mutate: refreshPreferences,
+    },
+    save: patchPreferences,
+  } = useAccountPreferences(session.actor.id);
+  const background = preferences?.canvas_background ?? "dots";
+  const theme = preferences?.theme ?? "dark";
   const [profile, setProfile] = useState<API.MeView | null>(null);
-  const [preferences, setPreferences] = useState<API.PreferencesView | null>(
-    null,
-  );
   const [avatarDraft, setAvatarDraft] = useState<AvatarDraft>(null);
   const [bio, setBio] = useState("");
   const [name, setName] = useState("");
-  const [theme, changeTheme] = useState("dark");
-  const [suffix, setSuffix] = useState("");
+  const [suffixDraft, setSuffixDraft] = useState<string>();
+  const suffix = suffixDraft ?? preferences?.prompt_suffix ?? "";
   const [sessions, setSessions] = useState<API.SessionItemView[]>([]);
   const [loadingBlocks, setLoadingBlocks] = useState({
     profile: true,
-    preferences: true,
     sessions: true,
     events: true,
   });
   const [blockErrors, setBlockErrors] = useState<
-    Partial<Record<"profile" | "preferences" | "sessions" | "events", string>>
+    Partial<Record<"profile" | "sessions" | "events", string>>
   >({});
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [events, setEvents] = useState<API.SecurityEventPageView | null>(null);
@@ -140,16 +141,6 @@ export function Settings({
       setName(p.display_name);
       setBio(p.bio ?? "");
     });
-    load(
-      "preferences",
-      getMyPreferences({ signal: controller.signal }),
-      (prefs) => {
-        setPreferences(prefs);
-        void publishPreferences(prefs, { revalidate: false });
-        changeTheme(prefs.theme);
-        setSuffix(prefs.prompt_suffix);
-      },
-    );
     load("sessions", getMySessions({ signal: controller.signal }), (devices) =>
       setSessions(devices.items),
     );
@@ -157,7 +148,7 @@ export function Settings({
       controller.abort();
       flight.current?.abort();
     };
-  }, [session.actor.id, reload, publishPreferences]);
+  }, [session.actor.id, reload]);
   useEffect(() => {
     const controller = new AbortController();
     void getMySecurityEvents({ limit: pageSize }, { signal: controller.signal })
@@ -229,13 +220,12 @@ export function Settings({
     }
     setAvatarDraft(null);
     setProfile(readBack);
-    if (preferences)
-      void publishPreferences({
-        ...preferences,
-        revision: readBack.revision,
-      });
-    setPreferences((current) =>
-      current ? { ...current, revision: readBack.revision } : current,
+    void refreshPreferences(
+      (current) =>
+        current?.revision === body.expected_revision
+          ? { ...current, revision: readBack.revision }
+          : current,
+      { revalidate: false },
     );
     setImpact(null);
     setOperation("");
@@ -246,33 +236,17 @@ export function Settings({
     if (embedded && initialView === "profile") onClose();
     else setTab("home");
   }
-  async function savePreferences(signal: AbortSignal, nextTheme?: string) {
-    if (!preferences) return;
-    await updateMyPreferences(
-      {
-        expected_revision: preferences.revision,
-        ...(nextTheme ? { theme: nextTheme } : { prompt_suffix: suffix }),
-      },
-      { signal },
-    );
-    const [readBack, p] = await Promise.all([
-      getMyPreferences({ signal }),
-      getMe({ signal }),
-    ]);
+  async function savePreferences(
+    signal: AbortSignal,
+    patch: Omit<API.PreferencesUpdateRequest, "expected_revision">,
+  ) {
+    const receipt = await patchPreferences(patch, signal);
     if (signal.aborted) return;
-    if (
-      nextTheme
-        ? readBack.theme !== nextTheme
-        : readBack.prompt_suffix !== suffix
-    ) {
-      throw new Error("偏好未保存成功，请重试。");
-    }
-    setPreferences(readBack);
-    void publishPreferences(readBack, { revalidate: false });
-    changeTheme(readBack.theme);
-    setSuffix(readBack.prompt_suffix);
+    if (patch.theme) setTheme(receipt.theme);
+    if (patch.prompt_suffix !== undefined) setSuffixDraft(undefined);
+    const p = await getMe({ signal });
+    if (signal.aborted) return;
     setProfile(p);
-    setTheme(readBack.theme);
     updateSession({ ...session, actor: p });
     setNotice("偏好已保存。");
   }
@@ -287,11 +261,12 @@ export function Settings({
     setNotice("");
     setLoadingBlocks({
       profile: true,
-      preferences: true,
       sessions: true,
       events: true,
     });
     setBlockErrors({});
+    setSuffixDraft(undefined);
+    void refreshPreferences();
     setReload((n) => n + 1);
   }
   const title =
@@ -362,13 +337,15 @@ export function Settings({
         ) : null}
         {notice ? <FeedbackToast message={notice} tone="info" /> : null}
         {tab === "home" ? (
-          loadingBlocks.profile || loadingBlocks.preferences ? (
+          loadingBlocks.profile || loadingPreferences ? (
             <SettingsSkeleton />
-          ) : blockErrors.profile || blockErrors.preferences ? (
+          ) : blockErrors.profile || preferenceError ? (
             <ContentState
               state="error"
               title="账号设置暂时无法读取"
-              description={blockErrors.profile || blockErrors.preferences}
+              description={
+                blockErrors.profile || readErrorMessage(preferenceError)
+              }
               actions={<Button onClick={refresh}>重试</Button>}
             />
           ) : profile ? (
@@ -463,12 +440,12 @@ export function Settings({
               className="w-full"
               aria-label={title}
               value={tab === "theme" ? theme : background}
-              disabled={busy}
+              disabled={busy || !preferences}
               onValueChange={(value) => {
                 if (!value) return;
                 if (tab === "theme")
                   void run(async (signal) => {
-                    await savePreferences(signal, value);
+                    await savePreferences(signal, { theme: value });
                     if (!signal.aborted) setTab("home");
                   });
                 else if (
@@ -477,13 +454,8 @@ export function Settings({
                   value === "blank"
                 ) {
                   void run(async (signal) => {
-                    const saved = await saveBackground(value);
-                    const p = await getMe({ signal });
-                    if (signal.aborted) return;
-                    setPreferences(saved);
-                    setProfile(p);
-                    updateSession({ ...session, actor: p });
-                    setTab("home");
+                    await savePreferences(signal, { canvas_background: value });
+                    if (!signal.aborted) setTab("home");
                   });
                 }
               }}
@@ -657,18 +629,18 @@ export function Settings({
             </>
           ) : null
         ) : tab === "preferences" ? (
-          loadingBlocks.preferences ? (
+          loadingPreferences ? (
             <ContentState
               className="min-h-40"
               state="loading"
               title="正在读取创作偏好"
             />
-          ) : blockErrors.preferences ? (
+          ) : preferenceError ? (
             <ContentState
               className="min-h-40"
               state="error"
               title="创作偏好暂时无法读取"
-              description={blockErrors.preferences}
+              description={readErrorMessage(preferenceError)}
               actions={<Button onClick={refresh}>重试</Button>}
             />
           ) : preferences ? (
@@ -677,7 +649,9 @@ export function Settings({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void run(savePreferences);
+                  void run((signal) =>
+                    savePreferences(signal, { prompt_suffix: suffix }),
+                  );
                 }}
               >
                 <FieldGroup>
@@ -688,7 +662,7 @@ export function Settings({
                     <Textarea
                       id={`${formFieldId}-field-4`}
                       value={suffix}
-                      onChange={(e) => setSuffix(e.target.value)}
+                      onChange={(e) => setSuffixDraft(e.target.value)}
                       disabled={pending}
                     />
                   </Field>

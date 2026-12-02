@@ -9,6 +9,7 @@ const failure = (code: string, message = code) =>
   });
 export const digest = (bytes: Uint8Array | string) =>
   createHash("sha256").update(bytes).digest("hex");
+export const MAX_UPDATE_BYTES = 768 * 1024;
 
 /** Public update decoding plus integrated clocks; no private Yjs store fields. */
 function requireIntegrated(doc: Y.Doc, decoded: any) {
@@ -52,7 +53,7 @@ export class AdmissionGate {
     authorize,
     broadcast = async () => {},
     onPublishError = () => {},
-    maxUpdateBytes = 1024 * 1024,
+    maxUpdateBytes = MAX_UPDATE_BYTES,
     maxStructs = 20000,
     maxStateBytes = 8 * 1024 * 1024,
     maxRetries = 4,

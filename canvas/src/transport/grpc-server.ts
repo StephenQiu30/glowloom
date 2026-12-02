@@ -115,12 +115,9 @@ export async function startGrpcServer({
           );
           return;
         }
-        let input: Record<string, unknown>;
+        let input: unknown;
         try {
-          input = JSON.parse(rawJson.toString("utf8")) as Record<
-            string,
-            unknown
-          >;
+          input = JSON.parse(rawJson.toString("utf8"));
         } catch {
           callback(
             Object.assign(new Error("INVALID_JSON"), {
@@ -129,16 +126,11 @@ export async function startGrpcServer({
           );
           return;
         }
-        if (
-          action === "prepare" &&
-          call.request.update_bytes &&
-          call.request.update_bytes.length > 0
-        ) {
-          input.update = Buffer.from(call.request.update_bytes).toString(
-            "base64",
-          );
-        }
-        const result = await computeCandidate(action, input);
+        const result = await computeCandidate(
+          action,
+          input,
+          call.request.update_bytes,
+        );
         callback(null, {
           payload_json: Buffer.from(JSON.stringify(result), "utf8"),
           error_code: "",
@@ -186,6 +178,7 @@ export async function startGrpcServer({
       grpc.ServerCredentials.createInsecure(),
       (err, port) => {
         if (err) {
+          server.forceShutdown();
           reject(err);
           return;
         }

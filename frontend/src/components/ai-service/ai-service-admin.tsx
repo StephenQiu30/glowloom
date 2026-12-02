@@ -8,7 +8,8 @@ import {
   HeaderNavigation,
 } from "@/components/layout/header-navigation";
 import { toast } from "@/components/feedback/notification";
-import { RequestError } from "@/lib/request";
+import { getSessionGeneration, RequestError } from "@/lib/request";
+import useSWR from "swr";
 import { AiServiceAction } from "./admin-action";
 import { ArkVideoEstimate } from "./ark-video-estimate";
 import { ChannelCatalog } from "./channel-catalog";
@@ -23,14 +24,7 @@ import {
 } from "./model-onboarding";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Layers,
@@ -156,9 +150,24 @@ function AiServiceConfigurationPage({
 }) {
   const { selected: space } = useSpace();
   const defaultScope = space?.writable ? space.id : undefined;
-  const [configuration, setConfiguration] =
-    useState<AiServiceConfiguration | null>(null);
-  const [revision, setRevision] = useState(0);
+  const {
+    data: cachedConfiguration,
+    error: readError,
+    isLoading,
+    isValidating,
+    mutate: mutateConfiguration,
+  } = useSWR(
+    ["ai-service-admin-configuration", actorID, getSessionGeneration()],
+    () => loadAiServiceConfiguration(),
+    {
+      dedupingInterval: 30_000,
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    },
+  );
+  const accessDenied =
+    readError instanceof RequestError && [401, 403].includes(readError.status);
+  const configuration = accessDenied ? undefined : cachedConfiguration;
   const [tab, setTab] = useState<BillingTab>("credit-grants");
   const [billingAction, setBillingAction] = useState<"fund" | "reconcile">();
   const [setup, setSetup] = useState<ModelOnboarding>();
@@ -167,34 +176,16 @@ function AiServiceConfigurationPage({
   const [inDetail, setInDetail] = useState(
     entry === "providers" && Boolean(entityID),
   );
-  const [readError, setReadError] = useState(false);
   const [error, setError] = useState("");
   const feedbackID = useId();
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
   const submitting = useRef(false);
   const dirty = useRef(false);
   const heading = useRef<HTMLDivElement>(null);
   const setupTrigger = useRef<HTMLElement>(null);
-  const refresh = useCallback(() => setRevision((value) => value + 1), []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadAiServiceConfiguration(controller.signal).then(
-      (next) => {
-        if (controller.signal.aborted) return;
-        setConfiguration(next);
-        setReadError(false);
-        setLoading(false);
-      },
-      () => {
-        if (controller.signal.aborted) return;
-        setReadError(true);
-        setLoading(false);
-      },
-    );
-    return () => controller.abort();
-  }, [revision]);
+  const refresh = useCallback(() => {
+    void mutateConfiguration();
+  }, [mutateConfiguration]);
 
   const run: RunMutation = async (action, success, reload = true) => {
     if (submitting.current) return false;
@@ -294,19 +285,13 @@ function AiServiceConfigurationPage({
   const title = entry === "billing" ? "平台账务" : "AI 服务";
   const showListing = !inDetail && !billingAction && !candidate;
 
-  function reload() {
-    setReadError(false);
-    setLoading(true);
-    refresh();
-  }
-
   const toolbarActions = showListing && (
     <>
       <AiServiceAction
         label="刷新配置"
         icon={RefreshCw}
-        disabled={busy || loading}
-        onClick={reload}
+        disabled={busy || isValidating}
+        onClick={refresh}
       />
       {entry === "models" && (
         <ArkVideoEstimate presets={configuration?.model_presets} />
@@ -316,7 +301,7 @@ function AiServiceConfigurationPage({
           icon={Plus}
           variant="default"
           label="新增接入"
-          disabled={busy}
+          disabled={busy || !configuration}
           onClick={startModel}
         />
       )}
@@ -360,7 +345,7 @@ function AiServiceConfigurationPage({
         <HeaderNavigation label="账务管理" active={tab}>
           <TabsList aria-label="账务管理">
             {billingTabs.map(([value, label]) => (
-              <TabsTrigger key={value} value={value} disabled={!configuration}>
+              <TabsTrigger key={value} value={value}>
                 {label}
               </TabsTrigger>
             ))}
@@ -389,14 +374,14 @@ function AiServiceConfigurationPage({
               variant="outline"
               size="sm"
               data-size="feedback"
-              onClick={reload}
+              onClick={refresh}
             >
               重试
             </Button>
           }
         />
       )}
-      {!configuration && loading && (
+      {!configuration && isLoading && !readError && (
         <ContentState
           state="loading"
           title="正在读取 AI 服务…"
@@ -526,7 +511,7 @@ function AiServiceConfigurationPage({
         }}
       >
         {inDetail ? (
-          <AdminHeading title="供应商路由详情" detail />
+          <AdminHeading title="供应商路由详情" />
         ) : (
           <h1 className="sr-only">{title}</h1>
         )}

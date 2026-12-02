@@ -23,52 +23,10 @@ import {
 const config = loadConfig(process.env);
 const logger = createAgentLogger(config.logLevel);
 const prompts = new PromptRegistry(config.langfuse, logger);
-await prompts.validateLocal();
-const skills = new SkillRegistry(config.skillDirectories);
-await skills.reload();
-const domains = new DomainRegistry(config.domainDirectories);
-await domains.validate();
-const pipelines = new PipelineRegistry(config.pipelineDirectories);
-await pipelines.reload(skills);
-
-const dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
-const eventBus = createEventBus(config.redisUrl, logger);
-const agentTeam = createAgentTeam({
-  storage: dbBundle.mastraStore,
-  gatewayConfig: {
-    businessOrigin: config.businessOrigin,
-    businessToken: config.businessToken,
-    defaultModel: config.defaultModel,
-    protocol: config.gatewayProtocol,
-  },
-  prompts,
-  skills,
-  pipelines,
-});
-
-const temporal = config.temporal
-  ? await connectTemporalRuns(config.temporal)
-  : undefined;
-const service = new SessionService({
-  store: new SessionStore(dbBundle.db),
-  eventBus,
-  agentTeam,
-  ...(temporal
-    ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
-    : {}),
-  mcpConfig: {
-    businessOrigin: config.businessOrigin,
-    businessToken: config.businessToken,
-  },
-  skills,
-  domains,
-  logger,
-  leaseMs: config.leaseMs,
-  recoveryPollMs: config.recoveryPollMs,
-  stepTimeoutMs: config.stepTimeoutMs,
-  chunkTimeoutMs: config.chunkTimeoutMs,
-});
-
+let dbBundle: ReturnType<typeof createDatabaseBundle> | undefined;
+let eventBus: ReturnType<typeof createEventBus> | undefined;
+let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
+let service: SessionService | undefined;
 let healthServer: HealthServer | undefined;
 let grpcServer: AgentGrpcServer | undefined;
 let closing: Promise<void> | undefined;
@@ -84,19 +42,31 @@ function close(): Promise<void> {
       );
       process.exit(1);
     }, 30_000);
-    deadline.unref();
     try {
-      const draining = grpcServer?.close();
-      await service.stopRecovery();
-      const shutdown = await Promise.allSettled([draining, temporal?.close()]);
-      await Promise.allSettled([
-        healthServer?.close(),
-        eventBus.close(),
-        prompts.shutdown(),
-        dbBundle.close(),
+      // A listener bind or worker creation may still be in flight. Wait for it
+      // to hand over its resource before closing any of the dependencies.
+      await startup.catch(() => undefined);
+      const shutdown = await Promise.allSettled([
+        grpcServer?.close(),
+        (async () => {
+          try {
+            await service?.stopRecovery();
+          } finally {
+            await temporal?.close();
+          }
+        })(),
       ]);
-      if (shutdown.some((entry) => entry.status === 'rejected'))
+      const cleanup = await Promise.allSettled([
+        healthServer?.close(),
+        eventBus?.close(),
+        prompts.shutdown(),
+        dbBundle?.close(),
+      ]);
+      if (
+        [...shutdown, ...cleanup].some((entry) => entry.status === 'rejected')
+      ) {
         process.exitCode = 1;
+      }
     } finally {
       clearTimeout(deadline);
     }
@@ -110,10 +80,58 @@ function onSignal(): void {
   });
 }
 
-process.on('SIGTERM', onSignal);
-process.on('SIGINT', onSignal);
+async function start(): Promise<void> {
+  await prompts.validateLocal();
+  const skills = new SkillRegistry(config.skillDirectories);
+  await skills.reload();
+  const domains = new DomainRegistry(config.domainDirectories);
+  await domains.validate();
+  const pipelines = new PipelineRegistry(config.pipelineDirectories);
+  await pipelines.reload(skills);
+  if (closing) return;
 
-try {
+  dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
+  eventBus = createEventBus(config.redisUrl, logger);
+  const agentTeam = createAgentTeam({
+    storage: dbBundle.mastraStore,
+    gatewayConfig: {
+      businessOrigin: config.businessOrigin,
+      businessToken: config.businessToken,
+      defaultModel: config.defaultModel,
+      protocol: config.gatewayProtocol,
+    },
+    prompts,
+    skills,
+    pipelines,
+  });
+
+  if (config.temporal) {
+    temporal = await connectTemporalRuns(config.temporal);
+    if (closing) return;
+  }
+  service = new SessionService({
+    store: new SessionStore(dbBundle.db, {
+      maxModelRequests: config.maxModelRequests,
+      maxToolSteps: config.maxToolSteps,
+    }),
+    eventBus,
+    agentTeam,
+    ...(temporal
+      ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
+      : {}),
+    mcpConfig: {
+      businessOrigin: config.businessOrigin,
+      businessToken: config.businessToken,
+    },
+    skills,
+    domains,
+    logger,
+    leaseMs: config.leaseMs,
+    recoveryPollMs: config.recoveryPollMs,
+    stepTimeoutMs: config.stepTimeoutMs,
+    chunkTimeoutMs: config.chunkTimeoutMs,
+  });
+
   if (temporal) {
     const worker = await temporal.startWorker(service);
     void worker.done.catch((error: unknown) => {
@@ -122,22 +140,27 @@ try {
         'Temporal Worker stopped',
       );
       process.exitCode = 1;
-      return close();
+      onSignal();
     });
+    if (closing) return;
   }
   healthServer = await startHealthServer({
     host: config.httpHost,
     port: config.httpPort,
     service,
   });
+  if (closing) {
+    healthServer.markDraining();
+    return;
+  }
   grpcServer = await startAgentGrpcServer({
     service,
     address: config.grpcAddr,
     serviceToken: config.serviceToken,
   });
-  if (!closing) {
-    service.startRecovery();
-  }
+  if (closing) return;
+
+  service.startRecovery();
   logger.info(
     {
       http: healthServer.address,
@@ -150,6 +173,14 @@ try {
     },
     'Glowloom Agent service listening',
   );
+}
+
+const startup = Promise.resolve().then(start);
+process.on('SIGTERM', onSignal);
+process.on('SIGINT', onSignal);
+
+try {
+  await startup;
 } catch (error: unknown) {
   logger.error(
     { err: error instanceof Error ? error.message : String(error) },
@@ -158,3 +189,4 @@ try {
   await close();
   throw error;
 }
+if (closing) await closing;

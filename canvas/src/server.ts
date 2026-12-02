@@ -13,6 +13,16 @@ const httpServer = createHttpServer({ token: config.token, gate });
 let grpcServer: CanvasGrpcServer | undefined;
 let closing: Promise<void> | undefined;
 
+async function start(): Promise<void> {
+  await httpServer.listen({ port: config.port, host: config.host });
+  if (closing) return;
+  grpcServer = await startGrpcServer({
+    address: config.grpcAddress,
+    token: config.token,
+    gate,
+  });
+}
+
 function close(): Promise<void> {
   closing ??= (async () => {
     const deadline = setTimeout(() => {
@@ -20,9 +30,15 @@ function close(): Promise<void> {
     }, 15000);
     deadline.unref();
     try {
-      await (grpcServer ? grpcServer.close() : Promise.resolve()).finally(() =>
+      // A listener remains owned by startup until bind settles.
+      await startup.catch(() => {});
+      const results = await Promise.allSettled([
         httpServer.close(),
-      );
+        grpcServer?.close(),
+      ]);
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
     } finally {
       clearTimeout(deadline);
     }
@@ -39,14 +55,10 @@ function onSignal(): void {
 process.on("SIGTERM", onSignal);
 process.on("SIGINT", onSignal);
 
+const startup = start();
 try {
-  await httpServer.listen({ port: config.port, host: config.host });
-  grpcServer = await startGrpcServer({
-    address: config.grpcAddress,
-    token: config.token,
-    gate,
-  });
+  await startup;
 } catch (error) {
-  await close();
+  await close().catch(() => {});
   throw error;
 }

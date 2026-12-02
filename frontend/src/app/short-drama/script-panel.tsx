@@ -62,6 +62,7 @@ const working = (job: API.ImportJob) =>
   job.reconciliation_requested === true;
 
 export function ScriptPanel({
+  active = true,
   projectID,
   owner,
   head,
@@ -71,6 +72,7 @@ export function ScriptPanel({
   onChange,
   onLock,
 }: {
+  active?: boolean;
   projectID: string;
   owner: string;
   head: API.ProjectState;
@@ -98,7 +100,7 @@ export function ScriptPanel({
   const revision = head.revision ?? 0;
   const sourceParams = { pid: projectID, version_id: version };
   const sources = useSWR(
-    version
+    active && version
       ? [owner, projectID, "script-sources", version, sourcePage, pageSize]
       : null,
     () =>
@@ -109,13 +111,13 @@ export function ScriptPanel({
       }),
   );
   const detail = useSWR(
-    version && selected
+    active && version && selected
       ? [owner, projectID, "source", version, selected]
       : null,
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
   );
   const imports = useSWR(
-    [owner, projectID, "script-imports"],
+    active ? [owner, projectID, "script-imports"] : null,
     () => listScriptFileImports({ pid: projectID, limit: DEFAULT_PAGE_SIZE }),
     {
       refreshInterval: (value) => (value?.items?.some(working) ? 2000 : 0),

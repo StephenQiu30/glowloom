@@ -60,6 +60,7 @@ const eligibleVideo = (asset: API.AssetSummary, projectID: string) =>
   asset.byte_size <= 500 * 1024 * 1024;
 
 export function VideoPanel({
+  active = true,
   project,
   owner,
   canvas,
@@ -68,6 +69,7 @@ export function VideoPanel({
   styleAssets = [],
   onLock,
 }: {
+  active?: boolean;
   project: Project;
   owner: string;
   canvas: string;
@@ -92,7 +94,7 @@ export function VideoPanel({
   const change = useScriptWrite();
   const media = useSWRInfinite<API.AssetPage & { cursor: string }>(
     (index, previous) =>
-      index > 0 && !previous?.next_cursor
+      !active || (index > 0 && !previous?.next_cursor)
         ? null
         : [owner, project.id, "production-videos", previous?.next_cursor ?? ""],
     async ([, pid, , cursor]: [string, string, string, string]) => {
@@ -109,7 +111,7 @@ export function VideoPanel({
         throw new Error("无法读取项目视频");
       return { ...page, cursor };
     },
-    { revalidateFirstPage: false },
+    { keepPreviousData: true, persistSize: true, revalidateFirstPage: false },
   );
   const pages = media.data ?? [];
   const nextCursor = pages.at(-1)?.next_cursor;

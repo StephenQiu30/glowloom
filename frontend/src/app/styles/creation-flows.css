@@ -353,7 +353,7 @@
   .profile-asset-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .workspace-page-actions > [data-slot="button"] {
+  .product-page-action-group [data-slot="button"] {
     min-height: var(--control-height);
   }
   .product-header {
@@ -383,7 +383,7 @@
   }
   .product-header-page-actions:not(:empty) {
     grid-column: 1 / -1;
-    grid-row: auto;
+    grid-row: 3;
   }
   [data-product-navigation="conversations"]
     .product-header-page-actions:not(:empty) {

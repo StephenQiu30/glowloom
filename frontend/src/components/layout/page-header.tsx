@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "cn";
+import { PageActionToolbar } from "./page-toolbar";
+import { ToolbarGroup } from "@/components/ui/toolbar";
 
 /** Shared page geometry; actions retain their business permissions and state. */
 export function PageHeader({
@@ -15,8 +17,20 @@ export function PageHeader({
   description?: ReactNode;
   children?: ReactNode;
 }) {
-  if (hideTitle && !description && !children)
-    return <h1 className="sr-only">{title}</h1>;
+  const actions = children ? (
+    <PageActionToolbar>
+      <ToolbarGroup appearance="plain" className="max-w-full flex-wrap">
+        {children}
+      </ToolbarGroup>
+    </PageActionToolbar>
+  ) : null;
+  if (hideTitle && !description)
+    return (
+      <>
+        <h1 className="sr-only">{title}</h1>
+        {actions}
+      </>
+    );
   return (
     <header className={cn("workspace-page-header", className)}>
       {hideTitle ? <h1 className="sr-only">{title}</h1> : null}
@@ -28,11 +42,7 @@ export function PageHeader({
           ) : null}
         </div>
       ) : null}
-      {children ? (
-        <div className={cn("workspace-page-actions", hideTitle && "ml-auto")}>
-          {children}
-        </div>
-      ) : null}
+      {actions}
     </header>
   );
 }

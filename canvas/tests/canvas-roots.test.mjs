@@ -94,6 +94,8 @@ test("metadata schema, root names, nested shared types and sequence payloads rem
         project: readCanvasDocument,
         validate: () => {},
         authorize: () => true,
+        // Exercise the metadata budget independently of the runtime byte cap.
+        maxUpdateBytes: 1024 * 1024,
         validateRoots: validateCanvasRoots,
       });
       await assert.rejects(

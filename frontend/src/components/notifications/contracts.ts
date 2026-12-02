@@ -22,6 +22,34 @@ export const sidebarPromotionTargets = [
   ...sidebarStudioTargets,
 ] as const;
 
+export const positionOptions = [
+  ["banner", "顶部公告"],
+  ["modal", "消息弹窗"],
+  ["inbox", "仅消息中心"],
+  ["sidebar_badge", "侧栏 New 标记"],
+  ["sidebar", "侧栏推广"],
+] as const;
+export const audienceOptions = [
+  ["public", "公开用户（含游客）"],
+  ["authenticated", "全部登录用户"],
+  ["team", "指定团队"],
+] as const;
+
+export const announcementStates = [
+  ["all", "全部状态"],
+  ["draft", "草稿"],
+  ["scheduled", "待开始"],
+  ["active", "展示中"],
+  ["expired", "已结束"],
+  ["disabled", "已下线"],
+] as const;
+export const announcementStatus = (value: string) =>
+  announcementStates.find(([key]) => key === value)?.[1] ?? value;
+export const optionLabel = (
+  options: readonly (readonly [string, string])[],
+  value?: string,
+) => options.find(([key]) => key === value)?.[1] ?? "—";
+
 const sequence = /^(0|[1-9]\d*)$/;
 
 export function requireNotificationSummary(

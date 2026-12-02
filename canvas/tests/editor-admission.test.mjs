@@ -2,18 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Window } from "happy-dom";
 import * as Y from "yjs";
-import {
-  createCanvasDocument,
-  readCanvasDocument,
-  nodeTextBinding,
-} from "../dist/document/model.js";
-import { CollaborationHub } from "../dist/runtime/hub.js";
-import { MemoryStore, scope, change } from "./fixtures.mjs";
+import { randomUUID } from "node:crypto";
+import { readCanvasDocument, nodeTextBinding } from "../dist/document/model.js";
+import { computeCandidate } from "../dist/runtime/candidate.js";
 import { digest } from "../dist/runtime/admission.js";
-import { canonicalGraphJson } from "../dist/document/canonical.js";
-import { committedDocument } from "../dist/runtime/committed-state.js";
 
-test("real nested Tiptap structural edits pass the live Hub gate and bootstrap the durable head", async () => {
+test("real nested Tiptap structural edits and undo pass the runtime and reopen from the accepted binary state", async () => {
   const browser = new Window({ url: "http://localhost" });
   for (const key of [
     "window",
@@ -45,87 +39,79 @@ test("real nested Tiptap structural edits pass the live Hub gate and bootstrap t
       import("@tiptap/starter-kit"),
       import("@tiptap/extension-collaboration"),
     ]);
-  const initial = createCanvasDocument({
-    title: "canvas",
-    graph: {
-      schemaVersion: 2,
+  const documentId = randomUUID();
+  const nodeId = randomUUID();
+  const binding = { documentId, epoch: randomUUID(), writerTerm: "1" };
+  let commitSeq = 0;
+  let head = await computeCandidate("initialize", {
+    ...binding,
+    commitSeq: String(commitSeq),
+    document: {
+      id: documentId,
+      project_id: randomUUID(),
+      name: "canvas",
+      schema_version: 1,
+      operation_version: 1,
+      revision: "1",
+      permissions: { read: true, write: true },
       nodes: [
         {
-          id: "n",
-          type: "text",
-          nodeTypeVersion: 1,
+          id: nodeId,
+          node_type: "text",
+          node_action: "resource",
           title: "正文",
-          position: { x: 0, y: 0 },
-          width: 200,
-          height: 100,
-          textDocument: {
-            schemaVersion: 1,
-            content: {
-              type: "doc",
-              content: [
-                { type: "paragraph", content: [{ type: "text", text: "AB" }] },
-              ],
-            },
-          },
+          x: 0,
+          y: 0,
+          parent_id: null,
+          z_index: 1,
+          content_version: "1",
+          config: { text: "AB", format: "plain", format_version: 1 },
         },
       ],
-      connections: [],
+      edges: [],
     },
   });
-  const store = new MemoryStore(initial),
-    load = store.load.bind(store),
-    commit = store.commit.bind(store);
-  store.load = async (binding) => {
-    const loaded = await load();
-    const doc = new Y.Doc();
-    Y.applyUpdate(doc, loaded.update);
-    const graphHash = digest(canonicalGraphJson(readCanvasDocument(doc).graph));
-    doc.destroy();
-    return {
-      ...loaded,
-      binding,
-      metadata: {
-        epoch: loaded.epoch,
-        commitSeq: loaded.commitSeq,
-        contentRevision: String(BigInt(loaded.commitSeq) + 1n),
-        graphHash,
-        lifecycle: "ACTIVE",
-      },
-    };
-  };
-  store.commit = async (...args) => {
-    const result = await commit(...args);
-    if (result.receipt)
-      result.receipt.contentRevision = String(
-        BigInt(result.receipt.commitSeq) + 1n,
-      );
-    return result;
-  };
-  const hub = new CollaborationHub({ store }),
-    client = new Y.Doc(),
-    late = new Y.Doc(),
-    messages = [];
+  const client = new Y.Doc();
+  const late = new Y.Doc();
+  async function accept(update) {
+    head = await computeCandidate("prepare", {
+      ...binding,
+      commitSeq: String(commitSeq),
+      document: head.projection,
+      state: head.state,
+      updateId: randomUUID(),
+      payloadHash: digest(update),
+      update: Buffer.from(update).toString("base64"),
+    });
+    assert.equal(head.effect, "VISIBLE_CHANGE");
+    commitSeq++;
+    Y.applyUpdate(client, Buffer.from(head.appliedUpdate, "base64"));
+  }
+  function capture(run) {
+    const updates = [];
+    const listener = (update) => updates.push(update);
+    client.on("update", listener);
+    try {
+      assert.equal(run(), true);
+      assert.ok(updates.length > 0);
+      return Y.mergeUpdates(updates);
+    } finally {
+      client.off("update", listener);
+    }
+  }
   let editor;
   try {
-    const connection = await hub.join(
-      scope,
-      async (message) => {
-        messages.push(message);
-        if (message.update)
-          Y.applyUpdate(client, Buffer.from(message.update, "base64"));
-      },
-      () => {},
-    );
+    Y.applyUpdate(client, Buffer.from(head.state, "base64"));
     editor = new Editor({
       element: document.body.appendChild(document.createElement("div")),
       extensions: [
         StarterKit.configure({ undoRedo: false }),
         Collaboration.configure({
-          fragment: nodeTextBinding(client, "n").fragment,
+          fragment: nodeTextBinding(client, nodeId).fragment,
         }),
       ],
     });
-    const update = change(client, () =>
+    const update = capture(() =>
       editor
         .chain()
         .setTextSelection({ from: 1, to: 3 })
@@ -138,50 +124,11 @@ test("real nested Tiptap structural edits pass the live Hub gate and bootstrap t
       ),
       "the real plugin must produce position transfer metadata",
     );
-    await hub.message(connection, {
-      type: "SUBMIT_UPDATE",
-      requestId: crypto.randomUUID(),
-      updateId: crypto.randomUUID(),
-      epoch: scope.epoch,
-      payloadHash: digest(update),
-      update: Buffer.from(update).toString("base64"),
-    });
-    assert.equal(messages.at(-1).type, "DURABLE_ACK");
-    for (const command of ["undo", "redo"]) {
-      const update = change(client, () => editor.commands[command]());
-      await hub.message(connection, {
-        type: "SUBMIT_UPDATE",
-        requestId: crypto.randomUUID(),
-        updateId: crypto.randomUUID(),
-        epoch: scope.epoch,
-        payloadHash: digest(update),
-        update: Buffer.from(update).toString("base64"),
-      });
-      assert.equal(messages.at(-1).type, "DURABLE_ACK", command);
-    }
-    const durable = store.commits.at(-1),
-      rebuilt = committedDocument({
-        modelVersion: 1,
-        checkpoint: Buffer.from(durable.state).toString("base64"),
-        checkpointHash: digest(durable.state),
-        checkpointSeq: store.state.commitSeq,
-        commitSeq: store.state.commitSeq,
-        tail: [],
-        graphHash: digest(canonicalGraphJson(durable.graph.graph)),
-      });
-    try {
-      assert.deepEqual(readCanvasDocument(rebuilt), readCanvasDocument(client));
-    } finally {
-      rebuilt.destroy();
-    }
-    await hub.join(
-      { ...scope, sessionId: "late" },
-      async (message) => {
-        if (message.update)
-          Y.applyUpdate(late, Buffer.from(message.update, "base64"));
-      },
-      () => {},
-    );
+    await accept(update);
+    for (const command of ["undo", "redo"])
+      await accept(capture(() => editor.commands[command]()));
+
+    Y.applyUpdate(late, Buffer.from(head.state, "base64"));
     assert.deepEqual(readCanvasDocument(late), readCanvasDocument(client));
     assert.deepEqual(
       [...late.share.keys()].sort(),
@@ -189,10 +136,8 @@ test("real nested Tiptap structural edits pass the live Hub gate and bootstrap t
     );
   } finally {
     editor?.destroy();
-    hub.close();
     client.destroy();
     late.destroy();
-    initial.destroy();
     await browser.happyDOM.close();
   }
 });

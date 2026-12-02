@@ -489,8 +489,42 @@ export async function startAgentGrpcServer(options: {
         return;
       }
 
+      const buffered: RunEvent[] = [];
+      let replaying = true;
+      let stopped = false;
+      let unsubscribe: (() => void) | undefined;
+      let lastSentSeq =
+        Number.parseInt(call.request.last_event_id ?? '', 10) || 0;
+
+      function stop(): void {
+        if (stopped) return;
+        stopped = true;
+        buffered.length = 0;
+        unsubscribe?.();
+      }
+
+      function end(): void {
+        stop();
+        call.end();
+      }
+
+      function send(event: RunEvent): boolean {
+        if (event.seq > lastSentSeq) {
+          lastSentSeq = event.seq;
+          writeEventFrame(call, event);
+        }
+        return (
+          event.event === 'run.completed' ||
+          event.event === 'run.failed' ||
+          event.event === 'run.cancelled'
+        );
+      }
+
+      call.once('cancelled', stop);
+      call.once('close', stop);
+      if (call.cancelled) return;
+
       void (async () => {
-        let unsubscribe: (() => void) | undefined;
         try {
           const identity = parseIdentity(call.request.identity);
           const runId = call.request.run_id?.trim() ?? '';
@@ -498,58 +532,37 @@ export async function startAgentGrpcServer(options: {
             throw new AgentError('invalid_request', 'run_id is required');
           }
 
-          let lastSentSeq = call.request.last_event_id
-            ? Number.parseInt(call.request.last_event_id, 10) || 0
-            : 0;
-          const buffered: RunEvent[] = [];
-          let replaying = true;
-
-          unsubscribe = options.service.subscribeRunEvents(runId, (ev) => {
+          unsubscribe = options.service.subscribeRunEvents(runId, (event) => {
+            if (stopped) return;
             if (replaying) {
-              buffered.push(ev);
-              return;
-            }
-            if (ev.seq <= lastSentSeq) return;
-            lastSentSeq = ev.seq;
-            writeEventFrame(call, ev);
-            if (
-              ev.event === 'run.completed' ||
-              ev.event === 'run.failed' ||
-              ev.event === 'run.cancelled'
-            ) {
-              unsubscribe?.();
-              call.end();
+              buffered.push(event);
+            } else if (send(event)) {
+              end();
             }
           });
-
-          call.on('cancelled', () => unsubscribe?.());
-          call.on('close', () => unsubscribe?.());
 
           const snapshot = await options.service.listRunEventsAfter(
             identity,
             runId,
             call.request.last_event_id,
           );
-          for (const ev of snapshot.events) {
-            if (ev.seq > lastSentSeq) {
-              lastSentSeq = ev.seq;
-              writeEventFrame(call, ev);
-            }
-          }
-          for (const ev of buffered) {
-            if (ev.seq > lastSentSeq) {
-              lastSentSeq = ev.seq;
-              writeEventFrame(call, ev);
-            }
-          }
-          replaying = false;
+          if (stopped) return;
 
-          if (snapshot.terminal) {
-            unsubscribe?.();
-            call.end();
+          // The status read can precede the event query. Drain the merged replay
+          // before ending so any already-persisted outcome corrections are sent.
+          let terminal = snapshot.terminal;
+          const replay = [...snapshot.events, ...buffered].sort(
+            (a, b) => a.seq - b.seq,
+          );
+          for (const event of replay) {
+            if (send(event)) terminal = true;
           }
+          buffered.length = 0;
+          replaying = false;
+          if (terminal) end();
         } catch (error: unknown) {
-          unsubscribe?.();
+          if (stopped) return;
+          stop();
           const st = grpcStatusForError(error);
           call.destroy(Object.assign(new Error(st.details), st));
         }

@@ -729,21 +729,27 @@ it("asset header options stay stable under the shared login context", async () =
   const tools = within(header).getByRole("group", { name: "页面工具" });
   const batch = within(tools).getByRole("button", { name: "批量操作" });
   expect(tools.getAttribute("data-slot")).toBe("button-group");
-  expect(Array.from(tools.children)).toEqual([
+  expect(within(tools).getAllByRole("button")).toHaveLength(3);
+  expect(within(tools).getByRole("button", { name: "资产筛选" })).toBeTruthy();
+  expect(
     within(tools).getByRole("button", { name: "搜索本人生成历史" }),
-    batch,
-  ]);
+  ).toBeTruthy();
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
-  expect(cancel.closest("main")).toBeTruthy();
+  expect(tools.contains(cancel)).toBeTruthy();
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
   const restored = within(header).getByRole("button", { name: "批量操作" });
   expect(document.activeElement).toBe(restored);
-  expect(tools.lastElementChild).toBe(restored);
   expect(
-    within(header).getByRole("button", { name: "搜索本人生成历史" }),
+    tools.querySelector(".product-header-page-action-slot")?.contains(restored),
+  ).toBeTruthy();
+  const search = within(tools).getByRole("button", {
+    name: "搜索本人生成历史",
+  });
+  expect(
+    search.compareDocumentPosition(restored) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(within(header).getByRole("tab", { name: "生成历史" })).toBeTruthy();
   expect(within(header).getByRole("tab", { name: "画布" })).toBeTruthy();
@@ -758,8 +764,12 @@ it("asset header options stay stable under the shared login context", async () =
   ).toBeTruthy();
   expect(within(header).queryByRole("button", { name: "切换主题" })).toBeNull();
   expect(screen.queryByRole("contentinfo")).toBeNull();
-  expect(within(header).queryByLabelText("资产筛选")).toBeNull();
-  expect(screen.getByLabelText("资产筛选").closest("main")).toBeTruthy();
+  expect(within(header).getByRole("button", { name: "资产筛选" })).toBeTruthy();
+  expect(
+    within(screen.getByRole("main")).queryByRole("button", {
+      name: "资产筛选",
+    }),
+  ).toBeNull();
   const heading = screen.getByRole("heading", { name: /^资产和主体$/ });
   expect(heading.closest("main")).toBeTruthy();
   expect(heading.classList.contains("sr-only")).toBe(true);

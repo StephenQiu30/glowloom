@@ -1,7 +1,25 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useState } from "react";
 import Link from "next/link";
-import { Label } from "@/components/ui/label";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertTitle } from "@/components/ui/alert";
+import { IconAction } from "@/components/ui/icon-action";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -12,7 +30,14 @@ import {
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, Link2, RefreshCw } from "lucide-react";
+import {
+  Database,
+  Download,
+  Link2,
+  MoreHorizontal,
+  RefreshCw,
+  SlidersHorizontal,
+} from "lucide-react";
 import {
   readDataCenter,
   openDataCenterView,
@@ -25,10 +50,10 @@ import {
   Panel,
   useInsightIdentity,
 } from "@/components/insights/shared";
-import { AdminHeading } from "@/components/governance/admin-layout";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { RequestError } from "@/lib/request";
 import {
@@ -86,126 +111,221 @@ function issue(e: unknown) {
     return "业务数据正在建立首个快照，请稍后刷新。";
   return "读取失败，请重试。";
 }
-function Filters({ r, href }: { r?: Report; href: Href }) {
-  const router = useRouter(),
-    c = r?.criteria ?? {};
+function Filters({
+  r,
+  href,
+  onApply,
+}: {
+  r?: Report;
+  href: Href;
+  onApply: () => void;
+}) {
+  const router = useRouter();
+  const c = r?.criteria;
   return (
     <form
-      className="dc-filter"
+      className="flex min-w-0 flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        const data = Object.fromEntries(new FormData(e.currentTarget));
+        const values = new FormData(e.currentTarget);
         router.push(
           href({
             ...Object.fromEntries(
-              Object.entries(data).map(([k, v]) => [k, String(v) || undefined]),
+              Array.from(values, ([key, value]) => [
+                key,
+                String(value) || undefined,
+              ]),
             ),
             page: undefined,
             day: undefined,
             group: undefined,
             lookup: undefined,
             drill: undefined,
+            period: undefined,
+            record: undefined,
             ref: undefined,
           }),
         );
+        onApply();
       }}
     >
-      <div className="dc-inline">
-        <Label>
-          起始日期
-          <Input name="from" type="date" defaultValue={c.from} />
-        </Label>
-        <Label>
-          截止日期
-          <Input name="to" type="date" defaultValue={c.to} />
-        </Label>
-        <Label>
-          对照区间
-          <NativeSelect name="compare" defaultValue={c.compare ?? "previous"}>
-            <NativeSelectOption value="previous">
-              上一等长区间
-            </NativeSelectOption>
-            <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
-          </NativeSelect>
-        </Label>
-        <Button type="submit">应用筛选</Button>
-      </div>
       <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" type="button">
-            范围与分析设置
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-          <div className="dc-inline">
-            {[
-              ["organization", "组织编号"],
-              ["scope", "空间编号"],
-              ["project", "项目编号"],
-              ["model", "模型版本或编号"],
-              ["origin", "来源入口"],
-              ["modality", "模型能力"],
-            ].map(([k, l]) => (
-              <Label key={k}>
-                {l}
+        <FieldGroup className="flex-row flex-wrap items-end gap-2">
+          <Field className="w-fit max-w-full">
+            <ButtonGroup aria-label="统计日期" className="max-w-full">
+              <Input
+                name="from"
+                type="date"
+                aria-label="起始日期"
+                defaultValue={c?.from}
+                className="w-36 min-w-0"
+              />
+              <Input
+                name="to"
+                type="date"
+                aria-label="截止日期"
+                defaultValue={c?.to}
+                className="w-36 min-w-0"
+              />
+            </ButtonGroup>
+          </Field>
+          <Field className="w-auto max-w-full">
+            <FieldLabel className="sr-only" htmlFor="data-compare">
+              对照区间
+            </FieldLabel>
+            <NativeSelect
+              id="data-compare"
+              name="compare"
+              defaultValue={c?.compare ?? "previous"}
+            >
+              <NativeSelectOption value="previous">
+                上一等长区间
+              </NativeSelectOption>
+              <NativeSelectOption value="weekday">相同星期</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <ButtonGroup aria-label="筛选操作">
+            <CollapsibleTrigger asChild>
+              <IconAction
+                label="更多筛选"
+                icon={SlidersHorizontal}
+                variant="outline"
+              />
+            </CollapsibleTrigger>
+            <Button type="submit" className="max-md:h-11">
+              筛选
+            </Button>
+          </ButtonGroup>
+        </FieldGroup>
+        <CollapsibleContent
+          forceMount
+          className="pt-3 data-[state=closed]:hidden"
+        >
+          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {(
+              [
+                ["organization", "组织编号"],
+                ["scope", "空间编号"],
+                ["project", "项目编号"],
+                ["model", "模型编号"],
+                ["origin", "来源入口"],
+                ["modality", "模型能力"],
+              ] as const
+            ).map(([key, label]) => (
+              <Field key={key}>
+                <FieldLabel htmlFor={"data-" + key}>{label}</FieldLabel>
                 <Input
-                  name={k}
-                  defaultValue={String(c[k as keyof typeof c] ?? "")}
+                  id={"data-" + key}
+                  name={key}
+                  defaultValue={c?.[key] ?? ""}
                 />
-              </Label>
+              </Field>
             ))}
-            <Label>
-              空间类型
-              <NativeSelect name="space_type" defaultValue={c.space_type ?? ""}>
+            <Field>
+              <FieldLabel htmlFor="data-space">空间类型</FieldLabel>
+              <NativeSelect
+                id="data-space"
+                name="space_type"
+                defaultValue={c?.space_type ?? ""}
+              >
                 <NativeSelectOption value="">全部空间</NativeSelectOption>
                 <NativeSelectOption value="personal">个人</NativeSelectOption>
                 <NativeSelectOption value="team">团队</NativeSelectOption>
               </NativeSelect>
-            </Label>
-            <Label>
-              业务时区
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="data-zone">业务时区</FieldLabel>
               <NativeSelect
+                id="data-zone"
                 name="zone"
-                defaultValue={c.zone ?? "Asia/Shanghai"}
+                defaultValue={c?.zone ?? "Asia/Shanghai"}
               >
                 {[
                   "Asia/Shanghai",
                   "UTC",
                   "America/Los_Angeles",
                   "Europe/London",
-                ].map((z) => (
-                  <NativeSelectOption key={z}>{z}</NativeSelectOption>
+                ].map((zone) => (
+                  <NativeSelectOption key={zone}>{zone}</NativeSelectOption>
                 ))}
               </NativeSelect>
-            </Label>
-            <Label>
-              分析对象
-              <NativeSelect name="unit" defaultValue={c.unit ?? "actor"}>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="data-unit">漏斗计数单位</FieldLabel>
+              <NativeSelect
+                id="data-unit"
+                name="unit"
+                defaultValue={c?.unit ?? "actor"}
+              >
                 <NativeSelectOption value="actor">按用户</NativeSelectOption>
                 <NativeSelectOption value="project">按项目</NativeSelectOption>
               </NativeSelect>
-            </Label>
-            <Label>
-              观察窗（天）
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="data-window">观察窗（天）</FieldLabel>
               <Input
+                id="data-window"
+                name="window"
                 type="number"
                 min="1"
                 max="30"
-                name="window"
-                defaultValue={c.window ?? 7}
+                defaultValue={c?.window ?? 7}
               />
-            </Label>
-          </div>
+            </Field>
+          </FieldGroup>
         </CollapsibleContent>
       </Collapsible>
     </form>
+  );
+}
+
+function Snapshot({ report }: { report: Report }) {
+  const timestamp = (value?: string) =>
+    value
+      ? new Date(value).toLocaleString("zh-CN", {
+          timeZone: report.criteria?.zone,
+        })
+      : "—";
+  const period = [report.criteria?.from, report.criteria?.to].filter(Boolean);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <IconAction label="数据快照" icon={Database} variant="outline" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto max-w-80">
+        <dl className="flex flex-col gap-2 text-sm">
+          <div>
+            <dt className="text-muted-foreground">当前区间</dt>
+            <dd>{period.join(" – ") || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">对照区间</dt>
+            <dd>
+              {timestamp(report.prior_from)} – {timestamp(report.prior_to)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">数据截止</dt>
+            <dd>
+              {timestamp(report.as_of)} · {report.criteria?.zone}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">版本</dt>
+            <dd>
+              {report.version} / {report.generation}
+            </dd>
+          </div>
+        </dl>
+      </PopoverContent>
+    </Popover>
   );
 }
 function Operations({ r, href }: { r: Report; href: Href }) {
   return (
     <Panel title="运营与治理">
       <Table
-        heads={["业务对象", "本期凭据", "定义", "明细"]}
+        heads={["业务对象", "本期凭据", "明细"]}
         rows={(r.catalog ?? [])
           .filter((d) =>
             ["通知与治理", "创作与执行", "用户与组织", "项目与画布"].includes(
@@ -215,7 +335,6 @@ function Operations({ r, href }: { r: Report; href: Href }) {
           .map((d) => [
             d.name,
             d.count,
-            d.rule,
             <Link
               key="records"
               href={href({
@@ -270,12 +389,16 @@ export function DataCenter({
     }
   });
   const r = read.data?.report;
-  const topic = params.get("topic") ?? "growth";
+  const selectedTopic = params.get("topic") ?? "";
+  const topic = Object.hasOwn(topics, selectedTopic) ? selectedTopic : "growth";
   const drill = params.get("drill") === "1";
   const href: Href = (changes, next = view) => {
     const base = new URLSearchParams(raw);
     if (r) {
+      const page = base.get("page");
       base.delete("ref");
+      for (const key of keys) base.delete(key);
+      if (page) base.set("page", page);
       for (const [k, v] of query({ ...r.criteria, generation: r.generation }))
         base.set(k, v);
     }
@@ -343,83 +466,99 @@ export function DataCenter({
       read.refresh();
     else router.push(url);
   };
+  const actions = (
+    <ButtonGroup className="ml-auto" aria-label="数据操作">
+      <IconAction
+        label="刷新数据"
+        variant="outline"
+        icon={RefreshCw}
+        onClick={refresh}
+        disabled={read.pending}
+      />
+      {r && (
+        <>
+          <Snapshot report={r} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconAction
+                variant="outline"
+                label="更多数据操作"
+                icon={MoreHorizontal}
+                disabled={!!action}
+              />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onSelect={() => void save("fixed")}>
+                  <Link2 />
+                  分享固定快照
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void save("rolling")}>
+                  保存滚动视图
+                </DropdownMenuItem>
+                {r.authority?.exportable && r.authority?.details && (
+                  <DropdownMenuItem onSelect={() => void save("export")}>
+                    <Download />
+                    导出当前明细
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+    </ButtonGroup>
+  );
   return (
     <PageLayout screen="platform/analytics" hideSearch>
-      <div className="dc-workspace">
-        <AdminHeading title="数据管理中心">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refresh}
-            disabled={read.pending}
-          >
-            <RefreshCw />
-            刷新数据
-          </Button>
-        </AdminHeading>
+      <div className="flex min-w-0 flex-col gap-4">
         <HeaderLinks
           label="数据中心视图"
           active={view}
           links={Object.entries(views).map(([k, v]) => ({
             id: k,
-            href: href({ drill: undefined, page: undefined }, k),
+            href: href(
+              k === view
+                ? {}
+                : {
+                    drill: undefined,
+                    page: undefined,
+                    record: undefined,
+                    lookup: undefined,
+                    day: undefined,
+                    group: undefined,
+                    metric: undefined,
+                    period: undefined,
+                  },
+              k,
+            ),
             label: v,
           }))}
         />
+        <h1 className="sr-only">{views[view]}</h1>
+        <PageActionToolbar label="数据中心工具栏">
+          {!read.pending && !r?.suppressed && (
+            <PageToolPanel label="数据筛选">
+              {(close) => (
+                <Filters
+                  key={JSON.stringify(r?.criteria)}
+                  r={r}
+                  href={href}
+                  onApply={close}
+                />
+              )}
+            </PageToolPanel>
+          )}
+          {actions}
+        </PageActionToolbar>
         {read.pending ? (
           <Loading />
         ) : !r ? (
-          <>
-            <p role="alert">{read.data?.error || "未能读取数据。"}</p>
-            <Filters href={href} />
-            <Button variant="outline" onClick={refresh}>
-              重新计算
-            </Button>
-          </>
+          <Alert variant="destructive">
+            <AlertTitle>{read.data?.error || "未能读取数据。"}</AlertTitle>
+          </Alert>
         ) : (
           <>
-            <div className="dc-heading">
-              <div>
-                <h1>{views[view]}</h1>
-                <p className="dc-note">
-                  数据截止{" "}
-                  {new Date(r.as_of ?? "").toLocaleString("zh-CN", {
-                    timeZone: r.criteria?.zone,
-                  })}{" "}
-                  · {r.criteria?.zone} · {r.version} / {r.generation}
-                </p>
-              </div>
-              <div className="dc-actions">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!action}
-                  onClick={() => save("fixed")}
-                >
-                  <Link2 />
-                  分享固定快照
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!action}
-                  onClick={() => save("rolling")}
-                >
-                  保存滚动视图
-                </Button>
-                {r.authority?.exportable && r.authority?.details && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!action}
-                    onClick={() => save("export")}
-                  >
-                    <Download />
-                    导出当前明细
-                  </Button>
-                )}
-              </div>
-            </div>
             {notice && <p role="status">{notice}</p>}
             {share && (
               <Input
@@ -433,25 +572,19 @@ export function DataCenter({
               180000 &&
               !params.has("generation") &&
               !params.has("ref") && (
-                <p role="status">刷新延迟，当前显示最近一次成功发布的数据。</p>
+                <Alert role="status">
+                  <AlertTitle>数据刷新延迟</AlertTitle>
+                </Alert>
               )}
-            <Filters key={JSON.stringify(r.criteria)} r={r} href={href} />
-            <p className="dc-note">
-              本期 {r.criteria?.from} 至 {r.criteria?.to} · 对照{" "}
-              {new Date(r.prior_from ?? "").toLocaleString("zh-CN", {
-                timeZone: r.criteria?.zone,
-              })}{" "}
-              至{" "}
-              {new Date(r.prior_to ?? "").toLocaleString("zh-CN", {
-                timeZone: r.criteria?.zone,
-              })}
-              （截止时刻不含）
-            </p>
             {r.suppressed && (
-              <p role="status">
-                当前为受限汇总。数量按 5 向下取整，低于 5
-                的范围合并显示；分组及明细需要单独授权。
-              </p>
+              <div>
+                <Badge
+                  variant="secondary"
+                  title="当前仅显示粗粒度汇总，分组与明细需要单独授权"
+                >
+                  受限汇总
+                </Badge>
+              </div>
             )}
             {drill && r.authority?.details ? (
               <Receipts key={raw} r={r} href={href} />
@@ -461,49 +594,60 @@ export function DataCenter({
               <>
                 <Overview r={r} href={href} />
                 {!r.suppressed && (
-                  <>
+                  <div className="grid min-w-0 gap-4 xl:grid-cols-2">
                     <Trend r={r} href={href} />
                     <Groups r={r} href={href} />
-                  </>
+                  </div>
                 )}
               </>
             ) : !r.suppressed ? (
-              <>
-                <nav aria-label="分析专题" className="dc-switch">
-                  {Object.entries(topics).map(([k, v]) => (
-                    <Link
-                      key={k}
-                      aria-current={topic === k ? "true" : undefined}
-                      href={href({
-                        topic: k,
-                        group: undefined,
-                        day: undefined,
-                        metric: undefined,
-                        page: undefined,
-                      })}
-                    >
-                      {v}
-                    </Link>
-                  ))}
-                </nav>
-                {topic === "growth" ? (
-                  <Growth r={r} href={href} />
-                ) : topic === "creation" ? (
-                  <>
-                    <Funnel r={r} href={href} />
-                    <Adoption r={r} href={href} />
-                  </>
-                ) : topic === "models" ? (
-                  <>
-                    <Groups r={r} href={href} />
-                    <Outcomes r={r} href={href} />
-                    <Performance r={r} href={href} />
-                    <Finance r={r} href={href} />
-                  </>
-                ) : (
-                  <Operations r={r} href={href} />
-                )}
-              </>
+              <Tabs
+                value={topic}
+                onValueChange={(value) =>
+                  router.push(
+                    href({
+                      topic: value,
+                      group: undefined,
+                      day: undefined,
+                      metric: undefined,
+                      page: undefined,
+                      period: undefined,
+                      lookup: undefined,
+                      record: undefined,
+                    }),
+                  )
+                }
+                className="min-w-0 gap-4"
+              >
+                <div className="min-w-0 overflow-x-auto">
+                  <TabsList aria-label="分析专题" variant="line">
+                    {Object.entries(topics).map(([key, label]) => (
+                      <TabsTrigger key={key} value={key}>
+                        {label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </div>
+                <TabsContent value={topic} className="grid min-w-0 gap-4">
+                  {topic === "growth" ? (
+                    <Growth r={r} href={href} />
+                  ) : topic === "creation" ? (
+                    <>
+                      <Funnel r={r} href={href} />
+                      <Adoption r={r} href={href} />
+                    </>
+                  ) : topic === "models" ? (
+                    <>
+                      <Groups r={r} href={href} />
+                      <Outcomes r={r} href={href} />
+                      <Performance r={r} href={href} />
+                      <Finance r={r} href={href} />
+                    </>
+                  ) : (
+                    <Operations r={r} href={href} />
+                  )}
+                </TabsContent>
+              </Tabs>
             ) : (
               <Overview r={r} href={href} />
             )}

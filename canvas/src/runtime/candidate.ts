@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { prepareCommands } from "./commands.js";
-import { AdmissionGate, digest } from "./admission.js";
+import { AdmissionGate, digest, MAX_UPDATE_BYTES } from "./admission.js";
 import { canonicalJson, canonicalGraphJson } from "../document/canonical.js";
 import { prepareTitle } from "./metadata.js";
 import {
@@ -26,7 +26,7 @@ function requireSnapshotCapacity(state: Uint8Array, projection: any) {
   )
     throw failure("STATE_TOO_LARGE");
 }
-export function decodeBinary(value: any, limit: number) {
+export function decodeBinary(value: unknown, limit: number) {
   if (
     typeof value !== "string" ||
     value.length > Math.ceil(limit / 3) * 4 ||
@@ -38,17 +38,68 @@ export function decodeBinary(value: any, limit: number) {
     throw failure("INVALID_UPDATE");
   return bytes;
 }
-function binding(request: any) {
-  const { documentId, epoch, writerTerm, commitSeq } = request;
+interface DocumentEntry extends Record<string, unknown> {
+  id: string;
+}
+
+interface RuntimeDocument extends DocumentEntry {
+  nodes: DocumentEntry[];
+  edges: DocumentEntry[];
+}
+
+interface RuntimeRequest extends Record<string, unknown> {
+  documentId: string;
+  epoch: string;
+  writerTerm: string;
+  commitSeq: string;
+  document: RuntimeDocument;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isDocumentEntry(value: unknown): value is DocumentEntry {
+  return isRecord(value) && typeof value.id === "string";
+}
+
+function isDocumentList(value: unknown): value is DocumentEntry[] {
+  return Array.isArray(value) && value.every(isDocumentEntry);
+}
+
+function isRuntimeDocument(value: unknown): value is RuntimeDocument {
+  return (
+    isDocumentEntry(value) &&
+    typeof value.name === "string" &&
+    typeof value.project_id === "string" &&
+    value.schema_version === 1 &&
+    value.operation_version === 1 &&
+    isDocumentList(value.nodes) &&
+    isDocumentList(value.edges)
+  );
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" && uuid.test(value);
+}
+
+function isDecimal(value: unknown): value is string {
+  return typeof value === "string" && decimal.test(value);
+}
+
+function validateBinding(request: unknown): asserts request is RuntimeRequest {
   if (
-    !uuid.test(documentId) ||
-    !uuid.test(epoch) ||
-    !decimal.test(writerTerm) ||
-    !decimal.test(commitSeq) ||
-    request.document?.id !== documentId
+    !isRecord(request) ||
+    !isUuid(request.documentId) ||
+    !isUuid(request.epoch) ||
+    !isDecimal(request.writerTerm) ||
+    !isDecimal(request.commitSeq) ||
+    !isDocumentEntry(request.document) ||
+    request.document.id !== request.documentId
   )
     throw failure("INVALID_BINDING");
-  return { documentId, epoch, writerTerm, commitSeq };
+  if (!isRuntimeDocument(request.document))
+    throw failure("UNSUPPORTED_SERVICE_DOCUMENT");
 }
 // Garbage-collected subtrees identify deleted container lifetimes in the public
 // update encoding. Deleted characters within a live XmlText remain Items and
@@ -115,9 +166,12 @@ function rejectDeletedTargets(state: Uint8Array, update: Uint8Array) {
 /** No database, mutable room, or pre-acceptance broadcast is owned by this process. */
 export async function computeCandidate(
   action: string,
-  request: any,
+  request: unknown,
+  binaryUpdate?: Uint8Array,
 ): Promise<any> {
-  const bound = binding(request);
+  validateBinding(request);
+  const { documentId, epoch, writerTerm, commitSeq } = request;
+  const bound = { documentId, epoch, writerTerm, commitSeq };
   if (action === "initialize") {
     const doc = createCanvasDocument(serviceSnapshot(request.document));
     try {
@@ -140,6 +194,8 @@ export async function computeCandidate(
     }
   }
   if (action === "commands") {
+    if (!isUuid(request.updateId) || !isRuntimeDocument(request.projection))
+      throw failure("INVALID_COMMAND_PROJECTION");
     const prepared = prepareCommands(
       request,
       decodeBinary(request.state, 8 * 1024 * 1024),
@@ -151,7 +207,7 @@ export async function computeCandidate(
   }
   if (action === "rename") {
     if (
-      !uuid.test(request.updateId) ||
+      !isUuid(request.updateId) ||
       typeof request.name !== "string" ||
       request.name.trim() !== request.name ||
       !request.name.length ||
@@ -193,10 +249,15 @@ export async function computeCandidate(
     }
   }
   if (action !== "prepare") throw failure("UNKNOWN_ACTION");
-  const state = decodeBinary(request.state, 8 * 1024 * 1024),
-    update = decodeBinary(request.update, 768 * 1024);
-  if (!uuid.test(request.updateId) || digest(update) !== request.payloadHash)
+  const state = decodeBinary(request.state, 8 * 1024 * 1024);
+  const update = binaryUpdate?.byteLength
+    ? binaryUpdate
+    : decodeBinary(request.update, MAX_UPDATE_BYTES);
+  if (update.byteLength > MAX_UPDATE_BYTES) throw failure("INVALID_UPDATE");
+  if (!isUuid(request.updateId) || digest(update) !== request.payloadHash)
     throw failure("IDENTITY_MISMATCH");
+  const restorationNodes = request.restorationNodes ?? [];
+  if (!isDocumentList(restorationNodes)) throw failure("INVALID_RESTORATION");
   rejectDeletedTargets(state, update);
   let result,
     projectionBase = request.document;
@@ -211,10 +272,10 @@ export async function computeCandidate(
           ...request.document,
           nodes: [
             ...request.document.nodes,
-            ...(request.restorationNodes ?? []).filter(
-              (n: any) =>
-                transition.nodes.includes(n.id) &&
-                !request.document.nodes.some((live: any) => live.id === n.id),
+            ...restorationNodes.filter(
+              (node) =>
+                transition.nodes.includes(node.id) &&
+                !request.document.nodes.some((live) => live.id === node.id),
             ),
           ],
         };
@@ -243,7 +304,7 @@ export async function computeCandidate(
           candidate.state,
           Y.encodeStateVectorFromUpdate(state),
         );
-        if (appliedUpdate.byteLength > 768 * 1024)
+        if (appliedUpdate.byteLength > MAX_UPDATE_BYTES)
           throw failure("UPDATE_TOO_LARGE");
         result = {
           ...bound,

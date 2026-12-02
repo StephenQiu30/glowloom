@@ -30,14 +30,15 @@ const execution = proxyActivities<
 // A transiently missing receipt can still commit after a lost HTTP reply.
 async function reconcileConfirmation(runId: string, decisionId: string) {
   for (const delayMs of [2_000, 8_000, 20_000]) {
-    if (
-      (await store.markExecutionUncertain(runId, decisionId, false)) !==
-      'pending'
-    )
-      return;
+    const outcome = await store.markExecutionUncertain(
+      runId,
+      decisionId,
+      false,
+    );
+    if (outcome !== 'pending') return outcome;
     await sleep(delayMs);
   }
-  await store.markExecutionUncertain(runId, decisionId, true);
+  return store.markExecutionUncertain(runId, decisionId, true);
 }
 
 export async function creativeApprovalWorkflow(runId: string): Promise<void> {
@@ -69,9 +70,16 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
     );
 
   let approval: string | undefined;
+  let replacement: string | undefined;
   let active: CancellationScope | undefined;
   let completion: Promise<void> | undefined;
   let done = false;
+  function clearApproval() {
+    active = undefined;
+    approval = undefined;
+    if (replacement) pending.unshift(replacement);
+    replacement = undefined;
+  }
   for (;;) {
     await condition(
       () =>
@@ -88,8 +96,10 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
     const next = pending.shift();
     if (next) {
       const action = await store.resolveDecision(runId, next);
-      if (action === 'approve') {
-        if (!active) approval = next;
+      if (active && (action === 'approve' || action === 'reject')) {
+        replacement = next;
+      } else if (action === 'approve') {
+        approval = next;
       } else if (
         action !== 'ignore' &&
         (!active || action === 'cancel' || action === 'stop')
@@ -111,7 +121,14 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
         // A stop can race the Go transaction that accepted the approved quote.
         // Read the original receipt before reporting a cancellation.
         if (active && approval) await reconcileConfirmation(runId, approval);
-        await store.finishDeclinedRun(runId, next, action);
+        const settled = await store.finishDeclinedRun(runId, next, action);
+        if (!settled && patched('wait-after-superseded-active-stop')) {
+          // Another control may have committed while cancellation reconciled.
+          // Never resend the old approval, even if its Go outcome was unknown.
+          clearApproval();
+          done = false;
+          continue;
+        }
         return;
       }
     } else if (approval && preparation.status === 'ready') {
@@ -120,13 +137,17 @@ export async function creativeApprovalWorkflow(runId: string): Promise<void> {
       const scope = active;
       completion = scope
         .run(() => execution.executeApprovedRun(runId, decisionId))
-        .catch(async () => {
+        .catch(() => {
           if (!scope.consideredCancelled) {
-            await reconcileConfirmation(runId, decisionId);
+            return reconcileConfirmation(runId, decisionId);
           }
         })
-        .then(() => {
-          done = true;
+        .then((outcome) => {
+          if (outcome === 'superseded' && !scope.consideredCancelled) {
+            clearApproval();
+          } else {
+            done = true;
+          }
         });
     }
   }

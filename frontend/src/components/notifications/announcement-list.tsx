@@ -1,4 +1,8 @@
 "use client";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import dynamic from "next/dynamic";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import {
   AdminHeaderTitle,
@@ -51,24 +55,17 @@ import {
 import {
   requireAnnouncement,
   notificationDate,
-  type Announcement,
-} from "./contracts";
-import {
-  AnnouncementEditor,
   positionOptions,
   audienceOptions,
-} from "./announcement-editor";
+  announcementStates,
+  announcementStatus,
+  optionLabel,
+  type Announcement,
+} from "./contracts";
+const AnnouncementEditor = dynamic(() =>
+  import("./announcement-editor").then((module) => module.AnnouncementEditor),
+);
 
-export const announcementStates = [
-  ["all", "全部状态"],
-  ["draft", "草稿"],
-  ["scheduled", "待开始"],
-  ["active", "展示中"],
-  ["expired", "已结束"],
-  ["disabled", "已下线"],
-] as const;
-export const announcementStatus = (value: string) =>
-  announcementStates.find(([key]) => key === value)?.[1] ?? value;
 const initialFilters = {
   status: "all",
   placement: "all",
@@ -76,11 +73,6 @@ const initialFilters = {
   from: "",
   to: "",
 };
-const optionLabel = (
-  options: readonly (readonly [string, string])[],
-  value?: string,
-) => options.find(([key]) => key === value)?.[1] ?? "—";
-export { optionLabel };
 
 export function AnnouncementList() {
   const { actor } = useSession();
@@ -127,59 +119,70 @@ export function AnnouncementList() {
       <div className="admin-page">
         <AdminHeaderTitle title="通知管理" />
         <h1 className="sr-only">通知管理</h1>
-        <form
-          aria-label="通知筛选"
-          className="admin-toolbar"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setKeyword(query.trim());
-            setCursors([undefined]);
-          }}
-        >
-          <Input
-            className="sm:w-60"
-            ref={searchInput}
-            aria-label="搜索通知"
-            placeholder="搜索通知标题"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          <FieldGroup className="max-w-40 [&_[data-slot=field-label]]:sr-only">
-            <NotificationSelect
-              label="状态"
-              value={filters.status}
-              options={announcementStates}
-              onChange={(status) => {
-                setFilters((value) => ({ ...value, status }));
-                setCursors([undefined]);
-              }}
-            />
-          </FieldGroup>
-          <IconAction type="submit" label="搜索通知标题" icon={Search} />
-          <IconAction
-            label="筛选"
-            icon={SlidersHorizontal}
-            onClick={() => {
-              setDraft(filters);
-              setFilterOpen(true);
-            }}
-          />
-          {keyword ||
-          Object.entries(filters).some(
-            ([key, value]) =>
-              value !== initialFilters[key as keyof typeof initialFilters],
-          ) ? (
+        <PageActionToolbar label="通知管理工具栏">
+          <PageToolPanel label="通知搜索" icon={Search}>
+            {(close) => (
+              <form
+                aria-label="通知筛选"
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setKeyword(query.trim());
+                  setCursors([undefined]);
+                  close();
+                }}
+              >
+                <Input
+                  className="sm:w-60"
+                  ref={searchInput}
+                  aria-label="搜索通知"
+                  placeholder="搜索通知标题"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                <FieldGroup className="max-w-40 [&_[data-slot=field-label]]:sr-only">
+                  <NotificationSelect
+                    label="状态"
+                    value={filters.status}
+                    options={announcementStates}
+                    onChange={(status) => {
+                      setFilters((value) => ({ ...value, status }));
+                      setCursors([undefined]);
+                    }}
+                  />
+                </FieldGroup>
+                <IconAction type="submit" label="搜索通知标题" icon={Search} />
+              </form>
+            )}
+          </PageToolPanel>
+          <ButtonGroup aria-label="筛选操作">
             <IconAction
-              label="重置筛选"
-              icon={FunnelX}
+              label="筛选"
+              variant="outline"
+              icon={SlidersHorizontal}
               onClick={() => {
-                setFilters(initialFilters);
-                setKeyword("");
-                setQuery("");
-                setCursors([undefined]);
+                setDraft(filters);
+                setFilterOpen(true);
               }}
             />
-          ) : null}
+            {keyword ||
+            Object.entries(filters).some(
+              ([key, value]) =>
+                value !== initialFilters[key as keyof typeof initialFilters],
+            ) ? (
+              <IconAction
+                label="重置筛选"
+                variant="outline"
+                icon={FunnelX}
+                onClick={() => {
+                  setFilters(initialFilters);
+                  setKeyword("");
+                  setQuery("");
+                  setCursors([undefined]);
+                }}
+              />
+            ) : null}
+          </ButtonGroup>
           <SelectionToolbar>
             {" "}
             <IconAction
@@ -190,7 +193,7 @@ export function AnnouncementList() {
               className="ml-auto"
             />
           </SelectionToolbar>
-        </form>
+        </PageActionToolbar>
         {checks.actions}
         {page.error ? (
           <ContentState

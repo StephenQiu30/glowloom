@@ -6,6 +6,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
+import { SWRConfig } from "swr";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -53,24 +54,24 @@ beforeEach(() => {
   }));
 });
 
-it("已登录主题保存保留提示词后缀、使用真实版本并读回；菜单关闭不取消保存", async () => {
+it("已登录主题使用共享版本并保存单一字段；菜单关闭不取消保存", async () => {
   preferenceMocks.session = { actor: { id: "creator" } };
-  preferenceMocks.get
-    .mockResolvedValueOnce({
-      theme: "dark",
-      prompt_suffix: "保持原后缀",
-      revision: "7",
-    })
-    .mockResolvedValueOnce({
-      theme: "light",
-      prompt_suffix: "保持原后缀",
-      revision: "8",
-    });
-  preferenceMocks.update.mockResolvedValue({});
+  preferenceMocks.get.mockResolvedValue({
+    theme: "dark",
+    prompt_suffix: "保持原后缀",
+    revision: "7",
+  });
+  preferenceMocks.update.mockResolvedValue({
+    theme: "light",
+    prompt_suffix: "保持原后缀",
+    revision: "8",
+  });
   render(
-    <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
-      <ThemeToggle />
-    </ThemeProvider>,
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
+        <ThemeToggle />
+      </ThemeProvider>
+    </SWRConfig>,
   );
   fireEvent.keyDown(screen.getByRole("button", { name: "切换主题" }), {
     key: "ArrowDown",
@@ -81,10 +82,10 @@ it("已登录主题保存保留提示词后缀、使用真实版本并读回；�
     expect(document.documentElement.classList.contains("light")).toBe(true),
   );
   expect(preferenceMocks.update).toHaveBeenCalledWith(
-    { expected_revision: "7", theme: "light", prompt_suffix: "保持原后缀" },
+    { expected_revision: "7", theme: "light" },
     { signal: expect.any(AbortSignal) },
   );
-  expect(preferenceMocks.get).toHaveBeenCalledTimes(2);
+  expect(preferenceMocks.get).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("menu")).toBeNull();
 });
 

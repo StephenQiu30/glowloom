@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -126,3 +127,45 @@ it.each(["txt", "md"])(
     );
   },
 );
+
+it("保留离开剧本页签时的输入，仅在返回剧本页签后读取解析任务", async () => {
+  jest.useFakeTimers();
+  try {
+    api.list.mockResolvedValue({
+      items: [{ id: resource, status: "running" }],
+    });
+    const cache = new Map();
+    const tree = (active: boolean) => (
+      <SWRConfig value={{ provider: () => cache, dedupingInterval: 0 }}>
+        <ScriptPanel
+          active={active}
+          projectID={project}
+          owner="test-owner"
+          head={{ project_id: project, revision: 0 }}
+          writable
+          onChange={async () => {}}
+          onLock={() => {}}
+        />
+      </SWRConfig>
+    );
+    const view = render(tree(false));
+    await act(() => jest.advanceTimersByTimeAsync(2500));
+    expect(api.list).not.toHaveBeenCalled();
+    view.rerender(tree(true));
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("粘贴文本"), {
+      target: { value: "未提交剧本" },
+    });
+    view.rerender(tree(false));
+    await act(() => jest.advanceTimersByTimeAsync(4500));
+    expect(api.list).toHaveBeenCalledTimes(1);
+    view.rerender(tree(true));
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("粘贴文本")).toHaveProperty(
+      "value",
+      "未提交剧本",
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});

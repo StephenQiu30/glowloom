@@ -227,16 +227,12 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 		g := groups[group]
 		id, yes := match(r, metric)
 		base := metric == "failure" && task(r) && one(r.Status, "success", "failed")
+		aligned := r.At.In(p.loc)
+		if prior {
+			aligned = aligned.AddDate(0, 0, p.comparisonOffset)
+		}
+		bkey := bucket(aligned, f, p.loc)
 		if yes || base {
-			day := r.At
-			if prior {
-				offset := p.days
-				if f.Compare == "weekday" {
-					offset = (offset + 6) / 7 * 7
-				}
-				day = day.In(p.loc).AddDate(0, 0, offset)
-			}
-			bkey := bucket(day, f, p.loc)
 			b := trend[bkey]
 			for _, entry := range []struct {
 				tag string
@@ -262,7 +258,7 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 			groups[group] = g
 			trend[bkey] = b
 		}
-		if report.Authority.Details && periodKey == f.Period && (yes || f.Lookup != "") && (f.Group == "" || group == f.Group) && (f.Day == "" || bucket(r.At, f, p.loc) == f.Day) {
+		if report.Authority.Details && periodKey == f.Period && (yes || f.Lookup != "") && (f.Group == "" || group == f.Group) && (f.Day == "" || bkey == f.Day) {
 			if f.Lookup != "" && r.Key != f.Lookup && r.TaskID != f.Lookup && r.ActorID != f.Lookup && r.ProjectID != f.Lookup && r.ModelID != f.Lookup && r.ScopeID != f.Lookup && r.ArtifactKey != f.Lookup {
 				continue
 			}
@@ -427,6 +423,14 @@ func journey(rows []Fact, first map[string]time.Time, f Criteria, p period, cut 
 		}
 	}
 	for _, r := range rows {
+		if t, ok := first[r.ActorID]; ok && active(r) {
+			if _, found := starts[r.ActorID]; !found && r.At.Equal(t) {
+				starts[r.ActorID] = r
+			}
+			if _, found := returns[r.ActorID]; !found && r.At.In(p.loc).Format(dayLayout) == t.In(p.loc).AddDate(0, 0, 7).Format(dayLayout) {
+				returns[r.ActorID] = r
+			}
+		}
 		id := entity(r, f.Unit)
 		if id == "" {
 			continue
@@ -459,14 +463,6 @@ func journey(rows []Fact, first map[string]time.Time, f Criteria, p period, cut 
 				if f.Metric == "stage-"+strconv.Itoa(i) {
 					record(r)
 				}
-			}
-		}
-		if t, ok := first[id]; ok && active(r) {
-			if _, found := starts[id]; !found && r.At.Equal(t) {
-				starts[id] = r
-			}
-			if _, found := returns[id]; !found && r.At.In(p.loc).Format(dayLayout) == t.In(p.loc).AddDate(0, 0, 7).Format(dayLayout) {
-				returns[id] = r
 			}
 		}
 	}
