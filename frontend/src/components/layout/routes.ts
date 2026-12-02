@@ -100,7 +100,7 @@ export const screens = [
   { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
   {
     id: "platform/analytics",
-    name: "平台分析",
+    name: "数据管理中心",
     group: "管理",
     adminSection: "analytics",
   },
@@ -147,7 +147,8 @@ export function resolveScreen(pathname: string) {
 }
 
 export function requiresPlatformAdmin(screen: Screen) {
-  if (screen === "platform/logs") return false; // The API also supports explicitly delegated diagnostic roles.
+  if (screen === "platform/logs" || screen === "platform/analytics")
+    return false; // The API also supports explicitly delegated diagnostic roles.
   const route = screensById.get(screen);
   return !!route && ("adminSection" in route || "adminAliasFor" in route);
 }

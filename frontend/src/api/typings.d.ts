@@ -1193,6 +1193,190 @@ declare namespace API {
     update_time?: string;
   };
 
+  type DataCenterAdoption = {
+    adopted?: number;
+    eligible?: number;
+    observing?: number;
+  };
+
+  type DataCenterAuthority = {
+    details?: boolean;
+    exportable?: boolean;
+    finance?: boolean;
+    organization?: string;
+    project?: string;
+    scope?: string;
+  };
+
+  type DataCenterBreakdown = {
+    contribution?: number;
+    current?: number;
+    current_base?: number;
+    key?: string;
+    label?: string;
+    previous?: number;
+    previous_base?: number;
+  };
+
+  type DataCenterBucket = {
+    current?: number;
+    current_base?: number;
+    day?: string;
+    previous?: number;
+    previous_base?: number;
+  };
+
+  type DataCenterCohort = {
+    immature?: number;
+    mature?: number;
+    returned?: number;
+    week?: string;
+  };
+
+  type DataCenterCriteria = {
+    compare?: string;
+    day?: string;
+    dimension?: string;
+    from?: string;
+    group?: string;
+    interval?: string;
+    lookup?: string;
+    metric?: string;
+    modality?: string;
+    model?: string;
+    organization?: string;
+    origin?: string;
+    period?: string;
+    project?: string;
+    scope?: string;
+    space_type?: string;
+    to?: string;
+    unit?: string;
+    window?: number;
+    zone?: string;
+  };
+
+  type DataCenterDefinition = {
+    available?: boolean;
+    count?: number;
+    domain?: string;
+    finance?: boolean;
+    first?: string;
+    history_from?: string;
+    key_field?: string;
+    kind?: string;
+    last?: string;
+    name?: string;
+    owner?: string;
+    rule?: string;
+    source?: string;
+    time_field?: string;
+  };
+
+  type DataCenterExportFile = {
+    count?: number;
+    csv?: string;
+    filename?: string;
+  };
+
+  type DataCenterFact = {
+    actor?: string;
+    amount?: string;
+    artifact?: string;
+    at?: string;
+    currency?: string;
+    key?: string;
+    kind?: string;
+    modality?: string;
+    model?: string;
+    model_name?: string;
+    organization?: string;
+    origin?: string;
+    project?: string;
+    scope?: string;
+    space_type?: string;
+    status?: string;
+    task?: string;
+  };
+
+  type DataCenterModelPerformance = {
+    attempts?: number;
+    key?: string;
+    label?: string;
+    p95?: number;
+    previous_p95?: number;
+    retried?: number;
+    tasks?: number;
+    timed?: number;
+  };
+
+  type DataCenterMoney = {
+    currency?: string;
+    micros?: string;
+    outputs?: number;
+    pending?: number;
+    verified?: number;
+  };
+
+  type DataCenterPair = {
+    current?: number;
+    current_base?: number;
+    previous?: number;
+    previous_base?: number;
+  };
+
+  type DataCenterReference = {
+    criteria?: DataCenterCriteria;
+    expires_at?: string;
+    generation?: number;
+    id?: string;
+    purpose?: string;
+  };
+
+  type DataCenterReferenceRequest = {
+    criteria: DataCenterCriteria;
+    generation: number;
+    purpose: string;
+  };
+
+  type DataCenterReport = {
+    adoption?: DataCenterAdoption;
+    as_of?: string;
+    authority?: DataCenterAuthority;
+    catalog?: DataCenterDefinition[];
+    cohorts?: DataCenterCohort[];
+    costs?: DataCenterMoney[];
+    criteria?: DataCenterCriteria;
+    environment?: string;
+    funnel?: DataCenterStep[];
+    generation?: number;
+    groups?: DataCenterBreakdown[];
+    ledger?: Record<string, any>;
+    metrics?: Record<string, any>;
+    models?: DataCenterModelPerformance[];
+    outcomes?: Record<string, any>;
+    page?: number;
+    prior_adoption?: DataCenterAdoption;
+    prior_from?: string;
+    prior_ledger?: Record<string, any>;
+    prior_to?: string;
+    rows?: DataCenterFact[];
+    server_time?: string;
+    suppressed?: boolean;
+    total?: number;
+    trend?: DataCenterBucket[];
+    version?: string;
+  };
+
+  type DataCenterStep = {
+    completed?: number;
+    entered?: number;
+    lost?: number;
+    manual?: number;
+    name?: string;
+    pending?: number;
+  };
+
   type Day = {
     accepted: number;
     cancelled: number;
@@ -1771,6 +1955,11 @@ declare namespace API {
     revision?: string;
     schema_version?: number;
     scope?: Record<string, any>;
+  };
+
+  type downloadDataCenterExportParams = {
+    /** Opaque owner-bound export */
+    id: string;
   };
 
   type downloadDocumentAssetParams = {
@@ -4153,6 +4342,11 @@ declare namespace API {
     validation_budget?: ValidationBudget;
   };
 
+  type openDataCenterViewParams = {
+    /** Opaque reference */
+    id: string;
+  };
+
   type OperationStatus =
     | "draft"
     | "quoted"
@@ -5224,6 +5418,53 @@ declare namespace API {
     id: string;
     /** 会话UUID */
     sid: string;
+  };
+
+  type readDataCenterParams = {
+    /** from */
+    from?: string;
+    /** to */
+    to?: string;
+    /** zone */
+    zone?: string;
+    /** compare */
+    compare?: string;
+    /** Organization UUID */
+    organization?: string;
+    /** personal or team */
+    space_type?: string;
+    /** scope */
+    scope?: string;
+    /** project */
+    project?: string;
+    /** origin */
+    origin?: string;
+    /** model */
+    model?: string;
+    /** modality */
+    modality?: string;
+    /** dimension */
+    dimension?: string;
+    /** unit */
+    unit?: string;
+    /** interval */
+    interval?: string;
+    /** metric */
+    metric?: string;
+    /** group */
+    group?: string;
+    /** day */
+    day?: string;
+    /** period */
+    period?: string;
+    /** lookup */
+    lookup?: string;
+    /** Observation days */
+    window?: number;
+    /** Fixed publication */
+    generation?: number;
+    /** Zero-based receipt page */
+    page?: number;
   };
 
   type readDirectorRecoveryParams = {

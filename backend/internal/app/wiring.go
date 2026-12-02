@@ -118,9 +118,15 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 		stopStorageRuntime()
 		return nil, nil, err
 	}
+	analysisConn, err := db.OpenDiagnostics(ctx, cfg.DBDSN, tracerProvider)
+	if err != nil {
+		_ = logConn.Close()
+		stopStorageRuntime()
+		return nil, nil, err
+	}
 	runtimeCtx, stopRouter := context.WithCancel(ctx)
-	stopRuntimes := func() { stopRouter(); _ = logConn.Close(); stopStorageRuntime() }
-	router, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, storage, sessions, runtimeCtx)
+	stopRuntimes := func() { stopRouter(); _ = analysisConn.Close(); _ = logConn.Close(); stopStorageRuntime() }
+	router, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
 	if err != nil {
 		stopRuntimes()
 		return nil, nil, err

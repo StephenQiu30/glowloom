@@ -1,5 +1,10 @@
-import { Analytics } from "@/app/analytics/_components/analytics";
-export const metadata = { title: "平台分析 · 织光" };
+import { Suspense } from "react";
+import { DataCenter } from "./data-center";
+export const metadata = { title: "业务总览 · 数据管理中心 · 织光" };
 export default function Page() {
-  return <Analytics management />;
+  return (
+    <Suspense fallback={<p role="status">正在加载数据中心…</p>}>
+      <DataCenter view="overview" />
+    </Suspense>
+  );
 }

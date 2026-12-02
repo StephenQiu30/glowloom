@@ -235,10 +235,11 @@ func (h *EmailAuthHandler) authenticated() gin.HandlerFunc {
 	}
 }
 
-// These three diagnostic endpoints recheck delegated scope or platform authority inside their data transaction.
+// The diagnostic and analytics endpoints recheck delegated scope or platform authority inside their data transaction.
 func requiresPlatformRole(route string) bool {
 	switch route {
-	case "/api/platform/log-center", "/api/platform/log-center/export", "/api/platform/log-center/investigations":
+	case "/api/platform/data-center", "/api/platform/data-center/views", "/api/platform/data-center/views/:id", "/api/platform/data-center/exports/:id",
+		"/api/platform/log-center", "/api/platform/log-center/export", "/api/platform/log-center/investigations":
 		return false
 	}
 	return strings.HasPrefix(route, "/api/platform/")

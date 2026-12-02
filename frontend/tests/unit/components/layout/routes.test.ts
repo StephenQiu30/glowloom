@@ -45,9 +45,9 @@ it("管理入口统一要求平台管理员，个人分析和普通创作入口�
     "models",
     "audit",
     "health",
-    "platform/analytics",
   ]);
   expect(requiresPlatformAdmin("platform/logs")).toBe(false);
+  expect(requiresPlatformAdmin("platform/analytics")).toBe(false);
   expect(requiresPlatformAdmin("analytics")).toBe(false);
   expect(requiresPlatformAdmin("canvas")).toBe(false);
 });

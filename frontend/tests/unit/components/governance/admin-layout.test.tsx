@@ -21,7 +21,7 @@ it("管理导航在日志与审计之间保留全部管理入口及当前项语�
     ["平台账务", "/admin/billing"],
     ["平台设置", "/admin/settings"],
     ["通知管理", "/admin/notifications"],
-    ["平台分析", "/admin/analytics"],
+    ["数据管理中心", "/admin/analytics"],
     ["日志服务中心", "/admin/logs"],
     ["运行诊断", "/admin/health"],
     ["审计日志", "/admin/audit"],

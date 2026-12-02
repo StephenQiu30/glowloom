@@ -9,6 +9,40 @@ const identityRoutes: {
   methods: string[];
   query: string[];
 }[] = [
+  {
+    pattern: "platform/data-center",
+    methods: ["GET"],
+    query: [
+      "from",
+      "to",
+      "zone",
+      "compare",
+      "organization",
+      "space_type",
+      "scope",
+      "project",
+      "origin",
+      "model",
+      "modality",
+      "dimension",
+      "unit",
+      "interval",
+      "metric",
+      "group",
+      "day",
+      "period",
+      "lookup",
+      "window",
+      "generation",
+      "page",
+    ],
+  },
+  { pattern: "platform/data-center/views", methods: ["POST"], query: [] },
+  {
+    pattern: `platform/data-center/(views|exports)/${identityUUID}`,
+    methods: ["GET"],
+    query: [],
+  },
   { pattern: "announcements/public", methods: ["GET"], query: [] },
   {
     pattern: "notifications",

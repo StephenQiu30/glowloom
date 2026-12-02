@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/datacenter"
+
 	obshttp "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/http"
 	obspg "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/postgres"
 
@@ -81,9 +83,9 @@ import (
 // @description Glowloom local workspace API for projects, canvases, media, scripts, bible, model catalog and operations.
 // @BasePath /
 func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
-	return newBusinessRouter(logger, ready, tp, cfg, database, database, storage, sessions, lifetime...)
+	return newBusinessRouter(logger, ready, tp, cfg, database, database, database, storage, sessions, lifetime...)
 }
-func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
+func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProvider, cfg config.Config, database, logDatabase, analysisDatabase *gorm.DB, storage *objectstorage.Registry, sessions identityruntime.SessionDependencies, lifetime ...context.Context) (*gin.Engine, error) {
 	if database == nil {
 		return nil, fmt.Errorf("public API requires database")
 	}
@@ -164,6 +166,11 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	registerSelf(protected)
 	notifications.Register(protected)
 	insightswire.Register(protected, database, diagnostics, time.Now)
+	dataCenter := datacenter.Store{DB: analysisDatabase, Environment: cfg.Env, Clock: time.Now}
+	dataCenter.Register(protected)
+	if len(lifetime) > 0 && lifetime[0] != nil {
+		go datacenter.Run(socketLifetime, analysisDatabase, logger)
+	}
 	center := obspg.NewCenter(logDatabase, cfg.Env, time.Now)
 	center.SetMode(mode)
 	obshttp.RegisterCenter(protected, center, time.Now)
