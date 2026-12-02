@@ -1,33 +1,51 @@
 :root {
   --ui-font-sans:
-    var(--font-geist-sans), system-ui, "PingFang SC", "Microsoft YaHei",
-    "Noto Sans CJK SC", sans-serif;
+    var(--font-geist-sans, "Geist Sans"), "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", system-ui,
+    sans-serif;
   --ui-font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --ui-text-caption: 0.75rem;
-  --ui-leading-caption: 1rem;
-  --ui-text-control: 0.8125rem;
-  --ui-leading-control: 1.375rem;
-  --ui-text-body: 0.875rem;
-  --ui-leading-body: 1.25rem;
-  --ui-text-title: 1rem;
-  --ui-leading-title: 1.5rem;
-  --ui-text-section: 1rem;
-  --ui-leading-section: 1.5rem;
-  --ui-text-display: clamp(1.5rem, 2.8cqi, 1.875rem);
-  --ui-leading-display: 1.267;
+  --ui-text-caption: --spacing(3);
+  --ui-leading-caption: --spacing(4.5);
+  --ui-text-control: --spacing(3.25);
+  --ui-leading-control: --spacing(5);
+  --ui-text-body: var(--ui-text-control);
+  --ui-leading-body: var(--ui-leading-control);
+  --ui-text-title: --spacing(4);
+  --ui-leading-title: --spacing(6);
+  --ui-text-section: --spacing(3.75);
+  --ui-leading-section: --spacing(5.5);
+  --ui-text-display: clamp(var(--text-xl), 2.5cqi, var(--text-2xl));
+  --ui-leading-display: 1.35;
+  --ui-text-prompt: --spacing(3.5);
+  --ui-leading-prompt: var(--ui-leading-title);
 
-  --ui-icon-size: 1rem;
-  --workspace-navigation-icon-size: 1.25rem;
+  --ui-icon-size: --spacing(4);
+  --ui-icon-navigation: --spacing(4.5);
+  --ui-icon-inline: 1em;
+  --ui-icon-stroke: 1.75;
   --workspace-navigation-label-size: var(--ui-text-control);
   --workspace-navigation-label-line-height: var(--ui-leading-control);
-  --workspace-navigation-history-line-height: 1.125rem;
+  --workspace-navigation-history-line-height: var(--ui-leading-caption);
   --workspace-navigation-section-line-height: var(--ui-leading-body);
   --workspace-navigation-gap: 0.5rem;
+  --layout-content-x: --spacing(8);
   --layout-sidebar: 15rem;
   --layout-sidebar-collapsed: 4rem;
   --layout-sidebar-mobile: min(18rem, calc(100dvw - 2rem));
   --sidebar-navigation-inset: 0.75rem;
   --sidebar-navigation-row: var(--ui-control-size-standard);
+  --home-title-size: clamp(
+    var(--text-xl),
+    calc(1rem + 1.2cqi),
+    var(--text-3xl)
+  );
+  --home-hero-width: --spacing(256);
+  --home-toggle-width: --spacing(80);
+  --home-tool-row: calc(2 * var(--ui-control-size-large) + --spacing(1.5));
+  --home-card-gap: --spacing(2);
+  --home-feature-width: --spacing(80);
+  --home-composer-height: calc(4 * var(--ui-control-size-large));
+  --home-hero-top: clamp(--spacing(20), 7cqi, --spacing(26));
   --product-toolbar-gap: 0.5rem;
   --product-toolbar-padding: 0.25rem;
   --product-toolbar-touch-padding: 0.1875rem;
@@ -61,10 +79,17 @@
   --ui-ambient-strength: 5%;
 }
 
+@media (width < 768px) {
+  :root {
+    --layout-content-x: --spacing(4);
+  }
+}
+
 @media (width < 768px), (pointer: coarse) {
   :root {
-    --ui-icon-size: 1.125rem;
-    --workspace-navigation-icon-size: var(--ui-icon-size);
+    --ui-text-body: --spacing(3.5);
+    --ui-text-prompt: var(--ui-text-title);
+    --ui-icon-size: --spacing(4.5);
   }
 }
 
@@ -82,9 +107,34 @@
   }
 }
 
-[data-icon-scale="navigation"] > svg {
-  inline-size: var(--workspace-navigation-icon-size);
-  block-size: var(--workspace-navigation-icon-size);
+:where(
+    [data-icon-scale="navigation"],
+    .sidebar-brand,
+    .sidebar-section-header,
+    .product-header,
+    .product-global-actions,
+    .composer-toolbar,
+    .home-destinations
+  )
+  .lucide {
+  inline-size: var(--ui-icon-size);
+  block-size: var(--ui-icon-size);
+  stroke-width: var(--ui-icon-stroke);
+}
+
+.primary-navigation [data-icon-scale="navigation"] .lucide {
+  inline-size: var(--ui-icon-navigation);
+  block-size: var(--ui-icon-navigation);
+}
+
+.primary-navigation [aria-current="page"] .lucide-sparkle {
+  fill: currentColor;
+}
+
+:where(.sidebar-section-header, .composer-toolbar, .home-destinations)
+  .lucide[data-icon="inline-end"] {
+  inline-size: var(--ui-icon-inline);
+  block-size: var(--ui-icon-inline);
 }
 
 .motion-breathe {

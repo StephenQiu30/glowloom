@@ -76,7 +76,7 @@ const menuButtonSizes = {
   workspace:
     "h-(--sidebar-navigation-row) rounded-(--radius-control) gap-(--workspace-navigation-gap) text-[length:var(--workspace-navigation-label-size)] leading-(--workspace-navigation-label-line-height) pointer-coarse:min-h-(--ui-control-size-touch) group-data-[collapsible=icon]:size-(--sidebar-navigation-row)! group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&>span]:hidden",
   history:
-    "h-(--control-height) rounded-(--radius-control) gap-(--workspace-navigation-gap) py-0 text-[length:var(--workspace-navigation-label-size)] leading-(--workspace-navigation-history-line-height) pointer-coarse:min-h-(--ui-control-size-touch) [&>svg]:rounded-md [&>svg]:bg-sidebar-accent [&>svg]:p-[3px]",
+    "h-(--control-height) rounded-(--radius-control) gap-(--workspace-navigation-gap) py-0 text-[length:var(--workspace-navigation-label-size)] leading-(--workspace-navigation-history-line-height) pointer-coarse:min-h-(--ui-control-size-touch)",
 } as const;
 
 type NativeMenuButtonProps = ComponentProps<typeof SidebarMenuButton>;

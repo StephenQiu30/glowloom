@@ -344,7 +344,7 @@ it("四页共用导航和账号节点，分组状态独立并在切页和收起�
   ).toBe("true");
 
   for (const [pathname, label, icon] of [
-    ["/", "创作", "sparkles"],
+    ["/", "创作", "sparkle"],
     ["/explore", "探索", "compass"],
     ["/assets", "资产和主体", "folder-closed"],
     ["/subjects", "资产和主体", "folder-closed"],

@@ -114,10 +114,13 @@ function LoadingBody({ layout }: { layout: LoadingLayout }) {
   switch (layout) {
     case "home":
       return (
-        <div className="home-page min-h-full px-(--layout-content-x) pt-7 pb-8 md:pt-[clamp(5.5rem,9cqi,8rem)] md:pb-(--layout-content-y)">
-          <div className="creation-hero mx-auto flex w-full max-w-[56rem] flex-col items-center">
+        <div className="home-page min-h-full px-(--layout-content-x) pt-7 pb-8 md:pt-(--home-hero-top) md:pb-(--layout-content-y)">
+          <div className="creation-hero mx-auto flex w-full max-w-(--home-hero-width) flex-col items-center">
             <Skeleton className="mb-4 h-9 w-64 max-w-full rounded-xl md:mb-6 md:h-10 md:w-80" />
-            <div className="creation-toggle mb-4 flex h-12 w-52 max-w-full items-center gap-1 rounded-full border border-border/50 bg-secondary/75 p-1 md:mb-6 md:h-10">
+            <div
+              aria-hidden="true"
+              className="creation-toggle mb-4 flex h-12 w-(--home-toggle-width) max-w-full items-center gap-1 rounded-full border border-border/50 bg-secondary/75 p-1 md:mb-9 md:h-10"
+            >
               <Skeleton className="h-full flex-1 rounded-full bg-card/90" />
               <Skeleton className="h-full flex-1 rounded-full bg-transparent" />
             </div>
@@ -128,18 +131,18 @@ function LoadingBody({ layout }: { layout: LoadingLayout }) {
               <Skeleton className="h-6 w-24 rounded-md" />
               <Skeleton className="h-5 w-20 rounded-md" />
             </div>
-            <div className="home-destination-grid grid grid-cols-1 gap-2 md:gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
-              <div className="home-feature flex min-h-48 flex-col justify-end rounded-2xl border border-border/50 bg-card/60 p-6">
+            <div className="home-destination-grid grid grid-cols-1 gap-2 md:gap-3 lg:grid-cols-[minmax(0,min(29%,var(--home-feature-width)))_minmax(0,1fr)]">
+              <div className="home-feature flex min-h-(--home-tool-row) flex-col justify-end rounded-2xl border border-border/50 bg-card/60 p-6">
                 <Skeleton className="h-5 w-32 rounded-md" />
               </div>
               <div className="home-destination-links grid grid-cols-2 gap-2 md:gap-3">
                 {placeholderRows.map((index) => (
                   <div
                     key={index}
-                    className="flex h-[5.625rem] min-w-0 items-center gap-2.5 rounded-2xl border border-border/50 bg-card/60 p-1.5 max-md:h-20 md:gap-3 md:p-2"
+                    className="flex min-h-(--home-tool-row) min-w-0 items-stretch gap-3 rounded-2xl bg-surface-1 p-1 max-md:flex-col"
                   >
-                    <Skeleton className="h-full w-[29%] max-w-24 min-w-12 shrink-0 rounded-xl max-md:h-12 md:w-24" />
-                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                    <Skeleton className="w-2/5 shrink-0 rounded-xl max-md:aspect-2/1 max-md:w-full" />
+                    <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
                       <Skeleton className="h-4 w-20 max-w-full rounded-md" />
                       <Skeleton className="h-3 w-28 max-w-full rounded-md" />
                     </div>

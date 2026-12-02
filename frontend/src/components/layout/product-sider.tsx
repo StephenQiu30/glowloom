@@ -7,6 +7,7 @@ import {
   NewConversationLink,
 } from "@/components/conversations/conversation-history";
 import { RecentCanvases } from "./recent-canvases";
+import { studioNavigation } from "./studio-navigation";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import type { Screen } from "./routes";
 import { useNotificationCenter } from "@/components/notifications/notification-center";
@@ -17,15 +18,12 @@ import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "cn";
 import {
   ChevronDown,
-  Clapperboard,
   Compass,
-  Paintbrush,
-  ShoppingCart,
   FolderClosed,
   ArrowUpRight,
-  Grid2x2Plus,
+  Grid2X2,
   Plus,
-  Sparkles,
+  Sparkle,
   SquarePen,
   X,
 } from "lucide-react";
@@ -59,9 +57,9 @@ import {
 } from "@/components/layout/product-sidebar";
 
 const links = [
-  { id: "home", label: "创作", icon: Sparkles, href: "/" },
+  { id: "home", label: "创作", icon: Sparkle, href: "/" },
   { id: "explore", label: "探索", icon: Compass, href: "/explore" },
-  { id: "ai-tools", label: "AI工具", icon: Grid2x2Plus, href: "/ai-tools" },
+  { id: "ai-tools", label: "AI工具", icon: Grid2X2, href: "/ai-tools" },
   { id: "assets", label: "资产和主体", icon: FolderClosed, href: "/assets" },
 ] as const;
 
@@ -223,24 +221,9 @@ export function ProductSider({
         >
           <SidebarMenu>
             {[
-              {
-                href: "/marketing-studio",
-                label: "营销工作室",
-                icon: ShoppingCart,
-                id: "marketing-studio",
-              },
-              {
-                href: "/short-drama",
-                label: "短剧工作室",
-                icon: Clapperboard,
-                id: "short-drama",
-              },
-              {
-                href: "/motion-studio",
-                label: "动效工作室",
-                icon: Paintbrush,
-                id: "motion-studio",
-              },
+              studioNavigation.shortDrama,
+              studioNavigation.motion,
+              studioNavigation.marketing,
             ].map((studio) => (
               <SidebarNavLink
                 key={studio.id}

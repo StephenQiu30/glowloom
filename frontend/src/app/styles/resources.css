@@ -178,17 +178,17 @@
   gap: 8px;
 }
 .resource-card-title {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-body);
   font-weight: 400;
 }
 .workspace-supporting-text {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-body);
 }
 .resource-card-caption {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--ui-text-caption);
+  line-height: var(--ui-leading-caption);
 }
 .resource-card-meta-placeholder {
   display: block;
@@ -241,16 +241,15 @@
 }
 .workspace-page-heading h1 {
   margin: 0;
-  font-size: clamp(23px, 2.7cqi, 30px);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.025em;
+  font-size: var(--ui-text-display);
+  font-weight: 500;
+  line-height: var(--ui-leading-display);
   overflow-wrap: anywhere;
 }
 .workspace-page-description {
   margin-top: 8px;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-body);
   color: var(--muted-foreground);
 }
 @media (max-width: 767px), (pointer: coarse) {

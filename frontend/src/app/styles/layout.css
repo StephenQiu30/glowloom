@@ -189,7 +189,7 @@
 [data-slot="button"][data-size="toolbar"] {
   @apply h-(--toolbar-control-size) min-w-(--toolbar-control-size) gap-1 rounded-md px-2 text-xs leading-5 font-medium;
 }
-[data-slot="button"][data-size="toolbar-icon"] {
+:is(button, a)[data-size="toolbar-icon"] {
   @apply size-(--toolbar-control-size) rounded-md p-0;
 }
 [data-slot="button"][data-size="toolbar-adaptive"] {
@@ -495,7 +495,12 @@
   padding: 8px 12px;
   background: var(--background);
 }
+:root {
+  --toolbar-control-size: var(--ui-control-size-compact);
+  --toolbar-group-padding: --spacing(0.75);
+}
 :root,
+.toolbar-group,
 [data-toolbar-density="roomy"],
 [data-toolbar-density="navigation"] {
   --toolbar-group-height: calc(
@@ -514,7 +519,13 @@
   background: color-mix(in srgb, var(--card) 72%, transparent);
   box-shadow: inset 0 0 0 1px var(--border);
 }
-@media (width >= 768px) {
+@media (width >= 768px) and (pointer: fine) {
+  .product-header-actions {
+    --toolbar-control-size: var(--ui-control-size-default);
+  }
+  .product-header-actions .toolbar-group {
+    --toolbar-control-size: var(--ui-control-size-compact);
+  }
   .product-header-actions > [data-size="toolbar-icon"] {
     --toolbar-control-size: var(--toolbar-group-height);
   }
@@ -535,7 +546,7 @@
   border-radius: var(--radius-control);
   background: var(--card);
 }
-@media (width < 768px) {
+@media (width < 768px), (pointer: coarse) {
   :root {
     --toolbar-control-size: var(--ui-control-size-touch);
     --toolbar-group-padding: 2px;
@@ -633,7 +644,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
-  font-size: 0.9375rem;
+  font-size: var(--ui-text-section);
   line-height: var(--ui-leading-title);
   font-weight: 500;
 }
@@ -642,7 +653,7 @@
   color: var(--foreground);
 }
 .brand-mark {
-  --brand-size: 28px;
+  --brand-size: --spacing(7);
   position: relative;
   display: inline-block;
   width: var(--brand-size);
@@ -823,7 +834,7 @@
   .sidebar-history [data-slot="sidebar-group-action"],
   .sidebar-brand .sidebar-toggle {
     min-height: var(--ui-control-size-touch);
-    min-width: 44px;
+    min-width: var(--ui-control-size-touch);
   }
 }
 @media (width < 360px) {

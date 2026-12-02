@@ -13,7 +13,7 @@ describe("首页与编辑器加载骨架屏", () => {
     expect(home).toBeTruthy();
     expect(home?.className).toContain("px-(--layout-content-x)");
     expect(home?.querySelector(".creation-hero")?.className).toContain(
-      "max-w-[56rem]",
+      "max-w-(--home-hero-width)",
     );
     expect(home?.querySelector(".home-destination-grid")?.className).toContain(
       "grid",

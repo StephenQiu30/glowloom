@@ -135,9 +135,16 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
       <Tabs value={category} onValueChange={setCategory} className="gap-0">
         <div className="gallery-toolbar">
           <div className="gallery-categories">
-            <TabsList variant="line" aria-label="创作灵感分类">
+            <TabsList
+              className="gap-1 bg-transparent"
+              aria-label="创作灵感分类"
+            >
               {homeCategories.map((c) => (
-                <TabsTrigger key={c} value={c}>
+                <TabsTrigger
+                  key={c}
+                  value={c}
+                  className="rounded-full px-3 data-active:bg-surface-3 data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-surface-3"
+                >
                   {c}
                 </TabsTrigger>
               ))}

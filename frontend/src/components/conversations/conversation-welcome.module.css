@@ -7,11 +7,6 @@
   padding-block-start: clamp(2.5rem, 13dvh, 7rem);
 }
 
-.heading {
-  font-size: clamp(1.5rem, 2.5vw, 1.75rem);
-  line-height: 1.3;
-}
-
 .starters {
   gap: 0.875rem;
 }

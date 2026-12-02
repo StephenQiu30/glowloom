@@ -18,7 +18,7 @@ import {
   ChevronDown,
   Plus,
   SlidersHorizontal,
-  Sparkles,
+  Box,
 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
@@ -483,7 +483,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                                 variant="ghost"
                                 onClick={prepare}
                               >
-                                <Sparkles data-icon="inline-start" />
+                                <Box data-icon="inline-start" />
                                 选择模型
                                 <ChevronDown data-icon="inline-end" />
                               </Button>

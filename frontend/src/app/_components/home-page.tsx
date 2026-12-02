@@ -1,5 +1,7 @@
+import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { studioNavigation } from "@/components/layout/studio-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { InspirationGallery } from "@/components/inspiration/gallery";
@@ -13,32 +15,26 @@ import "./home-page.css";
 
 const destinations = [
   {
-    id: "short-drama",
-    title: "短剧工作室",
+    ...studioNavigation.shortDrama,
     description: "管理剧本与视频",
-    href: "/short-drama",
-    image: "alpine-road",
+    cover: "/cinema/14cb8f8a1b3390b2.jpg",
   },
   {
     id: "canvas",
-    title: "我的画布",
+    label: "我的画布",
     description: "串联想法与素材",
     href: "/assets?view=canvas",
-    image: "moonlight-whale",
+    cover: "/design/reference/covers/moonlight-whale.webp",
   },
   {
-    id: "marketing",
-    title: "营销工作室",
-    description: "创作商品与品牌内容",
-    href: "/marketing-studio",
-    image: "citrus-still-life",
-  },
-  {
-    id: "motion",
-    title: "动效工作室",
+    ...studioNavigation.motion,
     description: "探索画面的运动与风格",
-    href: "/motion-studio",
-    image: "cobalt-headphones",
+    cover: "/design/butterfly-a86a055c.jpeg",
+  },
+  {
+    ...studioNavigation.marketing,
+    description: "创作商品与品牌内容",
+    cover: "/design/reference/covers/citrus-still-life.webp",
   },
 ];
 
@@ -82,23 +78,29 @@ export function HomePage({
               </Link>
             </Card>
             <ul className="home-destination-links">
-              {destinations.map(({ id, title, description, href, image }) => (
+              {destinations.map(({ id, label, description, href, cover }) => (
                 <li key={href} className="min-w-0">
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     asChild
                     className="home-destination-link"
                   >
                     <Link
                       href={href}
-                      aria-label={title}
+                      aria-label={label}
                       aria-describedby={`home-destination-${id}`}
                     >
                       <span className="home-destination-cover">
-                        <ReferenceCover image={image} />
+                        <Image
+                          src={cover}
+                          alt=""
+                          fill
+                          unoptimized
+                          className="object-cover"
+                        />
                       </span>
                       <span className="home-destination-copy">
-                        <span className="home-destination-title">{title}</span>
+                        <span className="home-destination-title">{label}</span>
                         <span
                           className="home-destination-description"
                           id={`home-destination-${id}`}
@@ -106,7 +108,6 @@ export function HomePage({
                           {description}
                         </span>
                       </span>
-                      <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
                     </Link>
                   </Button>
                 </li>

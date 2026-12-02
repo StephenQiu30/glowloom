@@ -62,9 +62,9 @@ export function CreditPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant={navigation ? "outline" : "ghost"}
-          size={canvasScopeID ? "sm" : navigation ? "lg" : "default"}
-          data-size={canvasScopeID ? "toolbar" : undefined}
+          variant="ghost"
+          size={canvasScopeID || navigation ? "sm" : "default"}
+          data-size={canvasScopeID || navigation ? "toolbar" : undefined}
           aria-label="积分余额"
           title="积分余额"
           className={

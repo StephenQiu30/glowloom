@@ -77,10 +77,7 @@ export function ConversationWelcome({
       >
         <h1
           id="conversation-welcome-title"
-          className={cn(
-            styles.heading,
-            "text-center font-medium tracking-tight",
-          )}
+          className="text-center text-display font-medium"
         >
           你好，想创作什么？
         </h1>
@@ -133,12 +130,12 @@ export function ConversationWelcome({
                       <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1.5 px-3 pt-4 pb-2.5">
                         <Badge
                           variant="secondary"
-                          className="h-5 w-fit rounded-md bg-background/70 px-1.5 text-[11px] font-normal text-foreground/90 backdrop-blur-xs"
+                          className="h-5 w-fit rounded-md bg-background/70 px-1.5 text-xs font-normal text-foreground/90 backdrop-blur-xs"
                         >
                           热门技能
                         </Badge>
                         <div className="flex items-center justify-between gap-2">
-                          <CardTitle className="min-w-0 truncate text-[13px] leading-snug font-medium text-foreground">
+                          <CardTitle className="min-w-0 truncate text-sm font-medium text-foreground">
                             {name}
                           </CardTitle>
                           <Button

@@ -39,7 +39,7 @@ export function NotificationBell({
       {count ? (
         <Badge
           variant="secondary"
-          className="absolute top-0.5 right-0.5 z-10 h-4 min-w-4 px-1 text-[10px] leading-none tabular-nums"
+          className="absolute top-0.5 right-0.5 z-10 h-4 min-w-4 px-1 text-xs leading-none tabular-nums"
         >
           {count > 99 ? "99+" : count}
         </Badge>

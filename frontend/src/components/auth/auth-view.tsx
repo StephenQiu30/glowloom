@@ -622,7 +622,7 @@ export function AuthView({
       }}
     >
       {!embedded && !securityPage ? (
-        <h1 className="text-[28px] font-semibold">{title}</h1>
+        <h1 className="text-display font-medium">{title}</h1>
       ) : null}
       {change && !session && !error ? (
         <LoadingState>正在确认账号状态…</LoadingState>
