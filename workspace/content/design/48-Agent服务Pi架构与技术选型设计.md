@@ -1,6 +1,8 @@
 # Agent 服务 Pi 架构与技术选型设计
 
-本页维护织光新 Agent 服务的技术合同。按需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)，以 Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus 从头设计。[完整选型](#agent-stack-contract)及[上下文与记忆](#agent-context-and-memory)从业务需求推导，[迁移起点](#agent-implementation-baseline)用于存量盘点。创作业务合同由[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)维护。
+先从两组、三个入口确定作品的去向。通用创作包含首页生成区域的 Agent 模式和无限画布 Agent，短剧制作从短剧工作室进入。两组共用同一个主 Agent。以下是 2026-12-02 的目标设计，三个入口的端到端接入待验收。[产品入口的输入与输出](24-产品总览与交付边界设计.md#agent-entry-io) · [入口如何装配运行](#agent-entry-organization) · [生产运行与交付合同](#agent-production-contract)
+
+Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus 沿用需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)。通用创作规则见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)，短剧各阶段的产物和接入顺序见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
 
 ## 1. 设计目标、约束与对应规格
 
@@ -10,7 +12,7 @@
 
 织光在一个 Node.js 24 + TypeScript 服务内使用 `@earendil-works/pi-agent-core` 执行主 Agent 和专家的工具循环，向 Pi 注入 `streamFn`，将已授权的文本和多模态理解请求交给服务内的 Vercel AI SDK Core 与官方 Provider。Pi 负责角色委派与单次创作执行。需要跨进程恢复、等待批准或回调的任务进入 Temporal，由 Worker 执行相应 Activity。媒体生成沿独立的异步任务合同执行。Go 核验项目授权和业务写入，独占钱包记账。
 
-PoC 验收的是这套 Pi 服务能否正确解析剧本、跨集取证、生成可定位的画布建议，并在重启后安全继续。迁移只切换新请求的执行归属，已经受理的任务沿原运行、批准和回执核对。
+生产运行从两端决定何时结束。前端提交本轮需要的产物和授权目标，Go 按实际作品回执判断交付，Agent 把待补步骤与已完成步骤显示在同一会话。纯问答在原会话交付，画布编辑在目标节点交付，短剧按所选制作阶段交付。“一场三镜”是短剧阶段的无媒体消费样例。切换只影响新请求，已经受理的任务沿原运行、批准和回执核对。
 
 ### 2. 参与者
 
@@ -40,9 +42,11 @@ PoC 验收的是这套 Pi 服务能否正确解析剧本、跨集取证、生成
 
 <a id="agent-implementation-baseline"></a>
 
-**2026-11-30 迁移记录。** 当时的迁移文档记录服务使用 Mastra Agent、Workflow 和 Memory。模型工厂已经使用 Vercel AI SDK 的 Provider 与 `wrapLanguageModel` 连接 Go 受权网关。迁移时复用其协议、身份头和预算中间件，解除工厂返回值对 `MastraModelConfig` 的依赖。[模型工厂](../../../agent/src/business/gateway-provider.ts) · [中间件](../../../agent/src/business/model-middleware.ts)
+**2026-11-30 迁移记录。** 当时的迁移文档记录服务使用 Mastra Agent、Workflow 和 Memory。模型工厂已经使用 Vercel AI SDK 的 Provider 与 `wrapLanguageModel` 连接 Go 受权网关。迁移时复用其协议、身份头和预算中间件，解除工厂返回值对 `MastraModelConfig` 的依赖。[模型工厂](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/business/gateway-provider.ts) · [中间件](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/business/model-middleware.ts)
 
 现有 `@mastra/mcp` 接 Go 业务工具，`@mastra/pg` 保存框架状态。Pi 服务复用现有 gRPC、会话与运行标识、Kysely 控制层、项目工具、审批和钱包约束。既有可复现结果作为迁移回归基线。实施进度与近期隔离验证见[执行计划](../plan/43-Agent服务Pi架构重构执行计划.md)。
+
+**当前接入缺口（2026-12-02，源码基线 `5e6433f`）。** 发布镜像内的领域包为提案提问与素材核查。领域输出只支持文本与字符串列表，装配时排除了收费和审批工具。三类旧短剧 Skill 只在特定内置包名称、摘要、普通运行和已绑定画布同时满足时，由宿主另行解析尾部答复。带领域合同的运行绕开该写回分支，写入待核也可能产生 `run.completed`。Go 的业务完成计算当前针对对话及单镜交付计数。工作室的场次选区、多镜交付和通用入口的无画布回复仍须分别接入。入口适配的源码缺口见[本页运行设计](#agent-entry-organization)。[镜像资源](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/Dockerfile) · [领域合同与工具筛选](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/skills/domains.ts) · [会话运行](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/sessions/service.ts) · [草稿解析](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/sessions/canvas-drafts.ts) · [业务目标](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/agent/domain/goal.go) · [业务完成计算](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/goal_completion.go)
 
 #### 3.2 不可绕过的约束
 
@@ -71,6 +75,31 @@ PoC 验收的是这套 Pi 服务能否正确解析剧本、跨集取证、生成
 
 ### 5. 使用场景
 
+<a id="agent-entry-organization"></a>
+<a id="agent-entry-runtime"></a>
+
+#### 两组入口如何使用同一个主 Agent
+
+公开界面给出的产品依据是即梦将生成和画布放在首页，画布既可新建，也能携带想法、剧本、参考、技能或主体开始创作。短剧工作室具有自己的制作入口。织光据此先确定本轮输入、产物归属和继续编辑的位置，再选择角色、工具和流程。下表是织光的目标接线。[即梦画布首页](https://jimeng.jianying.com/ai-tool/home?createTab=canvas) · [织光入口产品合同](24-产品总览与交付边界设计.md#agent-entry-io)
+
+| 组别与入口 | 主 Agent 得到的输入 | 运行和工具 | 结果落点与下次打开方式 |
+| --- | --- | --- | --- |
+| 通用创作 · 首页生成区域的 Agent 模式 | 创作目标、修改要求、选中的参考或历史输出，及其来源版本。可只给一句话，无需指定画布 | 通用主 Agent 可直接回答、加载一个 Skill 或提出生成方案。需要媒体时经 Go 报价和受理，按原任务恢复 | 答复或方案回到同一对话。请求生成的媒体以任务和资产 ID 在结果中回开。要求可编辑画布时，按本轮明确的目标绑定或创建作者私有画布并返回节点。已交付的素材也可稍后选择“放到画布”。普通图片、视频模式继续由生成表单直接报价、确认、查任务 |
+| 通用创作 · 无限画布 Agent | 从首页画布标签新建空画布，或随想法、参考、主体和 Skill 开始一张新画布。也可打开既有画布，传当前画布 ID、选中节点/连线、内容修订及要改的部分 | 新建空画布只调用创建业务。携带意图时，先以稳定请求键取得目标画布，再让同一主 Agent 在该画布运行。续作先读有界快照，写入经 MCP、受权命令及修订校验 | 答疑留在画布侧栏。新增与修改定位到这张画布的节点、连接或候选版本。带词起步时打开同一画布并恢复首轮，重复提交可找回原画布和 Run |
+| 短剧制作 · 短剧工作室 | 创意、上传的剧本或获准使用的原片，加上风格/参考。续作传短剧项目、剧本修订、分集/场次或镜头范围、目标阶段。原片另传所选时间段 | 同一主 Agent 按短剧领域包装配编剧、设定、分镜、媒体和审校能力。只改一个场次可单步完成。跨阶段依赖、批准、长媒体任务和交付走 Temporal，Go 保存各阶段业务结果 | 剧本及修订归项目剧本，角色/场景与参考归制作资产，分镜和已采用版本可在项目与其制作画布间定位。整集任务另交时间线、成片及可编辑工程，工作室重开后从既有项目进度继续。[阶段设计](49-AI短剧制作三层Agent与六阶段Workflow设计.md#drama-production-contract) |
+
+**实际路由与待接字段。** 以下对照以仓库 `5e6433f` 为基线。会话页是生成区域提交后的续写位置。短剧制作画布是同一项目的编辑视图。两者均沿原业务身份继续。
+
+| 入口 | 现有文件与行为 | 必须调整的边界 |
+| --- | --- | --- |
+| 首页生成区域 | `frontend/src/app/_components/home-creation.tsx` 在 `/` 支持选择 Agent，受理后跳转 `/conversations/{sid}`。图片/视频走 `RichGeneration`。共用的 `frontend/src/components/conversations/use-conversation.ts` 在未指定画布时一律提交 `create_private_canvas: true`，并拒绝缺少 `canvas_id` 的会话回执 | 生成区域直接答复或交付媒体时允许无画布会话。用原会话、Run、原任务恢复。普通图片/视频继续复用已有生成任务和结果页 |
+| 无限画布 | 首页“新建画布”通过 `frontend/src/components/projects/project-creation.tsx` 幂等创建并打开 `/canvas?project_id=…&canvas_id=…`。首页画布标签的带词输入当前也跳通用会话。既有普通画布通过 `frontend/src/components/canvas/assistant/canvas-conversation-panel.tsx` 绑定项目和画布，调用同一对话组件 | 首页带词启动要把已受理的首轮带回目标画布。画布侧栏要把本轮选区、源修订及期望修改传给 Go。重开时按 Go 返回的实际画布归属和操作回执定位。仅打开空画布不产生模型调用 |
+| 短剧工作室 | `frontend/src/app/short-drama/studio.tsx` 将上传、创作、转绘分别导向 `/short-drama/{projectID}` 的 `script`、`create`、`video` 页签。`drama-project.tsx` 的创作页复用对话组件，可把回复带入剧本草稿，其调用未传制作画布和阶段交付合同 | 把来源版本、制作范围、阶段和已明确的目标写入本轮，工作室按回执更新项目剧本、素材、镜头、版次和进度。在工作室与画布之间打开同一对象，均重新校验作品访问权 |
+
+**Go 受理与跨入口交接。** 现有 `backend/internal/agent/adapter/http/public.go` 使三个入口可复用项目内的会话与 Run。创建请求已有 `request_id`、`canvas_id`、`create_private_canvas`。启动请求已有 `request_id`、`expected_execution_revision`、`input`、`manifest`、`budget_micros`、`goal_contract` 和可选的 `canvas_id`。Go 从路由和身份解析实际项目与空间。目标版本在现有输入与目标合同内补充入口来源、来源对象及修订、交付类型与目标位置。Node 按这些值装配必要能力。入口名称本身不授予读写或消费权限。[当前业务目标](#agent-implementation-baseline) · [装配及写回](#agent-production-contract)
+
+当前 Go 会拒绝在启动 Run 时替换已受理会话的画布，也会拒绝给无画布会话直接补传画布。生成结果交给画布时，用户选择结果及目标，Go 校验双方权限、受控导入或引用已授权的内容，按稳定操作身份写入。需要继续对话时，进入该画布的受权会话并携带原会话、Run 及所选结果引用。短剧工作室与其制作画布用相同的项目、场次、镜头和修订双向定位。普通画布上的创意升级为短剧时，显式选择或创建短剧项目，只交接用户选中的版本。每次交接显示目标对象，保留原会话、原候选和历史回执。进入另一空间时独立核验权限和预算。
+
 | 场景 | 运行路径 | 可观察的结果 |
 | --- | --- | --- |
 | 自由创作与委派 | Go 受理，Pi 主 Agent 在请求内完成短任务或向专家传递选区、目标和工具范围 | 用户可直接解析某一集，查看结果引用的原文 |
@@ -91,7 +120,7 @@ PoC 验收的是这套 Pi 服务能否正确解析剧本、跨集取证、生成
 
 ```mermaid
 flowchart LR
-  UI["创作者 · 画布 / 工作台 / 对话"] <-->|"HTTP / SSE"| Go["Go API · 项目授权 / 目录 / 钱包"]
+  UI["生成区 Agent / 无限画布 Agent / 短剧工作室"] <-->|"HTTP / SSE"| Go["Go API · 项目授权 / 目录 / 钱包"]
   Go -->|"AgentRuntime gRPC"| H["Node.js Agent 服务"]
   H --> C["上下文装配 · 会话、约束、选区与证据"]
   D["领域包 · 专家职责、Skill、工具依赖、工作流"] -->|"按作用域和版本发现"| C
@@ -186,7 +215,7 @@ Pi 上游另提供面向编码的宿主及标为实验性的 `pi-durable`。`pi-
 
 **Pi 与 Vercel AI SDK 的接线。** 宿主向每个 Pi 角色注入同一个受权网关的 `streamFn`。适配层把 Pi 消息、媒体输入和可见工具的参数定义转给 SDK。一次调用只产生一个模型步骤。SDK 返回文本、工具提议及调用 ID、结束原因、取消或错误和用量，适配层按 Pi 的事件合同交付。业务工具的执行函数只在 Pi 侧装配，由 Go 校验实际权限。普通单步抽取可直接走同一个网关。模型与媒体任务收到的供应商请求身份分别保留，遇到未知结果先查原回执。 [Pi 自定义模型调用](https://github.com/earendil-works/pi/blob/2786a5989ecfff70acacf8151bc232c73cd1b276/packages/agent/README.md#L202-L256) · [AI SDK 工具声明](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling)
 
-**当前协议与验收。** 现有 Go Run 受权入口只接受非流式模型调用。首个接线用 SDK 的 `generateText` 取完整响应，再生成 Pi 所需的结束事件和工具调用。支持供应商增量、取消和可信用量的线路通过验收后，才启用 `streamText` 并标记真实增量。适配测试验证工具调用 ID 与结果匹配、一次工具提议只执行一次、取消信号到达上游、错误终态以及缺失用量时待核对。由授权网关控制尝试次数和预算，关闭 SDK 层自动重试，避免与宿主重试叠加。[Vercel AI SDK 的完整与增量响应](https://ai-sdk.dev/docs/ai-sdk-core/generating-text) · [Go 受权入口](../../../backend/internal/agent/adapter/http/llm_gateway.go)
+**当前协议与验收。** 现有 Go Run 受权入口只接受非流式模型调用。首个接线用 SDK 的 `generateText` 取完整响应，再生成 Pi 所需的结束事件和工具调用。支持供应商增量、取消和可信用量的线路通过验收后，才启用 `streamText` 并标记真实增量。适配测试验证工具调用 ID 与结果匹配、一次工具提议只执行一次、取消信号到达上游、错误终态以及缺失用量时待核对。由授权网关控制尝试次数和预算，关闭 SDK 层自动重试，避免与宿主重试叠加。[Vercel AI SDK 的完整与增量响应](https://ai-sdk.dev/docs/ai-sdk-core/generating-text) · [Go 受权入口](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/agent/adapter/http/llm_gateway.go)
 
 异步媒体由 Activity 按稳定操作身份提交。Go 接收供应商回调并保存回执，通知 Temporal。Workflow 等待消息或持久计时器，计时到期才派短 Activity 按原任务查状态；等待期间释放 Worker 槽位。
 
@@ -234,11 +263,11 @@ flowchart LR
 
 #### 7.6 Pi 多 Agent 编排、记忆与声明式 Skill
 
-**自由创作。** Producer 通过 Pi Agent 循环读取用户选区和项目摘要。一次明确的抽取任务可单次调用同一 Vercel AI SDK 网关。需要分工时，宿主创建子角色，把原 Run、任务目的、已准证据、所选 Skill 和工具交集交给该专家。每个角色只能使用本次授予的能力。子角色提交结构化产物、证据位置和明确的不足项，Producer 汇总成用户可审阅的结果。父子调用共用授权预算，取消信号传递到进行中的模型与工具调用。
+**自由创作。** Producer 通过 Pi Agent 循环读取当轮输入和获准的参考。存在画布选区或项目证据时，按范围读取相应快照。一次明确的抽取任务可单次调用同一 Vercel AI SDK 网关。需要分工时，宿主创建子角色，把原 Run、任务目的、已准证据、所选 Skill 和工具交集交给该专家。每个角色只能使用本次授予的能力。子角色提交结构化产物、证据位置和明确的不足项，Producer 汇总成用户可审阅的结果。父子调用共用授权预算，取消信号传递到进行中的模型与工具调用。
 
 **可编辑流程。** 创作者可编辑有向无环图。受理时校验节点、连线、Skill 和条件，固定流程定义与来源修订。Temporal Workflow 按冻结依赖调度就绪节点。一个节点只读取显式连入的产物，按连线声明决定输入顺序。模型角色使用 Pi。控制图的分支、定时和等待可确定性重放，报价及画布提交经 Activity 取得业务回执。节点成功后保存输出及目标引用。节点失败时显示出错阶段及已交付产物，后继节点等待处理。
 
-**记忆与项目事实。** 织光按本节定义装配会话、任务约束和受权证据。Go 负责项目事实、权限与业务修订。MCP 返回的画布视图裁剪至既有的 40 KB 上限，截断标记和 JSON Pointer 支持继续读取。局部写入携带 `expectedRevision` 和 `operationId`。宿主可承接同轮已确认的局部变更。遇到外部改稿应回读目标并展示差异。[项目知识与跨集评估](50-创作项目知识库设计.md)
+**记忆与项目事实。** 织光按本节定义装配会话、任务约束和受权证据。Go 负责项目事实、权限与业务修订。Agent 按预算裁剪读模型，截断字段应指向可继续读取的位置。正式画布写入按工具实际 schema 传参。`canvas_commands` 传 `expected_revision`，可加 `expected_commit_seq`，业务调用身份由宿主和 Go 绑定。遇到外部改稿应回读目标并展示差异。[画布命令](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/canvas_commands.go) · [项目知识与跨集评估](50-创作项目知识库设计.md)
 
 **Skill 装配。** 织光解析 `SKILL.md` 和静态附件，保存正文、摘要、来源及允许的工具绑定。实际工具取角色、Skill、流程阶段、当前项目授权的交集。适配器把已获准的 Go MCP 工具映射为 Pi 可调用的工具，将结果和原回执映射回节点。模型按需读取绑定的资料，第三方只能公开发布声明式资源。
 
@@ -360,7 +389,7 @@ services:
 
 ##### 会话来源与可写作品
 
-Go 保留发起会话的项目、空间和创作者身份。团队来源的私有创作用作者个人空间的独立项目承载作品；显式选择现有团队画布时，作品目标是所选画布。会话回执必须包含本次已授权的绑定，重复创建使用相同目标。客户端凭 `canvas_id` 调用定位接口，取得当前可访问的作品项目和空间。
+Go 保留来源项目、空间、创作者和会话身份。生成区域的会话可以只承载答复或媒体结果。选择创建个人画布时，团队来源的私有画布归作者个人空间的独立项目。选择已有团队画布时，目标为所选画布。工作室按本轮产物绑定项目剧本、制作资产或授权的制作画布。需要画布的回执包含已核实的绑定，重复创建取得相同目标。客户端凭 `canvas_id` 定位实际作品项目和空间。
 
 项目知识、执行授权和付款归属均来自发起会话的空间。写入卡片或提交 Yjs 命令时，Go 在提交事务中复核授权与目标。团队成员资格撤销后，原会话和来源读取失效；个人画布的访问取决于作品自身的权限。实时共享、交付工程副本与跨空间实际扣费分别验收。[私有入口验收记录](../plan/44-AI短剧制作多Agent编排执行计划.md#私有创作入口验收记录)
 
@@ -386,7 +415,7 @@ Go 保留发起会话的项目、空间和创作者身份。团队来源的私�
 
 #### 7.11 首期普通画布运行合同
 
-[SRC-AGV2-05](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-05) 确认先完成 Seedance 真实接入，再以普通画布单镜验收 Agent。Pi 在 Node 服务内执行角色和受控工具。Go 负责业务授权、模型发布、钱包及画布写入。以下流程是首期产品合同。
+[SRC-AGV2-05](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-05) 确认先完成 Seedance 真实接入，再以普通画布单镜验收 Agent。Pi 在 Node 服务内执行角色和受控工具。Go 负责业务授权、模型发布、钱包及画布写入。以下流程用于验证这一普通画布单镜场景。其他入口根据各自的[输入输出](#agent-entry-organization)验收。
 
 | 环节 | 运行职责 |
 | --- | --- |
@@ -398,9 +427,48 @@ Go 保留发起会话的项目、空间和创作者身份。团队来源的私�
 
 迁移前的 Producer 通过现有非流式受权入口调用模型并推送持久运行事件。Pi 首次接入按 §7.4 核验实际协议，模型 Token 增量单独联验。短剧六阶段的定义和隔离恢复可复用同一资源发布与审批合同，生产阶段执行器仍需接入。[计费合同](36-创作积分账户与权益设计.md) · [普通画布验收](../plan/31-对话工作台与参考输入一致性实施计划.md#t-conv-24)
 
+<a id="agent-production-contract"></a>
+
+#### 7.12 生产运行与交付合同（本次改造目标）
+
+三个入口按[入口运行设计](#agent-entry-organization)复用同一受理与恢复过程。下表第 4 步适用于请求写画布，第 5 步适用于请求收费制作。纯问答持久化答复即可，项目剧本与资产等其他产物由对应的 Go 业务模块交付。
+
+**一份能力定义完成从发现到交付的装配。** 在现有 `agent/capabilities/<id>/domain.json` 增加版本化的产物定义与宿主交付方式，随官方包发布自编 Skill、静态资料和实例。每个产物声明结构、所需来源和写入对象、是否必交、使用哪个已登记的宿主业务动作、成功回执应包含哪些字段。宿主实现有限的类型校验与交付动作，包只能选择已支持项。复用现有项目目录公开能力、输入要求、交付说明及不可用原因。新镜像的验收从默认配置和已发布包开始。测试夹具、运维临时挂载或开发者手选三个旧 Skill 只可用于回归。[运行资源](#agent-resource-layout) · [镜像默认能力](https://github.com/StephenQiu30/glowloom/tree/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/capabilities) · [调研依据](../research/15-Drawcast与火宝短剧的Agent画布接入调研.md)
+
+| 次序与所有者 | 接口、持久信息与后继动作 |
+| --- | --- |
+| 1. 前端提交意图，Go 核实目标 | 首页生成区的 Agent 模式、无限画布 Agent 和短剧工作室复用项目下的 `agent/skills`、`agent/sessions` 与 `agent/sessions/{sid}/runs`。前端提交稳定请求 ID、意图、所选资料及版本、期望产物和按需选择的目标。Go 核实身份、来源项目、可读范围、目标归属、预算与会话执行修订。已有画布明确绑定。用户从画布入口启动，或明确要求将结果交付为可编辑画布时，按原请求创建或复用目标。纯会话可以无画布。原请求重试返回原会话、运行及已受理的交付目标。[公共入口](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/agent/adapter/http/public.go) · [短剧工作室](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/frontend/src/app/short-drama/drama-project.tsx) |
+| 2. Agent 冻结能力，Go 受理交付义务 | 扩展现有运行 manifest 与 Go `GoalContract`。Go 保存本轮目标、目标作品及逐项交付义务；Node 保存对应的目标摘要、领域版本、Skill/附件/Prompt 摘要、模型发布和交付合同版本。受理响应丢失后，按原请求查提交。包版本或目标摘要不一致时返回具体原因。旧运行继续使用受理时的合同。数据库变更只维护权威 schema，历史运行可用其原合同解读。[目标合同](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/agent/domain/goal.go) · [运行存储](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/sessions/store.ts) |
+| 3. 宿主校验工具，Pi 产出候选 | Node 以运行服务身份连接 Go 的 `/internal/agent-mcp`，核验必需工具的名称、参数 schema、副作用、角色与本次 grant。缺少写入执行器时向创作者报告该目标不可用。可选的读依赖仅在本轮允许部分交付时略过并标明缺项。Pi 及专家只获得交集内的工具。专家以冻结的产物结构返回候选及原文位置。模型结果先持久化，随后进入正式交付。专家无需持有宿主写入或扣费权限。[MCP 装配](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent.go) · [权限筛选](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/pi/producer.ts) |
+| 4. 宿主交付候选，Go 原子写回 | 草稿追加沿 `canvas_append_drafts`，依赖现场的编辑先经 `canvas_snapshot`，再经 `canvas_commands`。把对名称的分支改为按产物合同选择写回，并扩展 Go 回执，返回目标画布、提交修订/序号、各候选与稳定节点 ID 的对应和可重查的操作身份。叙事镜头与采用版本属于业务对象，节点和显示顺序分别引用它。Canvas 只计算变更，Go 在检查权限和预期版本后，同事务提交协作变更、身份绑定及回执。Node 收到回执后才投影“已写入”，前端按实际 ID 打开节点。[草稿写入](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/canvas_drafts.go) · [正式命令](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/canvas_commands.go) |
+| 5. 制作人选择镜头，Go 冻结报价 | 领域包声明准备媒体清单的能力，宿主从正式镜头、素材版本、参数与模型发布组装报价。沿 `operation_quote/propose/confirm/task` 或对应批量工具进入 Go 审批。明确显示每项及总额。用户改稿、增项或改规格后重新确认。批准后由受权宿主执行原操作；领域专家只提交候选。跨进程等待由 Temporal 处理。供应商异步返回真实资产后回填候选，作者采用某一版后进入时间线。[单项制作](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/creation.go) · [批量制作](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/batch_creation.go) · [审批工作流](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/temporal/workflows.ts) |
+| 6. Go 核验逐项回执，Node 和前端投影 | 扩展现有业务完成计算，按同一目标、来源及版本匹配必交项目。单镜继续使用 `shot_delivery` 业务回执。多镜按采用的镜头集合、顺序和时间线修订校验，查找每种请求的导出工件。Go 记录缺项及原因并提供原回执查询；Node 以事件游标续传。查看、重试和采用都以原对象身份为入口。[完成核对](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/goal_completion.go) · [单镜交付](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/shot_delivery.go) · [原导出任务](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/exports.go) |
+
+**身份和幂等。** 宿主在第一次产生副作用前持久化本阶段操作身份、源运行、候选、目标、预期修订及输入摘要。重启、Worker 竞争、断线和“恢复”复用该身份。Go 同键同参返回原回执，同键换参返回冲突。作者发起一次新重拍或采用新的候选时另建操作，保留原镜头与先前版本。已提交但通知中断时按原业务回执补投影。选定镜头的文字、画布位置、引用或采用版本已被人工修改时，提交端逐项核验受影响字段和版本，重读原稿与改动供选择。[原子业务执行](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/app/agent/wiring.go)
+
+**MCP 回执如何升级。** 当前 Go 把正式工具结果编码在一个文本内容块中，Node 草稿写入器检查 `isError`，解析 JSON 后保留 `written/reused` 与画布 ID。Go 先保存逐镜映射和修订，再返回带版本的回执。Node 校验请求目标、数量和每项映射后才更新作品状态。若协商版本支持，可按工具的 `outputSchema` 返回 `structuredContent`，并保留同一份 JSON 文本供现有客户端读取。缺项、格式不符或只有传输成功时，按原操作查证。[Go MCP 工具处理](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/backend/internal/agent/adapter/http/mcp.go#L122-L144) · [Node 草稿回执解析](https://github.com/StephenQiu30/glowloom/blob/5e6433f819ec038a81319194d365b1028cc8ac3f/agent/src/sessions/canvas-drafts.ts#L71-L137) · [MCP 工具结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+**短剧工作室的一次三镜交接。** 此处只演示短剧的分镜阶段。其余入口的输入、结果与交接见[入口运行设计](#agent-entry-organization)。下表用示例值说明各方要交换的数据。具体字段在既有运行和回执协议中扩充。
+
+| 谁交给谁 | 「站台告别」中的一笔记录 | 如何使用 |
+| --- | --- | --- |
+| 工作室 → Go → Agent | 作者选择剧本修订 S4 中的一场，要求三张文字分镜。Go 受理请求 R，确定目标画布 C。受理记录保留来源范围、交付数量、权限及选定能力版本 | 工作室按 R 查询原运行，默认媒体派发数为零 |
+| Pi → 宿主 → Go | Pi 给出三个仅在本次候选中有效的键。第二项描述红车票，并提供原句范围、对白与景别。宿主核对结构、镜数和来源，按已保存的原操作 W 提交 | Go 分配业务身份。第二项在 W 的逐项回执中对应镜头 H2、节点 N2 和内容修订 V1。首次落卡就要保存该映射 |
+| Go → 工作室／画布 | 工作室按 C、N2 定位，画布按 H2、V1 打开镜头字段。作者先改对白得到 V2，再要求只改景别 | 分歧时读取当前值并显示差异。采用新景别仍关联 H2、N2。W 的响应丢失时查询 W 取回原三行回执 |
+
+**运行结束与作品状态分别记录。** 纯问答以可阅读的答复完成。用户要求可编辑卡片时，每项必须有 Go 写回回执及可定位节点。需要采用的媒体先显示“待采用”。需要成片与工程时，两个原任务必须各有可读工件并对应同一目标时间线。模型输出不合结构、待授权、回执未知或只交付部分时，显示具体缺项与恢复入口。旧客户端仍可读取运行状态、消息和游标；新客户端按同一快照读取逐项目标状态。收到 `run.completed` 只描述本次执行，前端展示作品完成时必须检查交付状态。
+
+**切换与分工。** 首个付费前阶段以随镜像发布的领域包贯通“一场三镜”，再把已有三种内置草稿 Skill 的选取转换到同一交付合同。仅为已受理旧运行保留旧格式解析与原回执读取，待其收尾再移除名称分支。已有画布图和固定工作流使用同一宿主写回，Mastra 管辖的在途运行由原所有者收尾。Temporal 维护长流程的等待和续跑，Go 保留业务、素材、报价和钱包事实。当前使用已有 Go 网关派发；如实施 [SRC-AGV2-06 的网关所有权切换](#ai-runtime-ownership-review)，按新请求单独切换并核对在途单据。分镜包联验可与这项网关迁移独立进行。
+
 ## 5. 异常、风险与恢复
 
-撤权先排除证据和旧摘要，重试核对原审批和业务回执。过长上下文缩小装配范围。业务动作按原身份恢复，不能重复派发或收费。
+| 中断点 | 状态、恢复责任和禁止重复的操作 |
+| --- | --- |
+| 输入授权撤回或领域依赖丢失 | Go 与 Node 分别复核业务 grant、包和工具，停止新增副作用。前端显示受影响阶段。已交付结果按当前作品权限读取。 |
+| 领域输出无效或必交卡片不齐 | 宿主记录缺失路径，允许在本轮预算内修正。用尽预算则保留已有候选并请求处理。已有有效候选和已定位的节点可继续读取。 |
+| Go 已写画布，Node 尚未收到响应 | Node 按同一操作身份查 Go。已接受则恢复原节点与修订，确证未提交才重试。并发改写同一字段时，向用户展示当前值与候选。 |
+| 审批已持久化、活动中断、供应商响应丢失 | Temporal 恢复后先取 Go 的原批准、冻结项与业务任务。存在上游任务则轮询或继续下载。曾发出但身份不明的操作保持待核，由对账确定。用户取消会停止未派发项，已受理项沿原任务核对实际费用。 |
+| 部分资产归档或仅一种导出成功 | Go 保存逐项交付及缺项。宿主恢复绑定或重取缺少的导出。保持已采用镜头、剪辑修订及已完成工件。 |
 
 ## 6. 技术验证
 
@@ -409,6 +477,8 @@ Go 保留发起会话的项目、空间和创作者身份。团队来源的私�
 ### 8. 实施与验收
 
 #### 8.1 技术验收条件
+
+先在默认镜像、正式页面和隔离业务库分入口联验。生成区域须能无画布答复、继续对话并显式交接所选结果。普通图片和视频沿原生成路径受理，核对没有新增 Agent Run。无限画布覆盖新建空画布零次模型调用、带词新建只生成一张画布及一次首轮、重开已有画布并只改指定节点。短剧工作室用固定模型检验同场三镜的项目归属、完整创建、双向定位、并发手改及回执丢失后的恢复。换真实文本模型验证创作质量，再用获准的单镜真实媒体核对费用、原单恢复与采用，最后验证多镜整体交付以及工程回开。每一阶段记录镜像与内容摘要、原运行、操作与作品 ID、写入及查询回执。早期的单元测试或单镜实测只计入对应范围。[生产运行合同](#agent-production-contract) · [产品验收](../prd/34-Agent服务架构重构与技术选型.md) · [短剧联验](../plan/44-AI短剧制作多Agent编排执行计划.md)
 
 1. **Pi 与模型网关接入。** 正常创作入口由 Pi 运行角色循环并经 Vercel AI SDK 调用模型。轨迹可定位父子角色、每次模型尝试、工具和实际成果。在途运行与回执核对完成、新长流程通过 Temporal 重放和回执核对后，再退役已排空的 Mastra 执行路径。`runtime.proto` 与公开业务路径保持同一语义。
 2. **数据与恢复。** 受限 `agent` 角色可在无运行时 DDL 的前提下运行。验证同一会话、项目、镜头、批准、钱包回执和画布记录在迁移前后保持身份。分别中断审批已提交但消息未送达、Activity 派发已受理但未返回、素材已入库待绑镜三个位置；让两个 Worker 竞争同一重试、发送重复或早到消息，并用下一版 Worker 回放旧历史。核对一次派发、一次有效钱包核销和一个画布绑定，记录恢复耗时、人工接管及多集并行吞吐。

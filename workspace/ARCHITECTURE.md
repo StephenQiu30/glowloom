@@ -64,20 +64,23 @@ PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/sch
 ## 5. 关键链路
 
 1. **项目与画布。** 浏览器经前端同源入口发起业务请求或协作连接；Go 验证会话、空间和项目。协作候选经 Canvas 计算后由 Go 核对修订、持久化并广播。
-2. **Agent 创作。** Go 受理请求并签发运行权限，经 gRPC 启动 Agent。Agent 使用内部 MCP 读取业务证据，或经 AI 网关选择模型、进行费用准入及结算。创作候选经业务采纳流程形成正式项目版本。
+2. **Agent 创作。** Go 受理请求并签发运行权限，经 gRPC 启动 Agent。Agent 使用内部 MCP 读取业务证据，或经 AI 网关选择模型、进行费用准入及结算。当前仅部分入口能写入草稿或处理单项业务回执。正式接入要求从同一运行追到可定位的画布节点、采用版本和请求的交付物。[生产运行与交付合同](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)
 3. **资料查询。** 现有 Agent 工具查询当前项目证据并带回来源、版本和定位。拟新增项目知识库面板和资料管理流程，复用同一 Go 检索及权限边界。
 
 <a id="creative-agent-architecture"></a>
 
 ### 5.1 通用创作服务的目标架构
 
-通用主 Agent 对用户的目标和最终交付负责。领域包声明适用任务、输入、可加载的 Skill、可委派的专家及返回的产物。短剧工作室可以直接收剧本、创作意图、待转绘原片或电商素材；商品广告可收 SKU、已批准卖点和包装版本。各领域把输入绑定到同一项目、选区与作品修订，主 Agent 因而可以统一处理接续、审批、局部修改和交付。[产品边界](./content/design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md#domain-extension-contract)
+先确定入口和交付位置。通用创作中的生成区将答复和素材带回本次会话，无限画布把咨询留在侧栏、把受权修改落到用户打开或新建的画布。短剧工作室把剧本、设定、分镜、采用版本及导出件带回同一部短剧。三处共用一个主 Agent，按请求的输入和交付物加载能力。领域包给出方法、专家和所需工具。普通生成和空白新建沿各自业务入口执行。[三入口输入输出](./content/design/24-产品总览与交付边界设计.md#agent-entry-io) · [服务组织](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-entry-organization) · [产品边界](./content/design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md#domain-extension-contract)
 
-创作者可以直接解析剧本、评一张分镜，或选定 Skill 生成素材，也可以把这些动作连接成流程。每次创作自动使用或新建作者的私有画布。业务后端、Agent 服务和协作计算沿用 §3 的部署边界。下图展示目标职责。Glowloom 自有接口按业务命名，客户端共用一个合同。Agent 服务统一采用 Pi。主 Agent 和专家由 `pi-agent-core` 决定下一步并执行受权工具。每次模型请求交给织光 Agent 网关，由 Vercel AI SDK 的 Provider 发起单次调用。需要跨请求等待、定时或中断后续跑的创作流程由 Temporal 调度。Worker 在 Activity 中调用 Pi、模型网关或已授权的业务命令。Temporal 保留执行历史，业务 PostgreSQL 保存创作记录、审批、操作回执及面向用户的进度。现有 Mastra 运行由原执行者收尾。Mastra 的工作流适配器、评分器与工具库分别评估。完整组件与一致性约定见[Agent 技术选型](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。[运行时网关分工](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [Pi 能力与服务分工](./content/research/01-Agent服务架构与技术选型调研.md#parse-harness-trial) · [BeefTV 源码与服务接入对照](./content/research/01-Agent服务架构与技术选型调研.md#beeftv-service-integration)
+**短剧领域的首个贯通案例。** 短剧工作室受理一场三镜时，Go 冻结作品目标与应交付的镜头，Agent 宿主解析候选并调用已授权的画布动作，编辑器通过回执打开每张卡。文字修改、媒体生成、采用及导出各自返回同一作品下可追溯的结果。先验收默认发布环境下的三张卡，再依次开放单镜返工、单镜付费和同版成片与工程。[通用平台实施](./content/plan/43-Agent服务Pi架构重构执行计划.md#agent-integration-rollout) · [短剧领域设计](./content/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md#drama-production-contract) · [作品验收批次](./content/plan/44-AI短剧制作多Agent编排执行计划.md#short-drama-delivery-slices)
+
+创作者可以直接解析剧本、评一张分镜，或选定 Skill 生成素材，也可以把这些动作连接成流程。需要独立交付画布时复用或新建作者的私有画布。已有画布按当前权限写回，生成区咨询按会话交付，工作室按短剧项目交付。业务后端、Agent 服务和协作计算沿用 §3 的部署边界。下图展示目标职责。Glowloom 自有接口按业务命名，客户端共用一个合同。Agent 服务统一采用 Pi。主 Agent 和专家由 `pi-agent-core` 决定下一步并执行受权工具。每次模型请求交给织光 Agent 网关，由 Vercel AI SDK 的 Provider 发起单次调用。需要跨请求等待、定时或中断后续跑的创作流程由 Temporal 调度。Worker 在 Activity 中调用 Pi、模型网关或已授权的业务命令。Temporal 保留执行历史，业务 PostgreSQL 保存创作记录、审批、操作回执及面向用户的进度。现有 Mastra 运行由原执行者收尾。Mastra 的工作流适配器、评分器与工具库分别评估。完整组件与一致性约定见[Agent 技术选型](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。[运行时网关分工](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [Pi 能力与服务分工](./content/research/01-Agent服务架构与技术选型调研.md#parse-harness-trial) · [BeefTV 源码与服务接入对照](./content/research/01-Agent服务架构与技术选型调研.md#beeftv-service-integration)
 
 ```mermaid
 flowchart TB
-  UI["创作者 · 对话、单项工具、可编辑流程、私有画布"]
+  UI["生成区 Agent · 无限画布 Agent · 短剧工作室"]
+  Direct["直接生成、空白新建或重开"]
   subgraph Business["Go 业务后端"]
     API["公开 API · 身份、项目、运行授权"]
     Project["创作业务 · 作品版本、项目证据、画布修订"]
@@ -92,7 +95,8 @@ flowchart TB
     Tools["受权工具 · 来源读取、提交候选、请求执行"]
     Gateway["织光 Agent 网关 · Vercel AI SDK 模型调用 / 异步媒体适配"]
   end
-  UI <-->|"请求、进度、协作更新"| API
+  Direct -->|"生成任务或画布命令"| API
+  UI <-->|"输入、目标与逐项回执"| API
   API --> Project
   API -->|"gRPC · 请求或已核准的决定"| Intake
   Intake -->|"直接推理"| Task
@@ -116,7 +120,7 @@ flowchart TB
 
 **节点如何执行。** 创作者点「解析本集」可以直接启动一个节点；自由提问由主 Agent 按需委派。提交可编辑流程后固定节点、连线、Skill 和输入修订。Temporal 调度就绪步骤，Activity 写回产物引用和回执，重试使用原操作身份。主 Agent 给专家任务、可读版本、必要证据、工具范围和预算，各专家共享有权访问的项目事实，分别保留各自的任务上下文。系统预设和第三方自助公开发布的声明式 Skill 都按版本装配；作者可手选或接受推荐。工具来自平台登记的能力，并在执行时与用户及项目权限取交集。短剧的资产、分镜和审片 Skill 构成首个领域模板。[Agent 编排设计](./content/design/48-Agent服务Pi架构与技术选型设计.md) · [公开 Skill 复用依据](./content/research/02-短剧开源Skill套件接入调研.md)
 
-**什么会写入作品。** 建议每个节点交付可校验的候选成果，随附成果类型、运行与节点、来源版本、证据位置和目标画布对象。Go 验证权限与预期修订，按稳定操作身份写入画布并返回修订号。重试可找回原卡片，局部更新保留创作者已有布局。显式采纳产生正式作品修订。分享参照 BeefTV 的工程交接体验，由织光独立实现导出和导入。接收者获得可编辑副本，可分享的素材与引用按权限重新绑定。付费生成前展示可编辑的提示词、参考素材、参数、任务清单与报价；一次确认可覆盖明确列出的多个任务。超出已批内容的新任务或重抽另行确认。[画布与分享基线](./content/research/03-短剧制作平台源码与发行包对照调研.md) · [费用与确认](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
+**什么会写入作品。** 创作节点按本轮约定交付可校验的候选成果，随附成果类型、运行与节点、来源版本、证据位置和目标画布对象。Go 验证权限与预期修订，按稳定操作身份写入画布并返回修订号。重试可找回原卡片，局部更新保留创作者已有布局。显式采纳产生正式作品修订。分享参照 BeefTV 的工程交接体验，由织光独立实现导出和导入。接收者获得可编辑副本，可分享的素材与引用按权限重新绑定。付费生成前展示可编辑的提示词、参考素材、参数、任务清单与报价；一次确认可覆盖明确列出的多个任务。超出已批内容的新任务或重抽另行确认。[画布与分享基线](./content/research/03-短剧制作平台源码与发行包对照调研.md) · [费用与确认](./content/design/48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)
 
 **一次跨集评审。** 分集解析先保存首次输出。Go 按项目整理人物、道具、事件和关系，每条保留适用集场、原文、版本、可见范围与确认状态。选中第四集第七镜询问「戒指刻字是否提前揭示」时，只读评审 Agent 通过项目证据工具回读该镜和第六集首次揭示安排。若第四集只写「戒面特写」，在镜头旁标「朝向待核」；若分镜明确写「内圈刻字可读」，则展示两处依据及调整角度的候选改文。创作者展开能回到原文，接受改文后按新镜头版本复评。第六集未获授权时，返回可判断的范围和缺少的依据。[跨集评审 SOP](./content/design/50-创作项目知识库设计.md#episode-agent-rag)
 
