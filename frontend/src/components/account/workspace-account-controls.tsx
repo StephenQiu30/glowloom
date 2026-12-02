@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Bell } from "lucide-react";
 import { AccountToolbarItems } from "@/components/account/account-toolbar-items";
 import { AccountLogoutDialog } from "@/components/account/account-logout-dialog";
@@ -10,16 +10,18 @@ import { useCreditWallet } from "@/components/billing/use-credit-wallet";
 import { useNotificationCenter } from "@/components/notifications/notification-center";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
-export function CanvasAccountControls({
+export function WorkspaceAccountControls({
   scopeID,
   compact,
   canNavigate,
   onHome,
+  menuItems,
 }: {
   scopeID: string;
   compact: boolean;
   canNavigate: boolean;
   onHome: () => void;
+  menuItems?: ReactNode;
 }) {
   const session = useOptionalSession();
   const [logout, setLogout] = useState(false);
@@ -35,7 +37,14 @@ export function CanvasAccountControls({
         compact={compact}
         canNavigate={canNavigate}
         utilityItems={
-          compact ? <CanvasAccountUtilities scopeID={scopeID} /> : undefined
+          compact ? (
+            <>
+              <WorkspaceAccountUtilities scopeID={scopeID} />
+              {menuItems}
+            </>
+          ) : (
+            menuItems
+          )
         }
         onLogout={() => setLogout(true)}
       />
@@ -48,7 +57,7 @@ export function CanvasAccountControls({
   );
 }
 
-function CanvasAccountUtilities({ scopeID }: { scopeID: string }) {
+function WorkspaceAccountUtilities({ scopeID }: { scopeID: string }) {
   const center = useNotificationCenter();
   const { data, isLoading, error } = useCreditWallet(
     undefined,

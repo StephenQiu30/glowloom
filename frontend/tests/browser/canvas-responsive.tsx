@@ -11,7 +11,7 @@ import { Toaster } from "@/components/feedback/toaster";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { ReferenceLibrary } from "@/components/media/reference-library";
-import { CanvasAccountControls } from "@/components/canvas/canvas-account-controls";
+import { WorkspaceAccountControls } from "@/components/account/workspace-account-controls";
 import { NotificationProvider } from "@/components/notifications/notification-provider";
 import { RequestError } from "@/lib/request";
 import { ProjectAssetDialog } from "@/components/media/project-asset-dialog";
@@ -279,7 +279,7 @@ function Fixture() {
                               onRenameProject={() => {}}
                               onDeleteProject={() => {}}
                               renderAccount={(compact) => (
-                                <CanvasAccountControls
+                                <WorkspaceAccountControls
                                   scopeID={scopeID}
                                   compact={compact}
                                   canNavigate={!syncing}

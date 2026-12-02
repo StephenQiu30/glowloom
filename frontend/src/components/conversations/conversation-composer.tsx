@@ -83,7 +83,7 @@ export function ConversationComposer({
   projectSetting,
   welcome = false,
   compactEntry = false,
-  canvasPanel = false,
+  panel = false,
   initialSkillsOpen = false,
   homeGeneration = false,
   textReference,
@@ -99,7 +99,7 @@ export function ConversationComposer({
   projectSetting?: ReactNode;
   welcome?: boolean;
   compactEntry?: boolean | "landing";
-  canvasPanel?: boolean;
+  panel?: boolean;
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
   textReference?: DraftTextReference;
@@ -350,7 +350,7 @@ export function ConversationComposer({
             placeholder={
               textReference
                 ? "输入想法，或用 @ 引用素材"
-                : canvasPanel
+                : panel
                   ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                   : compactEntry
                     ? "输入想法、剧本或上传参考"
@@ -359,7 +359,9 @@ export function ConversationComposer({
                       : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
             }
             placeholderContent={
-              inlineReferences && compactEntry !== "landing" ? undefined : (
+              inlineReferences &&
+              compactEntry !== "landing" &&
+              !panel ? undefined : (
                 <>
                   {homeGeneration
                     ? "输入想法、剧本或参考，用 "
@@ -429,7 +431,7 @@ export function ConversationComposer({
         role="group"
       >
         {inlineReferences && referenceControls}
-        {inlineReferences && !canvasPanel && modelPicker}
+        {inlineReferences && !panel && modelPicker}
         {headerActions ?? (
           <span
             className="flex h-(--toolbar-control-size) items-center gap-1.5 rounded-lg bg-accent/60 px-2.5 text-sm font-medium text-foreground"
@@ -452,7 +454,7 @@ export function ConversationComposer({
               <span
                 className={cn(
                   "max-sm:sr-only",
-                  (textReference || canvasPanel) && "sr-only",
+                  (textReference || panel) && "sr-only",
                 )}
               >
                 创作设置
@@ -501,7 +503,7 @@ export function ConversationComposer({
               size="sm"
             >
               <WandSparkles aria-hidden="true" />
-              <span className={canvasPanel ? "sr-only" : "max-sm:sr-only"}>
+              <span className={panel ? "sr-only" : "max-sm:sr-only"}>
                 技能与专家
                 {c.settings.skills.length ? ` ${c.settings.skills.length}` : ""}
               </span>
@@ -627,7 +629,7 @@ export function ConversationComposer({
             ) : null}
           </ComposerPopoverContent>
         </Popover>
-        {(!inlineReferences || canvasPanel) && (
+        {(!inlineReferences || panel) && (
           <ComposerToolbarButton
             type="button"
             variant="ghost"
@@ -646,7 +648,7 @@ export function ConversationComposer({
           className="ml-auto max-w-full shrink-0"
         >
           <span className="sr-only">对话模型</span>
-          {(!inlineReferences || canvasPanel) && modelPicker}
+          {(!inlineReferences || panel) && modelPicker}
           <ComposerToolbarButton
             type="button"
             variant="default"

@@ -37,6 +37,30 @@
 [data-slot="tabs-list"][data-variant="line"] [data-slot="tabs-trigger"] {
   @apply px-3 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) max-md:min-h-11;
 }
+[data-variant="pill"][data-slot="tabs-list"] > [data-slot="tabs-trigger"] {
+  min-height: var(--ui-control-size-default);
+  padding-inline: var(--secondary-tab-padding-inline);
+  border: 0;
+  border-radius: 9999px;
+  font-size: var(--ui-text-control);
+  line-height: var(--ui-leading-section);
+  color: color-mix(in srgb, var(--foreground) 70%, transparent);
+  background-color: transparent;
+  transition:
+    color var(--ui-motion-duration-layout),
+    background-color var(--ui-motion-duration-layout);
+}
+[data-variant="pill"][data-slot="tabs-list"] > [data-state="active"] {
+  color: var(--foreground);
+  background-color: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+@media (hover: hover) {
+  [data-variant="pill"][data-slot="tabs-list"]
+    > [data-slot="tabs-trigger"]:hover {
+    color: var(--foreground);
+    background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+}
 [data-slot="select-trigger"] {
   max-width: 100%;
   min-width: 0;

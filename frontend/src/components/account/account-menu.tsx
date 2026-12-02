@@ -17,7 +17,8 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { AccountAvatar } from "./account-avatar";
+import { BoundAvatar } from "./avatar-editor";
+import { getMyAvatar } from "@/api/media";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
   ThemeMenuItems,
@@ -200,11 +201,16 @@ export function AccountMenu({
           data-size={variant === "outline" ? undefined : "toolbar-icon"}
           className={variant === "outline" ? "max-md:size-11" : "rounded-md"}
           aria-label="账号菜单"
-          data-notification-trigger={utilityItems ? "" : undefined}
+          data-notification-trigger={compact && utilityItems ? "" : undefined}
           disabled={disabled}
           title={name}
         >
-          <AccountAvatar size="sm" />
+          <BoundAvatar
+            size="toolbar"
+            assetID={actor.avatar_asset_id}
+            label={name}
+            load={(signal) => getMyAvatar({ signal })}
+          />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -263,7 +269,12 @@ export function AccountMenu({
                 label="个人空间"
                 className="min-h-16 gap-3 rounded-lg px-3 py-2.5"
               >
-                <AccountAvatar className="size-9" />
+                <BoundAvatar
+                  size="menu"
+                  assetID={actor.avatar_asset_id}
+                  label={name}
+                  load={(signal) => getMyAvatar({ signal })}
+                />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate font-medium" title={name}>
                     {name}

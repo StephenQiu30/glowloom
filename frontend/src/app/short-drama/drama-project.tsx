@@ -13,11 +13,14 @@ import {
   FolderClosed,
   SquarePlay,
   Clapperboard,
-  PanelRightClose,
   PanelRightOpen,
   List,
   LayoutDashboard,
 } from "lucide-react";
+import { useConversationContext } from "@/components/conversations/conversation-context";
+import { DramaWorkspaceLayout } from "./drama-workspace-layout";
+import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
+import { MarkdownContent } from "@/components/canvas-editor/runtime/components/editor/markdown-content";
 import { BrandMark } from "@/components/brand/brand";
 import { useIsMobile } from "@/hooks/use-mobile";
 import styles from "./project-workspace.module.css";
@@ -29,12 +32,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardAction } from "@/components/ui/card";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Textarea } from "@/components/ui/textarea";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   Sidebar,
@@ -168,7 +166,9 @@ function ProjectWorkspace({
   initialVideo,
 }: ProjectProps) {
   const content = useRef<HTMLDivElement>(null);
-  const assistantTrigger = useRef<HTMLButtonElement>(null);
+  const conversationMemory = useConversationContext();
+  const scriptViewport = useRef<HTMLDivElement>(null);
+  const [conversationTitle, setConversationTitle] = useState<string>();
   const isMobile = useIsMobile();
   const [studioInput] = useState(() => restoreStudioInput(owner, projectID));
   const [chooseSkill, setChooseSkill] = useState(
@@ -199,10 +199,16 @@ function ProjectWorkspace({
   }
   const [tab, setTab] = useState(initialTab);
   const stage = tab === "create" ? "script" : tab === "video" ? "edit" : tab;
-  const [assetView, setAssetView] = useState<"canvas" | "list">("canvas");
+  const [assetView, setAssetView] = useState<"canvas" | "list">(
+    initialNode ? "canvas" : "list",
+  );
   const [scriptSection, setScriptSection] = useState<ScriptSection>(
     studioInput?.kind === "upload" || initialExcerpt ? "剧本正文" : "故事设定",
   );
+  function openScriptSection(section: ScriptSection) {
+    setScriptSection(section);
+    scriptViewport.current?.scrollTo({ top: 0 });
+  }
   const [assistantOverride, setAssistantOpen] = useState<boolean | undefined>(
     initialTab === "create" || initialSession ? true : undefined,
   );
@@ -356,6 +362,7 @@ function ProjectWorkspace({
   function openStage(next: Tab, url = tabURL(next)) {
     setTab(next);
     if (next === "create") setAssistantOpen(true);
+    else if (isMobile) setAssistantOpen(false);
     if (content.current) content.current.scrollTop = 0;
     window.history.replaceState(null, "", url);
   }
@@ -398,55 +405,84 @@ function ProjectWorkspace({
         ? "canvas"
         : undefined;
 
+  const currentSessionID = sessionID ?? existingSession.data ?? undefined;
+  function switchConversation(id?: string) {
+    if (locked || (id && id === currentSessionID)) return;
+    setNewConversation(!id);
+    setSessionID(id);
+    setLinkedSession(id);
+    setConversationTitle(undefined);
+    setMethod(undefined);
+    setExcerpt(undefined);
+    setEpisodeTask(undefined);
+    setCanvasSelection(undefined);
+    setChooseSkill(false);
+    setDraft(
+      id
+        ? (conversationMemory?.readDraft(projectID + "/" + id) ??
+            emptyPromptDraft())
+        : emptyPromptDraft(),
+    );
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("session", id);
+    else url.searchParams.delete("session");
+    window.history.replaceState(null, "", url);
+  }
+
   return (
-    <div className={styles.workspace}>
-      <Sidebar
-        role="navigation"
-        aria-label="短剧创作流程"
-        collapsible="none"
-        className={styles.rail}
-      >
-        <SidebarHeader className="items-center px-0">
-          <Button asChild variant="ghost" size="icon-lg">
-            <Link
-              href="/short-drama"
-              aria-label="短剧首页"
-              title="短剧首页"
-              onClick={(event) => {
-                if (locked) event.preventDefault();
-              }}
-            >
-              <BrandMark />
-            </Link>
-          </Button>
-        </SidebarHeader>
-        <SidebarContent>
-          <SidebarMenu className="items-center gap-2">
-            {stages.map(([value, label, Icon]) => (
-              <SidebarMenuItem key={value}>
-                <SidebarMenuButton
-                  className="size-10 justify-center"
-                  data-project-stage={value}
-                  aria-label={label}
-                  title={label}
-                  aria-current={stage === value ? "step" : undefined}
-                  isActive={stage === value}
-                  disabled={locked}
-                  onClick={() => selectTab(value)}
-                >
-                  <Icon />
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
-          </SidebarMenu>
-        </SidebarContent>
-      </Sidebar>
-      <Collapsible
-        className={styles.editor}
-        open={assistantOpen}
-        onOpenChange={setAssistantOpen}
-      >
-        <header className={styles.projectHeader}>
+    <DramaWorkspaceLayout
+      open={assistantOpen}
+      onOpenChange={setAssistantOpen}
+      mobile={isMobile}
+      stageRef={content}
+      scopeID={scopeID}
+      locked={locked}
+      navigation={
+        <Sidebar
+          role="navigation"
+          aria-label="短剧创作流程"
+          collapsible="none"
+          className={styles.rail}
+        >
+          <SidebarHeader className="items-center px-0">
+            <Button asChild variant="ghost" size="icon-lg">
+              <Link
+                href="/short-drama"
+                aria-label="短剧首页"
+                title="短剧首页"
+                onClick={(event) => {
+                  if (locked) event.preventDefault();
+                }}
+              >
+                <BrandMark />
+              </Link>
+            </Button>
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarMenu className="items-center gap-1">
+              {stages.map(([value, label, Icon]) => (
+                <SidebarMenuItem key={value}>
+                  <SidebarMenuButton
+                    className="size-12 justify-center rounded-[0.75rem] max-md:size-10"
+                    data-project-stage={value}
+                    aria-label={label}
+                    title={label}
+                    aria-current={stage === value ? "step" : undefined}
+                    isActive={stage === value}
+                    disabled={locked}
+                    onClick={() => selectTab(value)}
+                  >
+                    <Icon />
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarContent>
+        </Sidebar>
+      }
+      projectToolbar={
+        <>
+          {" "}
           <h1 title={project.data.name}>{project.data.name}</h1>
           {stage === "assets" && (
             <ToggleGroup
@@ -483,484 +519,470 @@ function ProjectWorkspace({
               <NativeSelectOption value="video">转绘</NativeSelectOption>
             </NativeSelect>
           )}
-          <CollapsibleTrigger asChild>
-            <IconAction
-              ref={assistantTrigger}
-              className="ms-auto"
-              hidden={assistantOpen}
-              label="展开短剧助手"
-              icon={PanelRightOpen}
+        </>
+      }
+      assistantToolbar={
+        <DramaAssistantToolbar
+          projectID={projectID}
+          actorID={actorID}
+          scopeID={scopeID}
+          sessionID={currentSessionID}
+          title={conversationTitle || project.data.name}
+          locked={locked}
+          writable={canWrite}
+          onSelect={switchConversation}
+          onRename={setConversationTitle}
+          settingsAvailable={!referenceState}
+        />
+      }
+      assistant={
+        <>
+          {existingSession.error && (
+            <ContentState
+              state="error"
+              title="无法读取短剧对话"
+              actions={
+                <Button onClick={() => void existingSession.mutate()}>
+                  重试
+                </Button>
+              }
             />
-          </CollapsibleTrigger>
-        </header>
-        <div className={styles.body}>
-          <div
-            className={styles.content}
-            ref={content}
-            hidden={isMobile && assistantOpen}
-          >
-            {canvasMode && project.data.canvas_id && (
-              <ProjectCanvas
-                key={nodeID ?? projectID}
-                projectID={projectID}
-                canvasID={project.data.canvas_id}
-                actorID={actorID}
-                scopeID={scopeID}
-                initialNodeID={nodeID}
-                dramaView={canvasMode}
-                onBusyChange={setCanvasBusy}
-                onOpenProjectAgent={(selection) => {
-                  setCanvasSelection(selection);
-                  setAssistantOpen(true);
+          )}
+          {referenceState ?? (
+            <>
+              {method && (
+                <p role="status" className="mb-2 text-sm">
+                  {episodeTask
+                    ? "整集分镜"
+                    : method === "drama-scene-shots"
+                      ? "一场三镜"
+                      : "本场资产"}{" "}
+                  · 结果写到本项目画布
+                </p>
+              )}
+              <ConversationWorkspace
+                initialSkillsOpen={chooseSkill && !sessionID && !method}
+                requiredPackage={method}
+                onOpenEpisode={(id) => {
+                  setOpenedEpisode(id);
+                  openStage(
+                    "episodes",
+                    `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
+                  );
                 }}
-              />
-            )}
-            <div hidden={stage !== "script"} className={styles.scriptWorkspace}>
-              <Sidebar
-                role="navigation"
-                collapsible="none"
-                hidden={!showDirectory}
-                className={styles.directory}
-                aria-label="剧本目录"
-              >
-                <SidebarHeader className="flex-row items-center justify-between">
-                  <h2 className="text-xs text-muted-foreground">目录</h2>
-                  <IconAction
-                    label="收起目录"
-                    icon={PanelRightOpen}
-                    onClick={() => setShowDirectory(false)}
-                  />
-                </SidebarHeader>
-                <SidebarContent>
-                  <SidebarMenu>
-                    <SidebarMenuItem>
-                      <SidebarMenuButton
-                        isActive
-                        disabled={locked}
-                        onClick={() => setScriptSection("故事设定")}
-                      >
-                        <BookOpen />
-                        <span>剧本</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                    {episodes.map((row) => (
-                      <SidebarMenuItem key={row.id}>
-                        <SidebarMenuButton
-                          disabled={locked}
-                          onClick={() => {
-                            setOpenedEpisode(row.id);
-                            openStage(
-                              "episodes",
-                              `/short-drama/${projectID}?tab=episodes&episode=${row.id}`,
-                            );
-                          }}
-                        >
-                          <span>{row.title}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarContent>
-              </Sidebar>
-              <div className={styles.scriptDocument}>
-                {!showDirectory && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="mb-2"
-                    onClick={() => setShowDirectory(true)}
-                  >
-                    展开目录
-                  </Button>
-                )}
-                <h2>剧本</h2>
-                <Tabs
-                  value={scriptSection}
-                  onValueChange={(value) =>
-                    setScriptSection(value as ScriptSection)
-                  }
-                >
-                  <TabsList variant="pill" aria-label="剧本内容">
-                    {scriptSections.map((name) => (
-                      <TabsTrigger key={name} value={name} disabled={locked}>
-                        {name}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                  <TabsContent value="故事设定">
-                    {result["故事设定"] || project.data.description ? (
-                      <p className="whitespace-pre-wrap">
-                        {result["故事设定"] || project.data.description}
-                      </p>
-                    ) : (
-                      <p className={styles.quiet}>
-                        在{isMobile ? "" : "右侧"}助手中开始对话，生成剧本。
-                      </p>
-                    )}
-                  </TabsContent>
-                  <TabsContent value="分集大纲">
-                    {result["分集大纲"] ? (
-                      <p className="whitespace-pre-wrap">
-                        {result["分集大纲"]}
-                      </p>
-                    ) : script.error || outline.error ? (
-                      <ContentState
-                        state="error"
-                        title="无法读取分集大纲"
-                        actions={
-                          <Button
-                            onClick={() => {
-                              void script.mutate();
-                              void outline.mutate();
-                            }}
-                          >
-                            重试
-                          </Button>
-                        }
-                      />
-                    ) : script.isLoading || outline.isLoading ? (
-                      <ContentState state="loading" title="正在读取分集大纲" />
-                    ) : outlineRows.length ? (
-                      <ol className={styles.outline}>
-                        {outlineRows.map((row) => (
-                          <li key={row.seq_no ?? row.title}>{row.title}</li>
-                        ))}
-                      </ol>
-                    ) : (
-                      <p className={styles.quiet}>暂无分集大纲</p>
-                    )}
-                  </TabsContent>
-                  <TabsContent
-                    value="剧本正文"
-                    forceMount
-                    hidden={scriptSection !== "剧本正文"}
-                  >
-                    {result["剧本正文"] && !showScriptEditor && (
-                      <>
-                        <p className="whitespace-pre-wrap">
-                          {result["剧本正文"]}
-                        </p>
-                        {canWrite && (
-                          <Button
-                            variant="ghost"
-                            onClick={() => {
-                              setGenerated(result["剧本正文"]!);
-                              setShowScriptEditor(true);
-                            }}
-                          >
-                            带入剧本草稿
-                          </Button>
-                        )}
-                      </>
-                    )}
-                    <div hidden={!!result["剧本正文"] && !showScriptEditor}>
-                      {scriptDenied || (script.error && !script.data) ? (
-                        <ContentState
-                          state="error"
-                          title="无法读取剧本"
-                          actions={
-                            <Button onClick={() => void script.mutate()}>
-                              重试
-                            </Button>
-                          }
-                        />
-                      ) : script.data ? (
-                        <ScriptPanel
-                          initialExcerpt={initialExcerpt}
-                          active={
-                            stage === "script" && scriptSection === "剧本正文"
-                          }
-                          projectID={projectID}
-                          owner={owner}
-                          head={script.data}
-                          writable={canWrite}
-                          generatedText={generated}
-                          initialInput={
-                            studioInput?.kind === "upload"
-                              ? studioInput
-                              : undefined
-                          }
-                          onOpenEpisodes={() => selectTab("episodes")}
-                          onPrepareCards={
-                            canWrite && project.data.canvas_id
-                              ? prepareCards
-                              : undefined
-                          }
-                          onConsumed={
-                            studioInput?.kind === "upload" ? consume : undefined
-                          }
-                          onChange={script.mutate}
-                          onLock={setScriptLocked}
-                        />
-                      ) : (
-                        <ContentState state="loading" title="正在读取剧本" />
-                      )}
-                    </div>
-                  </TabsContent>
-                </Tabs>
-              </div>
-            </div>
-            {stage === "episodes" && (
-              <div className={styles.stagePage}>
-                {scriptDenied || (script.error && !script.data) ? (
-                  <ContentState
-                    state="error"
-                    title="无法读取分集剧本"
-                    actions={
-                      <Button onClick={() => void script.mutate()}>重试</Button>
-                    }
-                  />
-                ) : script.data && project.data.canvas_id ? (
-                  <EpisodeProduction
-                    owner={owner}
-                    projectID={projectID}
-                    canvasID={project.data.canvas_id}
-                    head={script.data}
-                    selectedEpisode={openedEpisode}
-                    onOpenSession={(id) => {
-                      setLinkedSession(id);
-                      setSessionID(id);
-                      setMethod(undefined);
-                      setEpisodeTask(undefined);
-                      setExcerpt(undefined);
-                      setChooseSkill(false);
-                      setDraft(emptyPromptDraft());
-                      openStage(
-                        "create",
-                        `/short-drama/${projectID}?tab=create&session=${id}`,
-                      );
-                    }}
-                    onSelectEpisode={(id) => {
-                      setOpenedEpisode(id);
-                      window.history.replaceState(
-                        null,
-                        "",
-                        `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
-                      );
-                    }}
-                    onOpenTimeline={(id) => {
-                      setNodeID(id);
-                      openStage(
-                        "edit",
-                        `/short-drama/${projectID}?tab=edit&node=${id}`,
-                      );
-                    }}
-                    onOpenScript={() => {
-                      setScriptSection("剧本正文");
-                      selectTab("script");
-                    }}
-                    onOpenAssets={() => {
-                      setAssetView("list");
-                      setAssetTab("character");
-                      selectTab("assets");
-                    }}
-                    onLock={setEpisodeLocked}
-                    writable={canWrite}
-                    onChange={script.mutate}
-                    onEpisode={(title, pin) =>
-                      prepareCards(
-                        "drama-scene-shots",
-                        "为《" + title + "》制作尚未完成的各场分镜。",
-                        undefined,
-                        pin,
-                      )
-                    }
-                    onPrepare={(title, source) =>
-                      prepareCards(
-                        "drama-scene-shots",
-                        "制作本场三镜：" + title,
-                        source,
-                      )
-                    }
-                  />
-                ) : (
-                  <ContentState state="loading" title="正在读取分集剧本" />
-                )}
-              </div>
-            )}
-            <div
-              hidden={tab !== "assets" || assetView !== "list"}
-              className={styles.stagePage}
-            >
-              <ProductionAssets
-                active={tab === "assets" && assetView === "list"}
-                tab={assetTab}
-                onTabChange={setAssetTab}
+                scriptEpisode={episodeTask}
+                scriptExcerpt={excerpt}
+                panel
+                compactEntry
+                panelSettings
+                onSessionTitleChange={setConversationTitle}
+                panelEmptyMessage="和短剧助手聊聊创作想法"
+                canvasSelection={canvasSelection}
+                useReplyLabel="带入剧本草稿"
+                ownerKey={owner}
                 projectID={projectID}
-                owner={owner}
+                sessionID={sessionID ?? existingSession.data ?? undefined}
+                canvasID={
+                  linkedSession && sessionID === linkedSession
+                    ? undefined
+                    : (project.data.canvas_id ?? undefined)
+                }
                 writable={canWrite}
-                canvas={canvas}
-                onLock={setAssetsLocked}
-              />
-            </div>
-            <div hidden={tab !== "video"} className={styles.stagePage}>
-              {studioInput?.kind === "redraw" && referenceState ? (
-                referenceState
-              ) : (
-                <VideoPanel
-                  active={tab === "video"}
-                  onEdit={() => selectTab("edit")}
-                  owner={owner}
-                  project={project.data}
-                  writable={canWrite}
-                  canvas={canvas}
-                  initialInput={
-                    studioInput?.kind === "redraw"
-                      ? studioInput
-                      : initialVideo
-                        ? { style: "", market: "", ...initialVideo }
+                enabled={
+                  canWrite &&
+                  !existingSession.isLoading &&
+                  !existingSession.error
+                }
+                initialDraft={draft}
+                onDraftChange={setDraft}
+                onChooseProject={noProjectChange}
+                onLock={setAgentLocked}
+                onAccepted={(id) => {
+                  setChooseSkill(false);
+                  if (studioInput?.kind === "create") consume();
+                  setSessionID(id);
+                  window.history.replaceState(
+                    null,
+                    "",
+                    `/short-drama/${projectID}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(window.location.search)), tab, session: id })}`,
+                  );
+                }}
+                replyAction={(text) => (
+                  <ScriptResultLinks
+                    text={text}
+                    onAvailable={
+                      studioInput?.kind === "create" && !resultText && !method
+                        ? setResultText
                         : undefined
-                  }
-                  styleAssets={referenceCopy.assets?.filter(
-                    (asset) => asset.kind === "image",
-                  )}
-                  onProgress={recordVideo}
-                  onConsumed={() => {
-                    consume();
-                    videoRefs.current = {};
-                    if (tab === "video")
-                      window.history.replaceState(null, "", tabURL("video"));
-                  }}
-                  onLock={setVideoLocked}
-                />
-              )}
-            </div>
-          </div>
-          <CollapsibleContent forceMount asChild>
-            <Card
-              size="sm"
-              role="complementary"
-              aria-label="短剧助手"
-              className={styles.assistant}
-              hidden={!assistantOpen}
-            >
-              <CardHeader className="items-center">
-                <CardTitle>
-                  <h2>短剧助手</h2>
-                </CardTitle>
-                <CardAction>
-                  <CollapsibleTrigger asChild>
-                    <IconAction
-                      label="关闭助手"
-                      icon={PanelRightClose}
-                      onClick={() =>
-                        requestAnimationFrame(() =>
-                          assistantTrigger.current?.focus(),
-                        )
+                    }
+                    onOpen={(name) => {
+                      setResultText(text);
+                      setShowScriptEditor(false);
+                      openScriptSection(name);
+                      selectTab("script");
+                      if (isMobile) setAssistantOpen(false);
+                    }}
+                  />
+                )}
+                onUseReply={
+                  canWrite
+                    ? (text) => {
+                        setResultText(text);
+                        setGenerated(scriptResult(text)["剧本正文"] ?? text);
+                        setShowScriptEditor(true);
+                        openScriptSection("剧本正文");
+                        if (isMobile) setAssistantOpen(false);
+                        selectTab("script");
                       }
-                    />
-                  </CollapsibleTrigger>
-                </CardAction>
-              </CardHeader>
-              {existingSession.error && (
-                <ContentState
-                  state="error"
-                  title="无法读取短剧对话"
-                  actions={
-                    <Button onClick={() => void existingSession.mutate()}>
-                      重试
-                    </Button>
-                  }
-                />
-              )}
-              {referenceState ?? (
-                <>
-                  {method && (
-                    <p role="status" className="mb-2 text-sm">
-                      {episodeTask
-                        ? "整集分镜"
-                        : method === "drama-scene-shots"
-                          ? "一场三镜"
-                          : "本场资产"}{" "}
-                      · 结果写到本项目画布
-                    </p>
-                  )}
-                  <ConversationWorkspace
-                    initialSkillsOpen={chooseSkill && !sessionID && !method}
-                    requiredPackage={method}
-                    onOpenEpisode={(id) => {
-                      setOpenedEpisode(id);
+                    : undefined
+                }
+              />
+            </>
+          )}
+        </>
+      }
+    >
+      {" "}
+      {canvasMode && project.data.canvas_id && (
+        <ProjectCanvas
+          key={nodeID ?? projectID}
+          projectID={projectID}
+          canvasID={project.data.canvas_id}
+          actorID={actorID}
+          scopeID={scopeID}
+          initialNodeID={nodeID}
+          dramaView={canvasMode}
+          onBusyChange={setCanvasBusy}
+          onOpenProjectAgent={(selection) => {
+            setCanvasSelection(selection);
+            setAssistantOpen(true);
+          }}
+        />
+      )}
+      <div hidden={stage !== "script"} className={styles.scriptWorkspace}>
+        <Sidebar
+          role="navigation"
+          collapsible="none"
+          hidden={!showDirectory}
+          className={styles.directory}
+          aria-label="剧本目录"
+        >
+          <SidebarHeader className="flex-row items-center justify-between">
+            <h2 className="text-(length:--ui-text-prompt) leading-(--ui-leading-section) font-medium">
+              目录
+            </h2>
+            <IconAction
+              className="size-7"
+              label="收起目录"
+              icon={PanelRightOpen}
+              onClick={() => setShowDirectory(false)}
+            />
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive
+                  disabled={locked}
+                  onClick={() => openScriptSection("故事设定")}
+                >
+                  <BookOpen />
+                  <span>剧本</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              {episodes.map((row) => (
+                <SidebarMenuItem key={row.id}>
+                  <SidebarMenuButton
+                    disabled={locked}
+                    onClick={() => {
+                      setOpenedEpisode(row.id);
                       openStage(
                         "episodes",
-                        `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
+                        `/short-drama/${projectID}?tab=episodes&episode=${row.id}`,
                       );
                     }}
-                    scriptEpisode={episodeTask}
-                    scriptExcerpt={excerpt}
-                    panel
-                    compactEntry
-                    panelEmptyMessage="和短剧助手聊聊创作想法"
-                    canvasSelection={canvasSelection}
-                    useReplyLabel="带入剧本草稿"
-                    ownerKey={owner}
-                    projectID={projectID}
-                    sessionID={sessionID ?? existingSession.data ?? undefined}
-                    canvasID={
-                      linkedSession && sessionID === linkedSession
-                        ? undefined
-                        : (project.data.canvas_id ?? undefined)
-                    }
-                    writable={canWrite}
-                    enabled={
-                      canWrite &&
-                      !existingSession.isLoading &&
-                      !existingSession.error
-                    }
-                    initialDraft={draft}
-                    onDraftChange={setDraft}
-                    onChooseProject={noProjectChange}
-                    onLock={setAgentLocked}
-                    onAccepted={(id) => {
-                      setChooseSkill(false);
-                      if (studioInput?.kind === "create") consume();
-                      setSessionID(id);
-                      window.history.replaceState(
-                        null,
-                        "",
-                        `/short-drama/${projectID}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(window.location.search)), tab, session: id })}`,
-                      );
-                    }}
-                    replyAction={(text) => (
-                      <ScriptResultLinks
-                        text={text}
-                        onAvailable={
-                          studioInput?.kind === "create" &&
-                          !resultText &&
-                          !method
-                            ? setResultText
-                            : undefined
-                        }
-                        onOpen={(name) => {
-                          setResultText(text);
-                          setShowScriptEditor(false);
-                          setScriptSection(name);
-                          selectTab("script");
-                          if (isMobile) setAssistantOpen(false);
+                  >
+                    <span>{row.title}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarContent>
+        </Sidebar>
+        <div ref={scriptViewport} className={styles.scriptViewport}>
+          <div className={styles.scriptDocument}>
+            {!showDirectory && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mb-2"
+                onClick={() => setShowDirectory(true)}
+              >
+                展开目录
+              </Button>
+            )}
+            <header className={styles.documentHeading}>
+              <h2>剧本</h2>
+              {result["剧本正文"] && (
+                <p>正文 {Array.from(result["剧本正文"]).length} 字</p>
+              )}
+            </header>
+            <Tabs
+              value={scriptSection}
+              onValueChange={(value) =>
+                openScriptSection(value as ScriptSection)
+              }
+            >
+              <TabsList variant="pill" aria-label="剧本内容">
+                {scriptSections.map((name) => (
+                  <TabsTrigger key={name} value={name} disabled={locked}>
+                    {name}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+              <TabsContent value="故事设定">
+                {result["故事设定"] || project.data.description ? (
+                  <MarkdownContent
+                    className={styles.prose}
+                    value={result["故事设定"] || project.data.description || ""}
+                  />
+                ) : (
+                  <p className={styles.quiet}>
+                    在{isMobile ? "" : "右侧"}助手中开始对话，生成剧本。
+                  </p>
+                )}
+              </TabsContent>
+              <TabsContent value="分集大纲">
+                {result["分集大纲"] ? (
+                  <MarkdownContent
+                    className={styles.prose}
+                    value={result["分集大纲"]}
+                  />
+                ) : script.error || outline.error ? (
+                  <ContentState
+                    state="error"
+                    title="无法读取分集大纲"
+                    actions={
+                      <Button
+                        onClick={() => {
+                          void script.mutate();
+                          void outline.mutate();
                         }}
-                      />
-                    )}
-                    onUseReply={
-                      canWrite
-                        ? (text) => {
-                            setResultText(text);
-                            setGenerated(
-                              scriptResult(text)["剧本正文"] ?? text,
-                            );
-                            setShowScriptEditor(true);
-                            setScriptSection("剧本正文");
-                            if (isMobile) setAssistantOpen(false);
-                            selectTab("script");
-                          }
-                        : undefined
+                      >
+                        重试
+                      </Button>
                     }
                   />
-                </>
-              )}
-            </Card>
-          </CollapsibleContent>
+                ) : script.isLoading || outline.isLoading ? (
+                  <ContentState state="loading" title="正在读取分集大纲" />
+                ) : outlineRows.length ? (
+                  <ol className={styles.outline}>
+                    {outlineRows.map((row) => (
+                      <li key={row.seq_no ?? row.title}>{row.title}</li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className={styles.quiet}>暂无分集大纲</p>
+                )}
+              </TabsContent>
+              <TabsContent
+                value="剧本正文"
+                forceMount
+                hidden={scriptSection !== "剧本正文"}
+              >
+                {result["剧本正文"] && !showScriptEditor && (
+                  <>
+                    <Textarea
+                      aria-label="生成的剧本正文"
+                      readOnly
+                      value={result["剧本正文"]}
+                      className={styles.manuscript}
+                    />
+                    {canWrite && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => {
+                          setGenerated(result["剧本正文"]!);
+                          setShowScriptEditor(true);
+                        }}
+                      >
+                        带入剧本草稿
+                      </Button>
+                    )}
+                  </>
+                )}
+                <div hidden={!!result["剧本正文"] && !showScriptEditor}>
+                  {scriptDenied || (script.error && !script.data) ? (
+                    <ContentState
+                      state="error"
+                      title="无法读取剧本"
+                      actions={
+                        <Button onClick={() => void script.mutate()}>
+                          重试
+                        </Button>
+                      }
+                    />
+                  ) : script.data ? (
+                    <ScriptPanel
+                      initialExcerpt={initialExcerpt}
+                      active={
+                        stage === "script" && scriptSection === "剧本正文"
+                      }
+                      projectID={projectID}
+                      owner={owner}
+                      head={script.data}
+                      writable={canWrite}
+                      generatedText={generated}
+                      initialInput={
+                        studioInput?.kind === "upload" ? studioInput : undefined
+                      }
+                      onOpenEpisodes={() => selectTab("episodes")}
+                      onPrepareCards={
+                        canWrite && project.data.canvas_id
+                          ? prepareCards
+                          : undefined
+                      }
+                      onConsumed={
+                        studioInput?.kind === "upload" ? consume : undefined
+                      }
+                      onChange={script.mutate}
+                      onLock={setScriptLocked}
+                    />
+                  ) : (
+                    <ContentState state="loading" title="正在读取剧本" />
+                  )}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </div>
         </div>
-      </Collapsible>
-    </div>
+      </div>
+      {stage === "episodes" && (
+        <div className={styles.stagePage}>
+          {scriptDenied || (script.error && !script.data) ? (
+            <ContentState
+              state="error"
+              title="无法读取分集剧本"
+              actions={
+                <Button onClick={() => void script.mutate()}>重试</Button>
+              }
+            />
+          ) : script.data && project.data.canvas_id ? (
+            <EpisodeProduction
+              owner={owner}
+              projectID={projectID}
+              canvasID={project.data.canvas_id}
+              head={script.data}
+              selectedEpisode={openedEpisode}
+              onOpenSession={(id) => {
+                setLinkedSession(id);
+                setSessionID(id);
+                setMethod(undefined);
+                setEpisodeTask(undefined);
+                setExcerpt(undefined);
+                setChooseSkill(false);
+                setDraft(emptyPromptDraft());
+                openStage(
+                  "create",
+                  `/short-drama/${projectID}?tab=create&session=${id}`,
+                );
+              }}
+              onSelectEpisode={(id) => {
+                setOpenedEpisode(id);
+                window.history.replaceState(
+                  null,
+                  "",
+                  `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
+                );
+              }}
+              onOpenTimeline={(id) => {
+                setNodeID(id);
+                openStage(
+                  "edit",
+                  `/short-drama/${projectID}?tab=edit&node=${id}`,
+                );
+              }}
+              onOpenScript={() => {
+                openScriptSection("剧本正文");
+                selectTab("script");
+              }}
+              onOpenAssets={() => {
+                setAssetView("list");
+                setAssetTab("character");
+                selectTab("assets");
+              }}
+              onLock={setEpisodeLocked}
+              writable={canWrite}
+              onChange={script.mutate}
+              onEpisode={(title, pin) =>
+                prepareCards(
+                  "drama-scene-shots",
+                  "为《" + title + "》制作尚未完成的各场分镜。",
+                  undefined,
+                  pin,
+                )
+              }
+              onPrepare={(title, source) =>
+                prepareCards(
+                  "drama-scene-shots",
+                  "制作本场三镜：" + title,
+                  source,
+                )
+              }
+            />
+          ) : (
+            <ContentState state="loading" title="正在读取分集剧本" />
+          )}
+        </div>
+      )}
+      <div
+        hidden={tab !== "assets" || assetView !== "list"}
+        className={styles.stagePage}
+      >
+        <ProductionAssets
+          active={tab === "assets" && assetView === "list"}
+          tab={assetTab}
+          onTabChange={setAssetTab}
+          projectID={projectID}
+          owner={owner}
+          writable={canWrite}
+          canvas={canvas}
+          onLock={setAssetsLocked}
+        />
+      </div>
+      <div hidden={tab !== "video"} className={styles.stagePage}>
+        {studioInput?.kind === "redraw" && referenceState ? (
+          referenceState
+        ) : (
+          <VideoPanel
+            active={tab === "video"}
+            onEdit={() => selectTab("edit")}
+            owner={owner}
+            project={project.data}
+            writable={canWrite}
+            canvas={canvas}
+            initialInput={
+              studioInput?.kind === "redraw"
+                ? studioInput
+                : initialVideo
+                  ? { style: "", market: "", ...initialVideo }
+                  : undefined
+            }
+            styleAssets={referenceCopy.assets?.filter(
+              (asset) => asset.kind === "image",
+            )}
+            onProgress={recordVideo}
+            onConsumed={() => {
+              consume();
+              videoRefs.current = {};
+              if (tab === "video")
+                window.history.replaceState(null, "", tabURL("video"));
+            }}
+            onLock={setVideoLocked}
+          />
+        )}
+      </div>
+    </DramaWorkspaceLayout>
   );
 }
 

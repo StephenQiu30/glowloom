@@ -27,6 +27,14 @@ import type { ProjectSource } from "./project-citation";
 import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
+import {
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { ModelPicker } from "@/components/generation/model-picker";
 import { Button } from "@/components/ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
@@ -41,6 +49,8 @@ export type ConversationWorkspaceHandle = ConversationComposerHandle & {
 export function ConversationWorkspace({
   ref,
   onChooseProject,
+  onSessionTitleChange,
+  panelSettings,
   headerActions,
   projectControl,
   projectSetting,
@@ -62,6 +72,8 @@ export function ConversationWorkspace({
 }: ConversationOptions & {
   ref?: Ref<ConversationWorkspaceHandle>;
   onChooseProject: () => void;
+  panelSettings?: boolean;
+  onSessionTitleChange?: (title?: string) => void;
   headerActions?: ReactNode;
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
@@ -80,6 +92,9 @@ export function ConversationWorkspace({
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
+  useEffect(() => {
+    onSessionTitleChange?.(c.session?.title);
+  }, [c.session?.title, onSessionTitleChange]);
   useEffect(() => {
     onLock?.(c.phase !== "idle");
     return () => onLock?.(false);
@@ -188,6 +203,44 @@ export function ConversationWorkspace({
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
+      {panel && panelSettings && (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Agent 设置</DialogTitle>
+          </DialogHeader>
+          <Field>
+            <FieldLabel>对话模型</FieldLabel>
+            <ModelPicker
+              label="对话模型"
+              models={c.models}
+              value={c.model?.current_version?.id}
+              disabled={
+                !authorized ||
+                c.phase !== "idle" ||
+                c.modelCatalogLoading ||
+                !!c.modelCatalogError
+              }
+              onSelect={(model) =>
+                c.changeSettings({ ...c.settings, modelKey: model.key })
+              }
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="project-assistant-budget">
+              本轮预算上限（元）
+            </FieldLabel>
+            <Input
+              id="project-assistant-budget"
+              inputMode="decimal"
+              disabled={!authorized || c.phase !== "idle"}
+              value={c.settings.budget}
+              onChange={(e) =>
+                c.changeSettings({ ...c.settings, budget: e.target.value })
+              }
+            />
+          </Field>
+        </DialogContent>
+      )}
       {c.evidenceSource && readable && (
         <div className="flex items-center gap-2 px-2 text-sm">
           <span>本轮引用 · {c.evidenceSource.title}</span>
@@ -310,7 +363,7 @@ export function ConversationWorkspace({
         panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized && panelEmptyMessage ? (
-          <p className="flex-1 text-sm text-muted-foreground">
+          <p className="flex-1 px-3 py-2 text-sm text-muted-foreground">
             {panelEmptyMessage}
           </p>
         ) : panel && authorized && textReference ? (
@@ -445,7 +498,7 @@ export function ConversationWorkspace({
               }
               welcome={welcome}
               compactEntry={compactEntry}
-              canvasPanel={panel && !!options.canvasID}
+              panel={panel}
               homeGeneration={homeGeneration || (!panel && !embedded)}
               textReference={textReference}
             />

@@ -50,7 +50,7 @@ import { canvasSubjectSources } from "./lib/canvas-subject-source";
 import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ensureSessionFresh } from "@/components/auth/session-renewal";
-import { CanvasAccountControls } from "./canvas-account-controls";
+import { WorkspaceAccountControls } from "@/components/account/workspace-account-controls";
 import {
   NativeSelect,
   NativeSelectOption,
@@ -635,7 +635,7 @@ function CollaborativeEditor({
                     renderAccount={
                       ordinaryCanvas
                         ? (compact) => (
-                            <CanvasAccountControls
+                            <WorkspaceAccountControls
                               compact={compact}
                               scopeID={scopeID}
                               canNavigate={!view.unsafeToLeave}

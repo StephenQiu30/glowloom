@@ -19,7 +19,7 @@ export function BoundAvatar({
   load: (signal: AbortSignal) => Promise<Preview>;
   assetID?: string;
   label?: string;
-  size?: "compact" | "default";
+  size?: "compact" | "default" | "toolbar" | "menu";
 }) {
   const [preview, setPreview] = useState<{
     assetID: string;
@@ -30,7 +30,7 @@ export function BoundAvatar({
   const url = current?.url ?? "";
   const error = current?.error ?? "";
   const [retry, setRetry] = useState(0);
-  const host = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLSpanElement>(null);
   const readPreview = useEffectEvent(load);
   useEffect(() => {
     if (!assetID) return;
@@ -101,8 +101,17 @@ export function BoundAvatar({
     };
   }, [assetID, retry]);
   return (
-    <div ref={host}>
-      <Avatar className={size === "compact" ? "size-12" : "size-14"}>
+    <span className="inline-flex shrink-0" ref={host}>
+      <Avatar
+        className={
+          {
+            compact: "size-12",
+            default: "size-14",
+            toolbar: "size-6",
+            menu: "size-9",
+          }[size]
+        }
+      >
         <AvatarImage src={url || undefined} alt={label} />
         <AvatarFallback>
           {label === "头像" ? "织" : Array.from(label.trim())[0] || "织"}
@@ -120,7 +129,7 @@ export function BoundAvatar({
           }}
         />
       ) : null}
-    </div>
+    </span>
   );
 }
 async function cropSquare(file: File) {
