@@ -20,6 +20,7 @@ import {
   ChevronDown,
   Compass,
   FolderClosed,
+  Frame,
   ArrowUpRight,
   Grid2X2,
   Plus,
@@ -59,6 +60,7 @@ import {
 const links = [
   { id: "home", label: "创作", icon: Sparkle, href: "/" },
   { id: "explore", label: "探索", icon: Compass, href: "/explore" },
+  { id: "canvas-home", label: "画布", icon: Frame, href: "/canvas-home" },
   { id: "ai-tools", label: "AI工具", icon: Grid2X2, href: "/ai-tools" },
   { id: "assets", label: "资产和主体", icon: FolderClosed, href: "/assets" },
 ] as const;

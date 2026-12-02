@@ -47,6 +47,7 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
     case "subjects":
     case "projects":
     case "explore":
+    case "canvas-home":
     case "ai-tools":
     case "motion-studio":
     case "marketing-studio":

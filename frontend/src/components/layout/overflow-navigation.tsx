@@ -8,9 +8,11 @@ import styles from "./overflow-navigation.module.css";
 export function OverflowNavigation({
   label,
   children,
+  overlay = false,
 }: {
   label: string;
   children: ReactNode;
+  overlay?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -75,7 +77,11 @@ export function OverflowNavigation({
   };
 
   return (
-    <div className={styles.navigation} ref={container}>
+    <div
+      className={styles.navigation}
+      ref={container}
+      data-overlay={overlay || undefined}
+    >
       {edges.overflow && (
         <Button
           variant="ghost"

@@ -24,6 +24,8 @@ export function ProductNavigation({
   >["onMobileCloseAutoFocus"];
 }) {
   const adminSection = resolveAdminSection(screen);
+  const overlayHeader =
+    screen === "home" || screen === "canvas-home" || screen === "ai-tools";
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
@@ -51,9 +53,7 @@ export function ProductNavigation({
       >
         <ProductHeader
           {...header}
-          floating={
-            (screen === "home" || screen === "ai-tools") && !header.isMobile
-          }
+          floating={overlayHeader && !header.isMobile}
           inlineNavigation={[
             "billing",
             "conversations",
@@ -63,8 +63,7 @@ export function ProductNavigation({
           ].includes(screen)}
           showSearch={
             !hideSearch &&
-            screen !== "home" &&
-            screen !== "ai-tools" &&
+            !overlayHeader &&
             (!adminSection || !header.isMobile || Boolean(header.search))
           }
           showUtilities

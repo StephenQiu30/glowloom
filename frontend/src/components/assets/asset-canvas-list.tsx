@@ -150,7 +150,7 @@ export function AssetCanvasList({
         ...assetDateRange(filters.from, filters.through),
         sort: filters.sort,
         order: filters.order,
-        limit: recent ? 2 : DEFAULT_PAGE_SIZE,
+        limit: recent ? (kind === "canvas" ? 3 : 2) : DEFAULT_PAGE_SIZE,
         cursor,
       },
       { signal: controller.signal },
@@ -473,6 +473,13 @@ export function AssetCanvasList({
         />
       )}
       {recent &&
+        kind === "canvas" &&
+        !pending &&
+        !error &&
+        page?.items.length === 0 && (
+          <ContentState icon={null} title="暂无最近画布" />
+        )}
+      {recent &&
         kind === "short_drama" &&
         !pending &&
         !error &&
@@ -649,6 +656,7 @@ export function AssetCanvasList({
           </article>
         ))}
         {collection === "current" &&
+          (!recent || kind === "short_drama") &&
           !batch &&
           !!page &&
           (!error || tailError) &&

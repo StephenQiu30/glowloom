@@ -23,3 +23,22 @@
 .arrow {
   flex: none;
 }
+
+.navigation[data-overlay] {
+  position: relative;
+}
+.navigation[data-overlay] > .arrow {
+  position: absolute;
+  z-index: 1;
+  background: var(--secondary);
+  border-radius: var(--radius-full, 100vmax);
+}
+.navigation[data-overlay] > .arrow:first-child {
+  inset-inline-start: var(--spacing);
+}
+.navigation[data-overlay] > .arrow:last-child {
+  inset-inline-end: var(--spacing);
+}
+.navigation[data-overlay] > .arrow:disabled {
+  visibility: hidden;
+}

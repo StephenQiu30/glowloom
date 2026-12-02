@@ -236,3 +236,9 @@ export const featuredToolIds = [
   "prompt-reverse",
   "3d-render-plugin",
 ];
+
+export const toolsById = new Map(
+  categories.flatMap(({ tools }) =>
+    tools.map((tool) => [tool.id, tool] as const),
+  ),
+);

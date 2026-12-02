@@ -97,7 +97,7 @@ export function ConversationComposer({
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
   welcome?: boolean;
-  compactEntry?: boolean;
+  compactEntry?: boolean | "landing";
   canvasPanel?: boolean;
   homeGeneration?: boolean;
   textReference?: DraftTextReference;
@@ -195,7 +195,7 @@ export function ConversationComposer({
       : authorized
         ? !c.canSend
         : !hasInput;
-  const inlineReferences = compactEntry || !!textReference;
+  const inlineReferences = Boolean(compactEntry || textReference);
   const modelPicker = (
     <ModelPicker
       compact
@@ -257,6 +257,7 @@ export function ConversationComposer({
       data-welcome={welcome}
       data-storyboard-input={!!textReference || undefined}
       data-compact-entry={compactEntry || undefined}
+      data-has-input={(compactEntry === "landing" && hasInput) || undefined}
       data-home-generation={homeGeneration || undefined}
       aria-label="创作输入"
     >
@@ -356,7 +357,7 @@ export function ConversationComposer({
                       : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
             }
             placeholderContent={
-              inlineReferences ? undefined : (
+              inlineReferences && compactEntry !== "landing" ? undefined : (
                 <>
                   {homeGeneration
                     ? "输入想法、剧本或参考，用 "
@@ -413,7 +414,9 @@ export function ConversationComposer({
               );
             }}
             onRequestSubmit={() => {
-              if (c.canSend) void c.send();
+              if (!authorized && hasInput && compactEntry === "landing")
+                onChooseProject();
+              else if (c.canSend) void c.send();
             }}
           />
         </div>

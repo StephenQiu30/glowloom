@@ -1,0 +1,94 @@
+.collections {
+  display: grid;
+  gap: var(--ui-control-size-large);
+  min-width: 0;
+}
+.collections > section {
+  min-inline-size: 0;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: calc(var(--spacing) * 3);
+  min-block-size: var(--ui-control-size-standard);
+  margin-block-end: var(--secondary-tab-gap);
+}
+.heading h2 {
+  color: var(--foreground);
+  font-size: var(--ui-text-control);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--ui-leading-control);
+}
+.heading a {
+  color: var(--muted-foreground);
+}
+.highlights {
+  display: flex;
+  gap: var(--home-card-gap);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.highlights li {
+  flex: none;
+  width: min(78cqi, calc(var(--home-feature-width) - var(--spacing) * 6));
+}
+.tool[data-slot="button"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: calc(var(--spacing) * 3);
+  width: 100%;
+  height: auto;
+  padding: var(--spacing);
+  border-radius: var(--radius-2xl);
+  background: var(--card);
+  text-align: start;
+  white-space: normal;
+}
+.tool[data-slot="button"]:is(:hover, :focus-visible) {
+  background: var(--surface-2);
+}
+.tool[data-slot="button"]:focus-visible {
+  outline: thin solid var(--ring);
+  outline-offset: calc(-1 * var(--spacing) / 2);
+}
+.cover {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-xl);
+  background: var(--secondary);
+}
+.caption {
+  display: grid;
+  align-content: center;
+  gap: var(--spacing);
+  padding-inline-end: var(--secondary-tab-gap);
+}
+.title {
+  color: var(--foreground);
+  font-size: var(--ui-text-body);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--ui-leading-control);
+}
+.summary {
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-caption);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--ui-leading-caption);
+}
+.recent :global(.resource-card-grid) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--secondary-tab-gap);
+}
+@container product-content (width < 40rem) {
+  .recent :global(.resource-card-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container product-content (width < 22rem) {
+  .recent :global(.resource-card-grid) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

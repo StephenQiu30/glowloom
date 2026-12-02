@@ -1,11 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { useOptionalSession } from "@/components/auth/session";
-import { toast } from "@/components/feedback/notification";
-import { useLoginDialog } from "@/components/layout/basic-layout";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import {
@@ -13,8 +9,6 @@ import {
   scrollToCategoryStart,
 } from "@/components/layout/sticky-category-bar";
 import { TopAtmosphere } from "@/components/layout/top-atmosphere";
-import { AssetCreateProject } from "@/components/projects/asset-create-project";
-import { useSpace } from "@/components/spaces/space-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,19 +20,10 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-import { categories, featuredToolIds, type Tool } from "./catalog";
+import { useToolLauncher } from "./use-tool-launcher";
+import { categories, featuredToolIds, toolsById } from "./catalog";
 import { ToolCover } from "./tool-cover";
 import "./tools-directory.css";
-
-const ToolImportDialog = dynamic(() =>
-  import("./tool-import-dialog").then((module) => module.ToolImportDialog),
-);
-
-const toolsById = new Map(
-  categories.flatMap(({ tools }) =>
-    tools.map((tool) => [tool.id, tool] as const),
-  ),
-);
 
 const featured = {
   name: "精选",
@@ -61,34 +46,13 @@ const allSections = [
 const tabs = ["全部", ...categories.map(({ name }) => name)];
 
 export function ToolsDirectory() {
-  const session = useOptionalSession();
-  const login = useLoginDialog();
-  const { selected, pending } = useSpace();
   const [active, setActive] = useState("全部");
-  const [opened, setOpened] = useState<Tool | null>(null);
-  const [locked, setLocked] = useState(false);
   const categoryGroup = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const focusOpener = () => opener.current?.focus();
+  const { launch, locked, dialog } = useToolLauncher();
 
   function selectCategory(name: string) {
     scrollToCategoryStart(categoryGroup.current);
     setActive(name);
-  }
-
-  function launch(tool: Tool, trigger: HTMLButtonElement) {
-    if ("template" in tool) {
-      if (!session) {
-        login();
-        return;
-      }
-      if (pending || !selected?.writable) {
-        toast.error("请选择可写的创作空间", { id: "tool-workspace" });
-        return;
-      }
-    }
-    opener.current = trigger;
-    setOpened(tool);
   }
 
   return (
@@ -197,22 +161,7 @@ export function ToolsDirectory() {
           ))}
         </Tabs>
       </div>
-      {opened && "media" in opened && (
-        <ToolImportDialog
-          key={`${opened.id}/${session?.actor.id ?? "guest"}/${selected?.id ?? "none"}`}
-          tool={opened}
-          onClose={() => setOpened(null)}
-          onCloseAutoFocus={focusOpener}
-        />
-      )}
-      {opened && "template" in opened && (
-        <AssetCreateProject
-          kind="canvas"
-          template={{ key: opened.template, name: opened.name }}
-          onClose={() => setOpened(null)}
-          onLock={setLocked}
-        />
-      )}
+      {dialog}
     </PageLayout>
   );
 }

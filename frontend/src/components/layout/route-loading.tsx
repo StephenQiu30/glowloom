@@ -15,7 +15,10 @@ export function ScreenLoading({
 }) {
   const layout = loadingLayoutForScreen(screen);
   const fullBleed =
-    layout === "home" || screen === "ai-tools" || screen === "billing";
+    layout === "home" ||
+    screen === "canvas-home" ||
+    screen === "ai-tools" ||
+    screen === "billing";
   return (
     <PageLayout
       screen={layout === "home" ? "home" : screen}

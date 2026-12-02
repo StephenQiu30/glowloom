@@ -215,6 +215,7 @@ export function BasicLayout({
         allowGuest &&
         (screen === "home" ||
           screen === "explore" ||
+          screen === "canvas-home" ||
           screen === "ai-tools" ||
           screen === "invitations" ||
           screen === "short-drama" ||

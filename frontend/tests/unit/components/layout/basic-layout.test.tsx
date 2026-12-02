@@ -296,6 +296,39 @@ it("素材库允许未登录页面外壳，私人数据仍由页面会话边界�
   ).toBe("/assets");
 });
 
+it("游客从主导航进入画布首页，打开编辑器深链时沿用独立外壳", async () => {
+  mockedFunction(request).mockRejectedValue(
+    new RequestError("unauthenticated", 401),
+  );
+  mocks.pathname = "/canvas-home";
+  const view = render(
+    <ApplicationLayout>
+      <h1>画布首页</h1>
+    </ApplicationLayout>,
+  );
+  const nav = await screen.findByRole("navigation", { name: "主导航" });
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href")),
+  ).toEqual(["/", "/explore", "/canvas-home", "/ai-tools", "/assets"]);
+  expect(
+    within(nav)
+      .getByRole("link", { name: "画布" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  expect(await screen.findByRole("heading", { name: "画布首页" })).toBeTruthy();
+  expect(mocks.replace).not.toHaveBeenCalled();
+  mocks.pathname = "/canvas";
+  view.rerender(
+    <ApplicationLayout>
+      <h1>画布编辑器</h1>
+    </ApplicationLayout>,
+  );
+  expect(screen.getByRole("heading", { name: "画布编辑器" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
+});
+
 it("收起后保留可访问导航和当前页，重新挂载保持偏好", async () => {
   const view = render(
     <BasicLayout screen="explore">
@@ -317,7 +350,7 @@ it("收起后保留可访问导航和当前页，重新挂载保持偏好", asyn
   expect(await screen.findByRole("button", { name: "展开导航" })).toBeTruthy();
 });
 
-it("四页共用导航和账号节点，分组状态独立并在切页和收起后保留", async () => {
+it("创作、探索、画布与资产共用导航和账号节点，分组状态独立并在切页和收起后保留", async () => {
   const view = render(
     <ApplicationLayout>
       <h1>当前页面</h1>
@@ -346,6 +379,7 @@ it("四页共用导航和账号节点，分组状态独立并在切页和收起�
   for (const [pathname, label, icon] of [
     ["/", "创作", "sparkle"],
     ["/explore", "探索", "compass"],
+    ["/canvas-home", "画布", "frame"],
     ["/assets", "资产和主体", "folder-closed"],
     ["/subjects", "资产和主体", "folder-closed"],
   ]) {
@@ -359,7 +393,7 @@ it("四页共用导航和账号节点，分组状态独立并在切页和收起�
       sidebar,
     );
     expect(
-      pathname === "/"
+      pathname === "/" || pathname === "/canvas-home"
         ? screen.getByRole("group", { name: "全局操作" })
         : screen.getByRole("banner", { name: "页面顶栏" }),
     ).toBe(header);

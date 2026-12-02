@@ -40,7 +40,9 @@ export type PageSearch = {
   disabled?: boolean;
 };
 const destinations = screens.filter((screen) =>
-  ["home", "explore", "assets", "subjects", "projects"].includes(screen.id),
+  ["home", "explore", "canvas-home", "assets", "subjects", "projects"].includes(
+    screen.id,
+  ),
 );
 const subscribePlatform = () => () => {};
 const getPlatformKey = () =>

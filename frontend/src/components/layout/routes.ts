@@ -11,6 +11,7 @@ export const screens = [
   { id: "conversations", name: "对话", node: "3494:92779", group: "创作" },
   { id: "home", name: "创作", node: "4186:142205", group: "创作" },
   { id: "explore", name: "探索", node: "4186:142460", group: "创作" },
+  { id: "canvas-home", name: "画布", group: "创作" },
   { id: "ai-tools", name: "AI工具", node: "4186:142356", group: "创作" },
   { id: "projects", name: "我的画布", node: "3713:110684", group: "创作" },
   { id: "canvas", name: "画布", node: "4170:141815", group: "创作" },

@@ -67,7 +67,7 @@ export function ConversationWorkspace({
   embedded?: boolean;
   panel?: boolean;
   panelEmptyMessage?: string | null;
-  compactEntry?: boolean;
+  compactEntry?: boolean | "landing";
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });

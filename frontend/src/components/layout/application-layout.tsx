@@ -31,6 +31,7 @@ export function ApplicationLayout({
           "home",
           "conversations",
           "explore",
+          "canvas-home",
           "ai-tools",
           "assets",
           "invitations",
