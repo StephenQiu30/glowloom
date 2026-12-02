@@ -820,6 +820,13 @@
   }
 }
 
+[data-product-navigation="explore"] .product-utility-navigation a {
+  inline-size: var(--toolbar-control-size);
+  padding-inline: 0;
+}
+[data-product-navigation="explore"] .product-utility-navigation a > span {
+  @apply sr-only;
+}
 @media (width < 1280px) {
   .product-utility-navigation {
     display: none;

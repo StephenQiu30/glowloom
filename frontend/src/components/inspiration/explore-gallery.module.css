@@ -1,0 +1,68 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--spacing) * 4) calc(var(--spacing) * 2);
+}
+.grid .entry {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-2xl);
+  background: var(--card);
+  color: var(--card-foreground);
+  text-align: start;
+}
+.grid .entry:hover {
+  background: var(--surface-2);
+}
+.cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+.details {
+  display: grid;
+  gap: var(--spacing);
+  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+}
+.title {
+  overflow: hidden;
+  font-size: var(--ui-text-prompt);
+  line-height: var(--ui-leading-control);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing);
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-caption);
+  line-height: var(--ui-leading-caption);
+  font-weight: var(--font-weight-normal);
+}
+.source > span {
+  --brand-size: var(--ui-icon-size);
+  padding: calc(var(--spacing) / 2);
+  border-radius: 50%;
+  background: var(--secondary);
+}
+@container product-content (width < 56.25rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container product-content (width < 31.25rem) {
+  .title {
+    font-size: var(--ui-text-body);
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

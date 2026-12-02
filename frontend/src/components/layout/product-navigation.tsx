@@ -57,7 +57,6 @@ export function ProductNavigation({
           inlineNavigation={[
             "billing",
             "conversations",
-            "explore",
             "ai-tools",
             "subjects",
             "analytics",

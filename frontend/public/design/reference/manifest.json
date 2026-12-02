@@ -56,5 +56,17 @@
       "title": "夏日柑橘 · 静物广告",
       "hash": "3c8efe0f91e3acf9f634983f5d991229b96d5ab8"
     }
-  ]
+  ],
+  "dramaPosterSheet": {
+    "generator": "Built-in image_gen",
+    "prompt": "Generate one polished original film festival contact sheet for Glowloom, with exactly SIX edge-to-edge original independent Chinese short-film theatrical posters in a strict 2-column by 3-row grid. Canvas ideally 1536x1280 (6:5), each cell 16:9 landscape. Six equal-sized rectangles, aligned at exact half width and exact thirds of height; no gutters, no borders, no overlaps across cells. Each is NOT a UI but finished cinematic poster key art with the following exact Chinese title integrated into the BOTTOM third in distinctive readable Chinese title design, no other text. Top left《雾港来信》 wet teal nighttime harbor, thoughtful adult female courier in rust coat foreground, far ferry and sodium streetlights, tall atmospheric dock cranes; top right《纸鸢归山》 high-end painterly Chinese wuxia, young woman in slate robes with a striking vermilion paper kite, mist and monumental ochre mountains; middle left《末班来客》green-and-gold neon noir empty late-night bus, close-up of an adult man and his distant reflection, rain and cinematic practical lights; middle right《雪线以南》 alpine Chinese railway shelter in falling snow, two bundled adults under amber window, indigo twilight, striking wide composition; bottom left《海风放映室》 nostalgic 1990s seaside open-air cinema, young projectionist with old film projector and an ocean at sunset, warm authentic tones; bottom right《月下百戏》 theater costume performer and glowing gold paper lanterns with rich crimson opera curtains, cyan moonlight, lush hand-crafted stage portrait. Distinctive composed film-grade imagery, photorealistic except painterly wuxia, fine optical grain, captivating faces, cinematic light and strong color separation, believable human anatomy. Draw original fictitious people. Do not include quotation marks, logos, copyright blocks, cast credits, UI, watermarks or competitor imagery. All six short Chinese titles must be spelled as given.",
+    "covers": [
+      "fog-harbor",
+      "mountain-kite",
+      "last-bus",
+      "snow-line",
+      "seaside-cinema",
+      "moonlit-opera"
+    ]
+  }
 }

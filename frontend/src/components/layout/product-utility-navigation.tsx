@@ -13,16 +13,16 @@ export function ProductUtilityNavigation({
       <ToolbarGroup separated>
         {showCanvasHistory && (
           <Button asChild size="sm" data-size="toolbar" variant="ghost">
-            <Link href="/assets?view=canvas&collection=legacy">
+            <Link href="/assets?view=canvas&collection=legacy" title="历史画布">
               <History aria-hidden="true" />
-              历史画布
+              <span>历史画布</span>
             </Link>
           </Button>
         )}
         <Button asChild size="sm" data-size="toolbar" variant="ghost">
-          <Link href="/billing/recharge">
+          <Link href="/billing/recharge" title="积分超市">
             <Store aria-hidden="true" />
-            积分超市
+            <span>积分超市</span>
           </Link>
         </Button>
       </ToolbarGroup>

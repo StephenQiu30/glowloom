@@ -104,16 +104,32 @@ it("separates skill categories and removes work controls from activities", () =>
 it("filters labeled examples by the exact advertising scene", () => {
   render(<ExplorePage />);
   selectTab("广告营销");
-  expect(screen.getAllByText("AI 生成示例")).toHaveLength(1);
+  expect(screen.queryByText("AI 生成示例")).toBeNull();
   expect(
     screen.queryByRole("button", { name: /声色之间 · 耳机广告/ }),
   ).toBeNull();
   selectTab("社媒营销");
-  expect(screen.getAllByText("AI 生成示例")).toHaveLength(1);
+  expect(screen.queryByText("AI 生成示例")).toBeNull();
   expect(
     screen.getByRole("button", { name: /声色之间 · 耳机广告/ }),
   ).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: /声色之间 · 产品概念/ }),
   ).toBeNull();
+});
+
+it("opens a labeled drama poster as an image from the studio deep link", async () => {
+  render(<ExplorePage initialCategory="work.drama" />);
+  const posters = within(screen.getByRole("region", { name: "作品列表" }));
+  const first = posters.getByRole("button", {
+    name: "雾港来信",
+    description: "织光 · 短剧海报示例",
+  });
+  expect(posters.getAllByRole("button")).toHaveLength(6);
+  fireEvent.click(first);
+  const dialog = await screen.findByRole("dialog", { name: "雾港来信" });
+  expect(within(dialog).getByRole("img").getAttribute("src")).toBe(
+    "/design/reference/covers/fog-harbor.webp",
+  );
+  expect(dialog.querySelector("video")).toBeNull();
 });

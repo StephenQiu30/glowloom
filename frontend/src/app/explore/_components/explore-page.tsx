@@ -15,6 +15,8 @@ import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { Separator } from "@/components/ui/separator";
 import { exploreCategories, featuredCategory } from "./explore-categories";
+import styles from "./explore.module.css";
+import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import { OverflowNavigation } from "./overflow-navigation";
 
 export function ExplorePage({
@@ -47,6 +49,11 @@ export function ExplorePage({
     : scene
       ? getExploreReferenceExamples(scene.id)
       : [];
+  const categoryCover = isFeatured
+    ? examples[0]
+    : category.scenes
+        .map(({ id }) => getExploreReferenceExamples(id)[0])
+        .find(Boolean);
   const content = examples.length ? (
     <ExploreReferenceExamples items={examples} />
   ) : (
@@ -93,27 +100,38 @@ export function ExplorePage({
             });
         }}
       >
-        <HeaderNavigation label="探索导航" active={category.id}>
-          <TabsList aria-label="探索分类">
-            {exploreCategories.map((item) => (
-              <Fragment key={item.id}>
-                {item.id === "skill" && (
-                  <Separator
-                    orientation="vertical"
-                    className="mx-1 h-3.5 shrink-0"
-                  />
-                )}
-                <TabsTrigger
-                  value={item.id}
-                  ref={
-                    item.id === featuredCategory.id ? featuredTab : undefined
-                  }
-                >
-                  {item.label}
-                </TabsTrigger>
-              </Fragment>
-            ))}
-          </TabsList>
+        <HeaderNavigation
+          label="探索导航"
+          active={category.id}
+          className={styles.categories}
+        >
+          <OverflowNavigation label="探索分类">
+            <TabsList aria-label="探索分类" className={styles.categoryList}>
+              {exploreCategories.map((item) => (
+                <Fragment key={item.id}>
+                  {item.id === "skill" && (
+                    <Separator
+                      orientation="vertical"
+                      className="mx-(--ui-tab-gap) h-3 data-vertical:self-center"
+                    />
+                  )}
+                  <TabsTrigger
+                    value={item.id}
+                    ref={
+                      item.id === featuredCategory.id ? featuredTab : undefined
+                    }
+                  >
+                    {item.label}
+                    {item.id === category.id && categoryCover && (
+                      <span className={styles.tabArt} aria-hidden="true">
+                        <ReferenceCover image={categoryCover.image} />
+                      </span>
+                    )}
+                  </TabsTrigger>
+                </Fragment>
+              ))}
+            </TabsList>
+          </OverflowNavigation>
         </HeaderNavigation>
         <TabsContent value={category.id}>
           {category.scenes.length ? (
@@ -126,7 +144,11 @@ export function ExplorePage({
               className="min-w-0 gap-(--layout-gap)"
             >
               <OverflowNavigation label={sceneLabel}>
-                <TabsList variant="line" aria-label={sceneLabel}>
+                <TabsList
+                  variant="line"
+                  aria-label={sceneLabel}
+                  className={styles.sceneList}
+                >
                   {category.scenes.map((item) => (
                     <TabsTrigger key={item.id} value={item.id}>
                       {item.label}

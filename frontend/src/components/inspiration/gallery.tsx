@@ -1,7 +1,9 @@
 "use client";
 import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
-import { useState, type ReactNode } from "react";
+import { BrandMark } from "@/components/brand/brand";
+import styles from "./explore-gallery.module.css";
+import { useId, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CardHeader, CardTitle, CardContent, Card } from "@/components/ui/card";
@@ -86,7 +88,26 @@ const homeWorks = [
   { ...works[3], title: "山野公路 · 晨光旅程" },
 ];
 
-type Preview = { image: string; title: string };
+type Preview = {
+  image: string;
+  title: string;
+  previewSrc?: string;
+  scene?: string;
+};
+const dramaPosters: Preview[] = [
+  ["fog-harbor", "雾港来信"],
+  ["mountain-kite", "纸鸢归山"],
+  ["last-bus", "末班来客"],
+  ["snow-line", "雪线以南"],
+  ["seaside-cinema", "海风放映室"],
+  ["moonlit-opera", "月下百戏"],
+].map(([image, title]) => ({
+  image,
+  title,
+  previewSrc: `/design/reference/covers/${image}.webp`,
+  scene: "短剧海报示例",
+}));
+const featuredExamples = [...dramaPosters, ...homeWorks];
 function InspirationPreview({
   item,
   children,
@@ -102,7 +123,7 @@ function InspirationPreview({
 
         <div className="relative aspect-video">
           <Image
-            src={`/design/reference/${item.image}.png`}
+            src={item.previewSrc ?? `/design/reference/${item.image}.png`}
             alt={item.title}
             fill
             unoptimized
@@ -130,7 +151,6 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
     <section className="inspiration" aria-labelledby="gallery-title">
       <div className="workspace-section-heading">
         <h2 id="gallery-title">创作精选</h2>
-        <span className="text-xs text-muted-foreground">AI 生成示例</span>
       </div>
       <Tabs value={category} onValueChange={setCategory} className="gap-0">
         <div className="gallery-toolbar">
@@ -200,6 +220,7 @@ function ReferenceGrid({ items }: { items: Preview[] }) {
 }
 
 const examplesByScene: Record<string, Preview[]> = {
+  "drama.short": dramaPosters,
   "film.visual": [homeWorks[3]],
   "animation.visual": [homeWorks[2]],
   "advertising.brand": works.filter((item) => item.scene === "品牌广告"),
@@ -211,14 +232,42 @@ const examplesByScene: Record<string, Preview[]> = {
 };
 
 export function getExploreReferenceExamples(scene?: string) {
-  return scene ? (examplesByScene[scene] ?? []) : homeWorks;
+  return scene ? (examplesByScene[scene] ?? []) : featuredExamples;
 }
 
 export function ExploreReferenceExamples({ items }: { items: Preview[] }) {
+  const galleryId = useId();
   return (
-    <section className="inspiration explore-gallery" aria-label="AI 生成示例">
-      <ReferenceGrid items={items} />
-      <p className="source-caption">AI 生成示例</p>
+    <section aria-label="作品列表">
+      <div className={styles.grid}>
+        {items.map((item, index) => (
+          <InspirationPreview key={item.image} item={item}>
+            <Button
+              variant="ghost"
+              className={styles.entry}
+              aria-label={item.title}
+              aria-describedby={`${galleryId}-${item.image}`}
+            >
+              <span className={styles.cover}>
+                <ReferenceCover
+                  image={item.image}
+                  loading={index < 3 ? "eager" : "lazy"}
+                />
+              </span>
+              <span className={styles.details}>
+                <span className={styles.title}>{item.title}</span>
+                <span
+                  className={styles.source}
+                  id={`${galleryId}-${item.image}`}
+                >
+                  <BrandMark />
+                  织光 · {item.scene ?? "创作示例"}
+                </span>
+              </span>
+            </Button>
+          </InspirationPreview>
+        ))}
+      </div>
     </section>
   );
 }

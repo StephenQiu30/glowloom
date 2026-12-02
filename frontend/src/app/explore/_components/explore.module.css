@@ -23,3 +23,51 @@
 .arrow {
   flex: none;
 }
+
+.categories {
+  overflow: clip;
+}
+.categories .categoryList {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  justify-content: space-between;
+  height: auto;
+  gap: var(--ui-tab-gap);
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+.categoryList [role="tab"] {
+  padding-inline: var(--ui-tab-padding-inline);
+}
+.categoryList [role="tab"]:has(.tabArt) {
+  gap: var(--ui-tab-gap);
+  padding-inline-end: 0;
+  overflow: hidden;
+}
+.tabArt {
+  position: relative;
+  align-self: stretch;
+  inline-size: var(--ui-control-size-standard);
+  mask-image: linear-gradient(to right, transparent, black 45%);
+}
+.sceneList[data-slot="tabs-list"][data-variant="line"] {
+  height: auto;
+  padding: 0;
+  gap: var(--secondary-tab-gap);
+  border: 0;
+}
+.sceneList[data-slot="tabs-list"][data-variant="line"] [role="tab"] {
+  min-height: var(--toolbar-control-size);
+  padding-inline: var(--secondary-tab-padding-inline);
+  color: var(--muted-foreground);
+}
+.sceneList[data-slot="tabs-list"] [role="tab"][aria-selected="true"],
+.sceneList[data-slot="tabs-list"] [role="tab"]:hover {
+  color: var(--foreground);
+}
+.sceneList [role="tab"]::after {
+  display: none;
+}

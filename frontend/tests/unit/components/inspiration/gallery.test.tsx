@@ -13,6 +13,7 @@ afterEach(cleanup);
 
 it("returns focus to the exact card that opened the preview", async () => {
   render(<InspirationGallery />);
+  expect(screen.queryByText("AI 生成示例")).toBeNull();
   expect(
     screen.getByRole("tab", { name: "精选" }).getAttribute("aria-controls"),
   ).toBe(screen.getByRole("tabpanel", { name: "精选" }).id);

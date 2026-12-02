@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ExploreSearch } from "@/components/layout/explore-search";
+import exploreStyles from "../_components/explore.module.css";
 import styles from "./search-results.module.css";
 const types = [
   { id: "inspiration", label: "灵感" },
@@ -49,7 +50,11 @@ export function ExploreSearchResults({
         <ExploreSearch search={search} />
       </div>
       <Tabs value={type} onValueChange={(next) => navigate(query, next)}>
-        <TabsList variant="line" aria-label="搜索类型">
+        <TabsList
+          variant="line"
+          aria-label="搜索类型"
+          className={exploreStyles.sceneList}
+        >
           {types.map((item) => (
             <TabsTrigger key={item.id} value={item.id}>
               {item.label}
