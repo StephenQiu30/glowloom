@@ -22,6 +22,10 @@ import (
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 )
 
+const sceneStorageProfile = "agent-script-fixture"
+const sceneStorageEndpoint = "http://127.0.0.1:3"
+const sceneStorageBucket = "agent-script"
+
 // The private object backend stores actual authored bytes in the test directory.
 type sceneObjects string
 
@@ -53,8 +57,8 @@ func (p sceneObjects) RemoveObject(_ context.Context, f scriptdomain.ObjectFact)
 
 func sceneSource(t *testing.T, db, admin *gorm.DB, actor identity.Principal, project uuid.UUID) (sceneObjects, map[string]any) {
 	t.Helper()
-	profile := "agent-script-fixture"
-	require.NoError(t, mediapg.NewStorageRoutes(admin).RegisterProfiles(t.Context(), []media.StorageProfile{{ID: profile, Provider: "cos", Endpoint: "http://127.0.0.1:3", SigningEndpoint: "http://127.0.0.1:3", Region: "us-east-1", Bucket: "agent-script"}}))
+	profile := sceneStorageProfile
+	require.NoError(t, mediapg.NewStorageRoutes(admin).RegisterProfiles(t.Context(), []media.StorageProfile{{ID: profile, Provider: "cos", Endpoint: sceneStorageEndpoint, SigningEndpoint: sceneStorageEndpoint, Region: "us-east-1", Bucket: sceneStorageBucket}}))
 	require.NoError(t, admin.Exec("INSERT INTO media.storage_route(singleton,revision,profile_id) VALUES(1,1,?) ON CONFLICT(singleton) DO UPDATE SET profile_id=EXCLUDED.profile_id", profile).Error)
 	objects := sceneObjects(t.TempDir())
 	store := scriptpg.NewSourceStore(db, func(tx *gorm.DB) script.ProjectAccess {

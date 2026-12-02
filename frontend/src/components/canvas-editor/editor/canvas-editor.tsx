@@ -1,4 +1,5 @@
 "use client";
+import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { canvasAudioComposerForPersistence } from "../lib/canvas-audio-connection-capability.ts";
 import { setSubjectConfig } from "../subject/subject-node-state.ts";
 import { CinemaKitPicker } from "../cinema-kit/canvas-cinema-kit.tsx";
@@ -2864,6 +2865,7 @@ function InfiniteCanvasPage({
 
   const focusedLink = useRef<string | undefined>(undefined);
   const linkedNode = documentIntegration?.initialNodeID;
+  const linkedShotVideo = linkedNode && isShotVideo(nodeById.get(linkedNode));
   useEffect(() => {
     if (!linkedNode) {
       focusedLink.current = undefined;
@@ -2879,9 +2881,10 @@ function InfiniteCanvasPage({
     const frame = requestAnimationFrame(() => {
       focusedLink.current = linkedNode;
       focusNode(linkedNode);
+      if (linkedShotVideo) setDialogNodeId(linkedNode);
     });
     return () => cancelAnimationFrame(frame);
-  }, [linkedNode, nodes, size.width, size.height, focusNode]);
+  }, [linkedNode, linkedShotVideo, nodes, size.width, size.height, focusNode]);
 
   const setZoomScale = useCallback(
     (scale: number) => {

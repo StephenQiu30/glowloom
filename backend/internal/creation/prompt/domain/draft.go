@@ -104,6 +104,19 @@ type LabelState struct {
 	Allocations map[string]LabelAllocation `json:"allocations"`
 }
 
+// NewTextDraft preserves plain paragraphs when opening them in a creative editor.
+func NewTextDraft(text string) Draft {
+	lines := strings.Split(text, "\n")
+	paragraphs := make([]Paragraph, len(lines))
+	for i, line := range lines {
+		paragraphs[i].Type = "paragraph"
+		if line != "" {
+			paragraphs[i].Content = []Inline{{Type: "text", Text: line}}
+		}
+	}
+	return Draft{SchemaVersion: 1, Document: Document{Type: "doc", Content: paragraphs}, References: []Reference{}, Params: map[string]any{}, LabelState: LabelState{HighWater: map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0}, Allocations: map[string]LabelAllocation{}}}
+}
+
 // DecodeDraft strictly validates the supported JSON schema.
 func DecodeDraft(body []byte) (Draft, error) {
 	var version struct {

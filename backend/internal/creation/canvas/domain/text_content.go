@@ -2,7 +2,6 @@ package domain
 
 import (
 	"encoding/json"
-	"strings"
 
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 )
@@ -22,15 +21,8 @@ func retainTextLabels(parent map[string]any, before json.RawMessage) error {
 		if !validConfig("text", next) {
 			return operationError("invalid_operation")
 		}
-		paragraphs := make([]prompt.Paragraph, 0)
-		for _, line := range strings.Split(*next.Text, "\n") {
-			paragraph := prompt.Paragraph{Type: "paragraph"}
-			if line != "" {
-				paragraph.Content = []prompt.Inline{{Type: "text", Text: line}}
-			}
-			paragraphs = append(paragraphs, paragraph)
-		}
-		next.Composer = &prompt.Draft{SchemaVersion: 1, Document: prompt.Document{Type: "doc", Content: paragraphs}, References: []prompt.Reference{}, Params: map[string]any{}, LabelState: prompt.LabelState{HighWater: map[string]int64{"image": 0, "video": 0, "audio": 0, "subject": 0}, Allocations: map[string]prompt.LabelAllocation{}}}
+		draft := prompt.NewTextDraft(*next.Text)
+		next.Composer = &draft
 		next.Text = nil
 		next.Format, next.FormatVersion = "tiptap", 1
 	}

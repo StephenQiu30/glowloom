@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -160,13 +161,36 @@ func loadShotCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, in Shot
 	if node == nil {
 		return task, asset, domain.ErrNotFound
 	}
-	if err = checkShotSource(tx, *node, task); err != nil {
+	if err = checkShotSource(tx, *node, task, asset); err != nil {
 		return task, asset, err
 	}
 	return task, asset, nil
 }
 
-func checkShotSource(tx *gorm.DB, node canvasdomain.Node, task operation.TaskDetail) error {
+func checkShotSource(tx *gorm.DB, node canvasdomain.Node, task operation.TaskDetail, asset mediadomain.MediaAsset) error {
+	if node.NodeType == canvasdomain.NodeTypeVideo {
+		// The gateway resolved the asset and the frozen editor input for this
+		// operation. An independently edited or replaced take needs a new decision.
+		editor := node.Config.Editor
+		if editor == nil || node.Config.Draft == nil || node.Config.Draft.Composer == nil || task.EditorDraft == nil {
+			return domain.ErrConflict
+		}
+		_, current := node.Config.Draft.Composer.Hashes()
+		_, quoted := task.EditorDraft.Hashes()
+		if current != quoted {
+			return domain.ErrConflict
+		}
+		for _, file := range editor.Files {
+			if file.Purpose != "CONTENT" {
+				continue
+			}
+			if file.FileID == asset.ID && file.Version == strconv.FormatInt(asset.Revision, 10) {
+				return nil
+			}
+			break
+		}
+		return domain.ErrConflict
+	}
 	var prompt string
 	references := []canvasdomain.GenerationReference{}
 	for _, input := range task.Inputs {

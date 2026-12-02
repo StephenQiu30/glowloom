@@ -232,6 +232,29 @@ export async function getAgentMessage(
   );
 }
 
+/** 准备或重开分镜的视频生成草稿 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-drafts/${param3}/video */
+export async function prepareAgentShotVideo(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.prepareAgentShotVideoParams,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    node: param3,
+    ...queryParams
+  } = params;
+  return request<API.ShotVideoDraft>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-drafts/${param3}/video`,
+    {
+      method: "POST",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 读取单镜字段修改决定 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-fields/${param3} */
 export async function getAgentShotField(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

@@ -119,6 +119,7 @@ import type {
   CanvasSubjectReferenceSource,
 } from "./reference-source";
 type Props = {
+  reviewQuote?: boolean;
   adoptLabel?: string;
   projectID: string;
   seed: GenerationSeed;
@@ -426,6 +427,7 @@ export function RichGeneration(props: Props) {
   );
 }
 function EditorWorkspace({
+  reviewQuote = false,
   adoptLabel,
   projectID,
   seed,
@@ -468,6 +470,7 @@ function EditorWorkspace({
     presentation === "canvas" ||
     presentation === "home" ||
     presentation === "assistant";
+  const directCanvasSubmission = presentation === "canvas" && !reviewQuote;
   const [quoteReviewOpen, setQuoteReviewOpen] = useState(
     presentation !== "assistant",
   );
@@ -956,8 +959,8 @@ function EditorWorkspace({
     }
     if ((presentation === "canvas" || presentation === "home") && !canQuote)
       return;
-    if (compact) setQuoteReviewOpen(presentation !== "canvas");
-    await run(() => prepareQuote(presentation === "canvas"));
+    if (compact) setQuoteReviewOpen(!directCanvasSubmission);
+    await run(() => prepareQuote(directCanvasSubmission));
   }
   async function prepareQuote(submitImmediately = false) {
     if (issues.length || pendingMode || !sourceReady)
@@ -2172,7 +2175,7 @@ function EditorWorkspace({
                 >
                   {current.submission.state === "accepted"
                     ? "继续创作"
-                    : presentation === "canvas"
+                    : directCanvasSubmission
                       ? "确认生成"
                       : "查看报价"}
                 </ComposerToolbarButton>
@@ -2181,9 +2184,9 @@ function EditorWorkspace({
                   className="rounded-full"
                   size="icon"
                   variant="default"
-                  aria-label={presentation === "canvas" ? "生成" : "检查费用"}
+                  aria-label={directCanvasSubmission ? "生成" : "检查费用"}
                   title={
-                    presentation === "canvas"
+                    directCanvasSubmission
                       ? "生成"
                       : presentation === "home" && !canQuote
                         ? (issues[0] ?? "请等待素材及费用可用")
@@ -2453,7 +2456,7 @@ function EditorWorkspace({
           }}
         >
           <DialogContent
-            {...(presentation === "canvas"
+            {...(directCanvasSubmission
               ? { "aria-describedby": undefined }
               : {})}
             data-canvas-no-zoom={presentation === "assistant" || undefined}
@@ -2461,12 +2464,12 @@ function EditorWorkspace({
               presentation === "assistant" || undefined
             }
             showCloseButton={
-              presentation !== "canvas" && !pending && !confirmUnknown
+              !directCanvasSubmission && !pending && !confirmUnknown
             }
             className="max-h-[85dvh] overflow-y-auto sm:max-w-[480px]"
           >
             <DialogTitle>确认生成</DialogTitle>
-            {presentation === "canvas" ? (
+            {directCanvasSubmission ? (
               <DialogFooter>
                 <Button
                   variant="ghost"

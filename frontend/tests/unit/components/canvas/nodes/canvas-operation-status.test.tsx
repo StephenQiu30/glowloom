@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { createAgent } from "@ui-sdk/react/agent";
 import { SWRConfig } from "swr";
 
@@ -65,6 +71,28 @@ it("完成后将经过来源校验的结果交给原节点，且不渲染采用�
   );
   expect(container.textContent).toBe("");
   expect(screen.queryByRole("button")).toBeNull();
+});
+it("分镜的新候选须由作者选用，迟到的完成回执不能覆盖已选版本", async () => {
+  const candidate = "55555555-5555-4555-8555-555555555555";
+  const completed = {
+    ...task("completed"),
+    outputs: [
+      {
+        id: candidate,
+        kind: "video",
+        moderation_status: "passed",
+        media_asset_id: candidate,
+      },
+    ],
+  };
+  api.get.mockResolvedValue(completed);
+  const onCompleted = mockFn();
+  open({ onCompleted, reviewCandidate: true, currentAsset: props.nodeID });
+  const adopt = await screen.findByRole("button", { name: "采用这版视频" });
+  expect(screen.getByRole("button", { name: "播放生成视频" })).toBeTruthy();
+  expect(onCompleted).not.toHaveBeenCalled();
+  fireEvent.click(adopt);
+  await waitFor(() => expect(onCompleted).toHaveBeenCalledTimes(1));
 });
 it("来源不符时不允许结果写回", async () => {
   api.get.mockResolvedValue({

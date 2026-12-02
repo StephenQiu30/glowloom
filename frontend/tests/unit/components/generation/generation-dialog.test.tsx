@@ -1982,6 +1982,18 @@ it("报价操作冲突后提供状态恢复入口，读回已接受任务时不�
   expect(api.confirm).not.toHaveBeenCalled();
 });
 
+it("分镜视频先显示费用，确认后只提交已报价的操作", async () => {
+  const { props, rerender } = await compactWorkspace();
+  rerender(<RichGeneration {...props} reviewQuote />);
+  fireEvent.click(screen.getByRole("button", { name: "检查费用" }));
+  const dialog = await screen.findByRole("dialog", { name: "确认生成" });
+  expect(api.quote).toHaveBeenCalledTimes(1);
+  expect(api.confirm).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole("button", { name: "确认生成" }));
+  await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+  expect(api.quote).toHaveBeenCalledTimes(1);
+});
+
 it.each(["过期", "不可确认"])("画布报价%s时不提交", async (reason) => {
   if (reason === "过期") quote.expires_at = "2020-01-01";
   else quote.confirmable = false;

@@ -1,3 +1,4 @@
+import { shotDraftID } from "@/components/canvas/lib/shot-video";
 import { fitNodeSize } from "./canvas-node-size.ts";
 import type { InsertAssetPayload } from "@/components/canvas/runtime/components/assets/picker/asset-picker-modal";
 import type { CanvasNodeData } from "../types/canvas.ts";
@@ -23,6 +24,7 @@ export function replaceCanvasNodeAsset(
     showImageInfo: false,
     viewport: { x: 0, y: 0, k: 1 },
   }).nodes[0];
+  const shot = shotDraftID(node);
   const references = documentData.fileReferences ?? [];
   const primary = references.find(
     (reference) => reference.purpose === "CONTENT",
@@ -59,7 +61,10 @@ export function replaceCanvasNodeAsset(
     },
     documentData: {
       ...documentData,
-      parameters: { mode: "MANUAL" },
+      parameters: {
+        mode: "MANUAL",
+        ...(shot ? { values: { shotDraftId: shot } } : {}),
+      },
       fileReferences: [replacement],
     },
     metadata: {
@@ -85,11 +90,15 @@ export function replaceCanvasNodeAsset(
 
 /** Detach the uploaded content, keeping the node and its prompt available. */
 export function removeCanvasNodeAsset(node: CanvasNodeData): CanvasNodeData {
+  const shot = shotDraftID(node);
   return {
     ...node,
     documentData: node.documentData && {
       ...node.documentData,
-      parameters: { mode: node.type === "audio" ? "MANUAL" : "GENERATE" },
+      parameters: {
+        mode: node.type === "audio" ? "MANUAL" : "GENERATE",
+        ...(shot ? { values: { shotDraftId: shot } } : {}),
+      },
       fileReferences: [],
     },
     metadata: {

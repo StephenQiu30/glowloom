@@ -14,6 +14,9 @@ import {
 import { toast } from "@/components/feedback/notification";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ResultMediaPreview } from "@/components/generation/result-media-preview";
+import { isProjectID } from "@/components/projects/project";
+import { Button } from "@/components/ui/button";
 import { RequestError } from "@/lib/request";
 
 export function CanvasOperationStatus(props: {
@@ -23,6 +26,9 @@ export function CanvasOperationStatus(props: {
   operationID: string;
   identity: string;
   frozen?: boolean;
+  reviewCandidate?: boolean;
+  currentAsset?: string;
+  onDismiss?: (nodeID: string, operationID: string) => void;
   onStopped?: () => void;
   onCompleted?: (
     nodeID: string,
@@ -45,6 +51,9 @@ function OperationStatus({
   operationID,
   identity,
   frozen,
+  reviewCandidate,
+  currentAsset,
+  onDismiss,
   onStopped,
   onCompleted,
 }: Parameters<typeof CanvasOperationStatus>[0]) {
@@ -86,10 +95,29 @@ function OperationStatus({
     else toast.error(message, { id: `canvas-operation:${task.id}` });
     onStopped();
   }, [onStopped, task]);
+  const candidate =
+    reviewCandidate && task?.status === "completed"
+      ? task.outputs?.find(
+          (o) =>
+            o.kind === "video" &&
+            o.moderation_status === "passed" &&
+            isProjectID(o.media_asset_id),
+        )?.media_asset_id
+      : undefined;
+  const alreadyAdopted = !!candidate && currentAsset === candidate;
+  useEffect(() => {
+    if (alreadyAdopted && !completed.current) onDismiss?.(nodeID, operationID);
+  }, [alreadyAdopted, onDismiss, nodeID, operationID]);
+  const [chosen, setChosen] = useState<string>();
+  const needsChoice =
+    reviewCandidate &&
+    (!candidate || (currentAsset !== candidate && chosen !== candidate));
   const [deliveryError, setDeliveryError] = useState("");
   useEffect(() => {
     if (
       task?.status !== "completed" ||
+      alreadyAdopted ||
+      needsChoice ||
       frozen ||
       deliveryError ||
       completed.current ||
@@ -105,7 +133,16 @@ function OperationStatus({
           cause instanceof Error ? cause.message : "生成结果暂时无法显示",
         );
       });
-  }, [task, frozen, nodeID, operationID, onCompleted, deliveryError]);
+  }, [
+    task,
+    frozen,
+    alreadyAdopted,
+    needsChoice,
+    nodeID,
+    operationID,
+    onCompleted,
+    deliveryError,
+  ]);
   const problem =
     deliveryError ||
     (query.error
@@ -121,6 +158,48 @@ function OperationStatus({
             : task?.status === "manual"
               ? generationStatusLabel(task)
               : "");
+  if (
+    !problem &&
+    reviewCandidate &&
+    task?.status === "completed" &&
+    needsChoice
+  ) {
+    if (!candidate)
+      return (
+        <p role="status" className="p-2 text-sm">
+          本次任务尚无可采用的视频。
+        </p>
+      );
+    return (
+      <div
+        data-canvas-no-drag
+        className="flex h-full flex-col items-center justify-center gap-2"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <ResultMediaPreview
+          kind="video"
+          projectID={projectID}
+          assetID={candidate}
+        />
+        <Button
+          size="sm"
+          disabled={frozen || !onCompleted}
+          onClick={() => setChosen(candidate)}
+        >
+          采用这版视频
+        </Button>
+        {onDismiss && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onDismiss(nodeID, operationID)}
+          >
+            暂不采用
+          </Button>
+        )}
+      </div>
+    );
+  }
   return (
     <>
       {problem && (

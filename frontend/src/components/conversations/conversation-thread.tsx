@@ -2,6 +2,7 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
 import { isProjectID } from "@/components/projects/project";
+import { ShotVideoAction } from "./shot-video-action";
 import { ShotFieldProposal } from "./shot-field-proposal";
 import { Fragment, useState } from "react";
 import { Copy, Quote, RefreshCw } from "lucide-react";
@@ -291,7 +292,8 @@ export function ConversationThread({
                           writable={writable}
                         />
                         <DraftDeliveryLinks
-                          events={s.events}
+                          snapshot={s}
+                          writable={writable}
                           projectID={projectID}
                         />
                         {messages.map((message, index) => (
@@ -593,13 +595,15 @@ export function ConversationThread({
 }
 
 function DraftDeliveryLinks({
-  events,
+  snapshot,
+  writable,
   projectID,
 }: {
-  events: API.CommittedEvent[];
+  snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
+  writable: boolean;
   projectID: string;
 }) {
-  const delivery = events?.findLast(
+  const delivery = snapshot.events?.findLast(
     (event) => event.event_type === "run.completed",
   )?.payload.canvas_draft;
   if (
@@ -610,7 +614,14 @@ function DraftDeliveryLinks({
   )
     return null;
   const nodes = delivery.nodes.filter(
-    (node: unknown): node is { node_id: string; title: string } =>
+    (
+      node: unknown,
+    ): node is {
+      node_id: string;
+      title: string;
+      kind?: string;
+      shot_id?: string;
+    } =>
       !!node &&
       typeof node === "object" &&
       "node_id" in node &&
@@ -640,15 +651,37 @@ function DraftDeliveryLinks({
           <Link href={sourceHref}>查看原剧本选段</Link>
         </Button>
       )}
-      {nodes.map((node: { node_id: string; title: string }) => (
-        <Button key={node.node_id} asChild size="sm" variant="outline">
-          <Link
-            href={`/canvas?${new URLSearchParams({ canvas_id: delivery.canvas_id, node_id: node.node_id })}`}
-          >
-            {node.title}
-          </Link>
-        </Button>
-      ))}
+      {nodes.map(
+        (node: {
+          node_id: string;
+          title: string;
+          kind?: string;
+          shot_id?: string;
+        }) => (
+          <span key={node.node_id} className="inline-flex items-center gap-1">
+            <Button asChild size="sm" variant="outline">
+              <Link
+                href={`/canvas?${new URLSearchParams({ canvas_id: delivery.canvas_id, node_id: node.node_id })}`}
+              >
+                {node.title}
+              </Link>
+            </Button>
+            {writable &&
+              node.kind === "shot" &&
+              (node.shot_id === undefined || isProjectID(node.shot_id)) && (
+                <ShotVideoAction
+                  projectID={projectID}
+                  sessionID={snapshot.session_id}
+                  runID={snapshot.root_run_id}
+                  canvasID={delivery.canvas_id}
+                  nodeID={node.node_id}
+                  shotID={node.shot_id}
+                  title={node.title}
+                />
+              )}
+          </span>
+        ),
+      )}
     </nav>
   );
 }

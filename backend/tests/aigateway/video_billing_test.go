@@ -14,7 +14,6 @@ import (
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
-	catalog "github.com/StephenQiu30/glowloom-server/backend/internal/execution/catalog/domain"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -24,9 +23,8 @@ import (
 	mediaflow "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/workflow"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
 )
-
-const videoBillingProfile = `{"resolution":"720p","frames_per_second":24,"pixels_per_token":1024,"geometries":{"16:9":{"width":1280,"height":720}}}`
 
 func TestVideoTokenEstimateUsesConfirmationMaximumWithoutReservingCredits(t *testing.T) {
 	db, store, _, actor := fixture(t, 300)
@@ -60,27 +58,7 @@ func TestVideoTokenEstimateUsesConfirmationMaximumWithoutReservingCredits(t *tes
 }
 
 func videoBillingModel(t *testing.T, store *pg.Store) domain.Model {
-	t.Helper()
-	sale := domain.Price{Output: 100000000, Currency: "CNY", FX: "1", Multiplier: "1", Discount: "1"}
-	m := domain.Model{ID: uuid.New(), Name: "video-" + uuid.NewString(), Protocol: "media", Capability: "video.generate", Modes: []string{"text2video"}, OutputPolicy: "provider_success_v1", Price: sale, MaxInput: 1, MaxOutput: 100000, PurchaseCap: 6000000,
-		Parameters: map[string]domain.Parameter{
-			"resolution": {Type: "string", Default: json.RawMessage(`"720p"`)},
-			"ratio":      {Type: "string", Default: json.RawMessage(`"16:9"`)},
-			"duration":   {Type: "integer"},
-		},
-	}
-	require.NoError(t, json.Unmarshal([]byte(`{"video_metering":`+videoBillingProfile+`}`), &m))
-	require.NoError(t, store.PublishModel(t.Context(), m))
-	spec, ok := catalog.GetAdapterSpec("volcengine_ark")
-	require.True(t, ok)
-	cfg := catalog.ProviderConfig{AdapterKey: "volcengine_ark", BaseURL: spec.AllowedBaseURL, Region: spec.AllowedRegion, Capabilities: []string{"video"}, TimeoutSeconds: 5, ConcurrencyLimit: 1, RateLimitPerMin: 60}
-	raw, err := json.Marshal(cfg)
-	require.NoError(t, err)
-	purchase := sale
-	purchase.Output = 50000000
-	route := domain.Route{ID: uuid.New(), ModelID: m.ID, Supplier: uuid.New(), Credential: uuid.New(), Group: uuid.NewString(), Protocol: m.Protocol, BaseURL: cfg.BaseURL, UpstreamModel: "synthetic-video-sku", Purchase: purchase, DriverConfig: raw}
-	require.NoError(t, store.PublishRoute(t.Context(), route, []byte("synthetic"), "fixture", 1, 60))
-	return m
+	return gatewayfixture.VideoBillingModel(t, store)
 }
 
 type videoBillingDownload struct{ bytes []byte }
@@ -224,7 +202,7 @@ func TestVideoTokenQuoteRequiresPublishedGeometry(t *testing.T) {
 	d.Call.Model.MaxOutput = 100000
 	d.Call.Model.OutputPolicy = "provider_success_v1"
 	d.Call.Model.Parameters = map[string]domain.Parameter{"resolution": {Type: "string", Default: json.RawMessage(`"720p"`)}, "duration": {Type: "integer"}, "ratio": {Type: "string"}}
-	require.NoError(t, json.Unmarshal([]byte(`{"video_metering":`+videoBillingProfile+`}`), &d.Call.Model))
+	require.NoError(t, json.Unmarshal([]byte(`{"video_metering":`+gatewayfixture.VideoBillingProfile+`}`), &d.Call.Model))
 	mediaChange(t, &d, func(in *domain.MediaInput) { in.Params["duration"], in.Params["ratio"] = 4, "16:9" })
 	_, err := application.Prepare(d.Call.Model, d.Call.Actor, d.Call.Scope, d.Call.Project, uuid.Nil, "video-quote", "test", d.Call.Raw)
 	require.NoError(t, err)

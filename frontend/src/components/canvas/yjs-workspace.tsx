@@ -43,6 +43,7 @@ import CanvasPage from "@/components/canvas-editor/editor/canvas-editor.tsx";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { canvasViewKey } from "@/components/canvas-editor/view-state.ts";
+import { isShotVideo } from "./lib/shot-video";
 import { canvasSubjectSources } from "./lib/canvas-subject-source";
 import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -365,6 +366,10 @@ function CollaborativeEditor({
     [client, projectID, canvasID, completeTask],
   );
   const { document: graph, dto } = view;
+  const nodesByID = useMemo(
+    () => new Map(graph?.nodes.map((node) => [node.id, node])),
+    [graph?.nodes],
+  );
   if (!graph || !dto)
     return (
       <CanvasConnectionState
@@ -451,8 +456,7 @@ function CollaborativeEditor({
                   <ArchivedStoryboardPreview
                     projectID={projectID}
                     storyboard={
-                      graph.nodes.find((node) => node.id === nodeID)
-                        ?.serviceData?.config?.storyboard
+                      nodesByID.get(nodeID)?.serviceData?.config?.storyboard
                     }
                   />
                 ) : type === "timeline" ? (
@@ -490,6 +494,18 @@ function CollaborativeEditor({
                     operationID={operations.tasks[nodeID]}
                     identity={`${actorID}/${scopeID}`}
                     frozen={!view.writable || view.migration}
+                    reviewCandidate={isShotVideo(
+                      nodesByID.get(nodeID),
+                      dto.kind,
+                    )}
+                    currentAsset={
+                      nodesByID
+                        .get(nodeID)
+                        ?.documentData?.fileReferences?.find(
+                          (ref) => ref.purpose === "CONTENT",
+                        )?.fileId
+                    }
+                    onDismiss={completeTask}
                     onStopped={operations.refresh}
                     onCompleted={completeOperation}
                   />

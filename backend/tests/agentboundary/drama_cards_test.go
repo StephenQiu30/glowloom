@@ -14,12 +14,18 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
+	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
+	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/gatewayfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/storagefixture"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -89,8 +95,16 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	router := gin.New()
 	api := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
 	agenthttp.RegisterSkillManagement(api, boundary.Store, runtime.ListBuiltinSkills)
+	storageConfig := storagefixture.Configuration(t, sceneStorageEndpoint, sceneStorageBucket)
+	storageConfig.Profiles[sceneStorageProfile] = storageConfig.Profiles[storageConfig.DefaultWriteProfile]
+	delete(storageConfig.Profiles, storageConfig.DefaultWriteProfile)
+	storageConfig.DefaultWriteProfile = sceneStorageProfile
+	storage, err := objectstorage.OpenProfiles(storageConfig)
+	require.NoError(t, err)
+	t.Cleanup(storage.Close)
+	(aigateway.Creation{Runtime: &aigateway.Runtime{DB: db, Objects: storage, Provider: admissionOnlyProvider{t}}}).RegisterCreation(api)
 	public := httptest.NewServer(router)
 	defer public.Close()
 	client := public.Client()
@@ -157,7 +171,8 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		require.Contains(t, title, item["title"])
 		require.EqualValues(t, i, item["position"])
 	}
-	reused := delivery(submit("drama-scene-shots", first.RootRunId, "completed"))
+	retry := submit("drama-scene-shots", first.RootRunId, "completed")
+	reused := delivery(retry)
 	require.Equal(t, "reused", reused["status"])
 	require.Equal(t, nodes, reused["nodes"])
 	require.Equal(t, written["content_revision"], reused["content_revision"])
@@ -230,4 +245,72 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	var saved map[string]any
 	decode(t, requestJSON(t, client, "GET", url, nil, nil, 200), &saved)
 	require.Equal(t, receipt, saved)
+
+	// A video draft snapshots the author's current text, reopens the same node,
+	// and cannot be constructed from another run's node or an asset card.
+	videoPath := endpoint + "/" + first.RootRunId + "/shot-drafts/" + second.String() + "/video"
+	var video, reopened map[string]string
+	decode(t, requestJSON(t, client, "POST", videoPath, nil, nil, 200), &video)
+	videoID := uuid.MustParse(video["video_node_id"])
+	require.Equal(t, doc.ID.String(), video["canvas_id"])
+	require.Equal(t, nodes[1].(map[string]any)["shot_id"], video["shot_id"])
+	require.Equal(t, second.String(), video["source_node_id"])
+	originalVideo := string(readConfig(videoID))
+	require.Contains(t, originalVideo, "远景")
+	require.Contains(t, originalVideo, "别忘了这张票")
+	require.NotContains(t, originalVideo, "隔壁场的秘密")
+	var edges int64
+	require.NoError(t, env.db.Raw("SELECT count(*) FROM canvas.edge WHERE document_id=? AND source_node_id=? AND target_node_id=? AND NOT is_delete", doc.ID, second, videoID).Scan(&edges).Error)
+	require.EqualValues(t, 1, edges)
+	authorEdit("景别：大全景\n对白：再见。")
+	decode(t, requestJSON(t, client, "POST", videoPath, nil, nil, 200), &reopened)
+	require.Equal(t, video, reopened)
+	require.JSONEq(t, originalVideo, string(readConfig(videoID)))
+	prop := asset["nodes"].([]any)[0].(map[string]any)["node_id"].(string)
+	requestJSON(t, client, "POST", endpoint+"/"+first.RootRunId+"/shot-drafts/"+prop+"/video", nil, nil, 404)
+	requestJSON(t, client, "POST", endpoint+"/"+selected.RootRunId+"/shot-drafts/"+second.String()+"/video", nil, nil, 404)
+	var counts struct{ Nodes, Quotes, Requests int64 }
+	require.NoError(t, env.db.Raw(`SELECT (SELECT count(*) FROM canvas.node WHERE document_id=? AND NOT is_delete) nodes,(SELECT count(*) FROM ai.creation WHERE project_id=?) quotes,(SELECT count(*) FROM ai.request WHERE project_id=?) requests`, doc.ID, project, project).Scan(&counts).Error)
+	require.EqualValues(t, 5, counts.Nodes)
+	require.Zero(t, counts.Quotes)
+	require.Zero(t, counts.Requests)
+
+	// The normal canvas editor saves the model group before asking the Go
+	// gateway for a quote. No provider or billing system outside this DB is used.
+	billing, _ := agentfixture.FundTextModel(t, env.db, scope, uuid.New())
+	model := gatewayfixture.VideoBillingModel(t, billing)
+	choice := canvasfixture.Field(videoID, []string{"config", "draft", "composer", "model"}, map[string]any{"modelVersion": model.ID.String(), "mode": "text2video", "params": map[string]int{"duration": 4}})
+	present := true
+	choice.ExpectedExists, choice.Expected = &present, json.RawMessage(`{"modelVersion":null,"mode":null,"params":{}}`)
+	_, err = edit.Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: []canvasdomain.Operation{choice}})
+	require.NoError(t, err)
+	state, err := ownerStore.LoadYjs(t.Context(), actor, doc.ID)
+	require.NoError(t, err)
+	var source prompt.InputSource
+	for _, target := range state.CommandDocument.Nodes {
+		if target.ID == videoID {
+			source = prompt.InputSource{Kind: "canvas_input", CanvasID: doc.ID, NodeID: videoID, CanvasRevision: state.CommandDocument.Revision, InputRevision: target.InputRevision}
+		}
+	}
+	require.True(t, source.Valid())
+	// The retried Agent run owns the same write receipt and author-edited video.
+	decode(t, requestJSON(t, client, "POST", endpoint+"/"+retry.RootRunId+"/shot-drafts/"+second.String()+"/video", nil, nil, 200), &reopened)
+	require.Equal(t, video, reopened)
+	require.Contains(t, string(readConfig(videoID)), model.ID.String())
+	quoteRequest := map[string]any{"input_source": source, "expected_submission_epoch": 0, "force_regenerate": false}
+	var quote operationhttp.QuoteResponse
+	decode(t, requestJSON(t, client, "POST", public.URL+"/api/projects/"+project.String()+"/free-operations", quoteRequest, map[string]string{"Idempotency-Key": uuid.NewString()}, 201), &quote)
+	require.Contains(t, quote.FinalPrompt, "远景")
+	require.Contains(t, quote.FinalPrompt, "别忘了这张票")
+	require.NotNil(t, quote.ConfirmKey)
+	require.True(t, quote.Confirmable)
+	require.Positive(t, quote.QuoteMicros)
+	require.NoError(t, env.db.Raw("SELECT count(*) FROM ai.request WHERE project_id=?", project).Scan(&counts.Requests).Error)
+	require.Zero(t, counts.Requests)
+	confirmURL := public.URL + "/api/operations/" + quote.OperationID.String() + "/confirm"
+	for range 2 {
+		requestJSON(t, client, "POST", confirmURL, map[string]any{"project_id": project}, map[string]string{"Idempotency-Key": quote.ConfirmKey.String()}, 200)
+	}
+	require.NoError(t, env.db.Raw("SELECT count(*) FROM ai.request r JOIN ai.hold h ON h.request_id=r.id JOIN ai.job j ON j.request_id=r.id WHERE r.project_id=? AND r.id=?", project, quote.OperationID).Scan(&counts.Requests).Error)
+	require.EqualValues(t, 1, counts.Requests)
 }

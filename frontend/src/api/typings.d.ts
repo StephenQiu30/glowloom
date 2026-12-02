@@ -4765,6 +4765,17 @@ declare namespace API {
     theme: string;
   };
 
+  type prepareAgentShotVideoParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 分镜交付运行UUID */
+    rid: string;
+    /** 分镜节点UUID */
+    node: string;
+  };
+
   type PresetPreparation = {
     preset_key: string;
     project_id?: string;
@@ -6222,6 +6233,13 @@ declare namespace API {
     content_revision?: string;
     proposal_id?: string;
     status?: "pending" | "adopted" | "discarded";
+  };
+
+  type ShotVideoDraft = {
+    canvas_id?: string;
+    shot_id?: string;
+    source_node_id?: string;
+    video_node_id?: string;
   };
 
   type SkillEnabledRequest = {

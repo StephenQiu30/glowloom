@@ -25,6 +25,7 @@ import type { CanvasYjsLiveSession } from "@/components/canvas/yjs-live-session"
 import { replaceCanvasNodeAsset } from "../lib/canvas-asset-replacement.ts";
 import { textToDocument } from "../runtime/components/editor/lib/rich-text-document.ts";
 import { canvasSubjectSources } from "@/components/canvas/lib/canvas-subject-source";
+import { isShotVideo } from "@/components/canvas/lib/shot-video";
 import { CanvasSubjectConnectionBar } from "../subject/canvas-subject-connection-bar.tsx";
 import type { CanvasLinkedReferenceSource } from "@/components/generation/reference-source";
 import { canvasInputPort } from "../constants/canvas-input-ports.ts";
@@ -314,6 +315,7 @@ export function CanvasGenerationPanel({
           source: { canvas_id: canvasID, node_id: nodeID },
         }}
         presentation="canvas"
+        reviewQuote={isShotVideo(node, view.dto?.kind)}
         onOperationReady={operationReady}
         canvasToolbar={
           capability === "image" || capability === "video" ? (
