@@ -36,6 +36,7 @@ import { creationModeLabel } from "@/components/generation/creation-contract";
 import { money } from "@/components/generation/contracts";
 import type { ConversationController } from "./use-conversation";
 import {
+  evidenceHidden,
   terminalStatuses,
   isApprovalOutcomeUnknown,
   canRegenerateConversationRun,
@@ -47,6 +48,7 @@ import {
 } from "./conversation-state";
 import { ConversationProduction } from "./conversation-production";
 import { ConversationResults } from "./conversation-result";
+import { projectSource, type ProjectSource } from "./project-citation";
 const labels: Record<string, string> = {
   accepted: "已受理",
   running: "正在创作",
@@ -59,7 +61,9 @@ const labels: Record<string, string> = {
   needs_reconciliation: "原任务结果待核对",
   rejected: "方案已驳回",
 };
-import { projectSource, type ProjectSource } from "./project-citation";
+const evidenceChangedMessage =
+  "之前使用的项目证据已变更或不可访问。请新建会话并选择当前来源。";
+
 export function ConversationThread({
   conversation: c,
   projectID,
@@ -119,6 +123,17 @@ export function ConversationThread({
               const s = run.snapshot,
                 state = s.state,
                 latest = c.activeRunID === s.root_run_id;
+              if (evidenceHidden(s))
+                return (
+                  <MessageScrollerItem
+                    key={s.root_run_id}
+                    messageId={s.root_run_id}
+                  >
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {evidenceChangedMessage}
+                    </p>
+                  </MessageScrollerItem>
+                );
               const recorded: unknown = s.events?.findLast(
                 (e) => e.event_type === "run.completed",
               )?.payload.project_evidence;
@@ -684,7 +699,7 @@ export function ConversationThread({
                         ) : null}
                         {state.failure?.code === "project_evidence_changed" ? (
                           <p className="text-sm text-muted-foreground">
-                            之前使用的项目证据已变更或不可访问。请新建会话并选择当前来源。
+                            {evidenceChangedMessage}
                           </p>
                         ) : null}
                         {!s.execution_available ? (

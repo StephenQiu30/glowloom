@@ -82,6 +82,24 @@ function controller() {
     refresh: mockFn(),
   } as unknown as ConversationController;
 }
+it("shows only the changed-source notice even if a hidden run still has cached text", () => {
+  const c = controller();
+  const run = c.runMap.old!;
+  run.snapshot = {
+    ...run.snapshot,
+    history_incomplete: true,
+    execution_available: false,
+    state: {
+      ...run.snapshot.state,
+      failure: { code: "project_evidence_changed" },
+    },
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText(/之前使用的项目证据已变更/)).toBeTruthy();
+  expect(screen.queryByText("原来的回复")).toBeNull();
+  expect(screen.queryByText(/缺少早期消息|执行版本已不可用/)).toBeNull();
+});
+
 it("keeps the original attempt and uses only the submitted plain text", () => {
   const c = controller();
   render(<ConversationThread conversation={c} projectID="project" writable />);
