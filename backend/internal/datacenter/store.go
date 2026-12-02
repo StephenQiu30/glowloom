@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -24,6 +25,35 @@ type Store struct {
 	DB          *gorm.DB
 	Environment string
 	Clock       func() time.Time
+}
+
+type referenceRow struct {
+	ID         uuid.UUID `gorm:"primaryKey;default:(-)"`
+	ActorID    uuid.UUID
+	Purpose    string
+	Criteria   json.RawMessage `gorm:"type:jsonb"`
+	Generation int64
+	ExpiresAt  time.Time
+}
+
+func (referenceRow) TableName() string { return "data_center.reference" }
+
+func matchingReference(tx *gorm.DB, row referenceRow) *gorm.DB {
+	return tx.Model(&referenceRow{}).
+		Where(&referenceRow{ActorID: row.ActorID, Purpose: row.Purpose, Generation: row.Generation}).
+		Where("criteria = CAST(? AS jsonb)", string(row.Criteria))
+}
+
+type referenceAuditRow struct {
+	ActorID     uuid.UUID
+	ReferenceID *uuid.UUID
+	Action      string
+}
+
+func (referenceAuditRow) TableName() string { return "data_center.audit" }
+
+func writeReferenceAudit(tx *gorm.DB, actorID uuid.UUID, ref *uuid.UUID, action string) error {
+	return tx.Create(&referenceAuditRow{ActorID: actorID, ReferenceID: ref, Action: action}).Error
 }
 
 func (s Store) transaction(ctx context.Context, fn func(*gorm.DB) error) error {
@@ -291,35 +321,37 @@ func (s Store) Save(ctx context.Context, actor identity.Principal, in ReferenceR
 		if in.Purpose == "export" {
 			expires = minTime(expires, s.Clock().Add(time.Hour))
 		}
-		var id string
+		row := referenceRow{ActorID: actor.ID, Purpose: in.Purpose, Criteria: criteria, Generation: in.Generation, ExpiresAt: expires}
 		// Serialize duplicates so the reference and the audit commit together.
 		if err = tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", actor.ID.String()+in.Purpose+string(criteria)).Error; err != nil {
 			return err
 		}
-		if err = tx.Exec("DELETE FROM data_center.reference WHERE actor_id=? AND purpose=? AND criteria=?::jsonb AND generation=? AND expires_at<=now()", actor.ID, in.Purpose, string(criteria), in.Generation).Error; err != nil {
+		if err = matchingReference(tx, row).Where("expires_at <= now()").Delete(&referenceRow{}).Error; err != nil {
 			return err
 		}
-		r := tx.Raw("INSERT INTO data_center.reference(actor_id,purpose,criteria,generation,expires_at) VALUES(?,?,?::jsonb,?,?) ON CONFLICT (actor_id,purpose,criteria,generation) DO NOTHING RETURNING id", actor.ID, in.Purpose, string(criteria), in.Generation, expires).Scan(&id)
+		r := tx.Clauses(
+			clause.OnConflict{
+				Columns:   []clause.Column{{Name: "actor_id"}, {Name: "purpose"}, {Name: "criteria"}, {Name: "generation"}},
+				DoNothing: true,
+			},
+			clause.Returning{Columns: []clause.Column{{Name: "id"}}},
+		).Create(&row)
 		if r.Error != nil {
 			return r.Error
 		}
-		if id == "" {
-			var existing struct {
-				ID        string
-				ExpiresAt time.Time
-			}
-			r = tx.Raw("SELECT id,expires_at FROM data_center.reference WHERE actor_id=? AND purpose=? AND criteria=?::jsonb AND generation=? AND expires_at>now()", actor.ID, in.Purpose, string(criteria), in.Generation).Scan(&existing)
-			if r.Error != nil {
-				return r.Error
-			}
-			if r.RowsAffected == 0 {
+		if r.RowsAffected == 0 {
+			var existing referenceRow
+			err := matchingReference(tx, row).Select("id", "expires_at").Where("expires_at > now()").Take(&existing).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return errExpired
 			}
-			id = existing.ID
-			expires = existing.ExpiresAt
+			if err != nil {
+				return err
+			}
+			row.ID, row.ExpiresAt = existing.ID, existing.ExpiresAt
 		}
-		out = Reference{id, in.Purpose, report.Criteria, in.Generation, expires}
-		return tx.Exec("INSERT INTO data_center.audit(actor_id,reference_id,action) VALUES(?,?,?)", actor.ID, id, in.Purpose).Error
+		out = Reference{row.ID.String(), in.Purpose, report.Criteria, in.Generation, row.ExpiresAt}
+		return writeReferenceAudit(tx, actor.ID, &row.ID, in.Purpose)
 	})
 	if in.Purpose == "export" && errors.Is(e, identity.ErrForbidden) {
 		e = errors.Join(e, s.denied(ctx, actor, nil, "export_denied"))
@@ -346,7 +378,10 @@ func (s Store) Resolve(ctx context.Context, actor identity.Principal, id uuid.UU
 			ExpiresAt  time.Time
 			AsOf       time.Time
 		}
-		r := tx.Raw("SELECT r.*,p.as_of FROM data_center.reference r JOIN data_center.publication p ON p.id=r.generation WHERE r.id=? AND r.expires_at>now()", id).Scan(&row)
+		r := tx.Table("data_center.reference AS r").
+			Select("r.id", "r.actor_id", "r.generation", "r.criteria", "r.purpose", "r.expires_at", "p.as_of").
+			Joins("JOIN data_center.publication AS p ON p.id = r.generation").
+			Where("r.id = ? AND r.expires_at > now()", id).Scan(&row)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -382,7 +417,7 @@ func (s Store) Resolve(ctx context.Context, actor identity.Principal, id uuid.UU
 				return err
 			}
 			var latest time.Time
-			if err = tx.Raw("SELECT max(as_of) FROM data_center.publication").Scan(&latest).Error; err != nil {
+			if err = tx.Table("data_center.publication").Select("max(as_of)").Scan(&latest).Error; err != nil {
 				return err
 			}
 			q.Set("to", latest.In(p.loc).Format(dayLayout))
@@ -423,7 +458,7 @@ func (s Store) Resolve(ctx context.Context, actor identity.Principal, id uuid.UU
 		if download {
 			action = "download"
 		}
-		return tx.Exec("INSERT INTO data_center.audit(actor_id,reference_id,action) VALUES(?,?,?)", actor.ID, id, action).Error
+		return writeReferenceAudit(tx, actor.ID, &id, action)
 	})
 	if download && errors.Is(e, identity.ErrForbidden) {
 		e = errors.Join(e, s.denied(ctx, actor, &id, "download_denied"))
@@ -437,5 +472,5 @@ func (s Store) Resolve(ctx context.Context, actor identity.Principal, id uuid.UU
 func (s Store) denied(ctx context.Context, actor identity.Principal, ref *uuid.UUID, action string) error {
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
-	return s.DB.WithContext(auditCtx).Exec("INSERT INTO data_center.audit(actor_id,reference_id,action) VALUES(?,?,?)", actor.ID, ref, action).Error
+	return writeReferenceAudit(s.DB.WithContext(auditCtx), actor.ID, ref, action)
 }

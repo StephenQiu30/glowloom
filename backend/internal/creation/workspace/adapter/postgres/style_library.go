@@ -41,7 +41,8 @@ func (s *StyleLibraryStore) authorize(ctx context.Context, tx *gorm.DB, a identi
 	return (&Store{scopes: s.scopes}).requireScope(ctx, tx, a, write)
 }
 
-const styleLibraryColumns = `id,name,COALESCE(library_category,CASE WHEN style_type='realistic' THEN 'realistic' WHEN style_subtype='cartoon_3d' THEN '3d' ELSE '2d' END) AS category,revision,owner_user_id,prompt_fragment,negative_prompt,array_to_json(reference_asset_ids)::text AS images,is_delete`
+const styleLibraryCategory = `COALESCE(library_category,CASE WHEN style_type='realistic' THEN 'realistic' WHEN style_subtype='cartoon_3d' THEN '3d' ELSE '2d' END)`
+const styleLibraryColumns = `id,name,` + styleLibraryCategory + ` AS category,revision,owner_user_id,prompt_fragment,negative_prompt,array_to_json(reference_asset_ids)::text AS images,is_delete`
 
 type styleLibraryRow struct {
 	ID                                     uuid.UUID
@@ -84,32 +85,29 @@ func (s *StyleLibraryStore) ListStyleLibrary(ctx context.Context, a identity.Pri
 			return err
 		}
 		// Summary reads deliberately exclude prompt columns from SQL.
-		query := `SELECT id,name,COALESCE(library_category,CASE WHEN style_type='realistic' THEN 'realistic' WHEN style_subtype='cartoon_3d' THEN '3d' ELSE '2d' END) AS category,revision,owner_user_id,array_to_json(reference_asset_ids)::text AS images FROM workspace.style_preset WHERE org_id=? AND owner_scope_id=? AND project_id IS NULL AND NOT is_delete AND (owner_user_id IS NULL OR owner_user_id=?)`
-		args := []any{a.OrgID, a.ScopeID, a.ID}
+		query := tx.Table("workspace.style_preset").
+			Select(`id, name, `+styleLibraryCategory+` AS category, revision, owner_user_id, array_to_json(reference_asset_ids)::text AS images`).
+			Where("org_id = ? AND owner_scope_id = ?", a.OrgID, a.ScopeID).
+			Where("project_id IS NULL AND NOT is_delete").
+			Where("(owner_user_id IS NULL OR owner_user_id = ?)", a.ID)
 		if in.Mine != nil {
 			if *in.Mine {
-				query += ` AND owner_user_id=?`
-				args = append(args, a.ID)
+				query = query.Where("owner_user_id = ?", a.ID)
 			} else {
-				query += ` AND owner_user_id IS NULL`
+				query = query.Where("owner_user_id IS NULL")
 			}
 		}
 		if in.Category != "" {
-			query += ` AND COALESCE(library_category,CASE WHEN style_type='realistic' THEN 'realistic' WHEN style_subtype='cartoon_3d' THEN '3d' ELSE '2d' END)=?`
-			args = append(args, in.Category)
+			query = query.Where(styleLibraryCategory+" = ?", in.Category)
 		}
 		if in.Query != "" {
-			query += ` AND strpos(lower(name),lower(?))>0`
-			args = append(args, in.Query)
+			query = query.Where("strpos(lower(name), lower(?)) > 0", in.Query)
 		}
 		if in.After != nil {
-			query += ` AND (name,id)>(?,?::uuid)`
-			args = append(args, in.After.Name, in.After.ID)
+			query = query.Where("(name, id) > (?, ?::uuid)", in.After.Name, in.After.ID)
 		}
-		query += ` ORDER BY name,id LIMIT ?`
-		args = append(args, in.Limit+1)
 		var rows []styleLibraryRow
-		if err := tx.Raw(query, args...).Scan(&rows).Error; err != nil {
+		if err := query.Order("name, id").Limit(in.Limit + 1).Find(&rows).Error; err != nil {
 			return err
 		}
 		if len(rows) > in.Limit {

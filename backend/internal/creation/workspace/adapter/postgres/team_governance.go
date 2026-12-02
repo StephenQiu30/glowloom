@@ -106,10 +106,16 @@ func (g *TeamGovernance) AcceptTransfer(p identity.AuthorityProposal, now time.T
 		}
 		if current.Status != "active" {
 			var joined, seats int64
-			if err := g.db.Raw(`SELECT count(*) FROM workspace.team_member WHERE user_id=? AND status IN ('active','suspended')`, p.TargetUserID).Scan(&joined).Error; err != nil {
+			if err := g.db.Table("workspace.team_member").
+				Where("user_id = ?", p.TargetUserID).
+				Where("status IN ?", []string{"active", "suspended"}).
+				Count(&joined).Error; err != nil {
 				return err
 			}
-			if err := g.db.Raw(`SELECT count(*) FROM workspace.team_member WHERE team_id=? AND status IN ('active','suspended')`, *p.TeamID).Scan(&seats).Error; err != nil {
+			if err := g.db.Table("workspace.team_member").
+				Where("team_id = ?", *p.TeamID).
+				Where("status IN ?", []string{"active", "suspended"}).
+				Count(&seats).Error; err != nil {
 				return err
 			}
 			if joined >= 20 || seats >= 100 {
@@ -167,7 +173,11 @@ func (g *TeamGovernance) CheckPlatformInvitation(team uuid.UUID, email, role str
 		Status   string
 		Revision int64
 	}
-	r := g.db.Raw(`SELECT m.status,m.revision FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=? AND u.email_key=?`, team, email).Scan(&current)
+	r := g.db.Table("workspace.team_member m").
+		Select("m.status, m.revision").
+		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+		Where("m.team_id = ? AND u.email_key = ?", team, email).
+		Find(&current)
 	if r.Error != nil {
 		return nil, r.Error
 	}
@@ -202,10 +212,16 @@ func (g *TeamGovernance) AcceptInvitation(i identity.Invitation, user uuid.UUID,
 		return application.ErrTeamRevisionConflict
 	}
 	var seats, joined int64
-	if err := g.db.Raw(`SELECT count(*) FROM workspace.team_member WHERE team_id=? AND status IN ('active','suspended')`, *i.TeamID).Scan(&seats).Error; err != nil {
+	if err := g.db.Table("workspace.team_member").
+		Where("team_id = ?", *i.TeamID).
+		Where("status IN ?", []string{"active", "suspended"}).
+		Count(&seats).Error; err != nil {
 		return err
 	}
-	if err := g.db.Raw(`SELECT count(*) FROM workspace.team_member WHERE user_id=? AND status IN ('active','suspended')`, user).Scan(&joined).Error; err != nil {
+	if err := g.db.Table("workspace.team_member").
+		Where("user_id = ?", user).
+		Where("status IN ?", []string{"active", "suspended"}).
+		Count(&joined).Error; err != nil {
 		return err
 	}
 	if seats >= 100 || joined >= 20 {

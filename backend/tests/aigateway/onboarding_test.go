@@ -135,6 +135,8 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &review))
 	require.Equal(t, "prepared", review.State)
 	require.Len(t, review.Plan.Probes, 4)
+	require.Nil(t, review.ValidationBudget)
+	require.Empty(t, review.Probes)
 	require.Zero(t, sends.Load())
 	ordinary := call(t, next, actor)
 	_, err := legacy.Admit(t.Context(), ordinary)
@@ -184,6 +186,7 @@ func TestOnboardingChargesOnceAndSwitchesOnlyOnEvidence(t *testing.T) {
 	var spent int64
 	require.NoError(t, db.Raw("SELECT spent_micros FROM ai.validation_budget WHERE onboarding_id=?", in.Route.ID).Row().Scan(&spent))
 	require.Positive(t, spent)
+	require.Equal(t, &pg.ValidationBudget{LimitMicros: review.Plan.PurchaseMicros, SpentMicros: spent}, review.ValidationBudget)
 
 	// A later candidate can stay indeterminate without unpublishing the active version.
 	later := next
@@ -660,7 +663,9 @@ func TestOnboardingConfigurationShowsActualProviderMetadata(t *testing.T) {
 	require.NoError(t, store.PrepareOnboarding(ctx, in))
 	review, err := store.ReviewOnboarding(ctx, in.Route.ID)
 	require.NoError(t, err)
-	_, err = store.ConfirmOnboarding(ctx, in.Route.ID, review.Plan.Credits, review.Plan.PurchaseMicros, func(uuid.UUID, uuid.UUID) ([]byte, string, error) {
+	var credentialID uuid.UUID
+	_, err = store.ConfirmOnboarding(ctx, in.Route.ID, review.Plan.Credits, review.Plan.PurchaseMicros, func(_, credential uuid.UUID) ([]byte, string, error) {
+		credentialID = credential
 		return []byte("sealed-test-value"), "fixture", nil
 	})
 	require.NoError(t, err)
@@ -673,14 +678,28 @@ func TestOnboardingConfigurationShowsActualProviderMetadata(t *testing.T) {
 		ProviderKey string    `json:"provider_key"`
 		Upstream    string    `json:"upstream_model"`
 	}
+	type credentialListing struct {
+		ID         uuid.UUID `json:"id"`
+		SupplierID uuid.UUID `json:"supplier_id"`
+		State      string    `json:"state"`
+	}
+	type quotaListing struct {
+		Name        string `json:"name"`
+		Concurrency int    `json:"concurrency"`
+		RPM         int    `json:"rpm"`
+	}
 	var result struct {
-		Onboarding []listing `json:"onboarding"`
-		Routes     []struct {
+		Credentials []credentialListing `json:"credentials"`
+		Quotas      []quotaListing      `json:"quotas"`
+		Onboarding  []listing           `json:"onboarding"`
+		Routes      []struct {
 			Route             domain.Route `json:"route"`
 			PendingOnboarding bool         `json:"pending_onboarding"`
 		} `json:"routes"`
 	}
 	require.NoError(t, json.Unmarshal(data, &result))
+	require.Contains(t, result.Credentials, credentialListing{ID: credentialID, SupplierID: in.Route.Supplier, State: "active"})
+	require.Contains(t, result.Quotas, quotaListing{Name: in.Route.Group, Concurrency: in.Concurrency, RPM: in.RPM})
 	require.True(t, slices.ContainsFunc(result.Onboarding, func(row listing) bool {
 		return row.ID == in.Route.ID && row.ProviderKey == "deepseek" && row.Upstream == in.Route.UpstreamModel
 	}))

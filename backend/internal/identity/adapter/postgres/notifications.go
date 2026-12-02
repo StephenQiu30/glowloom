@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
@@ -82,7 +83,9 @@ func notificationReplay(tx *gorm.DB, a, cmd uuid.UUID, fingerprint string, out a
 		Fingerprint string
 		Response    []byte
 	}
-	r := tx.Raw(`SELECT fingerprint,response FROM identity.notification_command WHERE actor_id=? AND command_id=?`, a, cmd).Scan(&row)
+	r := tx.Table("identity.notification_command").Select("fingerprint", "response").
+		Where(clause.Eq{Column: "actor_id", Value: a}).
+		Where(clause.Eq{Column: "command_id", Value: cmd}).Find(&row)
 	if r.Error != nil || r.RowsAffected == 0 {
 		return false, r.Error
 	}
@@ -124,7 +127,10 @@ func validateAnnouncementTeam(tx *gorm.DB, c app.AnnouncementContent) error {
 		return nil
 	}
 	var n int64
-	if err := tx.Raw(`SELECT count(*) FROM workspace.team WHERE id=? AND status='active' AND NOT governance_blocked`, *c.TeamID).Scan(&n).Error; err != nil {
+	if err := tx.Table("workspace.team").
+		Where(clause.Eq{Column: "id", Value: *c.TeamID}).
+		Where(clause.Eq{Column: "status", Value: "active"}).
+		Where(clause.Eq{Column: "governance_blocked", Value: false}).Count(&n).Error; err != nil {
 		return err
 	}
 	if n != 1 {
@@ -455,14 +461,18 @@ func (s *NotificationStore) AnnouncementAudit(ctx context.Context, a app.Princip
 		if err := notificationActor(tx, a, true, clock); err != nil {
 			return err
 		}
-		var exists bool
-		if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM identity.announcement WHERE id=?)`, id).Scan(&exists).Error; err != nil {
+		var count int64
+		if err := tx.Table("identity.announcement").Where(clause.Eq{Column: "id", Value: id}).Count(&count).Error; err != nil {
 			return err
 		}
-		if !exists {
+		if count == 0 {
 			return app.ErrNotificationNotFound
 		}
-		return tx.Raw(`SELECT id,actor_id,action,version,created_at FROM identity.notification_audit WHERE announcement_id=? ORDER BY created_at DESC,id DESC LIMIT 100`, id).Scan(&out.Items).Error
+		return tx.Table("identity.notification_audit").Select("id", "actor_id", "action", "version", "created_at").
+			Where(clause.Eq{Column: "announcement_id", Value: id}).
+			Order(clause.OrderByColumn{Column: clause.Column{Name: "created_at"}, Desc: true}).
+			Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}, Desc: true}).
+			Limit(100).Find(&out.Items).Error
 	})
 	return out, err
 }

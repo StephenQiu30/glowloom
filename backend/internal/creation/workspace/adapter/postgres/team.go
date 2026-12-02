@@ -78,11 +78,17 @@ SELECT s.id,s.kind,t.id AS team_id,t.name,m.role,(t.status='active' AND NOT t.go
 }
 func (t *teamTx) CreationEnabled() bool { return t.creationEnabled }
 func (t *teamTx) CreationCounts() (created, joined int64, err error) {
-	err = t.db.Raw(`SELECT count(*) FROM workspace.team WHERE created_by=? AND (status='active' OR status='suspended' AND resume_status='active')`, t.actor.ID).Scan(&created).Error
+	err = t.db.Table("workspace.team").
+		Where("created_by = ?", t.actor.ID).
+		Where("(status = ? OR (status = ? AND resume_status = ?))", "active", "suspended", "active").
+		Count(&created).Error
 	if err != nil {
 		return
 	}
-	err = t.db.Raw(`SELECT count(*) FROM workspace.team_member WHERE user_id=? AND status IN ('active','suspended')`, t.actor.ID).Scan(&joined).Error
+	err = t.db.Table("workspace.team_member").
+		Where("user_id = ?", t.actor.ID).
+		Where("status IN ?", []string{"active", "suspended"}).
+		Count(&joined).Error
 	return
 }
 func (t *teamTx) CreationReceipt(key uuid.UUID, hash string) (application.Team, bool, error) {
@@ -138,7 +144,11 @@ func (t *teamTx) LoadTeam(id uuid.UUID) (application.Team, error) {
 	if r.RowsAffected != 1 {
 		return team, workspacesource.ErrScopeNotFound
 	}
-	err := t.db.Raw(`SELECT count(*) FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=? AND m.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL`, id).Scan(&team.MemberCount).Error
+	err := t.db.Table("workspace.team_member m").
+		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+		Where("m.team_id = ? AND m.status = ? AND u.status = ?", id, "active", "active").
+		Where("NOT u.is_delete AND u.email_verified_at IS NOT NULL").
+		Count(&team.MemberCount).Error
 	return team, err
 }
 func (t *teamTx) SaveTeam(team application.Team, revision int64, now time.Time) error {
@@ -153,13 +163,18 @@ func (t *teamTx) SaveTeam(team application.Team, revision int64, now time.Time) 
 }
 func (t *teamTx) Members(id uuid.UUID, admin bool) ([]application.TeamMember, error) {
 	members := []application.TeamMember{}
-	projection := `m.user_id,u.display_name,u.avatar_asset_id AS avatar_id,m.role,m.joined_at`
-	condition := ` AND m.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL`
+	projection := `m.user_id, u.display_name, u.avatar_asset_id AS avatar_id, m.role, m.joined_at`
+	query := t.db.Table("workspace.team_member m").
+		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+		Where("m.team_id = ?", id)
 	if admin {
-		projection += `,u.email_key AS email,m.status,m.source,m.revision`
-		condition = ` AND m.status IN ('active','suspended')`
+		projection += `, u.email_key AS email, m.status, m.source, m.revision`
+		query = query.Where("m.status IN ?", []string{"active", "suspended"})
+	} else {
+		query = query.Where("m.status = ? AND u.status = ?", "active", "active").
+			Where("NOT u.is_delete AND u.email_verified_at IS NOT NULL")
 	}
-	err := t.db.Raw(`SELECT `+projection+` FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=?`+condition+` ORDER BY m.joined_at,m.user_id LIMIT 100`, id).Scan(&members).Error
+	err := query.Select(projection).Order("m.joined_at, m.user_id").Limit(100).Find(&members).Error
 	return members, err
 }
 func (t *teamTx) Member(team, user uuid.UUID) (application.TeamMemberState, error) {
@@ -175,7 +190,12 @@ func (t *teamTx) Member(team, user uuid.UUID) (application.TeamMemberState, erro
 }
 func (t *teamTx) AvailableAdmins(team uuid.UUID) (int64, error) {
 	var count int64
-	err := t.db.Raw(`SELECT count(*) FROM workspace.team_member m JOIN identity."user" u ON u.id=m.user_id WHERE m.team_id=? AND m.role='team_admin' AND m.status='active' AND u.status='active' AND NOT u.is_delete AND u.email_verified_at IS NOT NULL`, team).Scan(&count).Error
+	err := t.db.Table("workspace.team_member m").
+		Joins(`JOIN identity."user" u ON u.id = m.user_id`).
+		Where("m.team_id = ? AND m.role = ?", team, "team_admin").
+		Where("m.status = ? AND u.status = ?", "active", "active").
+		Where("NOT u.is_delete AND u.email_verified_at IS NOT NULL").
+		Count(&count).Error
 	return count, err
 }
 func (t *teamTx) SaveMember(team uuid.UUID, member application.TeamMemberState, revision int64, now time.Time) error {
@@ -192,14 +212,14 @@ func (t *teamTx) AppendTeamEvent(team uuid.UUID, target *uuid.UUID, action, reas
 	if err := t.db.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,team_id,scope_kind,action,result,reason,created_at) VALUES(?,?,?,?,'team',?,'success',?,?)`, uuid.New(), t.actor.ID, target, team, action, reason, now).Error; err != nil {
 		return err
 	}
-	var rows []struct{ UserID uuid.UUID }
-	if err := t.db.Raw(`SELECT user_id FROM workspace.team_member WHERE team_id=? AND status IN ('active','suspended')`, team).Scan(&rows).Error; err != nil {
+	var members []uuid.UUID
+	if err := t.db.Table("workspace.team_member").
+		Where("team_id = ?", team).
+		Where("status IN ?", []string{"active", "suspended"}).
+		Pluck("user_id", &members).Error; err != nil {
 		return err
 	}
-	ids := []uuid.UUID{t.actor.ID}
-	for _, row := range rows {
-		ids = append(ids, row.UserID)
-	}
+	ids := append([]uuid.UUID{t.actor.ID}, members...)
 	if target != nil {
 		ids = append(ids, *target)
 	}

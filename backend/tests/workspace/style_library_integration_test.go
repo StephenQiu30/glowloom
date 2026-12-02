@@ -173,16 +173,24 @@ func TestStyleLibraryConcurrentKeyAndCursorBinding(t *testing.T) {
 			t.Fatalf("concurrent result %d: %s %v", i, ids[i], errs[i])
 		}
 	}
-	second := styleLibraryInput()
-	second.Name = "第二风格"
-	if _, err := s.Change(ctx, a, second); err != nil {
+	second, err := s.Change(ctx, a, styleLibraryInput())
+	if err != nil {
 		t.Fatal(err)
+	}
+	firstID, secondID := ids[0], second.Preset.ID
+	if bytes.Compare(firstID[:], secondID[:]) > 0 {
+		firstID, secondID = secondID, firstID
 	}
 	r := styleLibraryRouter(db, a)
 	first := projectHTTPRequest(ctx, r, http.MethodGet, "/api/style-library?limit=1&mine=true", "", nil)
 	var page workspacehttp.StyleLibraryListResponse
-	if json.Unmarshal(first.Body.Bytes(), &page) != nil || page.NextCursor == nil {
-		t.Fatalf("missing cursor: %s", first.Body.String())
+	if first.Code != 200 || json.Unmarshal(first.Body.Bytes(), &page) != nil || page.NextCursor == nil || len(page.Items) != 1 || page.Items[0].ID != firstID {
+		t.Fatalf("unexpected first page: %d %s", first.Code, first.Body.String())
+	}
+	next := projectHTTPRequest(ctx, r, http.MethodGet, "/api/style-library?limit=1&mine=true&cursor="+*page.NextCursor, "", nil)
+	var nextPage workspacehttp.StyleLibraryListResponse
+	if next.Code != 200 || json.Unmarshal(next.Body.Bytes(), &nextPage) != nil || nextPage.NextCursor != nil || len(nextPage.Items) != 1 || nextPage.Items[0].ID != secondID {
+		t.Fatalf("unexpected second page: %d %s", next.Code, next.Body.String())
 	}
 	mixed := projectHTTPRequest(ctx, r, http.MethodGet, "/api/style-library?limit=1&mine=false&cursor="+*page.NextCursor, "", nil)
 	if mixed.Code != 422 {

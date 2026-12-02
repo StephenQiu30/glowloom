@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
@@ -20,12 +21,12 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
 			return err
 		}
-		var models []struct {
-			Document []byte
-			Enabled  bool
-			Draft    bool
-		}
-		if err := tx.Raw("SELECT document,enabled,draft FROM ai.model_current WHERE document->>'protocol'<>'local' ORDER BY name,id LIMIT 500").Scan(&models).Error; err != nil {
+		var models []currentModelRow
+		if err := tx.Model(&currentModelRow{}).
+			Select("document", "enabled", "draft").
+			Where("document->>'protocol' <> ?", "local").
+			Order("name, id").Limit(500).
+			Scan(&models).Error; err != nil {
 			return err
 		}
 		products := []map[string]any{}
@@ -118,16 +119,24 @@ func (s *Store) Configuration(ctx context.Context) (map[string]any, error) {
 			SupplierID uuid.UUID `json:"supplier_id"`
 			State      string    `json:"state"`
 		}
-		if err := tx.Raw("SELECT id,supplier_id,state FROM ai.credential WHERE key_id<>'local-policy' ORDER BY id LIMIT 1000").Scan(&credentials).Error; err != nil {
+		if err := tx.Table("ai.credential").
+			Select("id", "supplier_id", "state").
+			Where(clause.Neq{Column: "key_id", Value: "local-policy"}).
+			Order("id").Limit(1000).
+			Scan(&credentials).Error; err != nil {
 			return err
 		}
 		out["credentials"] = credentials
 		var quotas []struct {
 			Name        string `json:"name"`
 			Concurrency int    `json:"concurrency"`
-			RPM         int    `json:"rpm"`
+			RPM         int    `json:"rpm" gorm:"column:requests_per_minute"`
 		}
-		if err := tx.Raw("SELECT name,concurrency,requests_per_minute AS rpm FROM ai.quota WHERE name<>'local/whisper' ORDER BY name LIMIT 1000").Scan(&quotas).Error; err != nil {
+		if err := tx.Table("ai.quota").
+			Select("name", "concurrency", "requests_per_minute").
+			Where(clause.Neq{Column: "name", Value: "local/whisper"}).
+			Order("name").Limit(1000).
+			Scan(&quotas).Error; err != nil {
 			return err
 		}
 		out["quotas"] = quotas

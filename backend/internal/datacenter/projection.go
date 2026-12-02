@@ -36,7 +36,7 @@ func Publish(ctx context.Context, db *gorm.DB) error {
     WHERE c.key IS NOT NULL OR NOT EXISTS(SELECT 1 FROM data_center.fact f WHERE f.kind=i.kind AND f.key=i.key AND f.until IS NULL)`, gen, gen).Error; err != nil {
 			return err
 		}
-		if err := tx.Exec("DELETE FROM data_center.reference WHERE expires_at<now()").Error; err != nil {
+		if err := tx.Where("expires_at < now()").Delete(&referenceRow{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Exec("DELETE FROM data_center.fact WHERE until <= (SELECT min(id) FROM data_center.publication WHERE as_of>=now()-interval '31 days')").Error; err != nil {

@@ -411,7 +411,10 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 			Probes:      make([]OnboardingProgress, 0, len(work.Plan.Probes)),
 		}
 		var budget ValidationBudget
-		r := tx.Raw("SELECT limit_micros,held_micros,spent_micros FROM ai.validation_budget WHERE onboarding_id=?", id).Scan(&budget)
+		r := tx.Table("ai.validation_budget").
+			Select("limit_micros", "held_micros", "spent_micros").
+			Where("onboarding_id = ?", id).
+			Scan(&budget)
 		if r.Error != nil {
 			return r.Error
 		}
@@ -446,12 +449,15 @@ func (s *Store) ReviewOnboarding(ctx context.Context, id uuid.UUID) (OnboardingR
 					estimatedPurchase += amount
 				}
 			}
-			var state string
-			if err := tx.Raw("SELECT state FROM ai.request WHERE id=? AND origin=? AND run_id=?", call.ID, application.OnboardingOrigin, id).Scan(&state).Error; err != nil {
+			var request requestLookupRow
+			if err := tx.Model(&request).
+				Select("state").
+				Where(map[string]any{"id": call.ID, "origin": application.OnboardingOrigin, "run_id": id}).
+				Scan(&request).Error; err != nil {
 				return err
 			}
-			if state != "" {
-				result.Probes = append(result.Probes, OnboardingProgress{RequestID: call.ID, State: state})
+			if request.State != "" {
+				result.Probes = append(result.Probes, OnboardingProgress{RequestID: call.ID, State: request.State})
 			}
 		}
 		if work.Model.VideoMetering != nil && work.Plan.Method == "" {

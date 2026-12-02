@@ -256,7 +256,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       await service?.stopRecovery();
       await db?.close();
     });
-    async function draft() {
+    async function draft(canvasId?: string) {
       const identity = {
         actorId: randomUUID(),
         orgId: randomUUID(),
@@ -267,6 +267,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         identity,
         requestId: randomUUID(),
         title: 'Approval scope',
+        ...(canvasId && { canvasId }),
       });
       return {
         identity,
@@ -290,28 +291,76 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         30_000,
         async () => ({ skills: [], prompts: await team.snapshotPrompts() }),
       );
-      // Reservation by another worker still uses the admitting worker's limits.
-      expect(await store.reserveModelRequest(runId)).toEqual({
-        allowed: true,
-        used: 1,
-        max: 1,
+      // Concurrent reservations by another worker still use the admitted limits.
+      const model = await Promise.all([
+        store.reserveModelRequest(runId),
+        store.reserveModelRequest(runId),
+      ]);
+      expect(model).toHaveLength(2);
+      expect(model).toEqual(
+        expect.arrayContaining([
+          { allowed: true, used: 1, max: 1 },
+          { allowed: false, used: 1, max: 1 },
+        ]),
+      );
+      const tools = await Promise.all([
+        store.reserveToolStep(runId),
+        store.reserveToolStep(runId),
+        store.reserveToolStep(runId),
+      ]);
+      expect(tools).toHaveLength(3);
+      expect(tools).toEqual(
+        expect.arrayContaining([
+          { allowed: true, used: 1, max: 2 },
+          { allowed: true, used: 2, max: 2 },
+          { allowed: false, used: 2, max: 2 },
+        ]),
+      );
+    });
+
+    it('finds the original canvas draft target across multiple retries', async () => {
+      const canvasId = randomUUID();
+      const input = await draft(canvasId);
+      const owner = randomUUID();
+      const resources = async () => ({
+        skills: [],
+        prompts: await team.snapshotPrompts(),
       });
-      expect(await store.reserveModelRequest(runId)).toEqual({
-        allowed: false,
-        used: 1,
-        max: 1,
+      const original = await store.admitRun(input, owner, 30_000, resources);
+      let prior = original;
+      for (let i = 0; i < 2; i++) {
+        await store.transitionRun(
+          prior.runId,
+          [prior.status],
+          'failed',
+          'run.failed',
+        );
+        prior = await store.admitRun(
+          {
+            ...input,
+            expectedExecutionRevision: prior.acceptedRevision,
+            requestId: randomUUID(),
+            retryOfRunId: prior.runId,
+          },
+          owner,
+          30_000,
+          resources,
+        );
+      }
+      expect(await store.canvasDraftTarget(prior.runId)).toEqual({
+        canvas_id: canvasId,
+        source_run_id: original.runId,
       });
-      expect(await store.reserveToolStep(runId)).toMatchObject({
-        allowed: true,
-      });
-      expect(await store.reserveToolStep(runId)).toMatchObject({
-        allowed: true,
-      });
-      expect(await store.reserveToolStep(runId)).toEqual({
-        allowed: false,
-        used: 2,
-        max: 2,
-      });
+      const withoutCanvas = await store.admitRun(
+        await draft(),
+        owner,
+        30_000,
+        resources,
+      );
+      expect(
+        await store.canvasDraftTarget(withoutCanvas.runId),
+      ).toBeUndefined();
+      expect(await store.canvasDraftTarget(randomUUID())).toBeUndefined();
     });
 
     it.each(['new', 'pending', 'completed'] as const)(

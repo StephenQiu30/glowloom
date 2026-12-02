@@ -80,6 +80,15 @@ func TestDataCenterPublicationDrillExportAndRevocation(t *testing.T) {
 	if _, _, err := store.Resolve(ctx, peer, uuid.MustParse(ref.ID), false); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatal("cross scope", err)
 	}
+	run(t, tx, "UPDATE data_center.reference SET expires_at=now()-interval '1 second' WHERE id=?", ref.ID)
+	replacement, err := store.Save(ctx, actor, dc.ReferenceRequest{Purpose: "fixed", Criteria: g.Criteria, Generation: g.Generation})
+	if err != nil || replacement.ID == ref.ID {
+		t.Fatalf("expired view must be replaced: %+v, %v", replacement, err)
+	}
+	if _, _, err := store.Resolve(ctx, actor, uuid.MustParse(ref.ID), false); err == nil {
+		t.Fatal("replaced reference still resolves")
+	}
+	ref = replacement
 	run(t, tx, "UPDATE data_center.grant_scope SET exportable=false WHERE actor_id=?", actor.ID)
 	if _, _, err := store.Resolve(ctx, actor, uuid.MustParse(exp.ID), true); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatal("revoked download", err)

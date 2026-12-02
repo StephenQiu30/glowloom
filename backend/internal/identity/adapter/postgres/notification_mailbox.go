@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	pginbox "github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/adapter/postgres"
@@ -42,7 +43,14 @@ func openScheduledNotifications(tx *gorm.DB, account uuid.UUID, now time.Time) e
 		ID      uuid.UUID
 		Content []byte
 	}
-	if err := tx.Raw(`SELECT id,content FROM identity.notification_inbox WHERE account_id=? AND inbox_seq IS NULL AND cancelled_at IS NULL AND occurred_at<=? ORDER BY occurred_at,id`, account, now).Scan(&pending).Error; err != nil {
+	if err := tx.Table("identity.notification_inbox").Select("id", "content").
+		Where(clause.Eq{Column: "account_id", Value: account}).
+		Where(clause.Eq{Column: "inbox_seq", Value: nil}).
+		Where(clause.Eq{Column: "cancelled_at", Value: nil}).
+		Where(clause.Lte{Column: "occurred_at", Value: now}).
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "occurred_at"}}).
+		Order(clause.OrderByColumn{Column: clause.Column{Name: "id"}}).
+		Find(&pending).Error; err != nil {
 		return err
 	}
 	if len(pending) == 0 {
@@ -134,6 +142,14 @@ func inboxView(r inboxRow, now time.Time) (app.InboxNotification, error) {
 	return app.InboxNotification{ID: r.ID, InboxSeq: r.InboxSeq, AnnouncementID: r.AnnouncementID, Revision: r.Revision, SourceKind: r.SourceKind, SourceID: r.SourceID, Category: r.Category, Title: c.Title, Body: c.Body, ActionPath: c.ActionPath, Read: r.ReadAt != nil, OccurredAt: r.OccurredAt, Status: status}, err
 }
 
+func deliveredInboxQuery(tx *gorm.DB, account uuid.UUID) *gorm.DB {
+	return tx.Table("identity.notification_inbox n").
+		Joins("LEFT JOIN identity.announcement a ON a.id=n.announcement_id").
+		Select("n.*,coalesce(a.enabled,false) AS enabled").
+		Where(clause.Eq{Column: clause.Column{Table: "n", Name: "account_id"}, Value: account}).
+		Where(clause.Neq{Column: clause.Column{Table: "n", Name: "inbox_seq"}, Value: nil})
+}
+
 // ListNotifications reads only the authenticated account after current-announcement backfill.
 func (s *NotificationStore) ListNotifications(ctx context.Context, a app.Principal, f app.NotificationFilter, clock func() time.Time) (app.NotificationPage, error) {
 	out := app.NotificationPage{Items: []app.InboxNotification{}}
@@ -148,7 +164,7 @@ func (s *NotificationStore) ListNotifications(ctx context.Context, a app.Princip
 		if err != nil {
 			return err
 		}
-		q := tx.Table("identity.notification_inbox n").Joins("LEFT JOIN identity.announcement a ON a.id=n.announcement_id").Select("n.*,coalesce(a.enabled,false) AS enabled").Where("n.account_id=? AND n.inbox_seq IS NOT NULL AND n.occurred_at<=?", a.ID, p.AsOf)
+		q := deliveredInboxQuery(tx, a.ID).Where(clause.Lte{Column: clause.Column{Table: "n", Name: "occurred_at"}, Value: p.AsOf})
 		switch f.Category {
 		case "interaction":
 			q = q.Where("n.category=?", "collaboration")
@@ -203,7 +219,8 @@ func (s *NotificationStore) GetNotification(ctx context.Context, a app.Principal
 			return err
 		}
 		var r inboxRow
-		res := tx.Raw(`SELECT n.*,coalesce(a.enabled,false) AS enabled FROM identity.notification_inbox n LEFT JOIN identity.announcement a ON a.id=n.announcement_id WHERE n.id=? AND n.account_id=? AND n.inbox_seq IS NOT NULL`, id, a.ID).Scan(&r)
+		res := deliveredInboxQuery(tx, a.ID).
+			Where(clause.Eq{Column: clause.Column{Table: "n", Name: "id"}, Value: id}).Find(&r)
 		if res.Error != nil {
 			return res.Error
 		}

@@ -5,7 +5,7 @@ import {
   type ApprovalTarget,
 } from '../business/approval.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { sql, type Kysely, type Transaction } from 'kysely';
+import { sql, type Kysely, type NotNull, type Transaction } from 'kysely';
 import {
   temporalWorkflowId,
   type DeclinedAction,
@@ -644,22 +644,44 @@ export class SessionStore {
   async canvasDraftTarget(
     runId: string,
   ): Promise<{ canvas_id: string; source_run_id: string } | undefined> {
-    const result = await sql<{ canvas_id: string; source_run_id: string }>`
-      WITH RECURSIVE lineage AS (
-        SELECT id, session_id, retry_of_run_id, accepted_revision
-        FROM agent.service_runs WHERE id = ${runId}
-        UNION ALL
-        SELECT older.id, older.session_id, older.retry_of_run_id, older.accepted_revision
-        FROM agent.service_runs older
-        JOIN lineage newer ON newer.retry_of_run_id = older.id
-          AND newer.session_id = older.session_id
-          AND older.accepted_revision < newer.accepted_revision
+    return this.db
+      .withRecursive('lineage', (db) =>
+        db
+          .selectFrom('agent.service_runs')
+          .select(['id', 'session_id', 'retry_of_run_id', 'accepted_revision'])
+          .where('id', '=', runId)
+          .unionAll(
+            db
+              .selectFrom('agent.service_runs as older')
+              .innerJoin('lineage as newer', (join) =>
+                join
+                  .onRef('newer.retry_of_run_id', '=', 'older.id')
+                  .onRef('newer.session_id', '=', 'older.session_id')
+                  .onRef(
+                    'older.accepted_revision',
+                    '<',
+                    'newer.accepted_revision',
+                  ),
+              )
+              .select([
+                'older.id',
+                'older.session_id',
+                'older.retry_of_run_id',
+                'older.accepted_revision',
+              ]),
+          ),
       )
-      SELECT session.canvas_id, lineage.id AS source_run_id
-      FROM lineage JOIN agent.service_sessions session ON session.id = lineage.session_id
-      WHERE lineage.retry_of_run_id IS NULL AND session.canvas_id IS NOT NULL
-    `.execute(this.db);
-    return result.rows[0];
+      .selectFrom('lineage')
+      .innerJoin(
+        'agent.service_sessions as session',
+        'session.id',
+        'lineage.session_id',
+      )
+      .select(['session.canvas_id', 'lineage.id as source_run_id'])
+      .where('lineage.retry_of_run_id', 'is', null)
+      .where('session.canvas_id', 'is not', null)
+      .$narrowType<{ canvas_id: NotNull }>()
+      .executeTakeFirst();
   }
 
   async promptsForRun(runId: string): Promise<PromptSnapshot> {
@@ -1645,74 +1667,41 @@ export class SessionStore {
     };
   }
 
-  async reserveModelRequest(
-    runId: string,
-  ): Promise<{ allowed: boolean; used: number; max: number }> {
-    const updated = await this.db
-      .updateTable('agent.service_runs')
-      .set({
-        used_model_requests: sql<number>`used_model_requests + 1`,
-        updated_at: sql`clock_timestamp()`,
-      })
-      .where('id', '=', runId)
-      .where(sql<boolean>`used_model_requests < max_model_requests`)
-      .returning(['used_model_requests', 'max_model_requests'])
-      .executeTakeFirst();
-
-    if (updated) {
-      return {
-        allowed: true,
-        used: updated.used_model_requests,
-        max: updated.max_model_requests,
-      };
-    }
-
-    const current = await this.db
-      .selectFrom('agent.service_runs')
-      .select(['used_model_requests', 'max_model_requests'])
-      .where('id', '=', runId)
-      .executeTakeFirst();
-
-    return {
-      allowed: false,
-      used: current?.used_model_requests ?? 0,
-      max: current?.max_model_requests ?? 0,
-    };
+  reserveModelRequest(runId: string) {
+    return this.reserveBudget(runId, 'model');
   }
 
-  async reserveToolStep(
+  reserveToolStep(runId: string) {
+    return this.reserveBudget(runId, 'tool');
+  }
+
+  private async reserveBudget(
     runId: string,
+    kind: 'model' | 'tool',
   ): Promise<{ allowed: boolean; used: number; max: number }> {
+    const [used, max] =
+      kind === 'model'
+        ? (['used_model_requests', 'max_model_requests'] as const)
+        : (['used_tool_steps', 'max_tool_steps'] as const);
+    // Test and increment in one UPDATE so concurrent workers cannot exceed the cap.
     const updated = await this.db
       .updateTable('agent.service_runs')
-      .set({
-        used_tool_steps: sql<number>`used_tool_steps + 1`,
-        updated_at: sql`clock_timestamp()`,
-      })
+      .set((eb) => ({
+        [used]: eb(used, '+', 1),
+        updated_at: eb.fn<Date>('clock_timestamp'),
+      }))
       .where('id', '=', runId)
-      .where(sql<boolean>`used_tool_steps < max_tool_steps`)
-      .returning(['used_tool_steps', 'max_tool_steps'])
+      .whereRef(used, '<', max)
+      .returning((eb) => [eb.ref(used).as('used'), eb.ref(max).as('max')])
       .executeTakeFirst();
-
-    if (updated) {
-      return {
-        allowed: true,
-        used: updated.used_tool_steps,
-        max: updated.max_tool_steps,
-      };
-    }
+    if (updated) return { allowed: true, ...updated };
 
     const current = await this.db
       .selectFrom('agent.service_runs')
-      .select(['used_tool_steps', 'max_tool_steps'])
+      .select((eb) => [eb.ref(used).as('used'), eb.ref(max).as('max')])
       .where('id', '=', runId)
       .executeTakeFirst();
-
-    return {
-      allowed: false,
-      used: current?.used_tool_steps ?? 0,
-      max: current?.max_tool_steps ?? 0,
-    };
+    return { allowed: false, used: current?.used ?? 0, max: current?.max ?? 0 };
   }
 
   private async buildRunView(row: {

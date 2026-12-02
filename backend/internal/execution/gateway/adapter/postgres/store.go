@@ -44,10 +44,22 @@ func (s *Store) check(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID
 	return s.authorize(ctx, tx, s.actor, scope, project, admin)
 }
 
+type currentModelRow struct {
+	Document []byte
+	Enabled  bool
+	Draft    bool
+}
+
+func (currentModelRow) TableName() string { return "ai.model_current" }
+
 // Model resolves the current published version for an exact name and protocol.
 func (s *Store) Model(ctx context.Context, name, protocol string) (domain.Model, error) {
-	var row struct{ Document []byte }
-	r := s.db.WithContext(ctx).Raw("SELECT document FROM ai.model_current WHERE name=? AND document->>'protocol'=? AND enabled", name, protocol).Scan(&row)
+	var row currentModelRow
+	r := s.db.WithContext(ctx).Model(&row).
+		Select("document").
+		Where(map[string]any{"name": name, "enabled": true}).
+		Where("document->>'protocol' = ?", protocol).
+		Scan(&row)
 	if r.Error != nil {
 		return domain.Model{}, r.Error
 	}
@@ -113,6 +125,16 @@ func scanRecord(tx *gorm.DB, id uuid.UUID) (domain.Record, error) {
 	return result, nil
 }
 
+type requestLookupRow struct {
+	ID        uuid.UUID
+	ActorID   uuid.UUID
+	Origin    string
+	InputHash string
+	State     string
+}
+
+func (requestLookupRow) TableName() string { return "ai.request" }
+
 // Read repeats live scope authorization; possession of a UUID gives no access.
 func (s *Store) Read(ctx context.Context, scope, id uuid.UUID) (domain.Record, error) {
 	var record domain.Record
@@ -120,11 +142,11 @@ func (s *Store) Read(ctx context.Context, scope, id uuid.UUID) (domain.Record, e
 		if err := s.check(ctx, tx, scope, uuid.Nil, false); err != nil {
 			return err
 		}
-		var owner struct {
-			ActorID uuid.UUID
-			Origin  string
-		}
-		if err := tx.Raw("SELECT actor_id,origin FROM ai.request WHERE id=? AND scope_id=?", id, scope).Scan(&owner).Error; err != nil {
+		var owner requestLookupRow
+		if err := tx.Model(&owner).
+			Select("actor_id", "origin").
+			Where(map[string]any{"id": id, "scope_id": scope}).
+			Scan(&owner).Error; err != nil {
 			return err
 		}
 		if owner.Origin == application.OnboardingOrigin {
@@ -248,11 +270,11 @@ func (s *Store) Admit(ctx context.Context, call domain.Call) (application.Dispat
 				return err
 			}
 		}
-		var prior struct {
-			ID        uuid.UUID
-			InputHash string
-		}
-		r := tx.Raw("SELECT id,input_hash FROM ai.request WHERE scope_id=? AND idempotency_key=?", call.Scope, call.Key).Scan(&prior)
+		var prior requestLookupRow
+		r := tx.Model(&prior).
+			Select("id", "input_hash").
+			Where(map[string]any{"scope_id": call.Scope, "idempotency_key": call.Key}).
+			Scan(&prior)
 		if r.Error != nil {
 			return r.Error
 		}
