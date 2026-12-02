@@ -125,6 +125,7 @@ function Shell({
         跳转到主要内容
       </a>
       <ProductNavigation
+        floating={contentKey === "/short-drama" ? true : undefined}
         screen={screen}
         onMobileCloseAutoFocus={(event) => {
           event.preventDefault();

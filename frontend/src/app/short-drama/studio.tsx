@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowUpRight,
   Clapperboard,
   FileText,
   Sparkles,
+  ShoppingCart,
   Video,
 } from "lucide-react";
 import { AssetCanvasList } from "@/components/assets/asset-canvas-list";
@@ -14,18 +15,25 @@ import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
+import { StudioEntry } from "@/components/studios/studio-entry";
 import { Button } from "@/components/ui/button";
 import { Toolbar } from "@/components/ui/toolbar";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
-import { StudioComposer } from "./studio-composer";
-import type { StudioInput } from "./studio-input";
+import { StudioComposer, type StudioPromptHandle } from "./studio-composer";
+import { StudioFeatured } from "./studio-featured";
+import recentStyles from "@/components/assets/recent-projects.module.css";
+import { ContentState } from "@/components/layout/content-state";
+import { StudioHighlights } from "./studio-highlights";
+import styles from "./studio.module.css";
+import type { StudioInput, StudioMode } from "./studio-input";
 import { persistStudioInput } from "./studio-handoff";
 
 const modes = [
   { id: "upload", label: "上传剧本", icon: FileText },
   { id: "create", label: "剧本创作", icon: Sparkles },
   { id: "redraw", label: "转绘", icon: Video },
+  { id: "commerce", label: "电商短剧", icon: ShoppingCart },
 ] as const;
 
 const projectTabs = {
@@ -48,10 +56,12 @@ export function ShortDramaStudio() {
 
 function StudioWorkspace() {
   const session = useOptionalSession();
-  const { selected, pending } = useSpace();
+  const { selected, pending, error, refresh } = useSpace();
   const login = useLoginDialog();
   const [creating, setCreating] = useState<"canvas" | StudioInput | null>(null);
   const [mode, setMode] = useState<string>("create");
+  const creativeEditor = useRef<StudioPromptHandle>(null);
+  const commerceEditor = useRef<StudioPromptHandle>(null);
   const [locked, setLocked] = useState(false);
 
   const owner =
@@ -59,30 +69,40 @@ function StudioWorkspace() {
   const createDisabled =
     locked || Boolean(session && (pending || !selected?.writable));
 
+  function selectMode(next: StudioMode, prompt?: string) {
+    setMode(next);
+    requestAnimationFrame(() => {
+      document
+        .getElementById("short-drama-title")
+        ?.scrollIntoView?.({ block: "start" });
+      if (prompt)
+        (next === "commerce" ? commerceEditor : creativeEditor).current?.append(
+          prompt,
+        );
+    });
+  }
+
   return (
-    <div className="flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10">
-      <section
-        aria-labelledby="short-drama-title"
-        className="mx-auto flex w-full max-w-6xl flex-col gap-6 pt-4 md:gap-8 md:pt-10 xl:w-[86%]"
+    <div
+      className={`${styles.workspace} flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10`}
+    >
+      <StudioEntry
+        id="short-drama-title"
+        title="和短剧 Agent 聊聊创作想法"
+        className={styles.entry}
       >
-        <h1
-          id="short-drama-title"
-          className="text-center text-2xl leading-tight font-semibold text-balance md:text-3xl"
+        <Tabs
+          value={mode}
+          onValueChange={setMode}
+          className="@container min-w-0 gap-0"
         >
-          和短剧 Agent 一起创作
-        </h1>
-        <Tabs value={mode} onValueChange={setMode} className="min-w-0 gap-0">
-          <Toolbar className="grid min-w-0 grid-cols-4 gap-0 rounded-t-3xl border border-b-0 border-border bg-muted/50 p-1">
+          <Toolbar className={styles.modeBar}>
             <TabsList
               aria-label="短剧创作方式"
-              className="col-span-3 grid h-auto w-full grid-cols-3 gap-0 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+              className="grid h-auto w-full grid-cols-4 gap-0 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
             >
               {modes.map(({ id, label, icon: Icon }) => (
-                <TabsTrigger
-                  key={id}
-                  value={id}
-                  className="min-h-10 w-full rounded-xl px-1 group-data-[variant=default]/tabs-list:data-active:shadow-none"
-                >
+                <TabsTrigger key={id} value={id} className="w-full px-1">
                   <Icon aria-hidden="true" className="hidden sm:block" />
                   {label}
                 </TabsTrigger>
@@ -91,7 +111,7 @@ function StudioWorkspace() {
             <Button
               type="button"
               variant="ghost"
-              className="min-h-10 w-full rounded-xl px-1 text-muted-foreground hover:text-foreground"
+              className="w-full px-1 text-muted-foreground hover:text-foreground"
               disabled={createDisabled}
               onClick={() => (session ? setCreating("canvas") : login())}
             >
@@ -103,6 +123,13 @@ function StudioWorkspace() {
             <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
               <StudioComposer
                 mode={id}
+                promptRef={
+                  id === "create"
+                    ? creativeEditor
+                    : id === "commerce"
+                      ? commerceEditor
+                      : undefined
+                }
                 disabled={createDisabled}
                 owner={
                   session && selected
@@ -115,14 +142,23 @@ function StudioWorkspace() {
             </TabsContent>
           ))}
         </Tabs>
-      </section>
+      </StudioEntry>
+
+      <StudioHighlights
+        onMode={selectMode}
+        onCanvas={() => (session ? setCreating("canvas") : login())}
+        canvasDisabled={createDisabled}
+      />
 
       <section
         aria-labelledby="short-drama-projects"
-        className="flex flex-col gap-3"
+        className={recentStyles.recent}
       >
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="short-drama-projects" className="text-base font-semibold">
+        <div className={styles.sectionHeading}>
+          <h2
+            id="short-drama-projects"
+            className="scroll-mt-20 text-section font-medium"
+          >
             我的短剧
           </h2>
           <Button asChild variant="ghost" size="sm">
@@ -137,10 +173,20 @@ function StudioWorkspace() {
             recent
             onLock={setLocked}
           />
+        ) : session ? (
+          <ContentState
+            state={pending ? "loading" : error ? "error" : "empty"}
+            title={pending ? "正在读取创作空间" : error || "请选择创作空间"}
+            actions={
+              !pending && (
+                <Button onClick={() => void refresh()}>重新读取空间</Button>
+              )
+            }
+          />
         ) : (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 p-3">
             <Clapperboard
-              className="size-4 text-muted-foreground"
+              className="size-(--ui-icon-size) text-muted-foreground"
               aria-hidden="true"
             />
             <p className="flex-1 text-sm text-muted-foreground">
@@ -152,19 +198,7 @@ function StudioWorkspace() {
           </div>
         )}
       </section>
-      <section
-        aria-labelledby="short-drama-featured"
-        className="flex flex-wrap items-center justify-between gap-2"
-      >
-        <h2 id="short-drama-featured" className="text-base font-semibold">
-          精选作品
-        </h2>
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/explore?category=work.drama">
-            前往探索 <ArrowUpRight data-icon="inline-end" aria-hidden="true" />
-          </Link>
-        </Button>
-      </section>
+      <StudioFeatured onUse={selectMode} disabled={createDisabled} />
       {creating && (
         <AssetCreateProject
           kind="short_drama"

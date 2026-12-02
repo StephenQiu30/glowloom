@@ -122,7 +122,6 @@ export function AssetCanvasList({
   const [selected, setSelected] = useState<string[]>([]);
   const [deleting, setDeleting] = useState<AssetCanvasItem[] | null>(null);
   const [renaming, setRenaming] = useState<AssetCanvasItem | null>(null);
-  const homeRecent = recent && kind === "canvas";
   const [copySource, setCopySource] = useState<Project | null>(null);
   const editName = useRef<HTMLInputElement>(null);
   const openingDialog = useRef(false);
@@ -171,7 +170,7 @@ export function AssetCanvasList({
         ...assetDateRange(filters.from, filters.through),
         sort: filters.sort,
         order: filters.order,
-        limit: recent ? (kind === "canvas" ? 5 : 2) : DEFAULT_PAGE_SIZE,
+        limit: recent ? 5 : DEFAULT_PAGE_SIZE,
         cursor,
       },
       { signal: controller.signal },
@@ -691,7 +690,7 @@ export function AssetCanvasList({
                         <Pencil size={16} aria-hidden="true" />
                         重命名
                       </DropdownMenuItem>
-                      {homeRecent && item.can_copy_project ? (
+                      {recent && item.can_copy_project ? (
                         <DropdownMenuItem
                           disabled={!writable}
                           onSelect={() => void openProjectCopy(item)}
@@ -729,7 +728,7 @@ export function AssetCanvasList({
           </article>
         ))}
         {collection === "current" &&
-          (!recent || kind === "short_drama") &&
+          (!recent || (kind === "short_drama" && !page?.items.length)) &&
           !batch &&
           !!page &&
           (!error || tailError) &&

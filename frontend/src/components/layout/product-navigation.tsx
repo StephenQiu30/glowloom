@@ -53,7 +53,7 @@ export function ProductNavigation({
       >
         <ProductHeader
           {...header}
-          floating={overlayHeader && !header.isMobile}
+          floating={(header.floating ?? overlayHeader) && !header.isMobile}
           inlineNavigation={[
             "billing",
             "conversations",

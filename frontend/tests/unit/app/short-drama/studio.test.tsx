@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -40,6 +46,23 @@ beforeEach(() => {
   context.space = "space-a";
 });
 afterEach(cleanup);
+
+it("四种创作模式就地切换，画布保留独立入口", () => {
+  render(<ShortDramaStudio />);
+  const modes = within(screen.getByRole("tablist", { name: "短剧创作方式" }));
+  expect(modes.getAllByRole("tab")).toHaveLength(4);
+  expect(
+    screen.getByRole("tab", { name: "剧本创作" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(modes.getByRole("tab", { name: "电商短剧" })).toBeTruthy();
+  const shortcuts = screen.getByRole("region", { name: "亮点功能" });
+  fireEvent.click(within(shortcuts).getByRole("button", { name: /上传剧本/ }));
+  expect(
+    screen.getByRole("tab", { name: "上传剧本" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "短剧画布" }));
+  expect(screen.getByRole("dialog", { name: "新建短剧项目" })).toBeTruthy();
+});
 
 it.each(["actor", "space"] as const)(
   "切换%s后清空短剧创作输入并关闭旧身份的创建弹窗",

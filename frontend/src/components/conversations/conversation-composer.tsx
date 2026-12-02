@@ -84,6 +84,7 @@ export function ConversationComposer({
   welcome = false,
   compactEntry = false,
   canvasPanel = false,
+  initialSkillsOpen = false,
   homeGeneration = false,
   textReference,
 }: {
@@ -99,12 +100,13 @@ export function ConversationComposer({
   welcome?: boolean;
   compactEntry?: boolean | "landing";
   canvasPanel?: boolean;
+  initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
   textReference?: DraftTextReference;
 }) {
   const [session, setSession] = useState<ComposerSession | null>(null);
   const [skillSearch, setSkillSearch] = useState("");
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(initialSkillsOpen);
   const skillsFromEditor = useRef(false);
   const skillQuery = skillSearch.trim().toLowerCase();
   const skills = c.skills.filter(isVersionedSkill);

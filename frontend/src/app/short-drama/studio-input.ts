@@ -13,7 +13,7 @@ type StudioReferences = {
 };
 export type StudioInput = StudioReferences &
   (
-    | { kind: "create"; prompt: string }
+    | { kind: "create"; prompt: string; chooseSkill?: boolean }
     | { kind: "upload"; text: string; file?: File }
     | {
         kind: "redraw";
@@ -22,8 +22,11 @@ export type StudioInput = StudioReferences &
         draftID?: string;
         style: string;
         market: string;
+        ratio?: string;
       }
   );
+
+export type StudioMode = StudioInput["kind"] | "commerce";
 
 export function studioStyleText(style?: Readonly<StyleDetail>) {
   return style

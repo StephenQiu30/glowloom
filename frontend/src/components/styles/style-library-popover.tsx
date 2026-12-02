@@ -3,6 +3,7 @@ import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import dynamic from "next/dynamic";
+import { cn } from "cn";
 import {
   Check,
   ChevronLeft,
@@ -63,6 +64,7 @@ export type StyleLibraryPopoverProps = {
   onChange: (value: Readonly<StyleDetail> | null) => void;
   disabled?: boolean;
   owner: StyleOwner;
+  flatSelection?: boolean;
   children?: ReactElement;
 };
 export function StyleLibraryPopover(props: StyleLibraryPopoverProps) {
@@ -78,6 +80,7 @@ function ScopedStyleLibrary({
   onChange,
   owner,
   disabled,
+  flatSelection,
   children,
 }: StyleLibraryPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -253,7 +256,11 @@ function ScopedStyleLibrary({
           align="start"
           side="top"
           collisionPadding={16}
-          className="flex max-h-[min(80dvh,var(--radix-popover-content-available-height))] w-[640px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto p-4"
+          className={cn(
+            "flex max-h-[min(80dvh,var(--radix-popover-content-available-height))] w-[640px] max-w-[calc(100vw-32px)] flex-col gap-3 overflow-y-auto p-4",
+            flatSelection &&
+              "[&_[data-slot=tabs-trigger]:not(:focus-visible)]:border-0 [&_[data-slot=tabs-trigger]:not(:focus-visible)]:shadow-none",
+          )}
           aria-label="风格库"
         >
           <PopoverHeader className="flex-row items-center justify-between gap-2">
@@ -338,8 +345,11 @@ function ScopedStyleLibrary({
           ) : (
             <div className="grid grid-cols-4 gap-3">
               <Button
-                variant="outline"
-                className="aspect-square min-w-0 flex-col gap-2"
+                variant={flatSelection ? "ghost" : "outline"}
+                className={cn(
+                  "aspect-square min-w-0 flex-col gap-2",
+                  flatSelection && "border-0 aria-pressed:bg-muted",
+                )}
                 aria-label="不使用风格"
                 aria-pressed={!value}
                 onClick={clear}
@@ -350,8 +360,11 @@ function ScopedStyleLibrary({
               {page?.items.map((item) => (
                 <div key={item.id} className="flex min-w-0 flex-col gap-1">
                   <Button
-                    variant="outline"
-                    className="h-auto min-w-0 flex-col gap-2 p-1"
+                    variant={flatSelection ? "ghost" : "outline"}
+                    className={cn(
+                      "h-auto min-w-0 flex-col gap-2 p-1",
+                      flatSelection && "border-0 aria-pressed:bg-muted",
+                    )}
                     aria-label={`选择${item.name}`}
                     aria-pressed={value?.id === item.id}
                     disabled={

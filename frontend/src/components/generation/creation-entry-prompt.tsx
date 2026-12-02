@@ -46,7 +46,7 @@ export function CreationEntryPrompt({
         replicaId={replicaId}
         draft={initial}
         placeholder={placeholder}
-        className="home-prompt-editor overflow-y-auto outline-none"
+        className="inline-prompt-editor"
         inputGroup
         onReady={(value) => {
           setSession(value);

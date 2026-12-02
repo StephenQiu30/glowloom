@@ -61,10 +61,11 @@
   flex: 1;
   min-width: 0;
 }
-.home-prompt-editor {
+.inline-prompt-editor {
   min-height: var(--creation-prompt-min-height);
   max-height: 22.5rem;
-  padding: 0 4px 0 0;
+  overflow-y: auto;
+  padding-inline-end: 4px;
 }
 .creation-tools:is([data-slot="input-group-addon"], [data-composer-toolbar]) {
   min-height: 32px;

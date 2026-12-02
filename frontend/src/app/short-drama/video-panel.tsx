@@ -81,6 +81,7 @@ export function VideoPanel({
     file?: File;
     style: string;
     market: string;
+    ratio?: string;
     uploadedID?: string;
     draftID?: string;
   };
@@ -183,6 +184,7 @@ export function VideoPanel({
       );
       const binding = mediaBinding(asset, "reference_video");
       next.mode = "omni_reference";
+      if (initialInput?.ratio) next.params.aspect_ratio = initialInput.ratio;
       const images = styleAssets
         .filter(
           (image) => image.project_id === project.id && image.kind === "image",

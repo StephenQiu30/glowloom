@@ -16,6 +16,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
+import recentStyles from "@/components/assets/recent-projects.module.css";
 import styles from "./canvas-collections.module.css";
 
 const highlights = [
@@ -77,7 +78,7 @@ function RecentCanvasSection() {
   const login = useLoginDialog();
   const [locked, setLocked] = useState(false);
   return (
-    <section className={styles.recent} aria-labelledby="canvas-recent">
+    <section className={recentStyles.recent} aria-labelledby="canvas-recent">
       <div className={styles.heading}>
         <h2 id="canvas-recent">最近画布</h2>
         <Button variant="ghost" size="sm" asChild={!locked} disabled={locked}>

@@ -50,6 +50,7 @@ export function ConversationWorkspace({
   panel = false,
   panelEmptyMessage,
   compactEntry = false,
+  initialSkillsOpen = false,
   homeGeneration = false,
   independent = false,
   ...options
@@ -70,6 +71,7 @@ export function ConversationWorkspace({
   panel?: boolean;
   panelEmptyMessage?: string | null;
   compactEntry?: boolean | "landing";
+  initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
@@ -348,6 +350,7 @@ export function ConversationWorkspace({
             <ConversationComposer
               key={identity}
               ref={composer}
+              initialSkillsOpen={initialSkillsOpen}
               conversation={c}
               contextKey={identity}
               projectID={options.projectID}

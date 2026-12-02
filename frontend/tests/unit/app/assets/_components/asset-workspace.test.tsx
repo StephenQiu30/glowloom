@@ -1260,7 +1260,7 @@ it("短剧工作室仅读取最近短剧，并使用真实短剧画布创建合�
   render(<ShortDramaStudio />);
   await waitFor(() => {
     expect(state.canvases).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "short_drama", limit: 2 }),
+      expect.objectContaining({ kind: "short_drama", limit: 5 }),
       expect.anything(),
     );
     expect(state.templates).toHaveBeenCalled();

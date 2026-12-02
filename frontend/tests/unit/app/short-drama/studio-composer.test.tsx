@@ -95,3 +95,44 @@ it("转绘拒绝错误格式，移除已选视频后重新禁止开始", () => {
   expect(start.hasAttribute("disabled")).toBe(true);
   expect(onStart).not.toHaveBeenCalled();
 });
+
+it("电商简报连同开场钩子和目标市场交给同一短剧项目", async () => {
+  const start = mockFn();
+  render(<StudioComposer mode="commerce" disabled={false} onStart={start} />);
+  const editor = await screen.findByRole("textbox", {
+    name: "电商短剧创作要求",
+  });
+  paste(editor, "帮我介绍这款耳机");
+  fireEvent.click(screen.getByRole("button", { name: "开场钩子" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "开场钩子" }), {
+    target: { value: "末班车来了" },
+  });
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "生成设置" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "目标市场" }), {
+    target: { value: "海外" },
+  });
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "开始电商短剧" }));
+  expect(start).toHaveBeenCalledWith({
+    kind: "create",
+    prompt:
+      "请创作电商短剧。\n帮我介绍这款耳机\n开场钩子：末班车来了\n目标市场：海外",
+  });
+});
+
+it("进入项目选择技能时保留当前草稿", async () => {
+  const start = mockFn();
+  render(<StudioComposer mode="create" disabled={false} onStart={start} />);
+  paste(
+    await screen.findByRole("textbox", { name: "剧本创作要求" }),
+    "隔壁电影散场了",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "技能" }));
+  fireEvent.click(screen.getByRole("button", { name: "创建项目并选择技能" }));
+  expect(start).toHaveBeenCalledWith({
+    kind: "create",
+    prompt: "隔壁电影散场了",
+    chooseSkill: true,
+  });
+});

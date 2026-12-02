@@ -102,6 +102,9 @@ function ProjectWorkspace({
   initialVideo,
 }: ProjectProps) {
   const [studioInput] = useState(() => restoreStudioInput(owner, projectID));
+  const [chooseSkill, setChooseSkill] = useState(
+    studioInput?.kind === "create" && !!studioInput.chooseSkill,
+  );
   const videoRefs = useRef<RedrawProgress>(initialVideo ?? {});
   function consume() {
     consumeStudioInput(owner, projectID);
@@ -216,6 +219,7 @@ function ProjectWorkspace({
 
   const canvas = canvasHref(project.data);
   function selectTab(next: Tab) {
+    if (next !== "create") setChooseSkill(false);
     setTab(next);
     window.history.replaceState(null, "", tabURL(next));
   }
@@ -366,6 +370,7 @@ function ProjectWorkspace({
                 </p>
               )}
               <ConversationWorkspace
+                initialSkillsOpen={chooseSkill && !sessionID && !method}
                 requiredPackage={method}
                 onOpenEpisode={(id) => {
                   setOpenedEpisode(id);
@@ -393,6 +398,7 @@ function ProjectWorkspace({
                 onChooseProject={noProjectChange}
                 onLock={setAgentLocked}
                 onAccepted={(id) => {
+                  setChooseSkill(false);
                   if (studioInput?.kind === "create") consume();
                   setSessionID(id);
                   window.history.replaceState(

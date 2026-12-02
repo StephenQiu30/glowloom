@@ -40,6 +40,10 @@ export function StickyCategoryBar({
     let previousMargin: string | undefined;
 
     const measure = () => {
+      group.style.setProperty(
+        "--category-scrollport-height",
+        main.clientHeight + "px",
+      );
       const floating = header?.matches(".product-global-actions")
         ? header.getBoundingClientRect()
         : null;
