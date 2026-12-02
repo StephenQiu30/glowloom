@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { StudioComposer } from "@/app/short-drama/studio-composer";
 
 import { afterEach, expect, it } from "@jest/globals";
@@ -7,15 +13,26 @@ import { mockFn } from "../../../test-mocks";
 
 afterEach(cleanup);
 
-it("500字计价单位不成为创作输入上限，添加推荐后保留已有长文本", () => {
+function paste(editor: HTMLElement, text: string) {
+  fireEvent.paste(editor, {
+    clipboardData: {
+      files: [],
+      getData: (kind: string) => (kind === "text/plain" ? text : ""),
+    },
+  });
+}
+
+it("500字计价单位不成为创作输入上限，添加推荐后保留已有长文本", async () => {
   const onStart = mockFn();
   render(<StudioComposer mode="create" disabled={false} onStart={onStart} />);
   const text = "甲".repeat(501);
-  const editor = screen.getByLabelText("剧本创作要求");
-  expect(editor.hasAttribute("maxlength")).toBe(false);
-  fireEvent.change(editor, { target: { value: text } });
+  const editor = await screen.findByRole("textbox", { name: "剧本创作要求" });
+  expect(editor.getAttribute("contenteditable")).toBe("true");
+  paste(editor, text);
   fireEvent.click(screen.getByRole("button", { name: "剧本医生" }));
-  expect((editor as HTMLTextAreaElement).value).toContain(text);
+  await waitFor(() => expect(document.activeElement).toBe(editor));
+  expect(editor.textContent).toContain(text);
+  expect(editor.textContent).toContain("人物动机");
   fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
   expect(onStart).toHaveBeenCalledWith({
     kind: "create",
@@ -36,19 +53,22 @@ it.each([
   expect(onStart).not.toHaveBeenCalled();
 });
 
-it("剧本文本忽略纯空白，有内容后才传入导入流程", () => {
+it("剧本文本忽略纯空白，提交时保留纯文本分行", async () => {
   const onStart = mockFn();
   render(<StudioComposer mode="upload" disabled={false} onStart={onStart} />);
-  const editor = screen.getByLabelText("剧本文本");
-  fireEvent.change(editor, { target: { value: " \n " } });
+  const editor = await screen.findByRole("textbox", { name: "剧本文本" });
+  paste(editor, " \n ");
   expect(
     screen.getByRole("button", { name: "开始导入" }).hasAttribute("disabled"),
   ).toBe(true);
-  fireEvent.change(editor, { target: { value: "第1集：雨夜" } });
+  cleanup();
+  render(<StudioComposer mode="upload" disabled={false} onStart={onStart} />);
+  const importEditor = await screen.findByRole("textbox", { name: "剧本文本" });
+  paste(importEditor, "第1集：雨夜\n\n△ 门外传来脚步声。");
   fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
   expect(onStart).toHaveBeenCalledWith({
     kind: "upload",
-    text: "第1集：雨夜",
+    text: "第1集：雨夜\n\n△ 门外传来脚步声。",
     file: undefined,
   });
 });

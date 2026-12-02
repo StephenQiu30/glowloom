@@ -132,9 +132,11 @@ export function StudioReferences({
     <Button
       variant="ghost"
       disabled={disabled}
-      className="h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border px-3 py-4 md:min-h-40"
+      className="h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-3 py-4 text-center whitespace-normal @2xl:min-h-46"
     >
-      <Plus aria-hidden="true" />
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
+        <Plus aria-hidden="true" />
+      </span>
       <span>{value.length ? "继续添加参考" : "上传小说/参考图/视频/链接"}</span>
       <span className="text-xs font-normal text-muted-foreground">
         图片/文档 ≤20MB · 视频 ≤500MB

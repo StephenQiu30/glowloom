@@ -43,10 +43,16 @@ afterEach(cleanup);
 
 it.each(["actor", "space"] as const)(
   "切换%s后清空短剧创作输入并关闭旧身份的创建弹窗",
-  (field) => {
+  async (field) => {
     const view = render(<ShortDramaStudio />);
-    const editor = screen.getByLabelText("剧本创作要求");
-    fireEvent.change(editor, { target: { value: "私人创作要求" } });
+    const editor = await screen.findByRole("textbox", { name: "剧本创作要求" });
+    fireEvent.paste(editor, {
+      clipboardData: {
+        files: [],
+        getData: (kind: string) =>
+          kind === "text/plain" ? "私人创作要求" : "",
+      },
+    });
     fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
     expect(screen.getByRole("dialog", { name: "新建短剧项目" })).toBeTruthy();
 
@@ -54,7 +60,8 @@ it.each(["actor", "space"] as const)(
     view.rerender(<ShortDramaStudio />);
     expect(screen.queryByRole("dialog", { name: "新建短剧项目" })).toBeNull();
     expect(
-      (screen.getByLabelText("剧本创作要求") as HTMLTextAreaElement).value,
+      (await screen.findByRole("textbox", { name: "剧本创作要求" }))
+        .textContent,
     ).toBe("");
     expect(
       screen.getByRole("button", { name: "开始创作" }).hasAttribute("disabled"),

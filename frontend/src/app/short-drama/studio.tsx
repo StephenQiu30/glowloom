@@ -15,7 +15,6 @@ import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Toolbar } from "@/components/ui/toolbar";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
@@ -63,52 +62,58 @@ function StudioWorkspace() {
     <div className="flex w-full min-w-0 flex-col gap-8 pb-8 md:gap-10">
       <section
         aria-labelledby="short-drama-title"
-        className="flex w-full flex-col gap-4"
+        className="mx-auto flex w-full max-w-6xl flex-col gap-6 pt-4 md:gap-8 md:pt-10 xl:w-[86%]"
       >
-        <h1 id="short-drama-title" className="sr-only">
-          短剧工作室
+        <h1
+          id="short-drama-title"
+          className="text-center text-2xl leading-tight font-semibold text-balance md:text-3xl"
+        >
+          和短剧 Agent 一起创作
         </h1>
-        <Card className="gap-0 p-0">
-          <Tabs value={mode} onValueChange={setMode} className="min-w-0 gap-0">
-            <Toolbar className="min-w-0 flex-wrap justify-between px-3 pt-3 md:px-4 md:pt-4">
-              <TabsList aria-label="短剧创作方式">
-                {modes.map(({ id, label, icon: Icon }) => (
-                  <TabsTrigger key={id} value={id}>
-                    <Icon aria-hidden="true" className="hidden sm:block" />
-                    {label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-size="toolbar"
-                className="ml-auto shrink-0"
+        <Tabs value={mode} onValueChange={setMode} className="min-w-0 gap-0">
+          <Toolbar className="grid min-w-0 grid-cols-4 gap-0 rounded-t-3xl border border-b-0 border-border bg-muted/50 p-1">
+            <TabsList
+              aria-label="短剧创作方式"
+              className="col-span-3 grid h-auto w-full grid-cols-3 gap-0 bg-transparent p-0 group-data-horizontal/tabs:h-auto"
+            >
+              {modes.map(({ id, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={id}
+                  value={id}
+                  className="min-h-10 w-full rounded-xl px-1 group-data-[variant=default]/tabs-list:data-active:shadow-none"
+                >
+                  <Icon aria-hidden="true" className="hidden sm:block" />
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-10 w-full rounded-xl px-1 text-muted-foreground hover:text-foreground"
+              disabled={createDisabled}
+              onClick={() => (session ? setCreating("canvas") : login())}
+            >
+              <ArrowUpRight aria-hidden="true" className="hidden sm:block" />
+              短剧画布
+            </Button>
+          </Toolbar>
+          {modes.map(({ id }) => (
+            <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
+              <StudioComposer
+                mode={id}
                 disabled={createDisabled}
-                onClick={() => (session ? setCreating("canvas") : login())}
-              >
-                <ArrowUpRight data-icon="inline-start" aria-hidden="true" />
-                短剧画布
-              </Button>
-            </Toolbar>
-            {modes.map(({ id }) => (
-              <TabsContent key={id} value={id} forceMount hidden={mode !== id}>
-                <StudioComposer
-                  mode={id}
-                  disabled={createDisabled}
-                  owner={
-                    session && selected
-                      ? { actorId: session.actor.id, scopeId: selected.id }
-                      : undefined
-                  }
-                  onAuthenticate={login}
-                  onStart={(input) => (session ? setCreating(input) : login())}
-                />
-              </TabsContent>
-            ))}
-          </Tabs>
-        </Card>
+                owner={
+                  session && selected
+                    ? { actorId: session.actor.id, scopeId: selected.id }
+                    : undefined
+                }
+                onAuthenticate={login}
+                onStart={(input) => (session ? setCreating(input) : login())}
+              />
+            </TabsContent>
+          ))}
+        </Tabs>
       </section>
 
       <section

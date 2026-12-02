@@ -2,6 +2,7 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { FieldError } from "@/components/ui/field";
 import { useId, useRef, useState } from "react";
 import {
+  ArrowUp,
   FileText,
   Film,
   Frame,
@@ -23,7 +24,12 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Textarea } from "@/components/ui/textarea";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import { InputGroup, InputGroupText } from "@/components/ui/input-group";
+import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
+import { PromptEditor } from "@/components/generation/prompt-editor";
+import { emptyPromptDraft } from "@/components/generation/prompt-document";
+import type { ComposerSession } from "@/components/generation/composer-session";
 import { redrawMarkets, type StudioInput } from "./studio-input";
 import { studioStyleText, validateStudioInputReferences } from "./studio-input";
 import { StudioReferences } from "./studio-references";
@@ -83,7 +89,8 @@ export function StudioComposer({
 }) {
   const id = useId();
   const fileInput = useRef<HTMLInputElement>(null);
-  const editor = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<ComposerSession>(null);
+  const [initialDraft] = useState(emptyPromptDraft);
   const [text, setText] = useState("");
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState("");
@@ -166,7 +173,9 @@ export function StudioComposer({
     >
       <Button variant="ghost" size="sm" data-size="toolbar">
         <Paintbrush aria-hidden="true" />
-        {stylePreset?.name ?? "风格"}
+        <span className="max-w-24 truncate" title={stylePreset?.name}>
+          {stylePreset?.name ?? "风格"}
+        </span>
       </Button>
     </StyleLibraryPopover>
   ) : (
@@ -184,8 +193,10 @@ export function StudioComposer({
 
   const tile = (
     <>
-      {file ? <FileText aria-hidden="true" /> : <Plus aria-hidden="true" />}
-      <span className="max-w-full truncate">
+      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted">
+        {file ? <FileText aria-hidden="true" /> : <Plus aria-hidden="true" />}
+      </span>
+      <span className="max-w-full truncate" title={file?.name}>
         {file?.name ??
           (creative ? "添加参考" : uploading ? "上传剧本" : "上传源视频")}
       </span>
@@ -195,12 +206,12 @@ export function StudioComposer({
     </>
   );
   const tileClass =
-    "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border bg-transparent px-3 py-4 md:min-h-40";
+    "h-auto min-h-24 w-full min-w-0 flex-col gap-2 rounded-2xl border border-dashed border-border px-3 py-4 @2xl:min-h-46";
 
   return (
-    <div>
-      <div>
-        <div className="grid gap-3 p-3 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] md:p-4">
+    <>
+      <Card className="@container gap-0 overflow-visible rounded-t-none rounded-b-3xl border border-t-0 border-border p-0 ring-0">
+        <CardContent className="grid gap-3 p-3 md:gap-4 md:p-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,3.5fr)]">
           <div className="min-w-0">
             {creative ? (
               <StudioReferences
@@ -271,87 +282,139 @@ export function StudioComposer({
               </div>
             </div>
           ) : (
-            <Textarea
-              ref={editor}
-              aria-label={creative ? "剧本创作要求" : "剧本文本"}
-              className="h-full min-h-28 resize-y md:min-h-40"
-              value={text}
-              placeholder={
-                creative ? "输入短剧想法" : "粘贴剧本文本，可按「第1集」分集…"
-              }
-              onChange={(event) => setText(event.target.value)}
-            />
+            <InputGroup className="h-28 items-start rounded-2xl border-transparent bg-transparent @2xl:h-46">
+              <PromptEditor
+                label={creative ? "剧本创作要求" : "剧本文本"}
+                contextKey={id}
+                replicaId={id}
+                draft={initialDraft}
+                inputGroup
+                editable={!disabled}
+                className="h-28 overflow-y-auto p-2.5 @2xl:h-46"
+                placeholder={
+                  creative ? "输入短剧想法" : "粘贴剧本文本，可按「第1集」分集…"
+                }
+                onReady={(session) => {
+                  editor.current = session;
+                }}
+                onDispose={() => {
+                  editor.current = null;
+                }}
+                onChange={({ draft }, transaction) => {
+                  if (!transaction?.docChanged) return;
+                  setText(
+                    draft.document.content
+                      .map((block) =>
+                        (block.content ?? [])
+                          .map((inline) =>
+                            inline.type === "text"
+                              ? inline.text
+                              : inline.type === "hardBreak"
+                                ? "\n"
+                                : "",
+                          )
+                          .join(""),
+                      )
+                      .join("\n"),
+                  );
+                }}
+              />
+            </InputGroup>
           )}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-3 md:px-4 md:pb-4">
+        </CardContent>
+        <CardFooter className="flex-wrap justify-between gap-2 border-t-0 bg-transparent px-3 pt-0 pb-3 md:px-4 md:pb-4">
           {creative && (
-            <div className="flex flex-wrap items-center gap-0.5">
-              <StudioReferences
-                {...{ owner, disabled, onAuthenticate }}
-                value={references}
-                onChange={setReferences}
-                compact
-              />
-              <StudioReferences
-                {...{ owner, disabled, onAuthenticate }}
-                value={references}
-                onChange={setReferences}
-                compact
-                libraryOnly
-              />
-              {stylePicker}
-              {settings.map(({ key, label, field, icon: Icon }) => (
-                <Popover key={key}>
-                  <PopoverTrigger asChild>
-                    <Button size="sm" data-size="toolbar" variant="ghost">
-                      <Icon data-icon="inline-start" aria-hidden="true" />
-                      {label}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start">
-                    <Field>
-                      <FieldLabel htmlFor={`${id}-${key}`}>{field}</FieldLabel>
-                      {key === "ratio" ? (
-                        <NativeSelect
-                          id={`${id}-${key}`}
-                          value={values[key] ?? ""}
-                          onChange={(event) => update(key, event.target.value)}
-                        >
-                          <NativeSelectOption value="">
-                            由 Agent 建议
-                          </NativeSelectOption>
-                          {["9:16", "16:9", "1:1", "4:3", "3:4"].map(
-                            (ratio) => (
-                              <NativeSelectOption key={ratio} value={ratio}>
-                                {ratio}
-                              </NativeSelectOption>
-                            ),
-                          )}
-                        </NativeSelect>
-                      ) : (
-                        <Input
-                          id={`${id}-${key}`}
-                          type={key === "episodes" ? "number" : "text"}
-                          min={key === "episodes" ? 1 : undefined}
-                          maxLength={200}
-                          value={values[key] ?? ""}
-                          onChange={(event) => update(key, event.target.value)}
-                        />
-                      )}
-                    </Field>
-                  </PopoverContent>
-                </Popover>
-              ))}
-            </div>
+            <Toolbar className="flex-wrap gap-x-2 gap-y-1">
+              <ToolbarGroup
+                appearance="plain"
+                separated
+                className="shrink-0"
+                aria-label="素材和风格"
+              >
+                <StudioReferences
+                  {...{ owner, disabled, onAuthenticate }}
+                  value={references}
+                  onChange={setReferences}
+                  compact
+                />
+                <StudioReferences
+                  {...{ owner, disabled, onAuthenticate }}
+                  value={references}
+                  onChange={setReferences}
+                  compact
+                  libraryOnly
+                />
+                {stylePicker}
+              </ToolbarGroup>
+              <ToolbarGroup
+                appearance="plain"
+                separated
+                className="shrink-0"
+                aria-label="创作设置"
+              >
+                {settings.map(({ key, label, field, icon: Icon }) => (
+                  <Popover key={key}>
+                    <PopoverTrigger asChild>
+                      <Button size="sm" data-size="toolbar" variant="ghost">
+                        <Icon data-icon="inline-start" aria-hidden="true" />
+                        {label}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start">
+                      <Field>
+                        <FieldLabel htmlFor={`${id}-${key}`}>
+                          {field}
+                        </FieldLabel>
+                        {key === "ratio" ? (
+                          <NativeSelect
+                            id={`${id}-${key}`}
+                            value={values[key] ?? ""}
+                            onChange={(event) =>
+                              update(key, event.target.value)
+                            }
+                          >
+                            <NativeSelectOption value="">
+                              由 Agent 建议
+                            </NativeSelectOption>
+                            {["9:16", "16:9", "1:1", "4:3", "3:4"].map(
+                              (ratio) => (
+                                <NativeSelectOption key={ratio} value={ratio}>
+                                  {ratio}
+                                </NativeSelectOption>
+                              ),
+                            )}
+                          </NativeSelect>
+                        ) : (
+                          <Input
+                            id={`${id}-${key}`}
+                            type={key === "episodes" ? "number" : "text"}
+                            min={key === "episodes" ? 1 : undefined}
+                            maxLength={200}
+                            value={values[key] ?? ""}
+                            onChange={(event) =>
+                              update(key, event.target.value)
+                            }
+                          />
+                        )}
+                      </Field>
+                    </PopoverContent>
+                  </Popover>
+                ))}
+              </ToolbarGroup>
+            </Toolbar>
           )}
           {uploading && stylePicker}
-          <div className="ml-auto flex items-center gap-3">
+          <Toolbar className="ml-auto shrink-0 gap-3 whitespace-nowrap">
             {creative && (
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <InputGroupText className="text-xs tabular-nums">
                 {Array.from(text).length} 字
-              </span>
+              </InputGroupText>
             )}
             <Button
+              type="button"
+              size={creative ? "icon" : "default"}
+              className={creative ? "size-10 rounded-full" : undefined}
+              aria-label={creative ? "开始创作" : undefined}
               disabled={
                 disabled ||
                 (creative &&
@@ -363,29 +426,55 @@ export function StudioComposer({
               }
               onClick={start}
             >
-              {creative ? "开始创作" : uploading ? "开始导入" : "开始转绘"}
+              {creative ? (
+                <ArrowUp aria-hidden="true" />
+              ) : uploading ? (
+                "开始导入"
+              ) : (
+                "开始转绘"
+              )}
             </Button>
-          </div>
-        </div>
-      </div>
+          </Toolbar>
+        </CardFooter>
+      </Card>
       {referenceError && <FeedbackToast message={referenceError} />}
       {creative && (
         <div
           role="group"
           aria-label="推荐创作提示词"
-          className="flex flex-wrap gap-2 px-3 pb-3 md:px-4 md:pb-4"
+          className="mt-4 flex flex-wrap gap-2"
         >
           {starters.map(([label, starter]) => (
             <Button
               key={label}
-              variant="secondary"
+              variant="outline"
               size="sm"
-
+              className="rounded-full px-3"
+              disabled={disabled}
               onClick={() => {
-                setText((previous) =>
-                  [previous.trim(), starter].filter(Boolean).join("\n"),
-                );
-                editor.current?.focus();
+                const instance = editor.current?.editor;
+                if (!instance) return;
+                const insert = text.trim()
+                  ? [
+                      {
+                        type: "paragraph",
+                        content: [{ type: "text", text: starter }],
+                      },
+                    ]
+                  : starter;
+                const position = text.trim()
+                  ? instance.state.doc.content.size
+                  : { from: 0, to: instance.state.doc.content.size };
+                if (
+                  instance
+                    .chain()
+                    .insertContentAt(position, insert)
+                    .focus("end", { scrollIntoView: false })
+                    .run()
+                ) {
+                  const field = instance.view.dom;
+                  field.scrollTop = field.scrollHeight;
+                }
               }}
             >
               {label}
@@ -393,6 +482,6 @@ export function StudioComposer({
           ))}
         </div>
       )}
-    </div>
+    </>
   );
 }
