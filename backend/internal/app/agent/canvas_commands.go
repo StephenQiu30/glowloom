@@ -59,6 +59,10 @@ func (b *Boundary) WithCanvasRuntime(runtime canvas.YjsCommandRuntime) *Boundary
 	})
 	selection := tool("canvas_selection_read", "读取已绑定画布当前修订内的指定节点", "read", `{"type":"object","properties":{"canvas_id":{"type":"string","format":"uuid"},"revision":{"type":"string"},"commit_seq":{"type":"string"},"node_ids":{"type":"array","items":{"type":"string","format":"uuid"},"minItems":1,"maxItems":32,"uniqueItems":true}},"required":["canvas_id","revision","commit_seq","node_ids"],"additionalProperties":false}`, selectedCanvasNodes)
 	selection.descriptor.Roles = []string{"host"}
+	proposal := tool("canvas_shot_field_propose", "保存已选镜头一个字段的修改建议，供作者决定", "write", commandSchema(shotFieldInput{}), proposeShotField)
+	proposal.descriptor.Roles = []string{"host"}
+	b.bindings = append(b.bindings, proposal)
+	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: proposal.descriptor})
 	b.bindings = append(b.bindings, selection)
 	b.Capabilities.Tools = append(b.Capabilities.Tools, app.Tool{Descriptor: selection.descriptor})
 	b.bindings = append(b.bindings, snapshot)

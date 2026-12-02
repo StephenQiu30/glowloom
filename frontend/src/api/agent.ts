@@ -232,6 +232,57 @@ export async function getAgentMessage(
   );
 }
 
+/** 读取单镜字段修改决定 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-fields/${param3} */
+export async function getAgentShotField(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAgentShotFieldParams,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    proposal: param3,
+    ...queryParams
+  } = params;
+  return request<API.ShotFieldDecision>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-fields/${param3}`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 采用或放弃单镜字段建议 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-fields/${param3} */
+export async function decideAgentShotField(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.decideAgentShotFieldParams,
+  body: API.ShotFieldChoice,
+  options?: RequestOptions,
+) {
+  const {
+    pid: param0,
+    sid: param1,
+    rid: param2,
+    proposal: param3,
+    ...queryParams
+  } = params;
+  return request<API.ShotFieldDecision>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-fields/${param3}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 找回 Agent 原输入受理回执 GET /api/projects/${param0}/agent/sessions/${param1}/submissions/${param2} */
 export async function getAgentSubmission(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

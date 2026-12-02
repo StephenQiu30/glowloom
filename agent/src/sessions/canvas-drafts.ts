@@ -61,6 +61,7 @@ const receipt = z.object({
       .array(
         z.object({
           node_id: z.uuid(),
+          shot_id: z.uuid().optional(),
           kind: kinds,
           title: z.string(),
           position: z.number().int().nonnegative(),
@@ -124,6 +125,13 @@ export async function readCanvasSelection(
         title: z.string(),
         kind: z.string(),
         content_version: z.string(),
+        shot_id: z.uuid().optional(),
+        fields: z
+          .object({
+            framing: z.string().optional(),
+            dialogue: z.string().optional(),
+          })
+          .optional(),
         text: z.string(),
       }),
     )
@@ -143,6 +151,50 @@ export async function readCanvasSelection(
   )
     throw new Error('选区回执不匹配。');
   return result.nodes;
+}
+
+export const shotFieldName = z.enum(['framing', 'dialogue']);
+const fieldChange = z.object({
+  canvas_id: z.uuid(),
+  node_id: z.uuid(),
+  shot_id: z.uuid(),
+  field: shotFieldName,
+  before: z.string(),
+  after: z.string(),
+});
+export async function proposeShotField(
+  tools: Record<string, unknown>,
+  runId: string,
+  change: z.infer<typeof fieldChange>,
+  signal: AbortSignal,
+) {
+  const tool = draftTool.parse(
+    tools.glowloom_canvas_shot_field_propose ?? tools.canvas_shot_field_propose,
+  );
+  const reply = envelope.parse(
+    await tool.execute(change, {
+      toolCallId: runIdentifier(runId, 'canvas:shot-field-propose'),
+      abortSignal: signal,
+    }),
+  );
+  if (reply.isError) throw new Error('无法创建镜头字段建议。');
+  const proposal = z
+    .object({
+      status: z.literal('completed'),
+      result: z.object({
+        status: z.literal('pending'),
+        id: z.uuid(),
+        change: fieldChange,
+      }),
+    })
+    .parse(JSON.parse(reply.content[0]!.text));
+  if (
+    Object.entries(change).some(
+      ([k, v]) => proposal.result.change[k as keyof typeof change] !== v,
+    )
+  )
+    throw new Error('镜头建议回执不匹配。');
+  return proposal.result;
 }
 
 export async function readScriptExcerpt(

@@ -28,6 +28,7 @@ const dataType = z.strictObject({
 });
 const outputType = z.union([
   dataType,
+  z.strictObject({ type: z.literal('shot-field'), description }),
   z.strictObject({
     type: z.literal('canvas-cards'),
     description,
@@ -72,6 +73,11 @@ const contractSchema = z
     (item) =>
       item.output.type !== 'canvas-cards' || item.scope === 'current-project',
     'Canvas delivery requires project scope',
+  )
+  .refine(
+    (item) =>
+      item.output.type !== 'shot-field' || item.scope === 'canvas-selection',
+    'Shot changes require a selected node',
   )
   .refine(
     (item) => item.skills.length + item.experts.length > 0,
@@ -160,6 +166,14 @@ export function validateDomainValue(
     )
       return;
   }
+  if (
+    spec.type === 'shot-field' &&
+    value.trim() &&
+    Array.from(value.trim()).length <= 500 &&
+    !/[\r\n]/.test(value.trim()) &&
+    !value.includes('\0')
+  )
+    return;
   if (spec.type === 'text' && value.trim()) return;
   if (spec.type === 'json-string-list') {
     try {

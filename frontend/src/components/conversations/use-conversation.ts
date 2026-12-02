@@ -83,6 +83,7 @@ export interface ConversationOptions {
   requiredPackage?: string;
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
+  shotField?: "framing" | "dialogue";
   sessionID?: string;
   enabled: boolean;
   writable?: boolean;
@@ -222,6 +223,7 @@ export function useConversation({
   requiredPackage,
   scriptExcerpt,
   canvasSelection,
+  shotField,
   sessionID,
   enabled,
   writable = true,
@@ -892,6 +894,7 @@ export function useConversation({
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
+            ...(shotField ? { shot_field: shotField } : {}),
             ...(canvasSelection
               ? { canvas_selection: structuredClone(canvasSelection) }
               : {}),

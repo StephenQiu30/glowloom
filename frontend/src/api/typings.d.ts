@@ -1386,6 +1386,17 @@ declare namespace API {
     unknown: number;
   };
 
+  type decideAgentShotFieldParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 运行UUID */
+    rid: string;
+    /** 建议回执UUID */
+    proposal: string;
+  };
+
   type Decision = {
     action?: string;
     actor_id?: string;
@@ -2422,6 +2433,17 @@ declare namespace API {
     pid: string;
     /** 会话UUID */
     sid: string;
+  };
+
+  type getAgentShotFieldParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 运行UUID */
+    rid: string;
+    /** 建议回执UUID */
+    proposal: string;
   };
 
   type getAgentSubmissionParams = {
@@ -6189,6 +6211,17 @@ declare namespace API {
     reason?: string;
     registration_enabled?: boolean;
     team_creation_enabled?: boolean;
+  };
+
+  type ShotFieldChoice = {
+    decision: "adopted" | "discarded";
+  };
+
+  type ShotFieldDecision = {
+    commit_seq?: string;
+    content_revision?: string;
+    proposal_id?: string;
+    status?: "pending" | "adopted" | "discarded";
   };
 
   type SkillEnabledRequest = {

@@ -17,6 +17,7 @@ import (
 	mediawire "github.com/StephenQiu30/glowloom-server/backend/internal/app/media"
 	pgcanvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/adapter/postgres"
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
+	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
 	"github.com/gin-gonic/gin"
@@ -46,6 +47,9 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		}
 		if scope.CanvasID == nil || *scope.CanvasID != doc.ID {
 			return domain.CallResult{}, fmt.Errorf("wrong destination")
+		}
+		if strings.Contains(string(raw), "只返回新景别") {
+			return completed(`{"output":"近景","usage":{"input_tokens":4,"output_tokens":1},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
 		}
 		if strings.Contains(string(raw), "本轮选择的画布节点") {
 			if !strings.Contains(string(raw), "递票-1") || !strings.Contains(string(raw), "阿禾递出红车票") || strings.Contains(string(raw), "站台-1") || strings.Contains(string(raw), "离站-1") {
@@ -85,7 +89,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	router := gin.New()
 	api := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
 	agenthttp.RegisterSkillManagement(api, boundary.Store, runtime.ListBuiltinSkills)
 	public := httptest.NewServer(router)
 	defer public.Close()
@@ -107,7 +111,10 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	var selection map[string]any
 	submit := func(method, retry, status string) runtimeclient.RunSnapshot {
 		body := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": revision, "canvas_id": doc.ID, "input": boundaryDraft("站台告别。阿禾递出红车票，列车离站。"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{pins[method]}}}
-		if method != "canvas-selection-review" {
+		if method == "canvas-shot-field" {
+			body["manifest"].(map[string]any)["shot_field"] = "framing"
+		}
+		if method != "canvas-selection-review" && method != "canvas-shot-field" {
 			body["manifest"].(map[string]any)["script_excerpt"] = excerpt
 		}
 		if selection != nil {
@@ -166,4 +173,61 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	selection["revision"] = written["content_revision"]
 	submit("canvas-selection-review", "", "failed")
 	require.EqualValues(t, 1, reviews.Load())
+	ownerStore := pgcanvas.NewScopedStore(db, nil, mediawire.NewWorkerCanvasProjectAccess)
+	second := uuid.MustParse(nodes[1].(map[string]any)["node_id"].(string))
+	require.NotEmpty(t, nodes[1].(map[string]any)["shot_id"])
+	currentSelection := func() {
+		state, err := ownerStore.LoadYjs(t.Context(), actor, doc.ID)
+		require.NoError(t, err)
+		selection = map[string]any{"canvas_id": doc.ID, "revision": fmt.Sprint(state.CommandDocument.Revision), "commit_seq": fmt.Sprint(state.CommitSeq), "node_ids": []uuid.UUID{second}}
+	}
+	proposal := func() string {
+		currentSelection()
+		s := submit("canvas-shot-field", "", "completed")
+		for _, event := range s.Events {
+			if v, ok := event.Payload["shot_field_proposal"].(map[string]any); ok {
+				return endpoint + "/" + s.RootRunId + "/shot-fields/" + v["id"].(string)
+			}
+		}
+		t.Fatal("missing shot field proposal")
+		return ""
+	}
+	edit := canvasfixture.NewEditService(ownerStore)
+	readConfig := func(id uuid.UUID) json.RawMessage {
+		var n struct{ Config json.RawMessage }
+		require.NoError(t, env.db.Raw("SELECT config FROM canvas.node WHERE document_id=? AND id=?", doc.ID, id).Scan(&n).Error)
+		return n.Config
+	}
+	left, right := uuid.MustParse(nodes[0].(map[string]any)["node_id"].(string)), uuid.MustParse(nodes[2].(map[string]any)["node_id"].(string))
+	originalLeft, originalRight := readConfig(left), readConfig(right)
+	authorEdit := func(text string) {
+		op := canvasfixture.Field(second, []string{"config", "text_content"}, map[string]string{"text": text})
+		present := true
+		op.ExpectedExists, op.Expected = &present, readConfig(second)
+		_, err := edit.Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: []canvasdomain.Operation{op}})
+		require.NoError(t, err)
+	}
+	url := proposal()
+	authorEdit("景别：待补充\n对白：别忘了这张票。")
+	var receipt, replay map[string]any
+	decode(t, requestJSON(t, client, "POST", url, map[string]string{"decision": "adopted"}, nil, 200), &receipt)
+	decode(t, requestJSON(t, client, "POST", url, map[string]string{"decision": "adopted"}, nil, 200), &replay)
+	require.Equal(t, receipt, replay)
+	require.Equal(t, "adopted", receipt["status"])
+	config := string(readConfig(second))
+	require.Contains(t, config, "近景")
+	require.Contains(t, config, "别忘了这张票")
+	require.JSONEq(t, string(originalLeft), string(readConfig(left)))
+	require.JSONEq(t, string(originalRight), string(readConfig(right)))
+	authorEdit("景别：全景\n对白：别忘了这张票。")
+	conflict := proposal()
+	authorEdit("景别：远景\n对白：别忘了这张票。")
+	requestJSON(t, client, "POST", conflict, map[string]string{"decision": "adopted"}, nil, 409)
+	decode(t, requestJSON(t, client, "POST", conflict, map[string]string{"decision": "discarded"}, nil, 200), &replay)
+	require.Equal(t, "discarded", replay["status"])
+	require.Contains(t, string(readConfig(second)), "远景")
+	requestJSON(t, client, "POST", conflict, map[string]string{"decision": "adopted"}, nil, 409)
+	var saved map[string]any
+	decode(t, requestJSON(t, client, "GET", url, nil, nil, 200), &saved)
+	require.Equal(t, receipt, saved)
 }

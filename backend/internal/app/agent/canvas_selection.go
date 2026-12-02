@@ -39,6 +39,10 @@ func selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _
 	if int64(pin.Revision) != state.CommandDocument.Revision || int64(pin.CommitSeq) != int64(state.CommitSeq) {
 		return nil, domain.ErrConflict
 	}
+	shots, err := readDraftShots(tx, pin.CanvasID, pin.NodeIDs)
+	if err != nil {
+		return nil, err
+	}
 	byID := make(map[uuid.UUID]canvasdomain.Node, len(state.CommandDocument.Nodes))
 	for _, node := range state.CommandDocument.Nodes {
 		byID[node.ID] = node
@@ -50,7 +54,18 @@ func selectedCanvasNodes(ctx context.Context, tx *gorm.DB, scope domain.Scope, _
 			return nil, domain.ErrNotFound
 		}
 		delete(byID, id)
-		nodes = append(nodes, map[string]any{"node_id": id, "title": node.Title, "kind": node.NodeType, "content_version": canvas.Revision(node.ContentVersion), "text": selectedNodeText(node)})
+		item := map[string]any{"node_id": id, "title": node.Title, "kind": node.NodeType, "content_version": canvas.Revision(node.ContentVersion), "text": selectedNodeText(node)}
+		if shots[id] {
+			item["shot_id"] = draftShotID(id)
+			fields := map[string]string{}
+			for field := range shotFieldLabels {
+				if value, _, _, err := shotFieldValue(node.Config, field, nil); err == nil {
+					fields[field] = value
+				}
+			}
+			item["fields"] = fields
+		}
+		nodes = append(nodes, item)
 	}
 	return map[string]any{"selection": pin, "nodes": nodes}, nil
 }

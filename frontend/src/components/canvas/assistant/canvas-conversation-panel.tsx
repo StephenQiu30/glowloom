@@ -4,6 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { History, X } from "lucide-react";
 import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
 import Link from "next/link";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
@@ -46,6 +50,14 @@ export function CanvasConversationPanel({
   onClose: () => void;
   onOpenLegacy: () => void;
 }) {
+  const [edit, setEdit] = useState<{
+    selection: typeof selection;
+    field: "framing" | "dialogue";
+  }>();
+  const field =
+    selection?.node_ids.length === 1 && edit?.selection === selection
+      ? edit?.field
+      : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const [session, setSession] = useState<string | null>();
   const [sessionError, setSessionError] = useState("");
@@ -167,6 +179,30 @@ export function CanvasConversationPanel({
                   ? "每次最多审阅 32 个节点，请缩小选区。"
                   : `审阅已选 ${selection.node_ids.length} 个节点`}
               </span>
+              {selection.node_ids.length === 1 && writable && (
+                <NativeSelect
+                  aria-label="选区任务"
+                  value={field ?? "review"}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setEdit(
+                      value === "framing" || value === "dialogue"
+                        ? { field: value, selection }
+                        : undefined,
+                    );
+                  }}
+                >
+                  <NativeSelectOption value="review">
+                    审阅节点
+                  </NativeSelectOption>
+                  <NativeSelectOption value="framing">
+                    修改分镜景别
+                  </NativeSelectOption>
+                  <NativeSelectOption value="dialogue">
+                    修改分镜对白
+                  </NativeSelectOption>
+                </NativeSelect>
+              )}
               <Button size="sm" variant="ghost" onClick={onClearSelection}>
                 清除选区
               </Button>
@@ -209,9 +245,14 @@ export function CanvasConversationPanel({
               sessionID={initialSession ?? session ?? undefined}
               enabled={!selection || selection.node_ids.length <= 32}
               requiredPackage={
-                selection ? "canvas-selection-review" : undefined
+                field
+                  ? "canvas-shot-field"
+                  : selection
+                    ? "canvas-selection-review"
+                    : undefined
               }
               canvasSelection={selection}
+              shotField={field}
               writable={writable}
               panel
               compactEntry

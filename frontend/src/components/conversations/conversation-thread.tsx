@@ -2,6 +2,7 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import Link from "next/link";
 import { isProjectID } from "@/components/projects/project";
+import { ShotFieldProposal } from "./shot-field-proposal";
 import { Fragment, useState } from "react";
 import { Copy, Quote, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -284,6 +285,11 @@ export function ConversationThread({
                             {status}
                           </p>
                         )}
+                        <ShotFieldProposal
+                          snapshot={s}
+                          projectID={projectID}
+                          writable={writable}
+                        />
                         <DraftDeliveryLinks
                           events={s.events}
                           projectID={projectID}

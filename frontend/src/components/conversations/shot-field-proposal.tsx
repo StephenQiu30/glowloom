@@ -1,0 +1,178 @@
+"use client";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import useSWR from "swr";
+import { decideAgentShotField, getAgentShotField } from "@/api/agent";
+import { Button } from "@/components/ui/button";
+import { isProjectID } from "@/components/projects/project";
+import { RequestError } from "@/lib/request";
+
+export function ShotFieldProposal({
+  snapshot,
+  projectID,
+  writable,
+}: {
+  snapshot: Pick<API.RunSnapshot, "events" | "root_run_id" | "session_id">;
+  projectID: string;
+  writable: boolean;
+}) {
+  const proposal = snapshot.events?.findLast(
+    (e) => e.event_type === "run.completed",
+  )?.payload.shot_field_proposal;
+  const change = proposal?.change;
+  if (
+    !isProjectID(proposal?.id) ||
+    !isProjectID(change?.canvas_id) ||
+    !isProjectID(change?.node_id) ||
+    !isProjectID(change?.shot_id) ||
+    !["framing", "dialogue"].includes(change.field) ||
+    typeof change.before !== "string" ||
+    typeof change.after !== "string"
+  )
+    return null;
+  const params = {
+    pid: projectID,
+    sid: snapshot.session_id,
+    rid: snapshot.root_run_id,
+    proposal: proposal.id,
+  };
+  return (
+    <Decision
+      key={proposal.id}
+      params={params}
+      writable={writable}
+      label={change.field === "framing" ? "景别" : "对白"}
+      before={change.before}
+      after={change.after}
+      href={`/canvas?${new URLSearchParams({ canvas_id: change.canvas_id, node_id: change.node_id })}`}
+    />
+  );
+}
+
+function verify(receipt: API.ShotFieldDecision, id: string) {
+  if (
+    receipt.proposal_id !== id ||
+    !receipt.status ||
+    !["pending", "adopted", "discarded"].includes(receipt.status) ||
+    (receipt.status === "adopted" &&
+      (!/^[1-9]\d*$/.test(receipt.content_revision ?? "") ||
+        !/^\d+$/.test(receipt.commit_seq ?? "")))
+  )
+    throw new Error("镜头决定回执不匹配");
+  return receipt;
+}
+
+function Decision({
+  params,
+  writable,
+  label,
+  before,
+  after,
+  href,
+}: {
+  params: API.getAgentShotFieldParams;
+  writable: boolean;
+  label: string;
+  before: string;
+  after: string;
+  href: string;
+}) {
+  const state = useSWR(
+    ["agent-shot-field", params.pid, params.sid, params.rid, params.proposal],
+    async () => verify(await getAgentShotField(params), params.proposal),
+    { shouldRetryOnError: false },
+  );
+  const flight = useRef(false);
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function decide(decision: "adopted" | "discarded") {
+    if (flight.current || !writable || state.data?.status !== "pending") return;
+    flight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = verify(
+        await decideAgentShotField(params, { decision }),
+        params.proposal,
+      );
+      if (result.status !== decision) throw new Error("决定回执不匹配");
+      await state.mutate(result, { revalidate: false });
+    } catch (cause) {
+      const latest = await state.mutate().catch(() => undefined);
+      if (latest?.status !== decision)
+        setError(
+          cause instanceof RequestError && cause.status === 409
+            ? "字段或决定已变化。请查看原镜头，再决定是否放弃这项建议。"
+            : "决定结果待核对，请读取原回执。",
+        );
+    } finally {
+      flight.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <section
+      aria-label="单镜修改建议"
+      className="my-2 grid gap-2 rounded-md border p-3"
+    >
+      <p className="font-medium">{label}修改建议</p>
+      <dl className="grid gap-1 text-sm">
+        <dt className="text-muted-foreground">原{label}</dt>
+        <dd>{before}</dd>
+        <dt className="text-muted-foreground">建议{label}</dt>
+        <dd>{after}</dd>
+      </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <Link href={href}>定位原镜头</Link>
+        </Button>
+        {state.data?.status === "pending" && writable && (
+          <>
+            <Button
+              size="sm"
+              disabled={busy || !!state.error}
+              onClick={() => void decide("adopted")}
+            >
+              采用修改
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !!state.error}
+              onClick={() => void decide("discarded")}
+            >
+              放弃建议
+            </Button>
+          </>
+        )}
+        {state.data?.status === "adopted" && (
+          <span role="status">
+            已采用 · 画布修订 {state.data.content_revision}
+          </span>
+        )}
+        {state.data?.status === "discarded" && (
+          <span role="status">已放弃</span>
+        )}
+        {state.error || error ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void state
+                .mutate()
+                .then(() => setError(""))
+                .catch(() => setError("无法读取原决定。"))
+            }
+          >
+            读取原回执
+          </Button>
+        ) : null}
+      </div>
+      {(error || state.error) && (
+        <p role="alert" className="text-sm">
+          {error || "无法读取这项建议的决定。"}
+        </p>
+      )}
+    </section>
+  );
+}

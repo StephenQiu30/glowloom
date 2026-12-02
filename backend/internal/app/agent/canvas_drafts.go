@@ -31,10 +31,11 @@ type draftCard struct {
 }
 
 type draftNodeReceipt struct {
-	NodeID   uuid.UUID `json:"node_id"`
-	Position int       `json:"position"`
-	Kind     string    `json:"kind"`
-	Title    string    `json:"title"`
+	ShotID   *uuid.UUID `json:"shot_id,omitempty"`
+	NodeID   uuid.UUID  `json:"node_id"`
+	Position int        `json:"position"`
+	Kind     string     `json:"kind"`
+	Title    string     `json:"title"`
 }
 
 type draftDelivery struct {
@@ -163,7 +164,12 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 			delivery.Source = input.Source
 			delivery.Status, delivery.Revision, delivery.CommitSeq = "written", result.ContentRevision, result.CommitSeq
 			for i, card := range input.Cards {
-				delivery.Nodes = append(delivery.Nodes, draftNodeReceipt{draftNodeID(command, i), i, card.Kind, strings.TrimSpace(card.Title)})
+				node := draftNodeReceipt{NodeID: draftNodeID(command, i), Position: i, Kind: card.Kind, Title: strings.TrimSpace(card.Title)}
+				if card.Kind == "shot" {
+					shot := draftShotID(node.NodeID)
+					node.ShotID = &shot
+				}
+				delivery.Nodes = append(delivery.Nodes, node)
 			}
 		}
 		body, err := json.Marshal(delivery)
@@ -193,6 +199,9 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 	for index, card := range cards {
 		w, h := width, height
 		text := strings.TrimSpace(card.Text)
+		if card.Kind == "shot" {
+			text = shotCardText(text)
+		}
 		operations = append(operations, canvasdomain.Operation{
 			Type: canvasdomain.OperationCreateNode,
 			Node: &canvasdomain.Node{

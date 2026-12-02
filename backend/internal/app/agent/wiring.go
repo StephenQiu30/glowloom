@@ -200,7 +200,7 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 		}
 		return b.Store.ExecuteAtomicTool(ctx, name, in, func(tx *gorm.DB, s domain.Scope, key uuid.UUID) (domain.CallResult, error) {
 			switch name {
-			case "canvas_get", "canvas_snapshot", "canvas_selection_read", "canvas_rename", storyboardReadTool:
+			case "canvas_get", "canvas_snapshot", "canvas_selection_read", "canvas_shot_field_propose", "canvas_rename", storyboardReadTool:
 				target, err := canvasTargetScope(ctx, tx, s)
 				if err != nil {
 					return domain.CallResult{}, err

@@ -7429,6 +7429,15 @@ CREATE TABLE agent_business.call_receipt (
 );
 CREATE INDEX agent_canvas_draft_delivery_idx ON agent_business.call_receipt ((result->>'command_id'),(result->>'canvas_id'))
  WHERE name='canvas_append_drafts' AND result->>'status'='written';
+CREATE INDEX agent_canvas_draft_nodes_idx ON agent_business.call_receipt ((result->>'canvas_id'))
+ WHERE name='canvas_append_drafts' AND result->>'status'='written';
+CREATE TABLE agent_business.canvas_field_decision (
+ receipt_id uuid PRIMARY KEY REFERENCES agent_business.call_receipt(receipt_id),
+ decision text NOT NULL CHECK (decision IN ('adopted','discarded')),
+ content_revision bigint, commit_seq bigint, decided_at timestamptz NOT NULL DEFAULT now(),
+ CHECK ((decision='adopted' AND content_revision IS NOT NULL AND commit_seq IS NOT NULL)
+     OR (decision='discarded' AND content_revision IS NULL AND commit_seq IS NULL))
+);
 -- A source publication retains its original call/grant identity across I/O and restarts.
 CREATE TABLE agent_business.source_authorization (
  receipt_id uuid PRIMARY KEY REFERENCES agent_business.call_receipt(receipt_id) ON DELETE CASCADE,

@@ -37,6 +37,7 @@ type Runtime interface {
 
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
+	shotField         func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)
 	evidenceCurrent   func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
 	store             app.BusinessStore
 	access            ProjectAccess
@@ -68,6 +69,12 @@ func (h *PublicHandler) WithPrivateCanvas(create func(context.Context, identity.
 	return h
 }
 
+// WithShotFields installs the user-facing single-field decision owner.
+func (h *PublicHandler) WithShotFields(decide func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)) *PublicHandler {
+	h.shotField = decide
+	return h
+}
+
 // Register installs this handler's HTTP routes.
 func (h *PublicHandler) Register(g *gin.RouterGroup) {
 	g = g.Group("", func(c *gin.Context) {
@@ -80,6 +87,8 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 			c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
 		}
 	})
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.GetShotField)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.DecideShotField)
 	g.GET("/projects/:pid/agent/sessions", h.List)
 	g.POST("/projects/:pid/agent/sessions", h.Create)
 	g.GET("/projects/:pid/agent/sessions/:sid", h.Read)

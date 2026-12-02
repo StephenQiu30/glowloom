@@ -44,6 +44,8 @@ import {
   scriptExcerptPin,
   readScriptExcerpt,
   readCanvasSelection,
+  proposeShotField,
+  shotFieldName,
   writeCanvasDrafts,
 } from './canvas-drafts.js';
 import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
@@ -1148,6 +1150,22 @@ export class SessionService implements AgentApplication {
             );
           })
         : undefined;
+      const field =
+        domain?.contract.output.type === 'shot-field'
+          ? shotFieldName.parse(input.manifest.shot_field)
+          : undefined;
+      if (!field && input.manifest.shot_field !== undefined)
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '此运行未选择单镜字段。',
+        );
+      const shot = selected?.length === 1 ? selected[0] : undefined;
+      const before = field && shot?.fields?.[field];
+      if (field && (!before || !shot?.shot_id))
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '请选择一张含对应字段的正式分镜草稿。',
+        );
       const storyboardTargets = input.input?.storyboard_targets;
       const userGoal =
         !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
@@ -1155,7 +1173,7 @@ export class SessionService implements AgentApplication {
           : excerpt && source
             ? `${input.goal}\n\n以下是正式版本 ${source.version_id} 中选定的剧本文字。\n<source>\n${excerpt}\n</source>`
             : selected
-              ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}`
+              ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
               : input.goal;
       let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
@@ -1265,6 +1283,34 @@ export class SessionService implements AgentApplication {
         await authorize();
         validateDomainValue(assistantText, domain.contract.output);
       }
+      let proposal: Record<string, unknown> | undefined;
+      if (field && shot?.shot_id && before) {
+        const target = await this.options.store.canvasIdForRun(runId);
+        if (!target)
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '无法读取分镜所属画布。',
+          );
+        proposal = await proposeShotField(
+          discoveredTools,
+          runId,
+          {
+            canvas_id: target,
+            node_id: shot.node_id,
+            shot_id: shot.shot_id,
+            field,
+            before,
+            after: assistantText.trim(),
+          },
+          controller.signal,
+        ).catch(() => {
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '创建建议时镜头字段已变化或回执不可用，请重新核对。',
+          );
+        });
+        assistantText = '已准备单镜修改建议，等待你采用。';
+      }
       let delivery: Record<string, unknown> | undefined;
       if (draftTarget) {
         const result = parseDraftResult(assistantText, draftKinds);
@@ -1316,11 +1362,13 @@ export class SessionService implements AgentApplication {
           ['running'],
           'completed',
           'run.completed',
-          delivery
-            ? { canvas_draft: delivery }
-            : missing.length
-              ? { missing_tools: missing }
-              : {},
+          proposal
+            ? { shot_field_proposal: proposal }
+            : delivery
+              ? { canvas_draft: delivery }
+              : missing.length
+                ? { missing_tools: missing }
+                : {},
           { assistantText },
         ),
       );
