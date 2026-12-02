@@ -2,29 +2,14 @@ import { z } from 'zod';
 import { runIdentifier } from '../business/run-identity.js';
 import type { PinnedSkill } from '../skills/loader.js';
 
-const kinds = z.enum(['script', 'character', 'scene', 'prop', 'shot']);
+import { draftCardKind as kinds, draftResult } from '../skills/draft-result.js';
+export { parseDraftResult } from '../skills/draft-result.js';
+
 const skills = new Map<string, readonly z.infer<typeof kinds>[]>([
   ['episode-script-analysis', ['script']],
   ['chapter-asset-extraction', ['character', 'scene', 'prop']],
   ['short-drama-storyboard', ['shot']],
 ]);
-const draftResult = z
-  .object({
-    reply: z.string().trim().min(1).max(8000),
-    cards: z
-      .array(
-        z
-          .object({
-            kind: kinds,
-            title: z.string().trim().min(1).max(100),
-            text: z.string().trim().min(1).max(4000),
-          })
-          .strict(),
-      )
-      .max(100),
-  })
-  .strict();
-
 export function selectedDraftKinds(
   manifest: Record<string, unknown>,
   packages: readonly PinnedSkill[],
@@ -52,27 +37,38 @@ export function draftInstructions(allowed: ReadonlySet<z.infer<typeof kinds>>) {
   ].join('\n');
 }
 
-export function parseDraftResult(
-  raw: string,
-  allowed: ReadonlySet<z.infer<typeof kinds>>,
-) {
-  const json = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/i.exec(raw)?.[1] ?? raw;
-  try {
-    const result = draftResult.safeParse(JSON.parse(json));
-    return result.success &&
-      result.data.cards.every((card) => allowed.has(card.kind))
-      ? result.data
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
+export const scriptExcerptPin = z
+  .strictObject({
+    version_id: z.uuid(),
+    lineage_id: z.uuid(),
+    source_id: z.uuid(),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive(),
+  })
+  .refine((pin) => pin.end > pin.start && pin.end - pin.start <= 8000);
 const receipt = z.object({
   status: z.literal('completed'),
   result: z.object({
     status: z.enum(['written', 'reused']),
     canvas_id: z.uuid(),
+    source: scriptExcerptPin.optional(),
+    content_revision: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .optional(),
+    commit_seq: z.string().regex(/^\d+$/).optional(),
+    nodes: z
+      .array(
+        z.object({
+          node_id: z.uuid(),
+          kind: kinds,
+          title: z.string(),
+          position: z.number().int().nonnegative(),
+        }),
+      )
+      .min(1)
+      .max(100)
+      .optional(),
   }),
 });
 const envelope = z.object({
@@ -94,24 +90,63 @@ const draftTool = z.custom<{
     typeof tool.execute === 'function',
 );
 
+export async function readScriptExcerpt(
+  tools: Record<string, unknown>,
+  runId: string,
+  source: z.infer<typeof scriptExcerptPin>,
+  signal: AbortSignal,
+) {
+  const tool = draftTool.parse(
+    tools.glowloom_script_excerpt_read ?? tools.script_excerpt_read,
+  );
+  const key = runIdentifier(runId, 'script:read-excerpt');
+  const reply = envelope.parse(
+    await tool.execute(source, { toolCallId: key, abortSignal: signal }),
+  );
+  if (reply.isError) throw new Error('剧本来源已无法读取。');
+  const { result } = z
+    .object({
+      status: z.literal('completed'),
+      result: z.object({
+        source: scriptExcerptPin,
+        text: z.string().min(1).max(16000),
+      }),
+    })
+    .parse(JSON.parse(reply.content[0]!.text));
+  if (
+    Object.entries(source).some(
+      ([field, value]) => result.source[field as keyof typeof source] !== value,
+    )
+  )
+    throw new Error('剧本来源回执不匹配。');
+  return result.text;
+}
+
 export async function writeCanvasDrafts(
   tools: Record<string, unknown>,
   runId: string,
   sourceRunId: string,
   cards: z.infer<typeof draftResult>['cards'],
   signal: AbortSignal,
+  targetCanvas?: string,
+  source?: z.infer<typeof scriptExcerptPin>,
 ) {
   const tool = draftTool.safeParse(
     tools.glowloom_canvas_append_drafts ?? tools.canvas_append_drafts,
   );
-  if (!tool.success) return { status: 'pending' };
+  if (!tool.success) return { status: 'pending' as const };
   const operationId = runIdentifier(runId, 'canvas:append-drafts');
   for (let attempt = 0; attempt < 3; attempt++) {
     signal.throwIfAborted();
     try {
       const result = envelope.safeParse(
         await tool.data.execute(
-          { operation_id: operationId, source_run_id: sourceRunId, cards },
+          {
+            operation_id: operationId,
+            source_run_id: sourceRunId,
+            cards,
+            ...(source ? { source } : {}),
+          },
           { toolCallId: operationId, abortSignal: signal },
         ),
       );
@@ -124,10 +159,12 @@ export async function writeCanvasDrafts(
           continue;
         break;
       }
-      return receipt.parse(JSON.parse(message)).result;
+      const written = receipt.parse(JSON.parse(message)).result;
+      if (targetCanvas && written.canvas_id !== targetCanvas) break;
+      return written;
     } catch {
       signal.throwIfAborted();
     }
   }
-  return { status: 'pending' };
+  return { status: 'pending' as const };
 }

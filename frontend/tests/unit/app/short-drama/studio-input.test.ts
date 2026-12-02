@@ -1,55 +1,71 @@
-import { beforeEach, expect, it, jest } from "@jest/globals";
+/** @jest-environment node */
+import "fake-indexeddb/auto";
+import { expect, it } from "@jest/globals";
+import {
+  consumeStudioInput,
+  freezeStudioCopy,
+  persistStudioInput,
+  rememberRedraw,
+  restoreStudioInput,
+} from "@/app/short-drama/studio-handoff";
+import type { PersonalReferenceCopy } from "@/components/media/copy-personal-references";
 
-const context = (() => ({ changed: () => {} }))();
-
-jest.doMock("@/lib/request", () => ({
-  subscribeContextChange: (changed: () => void) => {
-    context.changed = changed;
-    return () => {};
-  },
-}));
-
-import type { StudioInput } from "@/app/short-drama/studio-input";
-const { clearStudioInput, readStudioInput, saveStudioInput } =
-  require("@/app/short-drama/studio-input") as typeof import("@/app/short-drama/studio-input");
-
-beforeEach(() => context.changed());
-
-it("短剧输入只交给同一账号空间及目标项目，不向其他身份或项目泄漏文件", () => {
-  const input: StudioInput = {
-    kind: "upload",
-    text: "第一集",
-    file: new File(["剧本"], "剧本.txt"),
-  };
-  saveStudioInput("actor-a/space-a", "project-a", input);
-  expect(readStudioInput("actor-a/space-a", "project-a")).toBe(input);
-  for (const [owner, project] of [
-    ["actor-b/space-a", "project-a"],
-    ["actor-a/space-b", "project-a"],
-    ["actor-a/space-a", "project-b"],
-  ]) {
-    expect(readStudioInput(owner, project)).toBeUndefined();
-  }
+it("从持久存储恢复同一账号空间与项目的输入，确认消费后删除", async () => {
+  const owner = "actor/space",
+    project = "project-a";
+  const input = { kind: "upload" as const, text: "第一集" };
+  await persistStudioInput(owner, project, input);
+  expect(await restoreStudioInput("another/space", project)).toBeUndefined();
+  expect(await restoreStudioInput("actor/another", project)).toBeUndefined();
+  expect(await restoreStudioInput(owner, "other")).toBeUndefined();
+  expect(await restoreStudioInput(owner, project)).toEqual(input);
+  await consumeStudioInput(owner, project);
+  expect(await restoreStudioInput(owner, project)).toBeUndefined();
 });
 
-it("旧项目迟到清理不会移除新的短剧输入", () => {
-  const previous: StudioInput = { kind: "create", prompt: "旧想法" };
-  const next: StudioInput = { kind: "create", prompt: "新想法" };
-  saveStudioInput("owner", "previous", previous);
-  saveStudioInput("owner", "next", next);
-  clearStudioInput(previous);
-  expect(readStudioInput("owner", "next")).toBe(next);
-  clearStudioInput(next);
-  expect(readStudioInput("owner", "next")).toBeUndefined();
-});
-
-it("认证或空间上下文改变立即释放尚未消费的短剧输入", () => {
-  saveStudioInput("owner", "project", {
-    kind: "redraw",
-    file: new File(["video"], "source.mp4"),
-    style: "水墨",
-    market: "原片语言",
+it("两个窗口重开沿用第一次复制的幂等键、原版本与请求内容", async () => {
+  await persistStudioInput("owner", "copy", {
+    kind: "create",
+    prompt: "站台告别",
   });
-  context.changed();
-  expect(readStudioInput("owner", "project")).toBeUndefined();
+  const first: PersonalReferenceCopy = {
+    key: "first",
+    actorID: "actor",
+    orgID: "org",
+    projectID: "copy",
+    session: 1,
+    scope: 2,
+    input: { expected_project_revision: 7 },
+    pins: [],
+  };
+  const second = {
+    ...first,
+    key: "second",
+    scope: 3,
+    input: { expected_project_revision: 8 },
+  };
+  const [a, b] = await Promise.all([
+    freezeStudioCopy("owner", "copy", first),
+    freezeStudioCopy("owner", "copy", second),
+  ]);
+  expect(a.key).toBe(b.key);
+  expect(a.input).toEqual(b.input);
+  expect((await freezeStudioCopy("owner", "copy", second)).scope).toBe(3);
+});
+
+it("刷新转绘可恢复原视频与草稿，同时释放已上传的文件", async () => {
+  await persistStudioInput("actor", "video", {
+    kind: "redraw",
+    market: "中国大陆",
+    style: "水墨",
+  });
+  await rememberRedraw("actor", "video", { uploadedID: "asset" });
+  await rememberRedraw("actor", "video", { draftID: "draft" });
+  expect(await restoreStudioInput("actor", "video")).toMatchObject({
+    kind: "redraw",
+    market: "中国大陆",
+    style: "水墨",
+    uploadedID: "asset",
+    draftID: "draft",
+  });
 });

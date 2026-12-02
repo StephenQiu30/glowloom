@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { asSchema } from 'ai';
 import { resourceDirectory } from '../config.js';
 import { isBillableTool } from '../business/canvas-bridge.js';
+import { draftCardKind, parseDraftResult } from './draft-result.js';
 import { SkillRegistry } from './loader.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
@@ -25,6 +26,15 @@ const dataType = z.strictObject({
   type: z.enum(['text', 'json-string-list']),
   description,
 });
+const outputType = z.union([
+  dataType,
+  z.strictObject({
+    type: z.literal('canvas-cards'),
+    description,
+    kinds: z.array(draftCardKind).min(1).max(5),
+    count: z.number().int().min(1).max(100).optional(),
+  }),
+]);
 const effect = z.enum(['read', 'write', 'billable']);
 const dependency = z.strictObject({
   name,
@@ -46,7 +56,7 @@ const contractSchema = z
     appliesTo: description,
     excludes: description,
     input: dataType,
-    output: dataType,
+    output: outputType,
     scope: z.enum(['submitted-text', 'current-project']),
     skills: z.array(name).max(32).refine(unique),
     experts: z
@@ -58,6 +68,11 @@ const contractSchema = z
       .max(64)
       .refine((items) => unique(items.map((item) => item.name))),
   })
+  .refine(
+    (item) =>
+      item.output.type !== 'canvas-cards' || item.scope === 'current-project',
+    'Canvas delivery requires project scope',
+  )
   .refine(
     (item) => item.skills.length + item.experts.length > 0,
     'A domain requires a Skill or expert',
@@ -134,8 +149,17 @@ function digest(value: unknown) {
 
 export function validateDomainValue(
   value: string,
-  spec: z.infer<typeof dataType>,
+  spec: z.infer<typeof outputType>,
 ) {
+  if (spec.type === 'canvas-cards') {
+    const result = parseDraftResult(value, new Set(spec.kinds));
+    if (
+      result &&
+      result.cards.length > 0 &&
+      (spec.count === undefined || result.cards.length === spec.count)
+    )
+      return;
+  }
   if (spec.type === 'text' && value.trim()) return;
   if (spec.type === 'json-string-list') {
     try {

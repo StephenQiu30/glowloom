@@ -10,6 +10,7 @@ import {
   validateStudioInputReferences,
   type StudioInput,
 } from "./studio-input";
+import { freezeStudioCopy } from "./studio-handoff";
 import { mediaError } from "@/components/media/library";
 
 export function useStudioReferenceCopy(
@@ -36,11 +37,15 @@ export function useStudioReferenceCopy(
     const c = new AbortController();
     void (async () => {
       try {
-        command.current ??= await createPersonalReferenceCopy(
+        command.current ??= await freezeStudioCopy(
+          owner,
           projectID,
-          items,
-          owner.split("/")[0]!,
-          c.signal,
+          await createPersonalReferenceCopy(
+            projectID,
+            items,
+            owner.split("/")[0]!,
+            c.signal,
+          ),
         );
         const result = await executePersonalReferenceCopy(
           command.current,

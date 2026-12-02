@@ -28,7 +28,10 @@ export function AssetCreateProject({
   template?: { key: string; name: string };
   onClose: () => void;
   onLock: (locked: boolean) => void;
-  destination?: (projectID: string, canvasID: string) => string;
+  destination?: (
+    projectID: string,
+    canvasID: string,
+  ) => string | Promise<string>;
 }) {
   const router = useRouter();
   const [operation] = useState(() => ({
@@ -70,12 +73,13 @@ export function AssetCreateProject({
       )
         throw new RequestError("invalid_receipt");
       if (controller.signal.aborted) return;
+      const href =
+        (await destination?.(result.project_id, result.id)) ??
+        `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`;
+      if (controller.signal.aborted) return;
       onLock(false);
       onClose();
-      router.push(
-        destination?.(result.project_id, result.id) ??
-          `/canvas?project_id=${result.project_id}&canvas_id=${result.id}`,
-      );
+      router.push(href);
     } catch (reason) {
       if (controller.signal.aborted) return;
       if (

@@ -26,7 +26,44 @@ import type { PromptDraft } from "@/components/generation/prompt-document";
 import { ConversationDirectComposer } from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
 import { ConversationWorkspace } from "./conversation-workspace";
-export function ConversationPage({
+type PageProps = {
+  projectID?: string;
+  sessionID?: string;
+  sourceScope?: string;
+};
+export function ConversationPage(props: PageProps) {
+  const space = useSpace();
+  const [error, setError] = useState("");
+  if (props.sourceScope && space.selected?.id !== props.sourceScope) {
+    const target = space.spaces.find((s) => s.id === props.sourceScope);
+    return (
+      <div className="m-auto grid justify-items-center gap-3">
+        <p>
+          {error ||
+            (space.pending
+              ? "正在核对原会话空间"
+              : target
+                ? "此对话保存在发起创作的空间。"
+                : "当前无法访问会话所属空间。")}
+        </p>
+        {target && (
+          <Button
+            disabled={space.pending}
+            onClick={() =>
+              void space
+                .select(target.id)
+                .catch((e) => setError(readErrorMessage(e)))
+            }
+          >
+            进入发起空间
+          </Button>
+        )}
+      </div>
+    );
+  }
+  return <ScopedConversationPage {...props} />;
+}
+function ScopedConversationPage({
   projectID,
   sessionID,
 }: {

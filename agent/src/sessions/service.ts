@@ -41,6 +41,8 @@ import {
   draftInstructions,
   parseDraftResult,
   selectedDraftKinds,
+  scriptExcerptPin,
+  readScriptExcerpt,
   writeCanvasDrafts,
 } from './canvas-drafts.js';
 import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
@@ -876,13 +878,22 @@ export class SessionService implements AgentApplication {
       const graph = canvasWorkflowSchema
         .optional()
         .parse(input.manifest.workflow);
+      const cardOutput =
+        domain?.contract.output.type === 'canvas-cards'
+          ? domain.contract.output
+          : undefined;
       const draftKinds = domain
-        ? new Set<never>()
+        ? new Set(cardOutput?.kinds ?? [])
         : selectedDraftKinds(input.manifest, packages);
       const draftTarget =
         !graph && draftKinds.size
           ? await this.options.store.canvasDraftTarget(runId)
           : undefined;
+      if (cardOutput && !draftTarget)
+        throw new DomainError(
+          'domain_dependency_unavailable',
+          '此交付需要先绑定可写画布。',
+        );
       const modelKey =
         typeof input.manifest.model_key === 'string'
           ? input.manifest.model_key
@@ -918,7 +929,7 @@ export class SessionService implements AgentApplication {
       const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
       const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
       const discoveredTools =
-        domain && domain.contract.tools.length === 0
+        domain && !cardOutput && domain.contract.tools.length === 0
           ? {}
           : await mcpClient.listTools().catch((error) => {
               this.options.logger.warn(
@@ -930,6 +941,16 @@ export class SessionService implements AgentApplication {
               );
               return {};
             });
+      if (
+        cardOutput &&
+        !Object.keys(discoveredTools).some(
+          (name) => name.replace(/^glowloom_/, '') === 'canvas_append_drafts',
+        )
+      )
+        throw new DomainError(
+          'domain_dependency_unavailable',
+          '画布写回工具尚未就绪。',
+        );
       let scopedTools = discoveredTools;
       let missing: string[] = [];
       if (domain && current) {
@@ -1087,11 +1108,30 @@ export class SessionService implements AgentApplication {
           }),
         );
       };
+      const source =
+        input.manifest.script_excerpt === undefined
+          ? undefined
+          : scriptExcerptPin.parse(input.manifest.script_excerpt);
+      if (source && !cardOutput)
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '选段需要支持画布草稿的制作能力。',
+        );
+      const excerpt = source
+        ? await readScriptExcerpt(
+            discoveredTools,
+            runId,
+            source,
+            controller.signal,
+          )
+        : undefined;
       const storyboardTargets = input.input?.storyboard_targets;
       const userGoal =
         !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
           ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
-          : input.goal;
+          : excerpt && source
+            ? `${input.goal}\n\n以下是正式版本 ${source.version_id} 中选定的剧本文字。\n<source>\n${excerpt}\n</source>`
+            : input.goal;
       let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
             runId,
@@ -1200,7 +1240,7 @@ export class SessionService implements AgentApplication {
         await authorize();
         validateDomainValue(assistantText, domain.contract.output);
       }
-      let draftStatus: string | undefined;
+      let delivery: Record<string, unknown> | undefined;
       if (draftTarget) {
         const result = parseDraftResult(assistantText, draftKinds);
         if (result) {
@@ -1212,8 +1252,20 @@ export class SessionService implements AgentApplication {
               draftTarget.source_run_id,
               result.cards,
               controller.signal,
+              draftTarget.canvas_id,
+              source,
             );
-            draftStatus = write.status;
+            if (
+              cardOutput &&
+              (write.status === 'pending' ||
+                !write.nodes?.length ||
+                !write.content_revision)
+            )
+              throw new DomainError(
+                'domain_dependency_unavailable',
+                '尚未取得画布节点回执，可从原任务重试。',
+              );
+            delivery = { ...write, canvas_id: draftTarget.canvas_id };
             if (write.status === 'written')
               assistantText += '\n\n草稿已写入画布。';
             if (write.status === 'pending') {
@@ -1226,7 +1278,10 @@ export class SessionService implements AgentApplication {
               assistantText += '\n\n已保留这轮原有的画布草稿。';
           }
         } else {
-          draftStatus = 'unstructured';
+          delivery = {
+            status: 'unstructured',
+            canvas_id: draftTarget.canvas_id,
+          };
           assistantText += '\n\n未收到可写入画布的结构化草稿。';
         }
       }
@@ -1236,13 +1291,8 @@ export class SessionService implements AgentApplication {
           ['running'],
           'completed',
           'run.completed',
-          draftStatus
-            ? {
-                canvas_draft: {
-                  status: draftStatus,
-                  canvas_id: draftTarget?.canvas_id,
-                },
-              }
+          delivery
+            ? { canvas_draft: delivery }
             : missing.length
               ? { missing_tools: missing }
               : {},

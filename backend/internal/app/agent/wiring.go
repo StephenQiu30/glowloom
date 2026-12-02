@@ -170,6 +170,9 @@ func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallIn
 	if name == evidence.SearchTool {
 		return b.searchEvidence(ctx, in)
 	}
+	if name == "script_excerpt_read" {
+		return b.readScriptExcerpt(ctx, in)
+	}
 	if name == "script_source_publish" {
 		return b.executeSourcePublication(ctx, in)
 	}

@@ -1,5 +1,7 @@
 "use client";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import Link from "next/link";
+import { isProjectID } from "@/components/projects/project";
 import { Fragment, useState } from "react";
 import { Copy, Quote, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -282,6 +284,7 @@ export function ConversationThread({
                             {status}
                           </p>
                         )}
+                        <DraftDeliveryLinks events={s.events} />
                         {messages.map((message, index) => (
                           <article key={message.id} className="group min-w-0">
                             <MarkdownContent
@@ -577,5 +580,41 @@ export function ConversationThread({
         </span>
       </MessageScroller>
     </MessageScrollerProvider>
+  );
+}
+
+function DraftDeliveryLinks({ events }: { events: API.CommittedEvent[] }) {
+  const delivery = events?.findLast(
+    (event) => event.event_type === "run.completed",
+  )?.payload.canvas_draft;
+  if (
+    !delivery ||
+    !["written", "reused"].includes(delivery.status) ||
+    !isProjectID(delivery.canvas_id) ||
+    !Array.isArray(delivery.nodes)
+  )
+    return null;
+  const nodes = delivery.nodes.filter(
+    (node: unknown): node is { node_id: string; title: string } =>
+      !!node &&
+      typeof node === "object" &&
+      "node_id" in node &&
+      isProjectID(node.node_id) &&
+      "title" in node &&
+      typeof node.title === "string",
+  );
+  if (!nodes.length) return null;
+  return (
+    <nav aria-label="本轮画布草稿" className="flex flex-wrap gap-2">
+      {nodes.map((node: { node_id: string; title: string }) => (
+        <Button key={node.node_id} asChild size="sm" variant="outline">
+          <Link
+            href={`/canvas?${new URLSearchParams({ canvas_id: delivery.canvas_id, node_id: node.node_id })}`}
+          >
+            {node.title}
+          </Link>
+        </Button>
+      ))}
+    </nav>
   );
 }

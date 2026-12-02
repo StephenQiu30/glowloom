@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { History, X } from "lucide-react";
 import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
+import Link from "next/link";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
@@ -20,6 +21,8 @@ function clampPanelWidth(width: number) {
 
 export function CanvasConversationPanel({
   actorID,
+  initialSession,
+  sourceConversationHref,
   scopeID,
   projectID,
   canvasID,
@@ -30,6 +33,8 @@ export function CanvasConversationPanel({
   onClose,
   onOpenLegacy,
 }: CanvasConversationScope & {
+  initialSession?: string;
+  sourceConversationHref?: string;
   writable: boolean;
   open: boolean;
   width: number;
@@ -43,6 +48,7 @@ export function CanvasConversationPanel({
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (initialSession) return;
     const controller = new AbortController();
     void findCanvasConversation(
       { actorID, scopeID, projectID, canvasID },
@@ -56,7 +62,7 @@ export function CanvasConversationPanel({
           setSessionError(readErrorMessage(error));
       });
     return () => controller.abort();
-  }, [actorID, scopeID, projectID, canvasID, attempt]);
+  }, [actorID, scopeID, projectID, canvasID, initialSession, attempt]);
 
   useEffect(() => {
     if (open) heading.current?.focus();
@@ -150,7 +156,12 @@ export function CanvasConversationPanel({
           </div>
         </header>
         <div className="flex min-h-0 flex-1 flex-col px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          {session === undefined ? (
+          {sourceConversationHref && (
+            <Button asChild variant="outline" className="mb-2">
+              <Link href={sourceConversationHref}>查看发起空间的原对话</Link>
+            </Button>
+          )}
+          {!initialSession && session === undefined ? (
             sessionError ? (
               <FeedbackAlert
                 tone="error"
@@ -179,7 +190,7 @@ export function CanvasConversationPanel({
               ownerKey={`${actorID}/${scopeID}`}
               projectID={projectID}
               canvasID={canvasID}
-              sessionID={session ?? undefined}
+              sessionID={initialSession ?? session ?? undefined}
               enabled
               writable={writable}
               panel

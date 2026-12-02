@@ -15,6 +15,7 @@ export type BeginCanvasImageDerivation = (
 };
 
 export type CanvasDocumentIntegration = {
+  initialNodeID?: string;
   presenceOverlay?: ReactNode;
   onOpenAssistant?: () => void;
   assistantOpen?: boolean;

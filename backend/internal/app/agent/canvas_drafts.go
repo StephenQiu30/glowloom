@@ -30,10 +30,28 @@ type draftCard struct {
 	Text  string `json:"text"`
 }
 
+type draftNodeReceipt struct {
+	NodeID   uuid.UUID `json:"node_id"`
+	Position int       `json:"position"`
+	Kind     string    `json:"kind"`
+	Title    string    `json:"title"`
+}
+
+type draftDelivery struct {
+	Source    *scriptExcerptPin  `json:"source,omitempty"`
+	Status    string             `json:"status"`
+	CanvasID  uuid.UUID          `json:"canvas_id"`
+	CommandID uuid.UUID          `json:"command_id"`
+	Revision  canvas.Revision    `json:"content_revision,omitempty"`
+	CommitSeq canvas.Revision    `json:"commit_seq,omitempty"`
+	Nodes     []draftNodeReceipt `json:"nodes,omitempty"`
+}
+
 type appendCanvasDraftsInput struct {
-	OperationID uuid.UUID   `json:"operation_id"`
-	SourceRunID uuid.UUID   `json:"source_run_id"`
-	Cards       []draftCard `json:"cards"`
+	Source      *scriptExcerptPin `json:"source,omitempty"`
+	OperationID uuid.UUID         `json:"operation_id"`
+	SourceRunID uuid.UUID         `json:"source_run_id"`
+	Cards       []draftCard       `json:"cards"`
 }
 
 func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) (domain.CallReceipt, error) {
@@ -72,6 +90,11 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 			source.Scope.ProjectID != grant.Scope.ProjectID || source.Scope.ScopeID != grant.Scope.ScopeID ||
 			source.Scope.OrgID != grant.Scope.OrgID || source.Scope.CanvasID == nil || *source.Scope.CanvasID != *grant.Scope.CanvasID {
 			return domain.CallReceipt{}, domain.ErrNotFound
+		}
+	}
+	if input.Source != nil {
+		if _, err := b.scriptExcerpt(ctx, grant.Scope, *input.Source); err != nil {
+			return domain.CallReceipt{}, err
 		}
 	}
 	id := *grant.Scope.CanvasID
@@ -114,8 +137,22 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 		if err != nil {
 			return domain.CallResult{}, err
 		}
-		status := "reused"
-		if !accepted {
+		delivery := draftDelivery{Status: "reused", CanvasID: id, CommandID: command}
+		if accepted {
+			// An earlier retry may own the original delivery. Its receipt survives edits or deletion.
+			var previous struct{ Body string }
+			if err := tx.Raw(`SELECT result::text AS body FROM agent_business.call_receipt
+				WHERE name='canvas_append_drafts' AND result->>'command_id'=? AND result->>'canvas_id'=? AND result->>'status'='written' LIMIT 1`,
+				command.String(), id.String()).Scan(&previous).Error; err != nil {
+				return domain.CallResult{}, err
+			}
+			if previous.Body != "" {
+				if err := json.Unmarshal([]byte(previous.Body), &delivery); err != nil {
+					return domain.CallResult{}, err
+				}
+				delivery.Status = "reused"
+			}
+		} else {
 			result, err := canvas.NewYjsService(txStore, b.canvasRuntime).CommitCommands(ctx, actor, prepared)
 			if err != nil {
 				return domain.CallResult{}, businessError(err)
@@ -123,15 +160,23 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 			if result.Status != canvas.YjsReceiptStatusAccepted {
 				return domain.CallResult{}, errors.Join(domain.ErrConflict, canvas.ErrYjsContention)
 			}
-			status = "written"
+			delivery.Source = input.Source
+			delivery.Status, delivery.Revision, delivery.CommitSeq = "written", result.ContentRevision, result.CommitSeq
+			for i, card := range input.Cards {
+				delivery.Nodes = append(delivery.Nodes, draftNodeReceipt{draftNodeID(command, i), i, card.Kind, strings.TrimSpace(card.Title)})
+			}
 		}
-		body, err := json.Marshal(map[string]any{"status": status, "canvas_id": id})
+		body, err := json.Marshal(delivery)
 		return domain.CallResult{Status: domain.CallStatusCompleted, Result: body}, err
 	})
 	if err == nil && b.canvasNotify != nil {
 		b.canvasNotify(id)
 	}
 	return receipt, err
+}
+
+func draftNodeID(command uuid.UUID, position int) uuid.UUID {
+	return uuid.NewSHA1(command, []byte(strconv.Itoa(position)))
 }
 
 func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, command uuid.UUID) []canvasdomain.Operation {
@@ -151,7 +196,7 @@ func draftCardOperations(cards []draftCard, existing []canvasdomain.Node, comman
 		operations = append(operations, canvasdomain.Operation{
 			Type: canvasdomain.OperationCreateNode,
 			Node: &canvasdomain.Node{
-				ID:       uuid.NewSHA1(command, []byte(strconv.Itoa(index))),
+				ID:       draftNodeID(command, index),
 				Title:    draftCardLabels[card.Kind] + " · " + strings.TrimSpace(card.Title),
 				NodeType: canvasdomain.NodeTypeText, NodeAction: canvasdomain.NodeActionResource,
 				X: x + float64(index%3)*(width+gap), Y: 80 + float64(index/3)*(height+gap), Width: &w, Height: &h,

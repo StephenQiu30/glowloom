@@ -336,7 +336,7 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
             <div>
               {type === "agent" ? (
                 <ConversationWorkspace
-                  key={`${subjectScope}/${independent?.id ?? "unscoped"}`}
+                  key={`${subjectScope}/${independent?.id ?? "unscoped"}/${mode}`}
                   ownerKey={subjectScope}
                   projectID={independent?.id ?? ""}
                   enabled={!!session && !!space?.writable && !!independent}
@@ -344,10 +344,20 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                   initialDraft={homeDraft}
                   onDraftChange={inputRecovery.change}
                   embedded
+                  createCanvas={mode === "canvas"}
                   compactEntry={mode === "canvas"}
                   homeGeneration={mode === "generate"}
                   onChooseProject={prepare}
-                  onAccepted={(sid) => router.push(`/conversations/${sid}`)}
+                  onAccepted={(sid, canvasID) => {
+                    if (mode === "canvas" && canvasID) {
+                      const query = new URLSearchParams({
+                        canvas_id: canvasID,
+                        agent_session: sid,
+                        ...(space ? { agent_scope: space.id } : {}),
+                      });
+                      router.push(`/canvas?${query}`);
+                    } else router.push(`/conversations/${sid}`);
+                  }}
                   headerActions={mode === "generate" ? typeControl : undefined}
                   projectControl={projectControl}
                   onLock={setLocked}

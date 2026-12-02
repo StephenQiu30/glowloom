@@ -155,6 +155,9 @@ const CanvasConversationPanel = dynamic(() =>
 );
 
 export function YjsCanvasWorkspace(props: {
+  sourceConversationHref?: string;
+  initialNodeID?: string;
+  initialAgentSession?: string;
   canvasID: string;
   projectID: string;
   actorID: string;
@@ -188,7 +191,13 @@ function CollaborativeEditor({
   projectID,
   actorID,
   scopeID,
+  initialAgentSession,
+  initialNodeID,
+  sourceConversationHref,
 }: {
+  sourceConversationHref?: string;
+  initialNodeID?: string;
+  initialAgentSession?: string;
   client: CanvasYjsLiveSession;
   canvasID: string;
   projectID: string;
@@ -273,7 +282,7 @@ function CollaborativeEditor({
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [conversation, setConversation] = useState<
     "unopened" | "open" | "closed"
-  >("unopened");
+  >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
   const [conversationWidth, setConversationWidth] = useState(400);
   const conversationTrigger = useRef<HTMLElement | null>(null);
   function openConversation() {
@@ -393,6 +402,7 @@ function CollaborativeEditor({
               projectId: projectID,
               getDocumentEpoch: client.getDocumentEpoch,
               initialState: graph,
+              initialNodeID,
               viewStateKey: canvasViewKey(
                 actorID,
                 scopeID,
@@ -408,10 +418,8 @@ function CollaborativeEditor({
               renderReferenceAssets: (refreshKey) => (
                 <ReferenceLibrary embedded refreshKey={refreshKey} />
               ),
-              assistantOpen: ordinaryCanvas ? conversationOpen : undefined,
-              onOpenAssistant: ordinaryCanvas
-                ? openConversation
-                : () => setLegacyOpen(true),
+              assistantOpen: conversationOpen,
+              onOpenAssistant: openConversation,
               onTransferSelection: setTransfer,
               canNavigate: !view.unsafeToLeave,
               frozen: !view.writable || view.migration,
@@ -557,6 +565,8 @@ function CollaborativeEditor({
         </div>
         {conversation !== "unopened" && (
           <CanvasConversationPanel
+            sourceConversationHref={sourceConversationHref}
+            initialSession={initialAgentSession}
             canvasID={canvasID}
             projectID={projectID}
             scopeID={scopeID}

@@ -19,7 +19,8 @@ import { Toolbar } from "@/components/ui/toolbar";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { StudioComposer } from "./studio-composer";
-import { saveStudioInput, type StudioInput } from "./studio-input";
+import type { StudioInput } from "./studio-input";
+import { persistStudioInput } from "./studio-handoff";
 
 const modes = [
   { id: "upload", label: "上传剧本", icon: FileText },
@@ -172,8 +173,8 @@ function StudioWorkspace() {
           destination={
             creating === "canvas" || !owner
               ? undefined
-              : (projectID) => {
-                  saveStudioInput(owner, projectID, creating);
+              : async (projectID) => {
+                  await persistStudioInput(owner, projectID, creating);
                   return `/short-drama/${projectID}?tab=${projectTabs[creating.kind]}`;
                 }
           }

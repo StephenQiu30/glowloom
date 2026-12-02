@@ -26,6 +26,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { RequestError } from "@/lib/request";
+import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { useScriptWrite } from "./use-script-write";
 
 const scriptLimit = 100_000;
@@ -69,6 +70,8 @@ export function ScriptPanel({
   writable,
   generatedText,
   initialInput,
+  onConsumed,
+  onPrepareCards,
   onChange,
   onLock,
 }: {
@@ -81,6 +84,8 @@ export function ScriptPanel({
   initialInput?: { text: string; file?: File };
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
+  onConsumed?: () => void;
+  onPrepareCards?: (method: string, text: string, pin: ScriptExcerpt) => void;
 }) {
   const id = useId();
   const [text, setText] = useState(initialInput?.text ?? "");
@@ -91,6 +96,8 @@ export function ScriptPanel({
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sourcePage, setSourcePage] = useState(0);
   const write = useScriptWrite();
+  const sourceInput = useRef<HTMLTextAreaElement>(null);
+  const [excerptError, setExcerptError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     onLock(write.locked);
@@ -209,6 +216,7 @@ export function ScriptPanel({
       setTitle("");
       setText("");
       setFile(undefined);
+      onConsumed?.();
       if (fileInput.current) fileInput.current.value = "";
       setSourcePage(0);
       void imports.mutate();
@@ -425,9 +433,69 @@ export function ScriptPanel({
         )}
         {detail.isLoading && <p role="status">正在读取正文…</p>}
         {detail.data && (
-          <pre className="max-h-96 overflow-auto rounded-md bg-muted p-4 font-sans text-sm break-words whitespace-pre-wrap">
-            {detail.data.plain_text}
-          </pre>
+          <div className="grid gap-2">
+            <Textarea
+              ref={sourceInput}
+              readOnly
+              aria-label="剧本正文，选中文字可只处理一场"
+              className="max-h-96 min-h-32 rounded-md bg-muted p-4 text-sm"
+              value={detail.data.plain_text ?? ""}
+            />
+            {excerptError && <p role="alert">{excerptError}</p>}
+            {writable &&
+              onPrepareCards &&
+              version &&
+              selected &&
+              detail.data.source_lineage_id === selected &&
+              detail.data.plain_text && (
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    ["drama-scene-shots", "拆成三张分镜"],
+                    ["drama-scene-assets", "提取本场资产"],
+                  ].map(([method, label]) => (
+                    <Button
+                      key={method}
+                      variant="outline"
+                      disabled={write.locked}
+                      onClick={() => {
+                        const el = sourceInput.current;
+                        if (!el || !isProjectID(detail.data?.id)) return;
+                        const hasRange = el.selectionEnd > el.selectionStart;
+                        const start = hasRange ? el.selectionStart : 0,
+                          end = hasRange ? el.selectionEnd : el.value.length;
+                        const from = Array.from(
+                            el.value.slice(0, start),
+                          ).length,
+                          length = Array.from(
+                            el.value.slice(start, end),
+                          ).length;
+                        if (
+                          length > 8000 ||
+                          !el.value.slice(start, end).trim()
+                        ) {
+                          setExcerptError("请选取本场 1–8000 字的剧本正文。");
+                          return;
+                        }
+                        setExcerptError("");
+                        onPrepareCards(
+                          method!,
+                          `${label}。剧本《${detail.data.title || "未命名"}》，第 ${from + 1}–${from + length} 字。`,
+                          {
+                            version_id: version,
+                            lineage_id: selected,
+                            source_id: detail.data.id,
+                            start: from,
+                            end: from + length,
+                          },
+                        );
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
+          </div>
         )}
         <h2 className="font-semibold">文件导入记录</h2>
         {imports.error && (

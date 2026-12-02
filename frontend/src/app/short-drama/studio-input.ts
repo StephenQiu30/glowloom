@@ -1,4 +1,3 @@
-import { subscribeContextChange } from "@/lib/request";
 import type { PersonalReferenceItem } from "@/components/media/personal-reference-picker";
 import type { StyleDetail } from "@/components/styles/style-api";
 
@@ -16,7 +15,14 @@ export type StudioInput = StudioReferences &
   (
     | { kind: "create"; prompt: string }
     | { kind: "upload"; text: string; file?: File }
-    | { kind: "redraw"; file?: File; style: string; market: string }
+    | {
+        kind: "redraw";
+        file?: File;
+        uploadedID?: string;
+        draftID?: string;
+        style: string;
+        market: string;
+      }
   );
 
 export function studioStyleText(style?: Readonly<StyleDetail>) {
@@ -82,29 +88,4 @@ export function validateStudioInputReferences(input?: StudioInput) {
     if ([...kinds.values()].filter((value) => value === kind).length > 30)
       return `最多添加30${label}，包含风格中的参考图。`;
   return "";
-}
-
-let pending:
-  { owner: string; projectID: string; input: StudioInput } | undefined;
-
-subscribeContextChange(() => {
-  pending = undefined;
-});
-
-export function saveStudioInput(
-  owner: string,
-  projectID: string,
-  input: StudioInput,
-) {
-  pending = { owner, projectID, input };
-}
-
-export function readStudioInput(owner: string, projectID: string) {
-  if (pending?.owner === owner && pending.projectID === projectID) {
-    return pending.input;
-  }
-}
-
-export function clearStudioInput(input: StudioInput) {
-  if (pending?.input === input) pending = undefined;
 }

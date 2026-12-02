@@ -66,6 +66,8 @@ export function VideoPanel({
   canvas,
   writable,
   initialInput,
+  onConsumed,
+  onProgress,
   styleAssets = [],
   onLock,
 }: {
@@ -74,23 +76,36 @@ export function VideoPanel({
   owner: string;
   canvas: string;
   writable: boolean;
-  initialInput?: { file?: File; style: string; market: string };
+  initialInput?: {
+    file?: File;
+    style: string;
+    market: string;
+    uploadedID?: string;
+    draftID?: string;
+  };
   styleAssets?: readonly API.AssetSummary[];
   onLock: (locked: boolean) => void;
+  onConsumed?: () => void;
+  onProgress?: (progress: {
+    uploadedID?: string;
+    draftID?: string;
+  }) => Promise<void>;
 }) {
   const [selected, setSelected] = useState<{
     id: string;
     uploaded?: API.AssetSummary;
-  }>({ id: "" });
+  }>({ id: initialInput?.uploadedID ?? "" });
   const [style, setStyle] = useState(initialInput?.style ?? "");
   const [market, setMarket] = useState(initialInput?.market || "原片语言");
   const [upload, setUpload] = useState(Boolean(writable && initialInput?.file));
   const [initialFile, setInitialFile] = useState(initialInput?.file);
-  const [draft, setDraft] = useState<PromptDraft | null>(null);
+  const [draft, setDraft] = useState<PromptDraft | null>(
+    initialInput?.draftID ? emptyPromptDraft() : null,
+  );
   const [result, setResult] = useState<string>();
   const [locked, setLocked] = useState(false);
   const closeGuard = useRef<(() => Promise<boolean>) | null>(null);
-  const [draftID, setDraftID] = useState<string>();
+  const [draftID, setDraftID] = useState(initialInput?.draftID);
   const change = useScriptWrite();
   const media = useSWRInfinite<API.AssetPage & { cursor: string }>(
     (index, previous) =>
@@ -277,7 +292,10 @@ export function VideoPanel({
             composer: draft,
           }}
           draftID={draftID}
-          onDraftReady={setDraftID}
+          onDraftReady={(id) => {
+            setDraftID(id);
+            if (id !== draftID) void onProgress?.({ draftID: id });
+          }}
           onLock={setLocked}
           onCloseGuard={(guard) => {
             closeGuard.current = guard;
@@ -285,6 +303,7 @@ export function VideoPanel({
           onAdopt={(id, kind) => {
             if (isProjectID(id) && kind === "video") {
               setResult(id);
+              onConsumed?.();
               void media.mutate();
             }
           }}
@@ -329,8 +348,10 @@ export function VideoPanel({
           }}
           onUploaded={async (asset) => {
             await media.mutate();
-            if (asset && eligibleVideo(asset, project.id))
+            if (asset && eligibleVideo(asset, project.id)) {
               setSelected({ id: asset.id!, uploaded: asset });
+              await onProgress?.({ uploadedID: asset.id! });
+            }
           }}
         />
       )}

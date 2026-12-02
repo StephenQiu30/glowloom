@@ -333,6 +333,28 @@ it("finds the original accepted run after a lost response without starting anoth
   );
   expect(result.current.activeRunID).toBe(rid);
 });
+it("accepts a conversation-only receipt without provisioning a canvas", async () => {
+  calls.create.mockResolvedValueOnce({
+    id: sid,
+    project_id: pid,
+    execution_revision: 0,
+  });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  await act(() => result.current.send());
+  expect(calls.create.mock.calls[0]![1]).not.toHaveProperty(
+    "create_private_canvas",
+  );
+  expect(calls.start).toHaveBeenCalledTimes(1);
+  expect(calls.start.mock.calls[0]![1]).not.toHaveProperty("canvas_id");
+});
 it.each([
   { requestedCanvas: undefined, returnedCanvas: undefined },
   {
@@ -353,6 +375,7 @@ it.each([
         ownerKey: "actor/team",
         projectID: pid,
         canvasID: requestedCanvas,
+        createCanvas: !requestedCanvas,
         enabled: true,
         initialDraft: draft(),
       }),

@@ -15,6 +15,8 @@ function Entry() {
   const session = useOptionalSession();
   const space = useSpace();
   const canvasID = search.get("canvas_id");
+  const agentSession = search.get("agent_session");
+  const nodeID = search.get("node_id");
   if (!isProjectID(canvasID))
     return (
       <ContentState
@@ -37,6 +39,21 @@ function Entry() {
         <YjsCanvasWorkspace
           key={`${session.actor.id}/${location.scope_id}/${canvasID}`}
           canvasID={canvasID}
+          sourceConversationHref={
+            isProjectID(agentSession) &&
+            isProjectID(search.get("agent_scope")) &&
+            search.get("agent_scope") !== location.scope_id
+              ? `/conversations/${agentSession}?sourceScope=${search.get("agent_scope")}`
+              : undefined
+          }
+          initialNodeID={isProjectID(nodeID) ? nodeID : undefined}
+          initialAgentSession={
+            isProjectID(agentSession) &&
+            (!search.get("agent_scope") ||
+              search.get("agent_scope") === location.scope_id)
+              ? agentSession
+              : undefined
+          }
           projectID={location.project_id}
           actorID={session.actor.id}
           scopeID={location.scope_id}

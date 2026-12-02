@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
@@ -383,4 +384,26 @@ func restrictedSourceRuntime(t *testing.T) *gorm.DB {
 		t.Fatal("actual restricted source owner required", role, err)
 	}
 	return runtime
+}
+
+func TestPublishedScriptExcerptUsesVerifiedVersionAndCharacterRange(t *testing.T) {
+	db, boundary, _, _, grant := realCanvasBoundary(t)
+	sourceRoute(t, db)
+	boundary.WithSourceObjects(&sourceBytes{data: map[uuid.UUID][]byte{}})
+	router := gin.New()
+	boundary.BusinessHandler(businessToken).Register(router)
+	status, published, message := businessToolRequest(t, router, grant, "script_source_publish", "publish-excerpt", sourcePublishInput())
+	require.Equal(t, 200, status, message)
+	var receipt script.SourceReceipt
+	require.NoError(t, json.Unmarshal(published.Result, &receipt))
+	require.Len(t, receipt.Mappings, 1)
+	pin := map[string]any{"version_id": receipt.VersionID, "lineage_id": receipt.Mappings[0].LineageID, "source_id": receipt.Mappings[0].NewSourceID, "start": 3, "end": 5}
+	status, read, message := businessToolRequest(t, router, grant, "script_excerpt_read", "read-excerpt", pin)
+	require.Equal(t, 200, status, message)
+	var result struct{ Text string }
+	require.NoError(t, json.Unmarshal(read.Result, &result))
+	require.Equal(t, "主角", result.Text)
+	pin["source_id"] = uuid.New()
+	status, _, _ = businessToolRequest(t, router, grant, "script_excerpt_read", "wrong-source", pin)
+	require.NotEqual(t, 200, status)
 }

@@ -41,6 +41,7 @@ import {
 } from "./conversation-context";
 import {
   budgetMicros,
+  isVersionedSkill,
   canSubmitConversation,
   draftText,
   mergeMessages,
@@ -61,10 +62,20 @@ import {
   sameControlIntent,
   type ControlCommand,
 } from "./conversation-control";
+export type ScriptExcerpt = {
+  version_id: string;
+  lineage_id: string;
+  source_id: string;
+  start: number;
+  end: number;
+};
 export interface ConversationOptions {
   ownerKey: string;
   projectID: string;
   canvasID?: string;
+  createCanvas?: boolean;
+  requiredPackage?: string;
+  scriptExcerpt?: ScriptExcerpt;
   sessionID?: string;
   enabled: boolean;
   writable?: boolean;
@@ -72,7 +83,7 @@ export interface ConversationOptions {
   initialDraft?: PromptDraft;
   goalContract?: API.GoalContract;
   onDraftChange?: (draft: PromptDraft) => void;
-  onAccepted?: (sessionID: string) => void;
+  onAccepted?: (sessionID: string, canvasID?: string) => void;
 }
 export type ConversationController = ReturnType<typeof useConversation>;
 type Summary = API.RunPage["items"][number];
@@ -200,6 +211,9 @@ export function useConversation({
   ownerKey,
   projectID,
   canvasID,
+  createCanvas = false,
+  requiredPackage,
+  scriptExcerpt,
   sessionID,
   enabled,
   writable = true,
@@ -210,7 +224,7 @@ export function useConversation({
   onAccepted,
 }: ConversationOptions) {
   const memory = useConversationContext();
-  const draftKey = `${independent ? "" : projectID}/${sessionID ?? (canvasID ? `canvas/${canvasID}/new` : "new")}`;
+  const draftKey = `${independent ? "" : projectID}/${sessionID ?? (canvasID ? `canvas/${canvasID}/new` : createCanvas ? "canvas/new" : "new")}`;
   const identity = `${ownerKey}/${projectID}/${draftKey}`;
   const [view, setView] = useState(() => initialView(identity, sessionID));
   const state =
@@ -234,10 +248,20 @@ export function useConversation({
     identity,
     settings: memory?.readSettings(projectID) ?? defaultSettings(),
   }));
-  const settings =
+  const storedSettings =
     settingsRecord.identity === identity
       ? settingsRecord.settings
       : defaultSettings();
+  const requiredPin = requiredPackage
+    ? state.skills
+        .filter(isVersionedSkill)
+        .find(
+          (skill) => skill.enabled && skill.builtin_name === requiredPackage,
+        )
+    : undefined;
+  const settings = requiredPackage
+    ? { ...storedSettings, skills: requiredPin ? [requiredPin] : [] }
+    : storedSettings;
   const [quote, setQuote] = useState<{
     identity: string;
     ref: API.QuoteRef;
@@ -277,14 +301,22 @@ export function useConversation({
     state.unresolved.length > 0 ||
     (!!state.sessionID && !state.session);
   const canStartSubmission = authorized && !submissionBusy && !active;
-  const allowed = canSubmitConversation({
-    draft,
-    planningModel: model,
-    authorized,
-    budget: settings.budget,
-    busy: submissionBusy,
-    active,
-  });
+  const allowed =
+    requiredPackage && !requiredPin
+      ? {
+          allowed: false,
+          reason: state.skillsLoading
+            ? "正在读取制作能力"
+            : "此项目无法使用所选制作能力，请重新读取。",
+        }
+      : canSubmitConversation({
+          draft,
+          planningModel: model,
+          authorized,
+          budget: settings.budget,
+          busy: submissionBusy,
+          active,
+        });
   const current = () =>
     activeIdentity.current === identity && !signal.current?.aborted;
   const patch = useCallback(
@@ -349,8 +381,11 @@ export function useConversation({
     memory?.saveDraft(draftKey, value);
   }
   function changeSettings(value: ConversationSettings) {
-    setSettingsRecord({ identity, settings: value });
-    memory?.saveSettings(projectID, value);
+    const next = requiredPackage
+      ? { ...value, skills: storedSettings.skills }
+      : value;
+    setSettingsRecord({ identity, settings: next });
+    memory?.saveSettings(projectID, next);
   }
   const applyRun = useCallback(
     (value: API.RunSnapshot, resetHistory = false) => {
@@ -727,7 +762,7 @@ export function useConversation({
     if (onAccepted && draftKey.endsWith("/new"))
       memory?.saveDraft(draftKey, emptyPromptDraft());
     memory?.changed();
-    onAccepted?.(command.sessionID!);
+    onAccepted?.(command.sessionID!, command.body.canvas_id);
     try {
       await loadRun(receipt.root_run_id);
     } catch {
@@ -749,7 +784,9 @@ export function useConversation({
           title: command.title,
           ...(command.body.canvas_id
             ? { canvas_id: command.body.canvas_id }
-            : { create_private_canvas: true }),
+            : createCanvas || command.body.goal_contract?.kind === "production"
+              ? { create_private_canvas: true }
+              : {}),
         },
         { signal: signal.current ?? undefined },
       );
@@ -757,7 +794,8 @@ export function useConversation({
       if (
         !session.id ||
         session.project_id !== projectID ||
-        !session.canvas_id ||
+        ((createCanvas || command.body.goal_contract?.kind === "production") &&
+          !session.canvas_id) ||
         (command.body.canvas_id && session.canvas_id !== command.body.canvas_id)
       ) {
         patch((old) => ({
@@ -770,7 +808,7 @@ export function useConversation({
       }
       command.sessionID = session.id;
       sid.current = session.id;
-      command.body.canvas_id = session.canvas_id;
+      if (session.canvas_id) command.body.canvas_id = session.canvas_id;
       command.body.expected_execution_revision = session.execution_revision;
       patch((old) => ({ ...old, session, sessionID: session.id }));
     }
@@ -846,6 +884,7 @@ export function useConversation({
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
+            ...(scriptExcerpt ? { script_excerpt: { ...scriptExcerpt } } : {}),
           },
           ...(selectedQuote ? { quoted_from: selectedQuote } : {}),
         },
@@ -1390,7 +1429,7 @@ export function useConversation({
     modelCatalogError: state.modelCatalogError,
     retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
-    skills: state.skills,
+    skills: requiredPackage ? (requiredPin ? [requiredPin] : []) : state.skills,
     skillsLoading: state.skillsLoading,
     session: state.session,
     sessionID: state.sessionID,

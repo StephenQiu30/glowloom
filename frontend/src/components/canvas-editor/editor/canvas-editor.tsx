@@ -2862,6 +2862,27 @@ function InfiniteCanvasPage({
     [],
   );
 
+  const focusedLink = useRef<string | undefined>(undefined);
+  const linkedNode = documentIntegration?.initialNodeID;
+  useEffect(() => {
+    if (!linkedNode) {
+      focusedLink.current = undefined;
+      return;
+    }
+    if (
+      focusedLink.current === linkedNode ||
+      size.width <= 0 ||
+      size.height <= 0 ||
+      !nodes.some((node) => node.id === linkedNode)
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      focusedLink.current = linkedNode;
+      focusNode(linkedNode);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [linkedNode, nodes, size.width, size.height, focusNode]);
+
   const setZoomScale = useCallback(
     (scale: number) => {
       if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);

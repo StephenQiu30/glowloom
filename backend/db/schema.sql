@@ -7427,6 +7427,8 @@ CREATE TABLE agent_business.call_receipt (
  status text NOT NULL CHECK(status IN ('in_flight','completed','failed','unknown')),result jsonb NOT NULL DEFAULT '{}',cost_micros bigint NOT NULL DEFAULT 0,
  created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(root_run_id,submission_id,task_id,call_id,checkpoint_id,attempt,contract_version)
 );
+CREATE INDEX agent_canvas_draft_delivery_idx ON agent_business.call_receipt ((result->>'command_id'),(result->>'canvas_id'))
+ WHERE name='canvas_append_drafts' AND result->>'status'='written';
 -- A source publication retains its original call/grant identity across I/O and restarts.
 CREATE TABLE agent_business.source_authorization (
  receipt_id uuid PRIMARY KEY REFERENCES agent_business.call_receipt(receipt_id) ON DELETE CASCADE,
