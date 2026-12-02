@@ -123,7 +123,7 @@ export type TimelineExportDelivery = {
   fileName: string;
 };
 type ExportProps = {
-  client: CanvasYjsLiveSession;
+  client: Pick<CanvasYjsLiveSession, "prepareTimeline">;
   nodeID: string;
   canvasID: string;
   projectID: string;
@@ -131,6 +131,7 @@ type ExportProps = {
   hasVisual: boolean;
   aspectRatio: string;
   nodeTitle?: string;
+  localDeliveryOnly?: boolean;
   compact?: boolean;
   suspended?: boolean;
   onAddToCanvas?: (result: TimelineExportDelivery) => Promise<void>;
@@ -151,6 +152,7 @@ function TimelineExportSession({
   disabled,
   hasVisual,
   nodeTitle = "时间线",
+  localDeliveryOnly = false,
   compact = false,
   suspended = false,
   onAddToCanvas,
@@ -166,7 +168,9 @@ function TimelineExportSession({
     expiresAt: number;
   } | null>(null);
   const [fileName, setFileName] = useState(nodeTitle);
-  const [destination, setDestination] = useState<"canvas" | "local">("canvas");
+  const [destination, setDestination] = useState<"canvas" | "local">(
+    localDeliveryOnly ? "local" : "canvas",
+  );
   const [resolution, setResolution] = useState(720);
   const [job, setJob] = useState<API.ExportJobResponse | null>(null);
   const [error, setError] = useState("");
@@ -309,7 +313,8 @@ function TimelineExportSession({
             }
           } else await verifyTimelineDownload(blob, current.sha256!);
           if (!alive.current) return;
-          const { saveAs } = await import("file-saver");
+          const saver = await import("file-saver");
+          const saveAs = saver.saveAs ?? saver.default;
           saveAs(
             blob,
             `${name}.${artifactKind(current.output_kind) ? "zip" : current.output_kind === "audio" ? "m4a" : "mp4"}`,
@@ -662,7 +667,9 @@ function TimelineExportSession({
                   collisionPadding={8}
                 >
                   <SelectGroup>
-                    <SelectItem value="canvas">添加到画布</SelectItem>
+                    {!localDeliveryOnly && (
+                      <SelectItem value="canvas">添加到画布</SelectItem>
+                    )}
                     <SelectItem value="local">下载到本地</SelectItem>
                   </SelectGroup>
                 </SelectContent>

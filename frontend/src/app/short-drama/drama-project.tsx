@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { RequestError } from "@/lib/request";
+import { EpisodeProduction } from "./episode-production";
 import { ScriptPanel } from "./script-panel";
 import { ProductionAssets } from "./production-assets";
 import { VideoPanel } from "./video-panel";
@@ -40,7 +41,7 @@ const ConversationWorkspace = dynamic(
   },
 );
 
-type Tab = "script" | "create" | "assets" | "video";
+type Tab = "script" | "create" | "assets" | "video" | "episodes";
 
 export function DramaProject(props: {
   initialExcerpt?: ScriptExcerpt;
@@ -144,7 +145,7 @@ function ProjectWorkspace({
     },
   );
   const script = useSWR(
-    tab === "script" && !accessDenied(project.error)
+    (tab === "script" || tab === "episodes") && !accessDenied(project.error)
       ? [owner, projectID, "script-workspace"]
       : null,
     async () => {
@@ -210,6 +211,25 @@ function ProjectWorkspace({
     setTab(next);
     window.history.replaceState(null, "", tabURL(next));
   }
+  function prepareCards(name: string, source: string, pin: ScriptExcerpt) {
+    const input = emptyPromptDraft();
+    input.document.content = [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: source }],
+      },
+    ];
+    setDraft(input);
+    setMethod(name);
+    setExcerpt(pin);
+    setSessionID(undefined);
+    setTab("create");
+    window.history.replaceState(
+      null,
+      "",
+      `/short-drama/${projectID}?tab=create`,
+    );
+  }
   const scriptDenied = accessDenied(script.error);
   return (
     <div className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-5 pb-8">
@@ -234,6 +254,9 @@ function ProjectWorkspace({
           </TabsTrigger>
           <TabsTrigger value="create" disabled={locked}>
             剧本创作
+          </TabsTrigger>
+          <TabsTrigger value="episodes" disabled={locked}>
+            整集制作
           </TabsTrigger>
           <TabsTrigger value="assets" disabled={locked}>
             制作资产库
@@ -264,27 +287,7 @@ function ProjectWorkspace({
                 studioInput?.kind === "upload" ? studioInput : undefined
               }
               onPrepareCards={
-                canWrite && project.data.canvas_id
-                  ? (name, source, pin) => {
-                      const input = emptyPromptDraft();
-                      input.document.content = [
-                        {
-                          type: "paragraph",
-                          content: [{ type: "text", text: source }],
-                        },
-                      ];
-                      setDraft(input);
-                      setMethod(name);
-                      setExcerpt(pin);
-                      setSessionID(undefined);
-                      setTab("create");
-                      window.history.replaceState(
-                        null,
-                        "",
-                        `/short-drama/${projectID}?tab=create`,
-                      );
-                    }
-                  : undefined
+                canWrite && project.data.canvas_id ? prepareCards : undefined
               }
               onConsumed={studioInput?.kind === "upload" ? consume : undefined}
               onChange={script.mutate}
@@ -292,6 +295,29 @@ function ProjectWorkspace({
             />
           ) : (
             <ContentState state="loading" title="正在读取剧本" />
+          )}
+        </TabsContent>
+        <TabsContent value="episodes">
+          {script.data && project.data.canvas_id ? (
+            <EpisodeProduction
+              owner={owner}
+              projectID={projectID}
+              canvasID={project.data.canvas_id}
+              head={script.data}
+              writable={canWrite}
+              onChange={script.mutate}
+              onPrepare={(title, source) =>
+                prepareCards(
+                  "drama-scene-shots",
+                  "制作本场三镜：" + title,
+                  source,
+                )
+              }
+            />
+          ) : (
+            <p role="status">
+              {script.error ? "无法读取分集剧本" : "正在读取分集剧本…"}
+            </p>
           )}
         </TabsContent>
         <TabsContent value="create">

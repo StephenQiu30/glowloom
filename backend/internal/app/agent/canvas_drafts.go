@@ -161,6 +161,11 @@ func (b *Boundary) appendCanvasDrafts(ctx context.Context, in domain.CallInput) 
 			if result.Status != canvas.YjsReceiptStatusAccepted {
 				return domain.CallResult{}, errors.Join(domain.ErrConflict, canvas.ErrYjsContention)
 			}
+			if input.Source != nil && input.Source.EpisodeID != nil {
+				if _, e := episodeDefinitions(ctx, tx, s, *input.Source, true); e != nil {
+					return domain.CallResult{}, e
+				}
+			}
 			delivery.Source = input.Source
 			delivery.Status, delivery.Revision, delivery.CommitSeq = "written", result.ContentRevision, result.CommitSeq
 			for i, card := range input.Cards {

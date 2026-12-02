@@ -9,7 +9,11 @@ import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import useSWR from "swr";
-import { createBibleEntry, listBibleEntries } from "@/api/bible";
+import {
+  confirmBibleEntry,
+  createBibleEntry,
+  listBibleEntries,
+} from "@/api/bible";
 import { listMediaAssets } from "@/api/media";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
@@ -49,6 +53,7 @@ export function ProductionAssets({
   const [upload, setUpload] = useState(false);
   const [preview, setPreview] = useState<string>();
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const write = useScriptWrite();
   useEffect(() => {
     onLock(write.locked);
@@ -67,7 +72,10 @@ export function ProductionAssets({
   function create(kind: Kind) {
     if (!name.trim() || !writable || write.locked) return;
     const key = crypto.randomUUID();
-    const body = { expected_revision: 0, [kind]: { name: name.trim() } };
+    const body = {
+      expected_revision: 0,
+      [kind]: { name: name.trim(), description: description.trim() },
+    };
     void write.submit(async ({ signal }) => {
       const receipt = await createBibleEntry({ pid: projectID, kind }, body, {
         signal,
@@ -77,6 +85,7 @@ export function ProductionAssets({
         throw new RequestError("invalid_receipt");
       if (signal.aborted) return;
       setName("");
+      setDescription("");
       void entities.mutate();
     });
   }
@@ -217,6 +226,17 @@ export function ProductionAssets({
                     onChange={(event) => setName(event.target.value)}
                   />
                 </Field>
+                <Field className="max-w-sm">
+                  <FieldLabel htmlFor={`asset-description-${id}`}>
+                    外观设定
+                  </FieldLabel>
+                  <Input
+                    id={`asset-description-${id}`}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    disabled={write.locked}
+                  />
+                </Field>
                 <Button disabled={write.locked || !name.trim()}>
                   新建{label}
                 </Button>
@@ -249,6 +269,38 @@ export function ProductionAssets({
                     variant="muted"
                   >
                     <ItemTitle>{entry.name}</ItemTitle>
+                    {entry.head?.confirmed_version_id ===
+                    entry.head?.current_version_id ? (
+                      <span>已确认</span>
+                    ) : (
+                      writable &&
+                      entry.head?.id && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={write.locked}
+                          onClick={() => {
+                            const key = crypto.randomUUID();
+                            const head = entry.head!;
+                            void write.submit(async ({ signal }) => {
+                              const result = await confirmBibleEntry(
+                                { pid: projectID, kind: id, id: head.id! },
+                                { expected_revision: head.revision },
+                                { signal, headers: { "Idempotency-Key": key } },
+                              );
+                              if (
+                                result.entry_id !== head.id ||
+                                result.version_id !== head.current_version_id
+                              )
+                                throw new RequestError("invalid_receipt");
+                              await entities.mutate();
+                            });
+                          }}
+                        >
+                          确认{label}设定
+                        </Button>
+                      )
+                    )}
                   </Item>
                 ))}
               </ItemGroup>

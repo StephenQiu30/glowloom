@@ -63,6 +63,9 @@ import {
   type ControlCommand,
 } from "./conversation-control";
 export type ScriptExcerpt = {
+  episode_id?: string;
+  continuity?: string;
+  version_span?: boolean;
   version_id: string;
   lineage_id: string;
   source_id: string;

@@ -13,13 +13,7 @@ import (
 	scriptwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/script"
 )
 
-type scriptExcerptPin struct {
-	VersionID uuid.UUID `json:"version_id"`
-	LineageID uuid.UUID `json:"lineage_id"`
-	SourceID  uuid.UUID `json:"source_id"`
-	Start     int       `json:"start"`
-	End       int       `json:"end"`
-}
+type scriptExcerptPin = app.EpisodeSource
 
 func (b *Boundary) scriptExcerpt(ctx context.Context, scope domain.Scope, pin scriptExcerptPin) (string, error) {
 	if pin.VersionID == uuid.Nil || pin.LineageID == uuid.Nil || pin.SourceID == uuid.Nil || pin.Start < 0 || pin.End <= pin.Start || pin.End-pin.Start > 8000 {
@@ -28,12 +22,29 @@ func (b *Boundary) scriptExcerpt(ctx context.Context, scope domain.Scope, pin sc
 	if b.sourceOwner == nil {
 		return "", domain.ErrUnavailable
 	}
-	detail, err := b.sourceOwner.Source(ctx, scriptwire.Actor(app.Principal(scope)), scope.ProjectID, pin.LineageID, &pin.VersionID)
-	if err != nil {
-		return "", businessError(err)
+	actor := scriptwire.Actor(app.Principal(scope))
+	var text string
+	if pin.VersionSpan {
+		if pin.EpisodeID == nil || pin.Continuity == "" {
+			return "", domain.ErrInvalid
+		}
+		var err error
+		text, err = b.sourceOwner.VersionText(ctx, actor, scope.ProjectID, pin.VersionID)
+		if err != nil {
+			return "", businessError(err)
+		}
+	} else {
+		detail, err := b.sourceOwner.Source(ctx, actor, scope.ProjectID, pin.LineageID, &pin.VersionID)
+		if err != nil {
+			return "", businessError(err)
+		}
+		if detail.ID != pin.SourceID {
+			return "", domain.ErrConflict
+		}
+		text = detail.PlainText
 	}
-	chars := []rune(detail.PlainText)
-	if detail.ID != pin.SourceID || pin.End > len(chars) {
+	chars := []rune(text)
+	if pin.End > len(chars) {
 		return "", domain.ErrConflict
 	}
 	excerpt := string(chars[pin.Start:pin.End])
@@ -64,7 +75,11 @@ func (b *Boundary) readScriptExcerpt(ctx context.Context, in domain.CallInput) (
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}
-	raw, err := json.Marshal(map[string]any{"source": pin, "text": text})
+	continuity, err := episodeDefinitions(ctx, b.db, grant.Scope, pin, false)
+	if err != nil {
+		return domain.CallReceipt{}, err
+	}
+	raw, err := json.Marshal(map[string]any{"source": pin, "text": text, "continuity_text": continuityText(continuity)})
 	if err != nil {
 		return domain.CallReceipt{}, err
 	}

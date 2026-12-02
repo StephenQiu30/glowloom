@@ -642,14 +642,18 @@ function DraftDeliveryLinks({
     source.start >= 0 &&
     source.end > source.start &&
     source.end - source.start <= 8000
-      ? `/short-drama/${projectID}?${new URLSearchParams({ tab: "script", version: source.version_id, lineage: source.lineage_id, source: source.source_id, start: String(source.start), end: String(source.end) })}`
+      ? source.version_span
+        ? `/short-drama/${projectID}?tab=script`
+        : `/short-drama/${projectID}?${new URLSearchParams({ tab: "script", version: source.version_id, lineage: source.lineage_id, source: source.source_id, start: String(source.start), end: String(source.end) })}`
       : undefined;
   if (!nodes.length) return null;
   return (
     <nav aria-label="本轮画布草稿" className="flex flex-wrap gap-2">
       {sourceHref && (
         <Button asChild size="sm" variant="ghost">
-          <Link href={sourceHref}>查看原剧本选段</Link>
+          <Link href={sourceHref}>
+            {source?.version_span ? "查看项目剧本" : "查看原剧本选段"}
+          </Link>
         </Button>
       )}
       {nodes.map((node) => (

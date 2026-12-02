@@ -7442,6 +7442,15 @@ CREATE TABLE agent_business.canvas_field_decision (
  CHECK ((decision='adopted' AND content_revision IS NOT NULL AND commit_seq IS NOT NULL)
      OR (decision='discarded' AND content_revision IS NULL AND commit_seq IS NULL))
 );
+-- Author-reviewed, source-ordered production settings for one formal episode.
+CREATE TABLE agent_business.episode_production (
+ episode_id uuid PRIMARY KEY REFERENCES script.episode(id),
+ revision bigint NOT NULL CHECK (revision > 0),
+ structure_id uuid REFERENCES script.episode_structure(id),
+ continuity text NOT NULL CHECK (continuity ~ '^[0-9a-f]{64}$'),
+ definitions jsonb NOT NULL CHECK (jsonb_typeof(definitions)='array'),
+ scenes jsonb NOT NULL CHECK (jsonb_typeof(scenes)='array')
+);
 -- A source publication retains its original call/grant identity across I/O and restarts.
 CREATE TABLE agent_business.source_authorization (
  receipt_id uuid PRIMARY KEY REFERENCES agent_business.call_receipt(receipt_id) ON DELETE CASCADE,

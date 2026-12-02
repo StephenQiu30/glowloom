@@ -66,6 +66,11 @@ func (a LegacyDerivedAdapter) Review(ctx context.Context, p identityapp.Principa
 	return a.service.Review(ctx, Actor(p), project, id, sha, now)
 }
 
+// Finalize publishes a verified composition through the media owner's source checks.
+func (a LegacyDerivedAdapter) Finalize(ctx context.Context, p identityapp.Principal, project, id uuid.UUID, sha string, sources []uuid.UUID, now time.Time) error {
+	return a.service.Finalize(ctx, Actor(p), project, id, sha, sources, now)
+}
+
 // Reject records the original owner rejection.
 func (a LegacyDerivedAdapter) Reject(ctx context.Context, p identityapp.Principal, project, id uuid.UUID, reason string, now time.Time) error {
 	return a.service.Reject(ctx, Actor(p), project, id, reason, now)

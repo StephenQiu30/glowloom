@@ -4,6 +4,8 @@ import "github.com/google/uuid"
 
 // SceneTimeline reports the inputs the author can currently assemble in receipt order.
 type SceneTimeline struct {
+	ExportRevision int64               `json:"export_revision,omitempty"`
+	EpisodeTitle   string              `json:"episode_title,omitempty"`
 	CanvasID       uuid.UUID           `json:"canvas_id"`
 	Shots          []SceneTimelineShot `json:"shots"`
 	AspectRatio    string              `json:"aspect_ratio"`

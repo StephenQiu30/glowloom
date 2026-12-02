@@ -66,6 +66,20 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 	if err != nil {
 		return result, err
 	}
+	resolve := func(db *gorm.DB, nodes map[uuid.UUID]graph.Node, lock bool) (app.SceneTimeline, error) {
+		shots, err := sceneShotBindings(ctx, canvasStore(db), target, original, nodes)
+		if err != nil {
+			return app.SceneTimeline{}, err
+		}
+		return sceneInputs(ctx, db, target, original, shots, lock)
+	}
+	return b.assembleTimeline(ctx, target, original.CommandID, digest, resolve)
+}
+
+// assembleTimeline commits the exact reviewed media under a canvas CAS and reopens existing edits.
+func (b *Boundary) assembleTimeline(ctx context.Context, target domain.Scope, identity uuid.UUID, digest string, resolve func(*gorm.DB, map[uuid.UUID]graph.Node, bool) (app.SceneTimeline, error)) (app.SceneTimeline, error) {
+	var result app.SceneTimeline
+	id := *target.CanvasID
 	actor := app.Principal(target)
 	store := canvasStore(b.db)
 	service := canvas.NewYjsService(store, b.canvasRuntime)
@@ -82,11 +96,7 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		for _, n := range state.CommandDocument.Nodes {
 			nodes[n.ID] = n
 		}
-		shots, err := sceneShotBindings(ctx, store, target, original, nodes)
-		if err != nil {
-			return result, err
-		}
-		result, err = sceneInputs(ctx, b.db, target, original, shots, false)
+		result, err = resolve(b.db, nodes, false)
 		if err != nil {
 			return result, err
 		}
@@ -96,9 +106,9 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		if result.Digest == "" {
 			return result, nil
 		}
-		command := uuid.NewSHA1(original.CommandID, []byte("scene-timeline:"+result.Digest))
+		command := uuid.NewSHA1(identity, []byte("scene-timeline:"+result.Digest))
 		timelineID := uuid.NewSHA1(command, []byte("timeline"))
-		accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, original.CommandID, command)
+		accepted, err := store.HasAcceptedYjsCommand(ctx, actor.ID, id, identity, command)
 		if err != nil {
 			return result, err
 		}
@@ -107,6 +117,9 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 				continue
 			}
 			result.TimelineNodeID = &timelineID
+			if result.EpisodeTitle != "" && episodeCutComplete(timelineID, nodes[timelineID], result.Shots) {
+				result.ExportRevision = state.CommandDocument.Revision
+			}
 			return result, nil
 		}
 		if digest == "" {
@@ -118,12 +131,12 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 		if b.canvasRuntime == nil {
 			return result, domain.ErrUnavailable
 		}
-		node, err := sceneTimelineNode(timelineID, result, nodes[original.Nodes[0].NodeID])
+		node, err := sceneTimelineNode(timelineID, result, nodes[result.Shots[0].NodeID])
 		if err != nil {
 			return result, err
 		}
 		prepared, err := service.PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
-			CommandID: command, SessionID: original.CommandID, ExpectedRevision: state.CommandDocument.Revision,
+			CommandID: command, SessionID: identity, ExpectedRevision: state.CommandDocument.Revision,
 			ExpectedCommitSeq: &state.CommitSeq, Operations: []graph.Operation{{Type: graph.OperationCreateNode, Node: &node}},
 		})
 		var revisionConflict *canvas.RevisionConflict
@@ -134,7 +147,7 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 			return result, businessError(err)
 		}
 		err = b.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			checked, err := sceneInputs(ctx, tx, target, original, shots, true)
+			checked, err := resolve(tx, nodes, true)
 			if err != nil {
 				return err
 			}
@@ -144,6 +157,9 @@ func (b *Boundary) SceneTimeline(ctx context.Context, a domain.Authority, digest
 			receipt, err := canvas.NewYjsService(canvasStore(tx), b.canvasRuntime).CommitCommands(ctx, actor, prepared)
 			if err != nil {
 				return err
+			}
+			if result.EpisodeTitle != "" {
+				result.ExportRevision = int64(receipt.ContentRevision)
 			}
 			if receipt.Status != canvas.YjsReceiptStatusAccepted {
 				return canvas.ErrYjsContention
@@ -274,8 +290,12 @@ func sceneTakeReady(current mediadomain.MediaAsset, a media.DeliveryAsset, revis
 func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) (graph.Node, error) {
 	track := uuid.NewSHA1(id, []byte("video-track"))
 	timeline := (domain.GoalDeliverySpec{AspectRatio: scene.AspectRatio, FPS: scene.FPS}).TimelineConfig()
+	label, titlePrefix := "本场分镜", "本场时间线 · "
+	if scene.EpisodeTitle != "" {
+		label, titlePrefix = "整集分镜", scene.EpisodeTitle+" · 整集时间线"
+	}
 	timeline.Snapping = true
-	timeline.Tracks = []graph.TimelineTrack{{ID: track, Kind: "video", Label: "本场分镜", Visible: true}}
+	timeline.Tracks = []graph.TimelineTrack{{ID: track, Kind: "video", Label: label, Visible: true}}
 	var start int64
 	for _, shot := range scene.Shots {
 		duration := shot.DurationMS
@@ -288,7 +308,10 @@ func sceneTimelineNode(id uuid.UUID, scene app.SceneTimeline, first graph.Node) 
 	if err := timeline.Validate(); err != nil {
 		return graph.Node{}, domain.ErrInvalid
 	}
-	title := []rune("本场时间线 · " + scene.Shots[0].Title)
+	title := []rune(titlePrefix)
+	if scene.EpisodeTitle == "" {
+		title = []rune(titlePrefix + scene.Shots[0].Title)
+	}
 	return graph.Node{
 		ID: id, Title: string(title[:min(len(title), 128)]), NodeType: graph.NodeTypeTimeline, NodeAction: graph.NodeActionTool,
 		X: first.X, Y: first.Y + 560, Config: graph.NodeConfig{Timeline: &timeline},

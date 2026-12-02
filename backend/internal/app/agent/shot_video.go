@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -30,8 +31,11 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 	id := *target.CanvasID
 	// Retried runs receive the original command ID; only a receipt from this
 	// authorized run may identify a node as a shot.
-	var original struct{ CommandID uuid.UUID }
-	read := b.db.WithContext(ctx).Raw(`SELECT (r.result->>'command_id')::uuid AS command_id
+	var original struct {
+		CommandID uuid.UUID
+		Source    []byte
+	}
+	read := b.db.WithContext(ctx).Raw(`SELECT (r.result->>'command_id')::uuid AS command_id, r.result->'source' AS source
 		FROM agent_business.call_receipt r
 		WHERE r.root_run_id=? AND r.name='canvas_append_drafts' AND r.status='completed'
 		AND r.result->>'canvas_id'=? AND r.result->>'status' IN ('written','reused')
@@ -87,6 +91,25 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 		ops, err := shotVideoOperations(nodes[source], result)
 		if err != nil {
 			return result, err
+		}
+		if len(original.Source) > 0 {
+			var pin scriptExcerptPin
+			if e := json.Unmarshal(original.Source, &pin); e != nil {
+				return result, e
+			}
+			if pin.EpisodeID != nil {
+				defs, e := episodeDefinitions(ctx, b.db, a.Scope, pin, false)
+				if e != nil {
+					return result, e
+				}
+				if len(defs) > 0 {
+					draft := ops[0].Node.Config.Draft.Composer
+					draft.Document.Content = append(draft.Document.Content, prompt.NewTextDraft("本集设定（仅用于出场主体）\n"+continuityText(defs)).Document.Content...)
+					if err := addEpisodeImages(draft, defs); err != nil {
+						return result, err
+					}
+				}
+			}
 		}
 		prepared, err := service.PrepareCommands(ctx, actor, id, canvas.YjsCommandInput{
 			CommandID: command, SessionID: original.CommandID, Operations: ops,
@@ -164,4 +187,20 @@ func shotVideoOperations(source graph.Node, target app.ShotVideoDraft) ([]graph.
 	}
 	edge := graph.Edge{ID: uuid.NewSHA1(target.VideoNodeID, []byte("source")), EdgeType: "annotation", SourceNodeID: source.ID, TargetNodeID: target.VideoNodeID, Binding: binding}
 	return []graph.Operation{{Type: graph.OperationCreateNode, Node: &video}, {Type: "connect", Edge: &edge}}, nil
+}
+
+func addEpisodeImages(draft *prompt.Draft, defs []app.EpisodeDefinition) error {
+	for _, def := range defs {
+		if def.ImageID == nil {
+			continue
+		}
+		id := uuid.NewSHA1(def.EntryID, []byte("episode-reference:"+def.VersionID.String()+":"+def.ImageSHA256)).String()
+		if !slices.ContainsFunc(draft.References, func(r prompt.Reference) bool { return r.ID == id }) {
+			draft.LabelState.HighWater["image"]++
+			draft.LabelState.Allocations[id] = prompt.LabelAllocation{LabelKind: "image", Ordinal: draft.LabelState.HighWater["image"]}
+			draft.References = append(draft.References, prompt.Reference{ID: id, Source: prompt.ReferenceSource{Kind: "media", SourceID: def.ImageID.String(), SourceVersion: strconv.FormatInt(def.ImageRevision, 10)}, BindingGeneration: 1, MediaKind: "image", Role: "reference_image", Order: len(draft.References)})
+		}
+		draft.Document.Content = append(draft.Document.Content, prompt.Paragraph{Type: "paragraph", Content: []prompt.Inline{{Type: "text", Text: def.Name + "参考图 "}, {Type: "reference", Attrs: &prompt.ReferenceAttrs{ReferenceID: id}}}})
+	}
+	return draft.Validate()
 }

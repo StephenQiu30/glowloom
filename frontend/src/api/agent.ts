@@ -3,6 +3,89 @@
 import { request } from "@/lib/request";
 import type { RequestOptions } from "@/lib/request";
 
+/** 读取整集分场与跨场设定 GET /api/projects/${param0}/agent/episodes/${param1}/production */
+export async function getAgentEpisodeProduction(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAgentEpisodeProductionParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, eid: param1, ...queryParams } = params;
+  return request<API.EpisodeProduction>(
+    `/api/projects/${param0}/agent/episodes/${param1}/production`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 采用整集角色和道具版本 PUT /api/projects/${param0}/agent/episodes/${param1}/production */
+export async function setAgentEpisodeProduction(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.setAgentEpisodeProductionParams,
+  body: API.EpisodeSettings,
+  options?: RequestOptions,
+) {
+  const { pid: param0, eid: param1, ...queryParams } = params;
+  return request<API.EpisodeProduction>(
+    `/api/projects/${param0}/agent/episodes/${param1}/production`,
+    {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 为本集分镜采用项目视频 POST /api/projects/${param0}/agent/episodes/${param1}/takes */
+export async function adoptAgentEpisodeTake(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.adoptAgentEpisodeTakeParams,
+  body: API.EpisodeTakeChoice,
+  options?: RequestOptions,
+) {
+  const { pid: param0, eid: param1, ...queryParams } = params;
+  return request<API.SceneTimelineShot>(
+    `/api/projects/${param0}/agent/episodes/${param1}/takes`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
+/** 核对并创建整集时间线 POST /api/projects/${param0}/agent/episodes/${param1}/timeline */
+export async function assembleAgentEpisodeTimeline(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.assembleAgentEpisodeTimelineParams,
+  body: API.EpisodeAssembly,
+  options?: RequestOptions,
+) {
+  const { pid: param0, eid: param1, ...queryParams } = params;
+  return request<API.SceneTimeline>(
+    `/api/projects/${param0}/agent/episodes/${param1}/timeline`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 当前项目我的 Agent 会话 GET /api/projects/${param0}/agent/sessions */
 export async function listAgentSessions(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

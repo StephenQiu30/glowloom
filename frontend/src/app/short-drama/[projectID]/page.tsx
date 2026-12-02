@@ -75,11 +75,13 @@ export default async function Page({
         initialTab={
           tab === "create"
             ? "create"
-            : tab === "script" || tab === "episodes"
-              ? "script"
-              : tab === "video"
-                ? "video"
-                : "assets"
+            : tab === "episodes"
+              ? "episodes"
+              : tab === "script"
+                ? "script"
+                : tab === "video"
+                  ? "video"
+                  : "assets"
         }
         initialSession={isProjectID(session) ? session : undefined}
       />

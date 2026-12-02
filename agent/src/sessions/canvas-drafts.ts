@@ -44,8 +44,20 @@ export const scriptExcerptPin = z
     source_id: z.uuid(),
     start: z.number().int().nonnegative(),
     end: z.number().int().positive(),
+    episode_id: z.uuid().optional(),
+    version_span: z.literal(true).optional(),
+    continuity: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
   })
-  .refine((pin) => pin.end > pin.start && pin.end - pin.start <= 8000);
+  .refine(
+    (pin) =>
+      pin.end > pin.start &&
+      pin.end - pin.start <= 8000 &&
+      (!pin.version_span || Boolean(pin.episode_id)) &&
+      Boolean(pin.episode_id) === Boolean(pin.continuity),
+  );
 const receipt = z.object({
   status: z.literal('completed'),
   result: z.object({
@@ -217,6 +229,7 @@ export async function readScriptExcerpt(
       result: z.object({
         source: scriptExcerptPin,
         text: z.string().min(1).max(16000),
+        continuity_text: z.string().optional(),
       }),
     })
     .parse(JSON.parse(reply.content[0]!.text));
@@ -226,7 +239,9 @@ export async function readScriptExcerpt(
     )
   )
     throw new Error('剧本来源回执不匹配。');
-  return result.text;
+  return result.continuity_text
+    ? `${result.text}\n\n本集已采用的角色与道具设定（仅用于出场主体）：\n${result.continuity_text}`
+    : result.text;
 }
 
 export async function writeCanvasDrafts(

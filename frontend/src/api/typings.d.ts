@@ -41,6 +41,13 @@ declare namespace API {
     snapshot?: string;
   };
 
+  type adoptAgentEpisodeTakeParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 分集UUID */
+    eid: string;
+  };
+
   type adoptBibleResultParams = {
     /** Project UUID */
     pid: string;
@@ -191,6 +198,13 @@ declare namespace API {
     mime_type?: string;
     project_id?: string;
     sha256?: string;
+  };
+
+  type assembleAgentEpisodeTimelineParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 分集UUID */
+    eid: string;
   };
 
   type AssetCanvas = {
@@ -2182,12 +2196,35 @@ declare namespace API {
     title?: string;
   };
 
+  type EpisodeAssembly = {
+    commands: string[];
+    continuity: string;
+    digest?: string;
+  };
+
   type EpisodeBoundary = {
     seq_no?: number;
     source_lineage_id?: string;
     span_end?: number;
     span_start?: number;
     title?: string;
+  };
+
+  type EpisodeDefinition = {
+    description?: string;
+    entry_id?: string;
+    image_id?: string;
+    image_revision?: number;
+    image_sha256?: string;
+    kind?: string;
+    name?: string;
+    version_id?: string;
+  };
+
+  type EpisodeDelivery = {
+    command_id?: string;
+    run_id?: string;
+    session_id?: string;
   };
 
   type EpisodeInheritStatus =
@@ -2197,6 +2234,57 @@ declare namespace API {
     episode_id?: string;
     inherit_status?: EpisodeInheritStatus;
     previous_episode_id?: string;
+  };
+
+  type EpisodeProduction = {
+    canvas_id?: string;
+    continuity?: string;
+    definitions?: EpisodeDefinition[];
+    episode_id?: string;
+    needs_review?: boolean;
+    revision?: number;
+    scenes?: EpisodeScene[];
+    title?: string;
+  };
+
+  type EpisodeReference = {
+    entry_id?: string;
+    image_id?: string;
+    image_revision?: number;
+    kind?: string;
+    version_id?: string;
+  };
+
+  type EpisodeScene = {
+    deliveries?: EpisodeDelivery[];
+    source?: EpisodeSource;
+    title?: string;
+  };
+
+  type EpisodeSettings = {
+    expected_revision?: number;
+    references?: EpisodeReference[];
+  };
+
+  type EpisodeSource = {
+    continuity?: string;
+    end?: number;
+    episode_id?: string;
+    lineage_id?: string;
+    source_id?: string;
+    start?: number;
+    version_id?: string;
+    version_span?: boolean;
+  };
+
+  type EpisodeTakeChoice = {
+    asset_id: string;
+    command_id: string;
+    continuity: string;
+    node_id: string;
+    previous_asset_id?: string;
+    previous_revision?: number;
+    revision: number;
   };
 
   type EpisodeText = {
@@ -2415,6 +2503,13 @@ declare namespace API {
     rid: string;
     /** 原控制请求UUID */
     request_id?: string;
+  };
+
+  type getAgentEpisodeProductionParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 分集UUID */
+    eid: string;
   };
 
   type getAgentMessageParams = {
@@ -6140,6 +6235,8 @@ declare namespace API {
     aspect_ratio?: string;
     canvas_id?: string;
     digest?: string;
+    episode_title?: string;
+    export_revision?: number;
     fps?: number;
     shots?: SceneTimelineShot[];
     timeline_node_id?: string;
@@ -6226,6 +6323,13 @@ declare namespace API {
     run?: RunSnapshot;
     scope_id: string;
     title: string;
+  };
+
+  type setAgentEpisodeProductionParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 分集UUID */
+    eid: string;
   };
 
   type setAgentSkillEnabledParams = {
