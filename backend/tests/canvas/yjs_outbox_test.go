@@ -79,7 +79,7 @@ func TestYjsSaveAndRestoreEventsPassRelayValidation(t *testing.T) {
 		PartitionKey string
 		Payload      json.RawMessage
 	}
-	if err := database.Raw(`SELECT id::text,topic,partition_key,payload,create_time FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed.v1' AND partition_key=? ORDER BY create_time`, doc.ID.String()).Scan(&events).Error; err != nil {
+	if err := database.Raw(`SELECT id::text,topic,partition_key,payload,create_time FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed' AND partition_key=? ORDER BY create_time`, doc.ID.String()).Scan(&events).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(events) != 2 {

@@ -95,9 +95,9 @@ func (s *Store) Acknowledge(ctx context.Context, event application.Event, now ti
 	return nil
 }
 
-// Retry records a bounded retry or moves the event into the durable dead-letter table.
+// Retry schedules delivery. A zero limit keeps a broker outage from exhausting the event.
 func (s *Store) Retry(ctx context.Context, event application.Event, errorClass string, maxAttempts int, nextAttempt time.Time, now time.Time) (bool, error) {
-	if maxAttempts < 1 || errorClass == "" {
+	if maxAttempts < 0 || errorClass == "" {
 		return false, fmt.Errorf("invalid Outbox retry policy")
 	}
 	if err := s.requirePool(); err != nil {
@@ -115,7 +115,7 @@ func (s *Store) Retry(ctx context.Context, event application.Event, errorClass s
 		if row.RowsAffected != 1 {
 			return ErrLeaseLost
 		}
-		if current.AttemptCount >= maxAttempts {
+		if maxAttempts > 0 && current.AttemptCount >= maxAttempts {
 			inserted := tx.Exec(`INSERT INTO infra.outbox_dead_letter
 				(event_id,event_create_time,topic,partition_key,payload,headers,attempt_count,error_class,failed_at)
 				SELECT id,create_time,topic,partition_key,payload,headers,attempt_count,?,?

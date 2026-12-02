@@ -15,7 +15,7 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-const budgetAuditTopic = "glowloom.audit.recorded.v1"
+const budgetAuditTopic = "glowloom.audit.recorded"
 
 // ErrInvalidChangeBudget means the input or committed result is invalid.
 var ErrInvalidChangeBudget = errors.New("invalid change-budget command")

@@ -12,7 +12,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 )
 
-const walletBalanceChangedTopic = "glowloom.billing.wallet_balance_changed.v1"
+const walletBalanceChangedTopic = "glowloom.billing.wallet_balance_changed"
 
 type walletBalanceChangedEvent struct {
 	EventID        uuid.UUID `json:"event_id"`

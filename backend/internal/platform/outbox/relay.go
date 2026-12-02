@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
 )
 
 const (
@@ -80,7 +82,11 @@ func (r *Relay) RunOnce(ctx context.Context) (bool, error) {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		if _, retryErr := r.store.Retry(ctx, event, deliveryErrorClass(err), maxDeliveryAttempts, retryAt(now, event.AttemptCount), now); retryErr != nil {
+		attemptLimit := maxDeliveryAttempts
+		if errors.Is(err, kafkaconn.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded) {
+			attemptLimit = 0
+		}
+		if _, retryErr := r.store.Retry(ctx, event, deliveryErrorClass(err), attemptLimit, retryAt(now, event.AttemptCount), now); retryErr != nil {
 			return false, fmt.Errorf("schedule failed Outbox delivery: %w", retryErr)
 		}
 		return false, nil

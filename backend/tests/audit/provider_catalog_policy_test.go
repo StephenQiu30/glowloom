@@ -15,14 +15,14 @@ import (
 func providerCatalogRecord(t *testing.T, action string, target uuid.UUID) inbox.Record {
 	t.Helper()
 	eventID, orgID, actorID := uuid.New(), uuid.New(), uuid.New()
-	body := map[string]any{"event_id": eventID, "event_type": "glowloom.audit.recorded.v1", "occurred_at": time.Now().UTC(), "org_id": orgID,
+	body := map[string]any{"event_id": eventID, "event_type": "glowloom.audit.recorded", "occurred_at": time.Now().UTC(), "org_id": orgID,
 		"actor": map[string]any{"kind": "user", "id": actorID}, "aggregate": map[string]any{"type": "audit", "id": eventID},
 		"data": map[string]any{"action": action, "object": map[string]any{"type": "catalog", "id": target}, "request_id": uuid.New()}}
 	value, err := json.Marshal(body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return inbox.Record{Topic: "glowloom.audit.recorded.v1", Key: []byte(orgID.String()), Value: value}
+	return inbox.Record{Topic: "glowloom.audit.recorded", Key: []byte(orgID.String()), Value: value}
 }
 
 func TestProviderCatalogAuditRecordedEnvelopes(t *testing.T) {

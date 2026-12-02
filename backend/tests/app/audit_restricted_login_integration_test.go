@@ -62,7 +62,7 @@ func TestAuditRestrictedLoginRelayDeduplicates(t *testing.T) {
 		}
 	})
 
-	const topic = "glowloom.audit.recorded.v1"
+	const topic = "glowloom.audit.recorded"
 	producer, err := kgo.NewClient(kgo.SeedBrokers(strings.Split(brokers, ",")...))
 	if err != nil {
 		t.Fatalf("open audit test Kafka client: %v", err)
@@ -200,7 +200,7 @@ func assertEmptyAuditRoleDatabase(ctx context.Context, t *testing.T, handle *gor
 func auditRolePayload(t *testing.T, eventID, orgID, actorID uuid.UUID) []byte {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
-		"event_id": eventID.String(), "event_type": "glowloom.audit.recorded.v1",
+		"event_id": eventID.String(), "event_type": "glowloom.audit.recorded",
 		"occurred_at": time.Now().UTC(), "org_id": orgID.String(),
 		"actor":     map[string]any{"kind": "user", "id": actorID.String()},
 		"aggregate": map[string]any{"type": "audit", "id": eventID.String()},

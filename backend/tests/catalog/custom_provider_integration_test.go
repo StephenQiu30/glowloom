@@ -71,7 +71,7 @@ func TestCustomProviderTransactionsAndLogoMetadata(t *testing.T) {
 		Topic, PartitionKey string
 		Payload             []byte
 	}
-	require.NoError(t, conn.DB.Raw(`SELECT id,topic,partition_key,payload FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'data'->>'action'='provider.custom.connect' AND payload->'data'->>'request_id'=?`, input.RequestID.String()).Scan(&recorded).Error)
+	require.NoError(t, conn.DB.Raw(`SELECT id,topic,partition_key,payload FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'data'->>'action'='provider.custom.connect' AND payload->'data'->>'request_id'=?`, input.RequestID.String()).Scan(&recorded).Error)
 	require.Len(t, recorded, 1)
 	event, err := auditapp.NewRecordedActionParser().Parse(inbox.Record{Topic: recorded[0].Topic, Key: []byte(recorded[0].PartitionKey), Value: recorded[0].Payload})
 	require.NoError(t, err)

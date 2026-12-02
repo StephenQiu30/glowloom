@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	creditCommandTopic       = "glowloom.billing.command.v1"
-	creditCommandResultTopic = "glowloom.billing.command_result.v1"
+	creditCommandTopic       = "glowloom.billing.command"
+	creditCommandResultTopic = "glowloom.billing.command_result"
 )
 
 type creditCommandRow struct {

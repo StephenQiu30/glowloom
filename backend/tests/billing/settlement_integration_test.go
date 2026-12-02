@@ -142,10 +142,10 @@ func TestSettleInTransactionRecordsFactsAndReplaysOnce(t *testing.T) {
 			if reserved != 0 || settled != tc.charge || overrun != tc.overrun || revision != 2 ||
 				entries["settle"] != tc.charge || entries["release"] != tc.release ||
 				entries["provider_overage"] != tc.providerOverage ||
-				events["glowloom.billing.settled.v1"] != 1 {
+				events["glowloom.billing.settled"] != 1 {
 				t.Fatalf("budget=%d/%d overrun=%t revision=%d entries=%v events=%v", reserved, settled, overrun, revision, entries, events)
 			}
-			if tc.overrun && events["glowloom.billing.budget_overrun.v1"] != 1 {
+			if tc.overrun && events["glowloom.billing.budget_overrun"] != 1 {
 				t.Fatalf("missing overrun event: %v", events)
 			}
 			var event struct {
@@ -159,7 +159,7 @@ func TestSettleInTransactionRecordsFactsAndReplaysOnce(t *testing.T) {
 			var row struct{ Payload []byte }
 			query := database.Raw(`
 				SELECT payload FROM infra.outbox
-				WHERE topic = 'glowloom.billing.settled.v1'
+				WHERE topic = 'glowloom.billing.settled'
 				  AND partition_key = ? AND payload -> 'aggregate' ->> 'id' = ?
 			`, input.ProjectID.String(), input.OperationID.String()).Scan(&row)
 			if query.Error != nil || query.RowsAffected != 1 {
@@ -186,7 +186,7 @@ func TestSettleInTransactionRecordsFactsAndReplaysOnce(t *testing.T) {
 			var lowRows []struct{ Payload []byte }
 			if err := database.Raw(`
 				SELECT payload FROM infra.outbox
-				WHERE topic = 'glowloom.billing.budget_low.v1' AND partition_key = ?
+				WHERE topic = 'glowloom.billing.budget_low' AND partition_key = ?
 			`, input.ProjectID.String()).Scan(&lowRows).Error; err != nil {
 				t.Fatalf("read low-balance events: %v", err)
 			}
@@ -227,7 +227,7 @@ func TestSettleInTransactionRecordsFactsAndReplaysOnce(t *testing.T) {
 					t.Fatalf("read budget ID: %v", err)
 				}
 				if low.EventID == uuid.Nil || low.EventID == event.EventID ||
-					low.EventType != "glowloom.billing.budget_low.v1" ||
+					low.EventType != "glowloom.billing.budget_low" ||
 					!low.OccurredAt.Equal(input.OccurredAt) || low.OrgID != event.OrgID ||
 					low.ProjectID != input.ProjectID || low.Actor.Kind != "system" || low.Actor.ID != nil ||
 					low.Aggregate.Type != "budget" || low.Aggregate.ID != budgetRow.ID ||
@@ -287,7 +287,7 @@ func TestSettleInTransactionRollsBackWithCaller(t *testing.T) {
 	var lowCount struct{ Count int64 }
 	if err := database.Raw(`
 		SELECT count(*) AS count FROM infra.outbox
-		WHERE topic = 'glowloom.billing.budget_low.v1' AND partition_key = ?
+		WHERE topic = 'glowloom.billing.budget_low' AND partition_key = ?
 	`, input.ProjectID.String()).Scan(&lowCount).Error; err != nil {
 		t.Fatalf("count low-balance events after rollback: %v", err)
 	}
@@ -317,7 +317,7 @@ func TestSettleInTransactionReplaysAfterOutboxPruning(t *testing.T) {
 	}
 	var row struct{ Payload []byte }
 	if err := database.Raw(`
-		SELECT payload FROM infra.outbox WHERE topic = 'glowloom.billing.settled.v1'
+		SELECT payload FROM infra.outbox WHERE topic = 'glowloom.billing.settled'
 		  AND partition_key = ? AND payload -> 'aggregate' ->> 'id' = ?
 	`, input.ProjectID.String(), input.OperationID.String()).Scan(&row).Error; err != nil {
 		t.Fatalf("read settlement event: %v", err)
@@ -327,7 +327,7 @@ func TestSettleInTransactionReplaysAfterOutboxPruning(t *testing.T) {
 		t.Fatalf("settlement event=%+v err=%v", envelope, err)
 	}
 	if err := database.Exec(`
-		DELETE FROM infra.outbox WHERE topic = 'glowloom.billing.settled.v1'
+		DELETE FROM infra.outbox WHERE topic = 'glowloom.billing.settled'
 		  AND partition_key = ? AND payload -> 'aggregate' ->> 'id' = ?
 	`, input.ProjectID.String(), input.OperationID.String()).Error; err != nil {
 		t.Fatalf("prune settlement event: %v", err)
@@ -402,7 +402,7 @@ func TestSettleInTransactionConcurrentReplayWritesOnce(t *testing.T) {
 	_, settled, _, revision, entries, events := settlementRows(t, database, input)
 	if fresh != 1 || replay != 1 || settled != 50 || revision != 2 ||
 		entries["settle"] != 50 || entries["release"] != 30 ||
-		events["glowloom.billing.settled.v1"] != 1 {
+		events["glowloom.billing.settled"] != 1 {
 		t.Fatalf("concurrent results fresh=%d replay=%d settled=%d revision=%d entries=%v events=%v", fresh, replay, settled, revision, entries, events)
 	}
 }

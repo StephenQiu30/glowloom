@@ -195,7 +195,7 @@ func (s *Store) RequestCredentialTest(ctx context.Context, actor identityapp.Pri
 		}
 		eventID := uuid.NewSHA1(request.TestID, []byte("credential_test_requested"))
 		now := time.Now().UTC()
-		const topic = "glowloom.catalog.credential_test_requested.v1"
+		const topic = "glowloom.catalog.credential_test_requested"
 		aggregateType, aggregateID := "provider_credential", request.CredentialID
 		if kind == "reachability" {
 			aggregateType, aggregateID = "provider", request.ProviderID

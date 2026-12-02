@@ -130,11 +130,11 @@ func TestDraftPersistenceReceiptReplayAndAuditRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	var audits int64
-	if err := owner.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'data'->>'action'='canvas.saved' AND partition_key=?`, p.String()).Scan(&audits).Error; err != nil || audits != 1 {
+	if err := owner.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'data'->>'action'='canvas.saved' AND partition_key=?`, p.String()).Scan(&audits).Error; err != nil || audits != 1 {
 		t.Fatal("audit/replay", audits, err)
 	}
 	trigger := "yjs_audit_" + uuid.NewString()[:8]
-	query := `CREATE FUNCTION infra.` + trigger + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.topic='glowloom.audit.recorded.v1' AND NEW.partition_key='` + p.String() + `' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER ` + trigger + ` BEFORE INSERT ON infra.outbox FOR EACH ROW EXECUTE FUNCTION infra.` + trigger + `() `
+	query := `CREATE FUNCTION infra.` + trigger + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.topic='glowloom.audit.recorded' AND NEW.partition_key='` + p.String() + `' THEN RAISE EXCEPTION 'synthetic audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER ` + trigger + ` BEFORE INSERT ON infra.outbox FOR EACH ROW EXECUTE FUNCTION infra.` + trigger + `() `
 	if err := owner.Exec(query).Error; err != nil {
 		t.Fatal(err)
 	}

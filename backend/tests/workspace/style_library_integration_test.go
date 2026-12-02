@@ -121,18 +121,18 @@ func TestStyleLibraryHTTPDurableCRUDAndPrivateScope(t *testing.T) {
 	if err := db.Raw(`SELECT count(*) FROM workspace.style_preset_command WHERE actor_id=?`, actor.ID).Scan(&receipts).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'actor'->>'id'=?`, actor.ID.String()).Scan(&audits).Error; err != nil {
+	if err := db.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'actor'->>'id'=?`, actor.ID.String()).Scan(&audits).Error; err != nil {
 		t.Fatal(err)
 	}
 	if receipts != 3 || audits != 3 {
 		t.Fatalf("replay/failed writes emitted extra facts: %d %d", receipts, audits)
 	}
 	var auditRows []struct{ Payload []byte }
-	if err := db.Raw(`SELECT payload FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'actor'->>'id'=?`, actor.ID.String()).Scan(&auditRows).Error; err != nil {
+	if err := db.Raw(`SELECT payload FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'actor'->>'id'=?`, actor.ID.String()).Scan(&auditRows).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, row := range auditRows {
-		record := inbox.Record{Topic: "glowloom.audit.recorded.v1", Key: []byte(actor.OrgID.String()), Value: row.Payload}
+		record := inbox.Record{Topic: "glowloom.audit.recorded", Key: []byte(actor.OrgID.String()), Value: row.Payload}
 		if _, err := auditapp.NewRecordedActionParser().Parse(record); err != nil {
 			t.Fatalf("actual style audit rejected: %v", err)
 		}

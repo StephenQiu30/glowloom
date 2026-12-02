@@ -12,6 +12,8 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/infra/inbox/application"
 )
 
@@ -80,7 +82,7 @@ func (c *Consumer) RunOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	for _, fetchErr := range fetches.Errors() {
-		return false, fmt.Errorf("poll Kafka topic %s: %w", fetchErr.Topic, fetchErr.Err)
+		return false, fmt.Errorf("poll Kafka topic %s: %w", fetchErr.Topic, kafkaconn.BrokerError(fetchErr.Err))
 	}
 	records := fetches.Records()
 	if len(records) == 0 {
@@ -91,7 +93,7 @@ func (c *Consumer) RunOnce(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("handle Kafka record %s[%d]@%d: %w", record.Topic, record.Partition, record.Offset, err)
 	}
 	if err := c.client.CommitRecords(ctx, record); err != nil {
-		return false, fmt.Errorf("commit Kafka record %s[%d]@%d: %w", record.Topic, record.Partition, record.Offset, err)
+		return false, fmt.Errorf("commit Kafka record %s[%d]@%d: %w", record.Topic, record.Partition, record.Offset, kafkaconn.BrokerError(err))
 	}
 	return true, nil
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
 	application "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox"
 )
 
@@ -39,7 +40,7 @@ func (p *Publisher) Publish(ctx context.Context, event application.Event) error 
 		Headers: headers,
 	}
 	if err := p.client.ProduceSync(ctx, record).FirstErr(); err != nil {
-		return fmt.Errorf("publish outbox event %s: %w", event.ID, err)
+		return fmt.Errorf("publish outbox event %s: %w", event.ID, kafkaconn.BrokerError(err))
 	}
 	return nil
 }

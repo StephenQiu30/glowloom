@@ -140,7 +140,7 @@ type projectUpdatedAuditData struct {
 func validProjectUpdatedEvents(actor identityapp.Principal, before, after domain.Project, events []identityapp.OutboxEvent) bool {
 	if len(events) != 2 || events[0].ID == uuid.Nil || events[1].ID == uuid.Nil ||
 		events[0].ID == events[1].ID || events[0].Topic != workspacesource.ProjectChangedTopic ||
-		events[1].Topic != "glowloom.audit.recorded.v1" {
+		events[1].Topic != "glowloom.audit.recorded" {
 		return false
 	}
 	for _, event := range events {

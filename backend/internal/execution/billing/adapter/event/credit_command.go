@@ -14,13 +14,13 @@ import (
 
 const (
 	// CreditCommandTopic carries accepted credit commands to the ledger consumer.
-	CreditCommandTopic = "glowloom.billing.command.v1"
+	CreditCommandTopic = "glowloom.billing.command"
 	// CreditBalanceChangedTopic invalidates stale cached wallet balances.
-	CreditBalanceChangedTopic = "glowloom.billing.wallet_balance_changed.v1"
+	CreditBalanceChangedTopic = "glowloom.billing.wallet_balance_changed"
 	// CreditDeadLetterTopic stores credit events that exhausted consumer retries.
-	CreditDeadLetterTopic = "glowloom.billing.dlq.v1"
+	CreditDeadLetterTopic = "glowloom.billing.dlq"
 	// CreditCommandResultTopic carries command completion events from the ledger.
-	CreditCommandResultTopic = "glowloom.billing.command_result.v1"
+	CreditCommandResultTopic = "glowloom.billing.command_result"
 	// CreditSettlementOutcomeTopic carries a trusted operation settlement fact.
 	CreditSettlementOutcomeTopic = billingapp.CreditSettlementOutcomeTopic
 )

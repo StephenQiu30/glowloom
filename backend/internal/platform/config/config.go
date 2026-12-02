@@ -34,7 +34,6 @@ type Config struct {
 	CodexWorkRoot                  string
 	Env                            string
 	LogMode                        string
-	LogReadDSN                     string `json:"-" yaml:"-"`
 	MetricsToken                   string `json:"-" yaml:"-"`
 	LogIngestToken                 string `json:"-" yaml:"-"`
 	HTTPAddr                       string
@@ -177,7 +176,6 @@ func Load() (Config, error) {
 		IdentityJWTActiveKID:           strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_JWT_ACTIVE_KID")),
 		IdentityRefreshReceiptKey:      strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_REFRESH_RECEIPT_KEY")),
 		LogMode:                        strings.TrimSpace(v.GetString("GLOWLOOM_LOG_MODE")),
-		LogReadDSN:                     strings.TrimSpace(v.GetString("GLOWLOOM_LOG_READ_DSN")),
 		MetricsToken:                   strings.TrimSpace(v.GetString("GLOWLOOM_METRICS_TOKEN")),
 		LogIngestToken:                 strings.TrimSpace(v.GetString("GLOWLOOM_LOG_INGEST_TOKEN")),
 		IdentityKey:                    strings.TrimSpace(v.GetString("GLOWLOOM_IDENTITY_KEY")),
@@ -210,21 +208,24 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// DiagnosticMode preserves the explicitly credentialed legacy ingestion path during cutover.
+// DiagnosticMode enables authenticated collection when the BFF credential is present.
 func (c Config) DiagnosticMode() string {
 	if c.LogMode != "" {
 		return c.LogMode
 	}
 	if c.LogIngestToken != "" {
-		return "legacy"
+		return "kafka"
 	}
 	return "off"
 }
 
 func (c Config) validate() error {
 	switch c.DiagnosticMode() {
-	case "off", "legacy":
-	case "vector":
+	case "off":
+	case "kafka":
+		if c.LogIngestToken == "" || c.KafkaBrokers == "" {
+			return fmt.Errorf("%w: Kafka diagnostics require brokers and a log ingest token", ErrInvalid)
+		}
 	default:
 		return fmt.Errorf("%w: invalid GLOWLOOM_LOG_MODE", ErrInvalid)
 	}

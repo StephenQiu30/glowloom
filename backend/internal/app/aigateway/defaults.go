@@ -59,7 +59,7 @@ func (d Defaults) ReadModelDefaults(ctx context.Context, a identity.Principal, i
 // SaveModelDefaults commits the defaults, reusable receipt and audit action together.
 func (d Defaults) SaveModelDefaults(ctx context.Context, a identity.Principal, in workspace.ModelDefaultsChange, audit identity.OutboxEvent) (workspace.ModelDefaults, error) {
 	var out workspace.ModelDefaults
-	if audit.ID == uuid.Nil || audit.Topic != "glowloom.audit.recorded.v1" || audit.PartitionKey != in.ProjectID.String() || len(audit.Payload) == 0 {
+	if audit.ID == uuid.Nil || audit.Topic != "glowloom.audit.recorded" || audit.PartitionKey != in.ProjectID.String() || len(audit.Payload) == 0 {
 		return out, workspace.ErrInvalidModelDefaults
 	}
 	hash := domain.Digest(canonical(modelDefaultsFingerprint{

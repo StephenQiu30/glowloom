@@ -245,7 +245,7 @@ func appendWorkflowTransition(tx *gorm.DB, row workflowTransitionRow, from domai
 		return fmt.Errorf("insert operation status outbox: wrote %d rows", result.RowsAffected)
 	}
 	if input.To == domain.StatusManual {
-		return appendWorkflowSpecialEvent(tx, row, "glowloom.operation.manual.v1", struct {
+		return appendWorkflowSpecialEvent(tx, row, "glowloom.operation.manual", struct {
 			Status string `json:"status"`
 		}{Status: string(input.To)})
 	}

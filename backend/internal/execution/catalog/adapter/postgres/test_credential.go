@@ -118,13 +118,25 @@ func (s *Store) RecordCredentialTest(ctx context.Context, observation applicatio
 		if result.RowsAffected != 1 {
 			return ErrProviderNotFound
 		}
-		// The provider lock also serializes replay with another write of this test.
-		var existing int
-		result = tx.Raw(`SELECT 1 FROM infra.outbox WHERE id = ?::uuid`, events[0].ID.String()).Scan(&existing)
+		// The provider lock serializes replays. The audit receipt records the accepted
+		// request even when another administrator joined the same in-flight check.
+		var recorded bool
+		result = tx.Raw(`SELECT EXISTS (
+			SELECT 1 FROM infra.outbox
+			WHERE topic=? AND partition_key=? AND payload #>> '{data,action}'='credential.tested'
+			  AND payload #>> '{data,object,id}'=?
+			  AND (payload #>> '{actor,id}', payload #>> '{data,request_id}') IN (
+				VALUES (?::text, ?::text)
+				UNION ALL
+				SELECT actor_id::text, request_id::text FROM catalog.provider_check
+				WHERE id=? AND provider_id=? AND credential_id=?
+			  )
+		)`, events[1].Topic, observation.OrgID.String(), observation.CredentialID.String(),
+			observation.ActorID.String(), observation.RequestID, observation.TestID, observation.ProviderID, observation.CredentialID).Scan(&recorded)
 		if result.Error != nil {
 			return fmt.Errorf("check credential test replay: %w", result.Error)
 		}
-		if result.RowsAffected == 1 {
+		if recorded {
 			return nil
 		}
 		if provider.Status != string(domain.ProviderActive) && provider.CurrentConfigVersionID == nil {
@@ -196,9 +208,9 @@ type credentialTestChangedEvent struct {
 }
 
 func validCredentialTestEvents(observation application.CredentialTestObservation, events []identityapp.OutboxEvent) bool {
-	if len(events) != 2 || events[0].ID != uuid.NewSHA1(observation.TestID, []byte("catalog.credential_changed.v1")) ||
-		events[1].ID != uuid.NewSHA1(observation.TestID, []byte("audit.recorded.v1")) ||
-		events[0].Topic != "glowloom.catalog.credential_changed.v1" || events[1].Topic != "glowloom.audit.recorded.v1" {
+	if len(events) != 2 || events[0].ID != uuid.NewSHA1(observation.TestID, []byte(events[0].Topic)) ||
+		events[1].ID != uuid.NewSHA1(observation.TestID, []byte(events[1].Topic)) ||
+		events[0].Topic != "glowloom.catalog.credential_changed" || events[1].Topic != "glowloom.audit.recorded" {
 		return false
 	}
 	for _, event := range events {

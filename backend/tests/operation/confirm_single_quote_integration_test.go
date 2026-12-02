@@ -55,7 +55,7 @@ func TestConfirmSingleQuoteCommitsReservationAndEvents(t *testing.T) {
 	if err := database.Raw(`SELECT count(*) FROM billing.ledger_entry WHERE operation_id = ?::uuid AND entry_type = 'reserve'`, quoted.ID.String()).Scan(&ledger).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key = ? AND topic IN ('glowloom.operation.confirmed.v1', 'glowloom.audit.recorded.v1')`, projectID.String()).Scan(&events).Error; err != nil {
+	if err := database.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key = ? AND topic IN ('glowloom.operation.confirmed', 'glowloom.audit.recorded')`, projectID.String()).Scan(&events).Error; err != nil {
 		t.Fatal(err)
 	}
 	if reservations != 1 || ledger != 1 || events != 2 {

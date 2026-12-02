@@ -361,7 +361,7 @@ func (s *StyleLibraryStore) ChangeStyleLibrary(ctx context.Context, a identity.P
 func styleLibraryAudit(tx *gorm.DB, a identity.Principal, in app.StyleLibraryMutation, out app.StyleLibraryChangeResult) error {
 	action := map[string]string{"create": "created", "patch": "updated", "delete": "deleted"}[in.Action]
 	event := uuid.New()
-	const topic = "glowloom.audit.recorded.v1"
+	const topic = "glowloom.audit.recorded"
 	payload, err := json.Marshal(map[string]any{"event_id": event, "event_type": topic, "occurred_at": time.Now().UTC(), "org_id": a.OrgID, "actor": map[string]any{"kind": "user", "id": a.ID}, "aggregate": map[string]any{"type": "audit", "id": event}, "data": map[string]any{"action": "style_preset." + action, "object": map[string]any{"type": "style_preset", "id": out.Preset.ID}, "request_id": in.RequestID, "before": nil, "after": map[string]any{"revision": out.Preset.Revision, "category": out.Preset.Category, "reference_count": len(out.Preset.ReferenceAssetIDs), "is_delete": out.Deleted}}})
 	if err != nil {
 		return err

@@ -14,7 +14,7 @@ import (
 // collaborationCommitted uses the same event identity in the row and envelope;
 // the relay rejects bare collaboration payloads before publishing them.
 func collaborationCommitted(tx *gorm.DB, actor identity.Principal, documentID, projectID, epoch uuid.UUID, seq, revision int64) error {
-	const topic = "glowloom.canvas.collaboration_committed.v1"
+	const topic = "glowloom.canvas.collaboration_committed"
 	eventID := uuid.New()
 	payload, err := json.Marshal(map[string]any{
 		"event_id": eventID, "event_type": topic, "occurred_at": time.Now().UTC(),

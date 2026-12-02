@@ -1,0 +1,16 @@
+groups:
+  - name: glowloom-log-center
+    rules:
+      - alert: GlowloomLogProjectionBehind
+        expr: max by (job, source) (glowloom_log_projection_backlog) > 0
+        for: 2m
+        annotations:
+          summary: "{{ $labels.source }} 的日志写入失败或事件延迟"
+      - alert: GlowloomLogProjectionRejected
+        expr: sum by (job, source) (increase(glowloom_log_rejected_total[5m])) > 0
+        annotations:
+          summary: "{{ $labels.source }} 有诊断事件未通过校验"
+      - alert: GlowloomLogDeliveryUnconfirmed
+        expr: sum by (job) (increase(glowloom_log_unconfirmed_total[5m])) > 0
+        annotations:
+          summary: "Go 请求日志出现缓冲溢出或 Kafka 未确认投递"

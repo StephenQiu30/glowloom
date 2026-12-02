@@ -107,7 +107,7 @@ func TestM1BlankProjectOwnsInitialCanvasAndReceipt(t *testing.T) {
 		t.Fatal("duplicate or missing initial canvas", err)
 	}
 	var audit struct{ StyleKey string }
-	if err := database.Raw(`SELECT payload->'data'->'after'->>'style_key' AS style_key FROM infra.outbox WHERE partition_key=? AND topic='glowloom.audit.recorded.v1'`, receipt.ID.String()).Scan(&audit).Error; err != nil || audit.StyleKey != "film" {
+	if err := database.Raw(`SELECT payload->'data'->'after'->>'style_key' AS style_key FROM infra.outbox WHERE partition_key=? AND topic='glowloom.audit.recorded'`, receipt.ID.String()).Scan(&audit).Error; err != nil || audit.StyleKey != "film" {
 		t.Fatal("creation audit omitted selected style", err)
 	}
 }

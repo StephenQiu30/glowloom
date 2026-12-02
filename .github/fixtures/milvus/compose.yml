@@ -10,7 +10,7 @@ services:
       DEPLOY_MODE: STANDALONE
     volumes:
       - milvus-data:/var/lib/milvus
-      - ./deploy/milvus/embed-etcd.yaml:/milvus/configs/embed-etcd.yaml:ro
+      - ./embed-etcd.yaml:/milvus/configs/embed-etcd.yaml:ro
     ports:
       - "127.0.0.1:${GLOWLOOM_MILVUS_PORT:-19530}:19530"
     healthcheck:

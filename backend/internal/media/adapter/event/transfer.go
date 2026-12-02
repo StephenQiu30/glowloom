@@ -16,7 +16,7 @@ import (
 )
 
 // TransferTopic carries only permanent media-owner transfer command identities.
-const TransferTopic = "glowloom.media.transfer_command.v1"
+const TransferTopic = "glowloom.media.transfer_command"
 
 // TransferInbox owns durable acknowledgement around external delivery.
 type TransferInbox interface {

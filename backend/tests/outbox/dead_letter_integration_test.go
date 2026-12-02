@@ -29,7 +29,7 @@ func TestOutboxDeadLetterReplayIsAuditedAndUpdatesLatestFailure(t *testing.T) {
 
 	eventID, operatorID := uuid.New(), uuid.New()
 	createdAt := time.Now().UTC().Truncate(time.Microsecond)
-	topic := "glowloom.credit.dead_letter_test.v1"
+	topic := "glowloom.credit.dead_letter_test"
 	payload, err := json.Marshal(map[string]string{"event_id": eventID.String(), "event_type": topic})
 	if err != nil {
 		t.Fatalf("encode test event: %v", err)

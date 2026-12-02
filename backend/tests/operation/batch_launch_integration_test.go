@@ -187,7 +187,7 @@ func TestBatchLaunchProviderSlotReleasesWithTerminalSettlement(t *testing.T) {
 	var finishedEvents int64
 	if err := database.Raw(`
 		SELECT count(*) FROM infra.outbox
-		WHERE topic = 'glowloom.batch.finished.v1'
+		WHERE topic = 'glowloom.batch.finished'
 		  AND payload->'data'->>'batch_id' = ?
 	`, completedBatchID.String()).Scan(&finishedEvents).Error; err != nil || finishedEvents != 1 {
 		t.Fatalf("batch finished events = %d, %v", finishedEvents, err)
@@ -195,7 +195,7 @@ func TestBatchLaunchProviderSlotReleasesWithTerminalSettlement(t *testing.T) {
 	var eventRow struct{ Payload []byte }
 	if err := database.Raw(`
 		SELECT payload FROM infra.outbox
-		WHERE topic = 'glowloom.batch.finished.v1'
+		WHERE topic = 'glowloom.batch.finished'
 		  AND payload->'data'->>'batch_id' = ?
 	`, completedBatchID.String()).Scan(&eventRow).Error; err != nil {
 		t.Fatal(err)

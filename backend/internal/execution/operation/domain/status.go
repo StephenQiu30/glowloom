@@ -16,8 +16,8 @@ var (
 // Status is the persisted lifecycle state of a generation operation.
 type Status string
 
-// StatusChangedTopic identifies the versioned status event published by Operation.
-const StatusChangedTopic = "glowloom.operation.status_changed.v1"
+// StatusChangedTopic identifies the status event published by Operation.
+const StatusChangedTopic = "glowloom.operation.status_changed"
 
 // Operation status values match the persisted operation lifecycle.
 const (

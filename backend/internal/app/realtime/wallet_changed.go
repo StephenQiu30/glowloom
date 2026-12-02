@@ -11,7 +11,7 @@ import (
 )
 
 // WalletChangedTopic carries committed changes to the spendable AI wallet.
-const WalletChangedTopic = "glowloom.ai.wallet_changed.v1"
+const WalletChangedTopic = "glowloom.ai.wallet_changed"
 
 func walletChanged(record inbox.Record) (realtime.Event, error) {
 	var fact struct {

@@ -108,7 +108,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 		switch event.Topic {
 		case workspacesource.ProjectChangedTopic:
 			changeID = event.ID
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			auditID = event.ID
 		default:
 			t.Fatalf("unexpected project Outbox topic %q", event.Topic)
@@ -265,7 +265,7 @@ func TestProjectCreateAndUpdateReachSSEThroughRelay(t *testing.T) {
 		switch event.Topic {
 		case workspacesource.ProjectChangedTopic:
 			updateChangeID = event.ID
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			updateAuditID = event.ID
 		default:
 			t.Fatalf("unexpected project update Outbox topic %q", event.Topic)

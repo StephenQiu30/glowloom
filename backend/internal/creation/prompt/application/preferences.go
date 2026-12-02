@@ -127,7 +127,7 @@ func (p *Preferences) Save(ctx context.Context, actor Actor, input SaveInput) (d
 	eventID := uuid.New()
 	hash := sha256.Sum256([]byte(input.Content))
 	payload, err := json.Marshal(map[string]any{
-		"event_id": eventID, "event_type": "glowloom.audit.recorded.v1", "occurred_at": occurredAt, "org_id": actor.OrgID,
+		"event_id": eventID, "event_type": "glowloom.audit.recorded", "occurred_at": occurredAt, "org_id": actor.OrgID,
 		"actor": map[string]any{"kind": "user", "id": actor.ID}, "aggregate": map[string]any{"type": "audit", "id": eventID},
 		"data": map[string]any{"action": "prompt.customization_saved", "object": map[string]any{"type": "prompt_customization", "id": customization.ID},
 			"request_id": input.RequestID, "before": map[string]any{"revision": input.ExpectedRevision},

@@ -1,7 +1,9 @@
 package http
 
 import (
+	"context"
 	"crypto/subtle"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,21 +17,27 @@ import (
 
 // Monitor owns a private registry for one process. Labels never contain user input or IDs.
 type Monitor struct {
-	registry *prometheus.Registry
-	duration *prometheus.HistogramVec
-	probe    *prometheus.GaugeVec
-	backlog  *prometheus.GaugeVec
-	rejected *prometheus.CounterVec
+	registry    *prometheus.Registry
+	unconfirmed prometheus.Counter
+	pending     prometheus.Gauge
+	oldest      prometheus.Gauge
+	duration    *prometheus.HistogramVec
+	probe       *prometheus.GaugeVec
+	backlog     *prometheus.GaugeVec
+	rejected    *prometheus.CounterVec
 }
 
 // NewMonitor registers the Go runtime, process and bounded diagnostic signals.
 func NewMonitor() *Monitor {
 	m := &Monitor{registry: prometheus.NewRegistry(),
-		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "glowloom_http_request_duration_seconds", Help: "Completed API requests grouped by route template and status class."}, []string{"route", "status_class"}),
-		probe:    prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "glowloom_log_probe_timestamp_seconds", Help: "Last end-to-end probe observed in the investigation index."}, []string{"source"}),
-		backlog:  prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "glowloom_log_projection_backlog", Help: "Whether the diagnostics reader has a full pending batch or a read error."}, []string{"source"}),
-		rejected: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "glowloom_log_rejected_total", Help: "Invalid diagnostic projections rejected by the reader."}, []string{"source"})}
-	m.registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), m.duration, m.probe, m.backlog, m.rejected)
+		unconfirmed: prometheus.NewCounter(prometheus.CounterOpts{Name: "glowloom_log_unconfirmed_total", Help: "Backend request events dropped or not acknowledged by Kafka."}),
+		pending:     prometheus.NewGauge(prometheus.GaugeOpts{Name: "glowloom_outbox_pending", Help: "Unpublished business events awaiting delivery."}),
+		oldest:      prometheus.NewGauge(prometheus.GaugeOpts{Name: "glowloom_outbox_oldest_seconds", Help: "Age of the oldest pending business event."}),
+		duration:    prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "glowloom_http_request_duration_seconds", Help: "Completed API requests grouped by route template and status class."}, []string{"route", "status_class"}),
+		probe:       prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "glowloom_log_probe_timestamp_seconds", Help: "Timestamp of the last source event observed in the investigation index."}, []string{"source"}),
+		backlog:     prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "glowloom_log_projection_backlog", Help: "Whether indexing failed or the last indexed request was delayed by over one minute."}, []string{"source"}),
+		rejected:    prometheus.NewCounterVec(prometheus.CounterOpts{Name: "glowloom_log_rejected_total", Help: "Invalid diagnostic projections rejected by the reader."}, []string{"source"})}
+	m.registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}), m.unconfirmed, m.pending, m.oldest, m.duration, m.probe, m.backlog, m.rejected)
 	return m
 }
 
@@ -75,3 +83,29 @@ func (m *Monitor) Handler(token string) http.Handler {
 		scrape.ServeHTTP(w, r)
 	})
 }
+
+// ObserveOutbox samples the delivery backlog outside requests and reports unknown on database failure.
+func (m *Monitor) ObserveOutbox(ctx context.Context, read func(context.Context) (int64, float64, error)) {
+	tick := time.NewTicker(15 * time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+		count, oldest, err := read(limited)
+		cancel()
+		if err != nil {
+			m.pending.Set(math.NaN())
+			m.oldest.Set(math.NaN())
+		} else {
+			m.pending.Set(float64(count))
+			m.oldest.Set(oldest)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// DeliveryUnconfirmed counts a failed best-effort backend publication, even during an outage.
+func (m *Monitor) DeliveryUnconfirmed() { m.unconfirmed.Inc() }

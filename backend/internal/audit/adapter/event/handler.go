@@ -17,7 +17,7 @@ type ProcessedStore interface {
 	ProcessOnce(context.Context, string, string, func(context.Context, *gorm.DB) error) (bool, error)
 }
 
-// Handler handles only audit.recorded.v1 events.
+// Handler handles only audit.recorded events.
 type Handler struct {
 	processed ProcessedStore
 	parser    *application.Parser

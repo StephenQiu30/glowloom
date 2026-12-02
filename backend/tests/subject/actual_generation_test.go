@@ -209,7 +209,7 @@ func TestActualSubjectDraftQuoteConfirmationAndWorkerSigning(t *testing.T) {
 		t.Fatal("durable operation confirmer", stored.Status, err)
 	}
 	var events, held int64
-	if err := f.runtime.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key=? AND topic='glowloom.operation.confirmed.v1'`, f.project.String()).Scan(&events).Error; err != nil || events != 1 {
+	if err := f.runtime.Raw(`SELECT count(*) FROM infra.outbox WHERE partition_key=? AND topic='glowloom.operation.confirmed'`, f.project.String()).Scan(&events).Error; err != nil || events != 1 {
 		t.Fatal("confirmation outbox not committed", events, err)
 	}
 	if err := f.runtime.Raw(`SELECT count(*) FROM billing.reservation WHERE operation_id=? AND status='held'`, f.quote.OperationID).Scan(&held).Error; err != nil || held != 1 {

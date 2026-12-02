@@ -73,20 +73,20 @@ func TestWalletReservationPendingFreezeRequiresExactDurableOperationIntent(t *te
 					return tx.Exec(`UPDATE billing.credit_command SET status='failed' WHERE id=?`, receipt.ID).Error
 				}
 				if scenario == "no_outbox" {
-					return tx.Exec(`DELETE FROM infra.outbox WHERE topic='glowloom.billing.command.v1' AND payload->>'command_id'=?`, receipt.ID.String()).Error
+					return tx.Exec(`DELETE FROM infra.outbox WHERE topic='glowloom.billing.command' AND payload->>'command_id'=?`, receipt.ID.String()).Error
 				}
 				if scenario == "wrong_event_scope" || scenario == "wrong_event_type" || scenario == "wrong_event_identity" || scenario == "wrong_partition" {
-					if err := tx.Exec(`DELETE FROM infra.outbox WHERE topic='glowloom.billing.command.v1' AND payload->>'command_id'=?`, receipt.ID.String()).Error; err != nil {
+					if err := tx.Exec(`DELETE FROM infra.outbox WHERE topic='glowloom.billing.command' AND payload->>'command_id'=?`, receipt.ID.String()).Error; err != nil {
 						return err
 					}
 					eventID := uuid.New()
-					payload := map[string]any{"event_id": eventID, "event_type": "glowloom.billing.command.v1", "command_id": receipt.ID, "scope_id": scope, "occurred_at": time.Now().UTC()}
+					payload := map[string]any{"event_id": eventID, "event_type": "glowloom.billing.command", "command_id": receipt.ID, "scope_id": scope, "occurred_at": time.Now().UTC()}
 					partition := scope
 					switch scenario {
 					case "wrong_event_scope":
 						payload["scope_id"] = other.ScopeID
 					case "wrong_event_type":
-						payload["event_type"] = "glowloom.billing.command_result.v1"
+						payload["event_type"] = "glowloom.billing.command_result"
 					case "wrong_event_identity":
 						payload["event_id"] = uuid.New()
 					case "wrong_partition":
@@ -96,7 +96,7 @@ func TestWalletReservationPendingFreezeRequiresExactDurableOperationIntent(t *te
 					if err != nil {
 						return err
 					}
-					return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,'glowloom.billing.command.v1',?,?::jsonb)`, eventID, partition, string(raw)).Error
+					return tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,'glowloom.billing.command',?,?::jsonb)`, eventID, partition, string(raw)).Error
 				}
 				return nil
 			})

@@ -1,5 +1,5 @@
 {
-  "collectionName": "project_evidence_v1",
+  "collectionName": "project_evidence",
   "schema": {
     "autoId": false,
     "enableDynamicField": false,

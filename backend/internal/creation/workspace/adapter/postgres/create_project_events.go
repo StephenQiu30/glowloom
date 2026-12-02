@@ -164,7 +164,7 @@ func validProjectCreatedEvents(actor identityapp.Principal, project domain.Proje
 				return false
 			}
 			changedAt = envelope.OccurredAt
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			var data projectCreatedAuditData
 			if envelope.Aggregate.Type != "audit" || envelope.Aggregate.ID != event.ID ||
 				envelope.Aggregate.Revision != nil || !decodeProjectEvent(envelope.Data, &data) ||
@@ -209,7 +209,7 @@ func validProjectCreatedEvents(actor identityapp.Principal, project domain.Proje
 		}
 	}
 	return seen[workspacesource.ProjectChangedTopic] &&
-		seen["glowloom.audit.recorded.v1"] && changedAt.Equal(auditedAt)
+		seen["glowloom.audit.recorded"] && changedAt.Equal(auditedAt)
 }
 
 func decodeProjectEvent[T any](payload json.RawMessage, target *T) bool {

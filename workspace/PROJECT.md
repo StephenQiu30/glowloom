@@ -52,6 +52,9 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 - 默认本地工程验证不发起真实收费生成；fixture、协议握手或页面成功不能代替真实供应商验收。模型可用性以实际配置和适配能力为准。
 - 跨服务 RPC 的唯一协议真源位于 `backend/api/proto/glowloom/{canvas,agent}/runtime.proto`，经 Buf 生成 Go 合同至 `backend/internal/gen/`，并通过 Compose `additional_contexts` 注入 `canvas/` 与 `agent/` 构建上下文。
 - `docker-compose.yml` 是部署基础配置；完成数据库结构核验后的 `docker compose up -d --build --wait` 统一启动 5 个应用服务：`frontend`（`http://localhost:1122`）、`backend`（`http://127.0.0.1:1123`，单进程 `--role=all`）、`canvas`（内部 gRPC `4402` / 健康 `4400`）、`agent`（内部 gRPC `4402` / 健康 `4401`）与 `workspace`（`http://localhost:1130/docs`）。前端使用 Next.js standalone 镜像经 `backend:18080` 访问业务后端；`agent` 与 `canvas` 不发布宿主端口，Go 与 Agent 不设置相互 `service_healthy` 等待。复用既有 PostgreSQL、Redis、Kafka、对象存储，不创建依赖栈。当前源码与 Compose 采用此拓扑；已有库的结构核验在启动前独立完成。
+
+诊断事件通过现有 Kafka 传输，由 Go 写入 `log_center` 并为管理端提供授权查询。项目语义检索连接环境负责人维护的 Milvus，应用 Compose 仅传递运行地址及令牌。参见[日志设计](content/design/52-管理后台日志服务中心设计.md#log-pipeline)与[向量集合初始化](content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)。
+
 - 本地开发可显式叠加 `docker-compose.dev.yml` 使用 Compose Watch。前端用 Next.js 开发服务器同步页面源码和静态文件。Go、Agent、画布协作由 Compose 分别重建并替换容器。开发镜像使用独立标签，沿用基础配置的端口、健康检查和宿主依赖。
 - API 生成使用上述 package.json 命令组织标准工具；其他检查使用现有工具直接命令，不新增 shell 脚本或 Makefile。
 

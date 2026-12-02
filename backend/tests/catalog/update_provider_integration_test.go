@@ -93,7 +93,7 @@ func TestUpdateProviderCommitsEventsAndRejectsStaleAdminOnLocalPostgres(t *testi
 	var auditCount, changedCount int
 	for _, event := range events {
 		switch event.Topic {
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			auditCount++
 			audit, err := auditapp.NewRecordedActionParser().Parse(inbox.Record{
 				Topic: event.Topic, Key: []byte(event.PartitionKey), Value: event.Payload,
@@ -101,7 +101,7 @@ func TestUpdateProviderCommitsEventsAndRejectsStaleAdminOnLocalPostgres(t *testi
 			if err != nil || audit.Action != "provider.updated" || audit.ObjectID != provider.ID.String() {
 				t.Fatalf("provider update audit %+v: %v", audit, err)
 			}
-		case "glowloom.catalog.provider_changed.v1":
+		case "glowloom.catalog.provider_changed":
 			changedCount++
 		default:
 			t.Fatalf("unexpected provider event %q", event.Topic)
@@ -130,7 +130,7 @@ func TestUpdateProviderCommitsEventsAndRejectsStaleAdminOnLocalPostgres(t *testi
 	if err := conn.DB.WithContext(ctx).Exec(fmt.Sprintf(`
 		CREATE FUNCTION reject_provider_update_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-		  IF NEW.topic = 'glowloom.audit.recorded.v1' AND NEW.partition_key = '%s' THEN RAISE EXCEPTION 'reject provider update audit'; END IF;
+		  IF NEW.topic = 'glowloom.audit.recorded' AND NEW.partition_key = '%s' THEN RAISE EXCEPTION 'reject provider update audit'; END IF;
 		  RETURN NEW;
 		END $$
 	`, actor.OrgID.String())).Error; err != nil {

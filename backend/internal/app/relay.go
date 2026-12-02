@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/kafkaconn"
 
 	"go.uber.org/zap"
 
@@ -25,21 +28,42 @@ type relayRuntime struct {
 
 // RunRelay publishes Outbox rows, consumes projections, and starts confirmed workflows.
 func RunRelay(ctx context.Context, cfg config.Config, logger *zap.Logger) error {
-	runtime, cleanup, err := initializeRelay(ctx, cfg, logger)
-	if err != nil {
-		return fmt.Errorf("initialize relay: %w", err)
-	}
-	defer cleanup()
-	groups := []string{realtimeConsumerGroup, auditConsumerGroup}
-	logger.Info("relay running", zap.Strings("consumer_groups", groups))
-	return RunWithHealth(ctx, "relay", cfg.RelayHealthAddr, logger, func(runCtx context.Context) error {
-		loops := []relayLoop{
-			{"outbox", runtime.outbox.Run},
-			{"realtime", runtime.realtime.Run},
-			{"audit", runtime.audit.Run},
-		}
-		return runRelayLoops(runCtx, loops)
+	return RunWithHealth(ctx, "relay", cfg.RelayHealthAddr, logger, func(ctx context.Context) error {
+		return reconnectRelay(ctx, logger, func(ctx context.Context) error {
+			runtime, cleanup, err := initializeRelay(ctx, cfg, logger)
+			if err != nil {
+				return fmt.Errorf("initialize relay: %w", err)
+			}
+			defer cleanup()
+			logger.Info("relay running", zap.Strings("consumer_groups", []string{realtimeConsumerGroup, auditConsumerGroup}))
+			return runRelayLoops(ctx, []relayLoop{{"outbox", runtime.outbox.Run}, {"realtime", runtime.realtime.Run}, {"audit", runtime.audit.Run}})
+		})
 	})
+}
+
+func reconnectRelay(ctx context.Context, logger *zap.Logger, run func(context.Context) error) error {
+	delay := time.Second
+	for ctx.Err() == nil {
+		started := time.Now()
+		err := run(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !errors.Is(err, kafkaconn.ErrUnavailable) {
+			return err
+		}
+		if time.Since(started) > time.Minute {
+			delay = time.Second
+		}
+		logger.Warn("Kafka relay reconnecting", zap.Duration("retry_in", delay), zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay):
+		}
+		delay = min(30*time.Second, delay*2)
+	}
+	return nil
 }
 
 type relayLoop struct {

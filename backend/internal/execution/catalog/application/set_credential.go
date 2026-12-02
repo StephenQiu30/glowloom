@@ -20,8 +20,8 @@ import (
 )
 
 const (
-	credentialChangedTopic = "glowloom.catalog.credential_changed.v1"
-	auditTopic             = "glowloom.audit.recorded.v1"
+	credentialChangedTopic = "glowloom.catalog.credential_changed"
+	auditTopic             = "glowloom.audit.recorded"
 )
 
 // ErrInvalidSetCredential means the command input or committed result is invalid.

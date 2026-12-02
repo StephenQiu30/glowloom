@@ -18,7 +18,7 @@ import (
 )
 
 // TransferTopic identifies media-owned permanent commands, never paid operations.
-const TransferTopic = "glowloom.media.transfer_command.v1"
+const TransferTopic = "glowloom.media.transfer_command"
 
 func recordTransferCommand(tx *gorm.DB, actor application.Actor, key uuid.UUID, hash string, action, emit application.TransferAction, emitEvent bool, job domain.TransferJob) error {
 	response, err := json.Marshal(job)

@@ -3,7 +3,7 @@ package application
 import "github.com/google/uuid"
 
 // VoiceTopic contains only durable job identifiers, never keys or audio bytes.
-const VoiceTopic = "glowloom.subject.voice.requested.v1"
+const VoiceTopic = "glowloom.subject.voice.requested"
 
 // VoiceDelivery proves one committed original or recovery-only delivery.
 type VoiceDelivery struct {

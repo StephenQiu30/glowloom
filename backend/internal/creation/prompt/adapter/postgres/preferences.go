@@ -110,7 +110,7 @@ func (s *Store) SaveCustomization(ctx context.Context, actor application.Actor, 
 		if result.RowsAffected != 1 {
 			return application.ErrRevisionConflict
 		}
-		if err := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, event.ID, "glowloom.audit.recorded.v1", actor.OrgID.String(), string(event.Payload)).Error; err != nil {
+		if err := tx.Exec(`INSERT INTO infra.outbox(id,topic,partition_key,payload) VALUES(?,?,?,?::jsonb)`, event.ID, "glowloom.audit.recorded", actor.OrgID.String(), string(event.Payload)).Error; err != nil {
 			return fmt.Errorf("record prompt preference audit: %w", err)
 		}
 		return recordPreference(tx, actor.ID, input.IdempotencyKey, fingerprint, saved)

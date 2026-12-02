@@ -5,14 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"strings"
 
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 var (
+	// ErrUnavailable identifies a transient broker outage at the Kafka boundary.
+	ErrUnavailable = errors.New("broker unavailable")
 	// ErrBrokersRequired means no Kafka seed broker is configured.
 	ErrBrokersRequired = errors.New("GLOWLOOM_KAFKA_BROKERS is required")
 	// ErrInvalidBrokers means the broker list is not comma-separated host:port addresses.
@@ -25,7 +29,7 @@ type Connection struct {
 }
 
 // Open creates a client from comma-separated broker addresses. Ping confirms reachability.
-func Open(brokers string) (*Connection, error) {
+func Open(brokers string, options ...kgo.Opt) (*Connection, error) {
 	if strings.TrimSpace(brokers) == "" {
 		return nil, ErrBrokersRequired
 	}
@@ -42,7 +46,8 @@ func Open(brokers string) (*Connection, error) {
 		}
 		seeds[i] = seed
 	}
-	client, err := kgo.NewClient(kgo.SeedBrokers(seeds...), kgo.ClientID("glowloom-backend"))
+	opts := []kgo.Opt{kgo.SeedBrokers(seeds...), kgo.ClientID("glowloom-backend")}
+	client, err := kgo.NewClient(append(opts, options...)...)
 	if err != nil {
 		return nil, fmt.Errorf("create Kafka client: %w", err)
 	}
@@ -52,7 +57,7 @@ func Open(brokers string) (*Connection, error) {
 // Ping sends a broker metadata request without creating topics or writing records.
 func (c *Connection) Ping(ctx context.Context) error {
 	if err := c.Client.Ping(ctx); err != nil {
-		return fmt.Errorf("ping Kafka: %w", err)
+		return fmt.Errorf("ping Kafka: %w", BrokerError(err))
 	}
 	return nil
 }
@@ -60,4 +65,18 @@ func (c *Connection) Ping(ctx context.Context) error {
 // Close stops the Kafka client and releases its resources.
 func (c *Connection) Close() {
 	c.Client.Close()
+}
+
+// BrokerError preserves permanent authorization and configuration failures.
+func BrokerError(err error) error {
+	var transport net.Error
+	switch {
+	case errors.Is(err, kerr.IllegalGeneration), errors.Is(err, kerr.UnknownMemberID), errors.Is(err, kerr.RebalanceInProgress),
+		errors.Is(err, kerr.FencedMemberEpoch), errors.Is(err, kerr.StaleMemberEpoch):
+		return errors.Join(ErrUnavailable, err)
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &transport) || kerr.IsRetriable(err) {
+		return errors.Join(ErrUnavailable, err)
+	}
+	return err
 }

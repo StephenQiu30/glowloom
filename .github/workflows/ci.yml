@@ -54,6 +54,7 @@ jobs:
           --health-retries 10
     env:
       GLOWLOOM_TEST_MILVUS_ORIGIN: http://127.0.0.1:19530
+      GLOWLOOM_TEST_LOG_KAFKA_BROKERS: 127.0.0.1:9092
       GLOWLOOM_TEST_ANALYTICS_DSN: postgres://postgres@127.0.0.1:5432/glowloom_logs_ci?sslmode=disable
       # Metadata and worker-recovery tests share this isolated local COS protocol fixture.
       GLOWLOOM_OBJECT_STORAGE_CONFIG: >-
@@ -130,11 +131,13 @@ jobs:
           pnpm test
       - name: Install media probe tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Prepare the isolated diagnostics topic
+        run: docker exec ${{ job.services.kafka.id }} /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
       - name: Start the isolated Milvus evidence index
         working-directory: .
         run: |
-          docker compose -f docker-compose.rag.yml up -d --wait --wait-timeout 150
-          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" deploy/milvus/provision.sh
+          docker compose -f .github/fixtures/milvus/compose.yml up -d --wait --wait-timeout 150
+          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" backend/db/milvus/provision.sh
       - name: Initialize isolated test databases
         run: |
           admin_dsn='postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable'
@@ -221,6 +224,7 @@ jobs:
               and any(.[]; .Action=="pass" and .Test=="TestEditorUploadRecoveryIsPrivateAndReauthorized")
               and any(.[]; .Action=="pass" and .Test=="TestLegacyBibleLocationPreservesLongNameHashAndDraftReference")
               and any(.[]; .Action=="pass" and .Test=="TestProjectRAGIndexesSearchesAndFencesOriginalReceipts")
+              and any(.[]; .Action=="pass" and .Test=="TestKafkaRequestLookupAfterIndexRecovery")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts")
               and any(.[]; .Action=="pass" and .Test=="TestProjectTextWithdrawalFiltersAgentHistoryAndLiveEvents")
           ' "$race_log" > /dev/null || {

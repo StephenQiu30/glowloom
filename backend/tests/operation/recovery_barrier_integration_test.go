@@ -91,7 +91,7 @@ func TestRecoverHTTPPreservesOriginalOperationAndReceipt(t *testing.T) {
 	require.Equal(t, 202, replay.Code)
 	require.JSONEq(t, res.Body.String(), replay.Body.String())
 	var count int64
-	require.NoError(t, db.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.workflow.control_requested.v1' AND payload->'aggregate'->>'id'=?`, id.String()).Scan(&count).Error)
+	require.NoError(t, db.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.workflow.control_requested' AND payload->'aggregate'->>'id'=?`, id.String()).Scan(&count).Error)
 	require.Equal(t, int64(1), count)
 	detail := publicOperationRequest(t, router, "GET", "/api/operations/"+id.String()+"?project_id="+pid.String(), "", "")
 	require.Equal(t, 200, detail.Code)

@@ -164,9 +164,9 @@ func appendWorkflowTerminalEvent(tx *gorm.DB, row workflowTransitionRow, input a
 	var topic string
 	switch input.To {
 	case domain.StatusCompleted:
-		topic = "glowloom.operation.completed.v1"
+		topic = "glowloom.operation.completed"
 	case domain.StatusFailed:
-		topic = "glowloom.operation.failed.v1"
+		topic = "glowloom.operation.failed"
 	default:
 		return nil
 	}

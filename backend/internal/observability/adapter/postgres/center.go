@@ -26,7 +26,7 @@ type Center struct {
 
 // NewCenter binds the read model to its deployment environment and clock.
 func NewCenter(db *gorm.DB, env string, clock func() time.Time) *Center {
-	return &Center{db: db, env: env, clock: clock, mode: "legacy"}
+	return &Center{db: db, env: env, clock: clock, mode: "kafka"}
 }
 
 // SetMode configures the displayed collection state without changing access to historical events.

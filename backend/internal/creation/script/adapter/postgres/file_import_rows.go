@@ -163,7 +163,7 @@ func updateImportState(tx *gorm.DB, job scriptapp.ImportJob, owner *uuid.UUID, i
 }
 
 // ImportCommandTopic is the sole new command topic produced by document imports.
-const ImportCommandTopic = "glowloom.script.import_command.v1"
+const ImportCommandTopic = "glowloom.script.import_command"
 
 func recordImportCommand(tx *gorm.DB, actor scriptapp.Actor, key, request uuid.UUID, action, hash string, revision int64, job scriptapp.ImportJob, emit string, now time.Time) error {
 	id := uuid.NewSHA1(key, []byte("script-file-import/"+actor.ID.String()+"/"+emit))
@@ -200,7 +200,7 @@ func recordImportCommand(tx *gorm.DB, actor scriptapp.Actor, key, request uuid.U
 }
 
 func importAudit(tx *gorm.DB, actor scriptapp.Actor, key, request uuid.UUID, action string, job scriptapp.ImportJob, now time.Time) error {
-	const topic = "glowloom.audit.recorded.v1"
+	const topic = "glowloom.audit.recorded"
 	id := uuid.NewSHA1(key, []byte("script-file-import-audit/"+actor.ID.String()+"/"+action))
 	summary := map[string]any{"id": job.ID, "revision": job.Revision, "attempt": job.Attempt, "status": job.Status, "stage": job.Stage, "file_count": len(job.Files), "script_revision": job.LatestScriptRevision}
 	payload, err := json.Marshal(map[string]any{

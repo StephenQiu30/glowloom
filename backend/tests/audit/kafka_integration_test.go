@@ -32,7 +32,7 @@ func TestAuditKafkaRetriesThenCommitsAfterDatabaseWrite(t *testing.T) {
 	if dsn == "" || brokers == "" {
 		t.Skip("set GLOWLOOM_TEST_AUDIT_DB_DSN and GLOWLOOM_TEST_AUDIT_KAFKA_BROKERS with a disposable audit topic")
 	}
-	const topic = "glowloom.audit.recorded.v1"
+	const topic = "glowloom.audit.recorded"
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	conn, err := db.Open(ctx, dsn, noop.NewTracerProvider())

@@ -94,6 +94,22 @@ func TestCredentialTestRecordsCurrentResultAndEventsOnLocalPostgres(t *testing.T
 	if err := service.Record(ctx, first); err != nil {
 		t.Fatalf("replay credential test: %v", err)
 	}
+	// A persisted pair may have different event IDs from a newly constructed pair.
+	// Replay must recognize the original audit receipt without reissuing either event.
+	for _, topic := range []string{"glowloom.catalog.credential_changed", "glowloom.audit.recorded"} {
+		id := uuid.New()
+		updated := conn.DB.WithContext(ctx).Exec(`UPDATE infra.outbox SET id=?,
+			payload=jsonb_set(CASE WHEN payload->'aggregate'->>'type'='audit'
+			  THEN jsonb_set(payload,'{aggregate,id}',to_jsonb(?::text)) ELSE payload END,
+			  '{event_id}',to_jsonb(?::text))
+			WHERE topic=? AND partition_key=?`, id, id.String(), id.String(), topic, actor.OrgID.String())
+		if updated.Error != nil || updated.RowsAffected != 1 {
+			t.Fatalf("prepare stored event on %s: rows=%d err=%v", topic, updated.RowsAffected, updated.Error)
+		}
+	}
+	if err := service.Record(ctx, first); err != nil {
+		t.Fatalf("replay persisted credential test: %v", err)
+	}
 	active, err := store.FindActiveCredential(ctx, provider.ID)
 	if err != nil || active.LastTestResult != domain.TestOK || !active.LastTestedAt.Equal(first.TestedAt) {
 		t.Fatalf("wrong saved result: %+v error %v", active, err)
@@ -115,7 +131,7 @@ func TestCredentialTestRecordsCurrentResultAndEventsOnLocalPostgres(t *testing.T
 			t.Fatal("credential test outbox contains sealed credential material")
 		}
 		switch event.Topic {
-		case "glowloom.catalog.credential_test_requested.v1":
+		case "glowloom.catalog.credential_test_requested":
 			var payload struct {
 				Data struct {
 					TestID       uuid.UUID `json:"test_id"`
@@ -127,7 +143,7 @@ func TestCredentialTestRecordsCurrentResultAndEventsOnLocalPostgres(t *testing.T
 				t.Fatal("invalid accepted test request", err)
 			}
 			sawRequest = true
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			audit, err := auditapp.NewRecordedActionParser().Parse(inbox.Record{
 				Topic: event.Topic, Key: []byte(event.PartitionKey), Value: event.Payload,
 			})
@@ -153,7 +169,7 @@ func TestCredentialTestRecordsCurrentResultAndEventsOnLocalPostgres(t *testing.T
 				t.Fatalf("test audit accepted credential material: %v", err)
 			}
 			sawAudit = true
-		case "glowloom.catalog.credential_changed.v1":
+		case "glowloom.catalog.credential_changed":
 			var payload struct {
 				Data struct {
 					Result string `json:"result"`
@@ -182,7 +198,7 @@ func TestCredentialTestRecordsCurrentResultAndEventsOnLocalPostgres(t *testing.T
 	if err := conn.DB.WithContext(ctx).Exec(`
 		CREATE FUNCTION reject_test_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-		  IF NEW.topic = 'glowloom.audit.recorded.v1' THEN RAISE EXCEPTION 'reject test audit'; END IF;
+		  IF NEW.topic = 'glowloom.audit.recorded' THEN RAISE EXCEPTION 'reject test audit'; END IF;
 		  RETURN NEW;
 		END $$
 	`).Error; err != nil {

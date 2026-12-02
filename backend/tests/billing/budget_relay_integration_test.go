@@ -21,7 +21,7 @@ import (
 	pgoutbox "github.com/StephenQiu30/glowloom-server/backend/internal/platform/outbox/postgres"
 )
 
-const budgetLowTopic = "glowloom.billing.budget_low.v1"
+const budgetLowTopic = "glowloom.billing.budget_low"
 
 func TestBudgetThresholdEventReachesKafkaThroughOutboxRelay(t *testing.T) {
 	dsn := os.Getenv("GLOWLOOM_TEST_BILLING_RELAY_DB_DSN")

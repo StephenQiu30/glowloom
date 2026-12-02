@@ -144,7 +144,9 @@ func provideKafka(ctx context.Context, cfg config.Config) (*kafkaconn.Connection
 	if err != nil {
 		return nil, nil, fmt.Errorf("configure relay Kafka: %w", err)
 	}
-	if err := conn.Ping(ctx); err != nil {
+	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := conn.Ping(probe); err != nil {
 		conn.Close()
 		return nil, nil, fmt.Errorf("connect relay Kafka: %w", err)
 	}
@@ -164,7 +166,7 @@ func provideRelayRuntime(ctx context.Context, cfg config.Config, dbConn *db.Conn
 		return nil, nil, fmt.Errorf("configure relay realtime consumer: %w", err)
 	}
 	auditConsumer, err := kafkainbox.NewConsumer(cfg.KafkaBrokers, auditConsumerGroup,
-		[]string{"glowloom.audit.recorded.v1"},
+		[]string{"glowloom.audit.recorded"},
 		auditevent.NewHandler(processed, auditapp.NewRecordedActionParser()))
 	if err != nil {
 		realtimeConsumer.Close()

@@ -127,14 +127,18 @@ func provideAPIServer(ctx context.Context, cfg config.Config, logger *zap.Logger
 	}
 	runtimeCtx, stopRouter := context.WithCancel(ctx)
 	var agentControls sync.WaitGroup
+	var routes *businessRoutes
 	stopRuntimes := func() {
 		stopRouter()
 		agentControls.Wait()
+		if routes != nil {
+			routes.waitDiagnostics()
+		}
 		_ = analysisConn.Close()
 		_ = logConn.Close()
 		stopStorageRuntime()
 	}
-	routes, err := newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
+	routes, err = newBusinessRouter(logger, ready, tracerProvider, cfg, dbConn.DB, logConn.DB, analysisConn.DB, storage, sessions, runtimeCtx)
 	if err != nil {
 		stopRuntimes()
 		return nil, nil, err

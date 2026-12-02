@@ -25,9 +25,9 @@ func TestOperationStatusReplayPreservesIDsAndIgnoresNotificationMetadata(t *test
 	handler := realtimewire.NewHandler(store, sink)
 	eventID, projectID, operationID := strings.ToUpper(uuid.NewString()), strings.ToUpper(uuid.NewString()), uuid.NewString()
 	record := inbox.Record{
-		Topic: "glowloom.operation.status_changed.v1",
+		Topic: "glowloom.operation.status_changed",
 		Key:   []byte(projectID),
-		Value: []byte(`{"event_id":"` + eventID + `","event_type":"glowloom.operation.status_changed.v1","project_id":"` + projectID + `","occurred_at":false,"recipient_id":17,"aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","status":"submitted","progress":null}}`),
+		Value: []byte(`{"event_id":"` + eventID + `","event_type":"glowloom.operation.status_changed","project_id":"` + projectID + `","occurred_at":false,"recipient_id":17,"aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","status":"submitted","progress":null}}`),
 	}
 	if err := handler.Handle(t.Context(), record); err != nil {
 		t.Fatalf("project operation status: %v", err)
@@ -72,9 +72,9 @@ func TestOperationStatusEventRetriesAndDeduplicates(t *testing.T) {
 	handler := realtimewire.NewHandler(store, sink)
 	eventID, projectID, operationID, targetID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	record := inbox.Record{
-		Topic: "glowloom.operation.status_changed.v1",
+		Topic: "glowloom.operation.status_changed",
 		Key:   []byte(projectID),
-		Value: []byte(`{"event_id":"` + eventID + `","event_type":"glowloom.operation.status_changed.v1","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","target_id":"` + targetID + `","status":"submitted"}}`),
+		Value: []byte(`{"event_id":"` + eventID + `","event_type":"glowloom.operation.status_changed","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + operationID + `"},"data":{"target_type":"shot_frame","target_id":"` + targetID + `","status":"submitted"}}`),
 	}
 	if err := handler.Handle(t.Context(), record); !errors.Is(err, sink.err) {
 		t.Fatalf("first attempt = %v, want Redis error", err)
@@ -104,9 +104,9 @@ func TestOperationStatusRejectsMismatchedRouting(t *testing.T) {
 	handler := realtimewire.NewHandler(store, sink)
 	projectID := uuid.NewString()
 	record := inbox.Record{
-		Topic: "glowloom.operation.status_changed.v1",
+		Topic: "glowloom.operation.status_changed",
 		Key:   []byte(uuid.NewString()),
-		Value: []byte(`{"event_id":"` + uuid.NewString() + `","event_type":"glowloom.operation.status_changed.v1","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + uuid.NewString() + `"},"data":{"target_type":"shot_frame","status":"submitted"}}`),
+		Value: []byte(`{"event_id":"` + uuid.NewString() + `","event_type":"glowloom.operation.status_changed","project_id":"` + projectID + `","aggregate":{"type":"operation","id":"` + uuid.NewString() + `"},"data":{"target_type":"shot_frame","status":"submitted"}}`),
 	}
 	if err := handler.Handle(t.Context(), record); !errors.Is(err, realtime.ErrInvalidEvent) {
 		t.Fatalf("mismatched project key = %v", err)

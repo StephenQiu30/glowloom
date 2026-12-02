@@ -41,7 +41,7 @@ cd glowloom
 
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
-1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。启用项目语义检索时另配 Milvus。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
+1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。启用项目语义检索时由环境负责人自行启动 Milvus，给 Go 配置可访问的 REST 地址及运行令牌。集合初始化使用 `backend/db/milvus/provision.sh`。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
 2. `.env` 中的依赖连接、身份与会话密钥、协作令牌、两个方向独立的 Agent 服务令牌与受限 PostgreSQL DSN，以及独立 API→Media 令牌 `GLOWLOOM_MEDIA_SERVICE_TOKEN`（至少 32 字节可见 ASCII，不含空白，不复用其他凭据）；模型接入另需凭据加密与请求 MAC 密钥。
 3. 与运行版本匹配的 PostgreSQL 结构。空库使用 [schema.sql](backend/db/schema.sql) 初始化。已有库在部署前核对实际结构。
 
@@ -116,6 +116,18 @@ psql "$GLOWLOOM_SCHEMA_DB_DSN" -X --single-transaction -v ON_ERROR_STOP=1 -f bac
 Go 二进制和 Next.js 构建产物均在镜像构建阶段生成，容器启动时直接运行镜像内产物。变更代码、依赖、Dockerfile 或 Compose 配置后，使用上述带 `--build` 的命令更新对应服务。构建会纳入工作区当前源码，包括未提交修改。
 
 </details>
+
+业务 Kafka 主题按领域和事件命名，例如 `glowloom.audit.recorded`。[部署与切换](workspace/content/operations/04-Kafka主题部署与切换.md)
+
+### 管理后台日志
+
+在既有 Kafka 预建主题 `glowloom.<环境>.diagnostics`（本地为 `glowloom.local.diagnostics`），按环境设置复制数、允许的同步副本下限、磁盘配额和保留期。规划七天排障窗口时可使用七天主题保留期，并核对磁盘配额覆盖写入峰值。Go 运行身份需要该主题读写权限及同名加 `.index` 后缀的消费组权限。多副本部署使用同一环境名和消费组。
+
+Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_INGEST_TOKEN`（32～256 字节）。Go 复用 `GLOWLOOM_KAFKA_BROKERS`，将已确认的诊断事件消费到 PostgreSQL 的 `log_center`。在 `/admin/logs` 输入一次请求的 `X-Request-Id` 核对两个来源。来源水位随实际回执更新，空闲来源可显示较早的检查时间。使用 `off` 暂停采集后，保留期内的历史仍可查询。
+
+使用已有 Prometheus 时，可加载 [Go 日志告警规则](backend/observability/alerts.yaml)。在私有指标端点用 `glowloom_outbox_pending` 和 `glowloom_outbox_oldest_seconds` 查看待发量和最早等待时长。
+
+已在 Kafka 确认的事件可在保留期内重读；内存缓冲中的普通诊断可能在异常退出时丢失。业务受理与扣费仍以所属模块的持久记录为准。
 
 ## 仓库结构
 

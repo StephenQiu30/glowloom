@@ -18,8 +18,8 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-const workflowControlTopic = "glowloom.workflow.control_requested.v1"
-const controlAuditTopic = "glowloom.audit.recorded.v1"
+const workflowControlTopic = "glowloom.workflow.control_requested"
+const controlAuditTopic = "glowloom.audit.recorded"
 
 // RequestWorkflowControl atomically persists one authorized intent and its receipt.
 // Lifecycle and settlement remain owned by the workflow after signal delivery.

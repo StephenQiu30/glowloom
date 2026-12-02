@@ -1,56 +1,27 @@
 /** @jest-environment node */
 import { expect, it, jest } from "@jest/globals";
-import { recordBffResponse } from "@/app/api/[...path]/log-center-emitter";
 
-it("Vector 模式按请求输出安全回执，背压恢复后报告缺口，停采时停止输出", () => {
-  const previous = process.env.GLOWLOOM_LOG_MODE;
-  const write = jest.spyOn(process.stdout, "write").mockReturnValue(true);
-  const request = crypto.randomUUID();
-  try {
-    process.env.GLOWLOOM_LOG_MODE = "vector";
-    write.mockReturnValueOnce(false);
-    recordBffResponse(request, Date.now(), 502);
-    recordBffResponse(request, Date.now(), 502);
-    expect(write).toHaveBeenCalledTimes(1);
-    process.stdout.emit("drain");
-    recordBffResponse(request, Date.now(), 200);
-    const [a, b] = write.mock.calls.map(([chunk]) => JSON.parse(String(chunk)));
-    expect(a).toMatchObject({
-      event: "glowloom.http",
-      request_id: request,
-      status: 502,
-      source_drops: 0,
-    });
-    expect(b).toMatchObject({
-      request_id: request,
-      instance_id: a.instance_id,
-      source_drops: 1,
-    });
-    expect(b.event_id).not.toBe(a.event_id);
-    process.env.GLOWLOOM_LOG_MODE = "off";
-    recordBffResponse(request, Date.now(), 500);
-    expect(write).toHaveBeenCalledTimes(2);
-  } finally {
-    if (previous === undefined) delete process.env.GLOWLOOM_LOG_MODE;
-    else process.env.GLOWLOOM_LOG_MODE = previous;
-    write.mockRestore();
-  }
-});
-
-it("无旧令牌时 BFF 仍为 Vector 关联请求，依赖故障可凭响应编号复查", async () => {
+it("Kafka 模式保留失败请求编号并从服务端异步投递", async () => {
   const { GET } = await import("@/app/api/[...path]/route");
   const previous = {
     mode: process.env.GLOWLOOM_LOG_MODE,
     token: process.env.GLOWLOOM_LOG_INGEST_TOKEN,
     origin: process.env.GLOWLOOM_BACKEND_ORIGIN,
   };
-  const write = jest.spyOn(process.stdout, "write").mockReturnValue(true);
+  jest.useFakeTimers();
+  let attempts = 0;
   const upstream = jest
     .spyOn(globalThis, "fetch")
-    .mockRejectedValue(new Error("offline"));
+    .mockImplementation(async (url) => {
+      if (String(url).endsWith("/internal/log-center/web")) {
+        attempts++;
+        return new Response(null, { status: attempts === 1 ? 503 : 204 });
+      }
+      throw new Error("offline");
+    });
   try {
-    delete process.env.GLOWLOOM_LOG_INGEST_TOKEN;
-    process.env.GLOWLOOM_LOG_MODE = "vector";
+    process.env.GLOWLOOM_LOG_INGEST_TOKEN = "a".repeat(32);
+    process.env.GLOWLOOM_LOG_MODE = "kafka";
     process.env.GLOWLOOM_BACKEND_ORIGIN = "http://127.0.0.1:12345";
     const id = "abcdefab-1111-4111-8111-111111111111";
     const result = await GET(
@@ -64,9 +35,14 @@ it("无旧令牌时 BFF 仍为 Vector 关联请求，依赖故障可凭响应编
     expect(
       new Headers(upstream.mock.calls[0]?.[1]?.headers).get("X-Request-Id"),
     ).toBe(id);
-    expect(JSON.parse(String(write.mock.calls[0]?.[0]))).toMatchObject({
-      event: "glowloom.http",
-      request_id: id,
+    await jest.advanceTimersByTimeAsync(5000);
+    const posts = upstream.mock.calls.filter(([url]) =>
+      String(url).endsWith("/internal/log-center/web"),
+    );
+    expect(posts).toHaveLength(2);
+    expect(posts[0][1]?.body).toBe(posts[1][1]?.body);
+    expect(JSON.parse(String(posts[1][1]?.body))).toMatchObject({
+      request: id,
       status: 503,
     });
   } finally {
@@ -79,6 +55,6 @@ it("无旧令牌时 BFF 仍为 Vector 关联请求，依赖故障可凭响应编
       else process.env[key] = val;
     }
     upstream.mockRestore();
-    write.mockRestore();
+    jest.useRealTimers();
   }
 });

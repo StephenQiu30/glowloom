@@ -255,7 +255,7 @@ func TestResourceInputPostgresAuditFailureRollsBackYjsAndInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	trigger := "resource_input_audit_" + uuid.NewString()[:8]
-	if err := owner.Exec(`CREATE FUNCTION infra.` + trigger + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.topic='glowloom.audit.recorded.v1' AND NEW.partition_key='` + project.String() + `' THEN RAISE EXCEPTION 'synthetic resource input audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER ` + trigger + ` BEFORE INSERT ON infra.outbox FOR EACH ROW EXECUTE FUNCTION infra.` + trigger + `()`).Error; err != nil {
+	if err := owner.Exec(`CREATE FUNCTION infra.` + trigger + `() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.topic='glowloom.audit.recorded' AND NEW.partition_key='` + project.String() + `' THEN RAISE EXCEPTION 'synthetic resource input audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER ` + trigger + ` BEFORE INSERT ON infra.outbox FOR EACH ROW EXECUTE FUNCTION infra.` + trigger + `()`).Error; err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -89,7 +89,7 @@ func TestYjsRuntimeAtomicAcceptanceConcurrentTextAndRecovery(t *testing.T) {
 		t.Fatal("rejection contaminated accepted state", err)
 	}
 	var count int64
-	database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed.v1' AND partition_key=?`, doc.ID.String()).Scan(&count)
+	database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed' AND partition_key=?`, doc.ID.String()).Scan(&count)
 	if count != 2 {
 		t.Fatalf("atomic events %d", count)
 	}
@@ -231,7 +231,7 @@ func TestYjsReceiptFailureRollsBackProjectionBinaryLogAndOutbox(t *testing.T) {
 	}
 	var logs, events int64
 	database.Raw(`SELECT count(*) FROM canvas.collab_update WHERE document_id=?`, doc.ID).Scan(&logs)
-	database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed.v1' AND partition_key=?`, doc.ID.String()).Scan(&events)
+	database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic='glowloom.canvas.collaboration_committed' AND partition_key=?`, doc.ID.String()).Scan(&events)
 	if logs != 0 || events != 0 {
 		t.Fatal("partial publication survived", logs, events)
 	}

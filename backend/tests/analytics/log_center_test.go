@@ -119,11 +119,11 @@ func TestLogCenterWorkflow(t *testing.T) {
 	id, rid := uuid.New(), uuid.New()
 	webAt := time.Now().UTC().Truncate(time.Second)
 	for i := 0; i < 2; i++ {
-		if e := collector.StoreWeb(ctx, domain.WebReceipt{ID: id, Request: rid, At: webAt, Status: 503, Duration: 20}); e != nil {
+		if e := collector.StoreRequest(ctx, domain.RequestEvent{Source: "web", WebReceipt: domain.WebReceipt{ID: id, Request: rid, At: webAt, Status: 503, Duration: 20}}); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if e := collector.StoreWeb(ctx, domain.WebReceipt{ID: id, Request: rid, At: webAt, Status: 200, Duration: 20}); !errors.Is(e, domain.ErrConflict) {
+	if e := collector.StoreRequest(ctx, domain.RequestEvent{Source: "web", WebReceipt: domain.WebReceipt{ID: id, Request: rid, At: webAt, Status: 200, Duration: 20}}); !errors.Is(e, domain.ErrConflict) {
 		t.Fatal("conflicting id", e)
 	}
 	f = filter

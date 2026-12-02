@@ -11,18 +11,18 @@ type Receipt = {
 };
 const queue: Receipt[] = [];
 let flushing = false;
-let stdoutBlocked = false;
 let dropped = 0;
 let instance: string | undefined;
 let retry: ReturnType<typeof setTimeout> | undefined;
 
-export function bffLoggingEnabled() {
+function ingestToken() {
   const mode = process.env.GLOWLOOM_LOG_MODE;
-  return (
-    mode === "vector" ||
-    ((!mode || mode === "legacy") &&
-      (process.env.GLOWLOOM_LOG_INGEST_TOKEN?.length ?? 0) >= 32)
-  );
+  const token = process.env.GLOWLOOM_LOG_INGEST_TOKEN;
+  if ((!mode || mode === "kafka") && token && token.length >= 32) return token;
+}
+
+export function bffLoggingEnabled() {
+  return Boolean(ingestToken());
 }
 
 export function recordBffResponse(
@@ -30,36 +30,8 @@ export function recordBffResponse(
   started: number,
   status: number,
 ) {
-  const mode = process.env.GLOWLOOM_LOG_MODE;
-  if (mode === "off") return;
-  if (mode === "vector") {
-    if (stdoutBlocked) {
-      dropped = Math.min(2147483647, dropped + 1);
-      return;
-    }
-    const accepted = process.stdout.write(
-      JSON.stringify({
-        source_drops: dropped,
-        instance_id: (instance ??= crypto.randomUUID()),
-        event: "glowloom.http",
-        event_id: crypto.randomUUID(),
-        request_id: request,
-        occurred_at: new Date().toISOString(),
-        duration_ms: Math.min(86400000, Math.max(0, Date.now() - started)),
-        status,
-      }) + "\n",
-    );
-    dropped = 0;
-    if (!accepted) {
-      stdoutBlocked = true;
-      process.stdout.once("drain", () => {
-        stdoutBlocked = false;
-      });
-    }
-    return;
-  }
-  const token = process.env.GLOWLOOM_LOG_INGEST_TOKEN;
-  if (!token || token.length < 32) return;
+  const token = ingestToken();
+  if (!token) return;
   if (queue.length >= 512) {
     dropped = Math.min(2147483647, dropped + 1);
     return;
@@ -89,13 +61,14 @@ async function flush(token: string) {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(queue[0]),
-          signal: AbortSignal.timeout(2000),
+          signal: AbortSignal.timeout(4000),
           cache: "no-store",
           redirect: "error",
         },
       );
       if (!response.ok && response.status !== 409 && response.status !== 422)
         break;
+      if (response.status === 422) dropped = Math.min(2147483647, dropped + 1);
       queue.shift();
     }
   } catch {

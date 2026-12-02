@@ -106,8 +106,8 @@ func validTestRequest(request CredentialTestRequest) bool {
 }
 
 func credentialTestEvents(observation CredentialTestObservation) ([]identityapp.OutboxEvent, error) {
-	changedID := uuid.NewSHA1(observation.TestID, []byte("catalog.credential_changed.v1"))
-	auditID := uuid.NewSHA1(observation.TestID, []byte("audit.recorded.v1"))
+	changedID := uuid.NewSHA1(observation.TestID, []byte(credentialChangedTopic))
+	auditID := uuid.NewSHA1(observation.TestID, []byte(auditTopic))
 	changed, err := json.Marshal(map[string]any{
 		"event_id": changedID, "event_type": credentialChangedTopic,
 		"occurred_at": observation.TestedAt.UTC(), "org_id": observation.OrgID,

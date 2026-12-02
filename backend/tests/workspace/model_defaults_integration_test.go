@@ -176,7 +176,7 @@ func TestGatewayModelDefaultsRollsBackWhenAuditCannotBeRecorded(t *testing.T) {
 	}
 	saved, err := service.Save(ctx, actor, input)
 	require.NoError(t, err)
-	invalidAudit := identity.OutboxEvent{ID: uuid.New(), Topic: "glowloom.audit.recorded.v1", PartitionKey: project.String(), Payload: json.RawMessage(`{`)}
+	invalidAudit := identity.OutboxEvent{ID: uuid.New(), Topic: "glowloom.audit.recorded", PartitionKey: project.String(), Payload: json.RawMessage(`{`)}
 	input.ExpectedRevision, input.IdempotencyKey, input.RequestID = saved.Revision, uuid.New(), uuid.NewString()
 	_, err = store.SaveModelDefaults(ctx, actor, input, invalidAudit)
 	require.ErrorContains(t, err, "record default models audit")

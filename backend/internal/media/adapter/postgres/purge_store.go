@@ -255,7 +255,7 @@ func (s *PurgeStore) scopeBusy(ctx context.Context, tx *gorm.DB, actor applicati
 }
 
 // PurgeTopic carries permanent owning commands, not model generation operations.
-const PurgeTopic = "glowloom.media.purge_command.v1"
+const PurgeTopic = "glowloom.media.purge_command"
 
 func recordPurgeCommand(tx *gorm.DB, actor application.Actor, key uuid.UUID, hash string, action application.PurgeAction, job domain.PurgeJob, emit bool) error {
 	response, err := json.Marshal(job)

@@ -9,7 +9,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 )
 
-// WorkflowAggregateType identifies operations in versioned workflow events.
+// WorkflowAggregateType identifies operations in workflow events.
 const WorkflowAggregateType = "operation"
 
 // WorkflowEvent holds workflow routing and data. Realtime reads IDs as strings
@@ -28,7 +28,7 @@ type WorkflowAggregate[ID any] struct {
 	ID   ID     `json:"id"`
 }
 
-// WorkflowStatusData is the v1 payload for a status change.
+// WorkflowStatusData is the payload for a status change.
 type WorkflowStatusData struct {
 	BatchID    string          `json:"batch_id,omitempty"`
 	TargetType string          `json:"target_type"`

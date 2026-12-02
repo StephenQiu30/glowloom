@@ -15,8 +15,8 @@ import (
 
 // Project event topics retain the original durable public event contract.
 const (
-	ProjectChangedTopic = "glowloom.workspace.project_changed.v1"
-	ProjectAuditTopic   = "glowloom.audit.recorded.v1"
+	ProjectChangedTopic = "glowloom.workspace.project_changed"
+	ProjectAuditTopic   = "glowloom.audit.recorded"
 )
 
 // ErrInvalidCreateProject means the create command or committed result is invalid.

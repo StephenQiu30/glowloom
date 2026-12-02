@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	overrunTopic               = "glowloom.billing.budget_overrun.v1"
+	overrunTopic               = "glowloom.billing.budget_overrun"
 	settlementLedgerNotePrefix = "glowloom.billing.settlement.v1:"
 )
 

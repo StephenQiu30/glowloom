@@ -13,7 +13,7 @@
 - **单一 Go 进程与二进制**：回收独立 `gateway`、`creation`、`media`、`worker`、`relay` 容器与进程，由单一 `glowloom` 单体进程统一承载公开 HTTP/SSE/WebSocket API、后台任务处理与本地媒体/文档计算。
 - **本地 ACID 事务替代分布式围栏**：移除跨 Go 服务的 `WriterFence`、17 个 Go 内部微服务 `.proto` 及四套受限业务 DB 角色拆分，跨模块不变量回归单一 PostgreSQL 数据库的本地事务与行锁。
 - **Go ↔ Canvas / Agent 升级为强类型 RPC**：保留 `canvas/`（Yjs）与 `agent/`（目标内核 Pi）两个独立 Node.js 运行时，使用 **Buf + Protobuf + gRPC** 统一跨语言远程调用（含服务端流式替代内部 SSE），消除脆弱的双向内部 OpenAPI 胶水。
-- **不重复造轮子**：全面清点并替换自研基础设施与已归档依赖（移除归档的 `google/wire`，引入 `errgroup`/`semaphore`、Buf 工具链，评估以 **River** 事务队列替代自研 `taskruntime` + Outbox/Relay），保持工程简洁、稳定、可维护。
+- 保留 Go 单体的显式装配、有界并发及现有后台作业租约。跨服务消息统一通过 Kafka 传递。业务主题按领域与事件命名，如 `glowloom.audit.recorded`；Outbox 的 `topic`、信封的 `event_type` 和消费订阅使用同一个名字。重试沿用原事件 ID。
 
 ### 2. 参与者
 
@@ -92,7 +92,7 @@
 | ---------------- | ----------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | **依赖注入**     | `github.com/google/wire`（已于 2025-08-25 归档）      | **纯 Go 显式构造函数装配**                                                 | 符合 Google Go 规范，零生成代码、编译期类型安全、无归档维护风险         |
 | **异步事件解耦** | 独立 Kafka `relay` 容器 + 跨服务四域 Outbox 表                                 | **已确认保留 Kafka（`twmb/franz-go`）**，收归单体进程内 `errgroup` 后台协程投递与消费 | 保留高吞吐异步解耦与削峰能力，同时去除独立 `relay` 容器与跨服务多角色 Outbox 复杂度 |
-| **后台任务队列** | 自研 `taskruntime`（PG 租约/心跳/抢占/重试）                                   | **建议：River**（`github.com/riverqueue/river`, Apache-2.0, 基于 `pgx/v5`）            | 与业务共享同一 PostgreSQL 事务 `InsertTx`，开箱提供幂等唯一键、退避重试、并发控制与优雅停机，替代自研调度轮子（与 Kafka 分工互补：River 管可靠后台作业，Kafka 管领域事件解耦） |
+| **后台作业执行** | `taskruntime` 使用 PostgreSQL 租约调度持久作业 | 保留已有执行器和工作流状态 | 任务受理、重试和恢复复用既有记录，跨服务通知统一发送 Kafka。 |
 | **跨服务 RPC**   | 17 份内部微服务 proto + Agent 双向 OpenAPI + Canvas JSON HTTP | **Buf CLI** + **gRPC-Go** + **`@grpc/grpc-js`** + **`@grpc/proto-loader`** | 单一 `.proto` 生成 Go 桩代码，Node 直接加载协议，支持流式与二进制 |
 | **HTTP 框架**    | `gin` + 自研独立 `gateway` 反向代理                   | 保留 **`gin`** + 标准 **`net/http.Server`** + **`swag`**（移除 `gateway`） | 保留现有 Handler 与前端 `openapi2ts` 生成链，零前端破坏                 |
 | **数据库访问**   | `gorm` + `pgx/v5`（四角色 RLS + 分布式围栏表）        | 保留 **`gorm` / `pgx/v5`** + 唯一 **`schema.sql`**                         | 回归单库本地事务，不引入自动迁移框架，避免全量重写数据访问层           |
@@ -105,7 +105,7 @@
 | **校验与测试**   | `validator/v10`、`testify`、`golangci-lint`、`govulncheck` | 保留并统一由 CI 固定版本执行                                               | 保障 Google Go 编码质量与依赖安全                                      |
 
 > [!NOTE]
-> **Kafka 与后台任务队列的分工（已确认）**：按 `SRC-GO-MONO-02` 确认保留 Kafka 作为异步事件解耦能力（使用现有成熟 Go 客户端 `twmb/franz-go`），事件投递/消费作为单体内部受 `errgroup` 管理的协程运行，不再维护独立 `relay` 容器；长耗时的后台作业（文档导入、媒体处理、模型轮询等）由事务型任务队列（建议 River）承担，职责清晰且不重复造轮子。
+> Kafka 承担跨服务异步投递，关键事件与业务结果在同一事务写入 Outbox。Relay 在 broker 短暂不可达时退避重连，API 和 Worker 继续运行。任务执行沿用现有持久作业和 Temporal 工作流。诊断事件的确认与留存边界见[设计52](52-管理后台日志服务中心设计.md#log-pipeline)。
 
 ## 4. 详细设计
 
@@ -127,7 +127,7 @@ flowchart LR
   end
 
   BE <-->|本地 ACID 事务 / 队列| PG[(PostgreSQL)]
-  BE <-->|项目向量写入与检索| MV[(Milvus)]
+  BE <-->|项目向量写入与检索| MV[(外部 Milvus)]
   BE <-->|异步事件解耦| KF[(Kafka)]
   BE <-->|缓存 / 限流 / 短期状态| RD[(Redis)]
   BE <-->|对象读写| COS[(对象存储 COS)]
@@ -186,7 +186,6 @@ backend/
       db/                           # PostgreSQL (pgx/GORM) 连接池
       redis/                        # Redis 连接
       storage/                      # 腾讯 COS 对象存储客户端
-      queue/                        # River 事务任务队列装配（待确认）
       telemetry/                    # zap/slog + OpenTelemetry (HTTP/gRPC/DB)
       rpcauth/                      # gRPC 内部服务令牌与 TLS 拦截器
     gen/                            # Buf 生成的 Go Protobuf/gRPC 代码（唯一生成目录）

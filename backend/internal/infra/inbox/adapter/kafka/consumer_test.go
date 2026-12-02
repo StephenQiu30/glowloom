@@ -29,14 +29,14 @@ func TestRetryDelayIsExponentialAndBounded(t *testing.T) {
 
 func TestEncodeDeadLetterKeepsStableSourceIdentityAndPayload(t *testing.T) {
 	record := &kgo.Record{
-		Topic: "glowloom.billing.command.v1", Partition: 3, Offset: 17,
+		Topic: "glowloom.billing.command", Partition: 3, Offset: 17,
 		Key: []byte("scope-123"), Value: []byte(`{"command_id":"cmd-123"}`),
 	}
 	deadLetter, err := encodeDeadLetter(record, 12, "handler_failed")
 	if err != nil {
 		t.Fatalf("encode dead-letter event: %v", err)
 	}
-	if deadLetter.FailureID != "glowloom.billing.command.v1:3:17" || deadLetter.Attempts != 12 || deadLetter.ErrorClass != "handler_failed" {
+	if deadLetter.FailureID != "glowloom.billing.command:3:17" || deadLetter.Attempts != 12 || deadLetter.ErrorClass != "handler_failed" {
 		t.Fatalf("dead-letter identity or retry facts = %+v", deadLetter)
 	}
 	payload, err := deadLetter.Payload()

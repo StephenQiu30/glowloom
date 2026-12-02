@@ -104,7 +104,7 @@ func TestScriptProjectAccessPGCommitsContentInvalidationAtomically(t *testing.T)
 	if err := owner.Raw(`SELECT (SELECT count(*) FROM infra.outbox WHERE partition_key=?) AS events,(SELECT revision FROM workspace.project WHERE id=?) AS revision,(SELECT payload->'data'->>'change' FROM infra.outbox WHERE partition_key=? LIMIT 1) AS change,(SELECT topic FROM infra.outbox WHERE partition_key=? LIMIT 1) AS topic`, project.String(), project, project.String(), project.String()).Scan(&facts).Error; err != nil {
 		t.Fatal(err)
 	}
-	if facts.Events != 1 || facts.Revision != 2 || facts.Change != "updated" || facts.Topic != "glowloom.workspace.project_changed.v1" {
+	if facts.Events != 1 || facts.Revision != 2 || facts.Change != "updated" || facts.Topic != "glowloom.workspace.project_changed" {
 		t.Fatalf("content and actual invalidation diverged: %+v", facts)
 	}
 	for _, fault := range []string{"RAISE EXCEPTION 'synthetic script invalidation fault'", "RETURN NULL"} {

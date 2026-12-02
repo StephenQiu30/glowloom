@@ -12,7 +12,7 @@ import (
 )
 
 // CreditSettlementOutcomeTopic carries the trusted terminal fact for a frozen hold.
-const CreditSettlementOutcomeTopic = "glowloom.billing.settlement_outcome.v1"
+const CreditSettlementOutcomeTopic = "glowloom.billing.settlement_outcome"
 
 var (
 	// ErrInvalidCreditCommand means the command is incomplete or malformed.

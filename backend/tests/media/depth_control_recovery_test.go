@@ -73,7 +73,7 @@ func TestDepthJobPGRejectedUndispatchedCancelHasPublicRecovery(t *testing.T) {
 				t.Fatal("permission rejection was mislabeled as native or object failure", failed.FailureCode)
 			}
 			var rejectedActor string
-			if err := f.db.Raw(`SELECT payload->'actor'->>'id' FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'data'->>'action'='media.depth_failed' AND payload->'data'->'after'->>'failure_code'='depth_control_forbidden' AND payload->'data'->'object'->>'id'=?`, j.ID.String()).Scan(&rejectedActor).Error; err != nil || rejectedActor != controller.ID.String() {
+			if err := f.db.Raw(`SELECT payload->'actor'->>'id' FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'data'->>'action'='media.depth_failed' AND payload->'data'->'after'->>'failure_code'='depth_control_forbidden' AND payload->'data'->'object'->>'id'=?`, j.ID.String()).Scan(&rejectedActor).Error; err != nil || rejectedActor != controller.ID.String() {
 				t.Fatal("rejected control intent attributed to a different principal", rejectedActor, err)
 			}
 			var preserved []byte

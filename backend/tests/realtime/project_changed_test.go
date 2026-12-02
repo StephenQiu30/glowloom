@@ -152,10 +152,10 @@ func TestRealtimeHandlerDispatchesKnownTopicsAndRejectsUnknown(t *testing.T) {
 	handler := realtimewire.NewHandler(store, sink)
 	wantTopics := []string{
 		realtimewire.WalletChangedTopic,
-		"glowloom.billing.budget_changed.v1",
-		"glowloom.billing.settled.v1",
-		"glowloom.operation.status_changed.v1",
-		"glowloom.workspace.project_changed.v1",
+		"glowloom.billing.budget_changed",
+		"glowloom.billing.settled",
+		"glowloom.operation.status_changed",
+		"glowloom.workspace.project_changed",
 	}
 	if topics := handler.Topics(); !slices.Equal(topics, wantTopics) {
 		t.Fatalf("subscribed topics = %v, want %v", topics, wantTopics)
@@ -187,7 +187,7 @@ func TestRealtimeHandlerDispatchesKnownTopicsAndRejectsUnknown(t *testing.T) {
 	}
 
 	unknown := unitProjectChangedRecord(t, newProjectChangedEnvelope())
-	unknown.Topic = "glowloom.unknown.v1"
+	unknown.Topic = "glowloom.unknown"
 	if err := handler.Handle(t.Context(), unknown); !errors.Is(err, realtime.ErrInvalidEvent) {
 		t.Fatalf("unknown topic error = %v, want ErrInvalidEvent", err)
 	}

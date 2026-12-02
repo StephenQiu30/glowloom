@@ -45,7 +45,7 @@ func TestWorkflowControlProducedAuditsConsumeAndReplayWithoutEventChanges(t *tes
 				Topic, PartitionKey string
 				Payload             []byte
 			}
-			require.NoError(t, db.Raw(`SELECT id,topic,partition_key,payload FROM infra.outbox WHERE topic='glowloom.audit.recorded.v1' AND payload->'data'->>'request_id'=?`, key).Scan(&rows).Error)
+			require.NoError(t, db.Raw(`SELECT id,topic,partition_key,payload FROM infra.outbox WHERE topic='glowloom.audit.recorded' AND payload->'data'->>'request_id'=?`, key).Scan(&rows).Error)
 			require.Len(t, rows, 1)
 			r := rows[0]
 			record := inbox.Record{Topic: r.Topic, Key: []byte(r.PartitionKey), Value: r.Payload}

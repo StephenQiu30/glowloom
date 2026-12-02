@@ -13,7 +13,7 @@ import (
 	identityapp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
-const batchConfirmedTopic = "glowloom.batch.confirmed.v1"
+const batchConfirmedTopic = "glowloom.batch.confirmed"
 
 // ErrInvalidConfirmBatchQuote means a batch confirmation lacks stable identities.
 var ErrInvalidConfirmBatchQuote = errors.New("invalid batch quote confirmation")

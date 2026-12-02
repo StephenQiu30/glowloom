@@ -32,7 +32,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/redisconn"
 )
 
-const settlementBudgetLowTopic = "glowloom.billing.budget_low.v1"
+const settlementBudgetLowTopic = "glowloom.billing.budget_low"
 
 func TestSettlementReachesBudgetSSEThroughRelay(t *testing.T) {
 	dsn := os.Getenv("GLOWLOOM_TEST_RELAY_DB_DSN")

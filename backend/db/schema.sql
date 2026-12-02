@@ -4551,6 +4551,10 @@ CREATE INDEX user_session_activity_idx ON identity.user_session USING btree (acc
 
 CREATE INDEX user_session_live_idx ON identity.user_session USING btree (account_id, id) WHERE (revoked_at IS NULL);
 
+CREATE INDEX ix_outbox_credential_test_request ON infra.outbox
+    (partition_key, (payload #>> '{data,request_id}'))
+    WHERE payload #>> '{data,action}' = 'credential.tested';
+
 CREATE INDEX ix_outbox_pending ON ONLY infra.outbox USING btree (next_attempt_at, create_time, id)
     WHERE (published_at IS NULL AND dead_lettered_at IS NULL);
 
@@ -7970,8 +7974,8 @@ BEGIN
         VALUES (scope,lot.id,'issue',amount,current_timepoint);
     event_id := gen_random_uuid();
     INSERT INTO infra.outbox(id,topic,partition_key,payload)
-        VALUES (event_id,'glowloom.billing.wallet_balance_changed.v1',scope,
-            jsonb_build_object('event_id',event_id,'event_type','glowloom.billing.wallet_balance_changed.v1',
+        VALUES (event_id,'glowloom.billing.wallet_balance_changed',scope,
+            jsonb_build_object('event_id',event_id,'event_type','glowloom.billing.wallet_balance_changed',
                 'scope_id',scope,'account_version',account_version,'occurred_at',current_timepoint));
     RETURN lot.id;
 END
@@ -8054,8 +8058,8 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'wallet redemption evidence required'; END IF;
     event_id := gen_random_uuid();
     INSERT INTO infra.outbox(id,topic,partition_key,payload)
-        VALUES (event_id,'glowloom.billing.wallet_balance_changed.v1',payer,
-            jsonb_build_object('event_id',event_id,'event_type','glowloom.billing.wallet_balance_changed.v1',
+        VALUES (event_id,'glowloom.billing.wallet_balance_changed',payer,
+            jsonb_build_object('event_id',event_id,'event_type','glowloom.billing.wallet_balance_changed',
                 'scope_id',payer,'account_version',account_version,'occurred_at',current_timepoint));
     RETURN correction.id;
 END
@@ -8078,7 +8082,7 @@ BEGIN
              JOIN workspace.project p ON p.id=o.project_id AND p.status='active' AND NOT p.is_delete
              LEFT JOIN billing.project_wallet w ON w.project_id=p.id
              JOIN billing.credit_command c ON c.source_id=o.id
-             JOIN infra.outbox event ON event.topic='glowloom.billing.command.v1' AND NOT event.is_delete
+             JOIN infra.outbox event ON event.topic='glowloom.billing.command' AND NOT event.is_delete
                AND event.partition_key=c.scope_id::text
                AND event.payload->>'event_id'=event.id::text
                AND event.payload->>'event_type'=event.topic
@@ -9552,8 +9556,8 @@ CREATE FUNCTION ai.publish_wallet_change() RETURNS trigger LANGUAGE plpgsql SECU
 DECLARE eid uuid := gen_random_uuid();
 BEGIN
  INSERT INTO infra.outbox(id,topic,partition_key,payload)
- VALUES(eid,'glowloom.ai.wallet_changed.v1',NEW.scope_id::text,
- jsonb_build_object('event_type','glowloom.ai.wallet_changed.v1','event_id',eid,
+ VALUES(eid,'glowloom.ai.wallet_changed',NEW.scope_id::text,
+ jsonb_build_object('event_type','glowloom.ai.wallet_changed','event_id',eid,
  'scope_id',NEW.scope_id,'version',NEW.version,'occurred_at',transaction_timestamp()));
  RETURN NEW;
 END;
@@ -10277,57 +10281,6 @@ CREATE INDEX log_event_request_id ON log_center.event(environment,request_id,occ
 CREATE INDEX log_event_run_id ON log_center.event(environment,run_id,occurred_at) WHERE run_id IS NOT NULL;
 CREATE INDEX log_event_attempt_id ON log_center.event(environment,attempt_id,occurred_at) WHERE attempt_id IS NOT NULL;
 CREATE INDEX log_event_trace_id ON log_center.event(environment,trace_id,occurred_at) WHERE trace_id IS NOT NULL;
--- The following deployment templates target the separate vendor database. The operator
--- binds the two validated source UUIDs offline; business database initialization skips them.
-/* LOGFLARE_PREPARE
-CREATE SCHEMA IF NOT EXISTS log_data;
-CREATE SCHEMA IF NOT EXISTS glowloom_read;
-*/
-/* LOGFLARE_BIND
-SET LOCAL lock_timeout='5s';
-SET LOCAL statement_timeout='90s';
-DO $bind$
-DECLARE source_rel regclass;
-BEGIN
- FOREACH source_rel IN ARRAY ARRAY['__BACKEND_TABLE__'::regclass,'__WEB_TABLE__'::regclass] LOOP
-  EXECUTE format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS glowloom_tx xid8 NOT NULL DEFAULT pg_current_xact_id()',source_rel);
-  EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s(glowloom_tx,id)', 'gl_cursor_' || replace(split_part(source_rel::text,'log_events_',2),'_',''),source_rel);
- END LOOP;
-END $bind$;
-CREATE OR REPLACE VIEW glowloom_read.events AS
- SELECT service,source_uuid,glowloom_tx AS ingest_tx,id AS raw_id,body->>'environment' AS environment,
-   jsonb_build_object('event_message',event_message,'event_id',body->'event_id','request_id',body->'request_id',
-     'trace_id',body->'trace_id','occurred_at',body->'occurred_at','duration_ms',body->'duration_ms',
-     'status',body->'status','panic',body->'panic','location',body->'location','source_drops',body->'source_drops',
-     'instance_id',body->'instance_id','release_id',body->'release_id') AS payload
- FROM (
-  SELECT 'backend'::text AS service,'__BACKEND_UUID__'::uuid AS source_uuid,glowloom_tx,id,event_message,body FROM __BACKEND_TABLE__
-  UNION ALL
-  SELECT 'web'::text,'__WEB_UUID__'::uuid,glowloom_tx,id,event_message,body FROM __WEB_TABLE__
- ) sources WHERE event_message IN ('glowloom.http','glowloom.probe');
-GRANT USAGE ON SCHEMA glowloom_read TO glowloom_log_reader;
-GRANT SELECT ON glowloom_read.events TO glowloom_log_reader;
-CREATE OR REPLACE FUNCTION glowloom_read.prune() RETURNS integer
-LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $prune$
-DECLARE source_rel regclass; removed integer; total integer:=0;
-BEGIN
- FOREACH source_rel IN ARRAY ARRAY['__BACKEND_TABLE__'::regclass,'__WEB_TABLE__'::regclass] LOOP
-  EXECUTE format('DELETE FROM %s WHERE id IN (SELECT id FROM %s WHERE timestamp <
-   (clock_timestamp() AT TIME ZONE ''UTC'') - interval ''7 days'' ORDER BY timestamp LIMIT 5000)',source_rel,source_rel);
-  GET DIAGNOSTICS removed = ROW_COUNT;
-  total := total + removed;
- END LOOP;
- RETURN total;
-END $prune$;
-REVOKE ALL ON FUNCTION glowloom_read.prune() FROM PUBLIC;
-*/
--- The reader advances only after safe projections and their cursor commit together.
-CREATE TABLE log_center.logflare_cursor (
- environment text NOT NULL, service text NOT NULL CHECK (service IN ('backend','web')),
- source_uuid uuid NOT NULL, seen_tx xid8 NOT NULL, seen_id text NOT NULL,
- PRIMARY KEY(environment,service)
-);
-GRANT SELECT,INSERT,UPDATE ON log_center.logflare_cursor TO glowloom_app;
 CREATE TABLE log_center.source_health(environment text NOT NULL,service text NOT NULL,checked_at timestamptz NOT NULL,
  healthy_since timestamptz NOT NULL DEFAULT clock_timestamp(),backlog boolean NOT NULL,drops bigint NOT NULL DEFAULT 0, PRIMARY KEY(environment,service));
 CREATE TABLE log_center.access_grant(account_id uuid NOT NULL REFERENCES identity."user"(id),

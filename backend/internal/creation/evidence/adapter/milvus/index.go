@@ -19,7 +19,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 )
 
-const collection = "project_evidence_v1"
+const collection = "project_evidence"
 
 // Index communicates only with the configured Milvus server.
 type Index struct {

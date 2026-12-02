@@ -51,7 +51,7 @@ func TestCreditGrantImmediateIssuanceAndPendingWithdrawal(t *testing.T) {
 	walletFacts := func() int64 {
 		t.Helper()
 		var count int64
-		require.NoError(t, db.Raw("SELECT count(*) FROM infra.outbox WHERE topic='glowloom.ai.wallet_changed.v1' AND partition_key=?", operator.ScopeID.String()).Scan(&count).Error)
+		require.NoError(t, db.Raw("SELECT count(*) FROM infra.outbox WHERE topic='glowloom.ai.wallet_changed' AND partition_key=?", operator.ScopeID.String()).Scan(&count).Error)
 		return count
 	}
 	require.Equal(t, 404, post("operator", "", map[string]any{}).Code)

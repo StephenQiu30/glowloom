@@ -132,7 +132,7 @@ VALUES (?,?,'text.generate','text_to_text','test','canvas','completed','domestic
 	if receipt, err := receipts.Read(ctx, actor, "provider.delete", provider.ID, input.RequestID); err != nil || len(receipt.Result) == 0 {
 		t.Fatalf("missing receipt: %+v %v", receipt, err)
 	}
-	const auditTopic = "glowloom.audit.recorded.v1"
+	const auditTopic = "glowloom.audit.recorded"
 	var audits []struct {
 		PartitionKey string
 		Payload      []byte

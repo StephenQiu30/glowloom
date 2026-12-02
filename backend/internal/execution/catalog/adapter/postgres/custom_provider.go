@@ -104,11 +104,11 @@ func (s *Store) SetProviderLogo(ctx context.Context, actor identityapp.Principal
 // request receipt's intentionally empty target. Existing events remain immutable.
 func customProviderCreatedAudit(actor identityapp.Principal, providerID, requestID uuid.UUID) (identityapp.OutboxEvent, error) {
 	eventID := uuid.New()
-	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": "glowloom.audit.recorded.v1", "occurred_at": time.Now().UTC(), "org_id": actor.OrgID,
+	payload, err := json.Marshal(map[string]any{"event_id": eventID, "event_type": "glowloom.audit.recorded", "occurred_at": time.Now().UTC(), "org_id": actor.OrgID,
 		"actor": map[string]any{"kind": "user", "id": actor.ID}, "aggregate": map[string]any{"type": "audit", "id": eventID},
 		"data": map[string]any{"action": "provider.custom.connect", "object": map[string]any{"type": "provider", "id": providerID}, "request_id": requestID}})
 	if err != nil {
 		return identityapp.OutboxEvent{}, err
 	}
-	return identityapp.OutboxEvent{ID: eventID, Topic: "glowloom.audit.recorded.v1", PartitionKey: actor.OrgID.String(), Payload: payload}, nil
+	return identityapp.OutboxEvent{ID: eventID, Topic: "glowloom.audit.recorded", PartitionKey: actor.OrgID.String(), Payload: payload}, nil
 }

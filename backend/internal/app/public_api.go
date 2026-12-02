@@ -6,11 +6,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/datacenter"
 
 	obshttp "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/http"
+	obskafka "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/kafka"
 	obspg "github.com/StephenQiu30/glowloom-server/backend/internal/observability/adapter/postgres"
 
 	"github.com/google/uuid"
@@ -92,6 +94,7 @@ func NewBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 }
 
 type businessRoutes struct {
+	waitDiagnostics      func()
 	router               *gin.Engine
 	deliverAgentControls func(context.Context)
 }
@@ -124,22 +127,28 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	collector := obspg.NewCollector(logDatabase, cfg.Env)
 	mode := cfg.DiagnosticMode()
 	recorders := []obshttp.Recorder{diagnostics}
-	var stream *obshttp.Stream
-	switch mode {
-	case "legacy":
-		recorders = append(recorders, collector)
-	case "vector":
-		stream = obshttp.NewStream()
+	monitor := obshttp.NewMonitor()
+	var stream *obskafka.Requests
+	started := false
+	if mode == "kafka" && len(lifetime) > 0 {
+		stream, err = obskafka.Open(cfg.KafkaBrokers, cfg.Env, collector, monitor)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !started {
+				stream.Close()
+			}
+		}()
 		recorders = append(recorders, stream)
 	}
 	router := NewRouter(logger, ready, tp, recorders...)
-	monitor := obshttp.NewMonitor()
 	if cfg.MetricsToken != "" {
 		router.Use(monitor.Middleware())
 		router.GET("/internal/metrics", gin.WrapH(monitor.Handler(cfg.MetricsToken)))
 	}
-	if mode == "legacy" {
-		obshttp.RegisterWebSource(router, collector, cfg.LogIngestToken, time.Now)
+	if stream != nil {
+		obshttp.RegisterWebSource(router, stream, cfg.LogIngestToken, time.Now)
 	}
 	if err := router.SetTrustedProxies(nil); err != nil {
 		return nil, err
@@ -311,21 +320,22 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	operationhttp.NewPersonalHistoryHandler(operationapp.NewPersonalHistoryQuery(rebuiltHistory)).Register(protected)
 	operationhttp.NewPersonalHistoryCommandHandler(operationapp.NewPersonalHistoryCommander(rebuiltHistory)).Register(protected)
 	operationhttp.NewHistoryPublicationHandler(operationapp.NewHistoryPublisher(rebuiltHistory), operationapp.NewPublishedWorkQuery(rebuiltHistory, operationwire.PublicationMedia(subjectObjects.Routed))).Register(protected, api)
+	var diagnosticsWG sync.WaitGroup
 	if len(lifetime) > 0 {
-		switch mode {
-		case "legacy":
-			go collector.Run(socketLifetime)
-		case "vector":
-			go stream.Run(socketLifetime)
-			go collector.RunFacts(socketLifetime)
-			go collector.RunLogflare(socketLifetime, cfg.LogReadDSN, monitor)
-		default:
-			go collector.RunRetention(socketLifetime)
+		if stream != nil {
+			started = true
+			diagnosticsWG.Go(func() { defer stream.Close(); stream.Run(socketLifetime, logger) })
+			diagnosticsWG.Go(func() { collector.RunFacts(socketLifetime) })
+		} else {
+			diagnosticsWG.Go(func() { collector.RunRetention(socketLifetime) })
+		}
+		if cfg.MetricsToken != "" {
+			diagnosticsWG.Go(func() { monitor.ObserveOutbox(socketLifetime, collector.OutboxBacklog) })
 		}
 		stopLaunchCleanup := mediawire.StartExportLaunchCleanup(socketLifetime, exports, logger)
 		context.AfterFunc(socketLifetime, stopLaunchCleanup)
 	}
-	return &businessRoutes{router: router, deliverAgentControls: deliverAgentControls}, nil
+	return &businessRoutes{waitDiagnostics: diagnosticsWG.Wait, router: router, deliverAgentControls: deliverAgentControls}, nil
 }
 
 func resolveLegacyScriptActor(c *gin.Context) (scriptapp.Actor, error) {

@@ -108,7 +108,7 @@ func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 	var payload []byte
 	var outboxID uuid.UUID
 	var partitionKey string
-	if err := database.Raw(`SELECT id, partition_key, payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed.v1' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&outboxID, &partitionKey, &payload); err != nil {
+	if err := database.Raw(`SELECT id, partition_key, payload FROM infra.outbox WHERE topic='glowloom.operation.status_changed' AND payload->'aggregate'->>'id'=? AND payload->'data'->>'status'='completed'`, operationID.String()).Row().Scan(&outboxID, &partitionKey, &payload); err != nil {
 		t.Fatal("terminal source outbox", err)
 	}
 	var envelope struct {
@@ -135,13 +135,13 @@ func TestWorkflowFinalizationRollbackAndReplay(t *testing.T) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &envelope); err != nil || envelope.EventID == uuid.Nil || envelope.EventID != outboxID || partitionKey != projectID.String() ||
-		envelope.EventType != "glowloom.operation.status_changed.v1" || envelope.OccurredAt.IsZero() ||
+		envelope.EventType != "glowloom.operation.status_changed" || envelope.OccurredAt.IsZero() ||
 		envelope.OrgID != actor.OrgID || envelope.ProjectID != projectID || envelope.RecipientID != actor.ID ||
 		envelope.Aggregate.Type != "operation" || envelope.Aggregate.ID != operationID ||
 		envelope.Actor.Kind != "system" || string(envelope.Actor.ID) != "null" ||
 		envelope.Data.BatchID != batchID || envelope.Data.TargetType != "free" || envelope.Data.Status != "completed" ||
 		envelope.Data.TargetID != nil || envelope.Data.Progress != nil {
-		t.Fatalf("terminal outbox v1 envelope = %+v, error = %v", envelope, err)
+		t.Fatalf("terminal outbox envelope = %+v, error = %v", envelope, err)
 	}
 	t.Run("notification_projection_kafka", func(t *testing.T) {
 		assertOperationNotificationKafka(t, database, actor, projectID, operationID, payload)
@@ -266,7 +266,7 @@ func TestLoadWorkflowOperationUsesFrozenModelAndPrivateTaskID(t *testing.T) {
 	var published string
 	if err := database.Raw(`
 		SELECT payload::text FROM infra.outbox
-		WHERE topic = 'glowloom.operation.status_changed.v1'
+		WHERE topic = 'glowloom.operation.status_changed'
 		  AND payload -> 'aggregate' ->> 'id' = ?
 		ORDER BY create_time DESC LIMIT 1
 	`, operationID.String()).Scan(&published).Error; err != nil {
@@ -315,7 +315,7 @@ func TestWorkflowTransitionIsConditionalAndReplaySafe(t *testing.T) {
 	if err := database.Raw(`SELECT count(*) FROM operation.operation_event WHERE operation_id = ?::uuid`, operationID.String()).Scan(&events).Error; err != nil {
 		t.Fatalf("count operation events: %v", err)
 	}
-	if err := database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic = 'glowloom.operation.status_changed.v1' AND payload -> 'aggregate' ->> 'id' = ?`, operationID.String()).Scan(&outbox).Error; err != nil {
+	if err := database.Raw(`SELECT count(*) FROM infra.outbox WHERE topic = 'glowloom.operation.status_changed' AND payload -> 'aggregate' ->> 'id' = ?`, operationID.String()).Scan(&outbox).Error; err != nil {
 		t.Fatalf("count outbox events: %v", err)
 	}
 	if events != 1 || outbox != 1 {
@@ -373,7 +373,7 @@ func TestWorkflowManualEventIsReplaySafe(t *testing.T) {
 	var manualEvents int64
 	if err := database.Raw(`
 		SELECT count(*) FROM infra.outbox
-		WHERE topic = 'glowloom.operation.manual.v1'
+		WHERE topic = 'glowloom.operation.manual'
 		  AND payload -> 'aggregate' ->> 'id' = ?
 	`, operationID.String()).Scan(&manualEvents).Error; err != nil || manualEvents != 1 {
 		t.Fatalf("manual events=%d err=%v", manualEvents, err)

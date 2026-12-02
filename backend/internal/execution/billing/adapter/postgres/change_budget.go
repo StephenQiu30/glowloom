@@ -202,7 +202,7 @@ func validBudgetChangedEvents(actor identityapp.Principal, before, after domain.
 	if len(events) != wantCount || events[0].ID == uuid.Nil || events[1].ID == uuid.Nil ||
 		events[0].ID == events[1].ID ||
 		events[0].Topic != domain.BudgetChangedTopic ||
-		events[1].Topic != "glowloom.audit.recorded.v1" {
+		events[1].Topic != "glowloom.audit.recorded" {
 		return false
 	}
 	if wantLow && (events[2].ID == uuid.Nil || events[2].ID == events[0].ID ||

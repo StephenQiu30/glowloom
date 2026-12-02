@@ -199,7 +199,7 @@ func TestBudgetChangeReachesSSEThroughRelay(t *testing.T) {
 		switch event.Topic {
 		case billingdomain.BudgetChangedTopic:
 			changeEvent, changePayload = event.ID, event.Payload
-		case "glowloom.audit.recorded.v1":
+		case "glowloom.audit.recorded":
 			auditEvent = event.ID
 		default:
 			t.Fatalf("unexpected budget Outbox topic %q", event.Topic)
