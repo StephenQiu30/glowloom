@@ -1,6 +1,13 @@
 export type MediaKind = "image" | "video";
 
-type Entry = { id: string; name: string; summary: string; badge?: "New" };
+type Entry = {
+  id: string;
+  name: string;
+  summary: string;
+  cover?: string;
+  coverPosition?: "top";
+  badge?: "New";
+};
 export type ImportTool = Entry & {
   description: string;
   media: readonly MediaKind[];
@@ -19,6 +26,7 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
     tools: [
       {
         id: "smart-edit",
+        coverPosition: "top",
         name: "智能编辑",
         summary: "标记画面，精准修改",
         media: both,
@@ -48,12 +56,14 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
     tools: [
       {
         id: "video-generation",
+        cover: "/cinema/14cb8f8a1b3390b2.jpg",
         name: "视频生成",
         summary: "用文字和参考素材生成视频",
         href: "/?mode=video",
       },
       {
         id: "video-edit",
+        cover: "/design/reference/studios/marketing-center.png",
         name: "视频编辑",
         summary: "标记画面，精准修改",
         media: video,
@@ -68,6 +78,7 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
       },
       {
         id: "video-extension",
+        cover: "/cinema/40c1e8053a328131.jpg",
         name: "视频延长",
         summary: "自然衔接后续镜头",
         media: video,
@@ -85,6 +96,7 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
       },
       {
         id: "video-partial-reshoot",
+        coverPosition: "top",
         name: "视频局部重拍",
         summary: "重新生成指定片段",
         media: video,
@@ -153,6 +165,18 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
     ],
   },
   {
+    name: "营销与商品",
+    tools: [
+      {
+        id: "marketing-studio",
+        cover: "/design/reference/covers/cobalt-headphones.webp",
+        name: "营销工作室",
+        summary: "创作商品展示与营销内容",
+        href: "/marketing-studio",
+      },
+    ],
+  },
+  {
     name: "镜头与动态",
     tools: [
       {
@@ -173,6 +197,7 @@ export const categories: readonly { name: string; tools: readonly Tool[] }[] = [
       },
       {
         id: "image-panorama",
+        cover: "/design/reference/covers/alpine-road.webp",
         name: "720全景图",
         summary: "生成全景，自由取景",
         media: image,
@@ -209,8 +234,5 @@ export const featuredToolIds = [
   "super-resolution",
   "video-partial-reshoot",
   "prompt-reverse",
-  "motion-depth-capture",
-  "3d-director",
-  "image-relight",
   "3d-render-plugin",
 ];

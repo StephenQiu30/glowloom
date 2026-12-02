@@ -17,7 +17,7 @@ import { Separator } from "@/components/ui/separator";
 import { exploreCategories, featuredCategory } from "./explore-categories";
 import styles from "./explore.module.css";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
-import { OverflowNavigation } from "./overflow-navigation";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 
 export function ExplorePage({
   initialQuery = "",
@@ -28,6 +28,7 @@ export function ExplorePage({
 }) {
   const [search, setSearch] = useState(initialQuery);
   const router = useRouter();
+  const categoryGroup = useRef<HTMLDivElement>(null);
   const featuredTab = useRef<HTMLButtonElement>(null);
   const [selection, setSelection] = useState(() => {
     const initial = exploreCategories.find(
@@ -38,6 +39,11 @@ export function ExplorePage({
       scene: initial?.scenes[0]?.id ?? "",
     };
   });
+  function showSelection(next: typeof selection) {
+    const main = categoryGroup.current?.closest("main");
+    if (main) main.scrollTop = 0;
+    setSelection(next);
+  }
   const category =
     exploreCategories.find((item) => item.id === selection.category) ??
     featuredCategory;
@@ -63,7 +69,7 @@ export function ExplorePage({
         <Button
           variant="secondary"
           onClick={() => {
-            setSelection({ category: featuredCategory.id, scene: "" });
+            showSelection({ category: featuredCategory.id, scene: "" });
             featuredTab.current?.focus();
           }}
         >
@@ -90,11 +96,12 @@ export function ExplorePage({
     >
       <PageHeader title="探索" hideTitle />
       <Tabs
+        ref={categoryGroup}
         value={category.id}
         onValueChange={(id) => {
           const next = exploreCategories.find((item) => item.id === id);
           if (next && next.id !== category.id)
-            setSelection({
+            showSelection({
               category: next.id,
               scene: next.scenes[0]?.id ?? "",
             });
@@ -139,7 +146,7 @@ export function ExplorePage({
               key={category.id}
               value={selection.scene}
               onValueChange={(value) =>
-                setSelection({ category: category.id, scene: value })
+                showSelection({ category: category.id, scene: value })
               }
               className="min-w-0 gap-(--layout-gap)"
             >

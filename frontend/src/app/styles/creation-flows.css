@@ -3,21 +3,18 @@
 .gallery-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--layout-gap);
   justify-content: space-between;
-  margin: 8px 0 24px;
 }
-.gallery-categories {
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
+.gallery-toolbar [role="tablist"] {
+  flex-wrap: nowrap;
+  max-inline-size: none;
 }
-.gallery-search {
-  width: 312px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 12px;
+.gallery-toolbar .gallery-search {
+  flex: 0 0 min(28%, 19.5rem);
+  min-inline-size: 0;
+  block-size: var(--ui-control-size-default);
+  border-radius: var(--radius-xl);
 }
 .inspiration-grid {
   display: grid;
@@ -298,11 +295,6 @@
     min-height: 44px;
   }
 }
-@media (max-width: 1100px) {
-  .gallery-toolbar {
-    flex-wrap: wrap;
-  }
-}
 @media (max-width: 767px) {
   :root {
     --control-height: var(--ui-control-size-touch);
@@ -445,14 +437,10 @@
     height: 216px;
   }
   .gallery-toolbar {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: stretch;
-    gap: 16px;
-    margin: 24px 0 36px;
+    gap: var(--secondary-tab-gap);
   }
-  .gallery-search {
-    width: 100%;
+  .gallery-toolbar :is([role="tab"], .gallery-search) {
+    min-height: var(--ui-control-size-touch);
   }
   .inspiration-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

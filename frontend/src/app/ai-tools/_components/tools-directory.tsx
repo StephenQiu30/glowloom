@@ -6,7 +6,12 @@ import { useRef, useState } from "react";
 import { useOptionalSession } from "@/components/auth/session";
 import { toast } from "@/components/feedback/notification";
 import { useLoginDialog } from "@/components/layout/basic-layout";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
+import {
+  StickyCategoryBar,
+  scrollToCategoryStart,
+} from "@/components/layout/sticky-category-bar";
 import { TopAtmosphere } from "@/components/layout/top-atmosphere";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { useSpace } from "@/components/spaces/space-context";
@@ -62,8 +67,14 @@ export function ToolsDirectory() {
   const [active, setActive] = useState("全部");
   const [opened, setOpened] = useState<Tool | null>(null);
   const [locked, setLocked] = useState(false);
+  const categoryGroup = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const focusOpener = () => opener.current?.focus();
+
+  function selectCategory(name: string) {
+    scrollToCategoryStart(categoryGroup.current);
+    setActive(name);
+  }
 
   function launch(tool: Tool, trigger: HTMLButtonElement) {
     if ("template" in tool) {
@@ -84,115 +95,107 @@ export function ToolsDirectory() {
     <PageLayout screen="ai-tools" fullBleed>
       <div className="tool-directory">
         <TopAtmosphere scrollFade />
-        <div className="tool-directory-content">
-          <h1 className="tool-directory-heading">AI 工具</h1>
-          <Tabs value={active} onValueChange={setActive} className="gap-0">
-            <div className="tool-directory-navigation">
-              <div className="tool-directory-navigation-viewport">
-                <TabsList variant="line" aria-label="分类">
-                  {tabs.map((name) => (
-                    <TabsTrigger key={name} value={name}>
-                      {name}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </div>
-            </div>
-            {tabs.map((tab) => (
-              <TabsContent key={tab} value={tab}>
-                {(tab === "全部"
-                  ? allSections
-                  : tab === "精选"
-                    ? [featured]
-                    : categories.filter(({ name }) => tab === name)
-                ).map(({ name, tools }) => (
-                  <section
-                    key={name}
-                    aria-label={name}
-                    className="tool-directory-section"
-                  >
-                    <h2 className="tool-directory-section-title">{name}</h2>
-                    <ul className="tool-directory-grid">
-                      {tools.map((tool) => {
-                        const titleID = `ai-tool-${tool.id}`;
-                        const descID = `${titleID}-description`;
-                        const card = (
-                          <Card className="tool-directory-card ring-0">
-                            <CardContent className="tool-directory-cover">
-                              <div
-                                data-tools-cover="true"
-                                className="tool-directory-cover-inner"
-                              >
-                                <ToolCover toolId={tool.id} />
-                              </div>
-                              <div
-                                className="tool-directory-cover-actions"
-                                aria-hidden="true"
-                              >
-                                <span className="tool-directory-use-pill">
-                                  去使用
-                                </span>
-                              </div>
-                            </CardContent>
-                            <CardHeader className="tool-directory-card-body">
-                              <div className="tool-directory-title-row">
-                                <CardTitle
-                                  id={titleID}
-                                  className="tool-directory-card-title"
-                                >
-                                  {tool.name}
-                                </CardTitle>
-                                {tool.badge ? (
-                                  <Badge variant="outline">{tool.badge}</Badge>
-                                ) : null}
-                              </div>
-                              <CardDescription
-                                id={descID}
-                                className="tool-directory-card-description"
-                              >
-                                {tool.summary}
-                              </CardDescription>
-                            </CardHeader>
-                          </Card>
-                        );
-
-                        return (
-                          <li key={tool.id} className="min-w-0">
-                            {"href" in tool ? (
-                              <Link
-                                href={tool.href}
-                                aria-labelledby={titleID}
-                                aria-describedby={descID}
-                                className="tool-directory-card-action"
-                              >
-                                {card}
-                              </Link>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                type="button"
-                                aria-haspopup="dialog"
-                                aria-labelledby={titleID}
-                                aria-describedby={descID}
-                                disabled={locked}
-                                onClick={(event) =>
-                                  launch(tool, event.currentTarget)
-                                }
-                                className="tool-directory-card-action h-auto w-full justify-start rounded-2xl p-0 text-left font-normal whitespace-normal hover:bg-transparent dark:hover:bg-transparent"
-                              >
-                                {card}
-                              </Button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
+        <h1 className="tool-directory-heading">创作所需 一应俱全</h1>
+        <Tabs
+          ref={categoryGroup}
+          value={active}
+          onValueChange={selectCategory}
+          className="gap-0"
+        >
+          <StickyCategoryBar className="tool-directory-navigation">
+            <OverflowNavigation label="工具分类">
+              <TabsList aria-label="分类">
+                {tabs.map((name) => (
+                  <TabsTrigger key={name} value={name}>
+                    {name}
+                  </TabsTrigger>
                 ))}
-              </TabsContent>
-            ))}
-          </Tabs>
-        </div>
+              </TabsList>
+            </OverflowNavigation>
+          </StickyCategoryBar>
+          {tabs.map((tab) => (
+            <TabsContent key={tab} value={tab}>
+              {(tab === "全部"
+                ? allSections
+                : tab === "精选"
+                  ? [featured]
+                  : categories.filter(({ name }) => tab === name)
+              ).map(({ name, tools }) => (
+                <section
+                  key={name}
+                  aria-label={name}
+                  className="tool-directory-section"
+                >
+                  <h2 className="tool-directory-section-title">{name}</h2>
+                  <ul className="tool-directory-grid">
+                    {tools.map((tool) => {
+                      const titleID = `ai-tool-${tool.id}`;
+                      const descID = `${titleID}-description`;
+                      const card = (
+                        <Card className="tool-directory-card ring-0">
+                          <CardContent className="tool-directory-cover">
+                            <div className="tool-directory-cover-inner">
+                              <ToolCover tool={tool} />
+                            </div>
+                          </CardContent>
+                          <CardHeader className="tool-directory-card-body">
+                            <div className="tool-directory-title-row">
+                              <CardTitle
+                                id={titleID}
+                                className="tool-directory-card-title"
+                              >
+                                {tool.name}
+                              </CardTitle>
+                              {tool.badge ? (
+                                <Badge variant="outline">{tool.badge}</Badge>
+                              ) : null}
+                            </div>
+                            <CardDescription
+                              id={descID}
+                              className="tool-directory-card-description"
+                            >
+                              {tool.summary}
+                            </CardDescription>
+                          </CardHeader>
+                        </Card>
+                      );
+
+                      return (
+                        <li key={tool.id} className="min-w-0">
+                          {"href" in tool ? (
+                            <Link
+                              href={tool.href}
+                              aria-labelledby={titleID}
+                              aria-describedby={descID}
+                              className="tool-directory-card-action"
+                            >
+                              {card}
+                            </Link>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              type="button"
+                              aria-haspopup="dialog"
+                              aria-labelledby={titleID}
+                              aria-describedby={descID}
+                              disabled={locked}
+                              onClick={(event) =>
+                                launch(tool, event.currentTarget)
+                              }
+                              className="tool-directory-card-action"
+                            >
+                              {card}
+                            </Button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </TabsContent>
+          ))}
+        </Tabs>
       </div>
       {opened && "media" in opened && (
         <ToolImportDialog

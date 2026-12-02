@@ -1,0 +1,37 @@
+{
+  "generator": "Built-in image_gen",
+  "sheets": [
+    {
+      "covers": [
+        "video-remake",
+        "smart-edit",
+        "super-resolution",
+        "video-partial-reshoot",
+        "prompt-reverse",
+        "3d-render-plugin"
+      ],
+      "prompt": "Create a finished photographic contact sheet for a creative software tool catalogue. EXACT 2 columns by 3 rows, SIX equal landscape rectangles, each edge-to-edge, perfectly flush, no gutters, borders, text, captions, labels, logos or sheet decorations. Each cell will be cropped out as an independent 16:9 thumbnail. Cinematic, tactile, high-end full colour editorial lighting, readable at thumbnail size. Entire sheet near square, full bleed. Read in row-major order. TOP LEFT: split-screen matched shot of the same young contemporary dancer, full body mid-pose on each side, original left on a terracotta stage, fashion remake right on teal stage in a different costume, crisp vertical divide, clearly two distinct takes. TOP RIGHT: single natural photograph of a bicycle courier beside their yellow cargo bike on a sunny old city street, side view, entire bicycle visible, with TWO thin electric-blue detection rectangles around person and bag to illustrate object editing, no words. MIDDLE LEFT: macro cinematic photograph of a magnificent white snowy owl in flight against pale alpine blue mountains: a single continuous image with left half hazy and soft, right half crisp individual feather texture, slender white split slider. MIDDLE RIGHT: cinematic female trail runner striding against amber coastal cliffs in a blue jacket, with small horizontal filmstrip of three movement frames along bottom to indicate a partial retake. BOTTOM LEFT: high-end painted three-quarter portrait of a woman with pale lavender cropped hair under blue moonlight, starry ocean on LEFT, beautifully smooth deep cyan-blue space on the RIGHT with a few pale rounded horizontal bars demonstrating extraction to a prompt, no lettering. BOTTOM RIGHT: premium isometric 3D rendered small sculptural burnt-orange chair on a desaturated lilac studio stage, one side fine white topology wireframe, one side smooth physical render, no software logos. All six tools visually distinct. No written words anywhere."
+    },
+    {
+      "covers": [
+        "image-generation",
+        "image-edit",
+        "image-inpaint",
+        "background-removal",
+        "image-eraser",
+        "image-outpaint"
+      ],
+      "prompt": "Generate one premium photographic contact sheet to be sliced into independent photo-editing tool covers. EXACT 2 columns, 3 rows, SIX equal wide landscape cells in a seamless edge-to-edge 2x3 grid, no gutters or framing, no labels, NO writing, NO logos. Aim for 16:9 each, centered composition with margins for cropping at the sides. Entire sheet near square. Specific six images row-major: 1. Dreamlike cinematic photograph of an original young traveler with a mustard duffel walking across luminous soft clouds, loose pale blue clothing and light wind, airy blue daylight, wide shot. 2. Head-and-shoulders fashion portrait of a short-haired East Asian woman in a woven straw hat and indigo denim, warm photographic studio light, a fine cyan dashed tracking rectangle neatly around the face. 3. Original elegant deep-green bicycle leaning on coral architectural stucco wall, with a small inset sample in the corner showing that SAME bicycle in lemon yellow, an authentic local repaint demo with small painted stroke. 4. Model in raspberry-pink overcoat holding a simple telescope in profile facing left; studio teal background on left and neutral gray checkerboard on right half, cutout subject opaque across the transition. 5. A rider and horse on pale sand in front of a vivid cobalt wall, with a broad brush stroke of transparency checkerboard on wall at far right (eraser preview), sharp editorial light. 6. Overhead turquoise sea with young swimmer floating diagonally on coral life ring, realistic caustics and long shadows, white inset crop corner marks to illustrate extending the edges. Strong editorial quality, natural colors, highly distinctive compositions; treat these as stills not an interface mockup."
+    },
+    {
+      "covers": [
+        "digital-human",
+        "layer-separation",
+        "image-view-control",
+        "image-relight",
+        "3d-director",
+        "motion-depth-capture"
+      ]
+    }
+  ]
+}

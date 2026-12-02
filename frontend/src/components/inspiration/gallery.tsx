@@ -3,7 +3,7 @@ import Image from "next/image";
 import { ReferenceCover } from "./reference-cover";
 import { BrandMark } from "@/components/brand/brand";
 import styles from "./explore-gallery.module.css";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CardHeader, CardTitle, CardContent, Card } from "@/components/ui/card";
@@ -13,6 +13,11 @@ import {
   InputGroupInput,
   InputGroupAddon,
 } from "@/components/ui/input-group";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
+import {
+  StickyCategoryBar,
+  scrollToCategoryStart,
+} from "@/components/layout/sticky-category-bar";
 import { ContentState } from "@/components/layout/content-state";
 import {
   Dialog,
@@ -135,6 +140,7 @@ function InspirationPreview({
   );
 }
 export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
+  const categoryGroup = useRef<HTMLDivElement>(null);
   const [category, setCategory] = useState("精选");
   const [localQuery, setQuery] = useState("");
   const query = searchQuery ?? localQuery;
@@ -152,38 +158,48 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
       <div className="workspace-section-heading">
         <h2 id="gallery-title">创作精选</h2>
       </div>
-      <Tabs value={category} onValueChange={setCategory} className="gap-0">
-        <div className="gallery-toolbar">
-          <div className="gallery-categories">
-            <TabsList
-              className="gap-1 bg-transparent"
-              aria-label="创作灵感分类"
-            >
-              {homeCategories.map((c) => (
-                <TabsTrigger
-                  key={c}
-                  value={c}
-                  className="rounded-full px-3 data-active:bg-surface-3 data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-surface-3"
-                >
-                  {c}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+      <Tabs
+        ref={categoryGroup}
+        value={category}
+        onValueChange={(next) => {
+          scrollToCategoryStart(categoryGroup.current);
+          setCategory(next);
+        }}
+        className="gap-0"
+      >
+        <StickyCategoryBar>
+          <div className="gallery-toolbar">
+            <OverflowNavigation label="创作灵感分类">
+              <TabsList
+                className="gap-1 bg-transparent"
+                aria-label="创作灵感分类"
+              >
+                {homeCategories.map((c) => (
+                  <TabsTrigger
+                    key={c}
+                    value={c}
+                    className="rounded-full px-3 data-active:bg-surface-3 data-active:shadow-none dark:data-active:border-transparent dark:data-active:bg-surface-3"
+                  >
+                    {c}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </OverflowNavigation>
+            {searchQuery === undefined && (
+              <InputGroup className="gallery-search">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label="搜索灵感"
+                  placeholder="搜索灵感"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </InputGroup>
+            )}
           </div>
-          {searchQuery === undefined && (
-            <InputGroup className="gallery-search">
-              <InputGroupAddon>
-                <Search />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="搜索灵感"
-                placeholder="搜索灵感"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </InputGroup>
-          )}
-        </div>
+        </StickyCategoryBar>
         <TabsContent value={category}>
           <ReferenceGrid items={matches} />
           {!matches.length && <ContentState title="没有匹配的灵感" />}

@@ -1,0 +1,41 @@
+.bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  padding-block: var(--product-floating-inset) calc(var(--spacing) * 3);
+}
+.bar > * {
+  flex: 1;
+  min-inline-size: 0;
+}
+.bar[data-at-header] {
+  min-block-size: calc(
+    var(--product-floating-inset) +
+      var(--category-action-height, var(--ui-control-size-default)) +
+      var(--spacing) * 3
+  );
+  padding-inline-end: calc(
+    var(--category-action-space, 0rem) + var(--product-toolbar-gap)
+  );
+}
+.bar[data-at-header]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--background);
+  box-shadow: 0 0 0 100vmax var(--background);
+  clip-path: inset(0 -100vmax);
+  content: "";
+  pointer-events: none;
+}
+@media (width < 48rem) {
+  .bar,
+  .bar[data-at-header] {
+    min-block-size: auto;
+    padding-block: var(--secondary-tab-gap);
+    padding-inline-end: 0;
+  }
+}

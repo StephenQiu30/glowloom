@@ -31,7 +31,7 @@ afterEach(() => {
 it("renders Jimeng-style hero, category pills, visual cards, and switches categories cleanly", async () => {
   render(<ToolsDirectory />);
   expect(
-    screen.getByRole("heading", { level: 1, name: "AI 工具" }),
+    screen.getByRole("heading", { level: 1, name: "创作所需 一应俱全" }),
   ).toBeTruthy();
 
   const tablist = screen.getByRole("tablist", { name: "分类" });
@@ -41,6 +41,15 @@ it("renders Jimeng-style hero, category pills, visual cards, and switches catego
   expect(within(tablist).getByRole("tab", { name: "图片" })).toBeTruthy();
   expect(within(tablist).getByRole("tab", { name: "镜头与动态" })).toBeTruthy();
 
+  expect(within(tablist).getByRole("tab", { name: "营销与商品" })).toBeTruthy();
+  expect(
+    within(screen.getByRole("region", { name: "精选" })).getAllByRole(
+      "listitem",
+    ),
+  ).toHaveLength(6);
+  expect(
+    screen.getByRole("link", { name: "营销工作室" }).getAttribute("href"),
+  ).toBe("/marketing-studio");
   expect(screen.getByText("视频复刻")).toBeTruthy();
   expect(screen.getByText("New")).toBeTruthy();
 

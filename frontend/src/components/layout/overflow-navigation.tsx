@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import styles from "./explore.module.css";
+import styles from "./overflow-navigation.module.css";
 
 export function OverflowNavigation({
   label,
@@ -41,20 +41,24 @@ export function OverflowNavigation({
           : next,
       );
     };
-    const observer = new ResizeObserver(() => {
+    const onResize = () => {
       const selected = inner.querySelector<HTMLElement>(
         '[aria-selected="true"]',
       );
       if (selected) keepVisible(view, selected);
       measure();
-    });
-    observer.observe(outer);
-    observer.observe(view);
-    observer.observe(inner);
+    };
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(onResize);
+    observer?.observe(outer);
+    observer?.observe(view);
+    observer?.observe(inner);
     view.addEventListener("scroll", measure, { passive: true });
     measure();
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       view.removeEventListener("scroll", measure);
     };
   }, []);
