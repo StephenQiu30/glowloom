@@ -16,6 +16,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Badge } from "@/components/ui/badge";
 import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
+import { HeaderNavigation } from "@/components/layout/header-navigation";
 
 import {
   Table,
@@ -384,10 +385,12 @@ function DiagnosticsContent() {
       <section className="admin-page">
         <h1 className="sr-only">运行诊断</h1>
         <Tabs value={tab} onValueChange={setTab} className="admin-page">
-          <TabsList variant="line" aria-label="运行诊断视图">
-            <TabsTrigger value="overview">概览</TabsTrigger>
-            <TabsTrigger value="logs">日志</TabsTrigger>
-          </TabsList>
+          <HeaderNavigation label="运行诊断视图" active={tab}>
+            <TabsList aria-label="运行诊断视图">
+              <TabsTrigger value="overview">概览</TabsTrigger>
+              <TabsTrigger value="logs">日志</TabsTrigger>
+            </TabsList>
+          </HeaderNavigation>
           <div
             role="group"
             aria-label="运行诊断工具栏"

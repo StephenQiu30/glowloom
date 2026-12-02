@@ -1,9 +1,12 @@
 "use client";
 
 import { isPlatformAdmin } from "@/components/auth/platform-role";
-import Link from "next/link";
 import { ModelPrice } from "./model-sale";
 import { AdminHeading } from "@/components/governance/admin-layout";
+import {
+  HeaderLinks,
+  HeaderNavigation,
+} from "@/components/layout/header-navigation";
 import { toast } from "@/components/feedback/notification";
 import { RequestError } from "@/lib/request";
 import { AiServiceAction } from "./admin-action";
@@ -351,40 +354,29 @@ function AiServiceConfigurationPage({
         tabIndex={-1}
         aria-label={title}
         role="group"
-        className="admin-toolbar"
-      >
-        {entry === "billing" ? (
-          <TabsList variant="line" aria-label="账务管理">
+        className="sr-only"
+      />
+      {entry === "billing" ? (
+        <HeaderNavigation label="账务管理" active={tab}>
+          <TabsList aria-label="账务管理">
             {billingTabs.map(([value, label]) => (
               <TabsTrigger key={value} value={value} disabled={!configuration}>
                 {label}
               </TabsTrigger>
             ))}
           </TabsList>
-        ) : (
-          <nav
-            aria-label="AI 服务管理"
-            className="flex max-w-full gap-1 overflow-x-auto"
-          >
-            {serviceLinks.map(([key, href, label]) => (
-              <Button
-                key={key}
-                variant={key === entry ? "secondary" : "ghost"}
-                size="sm"
-                className="px-3"
-                asChild
-              >
-                <Link
-                  href={href}
-                  aria-current={key === entry ? "page" : undefined}
-                >
-                  {label}
-                </Link>
-              </Button>
-            ))}
-          </nav>
-        )}
-      </div>
+        </HeaderNavigation>
+      ) : (
+        <HeaderLinks
+          label="AI 服务管理"
+          active={entry}
+          links={serviceLinks.map(([id, href, label]) => ({
+            id,
+            href,
+            label,
+          }))}
+        />
+      )}
       {readError && configuration && (
         <FeedbackToast message="AI 服务刷新失败" />
       )}

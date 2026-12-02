@@ -75,8 +75,8 @@ it("standalone consumers fall back inline while a pending shell host waits", () 
   expect(screen.queryByRole("button", { name: "Inline filter" })).toBeNull();
 });
 
-it("全部管理页导航进入共享顶栏，正文只保留页面内容", async () => {
-  const { AdminHeading, AdminWorkspace } =
+it("管理工作台不注入跨页管理导航，顶栏槽位交由当前管理服务使用", async () => {
+  const { AdminHeaderTitle, AdminHeading, AdminWorkspace } =
     await import("@/components/governance/admin-layout");
   const host = document.createElement("header");
   document.body.appendChild(host);
@@ -84,7 +84,7 @@ it("全部管理页导航进入共享顶栏，正文只保留页面内容", asyn
     const view = render(
       <PageToolbarContext.Provider value={host}>
         <AdminWorkspace active="models">
-          <AdminHeading title="AI 服务" />
+          <AdminHeaderTitle title="AI 服务" />
           <AdminHeading title="接入详情">
             <button>刷新详情</button>
           </AdminHeading>
@@ -92,20 +92,9 @@ it("全部管理页导航进入共享顶栏，正文只保留页面内容", asyn
         </AdminWorkspace>
       </PageToolbarContext.Provider>,
     );
-    const nav = screen.getByRole("navigation", { name: "管理页面" });
-    expect(host.contains(nav)).toBe(true);
+    expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
+    expect(host.textContent).toContain("AI 服务");
     expect(view.container.querySelector(".admin-workspace nav")).toBeNull();
-    expect(
-      screen
-        .getByRole("link", { name: "AI 服务" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
-    const redundantTitle = screen.getByRole("heading", {
-      name: "AI 服务",
-      level: 1,
-    });
-    expect(redundantTitle.classList.contains("sr-only")).toBe(true);
-    expect(redundantTitle.closest("header")).toBeNull();
     const detailTitle = screen.getByRole("heading", {
       name: "接入详情",
       level: 1,

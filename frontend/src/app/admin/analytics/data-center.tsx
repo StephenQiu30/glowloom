@@ -26,6 +26,7 @@ import {
   useInsightIdentity,
 } from "@/components/insights/shared";
 import { AdminHeading } from "@/components/governance/admin-layout";
+import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -356,17 +357,15 @@ export function DataCenter({
             刷新数据
           </Button>
         </AdminHeading>
-        <nav aria-label="数据中心视图" className="dc-nav">
-          {Object.entries(views).map(([k, v]) => (
-            <Link
-              key={k}
-              aria-current={view === k ? "page" : undefined}
-              href={href({ drill: undefined, page: undefined }, k)}
-            >
-              {v}
-            </Link>
-          ))}
-        </nav>
+        <HeaderLinks
+          label="数据中心视图"
+          active={view}
+          links={Object.entries(views).map(([k, v]) => ({
+            id: k,
+            href: href({ drill: undefined, page: undefined }, k),
+            label: v,
+          }))}
+        />
         {read.pending ? (
           <Loading />
         ) : !r ? (

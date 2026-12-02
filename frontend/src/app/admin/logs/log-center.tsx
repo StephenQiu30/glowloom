@@ -5,7 +5,11 @@ import { readLogCenter, exportLogCenter } from "@/api/logCenter";
 import { EventList } from "./event-list";
 import { Investigation, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
-import { AdminHeading } from "@/components/governance/admin-layout";
+import {
+  AdminHeaderTitle,
+  AdminHeading,
+} from "@/components/governance/admin-layout";
+import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -180,6 +184,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
+        {!data && <AdminHeaderTitle title="日志服务中心" />}
         <AdminHeading title="日志服务中心">
           <Button
             size="sm"
@@ -332,17 +337,27 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                   }
                   onValueChange={setTab}
                 >
-                  <TabsList>
-                    {!["support", "auditor"].includes(data.role) && (
-                      <TabsTrigger value="issues">问题概览</TabsTrigger>
-                    )}
-                    <TabsTrigger value="events">
-                      {q.lookup ? "关联事件" : "事件检索"}
-                    </TabsTrigger>
-                    {data.sources.length > 0 && (
-                      <TabsTrigger value="sources">采集覆盖</TabsTrigger>
-                    )}
-                  </TabsList>
+                  <HeaderNavigation
+                    label="日志服务中心视图"
+                    active={
+                      data.role === "support" ||
+                      (data.role === "auditor" && tab === "issues")
+                        ? "events"
+                        : tab
+                    }
+                  >
+                    <TabsList aria-label="日志服务中心视图">
+                      {!["support", "auditor"].includes(data.role) && (
+                        <TabsTrigger value="issues">问题概览</TabsTrigger>
+                      )}
+                      <TabsTrigger value="events">
+                        {q.lookup ? "关联事件" : "事件检索"}
+                      </TabsTrigger>
+                      {data.sources.length > 0 && (
+                        <TabsTrigger value="sources">采集覆盖</TabsTrigger>
+                      )}
+                    </TabsList>
+                  </HeaderNavigation>
                   <TabsContent value="issues">
                     {data.slow &&
                       (data.slow.comparison ? (

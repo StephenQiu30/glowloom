@@ -1,6 +1,7 @@
 "use client";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
+import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { Save } from "lucide-react";
 import { ContentState } from "@/components/layout/content-state";
 import { readErrorMessage } from "@/lib/read-error";
@@ -54,6 +55,7 @@ function PlatformSettingsAdministration() {
   }, [reload]);
   return (
     <div className="admin-page">
+      <AdminHeaderTitle title="平台设置" />
       <h1 className="sr-only">平台设置</h1>
       {error ? (
         <ContentState

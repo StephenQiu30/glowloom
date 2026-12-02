@@ -1,7 +1,10 @@
 "use client";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
-import { SelectionToolbar } from "@/components/governance/admin-layout";
+import {
+  AdminHeaderTitle,
+  SelectionToolbar,
+} from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   Eye,
@@ -401,6 +404,7 @@ function TeamAdministration() {
   ) : null;
   return (
     <div className="admin-page">
+      <AdminHeaderTitle title="平台团队" />
       <h1 className="sr-only">平台团队</h1>
       <Collapsible asChild open={advanced} onOpenChange={setAdvanced}>
         <form

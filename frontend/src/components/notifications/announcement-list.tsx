@@ -1,6 +1,9 @@
 "use client";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
-import { SelectionToolbar } from "@/components/governance/admin-layout";
+import {
+  AdminHeaderTitle,
+  SelectionToolbar,
+} from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
 import {
@@ -122,6 +125,7 @@ export function AnnouncementList() {
   return (
     <PageLayout screen="platform/notifications" hideSearch>
       <div className="admin-page">
+        <AdminHeaderTitle title="通知管理" />
         <h1 className="sr-only">通知管理</h1>
         <form
           aria-label="通知筛选"

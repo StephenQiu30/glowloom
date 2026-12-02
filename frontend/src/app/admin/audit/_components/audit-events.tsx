@@ -1,5 +1,8 @@
 "use client";
-import { SelectionToolbar } from "@/components/governance/admin-layout";
+import {
+  AdminHeaderTitle,
+  SelectionToolbar,
+} from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
 import { Input } from "@/components/ui/input";
@@ -119,6 +122,7 @@ function Events() {
   return (
     <PageLayout screen="audit" hideSearch>
       <section className="admin-page">
+        <AdminHeaderTitle title="审计日志" />
         <h1 className="sr-only">审计日志</h1>
         <div className="admin-toolbar">
           <form

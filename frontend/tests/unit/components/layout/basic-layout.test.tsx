@@ -658,7 +658,7 @@ it("首页不挂载搜索，切页保留外壳并启用探索搜索", async () =
   expect(oldSearch).not.toHaveBeenCalled();
 });
 
-it("管理页切换与路由加载保留同一导航节点和焦点，正文按页面独立替换", async () => {
+it("管理页不再渲染跨页全局管理顶栏，正文按页面独立替换", async () => {
   mocks.pathname = "/admin/users";
   const view = render(
     <ApplicationLayout>
@@ -667,18 +667,17 @@ it("管理页切换与路由加载保留同一导航节点和焦点，正文按�
       </PageLayout>
     </ApplicationLayout>,
   );
-  const nav = await screen.findByRole("navigation", { name: "管理页面" });
-  const teamLink = within(nav).getByRole("link", { name: "平台团队" });
-  teamLink.focus();
+  expect(
+    await screen.findByRole("heading", { name: "账号目录正文" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
   mocks.pathname = "/admin/teams";
   view.rerender(
     <ApplicationLayout>
       <RouteLoading />
     </ApplicationLayout>,
   );
-  expect(screen.getByRole("navigation", { name: "管理页面" })).toBe(nav);
-  expect(document.activeElement).toBe(teamLink);
-  expect(teamLink.getAttribute("aria-current")).toBe("page");
+  expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "账号目录正文" })).toBeNull();
   view.rerender(
     <ApplicationLayout>
@@ -690,24 +689,7 @@ it("管理页切换与路由加载保留同一导航节点和焦点，正文按�
   expect(
     await screen.findByRole("heading", { name: "团队目录正文" }),
   ).toBeTruthy();
-  expect(screen.getAllByRole("navigation", { name: "管理页面" })).toEqual([
-    nav,
-  ]);
-  expect(document.activeElement).toBe(teamLink);
-  mocks.pathname = "/admin/models";
-  view.rerender(
-    <ApplicationLayout>
-      <PageLayout screen="models">
-        <h1>模型目录正文</h1>
-      </PageLayout>
-    </ApplicationLayout>,
-  );
-  expect(screen.getByRole("navigation", { name: "管理页面" })).toBe(nav);
-  expect(
-    within(nav)
-      .getByRole("link", { name: "AI 服务" })
-      .getAttribute("aria-current"),
-  ).toBe("page");
+  expect(screen.queryByRole("navigation", { name: "管理页面" })).toBeNull();
   mocks.pathname = "/";
   view.rerender(
     <ApplicationLayout>

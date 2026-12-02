@@ -6,12 +6,11 @@ import type { AdminSection } from "@/components/layout/routes";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageHeader } from "@/components/layout/page-header";
+import { PageToolbar } from "@/components/layout/page-toolbar";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 
 import { adminDestinations } from "./admin-destinations";
 import "./admin-workspace.css";
-
-const AdminNavigationTitle = createContext<string | undefined>(undefined);
 
 export const SelectionToolbarSlot = createContext<HTMLDivElement | null>(null);
 const RegisterSelectionToolbar = createContext<
@@ -31,8 +30,14 @@ export function SelectionToolbar({ children }: { children: ReactNode }) {
   );
 }
 
-function useAdminHeadingInNavigation(title: string) {
-  return title === useContext(AdminNavigationTitle);
+export function AdminHeaderTitle({ title }: { title: string }) {
+  return (
+    <PageToolbar inHeader>
+      <span className="truncate text-[15px] font-medium text-foreground">
+        {title}
+      </span>
+    </PageToolbar>
+  );
 }
 
 export function AdminNavigation({ active }: { active: AdminSection }) {
@@ -47,24 +52,21 @@ export function AdminNavigation({ active }: { active: AdminSection }) {
 }
 /** Owned by the persistent application shell, outside route loading boundaries. */
 export function AdminWorkspace({
-  active,
+  active: _active,
   children,
 }: {
   active: AdminSection;
   children: ReactNode;
 }) {
+  void _active;
   const [slot, register] = useState<HTMLDivElement | null>(null);
-  const link = adminDestinations.find((item) => item.id === active);
   return (
     <div className="admin-workspace">
-      {link && <AdminNavigation active={active} />}
-      <AdminNavigationTitle.Provider value={link?.label}>
-        <RegisterSelectionToolbar.Provider value={register}>
-          <SelectionToolbarSlot.Provider value={slot}>
-            {children}
-          </SelectionToolbarSlot.Provider>
-        </RegisterSelectionToolbar.Provider>
-      </AdminNavigationTitle.Provider>
+      <RegisterSelectionToolbar.Provider value={register}>
+        <SelectionToolbarSlot.Provider value={slot}>
+          {children}
+        </SelectionToolbarSlot.Provider>
+      </RegisterSelectionToolbar.Provider>
     </div>
   );
 }
@@ -72,20 +74,19 @@ export function AdminHeading({
   title,
   description,
   children,
-  detail = false,
+  detail: _detail = false,
 }: {
   title: string;
   description?: ReactNode;
   children?: ReactNode;
   detail?: boolean;
 }) {
-  const inNavigation = useAdminHeadingInNavigation(title);
+  void _detail;
   return (
     <PageHeader
       title={title}
       className="admin-heading"
       description={description}
-      hideTitle={inNavigation && !detail}
     >
       {children ? (
         <ToolbarGroup
