@@ -9,9 +9,10 @@ export function createStudioDraft(
   assets: readonly API.AssetSummary[] = [],
 ) {
   const draft = emptyPromptDraft();
+  if (input?.kind !== "create") return draft;
   const text = [
-    "请根据我的创作想法和参考素材写一部短剧。请按「第1集」这样的标题分集，并为每集写出场景、动作和对白。",
-    input?.kind === "create" ? input.prompt : "",
+    "请根据创作想法和参考素材写一部短剧。依次用三个独立标题「故事设定」「分集大纲」「剧本正文」组织结果。正文按「第1集」等标题分集，写明场景、动作和对白。",
+    input.prompt,
     studioStyleText(input?.stylePreset),
   ]
     .filter(Boolean)

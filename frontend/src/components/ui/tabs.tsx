@@ -30,6 +30,7 @@ const tabsListVariants = cva(
       variant: {
         default: "bg-muted",
         line: "gap-1 bg-transparent",
+        pill: "w-max gap-(--secondary-tab-gap) bg-transparent p-0 group-data-horizontal/tabs:h-auto *:data-[slot=tabs-trigger]:min-h-(--ui-control-size-standard) *:data-[slot=tabs-trigger]:rounded-full *:data-[slot=tabs-trigger]:border-0 *:data-[slot=tabs-trigger]:px-(--ui-text-body) *:data-[slot=tabs-trigger]:shadow-none *:data-[slot=tabs-trigger]:data-[state=active]:bg-secondary",
       },
     },
     defaultVariants: {

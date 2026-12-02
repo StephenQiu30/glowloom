@@ -885,7 +885,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
     },
     {
       pattern: `projects/${identityUUID}/script-sources/${identityUUID}`,
-      methods: ["GET"],
+      methods: ["GET", "PUT"],
       query: ["version_id"],
     },
     {
@@ -1367,7 +1367,9 @@ async function forward(request: Request, resource: string, requestID?: string) {
     const reader = request.body?.getReader();
     const chunks: Uint8Array[] = [];
     let size = 0;
-    const maxBodyBytes = matches(`projects/${identityUUID}/script-sources`)
+    const maxBodyBytes = matches(
+      `projects/${identityUUID}/script-sources(?:/${identityUUID})?`,
+    )
       ? 8 * 1024 * 1024
       : 1024 * 1024;
     if (reader) {

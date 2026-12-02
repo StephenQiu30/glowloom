@@ -11,6 +11,13 @@ import {
   StickyCategoryBar,
   scrollToCategoryStart,
 } from "@/components/layout/sticky-category-bar";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,6 +35,7 @@ import {
   type StudioCategory,
   type StudioTopic,
 } from "./studio-catalog";
+import { StudioPreviewCard } from "./studio-preview-card";
 import { StudioSubjects } from "./studio-subjects";
 import styles from "./studio.module.css";
 
@@ -59,7 +67,7 @@ export function StudioFeatured({
         <h2 id="short-drama-featured">精选作品</h2>
         <Button asChild variant="ghost" size="sm">
           <Link href="/explore?category=work.drama">
-            前往探索 <ArrowUpRight />
+            前往探索 <ArrowUpRight data-icon="inline-end" />
           </Link>
         </Button>
       </div>
@@ -71,9 +79,9 @@ export function StudioFeatured({
           scrollToCategoryStart(group.current);
         }}
       >
-        <StickyCategoryBar className={styles.filters}>
+        <StickyCategoryBar>
           <OverflowNavigation label="精选作品分类">
-            <TabsList aria-label="精选作品分类">
+            <TabsList variant="pill" aria-label="精选作品分类">
               {studioCategories.map((label) => (
                 <TabsTrigger key={label} value={label}>
                   {label}
@@ -88,25 +96,18 @@ export function StudioFeatured({
               <h3 className={styles.subheading}>剧本选题</h3>
               <div className={styles.topicGrid}>
                 {topics.map((item) => (
-                  <Button
+                  <StudioPreviewCard
                     key={item.title}
-                    variant="ghost"
-                    className={styles.topic}
+                    title={item.title}
+                    description={item.premise}
+                    cover={<ReferenceCover image={item.cover} loading="lazy" />}
                     aria-label={`查看选题 · ${item.title}`}
                     aria-haspopup="dialog"
                     onClick={(e) => {
                       trigger.current = e.currentTarget;
                       setTopic(item);
                     }}
-                  >
-                    <span className={styles.topicCover}>
-                      <ReferenceCover image={item.cover} loading="lazy" />
-                    </span>
-                    <span className={styles.topicText}>
-                      <strong>{item.title}</strong>
-                      <span>{item.premise}</span>
-                    </span>
-                  </Button>
+                  />
                 ))}
               </div>
             </section>
@@ -116,25 +117,25 @@ export function StudioFeatured({
               <h3 className={styles.subheading}>创作练习</h3>
               <div className={styles.topicGrid}>
                 {studioExercises.map((item) => (
-                  <div
-                    className="grid content-start gap-2 rounded-xl bg-card p-4"
-                    key={item.title}
-                  >
-                    <h4 className="font-medium">{item.title}</h4>
-                    <p className="text-sm text-muted-foreground">
-                      {item.guide}
-                    </p>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="justify-self-start"
-                      disabled={disabled}
-                      onClick={() => onUse("create", item.guide)}
-                    >
-                      <BookOpen />
-                      开始练习
-                    </Button>
-                  </div>
+                  <Card key={item.title} size="sm">
+                    <CardHeader>
+                      <CardTitle>
+                        <h4>{item.title}</h4>
+                      </CardTitle>
+                      <CardDescription>{item.guide}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={disabled}
+                        onClick={() => onUse("create", item.guide)}
+                      >
+                        <BookOpen data-icon="inline-start" />
+                        开始练习
+                      </Button>
+                    </CardContent>
+                  </Card>
                 ))}
               </div>
             </section>

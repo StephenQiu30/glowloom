@@ -19,6 +19,8 @@ import { useCanvasAudioSubjectCapabilities } from "./hooks/use-canvas-audio-subj
 import { canvasAudioCatalogAcceptsSubjects } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
+import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
+import type { CanvasSelection } from "@/components/conversations/use-conversation";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
 import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
 import { CanvasOperationStatus } from "@/components/canvas-editor/nodes/canvas-operation-status.tsx";
@@ -49,6 +51,10 @@ import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ensureSessionFresh } from "@/components/auth/session-renewal";
 import { CanvasAccountControls } from "./canvas-account-controls";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { CanvasLocalDrafts } from "@/components/canvas-editor/controls/canvas-local-drafts.tsx";
 import { Input } from "@/components/ui/input";
@@ -155,15 +161,23 @@ const CanvasConversationPanel = dynamic(() =>
   ),
 );
 
-export function YjsCanvasWorkspace(props: {
-  sourceConversationHref?: string;
-  initialNodeID?: string;
-  initialAgentSession?: string;
-  canvasID: string;
-  projectID: string;
-  actorID: string;
-  scopeID: string;
-}) {
+type ProjectCanvasOptions = {
+  dramaView?: "canvas" | "edit";
+  onOpenProjectAgent?: (selection?: CanvasSelection) => void;
+  onBusyChange?: (busy: boolean) => void;
+};
+
+export function YjsCanvasWorkspace(
+  props: ProjectCanvasOptions & {
+    sourceConversationHref?: string;
+    initialNodeID?: string;
+    initialAgentSession?: string;
+    canvasID: string;
+    projectID: string;
+    actorID: string;
+    scopeID: string;
+  },
+) {
   const [client] = useState(
     () =>
       new CanvasYjsLiveSession({
@@ -195,7 +209,10 @@ function CollaborativeEditor({
   initialAgentSession,
   initialNodeID,
   sourceConversationHref,
-}: {
+  dramaView,
+  onOpenProjectAgent,
+  onBusyChange,
+}: ProjectCanvasOptions & {
   sourceConversationHref?: string;
   initialNodeID?: string;
   initialAgentSession?: string;
@@ -292,7 +309,7 @@ function CollaborativeEditor({
     >();
   function openConversation(nodeIDs: string[] = []) {
     const revision = client.getSnapshot().dto?.revision;
-    setSelection(
+    const selected =
       nodeIDs.length && revision
         ? {
             canvas_id: canvasID,
@@ -300,8 +317,9 @@ function CollaborativeEditor({
             commit_seq: client.commitSeq,
             node_ids: nodeIDs,
           }
-        : undefined,
-    );
+        : undefined;
+    if (onOpenProjectAgent) return onOpenProjectAgent(selected);
+    setSelection(selected);
     if (document.activeElement instanceof HTMLElement)
       conversationTrigger.current = document.activeElement;
     setLegacyOpen(false);
@@ -370,6 +388,11 @@ function CollaborativeEditor({
     () => new Map(graph?.nodes.map((node) => [node.id, node])),
     [graph?.nodes],
   );
+  const [timelineID, setTimelineID] = useState(initialNodeID);
+  useEffect(() => {
+    onBusyChange?.(view.unsafeToLeave);
+    return () => onBusyChange?.(false);
+  }, [onBusyChange, view.unsafeToLeave]);
   if (!graph || !dto)
     return (
       <CanvasConnectionState
@@ -378,6 +401,77 @@ function CollaborativeEditor({
         scopeControl={<SpaceSwitcher compact />}
       />
     );
+  if (dramaView === "edit") {
+    const timelines = graph.nodes.filter((node) => node.type === "timeline");
+    const active =
+      timelines.find((node) => node.id === timelineID) ?? timelines[0];
+    if (!active)
+      return (
+        <ContentState
+          title="暂无剪辑工程"
+          actions={
+            view.writable && (
+              <Button
+                disabled={
+                  !view.connected || view.migration || view.unsafeToLeave
+                }
+                onClick={() => {
+                  const { document, connected, writable, migration } =
+                    client.getSnapshot();
+                  if (
+                    !document ||
+                    !connected ||
+                    !writable ||
+                    migration ||
+                    document.nodes.some((node) => node.type === "timeline")
+                  )
+                    return;
+                  const node = createCanvasNode(
+                    "timeline",
+                    { x: 0, y: 0 },
+                    undefined,
+                    document.nodes,
+                  );
+                  client.change(
+                    { ...document, nodes: [...document.nodes, node] },
+                    true,
+                  );
+                  setTimelineID(node.id);
+                }}
+              >
+                新建剪辑工程
+              </Button>
+            )
+          }
+        />
+      );
+    return (
+      <div className="canvas-workspace flex h-full min-h-0 flex-col">
+        {timelines.length > 1 && (
+          <NativeSelect
+            aria-label="切换剪辑工程"
+            className="m-2 w-fit max-w-full bg-background text-sm"
+            value={active.id}
+            onChange={(e) => setTimelineID(e.target.value)}
+          >
+            {timelines.map((node) => (
+              <NativeSelectOption key={node.id} value={node.id}>
+                {node.title}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        )}
+        <div className="min-h-0 flex-1">
+          <CanvasTimelineWorkspace
+            client={client}
+            projectID={projectID}
+            canvasID={canvasID}
+            nodeID={active.id}
+          />
+        </div>
+      </div>
+    );
+  }
   const ordinaryCanvas = dto.kind !== "short_drama";
   const conversationOpen = conversation === "open";
   return (
@@ -390,7 +484,7 @@ function CollaborativeEditor({
       }}
     >
       <div
-        className="canvas-workspace relative h-dvh"
+        className={`canvas-workspace relative ${dramaView ? "h-full" : "h-dvh"}`}
         data-conversation-open={conversationOpen || undefined}
         style={
           {
@@ -528,69 +622,70 @@ function CollaborativeEditor({
                 undo: () => client.history("undo"),
                 redo: () => client.history("redo"),
               },
-              toolbar: (controls) => (
-                <CanvasTopBar
-                  {...controls}
-                  canvasID={canvasID}
-                  projectID={projectID}
-                  title={dto.name ?? "画布"}
-                  canDeleteCanvas={false}
-                  canRenameCanvas={view.writable && !view.dirty}
-                  canSwitchCanvas={!view.unsafeToLeave}
-                  renderAccount={
-                    ordinaryCanvas
-                      ? (compact) => (
-                          <CanvasAccountControls
-                            compact={compact}
-                            scopeID={scopeID}
-                            canNavigate={!view.unsafeToLeave}
-                            onHome={controls.onHome}
+              toolbar: (controls) =>
+                dramaView ? null : (
+                  <CanvasTopBar
+                    {...controls}
+                    canvasID={canvasID}
+                    projectID={projectID}
+                    title={dto.name ?? "画布"}
+                    canDeleteCanvas={false}
+                    canRenameCanvas={view.writable && !view.dirty}
+                    canSwitchCanvas={!view.unsafeToLeave}
+                    renderAccount={
+                      ordinaryCanvas
+                        ? (compact) => (
+                            <CanvasAccountControls
+                              compact={compact}
+                              scopeID={scopeID}
+                              canNavigate={!view.unsafeToLeave}
+                              onHome={controls.onHome}
+                            />
+                          )
+                        : undefined
+                    }
+                    presenceConnected={view.connected}
+                    onDeleteProject={() => {}}
+                    onRenameProject={() => void openRename()}
+                    participantsControl={
+                      <CanvasParticipants
+                        client={client}
+                        actorID={actorID}
+                        scopeID={scopeID}
+                        connected={view.connected}
+                        showSelf={false}
+                      />
+                    }
+                    saveControl={
+                      <div className="flex items-center gap-2">
+                        <span role="status" className="text-xs max-sm:sr-only">
+                          {view.phase}
+                        </span>
+                        {view.migration && (
+                          <FeedbackToast
+                            message="等待具有编辑权限的成员初始化画布"
+                            tone="info"
                           />
-                        )
-                      : undefined
-                  }
-                  presenceConnected={view.connected}
-                  onDeleteProject={() => {}}
-                  onRenameProject={() => void openRename()}
-                  participantsControl={
-                    <CanvasParticipants
-                      client={client}
-                      actorID={actorID}
-                      scopeID={scopeID}
-                      connected={view.connected}
-                      showSelf={false}
-                    />
-                  }
-                  saveControl={
-                    <div className="flex items-center gap-2">
-                      <span role="status" className="text-xs max-sm:sr-only">
-                        {view.phase}
-                      </span>
-                      {view.migration && (
-                        <FeedbackToast
-                          message="等待具有编辑权限的成员初始化画布"
-                          tone="info"
-                        />
-                      )}
-                      {(view.recovery.length > 0 ||
-                        view.recoveryRemaining > 0) && (
-                        <CanvasLocalDrafts
-                          sources={view.recovery}
-                          remainingDrafts={view.recoveryRemaining}
-                          writable={
-                            view.writable && view.connected && !view.dirty
-                          }
-                          commitSeq={client.commitSeq}
-                          apply={(id, fields, seq) =>
-                            client.applyRecovery(id, fields, seq)
-                          }
-                          discard={client.discardRecovery}
-                        />
-                      )}
-                    </div>
-                  }
-                />
-              ),
+                        )}
+                        {(view.recovery.length > 0 ||
+                          view.recoveryRemaining > 0) && (
+                          <CanvasLocalDrafts
+                            sources={view.recovery}
+                            remainingDrafts={view.recoveryRemaining}
+                            writable={
+                              view.writable && view.connected && !view.dirty
+                            }
+                            commitSeq={client.commitSeq}
+                            apply={(id, fields, seq) =>
+                              client.applyRecovery(id, fields, seq)
+                            }
+                            discard={client.discardRecovery}
+                          />
+                        )}
+                      </div>
+                    }
+                  />
+                ),
             }}
           />
         </div>

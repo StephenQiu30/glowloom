@@ -22,7 +22,7 @@ import { ProjectMediaPreview } from "@/components/media/project-media";
 import { UploadDialog } from "@/components/media/upload-dialog";
 import { isProjectID } from "@/components/projects/project";
 import { RequestError } from "@/lib/request";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { useScriptWrite } from "./use-script-write";
 import { Button } from "@/components/ui/button";
@@ -229,42 +229,43 @@ export function ProductionAssets({
           <TabsContent key={id} value={id}>
             {writable && (
               <form
-                className={styles.assetForm}
                 onSubmit={(event) => {
                   event.preventDefault();
                   create(id);
                 }}
               >
-                <Field>
-                  <FieldLabel htmlFor={`asset-name-${id}`}>
-                    {label}名称
-                  </FieldLabel>
-                  <Input
-                    id={`asset-name-${id}`}
-                    maxLength={80}
-                    value={name}
-                    disabled={write.locked}
-                    onChange={(event) =>
-                      editDraft(id, { name: event.target.value })
-                    }
-                  />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor={`asset-description-${id}`}>
-                    外观设定
-                  </FieldLabel>
-                  <Input
-                    id={`asset-description-${id}`}
-                    value={description}
-                    onChange={(e) =>
-                      editDraft(id, { description: e.target.value })
-                    }
-                    disabled={write.locked}
-                  />
-                </Field>
-                <Button disabled={write.locked || !name.trim()}>
-                  新建{label}
-                </Button>
+                <FieldGroup className={styles.assetForm}>
+                  <Field>
+                    <FieldLabel htmlFor={`asset-name-${id}`}>
+                      {label}名称
+                    </FieldLabel>
+                    <Input
+                      id={`asset-name-${id}`}
+                      maxLength={80}
+                      value={name}
+                      disabled={write.locked}
+                      onChange={(event) =>
+                        editDraft(id, { name: event.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`asset-description-${id}`}>
+                      外观设定
+                    </FieldLabel>
+                    <Input
+                      id={`asset-description-${id}`}
+                      value={description}
+                      onChange={(e) =>
+                        editDraft(id, { description: e.target.value })
+                      }
+                      disabled={write.locked}
+                    />
+                  </Field>
+                  <Button disabled={write.locked || !name.trim()}>
+                    新建{label}
+                  </Button>
+                </FieldGroup>
               </form>
             )}
             {entities.isLoading && (

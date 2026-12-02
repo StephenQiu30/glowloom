@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { PageLayout } from "@/components/layout/page-layout";
 import { isProjectID } from "@/components/projects/project";
 import { DramaProject } from "../drama-project";
 
@@ -9,6 +8,7 @@ export default async function Page({
 }: {
   params: Promise<{ projectID: string }>;
   searchParams: Promise<{
+    node?: string;
     episode?: string;
     version?: string;
     lineage?: string;
@@ -25,6 +25,7 @@ export default async function Page({
     { projectID },
     {
       tab,
+      node,
       episode,
       session,
       version,
@@ -69,25 +70,24 @@ export default async function Page({
       : undefined;
   if (hasSource && !pin) notFound();
   return (
-    <PageLayout screen="short-drama" hideSearch>
-      <DramaProject
-        projectID={projectID}
-        initialEpisode={isProjectID(episode) ? episode : undefined}
-        initialExcerpt={pin}
-        initialVideo={initialVideo}
-        initialTab={
-          tab === "create"
-            ? "create"
-            : tab === "episodes"
-              ? "episodes"
-              : tab === "script"
-                ? "script"
-                : tab === "video"
-                  ? "video"
-                  : "assets"
-        }
-        initialSession={isProjectID(session) ? session : undefined}
-      />
-    </PageLayout>
+    <DramaProject
+      projectID={projectID}
+      initialEpisode={isProjectID(episode) ? episode : undefined}
+      initialExcerpt={pin}
+      initialVideo={initialVideo}
+      initialNode={isProjectID(node) ? node : undefined}
+      initialTab={
+        tab === "create"
+          ? "create"
+          : tab === "episodes"
+            ? "episodes"
+            : tab === "script"
+              ? "script"
+              : tab === "video" || tab === "edit"
+                ? tab
+                : "assets"
+      }
+      initialSession={isProjectID(session) ? session : undefined}
+    />
   );
 }

@@ -243,7 +243,21 @@ it("短剧剧本接口保留版本与幂等键，并拒绝未声明的权限查�
     -1,
   )!;
   expect(new Headers(init.headers).get("Idempotency-Key")).toBe(id);
-  expect(upstream).toHaveBeenCalledTimes(2);
+  const source = `${path}/${id}`;
+  const update = await PUT(
+    new Request(`${url}/${id}`, {
+      method: "PUT",
+      headers: { "Idempotency-Key": id },
+      body: JSON.stringify({ expected_revision: 1, base_version_id: id }),
+    }),
+    context(source),
+  );
+  expect(update.status).toBe(200);
+  expect(upstream).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pathname: `/api/${source}` }),
+    expect.objectContaining({ method: "PUT" }),
+  );
+  expect(upstream).toHaveBeenCalledTimes(3);
 });
 
 it("画布助手只开放私有会话读取和绑定路径，不接受外部owner查询", async () => {

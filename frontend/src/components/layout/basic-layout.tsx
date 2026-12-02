@@ -124,41 +124,51 @@ function Shell({
       >
         跳转到主要内容
       </a>
-      <ProductNavigation
-        floating={screen === "short-drama" ? true : undefined}
-        screen={screen}
-        onMobileCloseAutoFocus={(event) => {
-          event.preventDefault();
-          if (!auth) mobileNavigationTrigger.current?.focus();
-        }}
-        toolbarRef={setToolbarTarget}
-        pageActionsRef={setActionsTarget}
-        replaceBase={actionsRegistration?.presentation === "replace-base"}
-        search={pageSearch}
-        hideSearch={pageOptions?.screen === screen && pageOptions.hideSearch}
-        actor={session?.actor}
-        isMobile={isMobile}
-        navigationOpen={openMobile}
-        navigationTriggerRef={mobileNavigationTrigger}
-        onOpenNavigation={() => setOpenMobile(true)}
-        onLogin={() => setAuth(true)}
-        onLogout={() => setLogout(true)}
-      >
-        <main
-          id="main-content"
-          ref={scrollRef}
-          tabIndex={-1}
-          className="product-main"
-        >
-          <PageOptionsContext.Provider value={setPageOptions}>
-            <PageToolbarContext.Provider value={toolbarTarget}>
-              <PageActionsContext.Provider value={actionsContext}>
-                {adminSection ? <AdminWorkspace>{page}</AdminWorkspace> : page}
-              </PageActionsContext.Provider>
-            </PageToolbarContext.Provider>
-          </PageOptionsContext.Provider>
+      {screen === "short-drama" && contentKey?.startsWith("/short-drama/") ? (
+        <main id="main-content" tabIndex={-1} className="h-dvh w-full min-w-0">
+          {page}
         </main>
-      </ProductNavigation>
+      ) : (
+        <ProductNavigation
+          floating={screen === "short-drama" ? true : undefined}
+          screen={screen}
+          onMobileCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (!auth) mobileNavigationTrigger.current?.focus();
+          }}
+          toolbarRef={setToolbarTarget}
+          pageActionsRef={setActionsTarget}
+          replaceBase={actionsRegistration?.presentation === "replace-base"}
+          search={pageSearch}
+          hideSearch={pageOptions?.screen === screen && pageOptions.hideSearch}
+          actor={session?.actor}
+          isMobile={isMobile}
+          navigationOpen={openMobile}
+          navigationTriggerRef={mobileNavigationTrigger}
+          onOpenNavigation={() => setOpenMobile(true)}
+          onLogin={() => setAuth(true)}
+          onLogout={() => setLogout(true)}
+        >
+          <main
+            id="main-content"
+            ref={scrollRef}
+            tabIndex={-1}
+            className="product-main"
+          >
+            <PageOptionsContext.Provider value={setPageOptions}>
+              <PageToolbarContext.Provider value={toolbarTarget}>
+                <PageActionsContext.Provider value={actionsContext}>
+                  {adminSection ? (
+                    <AdminWorkspace>{page}</AdminWorkspace>
+                  ) : (
+                    page
+                  )}
+                </PageActionsContext.Provider>
+              </PageToolbarContext.Provider>
+            </PageOptionsContext.Provider>
+          </main>
+        </ProductNavigation>
+      )}
       <AuthDialog
         fallbackFocusRef={mobileNavigationTrigger}
         open={authOpen}

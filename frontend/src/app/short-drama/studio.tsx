@@ -206,7 +206,7 @@ function StudioWorkspace() {
           onLock={setLocked}
           destination={
             creating === "canvas" || !owner
-              ? undefined
+              ? (projectID) => `/short-drama/${projectID}`
               : async (projectID) => {
                   await persistStudioInput(owner, projectID, creating);
                   return `/short-drama/${projectID}?tab=${projectTabs[creating.kind]}`;

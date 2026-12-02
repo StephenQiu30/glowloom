@@ -1,5 +1,9 @@
+import { scriptResult } from "@/app/short-drama/script-result";
 import { createStudioDraft } from "@/app/short-drama/studio-draft";
-import { validatePromptDraft } from "@/components/generation/prompt-document";
+import {
+  emptyPromptDraft,
+  validatePromptDraft,
+} from "@/components/generation/prompt-document";
 import {
   studioReferenceItems,
   validateStudioInputReferences,
@@ -90,4 +94,19 @@ it("同一素材冲突版本显示可恢复错误，不把不一致快照交给�
       },
     }),
   ).toContain("版本");
+});
+
+it("只为真实回复中有正文的独立标题提供结果入口", () => {
+  expect(scriptResult("讨论故事设定和剧本正文。")).toEqual({});
+  expect(
+    scriptResult(
+      "## 故事设定\r\n一座渡口。\n**分集大纲**：\n\n### 剧本正文\n第1集\n守渡人把怀表递给她。",
+    ),
+  ).toEqual({
+    故事设定: "一座渡口。",
+    剧本正文: "第1集\n守渡人把怀表递给她。",
+  });
+  expect(createStudioDraft().document.content).toEqual(
+    emptyPromptDraft().document.content,
+  );
 });

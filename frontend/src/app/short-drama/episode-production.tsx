@@ -18,6 +18,14 @@ import { confirmScriptEpisodeSplit, listScriptEpisodes } from "@/api/script";
 import type { ScriptExcerpt } from "@/components/conversations/use-conversation";
 import { isProjectID } from "@/components/projects/project";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  ItemGroup,
+  Item,
+  ItemContent,
+  ItemTitle,
+  ItemActions,
+} from "@/components/ui/item";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FieldSet, FieldLegend } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,6 +45,7 @@ const TimelineExport = dynamic(() =>
 type Props = {
   selectedEpisode?: string;
   onSelectEpisode: (episode: string) => void;
+  onOpenTimeline: (id: string) => void;
   onOpenScript: () => void;
   onOpenSession: (sessionID: string) => void;
   onOpenAssets: () => void;
@@ -122,8 +131,8 @@ export function EpisodeProduction(props: Props) {
     });
   }
   return (
-    <section className={styles.surface} aria-label="整集制作">
-      <h2 className={styles.heading}>整集制作</h2>
+    <section className={styles.surface} aria-label="分集视频">
+      <h2 className={styles.heading}>分集视频</h2>
       {!id && !current.candidate?.boundaries?.length ? (
         <ContentState
           title="暂无可确认的分集"
@@ -135,13 +144,17 @@ export function EpisodeProduction(props: Props) {
         />
       ) : !id ? (
         <>
-          <ol className={styles.sceneList}>
+          <ItemGroup>
             {current.candidate?.boundaries?.map((e) => (
-              <li key={e.seq_no}>
-                {e.title} · {e.span_start! + 1}–{e.span_end} 字
-              </li>
+              <Item role="listitem" variant="muted" size="sm" key={e.seq_no}>
+                <ItemContent>
+                  <ItemTitle>
+                    {e.title} · {e.span_start! + 1}–{e.span_end} 字
+                  </ItemTitle>
+                </ItemContent>
+              </Item>
             ))}
-          </ol>
+          </ItemGroup>
           <Button
             className="w-fit"
             disabled={
@@ -185,14 +198,16 @@ export function EpisodeProduction(props: Props) {
 
 function WriteError({ write }: { write: ReturnType<typeof useScriptWrite> }) {
   return write.error ? (
-    <p role="alert">
-      {write.error}{" "}
-      {write.unknown && (
-        <Button onClick={() => void write.submit()} disabled={write.pending}>
-          重试原操作
-        </Button>
-      )}
-    </p>
+    <Alert>
+      <AlertDescription>
+        {write.error}{" "}
+        {write.unknown && (
+          <Button onClick={() => void write.submit()} disabled={write.pending}>
+            重试原操作
+          </Button>
+        )}
+      </AlertDescription>
+    </Alert>
   ) : null;
 }
 
@@ -205,6 +220,7 @@ function EpisodeWorkspace({
   onPrepare,
   onEpisode,
   onLock,
+  onOpenTimeline,
   onOpenAssets,
   onOpenSession,
 }: Props & { episode: string }) {
@@ -340,7 +356,11 @@ function EpisodeWorkspace({
       <FieldSet className="grid gap-2" disabled={!writable || write.locked}>
         <FieldLegend className="font-medium">跨场角色与道具</FieldLegend>
         {data.needs_review && (
-          <p role="alert">本集设定已撤回或参考图已换版，请重新选择后采用。</p>
+          <Alert>
+            <AlertDescription>
+              本集设定已撤回或参考图已换版，请重新选择后采用。
+            </AlertDescription>
+          </Alert>
         )}
         {assets.data.map((ref) => (
           <div key={ref.entry_id}>
@@ -448,97 +468,105 @@ function EpisodeWorkspace({
             ? "继续整集分镜"
             : "制作整集分镜"}
       </Button>
-      <ol className={styles.sceneList}>
+      <ItemGroup>
         {data.scenes?.map((scene, i) => {
           const src = scene.source;
           const delivery = scene.deliveries?.find(
             (d) => d.command_id === commands[i],
           );
           return (
-            <li className="grid gap-1" key={`${src?.source_id}/${src?.start}`}>
-              <strong>
-                第 {i + 1} 场 · {scene.title}
-              </strong>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    !writable || write.locked || !data.continuity || !src
-                  }
-                  onClick={() => {
-                    if (
-                      src &&
-                      isProjectID(src.version_id) &&
-                      isProjectID(src.source_id) &&
-                      isProjectID(src.lineage_id) &&
-                      src.episode_id === episode &&
-                      src.continuity === data.continuity &&
-                      src.start !== undefined &&
-                      src.end !== undefined
-                    )
-                      onPrepare(scene.title ?? "", {
-                        ...src,
-                        version_id: src.version_id,
-                        source_id: src.source_id,
-                        lineage_id: src.lineage_id,
-                        start: src.start,
-                        end: src.end,
-                      });
-                  }}
-                >
-                  {scene.deliveries?.length ? "重做本场分镜" : "制作本场分镜"}
-                </Button>
-                {(scene.deliveries?.length ?? 0) > 1 && (
-                  <Label>
-                    采用分镜{" "}
-                    <NativeSelect
-                      disabled={write.locked}
-                      value={commands[i]}
-                      onChange={(e) =>
-                        setChoices({ ...choices, [i]: e.target.value })
-                      }
-                    >
-                      <NativeSelectOption value="">
-                        选择本场版本
-                      </NativeSelectOption>
-                      {scene.deliveries?.map((d, k) => (
-                        <NativeSelectOption
-                          key={d.command_id}
-                          value={d.command_id}
-                        >
-                          第 {k + 1} 版
+            <Item
+              size="sm"
+              role="listitem"
+              variant="muted"
+              key={`${src?.source_id}/${src?.start}`}
+            >
+              <ItemContent>
+                <ItemTitle>
+                  第 {i + 1} 场 · {scene.title}
+                </ItemTitle>
+                <ItemActions className="flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !writable || write.locked || !data.continuity || !src
+                    }
+                    onClick={() => {
+                      if (
+                        src &&
+                        isProjectID(src.version_id) &&
+                        isProjectID(src.source_id) &&
+                        isProjectID(src.lineage_id) &&
+                        src.episode_id === episode &&
+                        src.continuity === data.continuity &&
+                        src.start !== undefined &&
+                        src.end !== undefined
+                      )
+                        onPrepare(scene.title ?? "", {
+                          ...src,
+                          version_id: src.version_id,
+                          source_id: src.source_id,
+                          lineage_id: src.lineage_id,
+                          start: src.start,
+                          end: src.end,
+                        });
+                    }}
+                  >
+                    {scene.deliveries?.length ? "重做本场分镜" : "制作本场分镜"}
+                  </Button>
+                  {(scene.deliveries?.length ?? 0) > 1 && (
+                    <Label>
+                      采用分镜{" "}
+                      <NativeSelect
+                        disabled={write.locked}
+                        value={commands[i]}
+                        onChange={(e) =>
+                          setChoices({ ...choices, [i]: e.target.value })
+                        }
+                      >
+                        <NativeSelectOption value="">
+                          选择本场版本
                         </NativeSelectOption>
-                      ))}
-                    </NativeSelect>
-                  </Label>
-                )}
-                {isProjectID(delivery?.first_node_id) ? (
-                  <Button asChild variant="ghost" size="sm">
-                    <Link
-                      href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: delivery.first_node_id })}`}
-                    >
-                      打开本场分镜
-                    </Link>
-                  </Button>
-                ) : isProjectID(delivery?.session_id) ? (
-                  <Button asChild variant="ghost" size="sm">
-                    <Link
-                      href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
-                      onNavigate={(event) => {
-                        event.preventDefault();
-                        if (!write.locked) onOpenSession(delivery.session_id!);
-                      }}
-                    >
-                      查看分镜会话
-                    </Link>
-                  </Button>
-                ) : null}
-              </div>
-            </li>
+                        {scene.deliveries?.map((d, k) => (
+                          <NativeSelectOption
+                            key={d.command_id}
+                            value={d.command_id}
+                          >
+                            第 {k + 1} 版
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelect>
+                    </Label>
+                  )}
+                  {isProjectID(delivery?.first_node_id) ? (
+                    <Button asChild variant="ghost" size="sm">
+                      <Link
+                        href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: delivery.first_node_id })}`}
+                      >
+                        打开本场分镜
+                      </Link>
+                    </Button>
+                  ) : isProjectID(delivery?.session_id) ? (
+                    <Button asChild variant="ghost" size="sm">
+                      <Link
+                        href={`/short-drama/${projectID}?tab=create&session=${delivery.session_id}`}
+                        onNavigate={(event) => {
+                          event.preventDefault();
+                          if (!write.locked)
+                            onOpenSession(delivery.session_id!);
+                        }}
+                      >
+                        查看分镜会话
+                      </Link>
+                    </Button>
+                  ) : null}
+                </ItemActions>
+              </ItemContent>
+            </Item>
           );
         })}
-      </ol>
+      </ItemGroup>
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
@@ -565,17 +593,19 @@ function EpisodeWorkspace({
       {preview && (
         <section className="grid min-w-0 gap-3" aria-label="整集素材与时间线">
           <h3 className={styles.heading}>整集素材与时间线</h3>
-          <ol className={styles.sceneList}>
+          <ItemGroup>
             {preview.shots?.map((s, i) => (
-              <li className={styles.sectionHeader} key={s.node_id}>
-                <span>
-                  第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
-                  {s.status === "ready"
-                    ? "已采用"
-                    : s.status === "stale_asset"
-                      ? "素材已换版"
-                      : "待采用视频"}
-                </span>
+              <Item size="sm" role="listitem" variant="muted" key={s.node_id}>
+                <ItemContent>
+                  <ItemTitle>
+                    第 {Math.floor(i / 3) + 1} 场 · {s.title} ·{" "}
+                    {s.status === "ready"
+                      ? "已采用"
+                      : s.status === "stale_asset"
+                        ? "素材已换版"
+                        : "待采用视频"}
+                  </ItemTitle>
+                </ItemContent>
                 {writable && s.node_id && (
                   <EpisodeTakePicker
                     projectID={projectID}
@@ -610,15 +640,27 @@ function EpisodeWorkspace({
                     }}
                   />
                 )}
-              </li>
+              </Item>
             ))}
-          </ol>
+          </ItemGroup>
           {preview.timeline_node_id ? (
             <>
               <div className={styles.sectionHeader}>
                 <Button asChild variant="outline">
                   <Link
-                    href={`/canvas?${new URLSearchParams({ project_id: projectID, canvas_id: canvasID, node_id: preview.timeline_node_id })}`}
+                    href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "edit", node: preview.timeline_node_id })}`}
+                    onClick={(event) => {
+                      if (
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      event.preventDefault();
+                      if (!write.locked)
+                        onOpenTimeline(preview.timeline_node_id!);
+                    }}
                   >
                     打开整集时间线
                   </Link>

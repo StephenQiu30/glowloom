@@ -14,6 +14,7 @@ import {
   getScriptSource,
   listScriptFileImports,
   listScriptSources,
+  updateScriptSource,
   reconcileScriptFileImport,
   retryScriptFileImport,
   cancelScriptFileImport,
@@ -34,13 +35,37 @@ import { useScriptWrite } from "./use-script-write";
 const scriptLimit = 100_000;
 const documentLimit = 20 * 1024 * 1024;
 
-function documentFromText(text: string): API.RichDocument {
+// A plain text edit must never flatten formatting, attachments or annotations.
+function isPlainDocument(doc?: API.RichDocument) {
+  return (
+    doc?.type === "doc" &&
+    !doc.attrs &&
+    !doc.marks?.length &&
+    doc.content?.every(
+      (p) =>
+        p.type === "paragraph" &&
+        !p.attrs &&
+        !p.marks?.length &&
+        (p.content ?? []).every(
+          (n) =>
+            n.type === "text" &&
+            !n.marks?.length &&
+            !n.attrs &&
+            !n.content?.length,
+        ),
+    )
+  );
+}
+
+function documentFromText(
+  text: string,
+  paragraphBreak = "\n",
+): API.RichDocument {
   return {
     type: "doc",
     content: text
-      .trim()
       .replace(/\r\n?/g, "\n")
-      .split("\n")
+      .split(paragraphBreak)
       .map((line) => ({
         type: "paragraph",
         ...(line ? { content: [{ type: "text", text: line }] } : {}),
@@ -98,7 +123,16 @@ export function ScriptPanel({
   const [file, setFile] = useState(initialInput?.file);
   const [title, setTitle] = useState("");
   const [rights, setRights] = useState(false);
-  const [selected, setSelected] = useState(initialExcerpt?.lineage_id);
+  const [chosenSource, setSelected] = useState(initialExcerpt?.lineage_id);
+  const [showImport, setShowImport] = useState(false);
+  const [edit, setEdit] = useState<{
+    source: API.SourceDetail;
+    version: string;
+    revision: number;
+    text: string;
+    rights: boolean;
+  }>();
+
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sourcePage, setSourcePage] = useState(0);
   const write = useScriptWrite();
@@ -124,12 +158,20 @@ export function ScriptPanel({
         limit: pageSize,
       }),
   );
+  const hasMoreSources =
+    sourcePage > 0 || sources.data?.next_position !== undefined;
+  const onlySource =
+    !hasMoreSources && sources.data?.items?.length === 1
+      ? sources.data.items[0]
+      : undefined;
+  const selected = chosenSource ?? sources.data?.items?.[0]?.source_lineage_id;
   const detail = useSWR(
     active && version && selected
       ? [owner, projectID, "source", version, selected]
       : null,
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
   );
+  const sourceDetail = detail.data;
   useEffect(() => {
     const el = sourceInput.current;
     if (
@@ -227,7 +269,7 @@ export function ScriptPanel({
             source_kind: "chapter",
             status: "draft",
             title: title.trim() || "未命名剧本",
-            document: documentFromText(text),
+            document: documentFromText(text.trim()),
             provenance: {},
           },
           options,
@@ -245,9 +287,50 @@ export function ScriptPanel({
       setFile(undefined);
       onConsumed?.();
       if (fileInput.current) fileInput.current.value = "";
+      setShowImport(false);
       setSourcePage(0);
       void imports.mutate();
       void onChange();
+    });
+  }
+
+  function saveEdit() {
+    if (
+      !edit ||
+      !writable ||
+      !edit.rights ||
+      !isProjectID(edit.source.source_lineage_id) ||
+      !edit.text.trim() ||
+      Array.from(edit.text).length > scriptLimit ||
+      edit.text.includes("\0")
+    )
+      return;
+    const lineage = edit.source.source_lineage_id;
+    const key = crypto.randomUUID();
+    void write.submit(async ({ signal }) => {
+      const receipt = await updateScriptSource(
+        { pid: projectID, lineage },
+        {
+          base_version_id: edit.version,
+          expected_revision: edit.revision,
+          // Published plain text separates paragraph nodes with two newlines.
+          document: documentFromText(edit.text, "\n\n"),
+          source_kind: edit.source.source_kind,
+          status: edit.source.status,
+          title: edit.source.title,
+          rights_confirmed: true,
+          provenance: edit.source.provenance ?? {},
+        },
+        { signal, headers: { "Idempotency-Key": key } },
+      );
+      if (
+        !isProjectID(receipt.version_id) ||
+        (receipt.script_revision ?? 0) < edit.revision
+      )
+        throw new RequestError("invalid_receipt");
+      if (signal.aborted) return;
+      setEdit(undefined);
+      await onChange();
     });
   }
 
@@ -283,9 +366,15 @@ export function ScriptPanel({
   }
 
   return (
-    <div className={styles.scriptGrid}>
+    <div
+      className={styles.scriptGrid}
+      data-has-script={!!headVersion || undefined}
+    >
       {writable && (
         <form
+          hidden={
+            !!headVersion && !showImport && !initialInput && !generatedText
+          }
           className={styles.surface}
           onSubmit={(event) => {
             event.preventDefault();
@@ -294,12 +383,13 @@ export function ScriptPanel({
         >
           <h2 className={styles.heading}>上传剧本</h2>
           <FieldGroup>
-            <Field>
+            <Field data-invalid={!!fileError} data-disabled={write.locked}>
               <FieldLabel htmlFor={id + "-file"}>上传文件</FieldLabel>
               <Input
                 ref={fileInput}
+                aria-invalid={!!fileError}
+                aria-describedby={fileError ? id + "-file-error" : undefined}
                 id={id + "-file"}
-                className={styles.fileInput}
                 type="file"
                 accept=".txt,.docx,.md"
                 disabled={write.locked}
@@ -322,7 +412,9 @@ export function ScriptPanel({
                   </Button>
                 </div>
               )}
-              {fileError && <FieldError>{fileError}</FieldError>}
+              {fileError && (
+                <FieldError id={id + "-file-error"}>{fileError}</FieldError>
+              )}
             </Field>
             {!file && (
               <>
@@ -399,12 +491,23 @@ export function ScriptPanel({
       )}
       <section className={styles.surface}>
         <div className={styles.sectionHeader}>
-          <h2 className={styles.heading}>剧本来源</h2>
+          <h2 className={styles.heading}>{onlySource?.title ?? "剧本来源"}</h2>
+          {headVersion && writable && !initialInput && !generatedText && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={write.locked || !!edit}
+              aria-expanded={showImport}
+              onClick={() => setShowImport(!showImport)}
+            >
+              {showImport ? "收起导入" : "导入剧本"}
+            </Button>
+          )}
           {headVersion && onOpenEpisodes && (
             <Button
               variant="outline"
               size="sm"
-              disabled={write.locked}
+              disabled={write.locked || !!edit}
               onClick={onOpenEpisodes}
             >
               查看分集
@@ -434,27 +537,29 @@ export function ScriptPanel({
         {(!version || (sources.data && !sources.data.items?.length)) && (
           <p className="text-sm text-muted-foreground">暂无剧本来源。</p>
         )}
-        {sources.data?.items?.map(
-          (source) =>
-            isProjectID(source.source_lineage_id) && (
-              <Button
-                className="justify-start"
-                key={source.id}
-                variant={
-                  selected === source.source_lineage_id
-                    ? "secondary"
-                    : "outline"
-                }
-                onClick={() => setSelected(source.source_lineage_id)}
-              >
-                <span className="truncate">{source.title}</span>
-                <span className="text-muted-foreground">
-                  {source.char_count} 字
-                </span>
-              </Button>
-            ),
-        )}
-        {Boolean(sources.data?.items?.length || sourcePage) && (
+        {!onlySource &&
+          sources.data?.items?.map(
+            (source) =>
+              isProjectID(source.source_lineage_id) && (
+                <Button
+                  className="justify-start"
+                  key={source.id}
+                  variant={
+                    selected === source.source_lineage_id
+                      ? "secondary"
+                      : "outline"
+                  }
+                  disabled={!!edit || write.locked}
+                  onClick={() => setSelected(source.source_lineage_id)}
+                >
+                  <span className="truncate">{source.title}</span>
+                  <span className="text-muted-foreground">
+                    {source.char_count} 字
+                  </span>
+                </Button>
+              ),
+          )}
+        {(hasMoreSources || pageSize !== DEFAULT_PAGE_SIZE) && (
           <PageSizeSelect
             value={pageSize}
             label="剧本来源每页数量"
@@ -462,17 +567,22 @@ export function ScriptPanel({
               setSourcePage(0);
               setPageSize(size);
             }}
-            disabled={sources.isLoading}
+            disabled={sources.isLoading || write.locked || !!edit}
           />
         )}
         {sourcePage > 0 && (
-          <Button variant="ghost" onClick={() => setSourcePage(0)}>
+          <Button
+            variant="ghost"
+            disabled={write.locked || !!edit}
+            onClick={() => setSourcePage(0)}
+          >
             返回首批来源
           </Button>
         )}
         {sources.data?.next_position !== undefined && (
           <Button
             variant="ghost"
+            disabled={write.locked || !!edit}
             onClick={() => setSourcePage(sources.data!.next_position!)}
           >
             下一批来源
@@ -484,22 +594,91 @@ export function ScriptPanel({
           </Alert>
         )}
         {detail.isLoading && <p role="status">正在读取正文…</p>}
-        {detail.data && (
+        {sourceDetail && (
           <div className="grid gap-2">
             <Textarea
               ref={sourceInput}
-              readOnly
-              aria-label="剧本正文，选中文字可只处理一场"
-              className="max-h-96 min-h-32 rounded-md bg-muted p-4 text-sm"
-              value={detail.data.plain_text ?? ""}
+              readOnly={!edit || !writable}
+              disabled={write.pending}
+              onChange={(event) => {
+                if (edit) setEdit({ ...edit, text: event.target.value });
+              }}
+              aria-label={
+                edit ? "编辑剧本正文" : "剧本正文，选中文字可只处理一场"
+              }
+              className={styles.manuscript}
+              value={edit?.text ?? sourceDetail.plain_text ?? ""}
             />
-            {excerptError && <p role="alert">{excerptError}</p>}
             {writable &&
+              !initialExcerpt &&
+              version &&
+              sourceDetail.source_lineage_id === selected &&
+              (edit ? (
+                <>
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id={id + "-edit-rights"}
+                      checked={edit.rights}
+                      disabled={write.locked}
+                      onCheckedChange={(value) =>
+                        setEdit({ ...edit, rights: value === true })
+                      }
+                    />
+                    <FieldLabel htmlFor={id + "-edit-rights"}>
+                      我有权使用修改后的内容。
+                    </FieldLabel>
+                  </Field>
+                  <div className={styles.formActions}>
+                    <Button
+                      variant="ghost"
+                      disabled={write.locked}
+                      onClick={() => setEdit(undefined)}
+                    >
+                      取消
+                    </Button>
+                    <Button
+                      disabled={
+                        write.locked ||
+                        !edit.rights ||
+                        !edit.text.trim() ||
+                        edit.text === edit.source.plain_text ||
+                        Array.from(edit.text).length > scriptLimit
+                      }
+                      onClick={saveEdit}
+                    >
+                      保存修改
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                isPlainDocument(sourceDetail.document) && (
+                  <Button
+                    className="justify-self-start"
+                    size="sm"
+                    variant="ghost"
+                    disabled={write.locked}
+                    onClick={() =>
+                      setEdit({
+                        source: sourceDetail,
+                        version,
+                        revision,
+                        text: sourceDetail.plain_text ?? "",
+                        rights: false,
+                      })
+                    }
+                  >
+                    编辑正文
+                  </Button>
+                )
+              ))}
+            {excerptError && <FieldError>{excerptError}</FieldError>}
+            {writable &&
+              !edit &&
               onPrepareCards &&
               version &&
               selected &&
-              detail.data.source_lineage_id === selected &&
-              detail.data.plain_text && (
+              sourceDetail.source_lineage_id === selected &&
+              sourceDetail.plain_text && (
                 <div className="flex flex-wrap gap-2">
                   {[
                     ["drama-scene-shots", "拆成三张分镜"],
@@ -511,7 +690,7 @@ export function ScriptPanel({
                       disabled={write.locked}
                       onClick={() => {
                         const el = sourceInput.current;
-                        if (!el || !isProjectID(detail.data?.id)) return;
+                        if (!el || !isProjectID(sourceDetail?.id)) return;
                         const hasRange = el.selectionEnd > el.selectionStart;
                         const start = hasRange ? el.selectionStart : 0,
                           end = hasRange ? el.selectionEnd : el.value.length;
@@ -531,11 +710,11 @@ export function ScriptPanel({
                         setExcerptError("");
                         onPrepareCards(
                           method!,
-                          `${label}。剧本《${detail.data.title || "未命名"}》，第 ${from + 1}–${from + length} 字。`,
+                          `${label}。剧本《${sourceDetail.title || "未命名"}》，第 ${from + 1}–${from + length} 字。`,
                           {
                             version_id: version,
                             lineage_id: selected,
-                            source_id: detail.data.id,
+                            source_id: sourceDetail.id,
                             start: from,
                             end: from + length,
                           },

@@ -14,6 +14,7 @@ import { resetTestMocks, mockFn } from "../../../test-mocks";
 
 const api = (() => ({
   create: mockFn(),
+  update: mockFn(),
   upload: mockFn(),
   parse: mockFn(),
   list: mockFn(),
@@ -23,6 +24,7 @@ const api = (() => ({
 
 jest.doMock("@/api/script", () => ({
   createScriptSource: api.create,
+  updateScriptSource: api.update,
   createScriptFileImport: api.parse,
   listScriptFileImports: api.list,
   listScriptSources: api.sources,
@@ -201,7 +203,7 @@ it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送�
       />
     </SWRConfig>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: /站台告别/ }));
+  await screen.findByRole("heading", { name: "站台告别" });
   const text = await screen.findByRole<HTMLTextAreaElement>("textbox", {
     name: /剧本正文/,
   });
@@ -218,4 +220,61 @@ it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送�
       end: 3,
     },
   );
+});
+
+it("编辑已有正文时保留原段间距、版本和来源", async () => {
+  const source = {
+    id: resource,
+    source_lineage_id: resource,
+    title: "末班渡船",
+    status: "draft",
+    source_kind: "chapter",
+    plain_text: "码头\n\n黄昏",
+    document: {
+      type: "doc",
+      content: ["码头", "黄昏"].map((text) => ({
+        type: "paragraph",
+        content: [{ type: "text", text }],
+      })),
+    },
+  };
+  api.list.mockResolvedValue({ items: [] });
+  api.sources.mockResolvedValue({ items: [source] });
+  api.source.mockResolvedValue(source);
+  api.update.mockResolvedValue({ version_id: resource, script_revision: 3 });
+  const refresh = mockFn(async () => {});
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ScriptPanel
+        projectID={project}
+        owner="test-owner"
+        head={{ draft_version_id: resource, revision: 2 }}
+        writable
+        onChange={refresh}
+        onLock={() => {}}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "编辑正文" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "编辑剧本正文" }), {
+    target: { value: "码头\n\n黄昏。" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "我有权使用修改后的内容。" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(api.update.mock.calls[0].slice(0, 2)).toMatchObject([
+    { pid: project, lineage: resource },
+    {
+      base_version_id: resource,
+      expected_revision: 2,
+      document: {
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "码头" }] },
+          { type: "paragraph", content: [{ type: "text", text: "黄昏。" }] },
+        ],
+      },
+    },
+  ]);
 });

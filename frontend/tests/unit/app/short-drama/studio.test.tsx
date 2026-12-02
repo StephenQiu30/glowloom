@@ -77,6 +77,8 @@ it.each(["actor", "space"] as const)(
       },
     });
     fireEvent.click(screen.getByRole("button", { name: "开始创作" }));
+    const confirm = screen.getByRole("dialog", { name: "确认继续生成？" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "继续生成" }));
     expect(screen.getByRole("dialog", { name: "新建短剧项目" })).toBeTruthy();
 
     context[field] = `${field}-b`;

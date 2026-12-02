@@ -1,11 +1,9 @@
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { FieldError } from "@/components/ui/field";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
   ArrowUp,
   BookOpen,
   FileText,
-  Film,
   Frame,
   Paintbrush,
   PenLine,
@@ -14,7 +12,15 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Kbd } from "@/components/ui/kbd";
+import {
+  Field,
+  FieldLabel,
+  FieldSet,
+  FieldLegend,
+  FieldGroup,
+  FieldError,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   NativeSelectOption,
@@ -37,6 +43,14 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Toolbar, ToolbarGroup } from "@/components/ui/toolbar";
 import { StudioComposerCard } from "@/components/studios/studio-entry";
 import { StudioPrompt } from "@/components/studios/studio-prompt";
@@ -142,6 +156,9 @@ export function StudioComposer({
   const [values, setValues] = useState<
     Partial<Record<(typeof settings)[number]["key"] | "market", string>>
   >({});
+  const [styleConfirmation, setStyleConfirmation] = useState(false);
+  const pickStyleAfterClose = useRef(false);
+  const styleTrigger = useRef<HTMLButtonElement>(null);
   const commerce = mode === "commerce";
   const creative = mode === "create" || commerce;
   const recommendations = commerce ? commerceStarters : starters;
@@ -177,7 +194,7 @@ export function StudioComposer({
     setValues((previous) => ({ ...previous, [key]: value }));
   }
 
-  function start(chooseSkill = false) {
+  function start(chooseSkill = false, continueWithoutStyle = false) {
     if (disabled || invalidEpisodes) return;
     const media = commerce
       ? commerceSlots.flatMap(({ label }) => commerceMedia[label] ?? [])
@@ -196,6 +213,16 @@ export function StudioComposer({
       return;
     }
     setReferenceError("");
+    if (
+      mode === "create" &&
+      owner &&
+      !chooseSkill &&
+      !stylePreset &&
+      !continueWithoutStyle
+    ) {
+      setStyleConfirmation(true);
+      return;
+    }
     if (creative) {
       const notes = settings.flatMap(({ key, field }) => {
         const value = values[key]?.trim();
@@ -264,7 +291,13 @@ export function StudioComposer({
       disabled={disabled}
       flatSelection
     >
-      <Button variant="ghost" size="sm" data-size="toolbar">
+      <Button
+        ref={styleTrigger}
+        id={id + "-style"}
+        variant="ghost"
+        size="sm"
+        data-size="toolbar"
+      >
         <Paintbrush aria-hidden="true" />
         <span className="max-w-24 truncate" title={stylePreset?.name}>
           {stylePreset?.name ?? "风格"}
@@ -303,6 +336,43 @@ export function StudioComposer({
 
   return (
     <>
+      <Dialog open={styleConfirmation} onOpenChange={setStyleConfirmation}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (pickStyleAfterClose.current) {
+              event.preventDefault();
+              pickStyleAfterClose.current = false;
+              requestAnimationFrame(() => styleTrigger.current?.click());
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>确认继续生成？</DialogTitle>
+            <DialogDescription>
+              尚未选择风格，后续人物和场景的风格可能不一致。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                pickStyleAfterClose.current = true;
+                setStyleConfirmation(false);
+              }}
+            >
+              选择风格
+            </Button>
+            <Button
+              onClick={() => {
+                setStyleConfirmation(false);
+                start(false, true);
+              }}
+            >
+              继续生成
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <StudioComposerCard
         underModes
         className={styles.composer}
@@ -322,8 +392,11 @@ export function StudioComposer({
               onChange={setReferences}
             />
           ) : (
-            <>
+            <Field data-invalid={!!fileError} data-disabled={disabled}>
               <Input
+                aria-invalid={!!fileError}
+                aria-describedby={fileError ? id + "-file-error" : undefined}
+                disabled={disabled}
                 ref={fileInput}
                 type="file"
                 hidden
@@ -341,7 +414,9 @@ export function StudioComposer({
               >
                 {tile}
               </Button>
-              {fileError && <FieldError>{fileError}</FieldError>}
+              {fileError && (
+                <FieldError id={id + "-file-error"}>{fileError}</FieldError>
+              )}
               {file && (
                 <Button
                   variant="ghost"
@@ -354,7 +429,7 @@ export function StudioComposer({
                   移除文件
                 </Button>
               )}
-            </>
+            </Field>
           )
         }
         footer={
@@ -676,11 +751,9 @@ export function StudioComposer({
         }
       >
         {mode === "redraw" ? (
-          <div className="flex min-w-0 flex-col gap-3 rounded-xl bg-muted/40 p-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <Film aria-hidden="true" className="size-4" /> 转绘设置
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
+          <FieldSet disabled={disabled}>
+            <FieldLegend variant="label">转绘设置</FieldLegend>
+            <FieldGroup className="grid gap-3 sm:grid-cols-3">
               <Field>
                 <FieldLabel htmlFor={`${id}-style`}>转绘风格</FieldLabel>
                 {stylePicker}
@@ -715,8 +788,8 @@ export function StudioComposer({
                   ))}
                 </NativeSelect>
               </Field>
-            </div>
-          </div>
+            </FieldGroup>
+          </FieldSet>
         ) : (
           <div
             className="relative min-w-0"
@@ -769,7 +842,7 @@ export function StudioComposer({
                 aria-label="使用此提示词"
                 onClick={() => appendStarter(suggestion)}
               >
-                采用示例 <kbd>Tab ⇥</kbd>
+                采用示例 <Kbd>Tab ⇥</Kbd>
               </Button>
             )}
           </div>

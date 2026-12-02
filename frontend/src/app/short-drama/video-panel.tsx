@@ -23,7 +23,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   NativeSelectOption,
   NativeSelect,
@@ -67,6 +67,7 @@ export function VideoPanel({
   project,
   owner,
   canvas,
+  onEdit,
   writable,
   initialInput,
   onConsumed,
@@ -78,6 +79,7 @@ export function VideoPanel({
   project: Project;
   owner: string;
   canvas: string;
+  onEdit?: () => void;
   writable: boolean;
   initialInput?: {
     file?: File;
@@ -216,7 +218,7 @@ export function VideoPanel({
       <div className={styles.surface}>
         <h2 className={styles.heading}>转绘与后期</h2>
         {writable && (
-          <div className={styles.videoForm}>
+          <FieldGroup className={styles.videoForm}>
             <Field>
               <FieldLabel htmlFor="short-drama-video">
                 转绘源视频（MP4 / MOV，5–300 秒）
@@ -291,7 +293,7 @@ export function VideoPanel({
                 准备转绘
               </Button>
             </div>
-          </div>
+          </FieldGroup>
         )}
         {(media.error || restored.error) && (
           <Alert role="alert">
@@ -359,15 +361,18 @@ export function VideoPanel({
           <CardTitle>
             <h3>剪辑和导出</h3>
           </CardTitle>
-          <CardDescription>
-            在同一短剧画布添加时间线节点，导入项目素材，编排片段并导出。3D
-            导演台也可从画布添加。
-          </CardDescription>
+          <CardDescription>在时间线上编排项目素材并导出成片。</CardDescription>
         </CardHeader>
         <CardContent>
-          <Button asChild variant="outline">
-            <Link href={canvas}>打开短剧画布</Link>
-          </Button>
+          {onEdit ? (
+            <Button variant="outline" onClick={onEdit}>
+              打开多轨编辑器
+            </Button>
+          ) : (
+            <Button asChild variant="outline">
+              <Link href={canvas}>打开短剧画布</Link>
+            </Button>
+          )}
         </CardContent>
       </Card>
       {upload && (

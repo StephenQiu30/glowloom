@@ -18,6 +18,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { StudioPreviewCard } from "./studio-preview-card";
 import styles from "./studio.module.css";
 
 function SubjectCards({ actor, space }: { actor: string; space: string }) {
@@ -49,23 +50,18 @@ function SubjectCard({ item, space }: { item: UnifiedSubject; space: string }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          className={styles.topic}
+        <StudioPreviewCard
+          title={item.name}
+          description={type}
           aria-label={`查看主体 · ${item.name}`}
-        >
-          <span className={styles.topicCover}>
+          cover={
             <UnifiedSubjectMedia
               label={item.name}
               scopeID={space}
               media={media}
             />
-          </span>
-          <span className={styles.topicText}>
-            <strong>{item.name}</strong>
-            <span>{type}</span>
-          </span>
-        </Button>
+          }
+        />
       </DialogTrigger>
       <DialogContent>
         <DialogTitle>{item.name}</DialogTitle>
