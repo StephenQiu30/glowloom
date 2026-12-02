@@ -42,6 +42,7 @@ export function ConversationWorkspace({
   alternateComposer,
   onLock,
   onUseReply,
+  onOpenEpisode,
   replyAction,
   textReference,
   useReplyLabel,
@@ -61,6 +62,7 @@ export function ConversationWorkspace({
   alternateComposer?: ReactNode;
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
+  onOpenEpisode?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => ReactNode;
   textReference?: DraftTextReference;
   useReplyLabel?: string;
@@ -173,6 +175,7 @@ export function ConversationWorkspace({
           writable={authorized}
           projectID={options.projectID}
           onUseReply={onUseReply}
+          onOpenEpisode={onOpenEpisode}
           replyAction={authorized ? replyAction : undefined}
           displayInput={
             textReference

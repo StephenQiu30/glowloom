@@ -220,6 +220,9 @@ function EpisodeWorkspace({
     );
   if (!data || !assets.data) return <p role="status">正在读取本集场次…</p>;
   const refs = selected ?? (data.needs_review ? [] : data.definitions) ?? [];
+  const storyboardComplete = Boolean(
+    data.scenes?.length && data.scenes.every((s) => s.deliveries?.length),
+  );
   const commands = (data.scenes ?? []).map(
     (s, i) =>
       choices[i] ??
@@ -365,10 +368,7 @@ function EpisodeWorkspace({
       <Button
         className="w-fit"
         disabled={
-          !writable ||
-          write.locked ||
-          !data.continuity ||
-          data.scenes?.every((s) => s.deliveries?.length)
+          !writable || write.locked || !data.continuity || storyboardComplete
         }
         onClick={() => {
           if (data.continuity)
@@ -378,9 +378,11 @@ function EpisodeWorkspace({
             });
         }}
       >
-        {data.scenes?.some((s) => s.deliveries?.length)
-          ? "继续整集分镜"
-          : "制作整集分镜"}
+        {storyboardComplete
+          ? "整集分镜已完成"
+          : data.scenes?.some((s) => s.deliveries?.length)
+            ? "继续整集分镜"
+            : "制作整集分镜"}
       </Button>
       <ol className="grid gap-3">
         {data.scenes?.map((scene, i) => {

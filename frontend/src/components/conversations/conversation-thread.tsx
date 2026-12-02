@@ -64,6 +64,7 @@ export function ConversationThread({
   projectID,
   writable = false,
   onUseReply,
+  onOpenEpisode,
   replyAction,
   displayInput,
   onDraftProjectMemory,
@@ -73,6 +74,7 @@ export function ConversationThread({
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
+  onOpenEpisode?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
   onDraftProjectMemory?: (text: string) => void;
@@ -120,7 +122,13 @@ export function ConversationThread({
               const episode =
                 s.events?.findLast((e) => e.event_type === "run.completed")
                   ?.payload.episode_storyboard?.episode_id ??
-                sceneProgress?.episode_id;
+                sceneProgress?.episode_id ??
+                s.manifest?.script_episode?.episode_id;
+              const episodeFailure =
+                state.status === "failed" && isProjectID(episode)
+                  ? s.events?.findLast((e) => e.event_type === "run.failed")
+                      ?.payload
+                  : undefined;
               const skillLabels = runBuiltinSkillLabels(s.manifest, c.skills);
               const delivery = readShotDeliveryProposal(
                 state.proposal?.candidate,
@@ -296,6 +304,18 @@ export function ConversationThread({
                         )}
                         {isProjectID(episode) && (
                           <div className="flex flex-wrap items-center gap-2">
+                            {episodeFailure && (
+                              <p role="alert">
+                                {(episodeFailure.code ===
+                                  "domain_contract_mismatch" ||
+                                  episodeFailure.code ===
+                                    "domain_dependency_unavailable") &&
+                                typeof episodeFailure.reason === "string" &&
+                                /[\u3400-\u9fff]/.test(episodeFailure.reason)
+                                  ? episodeFailure.reason
+                                  : "本轮整集分镜已中断，可返回工作室核对已完成的场次。"}
+                              </p>
+                            )}
                             {sceneProgress &&
                               Number.isInteger(sceneProgress.scene) &&
                               Number.isInteger(sceneProgress.total) && (
@@ -307,6 +327,14 @@ export function ConversationThread({
                               )}
                             <Button asChild size="sm" variant="outline">
                               <Link
+                                onNavigate={
+                                  onOpenEpisode
+                                    ? (event) => {
+                                        event.preventDefault();
+                                        onOpenEpisode(episode);
+                                      }
+                                    : undefined
+                                }
                                 href={`/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode })}`}
                               >
                                 返回整集制作

@@ -458,3 +458,27 @@ it.each(["needs_reconciliation", "failed"])(
     ).toBe(true);
   },
 );
+
+it("整集任务在首场中断时仍显示具体原因，并可返回原集", () => {
+  const c = controller();
+  const episode = "b45a1a35-a725-4ddf-bacc-13af5a1656f8";
+  c.runMap.old!.snapshot = {
+    ...c.runMap.old!.snapshot,
+    state: { ...c.runMap.old!.snapshot.state, status: "failed" },
+    manifest: { script_episode: { episode_id: episode } },
+    events: [
+      {
+        event_type: "run.failed",
+        payload: {
+          code: "domain_contract_mismatch",
+          reason: "第一场分镜不完整",
+        },
+      },
+    ],
+  };
+  render(<ConversationThread conversation={c} projectID="project" writable />);
+  expect(screen.getByText("第一场分镜不完整")).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "返回整集制作" }).getAttribute("href"),
+  ).toBe("/short-drama/project?tab=episodes&episode=" + episode);
+});

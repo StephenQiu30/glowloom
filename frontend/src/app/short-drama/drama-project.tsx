@@ -123,6 +123,7 @@ function ProjectWorkspace({
     if (tab === "video") window.history.replaceState(null, "", tabURL("video"));
   }
   const [tab, setTab] = useState(initialTab);
+  const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
   const [sessionID, setSessionID] = useState(
     initialTab === "video" ? undefined : initialSession,
   );
@@ -317,7 +318,7 @@ function ProjectWorkspace({
               projectID={projectID}
               canvasID={project.data.canvas_id}
               head={script.data}
-              initialEpisode={initialEpisode}
+              initialEpisode={openedEpisode}
               writable={canWrite}
               onChange={script.mutate}
               onEpisode={(title, pin) =>
@@ -366,6 +367,15 @@ function ProjectWorkspace({
               )}
               <ConversationWorkspace
                 requiredPackage={method}
+                onOpenEpisode={(id) => {
+                  setOpenedEpisode(id);
+                  setTab("episodes");
+                  window.history.replaceState(
+                    null,
+                    "",
+                    `/short-drama/${projectID}?${new URLSearchParams({ tab: "episodes", episode: id })}`,
+                  );
+                }}
                 scriptEpisode={episodeTask}
                 scriptExcerpt={excerpt}
                 embedded
