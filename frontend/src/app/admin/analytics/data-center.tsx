@@ -69,6 +69,7 @@ import {
   Catalog,
   Receipts,
   Table,
+  labels,
   type Report,
   type Href,
 } from "./report-tables";
@@ -115,13 +116,24 @@ function Filters({
   r,
   href,
   onApply,
+  showTrend,
+  showBreakdown,
 }: {
   r?: Report;
   href: Href;
   onApply: () => void;
+  showTrend: boolean;
+  showBreakdown: boolean;
 }) {
   const router = useRouter();
   const c = r?.criteria;
+  const initialSort = useSearchParams().get("sort");
+  const [metric, setMetric] = useState(c?.metric || "failure");
+  const [sort, setSort] = useState(
+    initialSort === "count" || (initialSort === "rate" && metric === "failure")
+      ? initialSort
+      : "delta",
+  );
   return (
     <form
       className="flex min-w-0 flex-col gap-2"
@@ -197,6 +209,99 @@ function Filters({
             </Button>
           </ButtonGroup>
         </FieldGroup>
+        {(showTrend || showBreakdown) && (
+          <FieldGroup className="mt-3 grid gap-3 sm:grid-cols-2">
+            {showTrend && (
+              <Field>
+                <FieldLabel htmlFor="data-interval">趋势粒度</FieldLabel>
+                <NativeSelect
+                  id="data-interval"
+                  name="interval"
+                  defaultValue={c?.interval ?? "day"}
+                >
+                  <NativeSelectOption value="day">按日</NativeSelectOption>
+                  <NativeSelectOption value="week">按周</NativeSelectOption>
+                </NativeSelect>
+              </Field>
+            )}
+            {showBreakdown && (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="data-metric">拆解指标</FieldLabel>
+                  <NativeSelect
+                    id="data-metric"
+                    name="metric"
+                    value={metric}
+                    onChange={(event) => {
+                      const nextMetric = event.currentTarget.value;
+                      setMetric(nextMetric);
+                      if (nextMetric !== "failure" && sort === "rate")
+                        setSort("delta");
+                    }}
+                  >
+                    {[
+                      "failure",
+                      "tasks",
+                      "creators",
+                      "outputs",
+                      "productive",
+                      "delivered",
+                      "adopted",
+                    ].map((value) => (
+                      <NativeSelectOption key={value} value={value}>
+                        {labels[value]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="data-dimension">拆解维度</FieldLabel>
+                  <NativeSelect
+                    id="data-dimension"
+                    name="dimension"
+                    defaultValue={c?.dimension ?? "model"}
+                  >
+                    {[
+                      "model",
+                      "organization",
+                      "space_type",
+                      "scope",
+                      "project",
+                      "actor",
+                      "origin",
+                      "modality",
+                    ].map((value) => (
+                      <NativeSelectOption key={value} value={value}>
+                        {labels[value]}
+                      </NativeSelectOption>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="data-sort">拆解排序</FieldLabel>
+                  <NativeSelect
+                    id="data-sort"
+                    name="sort"
+                    value={sort}
+                    onChange={(event) => setSort(event.currentTarget.value)}
+                  >
+                    <NativeSelectOption value="delta">
+                      数量变化
+                    </NativeSelectOption>
+                    <NativeSelectOption value="count">
+                      本期数量
+                    </NativeSelectOption>
+                    {metric === "failure" && (
+                      <NativeSelectOption value="rate">
+                        本期失败率
+                      </NativeSelectOption>
+                    )}
+                  </NativeSelect>
+                </Field>
+              </>
+            )}
+          </FieldGroup>
+        )}
         <CollapsibleContent
           forceMount
           className="pt-3 data-[state=closed]:hidden"
@@ -545,6 +650,12 @@ export function DataCenter({
                   r={r}
                   href={href}
                   onApply={close}
+                  showTrend={view === "overview" && !drill}
+                  showBreakdown={
+                    !drill &&
+                    (view === "overview" ||
+                      (view === "topics" && topic === "models"))
+                  }
                 />
               )}
             </PageToolPanel>

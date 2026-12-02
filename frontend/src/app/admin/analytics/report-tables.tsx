@@ -34,11 +34,6 @@ import {
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -310,30 +305,6 @@ export function Trend({ r, href }: { r: Report; href: Href }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
-        <PageActionToolbar label="趋势粒度工具">
-          {" "}
-          <ToggleGroup
-            type="single"
-            size="sm"
-            value={r.criteria?.interval ?? "day"}
-            onValueChange={(value) => {
-              if (value)
-                router.push(
-                  href({
-                    interval: value,
-                    day: undefined,
-                    record: undefined,
-                    page: 0,
-                  }),
-                );
-            }}
-            aria-label="趋势粒度"
-            className="self-start"
-          >
-            <ToggleGroupItem value="day">按日</ToggleGroupItem>
-            <ToggleGroupItem value="week">按周</ToggleGroupItem>
-          </ToggleGroup>
-        </PageActionToolbar>
         <TrendChart
           points={points}
           isRate={isRate}
@@ -418,95 +389,6 @@ export function Groups({ r, href }: { r: Report; href: Href }) {
   }));
   return (
     <Panel title="变化拆解">
-      <PageActionToolbar label="拆解工具栏">
-        <PageToolPanel label="拆解设置">
-          {" "}
-          <ButtonGroup
-            aria-label="拆解筛选"
-            className="mb-2 max-w-full [&>[data-slot=native-select-wrapper]]:min-w-0"
-          >
-            <NativeSelect
-              className="min-w-0 shrink"
-              aria-label="拆解指标"
-              value={r.criteria?.metric || "failure"}
-              onChange={(e) =>
-                router.push(
-                  href({
-                    metric: e.target.value,
-                    group: undefined,
-                    day: undefined,
-                    lookup: undefined,
-                    record: undefined,
-                    page: 0,
-                  }),
-                )
-              }
-            >
-              {[
-                "failure",
-                "tasks",
-                "creators",
-                "outputs",
-                "productive",
-                "delivered",
-                "adopted",
-              ].map((k) => (
-                <NativeSelectOption value={k} key={k}>
-                  {labels[k]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              className="min-w-0 shrink"
-              aria-label="拆解维度"
-              value={r.criteria?.dimension ?? "model"}
-              onChange={(e) =>
-                router.push(
-                  href({
-                    dimension: e.target.value,
-                    group: undefined,
-                    day: undefined,
-                    lookup: undefined,
-                    record: undefined,
-                    page: 0,
-                  }),
-                )
-              }
-            >
-              {[
-                "model",
-                "organization",
-                "space_type",
-                "scope",
-                "project",
-                "actor",
-                "origin",
-                "modality",
-              ].map((k) => (
-                <NativeSelectOption value={k} key={k}>
-                  {labels[k]}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <NativeSelect
-              className="min-w-0 shrink"
-              aria-label="拆解排序"
-              value={order}
-              onChange={(e) =>
-                router.replace(href({ sort: e.target.value }), {
-                  scroll: false,
-                })
-              }
-            >
-              <NativeSelectOption value="delta">数量变化</NativeSelectOption>
-              <NativeSelectOption value="count">本期数量</NativeSelectOption>
-              {isRate && (
-                <NativeSelectOption value="rate">本期失败率</NativeSelectOption>
-              )}
-            </NativeSelect>
-          </ButtonGroup>
-        </PageToolPanel>
-      </PageActionToolbar>
       <ReportBars
         rows={chartRows}
         horizontal
