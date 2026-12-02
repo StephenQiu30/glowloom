@@ -32,7 +32,8 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	canvases := canvas.NewService(pgcanvas.NewScopedStore(db, nil, mediawire.NewWorkerCanvasProjectAccess))
 	doc, err := canvases.Create(t.Context(), actor, project, uuid.NewString(), canvas.CreateInput{Name: "站台告别", Kind: "short_drama"})
 	require.NoError(t, err)
-	var attempt atomic.Int32
+	objects, excerpt := sceneSource(t, db, env.db, actor, project)
+	var attempt, reviews atomic.Int32
 	boundary := agentwire.NewBoundary(db, func(_ context.Context, scope domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		var model modelInput
 		if err := json.Unmarshal(raw, &model); err != nil {
@@ -45,6 +46,16 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		}
 		if scope.CanvasID == nil || *scope.CanvasID != doc.ID {
 			return domain.CallResult{}, fmt.Errorf("wrong destination")
+		}
+		if strings.Contains(string(raw), "本轮选择的画布节点") {
+			if !strings.Contains(string(raw), "递票-1") || !strings.Contains(string(raw), "阿禾递出红车票") || strings.Contains(string(raw), "站台-1") || strings.Contains(string(raw), "离站-1") {
+				return domain.CallResult{}, fmt.Errorf("model received wrong selection")
+			}
+			reviews.Add(1)
+			return completed(`{"output":"第二镜递票的动作清晰。","usage":{"input_tokens":4,"output_tokens":2},"stop_reason":"stop","model_key":"boundary-fixture"}`, 0), nil
+		}
+		if !strings.Contains(string(raw), "玻璃窗反光") || strings.Contains(string(raw), "隔壁场的秘密") {
+			return domain.CallResult{}, fmt.Errorf("model missing verified range or received unselected text")
 		}
 		kind := "shot"
 		titles := []string{"站台", "递票", "离站"}
@@ -63,7 +74,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 		content, _ := json.Marshal(map[string]any{"reply": "已整理本场", "cards": cards})
 		response, err := json.Marshal(map[string]any{"output": string(content), "usage": map[string]int{"input_tokens": 4, "output_tokens": 4}, "stop_reason": "stop", "model_key": "boundary-fixture"})
 		return completed(string(response), 0), err
-	}).WithCanvasRuntime(canvasfixture.RuntimeClient(t))
+	}).WithSourceObjects(objects).WithCanvasRuntime(canvasfixture.RuntimeClient(t))
 	businessKey, runtimeKey := uuid.NewString(), uuid.NewString()
 	bridge := gin.New()
 	boundary.BusinessHandler(businessKey).Register(bridge)
@@ -93,8 +104,15 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	endpoint := base + "/sessions/" + session.Id + "/runs"
 	var revision int64
 	var originalManifest map[string]interface{}
+	var selection map[string]any
 	submit := func(method, retry, status string) runtimeclient.RunSnapshot {
 		body := map[string]any{"request_id": uuid.NewString(), "expected_execution_revision": revision, "canvas_id": doc.ID, "input": boundaryDraft("站台告别。阿禾递出红车票，列车离站。"), "budget_micros": 1000000, "manifest": map[string]any{"model_key": "boundary-fixture", "builtin_skills": []map[string]string{pins[method]}}}
+		if method != "canvas-selection-review" {
+			body["manifest"].(map[string]any)["script_excerpt"] = excerpt
+		}
+		if selection != nil {
+			body["manifest"].(map[string]any)["canvas_selection"] = selection
+		}
 		if retry != "" {
 			body["retry_of_run_id"] = retry
 			body["manifest"] = originalManifest
@@ -121,6 +139,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	require.Equal(t, "written", written["status"])
 	require.Equal(t, doc.ID.String(), written["canvas_id"])
 	require.NotEmpty(t, written["content_revision"])
+	require.EqualValues(t, excerpt["version_id"].(uuid.UUID).String(), written["source"].(map[string]any)["version_id"])
 	nodes, ok := written["nodes"].([]any)
 	require.True(t, ok)
 	require.Len(t, nodes, 3)
@@ -141,4 +160,10 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	var count int64
 	require.NoError(t, env.db.Raw("SELECT count(*) FROM canvas.node WHERE document_id=? AND NOT is_delete", doc.ID).Scan(&count).Error)
 	require.EqualValues(t, 4, count)
+	selection = map[string]any{"canvas_id": doc.ID, "revision": asset["content_revision"], "commit_seq": asset["commit_seq"], "node_ids": []any{nodes[1].(map[string]any)["node_id"]}}
+	selected := submit("canvas-selection-review", "", "completed")
+	require.Contains(t, fmt.Sprint(selected.MessagesPage), "第二镜递票")
+	selection["revision"] = written["content_revision"]
+	submit("canvas-selection-review", "", "failed")
+	require.EqualValues(t, 1, reviews.Load())
 }

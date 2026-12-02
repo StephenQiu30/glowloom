@@ -90,6 +90,61 @@ const draftTool = z.custom<{
     typeof tool.execute === 'function',
 );
 
+const canvasSelection = z.strictObject({
+  canvas_id: z.uuid(),
+  revision: z.string().regex(/^[1-9]\d*$/),
+  commit_seq: z.string().regex(/^\d+$/),
+  node_ids: z
+    .array(z.uuid())
+    .min(1)
+    .max(32)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+export async function readCanvasSelection(
+  tools: Record<string, unknown>,
+  runId: string,
+  raw: unknown,
+  signal: AbortSignal,
+) {
+  const pin = canvasSelection.parse(raw);
+  const tool = draftTool.parse(
+    tools.glowloom_canvas_selection_read ?? tools.canvas_selection_read,
+  );
+  const response = envelope.parse(
+    await tool.execute(pin, {
+      toolCallId: runIdentifier(runId, 'canvas:read-selection'),
+      abortSignal: signal,
+    }),
+  );
+  if (response.isError) throw new Error('画布或选区已经改变，请重新选择节点。');
+  const nodes = z
+    .array(
+      z.object({
+        node_id: z.uuid(),
+        title: z.string(),
+        kind: z.string(),
+        content_version: z.string(),
+        text: z.string(),
+      }),
+    )
+    .max(32);
+  const result = z
+    .object({
+      status: z.literal('completed'),
+      result: z.object({ selection: canvasSelection, nodes }),
+    })
+    .parse(JSON.parse(response.content[0]!.text)).result;
+  if (
+    result.selection.canvas_id !== pin.canvas_id ||
+    result.selection.revision !== pin.revision ||
+    result.selection.commit_seq !== pin.commit_seq ||
+    result.nodes.length !== pin.node_ids.length ||
+    result.nodes.some((n, i) => n.node_id !== pin.node_ids[i])
+  )
+    throw new Error('选区回执不匹配。');
+  return result.nodes;
+}
+
 export async function readScriptExcerpt(
   tools: Record<string, unknown>,
   runId: string,

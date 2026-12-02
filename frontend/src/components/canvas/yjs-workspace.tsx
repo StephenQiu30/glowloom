@@ -285,7 +285,22 @@ function CollaborativeEditor({
   >(initialAgentSession || sourceConversationHref ? "open" : "unopened");
   const [conversationWidth, setConversationWidth] = useState(400);
   const conversationTrigger = useRef<HTMLElement | null>(null);
-  function openConversation() {
+  const [selection, setSelection] =
+    useState<
+      import("@/components/conversations/use-conversation").CanvasSelection
+    >();
+  function openConversation(nodeIDs: string[] = []) {
+    const revision = client.getSnapshot().dto?.revision;
+    setSelection(
+      nodeIDs.length && revision
+        ? {
+            canvas_id: canvasID,
+            revision,
+            commit_seq: client.commitSeq,
+            node_ids: nodeIDs,
+          }
+        : undefined,
+    );
     if (document.activeElement instanceof HTMLElement)
       conversationTrigger.current = document.activeElement;
     setLegacyOpen(false);
@@ -566,6 +581,8 @@ function CollaborativeEditor({
         {conversation !== "unopened" && (
           <CanvasConversationPanel
             sourceConversationHref={sourceConversationHref}
+            selection={selection}
+            onClearSelection={() => setSelection(undefined)}
             initialSession={initialAgentSession}
             canvasID={canvasID}
             projectID={projectID}

@@ -17,12 +17,16 @@ const api = (() => ({
   upload: mockFn(),
   parse: mockFn(),
   list: mockFn(),
+  sources: mockFn(),
+  source: mockFn(),
 }))();
 
 jest.doMock("@/api/script", () => ({
   createScriptSource: api.create,
   createScriptFileImport: api.parse,
   listScriptFileImports: api.list,
+  listScriptSources: api.sources,
+  getScriptSource: api.source,
 }));
 
 jest.doMock("@/api/media", () => ({ uploadMediaAsset: api.upload }));
@@ -168,4 +172,50 @@ it("保留离开剧本页签时的输入，仅在返回剧本页签后读取解�
   } finally {
     jest.useRealTimers();
   }
+});
+
+it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送前可审阅", async () => {
+  const version = "33333333-3333-4333-8333-333333333333",
+    lineage = "44444444-4444-4444-8444-444444444444";
+  const prepare = mockFn();
+  api.list.mockResolvedValue({ items: [] });
+  const source = {
+    id: resource,
+    source_lineage_id: lineage,
+    title: "站台告别",
+    plain_text: "🚂阿禾递票",
+    char_count: 5,
+  };
+  api.sources.mockResolvedValue({ items: [source] });
+  api.source.mockResolvedValue(source);
+  render(
+    <SWRConfig value={{ provider: () => new Map(), shouldRetryOnError: false }}>
+      <ScriptPanel
+        projectID={project}
+        owner="test-owner"
+        head={{ draft_version_id: version, revision: 2 }}
+        writable
+        onChange={async () => {}}
+        onLock={() => {}}
+        onPrepareCards={prepare}
+      />
+    </SWRConfig>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /站台告别/ }));
+  const text = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+    name: /剧本正文/,
+  });
+  text.setSelectionRange(2, 4);
+  fireEvent.click(screen.getByRole("button", { name: "拆成三张分镜" }));
+  expect(prepare).toHaveBeenCalledWith(
+    "drama-scene-shots",
+    expect.stringContaining("第 2–3 字"),
+    {
+      version_id: version,
+      lineage_id: lineage,
+      source_id: resource,
+      start: 1,
+      end: 3,
+    },
+  );
 });

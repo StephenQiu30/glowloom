@@ -43,6 +43,7 @@ import {
   selectedDraftKinds,
   scriptExcerptPin,
   readScriptExcerpt,
+  readCanvasSelection,
   writeCanvasDrafts,
 } from './canvas-drafts.js';
 import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
@@ -928,8 +929,17 @@ export class SessionService implements AgentApplication {
       };
       const stepTimeoutMs = this.options.stepTimeoutMs ?? 120_000;
       const chunkTimeoutMs = this.options.chunkTimeoutMs ?? 45_000;
+      const selectionRequired = domain?.contract.scope === 'canvas-selection';
+      if (!!input.manifest.canvas_selection !== selectionRequired)
+        throw new DomainError(
+          'domain_contract_mismatch',
+          '选区审阅需要明确的节点与画布修订。',
+        );
       const discoveredTools =
-        domain && !cardOutput && domain.contract.tools.length === 0
+        domain &&
+        !cardOutput &&
+        !selectionRequired &&
+        domain.contract.tools.length === 0
           ? {}
           : await mcpClient.listTools().catch((error) => {
               this.options.logger.warn(
@@ -1125,13 +1135,28 @@ export class SessionService implements AgentApplication {
             controller.signal,
           )
         : undefined;
+      const selected = selectionRequired
+        ? await readCanvasSelection(
+            discoveredTools,
+            runId,
+            input.manifest.canvas_selection,
+            controller.signal,
+          ).catch(() => {
+            throw new DomainError(
+              'domain_dependency_unavailable',
+              '画布选区已变化或当前无权读取，请重新选择节点。',
+            );
+          })
+        : undefined;
       const storyboardTargets = input.input?.storyboard_targets;
       const userGoal =
         !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
           ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
           : excerpt && source
             ? `${input.goal}\n\n以下是正式版本 ${source.version_id} 中选定的剧本文字。\n<source>\n${excerpt}\n</source>`
-            : input.goal;
+            : selected
+              ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}`
+              : input.goal;
       let assistantText = graph
         ? await this.options.agentTeam.runCanvasWorkflow(
             runId,

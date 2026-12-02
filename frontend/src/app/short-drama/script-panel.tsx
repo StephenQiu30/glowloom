@@ -72,6 +72,7 @@ export function ScriptPanel({
   initialInput,
   onConsumed,
   onPrepareCards,
+  initialExcerpt,
   onChange,
   onLock,
 }: {
@@ -82,6 +83,7 @@ export function ScriptPanel({
   writable: boolean;
   generatedText?: string;
   initialInput?: { text: string; file?: File };
+  initialExcerpt?: ScriptExcerpt;
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
@@ -92,7 +94,7 @@ export function ScriptPanel({
   const [file, setFile] = useState(initialInput?.file);
   const [title, setTitle] = useState("");
   const [rights, setRights] = useState(false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialExcerpt?.lineage_id);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [sourcePage, setSourcePage] = useState(0);
   const write = useScriptWrite();
@@ -103,7 +105,8 @@ export function ScriptPanel({
     onLock(write.locked);
     return () => onLock(false);
   }, [onLock, write.locked]);
-  const version = head.draft_version_id ?? head.adopted_version_id;
+  const headVersion = head.draft_version_id ?? head.adopted_version_id;
+  const version = initialExcerpt?.version_id ?? headVersion;
   const revision = head.revision ?? 0;
   const sourceParams = { pid: projectID, version_id: version };
   const sources = useSWR(
@@ -123,6 +126,26 @@ export function ScriptPanel({
       : null,
     () => getScriptSource({ ...sourceParams, lineage: selected! }),
   );
+  useEffect(() => {
+    const el = sourceInput.current;
+    if (
+      !el ||
+      !active ||
+      !initialExcerpt ||
+      detail.data?.id !== initialExcerpt.source_id ||
+      selected !== initialExcerpt.lineage_id
+    )
+      return;
+    const chars = Array.from(el.value);
+    if (initialExcerpt.end > chars.length) return;
+    const start = chars.slice(0, initialExcerpt.start).join("").length;
+    el.focus();
+    el.setSelectionRange(
+      start,
+      start +
+        chars.slice(initialExcerpt.start, initialExcerpt.end).join("").length,
+    );
+  }, [initialExcerpt, detail.data?.id, active, selected]);
   const imports = useSWR(
     active ? [owner, projectID, "script-imports"] : null,
     () => listScriptFileImports({ pid: projectID, limit: DEFAULT_PAGE_SIZE }),
@@ -160,7 +183,7 @@ export function ScriptPanel({
     const uploadKey = crypto.randomUUID();
     const base = {
       expected_revision: revision,
-      base_version_id: version,
+      base_version_id: headVersion,
       rights_confirmed: true,
     };
     let assetID: string | undefined;
@@ -371,6 +394,16 @@ export function ScriptPanel({
       )}
       <section className="flex min-w-0 flex-col gap-4">
         <h2 className="font-semibold">剧本来源</h2>
+        {initialExcerpt && (
+          <p className="text-sm text-muted-foreground">
+            正在查看此次制作引用的剧本版本。
+            {detail.data &&
+            selected === initialExcerpt.lineage_id &&
+            detail.data.id !== initialExcerpt.source_id
+              ? "引用的来源已不可用。"
+              : null}
+          </p>
+        )}
         {sources.error && (
           <ContentState
             state="error"

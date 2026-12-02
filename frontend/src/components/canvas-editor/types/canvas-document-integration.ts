@@ -17,7 +17,7 @@ export type BeginCanvasImageDerivation = (
 export type CanvasDocumentIntegration = {
   initialNodeID?: string;
   presenceOverlay?: ReactNode;
-  onOpenAssistant?: () => void;
+  onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
   onTransferSelection?: (
     selection: import("../lib/canvas-clipboard.ts").CanvasClipboard,

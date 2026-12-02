@@ -57,7 +57,7 @@ const contractSchema = z
     excludes: description,
     input: dataType,
     output: outputType,
-    scope: z.enum(['submitted-text', 'current-project']),
+    scope: z.enum(['submitted-text', 'current-project', 'canvas-selection']),
     skills: z.array(name).max(32).refine(unique),
     experts: z
       .array(expert)
@@ -417,8 +417,7 @@ export class DomainRegistry {
             (active) => active.id === expert.id && active.role === expert.role,
           ),
       ) ||
-      (contract.scope === 'current-project' &&
-        current.scope !== 'current-project')
+      contract.scope !== current.scope
     )
       throw new DomainError(
         'domain_access_revoked',

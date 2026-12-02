@@ -1,0 +1,25 @@
+{
+  "contract": {
+    "id": "canvas-selection-review",
+    "title": "审阅画布选区",
+    "version": "1.0.0",
+    "source": "Glowloom",
+    "appliesTo": "根据选中的节点说明内容、差异与建议",
+    "excludes": "修改节点、读取整个画布、生成媒体",
+    "input": {
+      "type": "text",
+      "description": "创作者对当前选区的问题"
+    },
+    "output": {
+      "type": "text",
+      "description": "引用所选节点标题，指出观察与修改建议"
+    },
+    "scope": "canvas-selection",
+    "skills": ["review-selection"],
+    "experts": [],
+    "tools": []
+  },
+  "access": {
+    "discoverable": true
+  }
+}

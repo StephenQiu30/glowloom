@@ -9,19 +9,47 @@ export default async function Page({
 }: {
   params: Promise<{ projectID: string }>;
   searchParams: Promise<{
+    version?: string;
+    lineage?: string;
+    source?: string;
+    start?: string;
+    end?: string;
     tab?: string | string[];
     session?: string | string[];
   }>;
 }) {
-  const [{ projectID }, { tab, session }] = await Promise.all([
-    params,
-    searchParams,
-  ]);
+  const [
+    { projectID },
+    { tab, session, version, lineage, source, start, end },
+  ] = await Promise.all([params, searchParams]);
   if (!isProjectID(projectID)) notFound();
+  const hasSource = [version, lineage, source, start, end].some(
+    (v) => v !== undefined,
+  );
+  const pin =
+    isProjectID(version) &&
+    isProjectID(lineage) &&
+    isProjectID(source) &&
+    typeof start === "string" &&
+    /^\d{1,9}$/.test(start) &&
+    typeof end === "string" &&
+    /^\d{1,9}$/.test(end) &&
+    +end > +start &&
+    +end - +start <= 8000
+      ? {
+          version_id: version,
+          lineage_id: lineage,
+          source_id: source,
+          start: +start,
+          end: +end,
+        }
+      : undefined;
+  if (hasSource && !pin) notFound();
   return (
     <PageLayout screen="short-drama" hideSearch>
       <DramaProject
         projectID={projectID}
+        initialExcerpt={pin}
         initialTab={
           tab === "create"
             ? "create"

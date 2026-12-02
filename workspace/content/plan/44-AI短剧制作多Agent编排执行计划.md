@@ -86,8 +86,8 @@
 
 | 已运行的验证 | 实际覆盖 |
 | --- | --- |
-| `TestPublicShippedSceneCards` | 在隔离 PostgreSQL 中，从公共技能目录受理两个正式包。受控模型向真实短剧 Yjs 画布写入三张分镜和一张道具卡。重试收到不同标题仍定位原节点；仅返回一镜时三镜任务失败。 |
-| `TestPublishedScriptExcerptUsesVerifiedVersionAndCharacterRange` | 正式剧本发布与分段读取使用真实数据库和内存私有对象。合法字符区间还原原文，替换来源 ID 被拒绝。 |
+| `TestPublicShippedSceneCards` | 在隔离 PostgreSQL 中，从公共技能目录受理两个正式包。受控模型向真实短剧 Yjs 画布写入三张分镜和一张道具卡。重试收到不同标题仍定位原节点；仅返回一镜时三镜任务失败。同一用例从第二镜发起选区审阅，验证模型只收到该节点，并验证画布修订过期时模型调用计数不变。 |
+| `TestPublishedScriptExcerptUsesVerifiedVersionAndCharacterRange` | 正式剧本发布与分段读取使用真实数据库和内存私有对象。合法字符区间还原原文，替换来源 ID 被拒绝。从公共入口测试实际发布的原文选段，模型仅收到所选文字，回执可回开原版本。 |
 | `TestPublicBatchApprovalThroughPiAndTemporal` | 隔离 Temporal 与业务回执链通过。真实供应商派发、扣费和整集成片仍需分别验收。 |
 | 工作室文件恢复 | Chrome 中跨刷新读取原文件名及字节。其他身份读取为空，消费后再刷新原输入已清除。此检查覆盖浏览器持久存储。 |
 

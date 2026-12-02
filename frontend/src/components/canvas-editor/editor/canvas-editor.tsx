@@ -7549,7 +7549,12 @@ function InfiniteCanvasPage({
           canRedo={documentIntegration?.undo?.canRedo ?? historyState.canRedo}
           backgroundMode={backgroundMode}
           showImageInfo={showImageInfo}
-          onOpenAssistant={documentIntegration?.onOpenAssistant}
+          onOpenAssistant={
+            documentIntegration?.onOpenAssistant
+              ? () =>
+                  documentIntegration.onOpenAssistant?.([...selectedNodeIds])
+              : undefined
+          }
           assistantOpen={documentIntegration?.assistantOpen}
           onCreateNode={createNode}
           onUndo={undoCanvas}

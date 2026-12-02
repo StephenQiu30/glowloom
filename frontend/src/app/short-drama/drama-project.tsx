@@ -43,6 +43,7 @@ const ConversationWorkspace = dynamic(
 type Tab = "script" | "create" | "assets" | "video";
 
 export function DramaProject(props: {
+  initialExcerpt?: ScriptExcerpt;
   projectID: string;
   initialTab: Tab;
   initialSession?: string;
@@ -77,6 +78,7 @@ export function DramaProject(props: {
 }
 
 type ProjectProps = {
+  initialExcerpt?: ScriptExcerpt;
   projectID: string;
   initialTab: Tab;
   initialSession?: string;
@@ -110,6 +112,7 @@ function ProjectHandoff(props: ProjectProps) {
 }
 
 function ProjectWorkspace({
+  initialExcerpt,
   projectID,
   initialTab,
   initialSession,
@@ -263,6 +266,7 @@ function ProjectWorkspace({
             />
           ) : script.data ? (
             <ScriptPanel
+              initialExcerpt={initialExcerpt}
               active={tab === "script"}
               projectID={projectID}
               owner={owner}

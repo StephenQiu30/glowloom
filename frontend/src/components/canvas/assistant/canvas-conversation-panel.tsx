@@ -22,6 +22,8 @@ function clampPanelWidth(width: number) {
 export function CanvasConversationPanel({
   actorID,
   initialSession,
+  selection,
+  onClearSelection,
   sourceConversationHref,
   scopeID,
   projectID,
@@ -34,6 +36,8 @@ export function CanvasConversationPanel({
   onOpenLegacy,
 }: CanvasConversationScope & {
   initialSession?: string;
+  selection?: import("@/components/conversations/use-conversation").CanvasSelection;
+  onClearSelection?: () => void;
   sourceConversationHref?: string;
   writable: boolean;
   open: boolean;
@@ -156,6 +160,18 @@ export function CanvasConversationPanel({
           </div>
         </header>
         <div className="flex min-h-0 flex-1 flex-col px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          {selection && (
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span>
+                {selection.node_ids.length > 32
+                  ? "每次最多审阅 32 个节点，请缩小选区。"
+                  : `审阅已选 ${selection.node_ids.length} 个节点`}
+              </span>
+              <Button size="sm" variant="ghost" onClick={onClearSelection}>
+                清除选区
+              </Button>
+            </div>
+          )}
           {sourceConversationHref && (
             <Button asChild variant="outline" className="mb-2">
               <Link href={sourceConversationHref}>查看发起空间的原对话</Link>
@@ -191,7 +207,11 @@ export function CanvasConversationPanel({
               projectID={projectID}
               canvasID={canvasID}
               sessionID={initialSession ?? session ?? undefined}
-              enabled
+              enabled={!selection || selection.node_ids.length <= 32}
+              requiredPackage={
+                selection ? "canvas-selection-review" : undefined
+              }
+              canvasSelection={selection}
               writable={writable}
               panel
               compactEntry

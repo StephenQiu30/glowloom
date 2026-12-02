@@ -69,6 +69,12 @@ export type ScriptExcerpt = {
   start: number;
   end: number;
 };
+export type CanvasSelection = {
+  canvas_id: string;
+  revision: string;
+  commit_seq: string;
+  node_ids: string[];
+};
 export interface ConversationOptions {
   ownerKey: string;
   projectID: string;
@@ -76,6 +82,7 @@ export interface ConversationOptions {
   createCanvas?: boolean;
   requiredPackage?: string;
   scriptExcerpt?: ScriptExcerpt;
+  canvasSelection?: CanvasSelection;
   sessionID?: string;
   enabled: boolean;
   writable?: boolean;
@@ -214,6 +221,7 @@ export function useConversation({
   createCanvas = false,
   requiredPackage,
   scriptExcerpt,
+  canvasSelection,
   sessionID,
   enabled,
   writable = true,
@@ -884,6 +892,9 @@ export function useConversation({
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
+            ...(canvasSelection
+              ? { canvas_selection: structuredClone(canvasSelection) }
+              : {}),
             ...(scriptExcerpt ? { script_excerpt: { ...scriptExcerpt } } : {}),
           },
           ...(selectedQuote ? { quoted_from: selectedQuote } : {}),
