@@ -201,6 +201,18 @@ it("exposes a recovery gap while retaining progress for overlapping snapshots", 
       "gap-cursor",
     ),
   );
+  const redacted = {
+    ...snapshot([]),
+    history_incomplete: true,
+    state: {
+      ...first.snapshot.state,
+      failure: { code: "project_evidence_changed" },
+    },
+  };
+  const hidden = mergeRun(recovered, redacted);
+  expect(hidden.messages).toEqual([]);
+  expect(hidden.older).toBeUndefined();
+  expect(mergeRun(hidden, first.snapshot)).toEqual(hidden);
   expect(recovered.older).toEqual({ before: "gap-cursor", through: "101:1" });
   const loaded = {
     ...recovered,

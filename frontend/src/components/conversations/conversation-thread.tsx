@@ -59,12 +59,14 @@ const labels: Record<string, string> = {
   needs_reconciliation: "原任务结果待核对",
   rejected: "方案已驳回",
 };
+import { projectSource, type ProjectSource } from "./project-citation";
 export function ConversationThread({
   conversation: c,
   projectID,
   writable = false,
   onUseReply,
   onOpenEpisode,
+  onOpenSource,
   replyAction,
   displayInput,
   onDraftProjectMemory,
@@ -74,6 +76,7 @@ export function ConversationThread({
   projectID: string;
   writable?: boolean;
   onUseReply?: (text: string) => void;
+  onOpenSource?: (source: ProjectSource) => void;
   onOpenEpisode?: (id: string) => void;
   replyAction?: (text: string, input?: API.AuthorizedInput) => React.ReactNode;
   displayInput?: (text: string) => string;
@@ -116,6 +119,16 @@ export function ConversationThread({
               const s = run.snapshot,
                 state = s.state,
                 latest = c.activeRunID === s.root_run_id;
+              const recorded: unknown = s.events?.findLast(
+                (e) => e.event_type === "run.completed",
+              )?.payload.project_evidence;
+              const sources =
+                Array.isArray(recorded) && !s.history_incomplete
+                  ? recorded.flatMap((value: unknown) => {
+                      const source = projectSource(value);
+                      return source?.key ? [source] : [];
+                    })
+                  : [];
               const sceneProgress = s.events?.findLast(
                 (e) => e.event_type === "episode.scene.completed",
               )?.payload;
@@ -124,6 +137,27 @@ export function ConversationThread({
                   ?.payload.episode_storyboard?.episode_id ??
                 sceneProgress?.episode_id ??
                 s.manifest?.script_episode?.episode_id;
+              const failedEvent =
+                state.status === "failed"
+                  ? s.events?.findLast((e) => e.event_type === "run.failed")
+                      ?.payload
+                  : undefined;
+              const evidenceFailure =
+                failedEvent &&
+                (s.manifest?.project_evidence ||
+                  s.manifest?.domain_snapshot?.contract?.output?.type ===
+                    "evidence-review" ||
+                  (Array.isArray(s.manifest?.builtin_skills) &&
+                    s.manifest.builtin_skills.some(
+                      (skill: unknown) =>
+                        typeof skill === "object" &&
+                        skill !== null &&
+                        "name" in skill &&
+                        skill.name === "project-evidence-review",
+                    ))) &&
+                typeof failedEvent.reason === "string"
+                  ? failedEvent.reason
+                  : undefined;
               const episodeFailure =
                 state.status === "failed" && isProjectID(episode)
                   ? s.events?.findLast((e) => e.event_type === "run.failed")
@@ -352,6 +386,23 @@ export function ConversationThread({
                           writable={writable}
                           projectID={projectID}
                         />
+                        {onOpenSource && sources.length > 0 && (
+                          <div
+                            aria-label="本轮查阅的原文"
+                            className="flex flex-wrap gap-1"
+                          >
+                            {sources.map((source) => (
+                              <Button
+                                key={source.key}
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onOpenSource(source)}
+                              >
+                                {source.key} · {source.title}
+                              </Button>
+                            ))}
+                          </div>
+                        )}
                         {messages.map((message, index) => (
                           <article key={message.id} className="group min-w-0">
                             <MarkdownContent
@@ -607,6 +658,14 @@ export function ConversationThread({
                           </Button>
                         ) : null}
                         {!messages.length && retryAction}
+                        {evidenceFailure && (
+                          <p
+                            role="status"
+                            className="text-sm text-muted-foreground"
+                          >
+                            {evidenceFailure}
+                          </p>
+                        )}
                         {s.history_incomplete ? (
                           <p className="text-xs text-muted-foreground">
                             此旧记录可能缺少早期消息，当前仅显示保留的公开内容。

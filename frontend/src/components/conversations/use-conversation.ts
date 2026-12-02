@@ -1,5 +1,6 @@
 "use client";
 
+import { citationPin, type ProjectSource } from "./project-citation";
 import { modelAvailableForMode } from "@/components/generation/model-availability";
 import {
   useCallback,
@@ -44,6 +45,7 @@ import {
   isVersionedSkill,
   canSubmitConversation,
   draftText,
+  evidenceHidden,
   mergeMessages,
   mergeRun,
   readMessageParts,
@@ -241,6 +243,12 @@ export function useConversation({
   const memory = useConversationContext();
   const draftKey = `${independent ? "" : projectID}/${sessionID ?? (canvasID ? `canvas/${canvasID}/new` : createCanvas ? "canvas/new" : "new")}`;
   const identity = `${ownerKey}/${projectID}/${draftKey}`;
+  const [selection, setSelection] = useState<{
+    identity: string;
+    source: ProjectSource;
+  } | null>(null);
+  const evidenceSource =
+    selection?.identity === identity ? selection.source : null;
   const [view, setView] = useState(() => initialView(identity, sessionID));
   const state =
     view.identity === identity ? view : initialView(identity, sessionID);
@@ -410,6 +418,7 @@ export function useConversation({
         const found = old.summaries.find(
           (item) => item.root_run_id === run.root_run_id,
         );
+        const merged = mergeRun(old.runs[run.root_run_id], run, resetHistory);
         const summary: Summary = {
           root_run_id: run.root_run_id,
           session_id: run.session_id,
@@ -417,7 +426,8 @@ export function useConversation({
             found?.accepted_revision ?? run.state.execution_revision,
           created_at: found?.created_at ?? new Date().toISOString(),
           status: run.state.status,
-          input_excerpt: run.input?.plain_text ?? run.goal,
+          input_excerpt:
+            merged.snapshot.input?.plain_text ?? merged.snapshot.goal,
           ...(run.retry_of_run_id
             ? { retry_of_run_id: run.retry_of_run_id }
             : {}),
@@ -426,11 +436,7 @@ export function useConversation({
           ...old,
           runs: {
             ...old.runs,
-            [run.root_run_id]: mergeRun(
-              old.runs[run.root_run_id],
-              run,
-              resetHistory,
-            ),
+            [run.root_run_id]: merged,
           },
           summaries: [
             ...old.summaries.filter(
@@ -689,6 +695,7 @@ export function useConversation({
         )
           return old;
         const run = old.runs[id]!;
+        if (evidenceHidden(run.snapshot)) return old;
         if (
           event.event === "agent.state" &&
           "execution_revision" in data &&
@@ -777,6 +784,14 @@ export function useConversation({
     if (onAccepted && draftKey.endsWith("/new"))
       memory?.saveDraft(draftKey, emptyPromptDraft());
     memory?.changed();
+    const acceptedEvidence = command.body.manifest?.project_evidence;
+    if (acceptedEvidence)
+      setSelection((old) =>
+        old?.identity === identity &&
+        canonical(citationPin(old.source)) === canonical(acceptedEvidence)
+          ? null
+          : old,
+      );
     onAccepted?.(command.sessionID!, command.body.canvas_id);
     try {
       await loadRun(receipt.root_run_id);
@@ -899,6 +914,9 @@ export function useConversation({
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
+            ...(evidenceSource
+              ? { project_evidence: citationPin(evidenceSource) }
+              : {}),
             ...(shotField ? { shot_field: shotField } : {}),
             ...(canvasSelection
               ? { canvas_selection: structuredClone(canvasSelection) }
@@ -995,7 +1013,7 @@ export function useConversation({
       if (current())
         patch((old) => {
           const run = old.runs[runID];
-          if (!run) return old;
+          if (!run || evidenceHidden(run.snapshot)) return old;
           const rest = { ...run };
           delete rest.older;
           return {
@@ -1474,6 +1492,19 @@ export function useConversation({
     canSend: allowed.allowed,
     sendReason: allowed.reason,
     hasOlderRuns: !!state.olderRuns,
+    evidenceSource,
+    refreshEvidence: () => {
+      setSelection(null);
+      patch((old) => ({
+        ...old,
+        runs: {},
+        summaries: [],
+        historyStatus: "loading",
+      }));
+      setRefreshKey((n) => n + 1);
+    },
+    selectEvidence: (source: ProjectSource | null) =>
+      setSelection(source ? { identity, source } : null),
     send,
     stop: () => command("stop"),
     command,

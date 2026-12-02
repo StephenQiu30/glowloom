@@ -71,6 +71,7 @@ export interface TaskProgressUpdate {
 export interface CanvasBridgeOptions {
   runId: string;
   reserveToolStep?: (toolName: string) => Promise<BudgetReservation>;
+  observeResult?: (toolName: string, result: unknown) => unknown;
   onToolFailure?: (name: string) => Promise<void>;
   onTaskProgress?: (update: TaskProgressUpdate) => Promise<void> | void;
   maxTaskWaitMs?: number;
@@ -566,7 +567,9 @@ export function wrapMcpToolsetWithHarness<T extends Record<string, unknown>>(
           }
         }
 
-        return result;
+        return options.observeResult
+          ? options.observeResult(canon, result)
+          : result;
       },
     };
   }

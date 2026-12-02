@@ -28,6 +28,7 @@ const dataType = z.strictObject({
 });
 const outputType = z.union([
   dataType,
+  z.strictObject({ type: z.literal('evidence-review'), description }),
   z.strictObject({ type: z.literal('shot-field'), description }),
   z.strictObject({
     type: z.literal('canvas-cards'),

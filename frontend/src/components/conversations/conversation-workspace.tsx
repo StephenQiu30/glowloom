@@ -22,6 +22,8 @@ import {
 import { cn } from "cn";
 import { ConversationThread } from "./conversation-thread";
 import { useConversation, type ConversationOptions } from "./use-conversation";
+import dynamic from "next/dynamic";
+import type { ProjectSource } from "./project-citation";
 import { CircleAlert } from "lucide-react";
 import { FeedbackNotice } from "@/components/feedback/feedback-notice";
 import { ConversationMessageSkeleton } from "@/components/layout/loading-state";
@@ -29,6 +31,9 @@ import { Button } from "@/components/ui/button";
 import { ProjectMemoryDialog } from "./project-memory-dialog";
 import type { ReferenceBinding } from "@/components/generation/prompt-document";
 
+const ProjectKnowledgeDialog = dynamic(() =>
+  import("./project-knowledge-dialog").then((m) => m.ProjectKnowledgeDialog),
+);
 export type ConversationWorkspaceHandle = ConversationComposerHandle & {
   appendText: (text: string) => boolean;
 };
@@ -96,6 +101,21 @@ export function ConversationWorkspace({
   } | null>(null);
   const openMemory = (statement: string) =>
     setMemory({ project: options.projectID, statement });
+  const [knowledge, setKnowledge] = useState<{
+    identity: string;
+    initial?: ProjectSource;
+  } | null>(null);
+  const readable =
+    options.enabled && !c.denied && !!options.projectID && !independent;
+  const canPin =
+    authorized &&
+    !options.scriptEpisode &&
+    !options.scriptExcerpt &&
+    !options.canvasSelection &&
+    !options.requiredPackage &&
+    c.phase === "idle";
+  const openKnowledge = (initial?: ProjectSource) =>
+    setKnowledge({ identity, initial });
   const memoryAction =
     authorized && options.projectID && !independent ? (
       <Button
@@ -109,6 +129,19 @@ export function ConversationWorkspace({
         项目记忆
       </Button>
     ) : null;
+  const projectActions = readable ? (
+    <>
+      {memoryAction}
+      <Button
+        variant="ghost"
+        size="sm"
+        data-size="toolbar"
+        onClick={() => openKnowledge()}
+      >
+        项目知识库
+      </Button>
+    </>
+  ) : null;
   const composer = useRef<ConversationComposerHandle>(null);
   useImperativeHandle(ref, () => ({
     focusPrompt: () => composer.current?.focusPrompt(),
@@ -155,6 +188,38 @@ export function ConversationWorkspace({
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
+      {c.evidenceSource && readable && (
+        <div className="flex items-center gap-2 px-2 text-sm">
+          <span>本轮引用 · {c.evidenceSource.title}</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={c.phase !== "idle"}
+            onClick={() => c.selectEvidence(null)}
+          >
+            移除引用
+          </Button>
+        </div>
+      )}
+      {readable && knowledge?.identity === identity && (
+        <ProjectKnowledgeDialog
+          key={identity}
+          projectID={options.projectID}
+          initial={knowledge.initial}
+          onUnavailable={c.refreshEvidence}
+          writable={authorized}
+          onClose={() => setKnowledge(null)}
+          onUse={
+            canPin
+              ? (source) => {
+                  c.selectEvidence(source);
+                  setKnowledge(null);
+                  composer.current?.focusPrompt();
+                }
+              : undefined
+          }
+        />
+      )}
       {c.historyLoading && !welcome ? (
         <span role="status" className="sr-only">
           正在读取对话…
@@ -178,6 +243,7 @@ export function ConversationWorkspace({
           projectID={options.projectID}
           onUseReply={onUseReply}
           onOpenEpisode={onOpenEpisode}
+          onOpenSource={readable ? openKnowledge : undefined}
           replyAction={authorized ? replyAction : undefined}
           displayInput={
             textReference
@@ -344,6 +410,7 @@ export function ConversationWorkspace({
         {options.writable === false ? (
           <p className="px-4 pb-4 text-sm text-muted-foreground">
             {panel ? "当前画布为只读。" : "当前空间为只读。"}
+            {projectActions}
           </p>
         ) : (
           (alternateComposer ?? (
@@ -362,7 +429,7 @@ export function ConversationWorkspace({
                   {!textReference &&
                     !compactEntry &&
                     !homeGeneration &&
-                    memoryAction}
+                    projectActions}
                 </>
               }
               projectControl={projectControl}
@@ -370,7 +437,7 @@ export function ConversationWorkspace({
                 textReference || compactEntry || homeGeneration ? (
                   <>
                     {projectSetting}
-                    {memoryAction}
+                    {projectActions}
                   </>
                 ) : (
                   projectSetting
@@ -428,7 +495,7 @@ export function ConversationWorkspace({
             })}
           </div>
         )}
-        {alternateComposer && memoryAction}
+        {alternateComposer && projectActions}
       </div>
       {authorized && memory && memory.project === options.projectID && (
         <ProjectMemoryDialog

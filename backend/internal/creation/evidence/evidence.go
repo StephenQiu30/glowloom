@@ -22,7 +22,7 @@ const (
 	MaxShotDecisions = 12
 )
 
-var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "project_text", "episode", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
+var kinds = []string{"brief", "decision", "canvas_node", "storyboard_shot", "shot_decision", "script_source", "project_text", "episode", "episode_passage", "scene", "script_line", "character", "location", "prop", "media", "transcript"}
 
 // ReadableKinds returns every evidence kind accepted by a versioned direct read.
 func ReadableKinds() []string { return slices.Clone(kinds) }
@@ -39,15 +39,19 @@ func EmbeddingKinds() []string {
 
 // Query searches published sources or locates an exact object by stable ID.
 type Query struct {
-	Text   string     `json:"query"`
-	ShotID *uuid.UUID `json:"shot_id,omitempty"`
-	Kinds  []string   `json:"kinds,omitempty"`
-	Limit  int        `json:"limit,omitempty"`
+	Text      string     `json:"query"`
+	EpisodeID *uuid.UUID `json:"episode_id,omitempty"`
+	ShotID    *uuid.UUID `json:"shot_id,omitempty"`
+	Kinds     []string   `json:"kinds,omitempty"`
+	Limit     int        `json:"limit,omitempty"`
 } // @name ProjectEvidenceQuery
 
 // Normalize bounds retrieval work before accessing the project corpus.
 func (q Query) Normalize() (Query, error) {
 	if !utf8.ValidString(q.Text) || strings.IndexFunc(q.Text, func(r rune) bool { return unicode.IsControl(r) && !unicode.IsSpace(r) }) >= 0 {
+		return Query{}, ErrInvalid
+	}
+	if q.EpisodeID != nil && (*q.EpisodeID == uuid.Nil || q.ShotID != nil) {
 		return Query{}, ErrInvalid
 	}
 	q.Text = strings.Join(strings.Fields(q.Text), " ")
@@ -74,7 +78,7 @@ func (q Query) Normalize() (Query, error) {
 
 // AllowsEmbedding reports whether a normalized query can use an external embedding.
 func (q Query) AllowsEmbedding() bool {
-	if _, err := uuid.Parse(q.Text); q.ShotID != nil || err == nil {
+	if _, err := uuid.Parse(q.Text); q.EpisodeID != nil || q.ShotID != nil || err == nil {
 		return false
 	}
 	allowed := EmbeddingKinds()

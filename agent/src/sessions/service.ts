@@ -1,3 +1,9 @@
+import { runIdentifier } from '../business/run-identity.js';
+import {
+  RunEvidence,
+  evidenceReviewInstructions,
+  openPinnedEvidence,
+} from '../business/project-evidence.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -998,7 +1004,9 @@ export class SessionService implements AgentApplication {
         )
           ? await this.options.store.canvasIdForRun(runId)
           : undefined;
+      const evidence = new RunEvidence();
       const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
+        observeResult: (name, result) => evidence.observe(name, result),
         runId,
         ...(domain
           ? {
@@ -1168,7 +1176,7 @@ export class SessionService implements AgentApplication {
           '请选择一张含对应字段的正式分镜草稿。',
         );
       const storyboardTargets = input.input?.storyboard_targets;
-      const userGoal =
+      let userGoal =
         !domain && Array.isArray(storyboardTargets) && storyboardTargets.length
           ? `${input.goal}\n\n<storyboard_targets>${JSON.stringify(storyboardTargets)}</storyboard_targets>`
           : excerpt && source
@@ -1176,6 +1184,32 @@ export class SessionService implements AgentApplication {
             : selected
               ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
               : input.goal;
+      const modelTools = toolsFor(
+        explicitlySelected && !domain
+          ? packages.flatMap((pkg) => pkg.allowedTools)
+          : undefined,
+      );
+      if (input.manifest.project_evidence !== undefined) {
+        if (graph || cardOutput || selectionRequired)
+          throw new DomainError(
+            'domain_contract_mismatch',
+            '请在项目问答或项目审稿中使用原文引用。',
+          );
+        try {
+          const original = await openPinnedEvidence(
+            modelTools,
+            input.manifest.project_evidence,
+            runIdentifier(runId, 'project:read-citation'),
+            controller.signal,
+          );
+          userGoal += '\n\n作者选定的项目来源（证据原文）：\n' + original;
+        } catch (err) {
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            err instanceof Error ? err.message : '项目原文不可读取。',
+          );
+        }
+      }
       const generateText = async (goal: string) =>
         (
           await (
@@ -1190,6 +1224,9 @@ export class SessionService implements AgentApplication {
                 : domain
                   ? [
                       skillInstructions,
+                      domain.contract.output.type === 'evidence-review'
+                        ? evidenceReviewInstructions
+                        : undefined,
                       `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
                       missing.length
                         ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
@@ -1213,11 +1250,7 @@ export class SessionService implements AgentApplication {
               timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
             } as Record<string, unknown>,
             toolsets: {
-              glowloom: toolsFor(
-                explicitlySelected && !domain
-                  ? packages.flatMap((pkg) => pkg.allowedTools)
-                  : undefined,
-              ),
+              glowloom: modelTools,
             },
           })
         ).text ?? '';
@@ -1327,7 +1360,16 @@ export class SessionService implements AgentApplication {
 
       if (domain) {
         await authorize();
-        validateDomainValue(assistantText, domain.contract.output);
+        if (domain.contract.output.type === 'evidence-review') {
+          try {
+            assistantText = evidence.review(assistantText);
+          } catch (error) {
+            throw new DomainError(
+              'domain_contract_mismatch',
+              error instanceof Error ? error.message : '审稿证据不完整。',
+            );
+          }
+        } else validateDomainValue(assistantText, domain.contract.output);
       }
       let proposal: Record<string, unknown> | undefined;
       if (field && shot?.shot_id && before) {
@@ -1408,13 +1450,18 @@ export class SessionService implements AgentApplication {
           ['running'],
           'completed',
           'run.completed',
-          proposal
-            ? { shot_field_proposal: proposal }
-            : delivery
-              ? { canvas_draft: delivery }
-              : missing.length
-                ? { missing_tools: missing }
-                : {},
+          {
+            ...(evidence.sources.length
+              ? { project_evidence: evidence.sources }
+              : {}),
+            ...(proposal
+              ? { shot_field_proposal: proposal }
+              : delivery
+                ? { canvas_draft: delivery }
+                : missing.length
+                  ? { missing_tools: missing }
+                  : {}),
+          },
           { assistantText },
         ),
       );

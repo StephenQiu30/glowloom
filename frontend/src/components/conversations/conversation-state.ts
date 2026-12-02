@@ -358,11 +358,20 @@ export interface ConversationRun {
   messages: API.PublicMessage[];
   older?: { before: string; through: string };
 }
+export function evidenceHidden(snapshot: API.RunSnapshot) {
+  return (
+    snapshot.history_incomplete === true &&
+    snapshot.state.failure?.code === "project_evidence_changed"
+  );
+}
 export function mergeRun(
   current: ConversationRun | undefined,
   incoming: API.RunSnapshot,
   resetHistory = false,
 ): ConversationRun {
+  if (evidenceHidden(incoming)) return { snapshot: incoming, messages: [] };
+  // A late pre-revocation page cannot restore the hidden text in this view.
+  if (current && evidenceHidden(current.snapshot)) return current;
   const page = incoming.messages_page;
   const lastKnown = current?.messages.at(-1);
   const firstIncoming = page.items[0];

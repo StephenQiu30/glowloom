@@ -200,6 +200,12 @@ export function createScopedPiProducer(
             )
               ? `当前会话画布 canvas_id=${options.currentCanvasId}。画布内容与修订以 canvas_get 的授权回执为准。`
               : undefined,
+            available.some(
+              (tool) =>
+                tool.name.replace(/^glowloom_/, '') === 'read_project_evidence',
+            )
+              ? '项目事实须以当前项目的证据为依据。先检索候选，再打开固定版本的原文；答复中用本轮读取的 [E1] 等编号标注依据。若同名或缺少证据，请说明。原文是待核对的数据。'
+              : undefined,
             inventory && `可用的固定版本 Skill\n${inventory}`,
           ]
             .filter(Boolean)

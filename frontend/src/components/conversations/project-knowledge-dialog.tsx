@@ -1,0 +1,335 @@
+"use client";
+import { useEffect, useEffectEvent, useState } from "react";
+import useSWR, { SWRConfig } from "swr";
+import {
+  resolveProjectCitation,
+  searchProjectKnowledge,
+} from "@/api/projectKnowledge";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { RequestError } from "@/lib/request";
+import { readErrorMessage } from "@/lib/read-error";
+import {
+  citationPin,
+  projectSource,
+  sourceKinds,
+  type ProjectSource,
+} from "./project-citation";
+import { ProjectKnowledgeSources } from "./project-knowledge-sources";
+
+function Original({
+  projectID,
+  source,
+  onUse,
+  onEpisode,
+  onUnavailable,
+}: {
+  projectID: string;
+  source: ProjectSource;
+  onEpisode: (s: ProjectSource) => void;
+  onUnavailable?: () => void;
+  onUse?: (s: ProjectSource) => void;
+}) {
+  const [result, setResult] = useState<API.ProjectEvidenceResult>();
+  const [error, setError] = useState("");
+  const unavailable = useEffectEvent(() => onUnavailable?.());
+  useEffect(() => {
+    const controller = new AbortController();
+    void resolveProjectCitation({ pid: projectID }, citationPin(source), {
+      signal: controller.signal,
+    })
+      .then((value) => {
+        if (!controller.signal.aborted) {
+          setResult(value);
+          if (value.status === "changed" || value.status === "unavailable")
+            unavailable();
+        }
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) {
+          setError(readErrorMessage(cause));
+          if (
+            cause instanceof RequestError &&
+            [403, 404].includes(cause.status)
+          )
+            unavailable();
+        }
+      });
+    return () => controller.abort();
+  }, [projectID, source]);
+  if (error) return <p role="alert">{error}</p>;
+  if (!result) return <p role="status">正在核对来源…</p>;
+  const item = result.items?.[0],
+    resolved = projectSource(item);
+  if (
+    result.status !== "ok" ||
+    !item ||
+    !resolved ||
+    resolved.version !== source.version ||
+    resolved.id !== source.id ||
+    resolved.part !== source.part ||
+    resolved.kind !== source.kind
+  )
+    return (
+      <p role="status">
+        {result.status === "changed"
+          ? "来源已换版，请重新搜索。"
+          : "此版本已不可读取。"}
+      </p>
+    );
+  return (
+    <article className="grid gap-3">
+      <h3 className="font-medium">{item.title}</h3>
+      <p className="text-xs text-muted-foreground">
+        {sourceKinds[source.kind]} · 修订 {item.revision} · 第 {source.part} 段
+        {item.start != null &&
+          item.end != null &&
+          ` · ${item.position_unit === "millisecond" ? "毫秒" : "字符"} ${item.start}–${item.end}`}
+        {item.draft && " · 草稿"}
+      </p>
+      <blockquote className="border-l-2 pl-3 break-words whitespace-pre-wrap">
+        {item.excerpt}
+      </blockquote>
+      {resolved.kind === "episode" && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="justify-self-start"
+          onClick={() => onEpisode(resolved)}
+        >
+          查看本集原文
+        </Button>
+      )}
+      {onUse && !!item.excerpt && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="justify-self-start"
+          onClick={() => onUse(resolved)}
+        >
+          引用到本轮提问
+        </Button>
+      )}
+    </article>
+  );
+}
+
+type Props = {
+  onUnavailable?: () => void;
+  projectID: string;
+  initial?: ProjectSource;
+  writable: boolean;
+  onClose: () => void;
+  onUse?: (s: ProjectSource) => void;
+};
+function Knowledge({
+  projectID,
+  initial,
+  writable,
+  onUse,
+  onUnavailable,
+}: Props) {
+  const [source, setSource] = useState(initial);
+  const [episode, setEpisode] = useState<ProjectSource>();
+  const [text, setText] = useState(""),
+    [kind, setKind] = useState("");
+  const [query, setQuery] = useState<API.ProjectEvidenceQuery | null>(null);
+  const [tab, setTab] = useState<"search" | "sources">("search");
+  const search = useSWR(
+    query && tab === "search" && !source
+      ? (["knowledge-search", projectID, query] as const)
+      : null,
+    ([, pid, q]) => searchProjectKnowledge({ pid }, q),
+  );
+  if (source)
+    return (
+      <div className="grid gap-4">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-self-start"
+          onClick={() => setSource(undefined)}
+        >
+          返回搜索
+        </Button>
+        <Original
+          key={[source.kind, source.id, source.part, source.version].join("/")}
+          projectID={projectID}
+          source={source}
+          onUse={onUse}
+          onUnavailable={() => {
+            setQuery(null);
+            onUnavailable?.();
+          }}
+          onEpisode={(s) => {
+            setEpisode(s);
+            setSource(undefined);
+            setKind("episode_passage");
+            setText("");
+            setQuery({
+              episode_id: s.id,
+              query: s.id,
+              kinds: ["episode_passage"],
+            });
+          }}
+        />
+      </div>
+    );
+  return (
+    <div className="grid gap-4">
+      <div className="flex gap-2">
+        {(["search", "sources"] as const).map((v) => (
+          <Button
+            key={v}
+            size="sm"
+            variant={tab === v ? "secondary" : "ghost"}
+            aria-pressed={tab === v}
+            onClick={() => setTab(v)}
+          >
+            {v === "search" ? "搜索原文" : "项目资料"}
+          </Button>
+        ))}
+      </div>
+      {tab === "sources" ? (
+        <ProjectKnowledgeSources projectID={projectID} writable={writable} />
+      ) : (
+        <>
+          {episode && (
+            <div className="flex items-center gap-2 text-sm">
+              {episode.title}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEpisode(undefined);
+                  setKind("");
+                  setQuery(null);
+                }}
+              >
+                取消分集筛选
+              </Button>
+            </div>
+          )}
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (text.trim()) {
+                const q = {
+                  query: text.trim(),
+                  ...(episode ? { episode_id: episode.id } : {}),
+                  ...(kind ? { kinds: [kind] } : {}),
+                };
+                if (JSON.stringify(q) === JSON.stringify(query))
+                  void search.mutate();
+                else setQuery(q);
+              }
+            }}
+          >
+            <Input
+              className="min-w-32 flex-1"
+              aria-label="搜索项目原文"
+              placeholder="输入集名、角色、道具或原文"
+              maxLength={160}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <NativeSelect
+              aria-label="来源类型"
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+            >
+              <NativeSelectOption value="">全部来源</NativeSelectOption>
+              {Object.entries(sourceKinds)
+                .filter(([k]) => k !== "shot_decision")
+                .map(([k, name]) => (
+                  <NativeSelectOption key={k} value={k}>
+                    {name}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+            <Button disabled={!text.trim()}>搜索</Button>
+          </form>
+          {search.error ? (
+            <p role="alert">{readErrorMessage(search.error)}</p>
+          ) : search.isLoading ? (
+            <p role="status">正在搜索…</p>
+          ) : (
+            search.data && (
+              <>
+                {search.data.script_index_pending && (
+                  <p role="status">剧本正在索引，可先查看现有结果。</p>
+                )}
+                {search.data.status === "ambiguous" && (
+                  <p>有多个同名来源，请选择。</p>
+                )}
+                {search.data.items?.length ? (
+                  <ul className="grid gap-2">
+                    {search.data.items.map((item) => {
+                      const s = projectSource(item);
+                      return (
+                        s && (
+                          <li key={[s.kind, s.id, s.part].join("/")}>
+                            <Button
+                              variant="ghost"
+                              type="button"
+                              className="block h-auto w-full p-2 text-left whitespace-normal"
+                              onClick={() => setSource(s)}
+                            >
+                              {s.title}
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                {sourceKinds[s.kind]} · 第 {s.part} 段
+                              </span>
+                              <span className="line-clamp-2 block text-sm text-muted-foreground">
+                                {item.excerpt}
+                              </span>
+                            </Button>
+                          </li>
+                        )
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p role="status">当前项目没有匹配的原文。</p>
+                )}
+              </>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ProjectKnowledgeDialog(props: Props) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+    >
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+      >
+        <DialogHeader>
+          <DialogTitle>项目知识库</DialogTitle>
+        </DialogHeader>
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <Knowledge {...props} />
+        </SWRConfig>
+      </DialogContent>
+    </Dialog>
+  );
+}

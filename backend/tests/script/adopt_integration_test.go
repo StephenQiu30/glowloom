@@ -142,12 +142,20 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	actor, project := scriptActorProject(t, owner)
 	store := scriptStore(db)
 	ctx := t.Context()
-	sources := app.NewSourceService(store, &sourceObjects{data: make(map[string][]byte)}, time.Now)
+	objects := &sourceObjects{data: make(map[string][]byte)}
+	sources := app.NewSourceService(store, objects, time.Now)
 	_, input := sourceCommand()
 	input.ProjectID = project
 	input.Sources[0].Status = domain.SourceStatusReady
-	firstText, secondText := "姐姐拿着戒指💍。", "弟弟接过了戒指。"
+	firstText, secondText, lastText := "姐姐拿着戒指💍。", "弟弟接过了戒指。", "戒指刻着星星。"
 	input.Sources[0].Document.Content[0].Content[0].Text = firstText + secondText
+	_, lastSource := sourceCommand()
+	lastSource.Sources[0].Title = "第二章"
+	lastSource.Sources[0].Status = domain.SourceStatusReady
+	lastSource.Sources[0].Document.Content[0].Content[0].Text = lastText
+	input.Action = domain.SourceActionImport
+	input.Sources = append(input.Sources, lastSource.Sources[0])
+	whole := firstText + secondText + "\n\n" + lastText
 	saved, err := sources.Write(ctx, scriptActor(actor), input)
 	require.NoError(t, err)
 	split := len([]rune(firstText))
@@ -155,7 +163,7 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 		ProjectID: project, VersionID: saved.VersionID, Key: uuid.New(), RequestID: uuid.New(),
 		ExpectedRevision: 1, CandidateSetID: saved.SplitSetID, Boundaries: []domain.EpisodeBoundary{
 			{SeqNo: 1, Title: "旧约", Start: 0, End: split},
-			{SeqNo: 2, Title: "归还", Start: split, End: split + len([]rune(secondText))},
+			{SeqNo: 2, Title: "归还", Start: split, End: len([]rune(whole))},
 		},
 	}, time.Now().UTC())
 	require.NoError(t, err)
@@ -174,12 +182,34 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 		require.Equal(t, &saved.VersionID, item.ParentID)
 		require.NotNil(t, item.Start)
 		require.NotNil(t, item.End)
-		require.Equal(t, secondText, string([]rune(firstText + secondText)[*item.Start:*item.End]))
+		require.Equal(t, secondText+"\n\n"+lastText, string([]rune(whole)[*item.Start:*item.End]))
+	}
+	// Source-local chunks are clipped in canonical Unicode coordinates even when
+	// the split falls in the middle of the same stored chunk.
+	var job taskruntime.Job
+	ref := evidencepg.ScriptIndexRequest{ActorID: actor.ID, OrgID: actor.OrgID, ProjectID: project, VersionID: saved.VersionID}
+	require.NoError(t, db.Raw("SELECT kind,business_id,reference FROM infra.task_work WHERE kind=? AND business_id=?", evidencepg.ScriptIndexTask, ref.BusinessID()).Scan(&job).Error)
+	_, err = agentwire.EvidenceIndexHandler(db, objects)(ctx, job)
+	require.NoError(t, err)
+	for i, expected := range [][]string{{firstText}, {secondText, lastText}} {
+		scoped := formal.Episodes[i].ID
+		result, err := evidencepg.Search(db, project, evidence.Query{Text: "戒指", EpisodeID: &scoped, Kinds: []string{"episode_passage"}})
+		require.NoError(t, err)
+		require.Len(t, result.Items, len(expected))
+		for j, item := range result.Items {
+			require.Equal(t, scoped, item.ID)
+			require.Equal(t, expected[j], item.Excerpt)
+			require.Equal(t, item.Excerpt, string([]rune(whole)[*item.Start:*item.End]))
+			reopened, err := evidencepg.Read(db, project, item.Reference)
+			require.NoError(t, err)
+			require.Equal(t, []evidence.Item{item}, reopened.Items)
+		}
 	}
 	missing, err := evidencepg.MissingPassages(db, evidencepg.Policy{ProjectID: project, ReleaseID: uuid.New()})
 	require.NoError(t, err)
 	require.NotEmpty(t, missing)
 	for _, passage := range missing {
 		require.NotEqual(t, "episode", passage.Kind)
+		require.NotEqual(t, "episode_passage", passage.Kind)
 	}
 }

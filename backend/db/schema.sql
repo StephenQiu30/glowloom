@@ -10108,7 +10108,7 @@ CREATE TRIGGER revoke_library_text_source AFTER UPDATE OF catalog_state,library_
 -- rows using the invoking role and requires consumers to authorize the project.
 CREATE VIEW workspace.current_project_evidence WITH (security_invoker=true) AS
 WITH adopted_script AS NOT MATERIALIZED (
-    SELECT s.project_id,s.org_id,v.id,v.version_no,v.source_ids
+    SELECT s.project_id,s.org_id,v.id,v.version_no,v.source_ids,v.source_spans
     FROM script.project_state s
     JOIN script.script_version v ON v.id=s.adopted_version_id AND v.project_id=s.project_id AND v.org_id=s.org_id
 ), adopted_episodes AS NOT MATERIALIZED (
@@ -10176,6 +10176,21 @@ WITH adopted_script AS NOT MATERIALIZED (
     UNION ALL
     SELECT e.project_id,'episode',e.id,e.revision,e.script_version_id,1,e.title,'',jsonb_build_array('第'||e.seq_no||'集')::text,
         e.span_start::bigint,e.span_end::bigint,'character',false,e.split_set_id::text FROM adopted_episodes e
+    UNION ALL
+    SELECT e.project_id,'episode_passage',e.id,e.revision,e.script_version_id,passage.part,e.title,passage.body,'',
+        passage.start_pos,passage.end_pos,'character',false,e.split_set_id::text
+    FROM adopted_episodes e
+    JOIN adopted_script v ON v.id=e.script_version_id AND v.project_id=e.project_id
+    CROSS JOIN LATERAL (
+        SELECT row_number() OVER (ORDER BY source.position,c.part)::integer AS part,
+            cut.lo AS start_pos,cut.hi AS end_pos,
+            substring(c.body FROM (cut.lo-source."start"-c.start_pos+1)::integer FOR (cut.hi-cut.lo)::integer) AS body
+        FROM jsonb_to_recordset(v.source_spans) AS source(source_id uuid,position integer,"start" bigint,"end" bigint)
+        JOIN workspace.script_evidence_chunk c ON c.project_id=v.project_id AND c.version_id=v.id AND c.source_id=source.source_id
+        CROSS JOIN LATERAL (SELECT greatest(e.span_start,source."start"+c.start_pos) AS lo,
+            least(e.span_end,source."end",source."start"+c.end_pos) AS hi) cut
+        WHERE cut.lo < cut.hi
+    ) passage
     UNION ALL
     SELECT s.project_id,'scene',s.scene_key,s.version_no,s.episode_id,1,s.heading,concat_ws(' ',s.location_text,s.time_of_day),'',
         s.span_start::bigint,s.span_end::bigint,'character',false,s.id::text FROM scenes s

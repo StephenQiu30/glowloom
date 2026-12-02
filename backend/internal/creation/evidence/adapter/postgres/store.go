@@ -51,6 +51,14 @@ func search(tx *gorm.DB, project uuid.UUID, query evidence.Query, candidates int
 		q.Limit = candidates
 	}
 	base := tx.Table("workspace.current_project_evidence").Where("project_id=?", project)
+	if q.EpisodeID != nil {
+		// Only adopted episodes, their published passages, scenes and lines have
+		// authoritative episode membership. Never infer it from a matching title.
+		base = base.Where(`((kind IN ('episode','episode_passage') AND id=?)
+			OR (kind='scene' AND parent_id=?) OR (kind='script_line' AND parent_id IN
+			(SELECT id FROM workspace.current_project_evidence WHERE project_id=? AND kind='scene' AND parent_id=?)))`,
+			*q.EpisodeID, *q.EpisodeID, project, *q.EpisodeID)
+	}
 	if len(q.Kinds) > 0 {
 		base = base.Where("kind IN ?", q.Kinds)
 	}

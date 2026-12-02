@@ -5174,6 +5174,7 @@ declare namespace API {
   };
 
   type ProjectEvidenceQuery = {
+    episode_id?: string;
     kinds?: string[];
     limit?: number;
     query?: string;
