@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/dialog";
 
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { AssetGrantedPreview } from "../review/asset-granted-preview";
 import type { InsertAssetPayload } from "../picker/asset-picker-modal";
 

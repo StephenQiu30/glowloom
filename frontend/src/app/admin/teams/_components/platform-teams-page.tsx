@@ -5,6 +5,7 @@ import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   Eye,
+  Pencil,
   Search,
   FunnelX,
   SlidersHorizontal,
@@ -23,14 +24,21 @@ import { SelectionBar } from "@/components/governance/admin-layout";
 import {
   DataTable,
   type DataTableColumn,
-} from "@/components/canvas/runtime/components/account/list/data-table";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+} from "@/components/layout/data-table";
+import { ListPagination } from "@/components/layout/list-pagination";
 import {
   Sheet,
   SheetHeader,
   SheetTitle,
   SheetContent,
 } from "@/components/ui/sheet";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 import {
   Collapsible,
@@ -109,6 +117,9 @@ function TeamAdministration() {
   const selectionGeneration = useRef(0);
   const [selection, setSelection] = useState(0);
   const [page, setPage] = useState<API.PlatformTeamPage | null>(null);
+  const [teamView, setTeamView] = useState<"detail" | "edit">("detail");
+  const editTriggerID = useRef("");
+  const searchInput = useRef<HTMLInputElement>(null);
   const [team, setTeam] = useState<API.PlatformTeam | null>(null);
   const [filters, setFilters] = useState<API.platformTeamsParams>({
     limit: 20,
@@ -186,7 +197,10 @@ function TeamAdministration() {
     setReload((n) => n + 1);
   }
   const locked = pending || loading || batch.busy || batch.unresolved;
-  async function inspect(t: API.PlatformTeam) {
+  async function inspect(
+    t: API.PlatformTeam,
+    view: "detail" | "edit" = "detail",
+  ) {
     const generation = clearDetail();
     setPending(true);
     try {
@@ -194,6 +208,7 @@ function TeamAdministration() {
         (signal) => platformTeam({ id: t.id! }, { signal }),
         (detail) => {
           if (selectionGeneration.current !== generation) return;
+          setTeamView(view);
           setTeam(detail);
           setName(detail.name ?? "");
         },
@@ -262,13 +277,25 @@ function TeamAdministration() {
       id: "actions",
       header: "操作",
       cell: ({ row }) => (
-        <IconAction
-          variant="ghost"
-          disabled={locked}
-          onClick={() => void inspect(row.original)}
-          icon={Eye}
-          label={`查看 ${row.original.name}`}
-        />
+        <div className="flex items-center gap-1">
+          <IconAction
+            id={`${filterId}-edit-${row.original.id}`}
+            disabled={locked}
+            label={`编辑 ${row.original.name}`}
+            icon={Pencil}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              editTriggerID.current = event.currentTarget.id;
+              void inspect(row.original, "edit");
+            }}
+          />
+          <IconAction
+            disabled={locked}
+            onClick={() => void inspect(row.original)}
+            icon={Eye}
+            label={`查看 ${row.original.name}`}
+          />
+        </div>
       ),
     },
   ];
@@ -280,6 +307,98 @@ function TeamAdministration() {
         description="管理员权限或会话已失效，请重新登录后继续。"
       />
     );
+  const profileEditor = team?.id ? (
+    <>
+      <AvatarEditor
+        key={`${team.id}:${selection}`}
+        assetID={team.avatar_asset_id}
+        load={(signal) => platformTeamAvatar({ id: team.id! }, { signal })}
+        bind={(asset, signal) =>
+          new Promise<void>((resolve, reject) => {
+            if (signal.aborted || selectionGeneration.current !== selection) {
+              reject(new Error("团队选择已变化"));
+              return;
+            }
+            const deferred = { resolve, reject };
+            avatarDeferred.current = deferred;
+            signal.addEventListener(
+              "abort",
+              () => {
+                if (avatarDeferred.current === deferred)
+                  avatarDeferred.current = null;
+                reject(new Error("已取消"));
+              },
+              { once: true },
+            );
+            setAction({
+              title: `修改 ${team.name} 的头像`,
+              effect: "修改公开团队资料，不取得团队内容访问权限。",
+              reason: true,
+              run: async (reason, proofSignal) => {
+                if (
+                  signal.aborted ||
+                  proofSignal.aborted ||
+                  selectionGeneration.current !== selection
+                )
+                  return;
+                const body = {
+                  expected_revision: team.revision,
+                  reason,
+                };
+                await updatePlatformTeam({ id: team.id! }, body, {
+                  signal: proofSignal,
+                  data: { ...body, avatar_asset_id: asset },
+                });
+                if (
+                  proofSignal.aborted ||
+                  selectionGeneration.current !== selection
+                )
+                  return;
+                await refresh();
+                if (avatarDeferred.current === deferred)
+                  avatarDeferred.current = null;
+                resolve();
+              },
+            });
+          })
+        }
+      />
+      <form
+        className="flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setAction({
+            title: "修改团队名称",
+            effect: "修改团队元数据并通知团队管理员。",
+            reason: true,
+            run: (reason, signal) =>
+              updatePlatformTeam(
+                { id: team.id! },
+                {
+                  name: name.trim(),
+                  expected_revision: team.revision,
+                  reason,
+                },
+                { signal },
+              ),
+          });
+        }}
+      >
+        <Field className="min-w-0 flex-1">
+          <FieldLabel htmlFor={`${filterId}-team-name`}>团队名称</FieldLabel>
+          <Input
+            id={`${filterId}-team-name`}
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Button disabled={!name.trim() || name.trim() === team.name}>
+          保存名称
+        </Button>
+      </form>
+    </>
+  ) : null;
   return (
     <div className="admin-page">
       <h1 className="sr-only">平台团队</h1>
@@ -318,6 +437,7 @@ function TeamAdministration() {
           <div className="admin-toolbar">
             <Input
               name="search"
+              ref={searchInput}
               aria-label="搜索团队名称"
               placeholder="团队名称"
               className="max-sm:min-w-[calc(100%-3.25rem)] max-sm:flex-1 sm:w-56 xl:w-60"
@@ -563,8 +683,31 @@ function TeamAdministration() {
         </Button>
       ) : null}
       <BatchDialog key={batch.generation} batch={batch} />
+      <Dialog
+        open={Boolean(team) && teamView === "edit"}
+        onOpenChange={(open) => {
+          if (!open) clearDetail();
+        }}
+      >
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-h-[90dvh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (
+              document.getElementById(editTriggerID.current) ??
+              searchInput.current
+            )?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>编辑团队资料</DialogTitle>
+          </DialogHeader>
+          {profileEditor}
+        </DialogContent>
+      </Dialog>
       <Sheet
-        open={!!team}
+        open={Boolean(team) && teamView === "detail"}
         onOpenChange={(open) => {
           if (!open) clearDetail();
         }}
@@ -589,94 +732,7 @@ function TeamAdministration() {
                   <Button variant="outline">编辑团队资料</Button>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="flex flex-col gap-4 pt-4">
-                  <AvatarEditor
-                    key={`${team.id}:${selection}`}
-                    assetID={team.avatar_asset_id}
-                    load={(signal) =>
-                      platformTeamAvatar({ id: team.id! }, { signal })
-                    }
-                    bind={(asset, signal) =>
-                      new Promise<void>((resolve, reject) => {
-                        if (
-                          signal.aborted ||
-                          selectionGeneration.current !== selection
-                        ) {
-                          reject(new Error("团队选择已变化"));
-                          return;
-                        }
-                        const deferred = { resolve, reject };
-                        avatarDeferred.current = deferred;
-                        signal.addEventListener(
-                          "abort",
-                          () => {
-                            if (avatarDeferred.current === deferred)
-                              avatarDeferred.current = null;
-                            reject(new Error("已取消"));
-                          },
-                          { once: true },
-                        );
-                        setAction({
-                          title: `修改 ${team.name} 的头像`,
-                          effect: "修改公开团队资料，不取得团队内容访问权限。",
-                          reason: true,
-                          run: async (reason, proofSignal) => {
-                            if (
-                              signal.aborted ||
-                              proofSignal.aborted ||
-                              selectionGeneration.current !== selection
-                            )
-                              return;
-                            const body = {
-                              expected_revision: team.revision,
-                              reason,
-                            };
-                            await updatePlatformTeam({ id: team.id! }, body, {
-                              signal: proofSignal,
-                              data: { ...body, avatar_asset_id: asset },
-                            });
-                            if (
-                              proofSignal.aborted ||
-                              selectionGeneration.current !== selection
-                            )
-                              return;
-                            await refresh();
-                            if (avatarDeferred.current === deferred)
-                              avatarDeferred.current = null;
-                            resolve();
-                          },
-                        });
-                      })
-                    }
-                  />
-                  <form
-                    className="flex flex-wrap gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setAction({
-                        title: "修改团队名称",
-                        effect: "修改团队元数据并通知团队管理员。",
-                        reason: true,
-                        run: (reason, signal) =>
-                          updatePlatformTeam(
-                            { id: team.id! },
-                            {
-                              name: name.trim(),
-                              expected_revision: team.revision,
-                              reason,
-                            },
-                            { signal },
-                          ),
-                      });
-                    }}
-                  >
-                    <Input
-                      aria-label="平台团队名称"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                    <Button>保存名称</Button>
-                  </form>
+                  {profileEditor}
                 </CollapsibleContent>
               </Collapsible>
               <Button

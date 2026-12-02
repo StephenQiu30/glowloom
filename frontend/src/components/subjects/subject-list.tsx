@@ -5,10 +5,8 @@ import { readErrorMessage } from "@/lib/read-error";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Plus, Search, UserRound, MapPin, Box } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DataPagination,
-  type PageSize,
-} from "@/components/media/data-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
+import type { PageSize } from "@/lib/pagination";
 import {
   InputGroup,
   InputGroupInput,
@@ -182,13 +180,6 @@ export function SubjectList({
                 ? "没有已删除的主体"
                 : "还没有" + kinds[kind] + "主体"
           }
-          description={
-            query
-              ? "换个关键词，或翻页查看其他主体。"
-              : deleted
-                ? undefined
-                : "添加参考与描述，在创作中保持一致。"
-          }
           actions={
             !query && !deleted ? (
               <Button variant="secondary" onClick={() => setCreate(true)}>
@@ -208,11 +199,11 @@ export function SubjectList({
             >
               <Plus />
               <span>新建主体</span>
-              <small>添加主图、名称与描述</small>
             </Button>
           )}
           {shown.map((s) => {
             const image = subjectImage(s);
+            const { name, description } = subjectText(s);
             return (
               <Button
                 variant="ghost"
@@ -238,10 +229,12 @@ export function SubjectList({
                     </div>
                   </CardContent>
                   <CardHeader>
-                    <CardTitle>{subjectText(s).name}</CardTitle>
-                    <CardDescription className="truncate">
-                      {subjectText(s).description || "添加描述，让创作更一致"}
-                    </CardDescription>
+                    <CardTitle>{name}</CardTitle>
+                    {description && (
+                      <CardDescription className="truncate">
+                        {description}
+                      </CardDescription>
+                    )}
                   </CardHeader>
                 </Card>
               </Button>
@@ -250,20 +243,13 @@ export function SubjectList({
         </div>
       )}
       {(!loading || items.length > 0 || error) && (
-        <DataPagination
+        <ListPagination
+          mode="cursor"
           label="主体分页"
-          page={cursorHistory.length}
+          current={cursorHistory.length}
           pageSize={pageSize}
-          total={
-            !loading &&
-            !error &&
-            items.length === 0 &&
-            cursorHistory.length === 1 &&
-            !cursor
-              ? 0
-              : undefined
-          }
-          hasNext={!!cursor}
+
+          hasNextPage={!!cursor}
           disabled={loading}
           onPageChange={(target) => {
             pageRequest.current?.abort();

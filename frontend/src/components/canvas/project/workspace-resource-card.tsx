@@ -13,7 +13,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import type { WorkspaceResource } from "@/components/canvas-editor/lib/workspace-resources.ts";
 
 import { ResourceCover } from "./resource-cover";

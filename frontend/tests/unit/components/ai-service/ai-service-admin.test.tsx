@@ -39,6 +39,9 @@ const {
   prepareRoute,
   submitCreditGrant,
   loadAiServiceConfiguration,
+  loadOnboarding,
+  rollbackOnboarding,
+  setCredentialState,
   reconcileGateway,
 } =
   require("@/lib/ai-service-admin") as typeof import("@/lib/ai-service-admin");
@@ -421,8 +424,8 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   expect(recordLink.getAttribute("href")).toBe("/admin/providers?view=records");
   entry.rerender(<AiServiceAdmin entry="providers" channelView="records" />);
   const pending = await screen.findByRole("table", { name: "接入记录" });
-  expect(within(pending).getByText("pending-model")).toBeTruthy();
-  expect(within(pending).getByText("unassigned-model")).toBeTruthy();
+  expect(within(pending).getByTitle("pending-model")).toBeTruthy();
+  expect(within(pending).getByTitle("unassigned-model")).toBeTruthy();
   expect(within(pending).getByText("线上版本已更新")).toBeTruthy();
   expect(screen.getAllByRole("table")).toHaveLength(1);
   expect(screen.queryByRole("table", { name: "供应商" })).toBeNull();
@@ -456,8 +459,8 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   );
   expect(await screen.findByRole("table", { name: "接入记录" })).toBeTruthy();
   expect(screen.getAllByRole("table")).toHaveLength(1);
-  expect(screen.queryByText("unassigned-model")).toBeNull();
-  expect(screen.getByText("pending-model")).toBeTruthy();
+  expect(screen.queryByTitle("unassigned-model")).toBeNull();
+  expect(screen.getByTitle("pending-model")).toBeTruthy();
   expect(screen.getByRole("button", { name: "查看回执" })).toBeTruthy();
 
   for (const [view, name] of [
@@ -771,6 +774,29 @@ it("saves the keyless procurement plan before showing API Key and budget confirm
   fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByRole("dialog", { name: "新增接入" })).toBeNull();
+});
+
+it("preserves cancellation, validates the onboarding receipt and sends credential and rollback commands to their generated routes", async () => {
+  const signal = new AbortController().signal;
+  const path = `/api/ai/admin/onboarding/${verificationID}`;
+  send.mockResolvedValueOnce({ ...review, progress: null });
+  await expect(loadOnboarding(verificationID, signal)).rejects.toThrow(
+    "接入计划响应无效",
+  );
+  expect(send).toHaveBeenCalledWith(
+    path,
+    expect.objectContaining({ method: "GET", signal }),
+  );
+  await rollbackOnboarding(verificationID);
+  expect(send).toHaveBeenCalledWith(
+    `${path}/rollback`,
+    expect.objectContaining({ method: "POST" }),
+  );
+  await setCredentialState(credential, "draining");
+  expect(send).toHaveBeenCalledWith(
+    `/api/ai/admin/credentials/${credential}`,
+    expect.objectContaining({ method: "PUT", data: { state: "draining" } }),
+  );
 });
 
 it("normalizes empty configuration and discards any credential read-back fields", async () => {

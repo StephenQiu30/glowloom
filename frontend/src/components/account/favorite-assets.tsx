@@ -11,10 +11,8 @@ import {
 } from "@/components/media/library";
 import { AssetPreview } from "@/components/media/asset-preview";
 import { DownloadButton } from "@/components/media/download-button";
-import {
-  DataPagination,
-  type PageSize,
-} from "@/components/media/data-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
+import type { PageSize } from "@/lib/pagination";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTitle, DialogContent } from "@/components/ui/dialog";
 
@@ -64,7 +62,6 @@ export function FavoriteAssets() {
       <ContentState
         state="error"
         title="收藏暂时无法读取"
-        description="请稍后重试。"
         actions={
           <Button
             onClick={() => {
@@ -97,15 +94,11 @@ export function FavoriteAssets() {
           ))}
         </div>
       ) : (
-        <ContentState
-          icon={Heart}
-          title="暂无收藏"
-          description="收藏的素材会保留在这里。"
-        />
+        <ContentState icon={Heart} title="暂无收藏" />
       )}
-      <DataPagination
+      <ListPagination
         label="收藏分页"
-        page={page}
+        current={page}
         pageSize={size}
         total={data.total}
         onPageChange={setPage}

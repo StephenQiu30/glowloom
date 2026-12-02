@@ -1,7 +1,7 @@
 import { Image, Music2, Type, Video } from "lucide-react";
 import { Empty, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 
 const contentKinds = {
   image: { label: "图片", icon: Image },

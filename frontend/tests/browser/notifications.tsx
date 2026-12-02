@@ -13,13 +13,12 @@ import { AnnouncementList } from "@/components/notifications/announcement-list";
 import { AnnouncementEditor } from "@/components/notifications/announcement-editor";
 import { AnnouncementAdministration } from "@/components/notifications/announcement-administration";
 import { UsersPage } from "@/app/admin/users/_components/users-page";
-import { ModelsPage } from "@/app/admin/models/_components/models-page";
-import { ProvidersPage } from "@/app/admin/providers/_components/providers-page";
+import { AiServiceAdmin } from "@/components/ai-service/ai-service-admin";
 import { PlatformTeamsPage } from "@/app/admin/teams/_components/platform-teams-page";
 import { PlatformSettingsPage } from "@/app/admin/settings/_components/platform-settings-page";
 import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
 import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
-import { Analytics } from "@/app/analytics/_components/analytics";
+import { Analytics } from "@/components/insights/analytics";
 import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
 import { requireAnnouncement } from "@/components/notifications/contracts";
@@ -123,6 +122,14 @@ let announcement: API.Announcement = saved
       enabled: false,
       draft: defaultDraft,
     };
+let team: API.PlatformTeam = {
+  id: uuid(600),
+  name: "合成资料编辑团队",
+  revision: "1",
+  status: "active",
+  member_count: 2,
+  administrator_count: 1,
+};
 let mailboxVersion = 1;
 const summary = () => ({
   data_epoch: uuid(800),
@@ -251,7 +258,20 @@ installDevelopmentTransport({
         next_cursor: null,
       };
     }
-    if (url === `/api/platform/notifications/${uuid(700)}`) return announcement;
+    if (url === `/api/platform/notifications/${uuid(700)}`) {
+      if (options.method === "PUT") {
+        const body = options.data as API.SaveAnnouncementInput;
+        if (body.expected_version !== announcement.version)
+          throw new RequestError("conflict", 409);
+        announcement = {
+          ...announcement,
+          draft: body.content,
+          version: String(Number(announcement.version) + 1),
+        };
+        persist();
+      }
+      return announcement;
+    }
     if (url === `/api/platform/notifications/${uuid(700)}/audit`)
       return { items: [{ id: uuid(701), action: "created", created_at: now }] };
     if (url === `/api/platform/notifications/${uuid(700)}/delete`) {
@@ -268,6 +288,24 @@ installDevelopmentTransport({
       };
       persist();
       return announcement;
+    }
+    if (route === "/admin/teams" && state === "team-profile") {
+      if (url === "/api/platform/teams")
+        return { items: [team], next_cursor: null };
+      if (url === "/api/me/reauthentication") return {};
+      if (url === `/api/platform/teams/${team.id}`) {
+        if (options.method === "PATCH") {
+          const body = options.data as API.TeamProfileRequest;
+          if (body.expected_revision !== team.revision)
+            throw new RequestError("revision_conflict", 409);
+          team = {
+            ...team,
+            name: body.name ?? team.name,
+            revision: String(Number(team.revision) + 1),
+          };
+        }
+        return team;
+      }
     }
     if (url === "/api/platform/users" || url === "/api/platform/teams")
       return { items: [], next_cursor: null };
@@ -345,13 +383,13 @@ else if (route === "/admin/users") content = <UsersPage />;
 else if (route === "/admin/models")
   content = (
     <PageLayout screen="models">
-      <ModelsPage />
+      <AiServiceAdmin />
     </PageLayout>
   );
 else if (route === "/admin/providers")
   content = (
     <PageLayout screen="providers">
-      <ProvidersPage />
+      <AiServiceAdmin entry="providers" />
     </PageLayout>
   );
 else if (route === "/admin/teams")

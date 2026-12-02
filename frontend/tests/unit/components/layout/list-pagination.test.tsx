@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { DataPagination } from "@/components/media/data-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 
 import { afterEach, expect, it } from "@jest/globals";
 
@@ -10,11 +10,12 @@ afterEach(cleanup);
 it("游标接口只播报当前页，不虚构总页数", () => {
   const next = mockFn();
   render(
-    <DataPagination
+    <ListPagination
+      mode="cursor"
       label="画布分页"
-      page={2}
+      current={2}
       pageSize={20}
-      hasNext
+      hasNextPage
       onPageChange={next}
       onPageSizeChange={mockFn()}
     />,
@@ -27,9 +28,9 @@ it("游标接口只播报当前页，不虚构总页数", () => {
 
 it("空列表保留数量选择器，同时禁止前后翻页", () => {
   render(
-    <DataPagination
+    <ListPagination
       label="素材分页"
-      page={1}
+      current={1}
       pageSize={20}
       total={0}
       onPageChange={mockFn()}
@@ -54,20 +55,20 @@ it("根据总数处理最后一页，并在未决操作期间禁用所有分页�
   const change = mockFn();
   const props = {
     label: "素材分页",
-    page: 2,
+    current: 2,
     pageSize: 20 as const,
     total: 21,
     onPageChange: change,
     onPageSizeChange: mockFn(),
   };
-  const view = render(<DataPagination {...props} />);
+  const view = render(<ListPagination {...props} />);
   expect(screen.getByRole("button", { name: "下一页" })).toHaveProperty(
     "disabled",
     true,
   );
   fireEvent.click(screen.getByRole("button", { name: "上一页" }));
   expect(change).toHaveBeenCalledWith(1);
-  view.rerender(<DataPagination {...props} disabled />);
+  view.rerender(<ListPagination {...props} disabled />);
   expect(screen.getByRole("button", { name: "上一页" })).toHaveProperty(
     "disabled",
     true,

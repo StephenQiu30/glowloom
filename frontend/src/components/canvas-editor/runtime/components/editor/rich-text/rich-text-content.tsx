@@ -8,7 +8,7 @@ import type {
   RichTextDocument,
   RichTextReference,
 } from "../types/rich-text.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 
 /** Inactive canvas nodes render JSON without mounting an editor instance. */
 export function RichTextContent({

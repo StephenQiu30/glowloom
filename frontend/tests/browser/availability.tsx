@@ -107,10 +107,8 @@ axios.defaults.adapter = async (config) => {
     data = [{ adapter_key: "openrouter", display_name: "OpenRouter" }];
   return { data, status: 200, statusText: "OK", headers: {}, config };
 };
-const [{ ModelsPage }, { ProvidersPage }] = await Promise.all([
-  import("../../src/app/admin/models/_components/models-page"),
-  import("../../src/app/admin/providers/_components/providers-page"),
-]);
+const { AiServiceAdmin } =
+  await import("../../src/components/ai-service/ai-service-admin");
 function Acceptance() {
   const [mode, setMode] = useState("text2image");
   const [selected, setSelected] = useState<string>();
@@ -119,9 +117,9 @@ function Acceptance() {
       <p className="p-3">模拟 API 验收 · 供应商生成请求数 0</p>
       <main>
         {new URLSearchParams(location.search).has("providers") ? (
-          <ProvidersPage />
+          <AiServiceAdmin entry="providers" />
         ) : (
-          <ModelsPage />
+          <AiServiceAdmin />
         )}
         <section className="space-y-3 p-3" aria-label="按模式选择模型">
           <h2>创作模式</h2>

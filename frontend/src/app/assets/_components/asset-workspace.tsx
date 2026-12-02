@@ -1,5 +1,6 @@
 "use client";
 
+import { defaultAssetFilters as defaultFilters } from "@/components/assets/asset-collection";
 import "./asset-workspace.css";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
@@ -25,16 +26,11 @@ import {
 } from "@/components/layout/collection-filter-bar";
 import { CollectionDateRange } from "@/components/layout/collection-date-range";
 
-import {
-  assetKinds,
-  type AssetKind,
-  type AssetSource,
-  defaultAssetFilters as defaultFilters,
-} from "./asset-query";
-import { AssetToolbarButton } from "./asset-toolbar-button";
+import { assetKinds, type AssetKind, type AssetSource } from "./asset-query";
+import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { AssetFilterMenu } from "./asset-filter-menu";
 import { PersonalHistoryList } from "./personal-history-list";
-import { AssetCanvasList } from "./asset-canvas-list";
+import { AssetCanvasList } from "@/components/assets/asset-canvas-list";
 import {
   readAssetLocation,
   writeAssetLocation,
@@ -354,7 +350,7 @@ function WorkspaceScope({
           ) : view === "motion" || view === "marketing" ? (
             <>
               <PageToolbar inHeader slot="actions">
-                <AssetToolbarButton
+                <HeaderActionButton
                   label="批量操作"
                   icon={ListChecks}
                   disabled

@@ -148,7 +148,7 @@ const { AssetWorkspace } =
 const { ShortDramaStudio } =
   require("@/app/short-drama/studio") as typeof import("@/app/short-drama/studio");
 const { assetDateRange } =
-  require("@/app/assets/_components/asset-query") as typeof import("@/app/assets/_components/asset-query");
+  require("@/components/assets/asset-collection") as typeof import("@/components/assets/asset-collection");
 const { readAssetLocation } =
   require("@/app/assets/_components/asset-location") as typeof import("@/app/assets/_components/asset-location");
 const { RequestError } =

@@ -159,12 +159,7 @@ export function InspirationGallery({ searchQuery }: { searchQuery?: string }) {
         </div>
         <TabsContent value={category}>
           <ReferenceGrid items={matches} />
-          {!matches.length && (
-            <ContentState
-              title="没有匹配的灵感"
-              description="试试其他分类或关键词。"
-            />
-          )}
+          {!matches.length && <ContentState title="没有匹配的灵感" />}
         </TabsContent>
       </Tabs>
     </section>

@@ -15,7 +15,7 @@ import { subscribeProjectInvalidation } from "@/components/projects/project-pres
 import { ContentState } from "./content-state";
 import {
   CanvasListEmptyState,
-  canvasListEmptyCopy,
+  canvasEmptyTitles,
 } from "@/components/projects/canvas-list-empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -118,11 +118,7 @@ export function RecentCanvases({
             ))}
           </>
         ) : projects.length === 0 ? (
-          <CanvasListEmptyState
-            className="home-canvas-state"
-            kind="active"
-            showDescription={false}
-          />
+          <CanvasListEmptyState className="home-canvas-state" kind="active" />
         ) : null}
       </div>
     );
@@ -153,7 +149,7 @@ export function RecentCanvases({
         <SidebarHistoryLoading message="正在读取画布…" />
       ) : projects.length === 0 ? (
         <li>
-          <SidebarEmpty>{canvasListEmptyCopy.active.title}</SidebarEmpty>
+          <SidebarEmpty>{canvasEmptyTitles.active}</SidebarEmpty>
         </li>
       ) : null}
     </SidebarMenu>

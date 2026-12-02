@@ -263,11 +263,7 @@ function TaskHistory({
             ))}
           </div>
           {items.length === 0 && (
-            <ContentState
-              className="min-h-40"
-              title="暂无生成任务"
-              description="提交后的任务会保留在这里。"
-            />
+            <ContentState className="min-h-40" title="暂无生成任务" />
           )}
           <PageSizeSelect
             value={pageSize}

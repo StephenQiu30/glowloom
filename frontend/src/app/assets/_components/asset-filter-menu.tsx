@@ -1,5 +1,6 @@
 "use client";
 
+import { type AssetFilters } from "@/components/assets/asset-collection";
 import { ChevronDown } from "lucide-react";
 import { CollectionFilterField } from "@/components/layout/collection-filter-bar";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import {
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
 
-import type { AssetFilters, AssetKind } from "./asset-query";
+import type { AssetKind } from "./asset-query";
 
 type Choice = { value: string; label: string };
 const choices = (values: string[]): Choice[] =>

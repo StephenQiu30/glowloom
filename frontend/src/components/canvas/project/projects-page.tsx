@@ -25,12 +25,12 @@ import {
 import { useProjects } from "@/components/canvas/hooks/use-projects";
 import { ProjectReadEmpty } from "./project-feedback";
 import { useProjectActions } from "./project-action-provider";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
 import type { ProjectCommandTarget } from "../hooks/use-projects";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
 import { LoginPrompt } from "@/components/canvas/runtime/components/account/auth/login-prompt";
 import { PersonalProjects } from "./personal-projects";

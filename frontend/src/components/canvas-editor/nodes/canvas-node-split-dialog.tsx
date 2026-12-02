@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Button } from "@/components/ui/button";

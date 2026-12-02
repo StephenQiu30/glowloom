@@ -1287,10 +1287,6 @@ html:has(.canvas-controls-layout) {
   flex-wrap: wrap;
 }
 
-.canvas-reference-library .data-pagination[data-compact] {
-  margin-top: calc(var(--spacing) * 3);
-}
-
 .canvas-reference-library .library-folder-card {
   height: auto;
   min-height: var(--control-height);

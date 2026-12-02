@@ -47,10 +47,7 @@ export function TeamsPage() {
           ))}
         </ItemGroup>
       ) : (
-        <ContentState
-          title="尚未加入团队"
-          description="创建团队，或接受邀请后开始协作。"
-        />
+        <ContentState title="尚未加入团队" />
       )}
       <Card>
         <CardHeader>

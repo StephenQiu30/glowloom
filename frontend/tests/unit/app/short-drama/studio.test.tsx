@@ -28,8 +28,8 @@ jest.doMock("@/components/projects/asset-create-project", () => ({
   AssetCreateProject: () => <div role="dialog" aria-label="新建短剧项目" />,
 }));
 
-jest.doMock("@/app/assets/_components/asset-workspace", () => ({
-  AssetWorkspace: () => null,
+jest.doMock("@/components/assets/asset-canvas-list", () => ({
+  AssetCanvasList: () => null,
 }));
 
 const { ShortDramaStudio } =

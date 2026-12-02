@@ -3,12 +3,19 @@ import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
-import { Search, SlidersHorizontal, Plus, Eye, FunnelX } from "lucide-react";
+import {
+  Search,
+  SlidersHorizontal,
+  Plus,
+  Eye,
+  Pencil,
+  FunnelX,
+} from "lucide-react";
 
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { Input } from "@/components/ui/input";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import useSWR from "swr";
 import { listPlatformNotifications } from "@/api/notifications";
 import { useSession } from "@/components/auth/session";
@@ -38,8 +45,16 @@ import {
   NotificationDateField,
   dateBoundary,
 } from "./notification-filters";
-import { requireAnnouncement, notificationDate } from "./contracts";
-import { positionOptions, audienceOptions } from "./announcement-editor";
+import {
+  requireAnnouncement,
+  notificationDate,
+  type Announcement,
+} from "./contracts";
+import {
+  AnnouncementEditor,
+  positionOptions,
+  audienceOptions,
+} from "./announcement-editor";
 
 export const announcementStates = [
   ["all", "全部状态"],
@@ -71,6 +86,12 @@ export function AnnouncementList() {
   const [filters, setFilters] = useState(initialFilters);
   const [draft, setDraft] = useState(initialFilters);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [editing, setEditing] = useState<{
+    actorID: string;
+    item: Announcement;
+  } | null>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement | null>(null);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors.at(-1);
@@ -113,6 +134,7 @@ export function AnnouncementList() {
         >
           <Input
             className="sm:w-60"
+            ref={searchInput}
             aria-label="搜索通知"
             placeholder="搜索通知标题"
             value={query}
@@ -165,6 +187,7 @@ export function AnnouncementList() {
             />
           </SelectionToolbar>
         </form>
+        {checks.actions}
         {page.error ? (
           <ContentState
             state="error"
@@ -227,11 +250,22 @@ export function AnnouncementList() {
                         : "—"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <IconAction
-                        label={`查看 ${item.draft.title}`}
-                        href={`/admin/notifications/${item.id}`}
-                        icon={Eye}
-                      />
+                      <div className="flex justify-end gap-1">
+                        <IconAction
+                          label={`编辑 ${item.draft.title}`}
+                          icon={Pencil}
+                          aria-haspopup="dialog"
+                          onClick={(event) => {
+                            editTrigger.current = event.currentTarget;
+                            setEditing({ actorID: actor.id, item });
+                          }}
+                        />
+                        <IconAction
+                          label={`查看 ${item.draft.title}`}
+                          href={`/admin/notifications/${item.id}`}
+                          icon={Eye}
+                        />
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -239,7 +273,6 @@ export function AnnouncementList() {
             </Table>
           </>
         )}
-        {checks.actions}
         <ListPagination
           mode="cursor"
           label="公告分页"
@@ -258,6 +291,26 @@ export function AnnouncementList() {
             setCursors([undefined]);
           }}
         />
+        {editing &&
+          editing.actorID === actor.id &&
+          isPlatformAdmin(actor.platform_role) && (
+            <AnnouncementEditor
+              key={editing.item.id}
+              announcement={editing.item}
+              dialog={{
+                onClose: async (refresh) => {
+                  if (refresh) await page.mutate().catch(() => undefined);
+                  setEditing(null);
+                },
+                onRestoreFocus: () => {
+                  (editTrigger.current?.isConnected
+                    ? editTrigger.current
+                    : searchInput.current
+                  )?.focus();
+                },
+              }}
+            />
+          )}
         <Sheet open={filterOpen} onOpenChange={setFilterOpen}>
           <SheetContent
             className="notification-surface w-full overflow-y-auto data-[side=right]:w-full [&_[data-slot=sheet-close]]:size-11"

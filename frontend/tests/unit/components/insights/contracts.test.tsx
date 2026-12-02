@@ -1,9 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import {
-  numberValue,
-  rateValue,
-  filterQuery,
-} from "@/components/insights/contracts";
+import { numberValue, rateValue } from "@/components/insights/contracts";
+import { filterQuery } from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 
 import { describe, expect, it } from "@jest/globals";

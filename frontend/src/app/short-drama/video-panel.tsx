@@ -5,7 +5,8 @@ import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import useSWR from "swr";
+import useSWRInfinite from "swr/infinite";
+import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { listMediaAssets } from "@/api/media";
 import { isProjectID, type Project } from "@/components/projects/project";
 import { ProjectMediaPreview } from "@/components/media/project-media";
@@ -75,7 +76,10 @@ export function VideoPanel({
   styleAssets?: readonly API.AssetSummary[];
   onLock: (locked: boolean) => void;
 }) {
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState<{
+    id: string;
+    uploaded?: API.AssetSummary;
+  }>({ id: "" });
   const [style, setStyle] = useState(initialInput?.style ?? "");
   const [market, setMarket] = useState(initialInput?.market || "原片语言");
   const [upload, setUpload] = useState(Boolean(writable && initialInput?.file));
@@ -86,13 +90,45 @@ export function VideoPanel({
   const closeGuard = useRef<(() => Promise<boolean>) | null>(null);
   const [draftID, setDraftID] = useState<string>();
   const change = useScriptWrite();
-  const media = useSWR([owner, project.id, "production-videos"], () =>
-    listMediaAssets({ pid: project.id, kind: "video", limit: 100 }),
+  const media = useSWRInfinite<API.AssetPage & { cursor: string }>(
+    (index, previous) =>
+      index > 0 && !previous?.next_cursor
+        ? null
+        : [owner, project.id, "production-videos", previous?.next_cursor ?? ""],
+    async ([, pid, , cursor]: [string, string, string, string]) => {
+      const page = await listMediaAssets({
+        pid,
+        kind: "video",
+        limit: DEFAULT_PAGE_SIZE,
+        cursor: cursor || undefined,
+      });
+      if (
+        !Array.isArray(page.items) ||
+        (page.next_cursor != null && typeof page.next_cursor !== "string")
+      )
+        throw new Error("无法读取项目视频");
+      return { ...page, cursor };
+    },
+    { revalidateFirstPage: false },
   );
-  const choices =
-    media.data?.items?.filter((asset) => eligibleVideo(asset, project.id)) ??
-    [];
-  const source = choices.find((asset) => asset.id === selected);
+  const pages = media.data ?? [];
+  const nextCursor = pages.at(-1)?.next_cursor;
+  const hasMore = Boolean(
+    nextCursor && !pages.some((page) => page.cursor === nextCursor),
+  );
+  const videos = new Map<string, API.AssetSummary>();
+  for (const page of pages) {
+    for (const asset of page.items ?? []) {
+      if (asset.id) videos.set(asset.id, asset);
+    }
+  }
+  // A completed upload can sort beyond the pages already loaded.
+  if (selected.uploaded && hasMore && !media.error && !videos.has(selected.id))
+    videos.set(selected.id, selected.uploaded);
+  const choices = [...videos.values()].filter((asset) =>
+    eligibleVideo(asset, project.id),
+  );
+  const source = choices.find((asset) => asset.id === selected.id);
   useEffect(() => {
     onLock(locked || change.pending);
     return () => onLock(false);
@@ -138,12 +174,7 @@ export function VideoPanel({
 
   return (
     <section className="flex flex-col gap-4">
-      <header>
-        <h2 className="text-lg font-semibold">转绘与后期</h2>
-        <p className="text-sm text-muted-foreground">
-          使用支持视频参考的模型制作新版本。项目内可预览结果，并在短剧画布的时间线中剪辑和导出。
-        </p>
-      </header>
+      <h2 className="text-lg font-semibold">转绘与后期</h2>
       {writable && (
         <div className="flex flex-wrap items-end gap-2">
           <Field className="max-w-sm">
@@ -152,8 +183,8 @@ export function VideoPanel({
             </FieldLabel>
             <NativeSelect
               id="short-drama-video"
-              value={selected}
-              onChange={(event) => setSelected(event.target.value)}
+              value={selected.id}
+              onChange={(event) => setSelected({ id: event.target.value })}
               disabled={locked || change.pending}
             >
               <NativeSelectOption value="">
@@ -165,6 +196,17 @@ export function VideoPanel({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
+            {hasMore && !media.error && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={media.isValidating || locked || change.pending}
+                onClick={() => void media.setSize(media.size + 1)}
+              >
+                加载更多视频
+              </Button>
+            )}
           </Field>
           <Field className="max-w-52">
             <FieldLabel htmlFor="short-drama-market">目标市场</FieldLabel>
@@ -286,7 +328,7 @@ export function VideoPanel({
           onUploaded={async (asset) => {
             await media.mutate();
             if (asset && eligibleVideo(asset, project.id))
-              setSelected(asset.id!);
+              setSelected({ id: asset.id!, uploaded: asset });
           }}
         />
       )}

@@ -9,9 +9,8 @@ import {
   Sparkles,
   Video,
 } from "lucide-react";
-import { AssetCanvasList } from "@/app/assets/_components/asset-canvas-list";
+import { AssetCanvasList } from "@/components/assets/asset-canvas-list";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
-import { defaultAssetFilters } from "@/app/assets/_components/asset-query";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import { useSpace } from "@/components/spaces/space-context";
@@ -36,7 +35,6 @@ const projectTabs = {
 } as const;
 
 const allDramas = "/assets?view=short_drama";
-const noop = () => {};
 
 export function ShortDramaStudio() {
   const session = useOptionalSession();
@@ -130,11 +128,8 @@ function StudioWorkspace() {
             key={selected.id}
             kind="short_drama"
             collection="current"
-            filters={defaultAssetFilters}
             recent
-            onClear={noop}
             onLock={setLocked}
-            onBatchMode={noop}
           />
         ) : (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/50 p-3">

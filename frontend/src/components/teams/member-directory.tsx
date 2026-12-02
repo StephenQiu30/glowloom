@@ -278,11 +278,7 @@ export function MemberDirectory({
         )
       ) : null}
       {page?.items.length === 0 ? (
-        <ContentState
-          className="min-h-40"
-          title="没有符合条件的成员"
-          description="尝试调整搜索或筛选条件。"
-        />
+        <ContentState className="min-h-40" title="没有符合条件的成员" />
       ) : null}
       {page?.items.map((m) => (
         <article

@@ -70,10 +70,10 @@ import {
 import { ProjectRenameDialog } from "@/components/projects/project-rename-dialog";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 
-const ReferenceAssetsPanel = dynamic(
+const ReferenceLibrary = dynamic(
   () =>
-    import("@/app/assets/_components/assets-page").then(
-      (module) => module.ReferenceAssetsPanel,
+    import("@/components/media/reference-library").then(
+      (module) => module.ReferenceLibrary,
     ),
   { loading: () => <ContentState state="loading" title="正在读取参考素材" /> },
 );
@@ -406,7 +406,7 @@ function CollaborativeEditor({
               },
               mediaEnabled: true,
               renderReferenceAssets: (refreshKey) => (
-                <ReferenceAssetsPanel refreshKey={refreshKey} />
+                <ReferenceLibrary embedded refreshKey={refreshKey} />
               ),
               assistantOpen: ordinaryCanvas ? conversationOpen : undefined,
               onOpenAssistant: ordinaryCanvas

@@ -1,12 +1,10 @@
 import {
   assetDateRange,
-  assetKinds,
   defaultAssetFilters,
   type AssetFilters,
-  type AssetKind,
-  type AssetSource,
-} from "./asset-query";
-import type { LibraryFilter } from "./library-toolbar";
+} from "@/components/assets/asset-collection";
+import { assetKinds, type AssetKind, type AssetSource } from "./asset-query";
+import type { LibraryFilter } from "@/components/media/library-toolbar";
 
 export type AssetLocation = {
   view: AssetSource | "reference";

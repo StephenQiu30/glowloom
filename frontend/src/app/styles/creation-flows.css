@@ -62,25 +62,6 @@
   line-height: var(--ui-leading-caption);
   color: var(--subtle-foreground);
 }
-.data-pagination {
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 16px;
-  margin-top: 24px;
-}
-.data-pagination-status {
-  min-width: 60px;
-  text-align: center;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground);
-}
-@media (max-width: 767px) {
-  .data-pagination {
-    gap: 8px;
-  }
-}
 .explore-gallery .inspiration-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--layout-gap);

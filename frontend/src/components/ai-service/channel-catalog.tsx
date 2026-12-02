@@ -17,6 +17,7 @@ import {
   Save,
   X,
 } from "lucide-react";
+import { ModelTitle } from "./model-title";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
 import { Button } from "@/components/ui/button";
@@ -82,19 +83,6 @@ function needsAttention({ state }: OnboardingSummary) {
     state === "verifying" ||
     state === "failed" ||
     state === "stale"
-  );
-}
-
-function RouteModel({ name, upstream }: { name?: string; upstream: string }) {
-  return (
-    <ItemContent>
-      <ItemTitle className="wrap-anywhere">{name || upstream}</ItemTitle>
-      {name && name !== upstream && (
-        <ItemDescription className="line-clamp-none wrap-anywhere">
-          {upstream}
-        </ItemDescription>
-      )}
-    </ItemContent>
   );
 }
 
@@ -598,10 +586,14 @@ function ChannelRecords({
           ],
           status: onboardingState[candidate.state],
           cells: [
-            <RouteModel
+            <ModelTitle
               key="model"
-              name={modelsByID.get(candidate.model_id)?.name}
-              upstream={candidate.upstream_model}
+              name={
+                modelsByID.get(candidate.model_id)?.name ||
+                candidate.upstream_model
+              }
+              adapter={candidate.provider_key}
+              title={candidate.upstream_model}
             />,
             onboardingState[candidate.state],
             <AiServiceAction
@@ -652,17 +644,26 @@ function RoutesList({
     <AiServiceTable
       label="供应商路由"
       onDelete={onDelete}
-      columns={["模型 / 上游型号", "采购价", "状态", "操作"]}
+      columns={["模型", "采购价", "状态", "操作"]}
       empty="暂无渠道"
-      rows={routes.map(({ route, enabled }) => {
+      rows={routes.map(({ route, enabled, provider_key }) => {
         const status = !enabled
           ? "未启用"
           : activeCredentials.has(route.credential)
             ? "可用"
             : "凭据不可用";
-        const modelName = configuration.models.find(
+        const model = configuration.models.find(
           ({ model }) => model.id === route.model_id,
-        )?.model.name;
+        )?.model;
+        const preset =
+          model &&
+          modelPreset(
+            configuration.model_presets,
+            model,
+            provider_key,
+            route.upstream_model,
+          );
+        const modelName = preset?.name || model?.name || route.upstream_model;
         return {
           id:
             route.id ??
@@ -677,13 +678,14 @@ function RoutesList({
             ]),
           deleteID: route.id,
           label: route.upstream_model,
-          terms: [modelName ?? ""],
+          terms: [modelName, model?.name ?? ""],
           status,
           cells: [
-            <RouteModel
+            <ModelTitle
               key="model"
               name={modelName}
-              upstream={route.upstream_model}
+              adapter={preset?.adapter ?? provider_key}
+              title={route.upstream_model}
             />,
             priceSummary(route.purchase, route.protocol),
             <Badge

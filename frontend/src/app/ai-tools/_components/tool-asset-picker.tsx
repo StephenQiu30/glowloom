@@ -1,6 +1,6 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import { useEffect, useRef, useState } from "react";

@@ -11,6 +11,12 @@ import {
 import { platformTeams } from "@/api/identity";
 import { RequestError } from "@/lib/request";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -80,8 +86,13 @@ export { positionOptions, audienceOptions };
 
 export function AnnouncementEditor({
   announcement,
+  dialog,
 }: {
   announcement?: Announcement;
+  dialog?: {
+    onClose: (refresh: boolean) => Promise<void>;
+    onRestoreFocus: () => void;
+  };
 }) {
   const router = useRouter();
   const center = useNotificationCenter();
@@ -188,7 +199,8 @@ export function AnnouncementEditor({
         );
       toast.success(publish ? "通知已发布" : "草稿已保存");
       void center?.refresh().catch(() => {});
-      router.push(`/admin/notifications/${saved.id}`);
+      if (dialog) await dialog.onClose(true);
+      else router.push(`/admin/notifications/${saved.id}`);
     } catch (e) {
       if (e instanceof RequestError && e.status === 409) {
         setConflict(true);
@@ -225,9 +237,9 @@ export function AnnouncementEditor({
     manual_close: draft.manual_close,
     frequency: draft.frequency,
   };
-  return (
-    <div className="admin-page">
-      <AdminHeading title={announcement ? "编辑通知" : "新建通知"} />
+  const title = announcement ? "编辑通知" : "新建通知";
+  const content = (
+    <>
       {error ? (
         <Alert variant={conflict ? "default" : "destructive"}>
           <AlertTitle>{error}</AlertTitle>
@@ -235,14 +247,16 @@ export function AnnouncementEditor({
             <Button
               variant="outline"
               onClick={() =>
-                router.push(
-                  announcement
-                    ? `/admin/notifications/${announcement.id}`
-                    : "/admin/notifications",
-                )
+                dialog
+                  ? void dialog.onClose(true)
+                  : router.push(
+                      announcement
+                        ? `/admin/notifications/${announcement.id}`
+                        : "/admin/notifications",
+                    )
               }
             >
-              重新读取
+              {dialog ? "返回列表并刷新" : "重新读取"}
             </Button>
           ) : null}
         </Alert>
@@ -553,7 +567,11 @@ export function AnnouncementEditor({
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => router.push("/admin/notifications")}
+                onClick={() =>
+                  dialog
+                    ? void dialog.onClose(Boolean(attempt.current))
+                    : router.push("/admin/notifications")
+                }
               >
                 取消
               </Button>
@@ -644,6 +662,37 @@ export function AnnouncementEditor({
           onClose={() => setPreview(false)}
         />
       ) : null}
+    </>
+  );
+  if (dialog) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !busy) void dialog.onClose(Boolean(attempt.current));
+        }}
+      >
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl"
+          showCloseButton={!busy}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            dialog.onRestoreFocus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
+          {content}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  return (
+    <div className="admin-page">
+      <AdminHeading title={title} />
+      {content}
     </div>
   );
 }

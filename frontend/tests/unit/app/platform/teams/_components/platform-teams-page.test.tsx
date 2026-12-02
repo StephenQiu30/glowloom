@@ -4,6 +4,7 @@ import {
   screen,
   act,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
@@ -218,4 +219,65 @@ it("收起团队高级筛选后仍应用条件，重置后清除条件", async (
   expect(
     screen.getByRole("combobox", { name: "治理状态" }).textContent,
   ).toContain("全部治理状态");
+});
+
+it("表格行直接打开团队资料编辑，保存复用详情版本与操作确认，关闭回到对应行", async () => {
+  let team = { id: "a", name: "Alpha", status: "active", revision: "7" };
+  mockedFunction(request).mockImplementation(async (url, options) => {
+    if (url === "/api/platform/teams")
+      return { items: [{ ...team, revision: "6" }] };
+    if (url === "/api/platform/teams/a" && options?.method === "PATCH")
+      team = { ...team, name: "更新名称", revision: "8" };
+    if (url === "/api/platform/teams/a") return team;
+    return {};
+  });
+  render(<PlatformTeamsPage />);
+  const edit = await screen.findByRole("button", { name: "编辑 Alpha" });
+  expect(edit.textContent).toBe("");
+  fireEvent.click(edit);
+  const dialog = await screen.findByRole("dialog", { name: "编辑团队资料" });
+  expect(within(dialog).getByLabelText(/选择头像/)).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "团队详情" })).toBeNull();
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "团队名称" }), {
+    target: { value: "更新名称" },
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "保存名称" }));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "修改团队名称",
+  });
+  fireEvent.change(within(confirmation).getByLabelText("操作原因"), {
+    target: { value: "团队申请改名" },
+  });
+  fireEvent.change(within(confirmation).getByLabelText("当前密码"), {
+    target: { value: "test-password" },
+  });
+  fireEvent.click(
+    within(confirmation).getByRole("button", { name: "确认操作" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "修改团队名称" })).toBeNull(),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/api/platform/teams/a",
+    expect.objectContaining({
+      method: "PATCH",
+      data: {
+        expected_revision: "7",
+        reason: "团队申请改名",
+        name: "更新名称",
+      },
+    }),
+  );
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "编辑 更新名称" }),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "查看 更新名称" }));
+  const details = await screen.findByRole("dialog", { name: "团队详情" });
+  for (const label of ["停用团队", "管理交接", "管理邀请"]) {
+    expect(within(details).getByRole("button", { name: label })).toBeTruthy();
+  }
 });

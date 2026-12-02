@@ -12,13 +12,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/feedback/notification";
 import {
-  Filters,
-  dateFields,
   Loading,
   Panel,
   ReadState,
   useInsightIdentity,
 } from "@/components/insights/shared";
+import {
+  TableFilters,
+  dateFields,
+} from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { displayStage, formatTime, outcomes, sources, states } from "./labels";
 import "./log-center.css";
@@ -235,7 +237,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
             </Button>
           )}
           {data?.role !== "support" && (
-            <Filters
+            <TableFilters
               fields={fields}
               maxDays={7}
               onApply={(vals) =>

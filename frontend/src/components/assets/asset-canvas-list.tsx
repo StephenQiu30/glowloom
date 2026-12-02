@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { useBatchToolbarFocus } from "./use-batch-toolbar-focus";
 import { Toolbar } from "@/components/ui/toolbar";
-import { AssetToolbarButton } from "./asset-toolbar-button";
+import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import Link from "next/link";
 import { MoreHorizontal, Pencil, Plus, Star, Trash2, X } from "lucide-react";
@@ -44,12 +44,13 @@ import {
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import {
+  defaultAssetFilters,
   assetDateRange,
   hasAssetFilters,
   requireAssetCanvases,
   type AssetFilters,
   type AssetCanvasItem,
-} from "./asset-query";
+} from "./asset-collection";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
 import { AssetTemplateList, type AssetTemplate } from "./asset-template-list";
 import {
@@ -68,7 +69,7 @@ type Intent = {
 export function AssetCanvasList({
   kind,
   collection,
-  filters,
+  filters = defaultAssetFilters,
   onClear,
   onLock,
   onBatchMode,
@@ -77,13 +78,17 @@ export function AssetCanvasList({
 }: {
   kind: "canvas" | "short_drama";
   collection: "current" | "legacy";
-  filters: AssetFilters;
-  onClear: () => void;
   onLock: (locked: boolean) => void;
-  onBatchMode: (batch: boolean) => void;
   toolbarInHeader?: boolean;
-  recent?: boolean;
-}) {
+} & (
+  | { recent: true; filters?: never; onClear?: never; onBatchMode?: never }
+  | {
+      recent?: false;
+      filters: AssetFilters;
+      onClear: () => void;
+      onBatchMode: (batch: boolean) => void;
+    }
+)) {
   const [page, setPage] = useState<ReturnType<
     typeof requireAssetCanvases
   > | null>(null);
@@ -128,7 +133,7 @@ export function AssetCanvasList({
     () => () => {
       flight.current?.abort();
       onLock(false);
-      onBatchMode(false);
+      onBatchMode?.(false);
     },
     [onLock, onBatchMode],
   );
@@ -383,7 +388,7 @@ export function AssetCanvasList({
         disabled={locked}
         onClick={() => {
           setBatch(false);
-          onBatchMode(false);
+          onBatchMode?.(false);
           setSelected([]);
         }}
       >
@@ -393,14 +398,14 @@ export function AssetCanvasList({
     </Toolbar>
   );
   const batchAction = (
-    <AssetToolbarButton
+    <HeaderActionButton
       ref={batchToolbar}
       label="批量操作"
       icon={ListChecks}
       disabled={locked || pending || !page || !!error}
       onClick={() => {
         setBatch(true);
-        onBatchMode(true);
+        onBatchMode?.(true);
       }}
     />
   );

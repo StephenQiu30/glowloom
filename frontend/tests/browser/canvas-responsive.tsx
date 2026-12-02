@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/feedback/toaster";
 import { CanvasMediaContext } from "@/components/canvas-editor/lib/canvas-media-context.ts";
 import { CanvasTopBar } from "@/components/canvas-editor/controls/canvas-top-bar.tsx";
-import { ReferenceAssetsPanel } from "@/app/assets/_components/assets-page";
+import { ReferenceLibrary } from "@/components/media/reference-library";
 import { CanvasAccountControls } from "@/components/canvas/canvas-account-controls";
 import { NotificationProvider } from "@/components/notifications/notification-provider";
 import { RequestError } from "@/lib/request";
@@ -255,7 +255,7 @@ function Fixture() {
                         viewStateKey: `responsive-${innerWidth}`,
                         mediaEnabled: false,
                         renderReferenceAssets: (refreshKey) => (
-                          <ReferenceAssetsPanel refreshKey={refreshKey} />
+                          <ReferenceLibrary embedded refreshKey={refreshKey} />
                         ),
                         canNavigate: !syncing,
                         frozen: false,

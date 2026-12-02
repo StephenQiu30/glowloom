@@ -2,7 +2,10 @@
 
 import { useId } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { PAGE_SIZE_OPTIONS as pageSizes } from "@/lib/pagination";
+import {
+  PAGE_SIZE_OPTIONS as pageSizes,
+  type PageSize,
+} from "@/lib/pagination";
 import {
   Select,
   SelectGroup,
@@ -11,8 +14,6 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@/components/ui/select";
-
-export type PageSize = (typeof pageSizes)[number];
 
 export function PageSizeSelect({
   label = "每页数量",
@@ -51,12 +52,12 @@ export function PageSizeSelect({
           position="popper"
           sideOffset={4}
           collisionPadding={8}
-          align="end"
+          align="start"
         >
           <SelectGroup>
             {pageSizes.map((size) => (
               <SelectItem key={size} value={String(size)}>
-                {size}
+                {size} 条
               </SelectItem>
             ))}
           </SelectGroup>

@@ -1,5 +1,5 @@
 import { BrandMark as ProductMark } from "@/components/brand/brand";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 export function BrandMark({ className }: { className?: string }) {
   return (
     <span

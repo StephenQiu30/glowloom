@@ -143,11 +143,7 @@ function HistoryList({
       )}
       {pending && <ContentState state="loading" title="正在读取生成记录" />}
       {!pending && !error && !items.length && (
-        <ContentState
-          icon={History}
-          title="还没有生成记录"
-          description="在这个项目中开始创作后，记录会显示在这里。"
-        />
+        <ContentState icon={History} title="还没有生成记录" />
       )}
       <div className="grid gap-2">
         {items.map((item) => (

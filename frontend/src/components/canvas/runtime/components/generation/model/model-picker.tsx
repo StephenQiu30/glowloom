@@ -9,7 +9,7 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import {
   modelOptionLabel,
   selectableModelsByCapability,

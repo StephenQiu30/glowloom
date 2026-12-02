@@ -52,7 +52,6 @@ export function ExplorePage({
   ) : (
     <ContentState
       title={`${category.kind === "skill" ? "技能" : category.kind === "activity" ? "活动" : "作品"}尚未开放`}
-      description={scene && `当前分类为${scene.label}。`}
       actions={
         <Button
           variant="secondary"

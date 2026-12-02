@@ -48,7 +48,9 @@ jest.doMock("@/lib/request", () => ({
   request: mockFn(),
 }));
 
-const { ReferenceAssetsPage: AssetsPage, ReferenceAssetsPanel } =
+const { ReferenceLibrary } =
+  require("@/components/media/reference-library") as typeof import("@/components/media/reference-library");
+const { ReferenceAssetsPage: AssetsPage } =
   require("@/app/assets/_components/assets-page") as typeof import("@/app/assets/_components/assets-page");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
@@ -80,7 +82,7 @@ afterEach(cleanup);
 
 it("在画布面板搜索参考素材并保留画布地址", async () => {
   window.history.replaceState({}, "", "/canvas?canvas_id=example");
-  render(<ReferenceAssetsPanel />);
+  render(<ReferenceLibrary embedded />);
   await screen.findByText("这里还没有素材");
   const search = screen.getByRole("searchbox", { name: "搜索参考素材" });
   fireEvent.change(search, { target: { value: "素材名称" } });

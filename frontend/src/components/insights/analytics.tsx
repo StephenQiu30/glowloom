@@ -10,6 +10,7 @@ import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 
 import {
@@ -22,13 +23,6 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
-import {
-  Filters,
-  dateFields,
   InsightsHeading,
   Loading,
   Metric,
@@ -36,8 +30,12 @@ import {
   Panel,
   ReadState,
   useInsightIdentity,
-  type FilterField,
 } from "@/components/insights/shared";
+import {
+  TableFilters,
+  dateFields,
+  type FilterField,
+} from "@/components/governance/table-filters";
 import {
   numberValue,
   rateValue,
@@ -48,35 +46,79 @@ import { useInsightRead } from "@/components/insights/use-insight-read";
 const CreationChart = lazy(
   () => import("@/components/insights/creation-chart"),
 );
-function Breakdown({
-  title,
-  rows,
-}: {
-  title: string;
-  rows: { name: string; count: number }[];
-}) {
+const breakdowns = {
+  models: "模型",
+  entries: "来源",
+  statuses: "执行状态",
+  daily: "日期",
+} as const;
+type BreakdownKey = keyof typeof breakdowns;
+
+function Breakdown({ data }: { data: API.Creation }) {
+  const [group, setGroup] = useState<BreakdownKey>("models");
+  const daily = group === "daily";
+  const rows: { name: string; count: number; completed?: number }[] = daily
+    ? data.daily.map((day) => ({
+        name: day.date,
+        count: day.accepted,
+        completed: day.completed,
+      }))
+    : group === "models"
+      ? data.models.map((model) => ({
+          name: model.model_name ?? model.model_id ?? "未关联模型",
+          count: model.operations,
+        }))
+      : data[group].map((entry) => ({
+          name:
+            (group === "entries" ? originName : statusName)[entry.key] ??
+            entry.key,
+          count: entry.operations,
+        }));
+
   return (
-    <Panel title={title}>
-      {rows.length ? (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>分类</TableHead>
-              <TableHead>任务数</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r, i) => (
-              <TableRow key={`${r.name}-${i}`}>
-                <TableCell className="break-all">{r.name}</TableCell>
-                <TableCell>{numberValue(r.count)}</TableCell>
+    <Panel title="任务分布">
+      <div className="flex min-w-0 flex-col gap-3">
+        <ToggleGroup
+          type="single"
+          value={group}
+          aria-label="分组维度"
+          className="max-w-full flex-wrap"
+          onValueChange={(value) => {
+            if (Object.hasOwn(breakdowns, value))
+              setGroup(value as BreakdownKey);
+          }}
+        >
+          {Object.entries(breakdowns).map(([value, label]) => (
+            <ToggleGroupItem key={value} value={value}>
+              {label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        {rows.length ? (
+          <Table aria-label={breakdowns[group] + "分布"}>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{breakdowns[group]}</TableHead>
+                <TableHead>{daily ? "已受理" : "任务数"}</TableHead>
+                {daily && <TableHead>已完成</TableHead>}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      ) : (
-        <ContentState className="min-h-40" title="暂无记录" />
-      )}
+            </TableHeader>
+            <TableBody>
+              {rows.map((row, index) => (
+                <TableRow key={`${row.name}-${index}`}>
+                  <TableCell className="break-all">{row.name}</TableCell>
+                  <TableCell>{numberValue(row.count)}</TableCell>
+                  {daily && (
+                    <TableCell>{numberValue(row.completed ?? null)}</TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : (
+          <ContentState className="min-h-40" title="暂无记录" />
+        )}
+      </div>
     </Panel>
   );
 }
@@ -148,40 +190,9 @@ function CreationView({
                 <div className="insights-panels">
                   <Panel title="创作趋势">
                     {d.daily.length && d.accepted_operations ? (
-                      <>
-                        <Suspense fallback={<Skeleton className="h-52" />}>
-                          <CreationChart daily={d.daily} />
-                        </Suspense>
-                        <Collapsible>
-                          <CollapsibleTrigger asChild>
-                            <Button variant="ghost">查看趋势数据表</Button>
-                          </CollapsibleTrigger>
-                          <CollapsibleContent>
-                            <Table>
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>日期</TableHead>
-                                  <TableHead>已受理</TableHead>
-                                  <TableHead>已完成</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {d.daily.map((day) => (
-                                  <TableRow key={day.date}>
-                                    <TableCell>{day.date}</TableCell>
-                                    <TableCell>
-                                      {numberValue(day.accepted)}
-                                    </TableCell>
-                                    <TableCell>
-                                      {numberValue(day.completed)}
-                                    </TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </CollapsibleContent>
-                        </Collapsible>
-                      </>
+                      <Suspense fallback={<Skeleton className="h-52" />}>
+                        <CreationChart daily={d.daily} />
+                      </Suspense>
                     ) : (
                       <ContentState
                         className="min-h-52"
@@ -196,29 +207,7 @@ function CreationView({
                   <Adoption />
                 </div>
                 <div className="insights-panels">
-                  <Breakdown
-                    title="模型分布"
-                    rows={d.models.map((m) => ({
-                      name: m.model_name ?? m.model_id ?? "未关联模型",
-                      count: m.operations,
-                    }))}
-                  />
-                  <Breakdown
-                    title="来源分布"
-                    rows={d.entries.map((e) => ({
-                      name: originName[e.key] ?? e.key,
-                      count: e.operations,
-                    }))}
-                  />
-                </div>
-                <div className="insights-panels">
-                  <Breakdown
-                    title="执行状态"
-                    rows={d.statuses.map((s) => ({
-                      name: statusName[s.key] ?? s.key,
-                      count: s.operations,
-                    }))}
-                  />
+                  <Breakdown data={d} />
                   <Panel title="任务明细">
                     <dl className="grid grid-cols-2 gap-4">
                       <dt>调用尝试</dt>
@@ -336,7 +325,6 @@ function AnalyticsContent({ management }: { management: boolean }) {
     <PageLayout screen={management ? "platform/analytics" : "analytics"}>
       <section className="insights">
         <InsightsHeading
-          active="analytics"
           title={tab === "business" ? "经营分析" : "创作分析"}
           description={
             tab === "business"
@@ -349,7 +337,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
         />
         <Tabs value={tab} onValueChange={setTab} className="gap-4">
           {management ? (
-            <TabsList aria-label="分析类型" className="w-fit">
+            <TabsList variant="line" aria-label="分析类型">
               <TabsTrigger value="creation">
                 {admin ? "创作" : "数据分析"}
               </TabsTrigger>
@@ -369,7 +357,7 @@ function AnalyticsContent({ management }: { management: boolean }) {
           )}
           <TabsContent value="creation">
             <div className="flex flex-col gap-5">
-              <Filters
+              <TableFilters
                 fields={fields}
                 maxDays={31}
                 defaults={{ scope: "personal" }}

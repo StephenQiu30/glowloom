@@ -14,6 +14,7 @@ import { mockFn } from "../../../test-mocks";
 
 const guard = (() => ({
   flush: mockFn(),
+  list: mockFn(),
   project: "11111111-1111-4111-8111-111111111111",
   videos: [
     "11111111-1111-4111-8111-111111111112",
@@ -22,18 +23,32 @@ const guard = (() => ({
 }))();
 
 jest.doMock("@/api/media", () => ({
-  listMediaAssets: async () => ({
-    items: guard.videos.map((id, index) => ({
-      id,
-      project_id: guard.project,
-      kind: "video",
-      mime_type: "video/mp4",
-      revision: 1,
-      duration_ms: 8000,
-      byte_size: 1000,
-      file_name: `素材${index + 1}.mp4`,
-    })),
-  }),
+  listMediaAssets: guard.list,
+}));
+
+function video(id: string, index: number) {
+  return {
+    id,
+    project_id: guard.project,
+    kind: "video",
+    mime_type: "video/mp4",
+    revision: 1,
+    duration_ms: 8000,
+    byte_size: 1000,
+    file_name: `素材${index + 1}.mp4`,
+  };
+}
+
+jest.doMock("@/components/media/upload-dialog", () => ({
+  UploadDialog: ({
+    onUploaded,
+  }: {
+    onUploaded: (asset: API.AssetSummary) => Promise<void>;
+  }) => (
+    <button onClick={() => void onUploaded(video(guard.videos[1], 1))}>
+      完成测试上传
+    </button>
+  ),
 }));
 
 jest.doMock("next/dynamic", () => ({
@@ -67,8 +82,7 @@ afterEach(() => {
   cleanup();
   jest.clearAllMocks();
 });
-it("keeps manual redraw available and preserves its draft when a source switch cannot save", async () => {
-  guard.flush.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+function openVideoPanel() {
   render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <VideoPanel
@@ -88,6 +102,12 @@ it("keeps manual redraw available and preserves its draft when a source switch c
       />
     </SWRConfig>,
   );
+}
+
+it("keeps manual redraw available and preserves its draft when a source switch cannot save", async () => {
+  guard.list.mockResolvedValue({ items: guard.videos.map(video) });
+  guard.flush.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  openVideoPanel();
   expect(screen.queryByRole("button", { name: "单镜制作" })).toBeNull();
   const chooser = screen.getByRole("combobox", { name: /转绘源视频/ });
   await screen.findByRole("option", { name: "素材1.mp4" });
@@ -107,4 +127,49 @@ it("keeps manual redraw available and preserves its draft when a source switch c
   fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
   await screen.findByText(guard.videos[1]);
   expect(guard.flush).toHaveBeenCalledTimes(2);
+});
+
+it("continues past a full page of ineligible videos and uses the later source", async () => {
+  const nextCursor = "next-project-videos";
+  guard.list.mockImplementation(
+    async ({ cursor, limit }: API.listMediaAssetsParams) =>
+      cursor === nextCursor
+        ? { items: [video(guard.videos[1], 1)] }
+        : {
+            items: Array.from({ length: limit ?? 1 }, (_, index) => ({
+              ...video(
+                `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`,
+                index,
+              ),
+              duration_ms: 2000,
+            })),
+            next_cursor: nextCursor,
+          },
+  );
+  openVideoPanel();
+  fireEvent.click(await screen.findByRole("button", { name: "加载更多视频" }));
+  const option = await screen.findByRole("option", { name: "素材2.mp4" });
+  fireEvent.change(screen.getByRole("combobox", { name: /转绘源视频/ }), {
+    target: { value: (option as HTMLOptionElement).value },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
+  expect(await screen.findByText(guard.videos[1])).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "加载更多视频" })).toBeNull();
+});
+
+it("selects the accepted upload when the refreshed page precedes that video", async () => {
+  guard.list.mockResolvedValue({
+    items: [video(guard.videos[0], 0)],
+    next_cursor: "next",
+  });
+  openVideoPanel();
+  await screen.findByRole("option", { name: "素材1.mp4" });
+  fireEvent.click(screen.getByRole("button", { name: "上传视频素材" }));
+  fireEvent.click(screen.getByRole("button", { name: "完成测试上传" }));
+  const chooser = screen.getByRole("combobox", {
+    name: /转绘源视频/,
+  }) as HTMLSelectElement;
+  await waitFor(() => expect(chooser.value).toBe(guard.videos[1]));
+  fireEvent.click(screen.getByRole("button", { name: "准备转绘" }));
+  expect(await screen.findByText(guard.videos[1])).toBeTruthy();
 });

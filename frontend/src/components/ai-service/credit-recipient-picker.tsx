@@ -23,14 +23,46 @@ export function CreditRecipientPicker({
   disabled: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  return (
+    <Field>
+      <FieldLabel htmlFor="credit-recipient">收款人</FieldLabel>
+      {value && !editing ? (
+        <Button
+          id="credit-recipient"
+          variant="outline"
+          type="button"
+          disabled={disabled}
+          className="justify-between"
+          onClick={() => setEditing(true)}
+        >
+          {recipientLabel(value)}
+          <ChevronsUpDown />
+        </Button>
+      ) : (
+        <RecipientSearch
+          disabled={disabled}
+          onSelect={(recipient) => {
+            onSelect(recipient);
+            setEditing(false);
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
+function RecipientSearch({
+  disabled,
+  onSelect,
+}: {
+  disabled: boolean;
+  onSelect: (recipient: API.CreditRecipient) => void;
+}) {
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<API.CreditRecipient[]>([]);
   const [status, setStatus] = useState("正在查询…");
   useEffect(() => {
-    if (!editing && value) return;
     const controller = new AbortController();
-    setRows([]);
-    setStatus("正在查询…");
     const timer = setTimeout(() => {
       void searchAiCreditRecipients(
         { q: query },
@@ -51,51 +83,34 @@ export function CreditRecipientPicker({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [editing, query, value]);
+  }, [query]);
   return (
-    <Field>
-      <FieldLabel htmlFor="credit-recipient">收款人</FieldLabel>
-      {value && !editing ? (
-        <Button
-          id="credit-recipient"
-          variant="outline"
-          type="button"
-          disabled={disabled}
-          className="justify-between"
-          onClick={() => setEditing(true)}
-        >
-          {recipientLabel(value)}
-          <ChevronsUpDown />
-        </Button>
-      ) : (
-        <Command shouldFilter={false} className="rounded-md border">
-          <CommandInput
-            id="credit-recipient"
-            placeholder="搜索名称或账号"
-            value={query}
-            onValueChange={setQuery}
+    <Command shouldFilter={false} className="rounded-md border">
+      <CommandInput
+        id="credit-recipient"
+        placeholder="搜索名称或账号"
+        value={query}
+        onValueChange={(nextQuery) => {
+          setRows([]);
+          setStatus("正在查询…");
+          setQuery(nextQuery);
+        }}
+        disabled={disabled}
+      />
+      <CommandList className="max-h-40">
+        <CommandEmpty>{status}</CommandEmpty>
+        {rows.map((row) => (
+          <CommandItem
+            key={row.scope_id}
+            value={row.scope_id}
             disabled={disabled}
-          />
-          <CommandList className="max-h-40">
-            <CommandEmpty>{status}</CommandEmpty>
-            {rows.map((row) => (
-              <CommandItem
-                key={row.scope_id}
-                value={row.scope_id}
-                disabled={disabled}
-                onSelect={() => {
-                  onSelect(row);
-                  setEditing(false);
-                  setQuery("");
-                }}
-              >
-                {recipientLabel(row)}
-              </CommandItem>
-            ))}
-          </CommandList>
-        </Command>
-      )}
-    </Field>
+            onSelect={() => onSelect(row)}
+          >
+            {recipientLabel(row)}
+          </CommandItem>
+        ))}
+      </CommandList>
+    </Command>
   );
 }
 

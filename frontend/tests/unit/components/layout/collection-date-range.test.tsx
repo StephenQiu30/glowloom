@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { SubjectDateRange } from "@/components/subjects/subject-date-range";
+import { CollectionDateRange } from "@/components/layout/collection-date-range";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -25,7 +25,8 @@ function setup(from = "", through = "") {
   function Fixture() {
     const [range, setRange] = useState({ from, through });
     return (
-      <SubjectDateRange
+      <CollectionDateRange
+        panelLabel="主体时间范围"
         {...range}
         disabled={false}
         onChange={(first, last) => {

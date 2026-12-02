@@ -58,7 +58,7 @@ jest.doMock("@/components/insights/creation-chart", () => ({
 }));
 
 const { Analytics } =
-  require("@/app/analytics/_components/analytics") as typeof import("@/app/analytics/_components/analytics");
+  require("@/components/insights/analytics") as typeof import("@/components/insights/analytics");
 const { Diagnostics } =
   require("@/app/admin/health/_components/diagnostics") as typeof import("@/app/admin/health/_components/diagnostics");
 const { AuditEvents } =
@@ -176,6 +176,32 @@ it("does not apply draft filters until submit, then all requests use the applied
   await waitFor(() => expect(mocks.creation).toHaveBeenCalledTimes(3));
   expect(mocks.creation.mock.calls[2][0]).toEqual({ scope: "personal" });
 });
+it("切换模型、来源、状态和日期时共享一张表，保留趋势及已完成数量", async () => {
+  mocks.creation.mockResolvedValue({
+    ...creation,
+    models: [{ model_name: "示例模型", operations: 2 }],
+    entries: [{ key: "canvas", operations: 2 }],
+    statuses: [{ key: "succeeded", operations: 1 }],
+    daily: [{ date: "2026-11-13", accepted: 2, completed: 1 }],
+  });
+  render(<Analytics management />);
+  await screen.findByText("动态趋势图");
+  const group = screen.getByRole("radiogroup", { name: "分组维度" });
+  for (const [dimension, entry] of [
+    ["模型", "示例模型"],
+    ["来源", "画布"],
+    ["执行状态", "成功"],
+    ["日期", "2026-11-13"],
+  ]) {
+    fireEvent.click(within(group).getByRole("radio", { name: dimension }));
+    expect(screen.getAllByRole("table")).toHaveLength(1);
+    const table = screen.getByRole("table", { name: dimension + "分布" });
+    expect(within(table).getByRole("cell", { name: entry })).toBeTruthy();
+  }
+  expect(screen.getByRole("columnheader", { name: "已完成" })).toBeTruthy();
+  expect(mocks.creation).toHaveBeenCalledTimes(1);
+});
+
 it("business exposes unavailable capability only, with disabled export and unknown profit", async () => {
   render(<Analytics management />);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "经营" }), {
@@ -218,7 +244,13 @@ it("audit detail uses safe authorized strings, pagination and closes/restores in
   render(<AuditEvents />);
   const trigger = await screen.findByRole("button", { name: "查看审计 evt-1" });
   fireEvent.click(screen.getByRole("checkbox", { name: "全选本页安全事件" }));
-  expect(screen.getByRole("button", { name: "复制所选条目" })).toBeTruthy();
+  expect(
+    screen
+      .getByRole("button", { name: "复制所选条目" })
+      .compareDocumentPosition(
+        screen.getByRole("table", { name: "安全事件" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   fireEvent.click(trigger);
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("active → disabled")).toBeTruthy();

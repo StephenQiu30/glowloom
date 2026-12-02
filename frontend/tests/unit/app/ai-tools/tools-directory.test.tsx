@@ -31,7 +31,7 @@ afterEach(() => {
 it("renders Jimeng-style hero, category pills, visual cards, and switches categories cleanly", async () => {
   render(<ToolsDirectory />);
   expect(
-    screen.getByRole("heading", { level: 1, name: "创作所需 一应俱全" }),
+    screen.getByRole("heading", { level: 1, name: "AI 工具" }),
   ).toBeTruthy();
 
   const tablist = screen.getByRole("tablist", { name: "分类" });

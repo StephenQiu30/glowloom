@@ -4,7 +4,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+
+import { SWRConfig } from "swr";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -15,13 +18,22 @@ const router = (() => ({ push: mockFn() }))();
 jest.doMock("next/navigation", () => ({ useRouter: () => router }));
 
 jest.doMock("@/api/notifications", () => ({
+  listPlatformNotifications: mockFn(),
   createPlatformNotification: mockFn(),
   savePlatformNotification: mockFn(),
   publishPlatformNotification: mockFn(),
 }));
 
+jest.doMock("@/components/auth/session", () => ({
+  useSession: () => ({
+    actor: { id: "admin-1", platform_role: "platform_admin" },
+  }),
+}));
+
 jest.doMock("@/api/identity", () => ({ platformTeams: mockFn() }));
 
+const { AnnouncementList } =
+  require("@/components/notifications/announcement-list") as typeof import("@/components/notifications/announcement-list");
 const { AnnouncementEditor } =
   require("@/components/notifications/announcement-editor") as typeof import("@/components/notifications/announcement-editor");
 const api =
@@ -158,4 +170,76 @@ it("保存结果未知时保留原内容和命令，先恢复原保存再发布"
   expect(mockedFunction(api.createPlatformNotification).mock.calls[0]).toEqual(
     mockedFunction(api.createPlatformNotification).mock.calls[1],
   );
+});
+
+it.each(["保存草稿", "发布"])(
+  "在通知列表中%s保留搜索、页码和焦点",
+  async (command) => {
+    mockedFunction(api.listPlatformNotifications).mockImplementation(
+      async (query) => ({
+        items: [saved],
+        next_cursor: query.cursor ? undefined : "page-2",
+      }),
+    );
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <AnnouncementList />
+      </SWRConfig>,
+    );
+    const search = screen.getByRole("textbox", { name: "搜索通知" });
+    fireEvent.change(search, { target: { value: "维护" } });
+    fireEvent.click(screen.getByRole("button", { name: "搜索通知标题" }));
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await waitFor(() =>
+      expect(api.listPlatformNotifications).toHaveBeenCalledWith(
+        expect.objectContaining({ cursor: "page-2", search: "维护" }),
+      ),
+    );
+    const edit = await screen.findByRole("button", { name: "编辑 维护通知" });
+    fireEvent.click(edit);
+    const dialog = await screen.findByRole("dialog", { name: "编辑通知" });
+    fireEvent.change(within(dialog).getByLabelText("正文"), {
+      target: { value: "维护时间已更新" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: command }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "编辑通知" })).toBeNull(),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(edit));
+    expect(api.savePlatformNotification).toHaveBeenCalledWith(
+      { id: saved.id },
+      expect.objectContaining({
+        expected_version: saved.version,
+        content: expect.objectContaining({ body: "维护时间已更新" }),
+      }),
+    );
+    expect(api.publishPlatformNotification).toHaveBeenCalledTimes(
+      command === "发布" ? 1 : 0,
+    );
+    expect(
+      mockedFunction(api.listPlatformNotifications).mock.calls.at(-1)?.[0],
+    ).toEqual(expect.objectContaining({ cursor: "page-2", search: "维护" }));
+    expect((search as HTMLInputElement).value).toBe("维护");
+    expect(router.push).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("link", { name: "查看 维护通知" }).getAttribute("href"),
+    ).toBe("/admin/notifications/notice-a");
+  },
+);
+
+it("通知移出筛选结果后将焦点还给搜索框", async () => {
+  mockedFunction(api.listPlatformNotifications)
+    .mockResolvedValueOnce({ items: [saved] })
+    .mockResolvedValue({ items: [] });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <AnnouncementList />
+    </SWRConfig>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "编辑 维护通知" }));
+  const dialog = await screen.findByRole("dialog", { name: "编辑通知" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "发布" }));
+  await screen.findByText("没有符合条件的通知");
+  const search = screen.getByRole("textbox", { name: "搜索通知" });
+  await waitFor(() => expect(document.activeElement).toBe(search));
 });

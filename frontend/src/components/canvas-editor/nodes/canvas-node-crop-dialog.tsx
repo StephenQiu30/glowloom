@@ -1,5 +1,5 @@
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

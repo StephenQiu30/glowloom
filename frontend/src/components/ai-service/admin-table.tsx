@@ -2,7 +2,10 @@
 
 import { cn } from "cn";
 import { useRef, useState, type ReactNode, type SetStateAction } from "react";
-import { Filters, type FilterField } from "@/components/insights/shared";
+import {
+  TableFilters,
+  type FilterField,
+} from "@/components/governance/table-filters";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { RequestError } from "@/lib/request";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -20,8 +23,8 @@ import {
 
 import { Copy, Trash2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
-import { DataTable } from "@/components/canvas/runtime/components/account/list/data-table";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { DataTable } from "@/components/layout/data-table";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { AiServiceAction } from "./admin-action";
 import { Toolbar } from "@/components/ui/toolbar";
@@ -204,7 +207,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
         className="admin-toolbar"
       >
         {externalFilterKey === undefined ? (
-          <Filters
+          <TableFilters
             fields={fields}
             onApply={(next) => {
               setFilter(next);

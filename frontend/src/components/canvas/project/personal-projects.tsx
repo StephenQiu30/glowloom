@@ -2,7 +2,6 @@
 import { pageBusinessMemory } from "@/lib/page-business-memory";
 
 import { FilterToolbar } from "@/components/canvas/runtime/components/layout/workspace/filter-toolbar";
-import { PageTabsList as TabsList } from "@/components/canvas/runtime/components/layout/workspace/page-tabs-list";
 import { PageHeader } from "@/components/layout/page-header";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
@@ -21,8 +20,8 @@ import {
   resourceKey,
 } from "@/components/canvas-editor/lib/workspace-resources.ts";
 import { WorkspaceCardSkeleton } from "@/components/canvas/runtime/components/feedback/workspace-card-skeleton";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
-import { TabsTrigger, TabsContent, Tabs } from "@/components/ui/tabs";
+import { ListPagination } from "@/components/layout/list-pagination";
+import { TabsList, TabsTrigger, TabsContent, Tabs } from "@/components/ui/tabs";
 
 import {
   useAppDispatch,
@@ -397,6 +396,7 @@ export function PersonalProjects({
         className="flex flex-1 flex-col gap-5"
       >
         <TabsList
+          variant="line"
           aria-label="资源类型"
           className="w-fit group-data-horizontal/tabs:h-10"
         >

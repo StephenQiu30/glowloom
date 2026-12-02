@@ -5,7 +5,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { Input } from "@/components/ui/input";
 import { Eye, RefreshCw, Search } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { useState, useRef } from "react";
 import { getPlatformSecurityEvents } from "@/api/identity";
 import { SessionGate } from "@/components/auth/session";
@@ -29,15 +29,17 @@ import {
 } from "@/components/ui/sheet";
 
 import {
-  Filters,
-  dateFields,
   Loading,
   Panel,
   ReadState,
   CopyValue,
   useInsightIdentity,
-  type FilterField,
 } from "@/components/insights/shared";
+import {
+  TableFilters,
+  dateFields,
+  type FilterField,
+} from "@/components/governance/table-filters";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { timestamp, statusName } from "@/components/insights/contracts";
 const fields: FilterField[] = [
@@ -144,7 +146,7 @@ function Events() {
           </form>
           <SelectionToolbar>
             {" "}
-            <Filters
+            <TableFilters
               fields={fields}
               maxDays={31}
               draft={draft}
@@ -167,6 +169,7 @@ function Events() {
           ) : null
         ) : (
           <>
+            {checks.actions}
             <div className="min-w-0 shrink-0">
               {d.items.length ? (
                 <div className="insights-table">
@@ -244,7 +247,6 @@ function Events() {
                 />
               )}
             </div>
-            {checks.actions}
             <ListPagination
               label="安全事件分页"
               mode="cursor"

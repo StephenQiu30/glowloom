@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Info, LayoutGrid, List, Pencil, Search } from "lucide-react";
 import { ContentState } from "@/components/layout/content-state";
+import { ModelTitle } from "./model-title";
 import { ProviderLogo } from "@/components/providers/provider-logo";
 import { providerLabel } from "@/components/providers/provider-label";
 import { Badge } from "@/components/ui/badge";
@@ -22,12 +23,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import {
-  ItemActions,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/components/ui/item";
+import { ItemActions, ItemDescription, ItemGroup } from "@/components/ui/item";
 import {
   Select,
   SelectContent,
@@ -166,10 +162,11 @@ export function ModelCatalog({
       return [];
 
     const title = (
-      <ItemTitle title={model.name}>
-        <ProviderLogo adapterKey={preset?.adapter ?? provider} iconOnly />
-        <span className="truncate">{name}</span>
-      </ItemTitle>
+      <ModelTitle
+        name={name}
+        adapter={preset?.adapter ?? provider}
+        title={model.name}
+      />
     );
     const channelLink = (
       <Button asChild variant="link" className="w-fit max-w-full px-0">

@@ -17,7 +17,7 @@ import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
 import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
 import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
-import { Analytics } from "@/app/analytics/_components/analytics";
+import { Analytics } from "@/components/insights/analytics";
 import "@/app/globals.css";
 const params = new URLSearchParams(location.search),
   page = params.get("page") ?? "diagnostics",

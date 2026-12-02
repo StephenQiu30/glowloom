@@ -10,7 +10,7 @@ import { assetMedia } from "../lib/asset-media";
 import { useAccount } from "@/components/canvas/runtime/components/account/account-provider";
 import { accountScope } from "@/components/canvas/runtime/store/account-slice";
 import { assetReviewLabel } from "../lib/asset-review";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 export function LibraryAssetCard({
   asset,
   onOpen,

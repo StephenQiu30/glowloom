@@ -95,11 +95,7 @@ export function ProjectPickerSubjects({
         </div>
         {loading && <p role="status">正在读取主体…</p>}
         {!loading && !error && !page?.items.length && (
-          <ContentState
-            state="empty"
-            title="没有匹配的主体"
-            description="可更换关键词或筛选条件。"
-          />
+          <ContentState state="empty" title="没有匹配的主体" />
         )}
         <PageSizeSelect
           value={pageSize}

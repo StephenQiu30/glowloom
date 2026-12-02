@@ -1,8 +1,7 @@
 "use client";
 import { IconAction } from "@/components/ui/icon-action";
-import { FunnelX } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
-import { RefreshCw, SlidersHorizontal, Copy, Info } from "lucide-react";
+import { type ReactNode } from "react";
+import { RefreshCw, Copy, Info } from "lucide-react";
 import { useSession } from "@/components/auth/session";
 import { AdminHeading } from "@/components/governance/admin-layout";
 import { ContentState } from "@/components/layout/content-state";
@@ -16,24 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FieldGroup, Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import {
-  NativeSelectOption,
-  NativeSelect,
-} from "@/components/ui/native-select";
-
-import {
-  Sheet,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-  SheetTrigger,
-  SheetContent,
-} from "@/components/ui/sheet";
-
 import { toast } from "@/components/feedback/notification";
-import { filterQuery } from "./contracts";
 import "./insights.css";
 export function useInsightIdentity() {
   const s = useSession();
@@ -46,7 +28,6 @@ export function InsightsHeading({
   refresh,
   children,
 }: {
-  active: "health" | "audit" | "analytics";
   title: string;
   description?: string;
   pending?: boolean;
@@ -147,157 +128,6 @@ export function ReadState({
         </Button>
       }
     />
-  );
-}
-export type FilterField = {
-  key: string;
-  label: string;
-  type?: string;
-  options?: readonly (readonly [string, string])[];
-};
-export const dateFields: FilterField[] = [
-  { key: "from", label: "开始时间", type: "datetime-local" },
-  { key: "to", label: "结束时间（不含）", type: "datetime-local" },
-];
-type FilterControl =
-  | {
-      draft: Record<string, string>;
-      onDraftChange: (draft: Record<string, string>) => void;
-      applied: Record<string, string>;
-    }
-  | { draft?: never; onDraftChange?: never; applied?: never };
-export function Filters({
-  fields,
-  maxDays,
-  onApply,
-  defaults = {},
-  draft: controlledDraft,
-  onDraftChange,
-  applied: controlledApplied,
-}: {
-  fields: FilterField[];
-  maxDays?: number;
-  onApply: (query: Record<string, string>) => void;
-  defaults?: Record<string, string>;
-} & FilterControl) {
-  const [localDraft, setLocalDraft] =
-    useState<Record<string, string>>(defaults);
-  const [open, setOpen] = useState(false);
-  const [localApplied, setLocalApplied] = useState(defaults);
-  const draft = controlledDraft ?? localDraft;
-  const applied = controlledApplied ?? localApplied;
-  function setDraft(value: Record<string, string>) {
-    if (onDraftChange) onDraftChange(value);
-    else setLocalDraft(value);
-  }
-  function setApplied(value: Record<string, string>) {
-    if (controlledApplied === undefined) setLocalApplied(value);
-  }
-  const appliedCount = Object.entries(applied).filter(
-    ([key, value]) => value && !(key === "scope" && value === "personal"),
-  ).length;
-  const id = useId();
-  function submit() {
-    try {
-      const query = filterQuery(draft, maxDays);
-      onApply(query);
-      setApplied(query);
-      setOpen(false);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "请检查筛选条件");
-    }
-  }
-  function reset() {
-    setDraft(defaults);
-    setApplied(defaults);
-    onApply(defaults);
-    setOpen(false);
-  }
-  const controls = (suffix: string) => (
-    <>
-      <FieldGroup className="insights-fields">
-        {fields.map((f) => (
-          <Field key={f.key}>
-            <FieldLabel htmlFor={`${id}-${suffix}-${f.key}`}>
-              {f.label}
-            </FieldLabel>
-            {f.options ? (
-              <NativeSelect
-                id={`${id}-${suffix}-${f.key}`}
-                value={draft[f.key] ?? ""}
-                onChange={(e) =>
-                  setDraft({ ...draft, [f.key]: e.target.value })
-                }
-              >
-                {f.options.map(([value, label]) => (
-                  <NativeSelectOption value={value} key={value}>
-                    {label}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
-            ) : (
-              <Input
-                id={`${id}-${suffix}-${f.key}`}
-                type={f.type ?? "text"}
-                value={draft[f.key] ?? ""}
-                onChange={(e) =>
-                  setDraft({ ...draft, [f.key]: e.target.value })
-                }
-              />
-            )}
-          </Field>
-        ))}
-      </FieldGroup>
-      <div className="flex gap-2">
-        <Button type="submit" variant="secondary">
-          筛选
-        </Button>
-        <Button type="button" variant="ghost" onClick={reset}>
-          重置筛选
-        </Button>
-      </div>
-    </>
-  );
-  return (
-    <div className="insights-filters">
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>
-          <IconAction
-            label="筛选条件"
-            icon={SlidersHorizontal}
-            variant={appliedCount ? "secondary" : "ghost"}
-          />
-        </SheetTrigger>
-        <SheetContent
-          className="insights-detail"
-          {...(maxDays ? {} : { "aria-describedby": undefined })}
-        >
-          <SheetHeader>
-            <SheetTitle>筛选条件</SheetTitle>
-            {maxDays && (
-              <SheetDescription>最多{maxDays}天，上海时间</SheetDescription>
-            )}
-          </SheetHeader>
-          <form
-            className="insights-detail-content"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            {controls("sheet")}
-          </form>
-        </SheetContent>
-      </Sheet>
-      {appliedCount ? (
-        <span className="insights-note max-md:sr-only">
-          已应用 {appliedCount} 项条件
-        </span>
-      ) : null}
-      {appliedCount ? (
-        <IconAction label="重置筛选" icon={FunnelX} onClick={reset} />
-      ) : null}
-    </div>
   );
 }
 export function CopyValue({ label, value }: { label: string; value: string }) {

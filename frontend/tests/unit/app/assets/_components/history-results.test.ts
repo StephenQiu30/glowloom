@@ -1,5 +1,5 @@
+import { defaultAssetFilters } from "@/components/assets/asset-collection";
 import {
-  defaultAssetFilters,
   historyFilterParams,
   requirePersonalHistory,
 } from "@/app/assets/_components/asset-query";

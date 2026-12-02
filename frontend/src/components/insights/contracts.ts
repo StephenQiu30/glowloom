@@ -53,29 +53,3 @@ export const statusName: Record<string, string> = {
   warn: "警告",
   error: "错误",
 };
-export function filterQuery(
-  draft: Record<string, string>,
-  maxDays?: number,
-): Record<string, string> {
-  const query = Object.fromEntries(
-    Object.entries(draft)
-      .filter(([, v]) => v.trim())
-      .map(([k, v]) => [k, v.trim()]),
-  );
-  if (Boolean(query.from) !== Boolean(query.to))
-    throw new Error("请同时填写开始和结束时间");
-  if (query.from && query.to) {
-    const from = Date.parse(`${query.from}+08:00`),
-      to = Date.parse(`${query.to}+08:00`);
-    if (
-      !Number.isFinite(from) ||
-      !Number.isFinite(to) ||
-      to <= from ||
-      (maxDays !== undefined && to - from > maxDays * 86400000)
-    )
-      throw new Error(`请选择不超过${maxDays}天的有效时间范围`);
-    query.from = new Date(from).toISOString();
-    query.to = new Date(to).toISOString();
-  }
-  return query;
-}

@@ -32,8 +32,8 @@ import { PageLoading } from "@/components/layout/loading-state";
 import {
   DataTable,
   type DataTableColumn,
-} from "@/components/canvas/runtime/components/account/list/data-table";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+} from "@/components/layout/data-table";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { useBatchOperation } from "@/components/governance/use-batch-operation";
 import { BatchDialog } from "@/components/governance/batch-dialog";

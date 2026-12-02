@@ -1,11 +1,15 @@
 "use client";
 
+import {
+  hasAssetFilters,
+  type AssetFilters,
+} from "@/components/assets/asset-collection";
 import { DEFAULT_PAGE_SIZE, nextPageCursor } from "@/lib/pagination";
 import { useEffect, useRef, useState } from "react";
 import { Download, ListChecks, Send, Star, Trash2, X } from "lucide-react";
-import { useBatchToolbarFocus } from "./use-batch-toolbar-focus";
+import { useBatchToolbarFocus } from "@/components/assets/use-batch-toolbar-focus";
 import { Toolbar } from "@/components/ui/toolbar";
-import { AssetToolbarButton } from "./asset-toolbar-button";
+import { HeaderActionButton } from "@/components/layout/header-action-button";
 import { PageToolbar } from "@/components/layout/page-toolbar";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -50,10 +54,8 @@ import {
 import { RequestError } from "@/lib/request";
 import { readErrorMessage } from "@/lib/read-error";
 import {
-  hasAssetFilters,
   historyFilterParams,
   requireGroupedPersonalHistory,
-  type AssetFilters,
   type AssetKind,
 } from "./asset-query";
 import {
@@ -68,7 +70,7 @@ import {
 } from "./history-results";
 import { HistoryResultCard } from "./history-result-card";
 import { HistoryPublicationDialog } from "./history-publication-dialog";
-import { assetActionFeedback } from "./asset-action-feedback";
+import { assetActionFeedback } from "@/components/assets/asset-action-feedback";
 import {
   downloadHistoryCards,
   type DocumentDownloadFormat,
@@ -573,7 +575,7 @@ export function PersonalHistoryList({
     </Toolbar>
   );
   const batchAction = (
-    <AssetToolbarButton
+    <HeaderActionButton
       ref={batchToolbar}
       label="批量操作"
       icon={ListChecks}

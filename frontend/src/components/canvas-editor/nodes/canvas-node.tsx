@@ -14,7 +14,7 @@ import {
 import type { CanvasColorTag } from "../lib/canvas-color-tags.ts";
 import { canvasTextBackground } from "../lib/canvas-text-background.ts";
 import { useBoundReferences } from "@/components/canvas/hooks/use-bound-references";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import type { CanvasMediaDimensions } from "../hooks/use-canvas-media-size.ts";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";

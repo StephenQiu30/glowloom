@@ -93,7 +93,7 @@ import {
   isImeComposing,
   isPlainEnterKey,
 } from "../../../lib/keyboard-event.ts";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import {
   documentForText,
   documentText,

@@ -138,7 +138,7 @@ it("主体页复用真实游标前后翻页，调整数量回到首屏", async (
     screen.getByRole("combobox", { name: "主体分页每页数量" }),
     { key: "ArrowDown" },
   );
-  fireEvent.click(await screen.findByRole("option", { name: "50" }));
+  fireEvent.click(await screen.findByRole("option", { name: "50 条" }));
   await waitFor(() =>
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({
       limit: 50,

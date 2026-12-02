@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { categories, featuredToolIds, type Tool } from "./catalog";
 import { ToolCover } from "./tool-cover";
+import "./tools-directory.css";
 
 const ToolImportDialog = dynamic(() =>
   import("./tool-import-dialog").then((module) => module.ToolImportDialog),
@@ -84,17 +85,13 @@ export function ToolsDirectory() {
       <div className="tool-directory">
         <TopAtmosphere scrollFade />
         <div className="tool-directory-content">
-          <h1 className="tool-directory-heading">创作所需 一应俱全</h1>
+          <h1 className="tool-directory-heading">AI 工具</h1>
           <Tabs value={active} onValueChange={setActive} className="gap-0">
             <div className="tool-directory-navigation">
               <div className="tool-directory-navigation-viewport">
-                <TabsList aria-label="分类" className="tool-directory-tabs">
+                <TabsList variant="line" aria-label="分类">
                   {tabs.map((name) => (
-                    <TabsTrigger
-                      key={name}
-                      value={name}
-                      className="tool-directory-tab"
-                    >
+                    <TabsTrigger key={name} value={name}>
                       {name}
                     </TabsTrigger>
                   ))}
@@ -102,11 +99,7 @@ export function ToolsDirectory() {
               </div>
             </div>
             {tabs.map((tab) => (
-              <TabsContent
-                key={tab}
-                value={tab}
-                className="tool-directory-panel"
-              >
+              <TabsContent key={tab} value={tab}>
                 {(tab === "全部"
                   ? allSections
                   : tab === "精选"
@@ -150,9 +143,7 @@ export function ToolsDirectory() {
                                   {tool.name}
                                 </CardTitle>
                                 {tool.badge ? (
-                                  <Badge className="tool-directory-new-badge">
-                                    {tool.badge}
-                                  </Badge>
+                                  <Badge variant="outline">{tool.badge}</Badge>
                                 ) : null}
                               </div>
                               <CardDescription

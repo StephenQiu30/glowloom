@@ -19,10 +19,8 @@ import {
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import {
-  DataPagination,
-  type PageSize,
-} from "@/components/media/data-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
+import type { PageSize } from "@/lib/pagination";
 
 import {
   Select,
@@ -346,14 +344,13 @@ export function ProjectList({
         />
       )}
       {(page || error) && (
-        <DataPagination
+        <ListPagination
+          mode="cursor"
           label="画布分页"
-          page={cursors.length}
+          current={cursors.length}
           pageSize={pageSize}
-          total={
-            page?.items.length === 0 && cursors.length === 1 ? 0 : undefined
-          }
-          hasNext={!!page?.next_cursor}
+
+          hasNextPage={!!page?.next_cursor}
           disabled={loading || !!operation}
           onPageChange={(target) => {
             setSelected([]);

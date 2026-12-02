@@ -4,7 +4,7 @@ import { usePageSelection } from "@/components/governance/use-page-selection";
 import { IconAction } from "@/components/ui/icon-action";
 import { Eye, RefreshCw } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { ListPagination } from "@/components/canvas/runtime/components/layout/workspace/list-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { useState, useRef } from "react";
 import {
   getDiagnosticLog,
@@ -35,16 +35,18 @@ import {
 
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import {
-  Filters,
-  dateFields,
   Loading,
   Metric,
   Panel,
   ReadState,
   CopyValue,
   useInsightIdentity,
-  type FilterField,
 } from "@/components/insights/shared";
+import {
+  TableFilters,
+  dateFields,
+  type FilterField,
+} from "@/components/governance/table-filters";
 import {
   numberValue,
   rateValue,
@@ -264,6 +266,7 @@ function Logs({
         ) : null
       ) : (
         <>
+          {checks.actions}
           <div className="min-w-0 shrink-0">
             {d.items.length ? (
               <div className="insights-table">
@@ -334,7 +337,6 @@ function Logs({
               />
             )}
           </div>
-          {checks.actions}
           <ListPagination
             label="诊断日志分页"
             mode="cursor"
@@ -391,7 +393,7 @@ function DiagnosticsContent() {
             aria-label="运行诊断工具栏"
             className="admin-toolbar"
           >
-            <Filters fields={fields} maxDays={7} onApply={setQuery} />
+            <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
             <SelectionToolbar>
               <IconAction
                 label="刷新"

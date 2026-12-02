@@ -29,7 +29,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 
 import { Ellipsis, Image as ImageIcon, Settings2 } from "lucide-react";
 import { useId, useMemo, type ReactNode } from "react";

@@ -1,9 +1,7 @@
 "use client";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import {
-  DataPagination,
-  type PageSize,
-} from "@/components/media/data-pagination";
+import { ListPagination } from "@/components/layout/list-pagination";
+import type { PageSize } from "@/lib/pagination";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ContentState } from "@/components/layout/content-state";
 import { Item, ItemGroup, ItemTitle } from "@/components/ui/item";
@@ -179,11 +177,12 @@ export function ProductionAssets({
                 ),
             )}
           </div>
-          <DataPagination
+          <ListPagination
+            mode="cursor"
             label="项目素材分页"
-            page={cursors.length}
+            current={cursors.length}
             pageSize={pageSize}
-            hasNext={Boolean(media.data?.next_cursor)}
+            hasNextPage={Boolean(media.data?.next_cursor)}
             disabled={media.isLoading}
             onPageChange={(next) => {
               if (next < cursors.length) setCursors(cursors.slice(0, -1));

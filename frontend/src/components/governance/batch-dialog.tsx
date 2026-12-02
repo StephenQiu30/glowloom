@@ -8,7 +8,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/utils";
+import { cn } from "cn";
 import {
   Dialog,
   DialogHeader,
@@ -21,7 +21,7 @@ import {
 import {
   DataTable,
   type DataTableColumn,
-} from "@/components/canvas/runtime/components/account/list/data-table";
+} from "@/components/layout/data-table";
 import type { BatchEntry, BatchStatus } from "./batch-execution";
 import type { useBatchOperation } from "./use-batch-operation";
 import {

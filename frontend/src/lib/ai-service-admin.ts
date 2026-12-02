@@ -1,7 +1,12 @@
-// eslint-disable-next-line no-restricted-syntax -- 新网关 MVP 经授权使用现有 request；生成目录保持只读。
-import { request } from "@/lib/request";
-
 import {
+  changeAiCredentialState,
+  getAiOnboarding,
+  prepareAiModel,
+  prepareAiRoute,
+  readAiConfiguration,
+  reconcileAiRequest,
+  rollbackAiOnboarding,
+  verifyAiOnboarding,
   prepareAiOnboarding,
   prepareAiOnboardingPreset,
   previewAiModelSale,
@@ -253,7 +258,7 @@ export type OnboardingReview = OnboardingSummary & {
   progress: { request_id: string; state: string }[];
 };
 
-export function isReadOnlyKeyCheck(plan: OnboardingReview["plan"]) {
+export function isReadOnlyKeyCheck(plan: Pick<API.OnboardingPlan, "method">) {
   return plan.method === "read_only_key" || plan.method === "ark_models";
 }
 
@@ -271,21 +276,37 @@ function preparedReview(
   project?: string,
   modelID?: string,
 ): OnboardingReview {
-  const validStates = modelID
-    ? ["prepared", "verifying", "active", "failed", "stale", "rolled_back"]
-    : ["prepared", "verifying", "active"];
-  const plan = result.plan as OnboardingReview["plan"] | undefined;
+  const review = requireOnboardingReview(result);
   requireValue(
-    uuid.test(result.id ?? "") &&
-      uuid.test(result.model_id ?? "") &&
-      (!modelID || result.model_id === modelID) &&
-      ((!modelID && result.state !== "prepared") ||
-        (uuid.test(result.scope_id ?? "") &&
-          (!scope || result.scope_id === scope) &&
-          (!project || result.project_id === project))) &&
+    (!modelID || review.model_id === modelID) &&
+      (Boolean(modelID) ||
+        ["prepared", "verifying", "active"].includes(review.state)) &&
+      ((!modelID && review.state !== "prepared") ||
+        (uuid.test(review.scope_id ?? "") &&
+          (!scope || review.scope_id === scope) &&
+          (!project || review.project_id === project))),
+    "接入计划响应无效",
+  );
+  return review;
+}
+
+function requireOnboardingReview(
+  result: API.OnboardingReview,
+): OnboardingReview {
+  const plan = result?.plan;
+  requireValue(
+    uuid.test(result?.id ?? "") &&
+      uuid.test(result?.model_id ?? "") &&
       Boolean(result.upstream_model) &&
-      validStates.includes(result.state ?? "") &&
-      plan !== undefined &&
+      [
+        "prepared",
+        "verifying",
+        "active",
+        "failed",
+        "stale",
+        "rolled_back",
+      ].includes(result.state ?? "") &&
+      plan != null &&
       integer(plan.credits ?? -1) &&
       integer(plan.purchase_micros ?? -1) &&
       Array.isArray(plan.probes) &&
@@ -306,7 +327,6 @@ export const arkEmbedding = {
   baseURL: "https://ark.cn-beijing.volces.com/api/v3",
 } as const;
 
-const prefix = "/api/ai/admin";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function requireValue(ok: boolean, message: string): asserts ok {
   if (!ok) throw new Error(message);
@@ -517,10 +537,9 @@ export function validateModel(
 export async function loadAiServiceConfiguration(
   signal?: AbortSignal,
 ): Promise<AiServiceConfiguration> {
-  const result = await request<AiServiceConfiguration>(
-    `${prefix}/configuration`,
-    { signal },
-  );
+  const result = (await readAiConfiguration({
+    signal,
+  })) as Partial<AiServiceConfiguration>;
   requireValue(
     result !== null && typeof result === "object",
     "AI 服务配置响应无效",
@@ -699,10 +718,7 @@ export async function prepareModel(
   modelID = crypto.randomUUID(),
 ) {
   const model = validateModel(value);
-  return request<void>(`${prefix}/models`, {
-    method: "POST",
-    data: { ...model, id: modelID },
-  });
+  return prepareAiModel({ ...model, id: modelID });
 }
 export type FirstModelDraft = {
   model: GatewayModel;
@@ -863,10 +879,7 @@ export async function prepareRoute(
     ...(mediaTests ? { media_tests: mediaTests } : {}),
   };
   if (!firstModel) {
-    return request<OnboardingReview>(`${prefix}/routes`, {
-      method: "POST",
-      data: body,
-    });
+    return requireOnboardingReview(await prepareAiRoute(body));
   }
   const { model, expectedSnapshot, overrideBase } = firstModel;
   requireValue(model.id === route.model_id, "渠道与模型版本不一致");
@@ -889,34 +902,31 @@ export async function prepareRoute(
   return preparedReview(result, scope, project, model.id);
 }
 
-export function loadOnboarding(candidate: string, signal?: AbortSignal) {
-  id(candidate);
-  return request<OnboardingReview>(`${prefix}/onboarding/${candidate}`, {
-    signal,
-  });
+export async function loadOnboarding(candidate: string, signal?: AbortSignal) {
+  return requireOnboardingReview(
+    await getAiOnboarding({ id: id(candidate) }, { signal }),
+  );
 }
 
-export function verifyOnboarding(
+export async function verifyOnboarding(
   review: OnboardingReview,
   key: string,
   confirmTrial: boolean,
 ) {
-  id(review.id);
-  return request<OnboardingReview>(`${prefix}/onboarding/${review.id}/verify`, {
-    method: "POST",
-    data: {
-      key,
-      purchase_micros: review.plan.purchase_micros,
-      ...(confirmTrial ? { confirm_trial: true } : {}),
-    },
-  });
+  return requireOnboardingReview(
+    await verifyAiOnboarding(
+      { id: id(review.id) },
+      {
+        key,
+        purchase_micros: review.plan.purchase_micros,
+        ...(confirmTrial ? { confirm_trial: true } : {}),
+      },
+    ),
+  );
 }
 
 export function rollbackOnboarding(candidate: string) {
-  id(candidate);
-  return request<void>(`${prefix}/onboarding/${candidate}/rollback`, {
-    method: "POST",
-  });
+  return rollbackAiOnboarding({ id: id(candidate) });
 }
 export async function setCredentialState(
   credential: string,
@@ -927,10 +937,7 @@ export async function setCredentialState(
     ["active", "draining", "revoked"].includes(state),
     "凭据状态无效",
   );
-  return request<void>(`${prefix}/credentials/${credential}`, {
-    method: "PUT",
-    data: { state },
-  });
+  return changeAiCredentialState({ id: credential }, { state });
 }
 export async function submitCreditGrant(input: API.CreditGrantInput) {
   id(input.scope_id);
@@ -991,7 +998,7 @@ export async function reconcileGateway(value: {
       "用量须为有效整数，缓存用量不能超过输入用量",
     );
   }
-  return request(`${prefix}/reconciliations`, { method: "POST", data: value });
+  return reconcileAiRequest(value);
 }
 
 export type SaleUsage = {
