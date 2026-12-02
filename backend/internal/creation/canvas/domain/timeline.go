@@ -34,6 +34,7 @@ type TimelineTrack struct {
 
 // TimelineClip addresses project-owned media by identity, never by object URL.
 type TimelineClip struct {
+	AssetSHA256      string        `json:"asset_sha256,omitempty"`
 	ID               uuid.UUID     `json:"id"`
 	TrackID          uuid.UUID     `json:"track_id"`
 	Kind             string        `json:"kind"`
@@ -71,6 +72,8 @@ const MaxTimelineDurationMS int64 = 24 * 60 * 60 * 1000
 
 // MinTimelineClipDurationMS is the minimum clip and playable source duration.
 const MinTimelineClipDurationMS int64 = 100
+
+var timelineContentHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 var subtitleColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
@@ -123,6 +126,9 @@ func validTimeline(c TimelineConfig) bool {
 				return false
 			}
 		} else if clip.NodeID == nil && clip.AssetID == nil {
+			return false
+		}
+		if clip.AssetSHA256 != "" && (clip.AssetID == nil || !timelineContentHash.MatchString(clip.AssetSHA256)) {
 			return false
 		}
 		if clip.Crop != nil && !validTimelineCrop(*clip.Crop, clip.Kind) {

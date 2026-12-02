@@ -44,10 +44,10 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 		return result, domain.ErrNotFound
 	}
 	shot := draftShotID(node)
-	command := uuid.NewSHA1(shot, []byte("canvas:prepare-video"))
+	command, videoID := shotVideoIDs(node)
 	result = app.ShotVideoDraft{
 		CanvasID: id, ShotID: shot, SourceNodeID: node,
-		VideoNodeID: uuid.NewSHA1(command, []byte("video")),
+		VideoNodeID: videoID,
 	}
 	actor := app.Principal(target)
 	store := canvasStore(b.db)
@@ -114,6 +114,11 @@ func (b *Boundary) PrepareShotVideo(ctx context.Context, a domain.Authority, nod
 		return result, nil
 	}
 	return result, domain.ErrConflict
+}
+
+func shotVideoIDs(node uuid.UUID) (uuid.UUID, uuid.UUID) {
+	command := uuid.NewSHA1(draftShotID(node), []byte("canvas:prepare-video"))
+	return command, uuid.NewSHA1(command, []byte("video"))
 }
 
 func shotVideoOperations(source graph.Node, target app.ShotVideoDraft) ([]graph.Operation, error) {

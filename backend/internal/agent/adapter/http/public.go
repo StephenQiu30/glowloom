@@ -37,6 +37,7 @@ type Runtime interface {
 
 // PublicHandler serves private Agent conversations under current business authority.
 type PublicHandler struct {
+	sceneTimeline     func(context.Context, domain.Authority, string) (app.SceneTimeline, error)
 	shotVideo         func(context.Context, domain.Authority, uuid.UUID) (app.ShotVideoDraft, error)
 	shotField         func(context.Context, domain.Authority, uuid.UUID, string) (app.ShotFieldDecision, error)
 	evidenceCurrent   func(context.Context, domain.Scope, uuid.UUID, uuid.UUID) (bool, error)
@@ -94,6 +95,8 @@ func (h *PublicHandler) Register(g *gin.RouterGroup) {
 			c.AbortWithStatusJSON(503, gin.H{"code": "agent_busy"})
 		}
 	})
+	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline", h.GetSceneTimeline)
+	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/scene-timeline", h.CreateSceneTimeline)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-drafts/:node/video", h.PrepareShotVideo)
 	g.GET("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.GetShotField)
 	g.POST("/projects/:pid/agent/sessions/:sid/runs/:rid/shot-fields/:proposal", h.DecideShotField)

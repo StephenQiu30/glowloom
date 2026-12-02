@@ -88,7 +88,7 @@ func FreezeInputs(config canvasdomain.TimelineConfig, assets []mediadomain.Media
 			continue
 		}
 		asset, ok := byID[*clip.AssetID]
-		if !ok || string(asset.Kind) != clip.Kind {
+		if !ok || string(asset.Kind) != clip.Kind || (clip.AssetSHA256 != "" && clip.AssetSHA256 != *asset.SHA256) {
 			return domain.FrozenExport{}, ErrInvalidExport
 		}
 		if clip.Kind == "video" || clip.Kind == "audio" {

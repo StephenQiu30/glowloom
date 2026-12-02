@@ -944,6 +944,15 @@ declare namespace API {
     sid: string;
   };
 
+  type createAgentSceneTimelineParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 分镜交付运行UUID */
+    rid: string;
+  };
+
   type createAgentSessionParams = {
     /** 项目UUID */
     pid: string;
@@ -2425,6 +2434,15 @@ declare namespace API {
     /** 会话UUID */
     sid: string;
     /** 运行UUID */
+    rid: string;
+  };
+
+  type getAgentSceneTimelineParams = {
+    /** 项目UUID */
+    pid: string;
+    /** 会话UUID */
+    sid: string;
+    /** 分镜交付运行UUID */
     rid: string;
   };
 
@@ -6118,6 +6136,29 @@ declare namespace API {
     start?: number;
   };
 
+  type SceneTimeline = {
+    aspect_ratio?: string;
+    canvas_id?: string;
+    digest?: string;
+    fps?: number;
+    shots?: SceneTimelineShot[];
+    timeline_node_id?: string;
+  };
+
+  type SceneTimelineChoice = {
+    digest: string;
+  };
+
+  type SceneTimelineShot = {
+    asset_id?: string;
+    duration_ms?: number;
+    node_id?: string;
+    revision?: number;
+    sha256?: string;
+    status?: string;
+    title?: string;
+  };
+
   type searchAiCreditRecipientsParams = {
     /** 名称或账号 */
     q?: string;
@@ -7173,6 +7214,7 @@ declare namespace API {
 
   type TimelineClip = {
     asset_id?: string | null;
+    asset_sha256?: string;
     crop?: TimelineCrop | null;
     duration_ms?: number;
     fade_in_ms?: number;

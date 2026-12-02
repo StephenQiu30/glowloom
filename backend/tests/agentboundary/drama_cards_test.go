@@ -12,6 +12,7 @@ import (
 
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
+	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	agentwire "github.com/StephenQiu30/glowloom-server/backend/internal/app/agent"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
@@ -21,6 +22,9 @@ import (
 	canvasdomain "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
 	prompt "github.com/StephenQiu30/glowloom-server/backend/internal/creation/prompt/domain"
 	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
+	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
+	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
+	tool "github.com/StephenQiu30/glowloom-server/backend/internal/media/mediatool/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/agentfixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/canvasfixture"
@@ -29,6 +33,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 // Exercises the distributed catalog, public admission, Pi, MCP and a real short-drama Yjs document.
@@ -95,7 +100,7 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	router := gin.New()
 	api := router.Group("/api", func(c *gin.Context) { c.Set("principal", actor) })
 	scope := domain.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}
-	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
+	agenthttp.NewPublicHandler(boundary.Store, boundary.Store, runtime).WithSceneTimeline(boundary.SceneTimeline).WithShotVideo(boundary.PrepareShotVideo).WithShotFields(boundary.ShotFieldDecision).WithCanvasAccess(boundary.CheckCanvas).WithConversationInputs(fixtureInputs{scope: scope}).Register(api)
 	agenthttp.RegisterSkillManagement(api, boundary.Store, runtime.ListBuiltinSkills)
 	storageConfig := storagefixture.Configuration(t, sceneStorageEndpoint, sceneStorageBucket)
 	storageConfig.Profiles[sceneStorageProfile] = storageConfig.Profiles[storageConfig.DefaultWriteProfile]
@@ -188,7 +193,9 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	selection["revision"] = written["content_revision"]
 	submit("canvas-selection-review", "", "failed")
 	require.EqualValues(t, 1, reviews.Load())
-	ownerStore := pgcanvas.NewScopedStore(db, nil, mediawire.NewWorkerCanvasProjectAccess)
+	ownerStore := pgcanvas.NewScopedStore(db, func(tx *gorm.DB) canvas.MediaReader {
+		return mediawire.LegacyAssetReader(media.NewAssetQuery(pgmedia.NewScopedStore(tx, mediawire.NewMediaWorkerScopeAccess)))
+	}, mediawire.NewWorkerCanvasProjectAccess)
 	second := uuid.MustParse(nodes[1].(map[string]any)["node_id"].(string))
 	require.NotEmpty(t, nodes[1].(map[string]any)["shot_id"])
 	currentSelection := func() {
@@ -313,4 +320,116 @@ func TestPublicShippedSceneCards(t *testing.T) {
 	}
 	require.NoError(t, env.db.Raw("SELECT count(*) FROM ai.request r JOIN ai.hold h ON h.request_id=r.id JOIN ai.job j ON j.request_id=r.id WHERE r.project_id=? AND r.id=?", project, quote.OperationID).Scan(&counts.Requests).Error)
 	require.EqualValues(t, 1, counts.Requests)
+
+	t.Run("三镜按交付镜序组装并保留作者剪辑", func(t *testing.T) {
+		path := endpoint + "/" + first.RootRunId + "/scene-timeline"
+		requestJSON(t, client, "GET", endpoint+"/"+selected.RootRunId+"/scene-timeline", nil, nil, 404)
+		read := func() agentapp.SceneTimeline {
+			var p agentapp.SceneTimeline
+			decode(t, requestJSON(t, client, "GET", path, nil, nil, 200), &p)
+			return p
+		}
+		initial := read()
+		require.Len(t, initial.Shots, 3)
+		require.Equal(t, "not_adopted", initial.Shots[1].Status)
+		require.Equal(t, "missing_video", initial.Shots[0].Status)
+		require.Empty(t, initial.Digest)
+		requestJSON(t, client, "POST", path, map[string]string{"digest": strings.Repeat("0", 64)}, nil, 409)
+		paths := map[uuid.UUID]string{}
+		videos := make([]uuid.UUID, 3)
+		assetIDs := make([]uuid.UUID, 3)
+		durations := []int64{1200, 800, 1500}
+		adopt := func(index int, revision string) {
+			id := videos[index]
+			var config map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(readConfig(id), &config))
+			var editor canvasdomain.EditorConfig
+			require.NoError(t, json.Unmarshal(config["editor"], &editor))
+			empty := len(editor.Files) == 0
+			editor.Parameters.Mode = "MANUAL"
+			editor.Files = []canvasdomain.EditorFileReference{{Purpose: "CONTENT", FileID: assetIDs[index], Version: revision, ReferenceKey: "file-" + assetIDs[index].String()}}
+			op := canvasfixture.Field(id, []string{"config", "editor"}, editor)
+			op.ExpectedExists, op.Expected = &present, config["editor"]
+			ops := []canvasdomain.Operation{op}
+			if empty {
+				ops = append(ops, canvasdomain.Operation{Type: "replace_media", NodeID: id, ExpectedMediaRef: &canvasdomain.MediaRef{Empty: true}, NewMediaRef: &canvasdomain.MediaRef{AssetID: assetIDs[index]}})
+			}
+			_, err := edit.Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: ops})
+			require.NoError(t, err)
+		}
+		// Adopt the middle take first, using the actual Yjs editor field and approved
+		// project media. The three color videos are generated locally.
+		for _, i := range []int{1, 0, 2} {
+			shot := initial.Shots[i]
+			var draft agentapp.ShotVideoDraft
+			decode(t, requestJSON(t, client, "POST", endpoint+"/"+first.RootRunId+"/shot-drafts/"+shot.NodeID.String()+"/video", nil, nil, 200), &draft)
+			videos[i] = draft.VideoNodeID
+			assetIDs[i] = uuid.New()
+			loc := uuid.New()
+			file, sum, size := sceneColorClip(t, []string{"red", "lime", "blue"}[i], durations[i])
+			paths[assetIDs[i]] = file
+			key := "projects/" + project.String() + "/video/2026/12/" + assetIDs[i].String() + ".mp4"
+			require.NoError(t, env.db.Exec(`INSERT INTO media.object_location(id,profile_id,bucket,object_key,state,byte_size,sha256,mime_type) VALUES(?,?,?,?,'accepted',?,?,'video/mp4')`, loc, sceneStorageProfile, sceneStorageBucket, key, size, sum).Error)
+			require.NoError(t, env.db.Exec(`INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,file_name,mime_type,byte_size,sha256,moderation_status,duration_ms,width,height,fps) VALUES(?,?,'video','upload','ready',?,?,'shot.mp4','video/mp4',?,?,'passed',?,64,64,50)`, assetIDs[i], project, key, loc, size, sum, durations[i]).Error)
+			adopt(i, "1")
+			if i == 1 {
+				p := read()
+				require.Equal(t, "ready", p.Shots[1].Status)
+				require.Empty(t, p.Digest)
+			}
+		}
+		ready := read()
+		require.NotEmpty(t, ready.Digest)
+		// A catalog revision changed after preview. The old decision cannot write.
+		require.NoError(t, env.db.Exec(`UPDATE media.media_asset SET revision=revision+1 WHERE id=?`, assetIDs[1]).Error)
+		requestJSON(t, client, "POST", path, map[string]string{"digest": ready.Digest}, nil, 409)
+		stale := read()
+		require.Equal(t, "stale_asset", stale.Shots[1].Status)
+		require.Empty(t, stale.Digest)
+		adopt(1, "2")
+		current := read()
+		require.NotEmpty(t, current.Digest)
+		require.NotEqual(t, ready.Digest, current.Digest)
+		var made agentapp.SceneTimeline
+		decode(t, requestJSON(t, client, "POST", path, map[string]string{"digest": current.Digest}, nil, 200), &made)
+		require.NotNil(t, made.TimelineNodeID)
+		readCut := func() canvasdomain.TimelineConfig {
+			var config canvasdomain.NodeConfig
+			require.NoError(t, json.Unmarshal(readConfig(*made.TimelineNodeID), &config))
+			require.NotNil(t, config.Timeline)
+			return *config.Timeline
+		}
+		cut := readCut()
+		require.NoError(t, cut.Validate())
+		require.Equal(t, 24, cut.FPS)
+		require.Len(t, cut.Clips, 3)
+		var start int64
+		for i, clip := range cut.Clips {
+			require.Equal(t, assetIDs[i], *clip.AssetID)
+			require.Nil(t, clip.NodeID)
+			require.Equal(t, current.Shots[i].SHA256, clip.AssetSHA256)
+			require.Equal(t, initial.Shots[i].Title, clip.Title)
+			require.Equal(t, start, clip.StartMS)
+			require.Equal(t, durations[i], clip.DurationMS)
+			start += clip.DurationMS
+		}
+		// A manual trim persists when the original or its retried run reopens it.
+		trimmed := cut
+		trimmed.Clips[1].DurationMS = 600
+		op := canvasfixture.Field(*made.TimelineNodeID, []string{"config", "timeline"}, map[string]any{"timeline": trimmed})
+		op.ExpectedExists, op.Expected = &present, readConfig(*made.TimelineNodeID)
+		_, err = edit.Edit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: []canvasdomain.Operation{op}})
+		require.NoError(t, err)
+		for _, root := range []string{first.RootRunId, retry.RootRunId} {
+			var again agentapp.SceneTimeline
+			decode(t, requestJSON(t, client, "POST", endpoint+"/"+root+"/scene-timeline", map[string]string{"digest": current.Digest}, nil, 200), &again)
+			require.Equal(t, made.TimelineNodeID, again.TimelineNodeID)
+		}
+		require.EqualValues(t, 600, readCut().Clips[1].DurationMS)
+		state, err := ownerStore.LoadYjs(t.Context(), actor, doc.ID)
+		require.NoError(t, err)
+		checkSceneExports(t, db, actor, project, tool.Source{CanvasID: doc.ID, NodeID: *made.TimelineNodeID, Revision: state.CommandDocument.Revision}, paths)
+		require.NoError(t, env.db.Raw(`SELECT count(*) FROM canvas.node WHERE document_id=? AND node_type='timeline' AND NOT is_delete`, doc.ID).Scan(&count).Error)
+		require.EqualValues(t, 1, count)
+	})
 }

@@ -232,6 +232,45 @@ export async function getAgentMessage(
   );
 }
 
+/** 核对本场三镜素材 GET /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline */
+export async function getAgentSceneTimeline(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAgentSceneTimelineParams,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.SceneTimeline>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline`,
+    {
+      method: "GET",
+      params: { ...queryParams },
+      ...(options || {}),
+    },
+  );
+}
+
+/** 按已核对的三镜素材创建时间线 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline */
+export async function createAgentSceneTimeline(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.createAgentSceneTimelineParams,
+  body: API.SceneTimelineChoice,
+  options?: RequestOptions,
+) {
+  const { pid: param0, sid: param1, rid: param2, ...queryParams } = params;
+  return request<API.SceneTimeline>(
+    `/api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/scene-timeline`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      params: { ...queryParams },
+      data: body,
+      ...(options || {}),
+    },
+  );
+}
+
 /** 准备或重开分镜的视频生成草稿 POST /api/projects/${param0}/agent/sessions/${param1}/runs/${param2}/shot-drafts/${param3}/video */
 export async function prepareAgentShotVideo(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

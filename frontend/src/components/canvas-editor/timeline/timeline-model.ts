@@ -3,11 +3,14 @@ import { isTimelineAspectRatio } from "./timeline-aspect-ratio.ts";
 
 export type TimelineTrack = Required<API.TimelineTrack>;
 export type TimelineClip = Required<
-  Omit<API.TimelineClip, "asset_id" | "node_id" | "source_duration_ms" | "crop">
+  Omit<
+    API.TimelineClip,
+    "asset_id" | "asset_sha256" | "node_id" | "source_duration_ms" | "crop"
+  >
 > &
   Pick<
     API.TimelineClip,
-    "asset_id" | "node_id" | "source_duration_ms" | "crop"
+    "asset_id" | "asset_sha256" | "node_id" | "source_duration_ms" | "crop"
   >;
 export type Timeline = Required<
   Omit<API.TimelineConfig, "tracks" | "clips" | "subtitle_style">
@@ -125,6 +128,8 @@ export function readTimeline(
     } else if (!isProjectID(clip.asset_id) && !isProjectID(clip.node_id))
       return invalid();
     if (
+      (clip.asset_sha256 !== undefined &&
+        (!clip.asset_id || !/^[0-9a-f]{64}$/.test(clip.asset_sha256))) ||
       (clip.asset_id && !isProjectID(clip.asset_id)) ||
       (clip.node_id && !isProjectID(clip.node_id))
     )

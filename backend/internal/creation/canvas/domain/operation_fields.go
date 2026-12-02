@@ -61,7 +61,7 @@ var operationFields = map[string]fieldPolicy{
 	"config.timeline.clips.@.volume":                               {kind: "set"},
 	"config.timeline.clips.@.text":                                 {kind: "text"},
 	"config.timeline.clips.@.time":                                 {kind: "set", group: []string{"track_id", "start_ms", "duration_ms", "source_start_ms", "source_duration_ms", "fade_in_ms", "fade_out_ms"}, context: "config.timeline.clips.@.source"},
-	"config.timeline.clips.@.source":                               {kind: "set", group: []string{"node_id", "asset_id"}, cas: true},
+	"config.timeline.clips.@.source":                               {kind: "set", group: []string{"node_id", "asset_id", "asset_sha256"}, cas: true},
 	"config.timeline.clips.@.crop":                                 {kind: "set", group: []string{"crop"}, optional: true, context: "config.timeline.clips.@.source"},
 	"config.timeline.subtitle_style.font_size":                     {kind: "set"},
 	"config.timeline.subtitle_style.color":                         {kind: "set"},
