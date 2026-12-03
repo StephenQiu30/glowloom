@@ -215,6 +215,86 @@ func validatePins(tx *gorm.DB, scope domain.Scope, pins []domain.SkillPin) error
 	return nil
 }
 
+// ListPublishedCatalogSkills returns enabled, non-revoked builtin, marketplace,
+// and project-scoped Skill versions with full body/resources for AgentBusiness gRPC discovery.
+func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.UUID, entry string) ([]domain.PublishedSkillRecord, error) {
+	type rawRow struct {
+		SkillID      uuid.UUID
+		Name         string
+		Version      string
+		Description  string
+		ResourceHash string
+		SourceKind   string
+		Enabled      bool
+		Body         string
+		Resources    []byte
+		Metadata     []byte
+	}
+	var rows []rawRow
+	var err error
+	if projectID != uuid.Nil {
+		err = s.db.WithContext(ctx).Raw(`
+			SELECT skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata
+			FROM agent_business.skill_version
+			WHERE enabled = true
+			  AND revoked_at IS NULL
+			  AND (source_kind IN ('builtin', 'marketplace') OR project_id = ?)
+			ORDER BY name, version DESC, skill_id
+			LIMIT 200
+		`, projectID).Scan(&rows).Error
+	} else {
+		err = s.db.WithContext(ctx).Raw(`
+			SELECT skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata
+			FROM agent_business.skill_version
+			WHERE enabled = true
+			  AND revoked_at IS NULL
+			  AND source_kind IN ('builtin', 'marketplace')
+			ORDER BY name, version DESC, skill_id
+			LIMIT 200
+		`).Scan(&rows).Error
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.PublishedSkillRecord, 0, len(rows))
+	for _, row := range rows {
+		if entry != "" && len(row.Metadata) > 0 {
+			var meta struct {
+				Entries []string `json:"entries"`
+			}
+			if json.Unmarshal(row.Metadata, &meta) == nil && len(meta.Entries) > 0 {
+				matched := false
+				for _, e := range meta.Entries {
+					if e == entry {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+			}
+		}
+		var resources map[string][]byte
+		if len(row.Resources) > 0 {
+			_ = json.Unmarshal(row.Resources, &resources)
+		}
+		out = append(out, domain.PublishedSkillRecord{
+			SkillID:      row.SkillID,
+			Name:         row.Name,
+			Version:      row.Version,
+			Description:  row.Description,
+			ResourceHash: row.ResourceHash,
+			SourceKind:   row.SourceKind,
+			Enabled:      row.Enabled,
+			Body:         row.Body,
+			Resources:    resources,
+			MetadataJSON: row.Metadata,
+		})
+	}
+	return out, nil
+}
+
 // ValidatePinnedSkills retains active version locks through model dispatch
 // admission, so disabling a previously loaded Skill cannot open another action.
 func ValidatePinnedSkills(tx *gorm.DB, run uuid.UUID, scope domain.Scope) error {

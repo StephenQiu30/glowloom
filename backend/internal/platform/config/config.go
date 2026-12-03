@@ -27,6 +27,7 @@ type Config struct {
 	AgentServiceToken              string
 	AgentVideoMeteringEnabled      bool
 	AgentBusinessToken             string
+	AgentBusinessGRPCAddr          string
 	CanvasRuntimeURL               string
 	CanvasRuntimeToken             string
 	CodexBinary                    string
@@ -132,6 +133,7 @@ func Load() (Config, error) {
 		AgentServiceToken:              strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_SERVICE_TOKEN")),
 		AgentVideoMeteringEnabled:      v.GetBool("GLOWLOOM_AGENT_VIDEO_METERING_ENABLED"),
 		AgentBusinessToken:             strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_TOKEN")),
+		AgentBusinessGRPCAddr:          strings.TrimSpace(v.GetString("GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR")),
 		CanvasRuntimeURL:               strings.TrimSpace(v.GetString("GLOWLOOM_CANVAS_RUNTIME_URL")),
 		CanvasRuntimeToken:             v.GetString("GLOWLOOM_COLLAB_RUNTIME_TOKEN"),
 		CodexBinary:                    strings.TrimSpace(v.GetString("GLOWLOOM_CODEX_BINARY")),

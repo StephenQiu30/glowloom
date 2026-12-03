@@ -78,10 +78,22 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 			version = "builtin"
 		}
 		skills = append(skills, domain.SkillVersion{
-			SkillID:     uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
-			BuiltinName: skill.Name, Name: skill.Title, Description: skill.Description,
-			PreviewImage: skill.GetPreviewImage(), GenerationKind: skill.GetGenerationKind(),
-			Version: version, DomainKind: skill.DomainKind, ResourceHash: skill.Digest, Enabled: true,
+			SkillID:         uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
+			BuiltinName:     skill.Name,
+			Name:            skill.Title,
+			Description:     skill.Description,
+			PreviewImage:    skill.GetPreviewImage(),
+			GenerationKind:  skill.GetGenerationKind(),
+			Version:         version,
+			ResourceHash:    skill.Digest,
+			Enabled:         true,
+			Scope:           skill.GetScope(),
+			DeliveryKind:    skill.GetDeliveryKind(),
+			DeliveryKinds:   skill.GetDeliveryKinds(),
+			Entries:         skill.GetEntries(),
+			Role:            skill.GetRole(),
+			ReasoningEffort: skill.GetReasoningEffort(),
+			SourceKind:      skill.GetSourceKind(),
 		})
 	}
 	return skills, nil

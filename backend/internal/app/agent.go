@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"net"
+	"sync"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
 
@@ -15,6 +17,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	agentgrpc "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/grpc"
 	agenthttp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/http"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
 	agentapp "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
@@ -25,9 +28,9 @@ import (
 
 // AgentBoundaryOptions contains only current process boundary configuration.
 type AgentBoundaryOptions struct {
-	Gateway                             *aigateway.Runtime
-	SourceObjects                       script.PrivateObjects
-	Origin, ServiceToken, BusinessToken string
+	Gateway                                               *aigateway.Runtime
+	SourceObjects                                         script.PrivateObjects
+	Origin, ServiceToken, BusinessToken, BusinessGRPCAddr string
 	Model                               agentapp.ModelCapability
 	ModelRecover                        agentapp.RecoverCapability
 	CanvasRuntime                       canvas.YjsCommandRuntime
@@ -82,15 +85,50 @@ func registerAgentBoundary(router *gin.Engine, protected *gin.RouterGroup, datab
 		builtinSkills = runtime.ListBuiltinSkills
 	}
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
-	if runtime == nil {
+	var businessLis net.Listener
+	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
+		var err error
+		businessLis, err = net.Listen("tcp", options.BusinessGRPCAddr)
+		if err != nil {
+			return nil, fmt.Errorf("listen agent business grpc %s: %w", options.BusinessGRPCAddr, err)
+		}
+	}
+	if runtime == nil && businessLis == nil {
 		return nil, nil
 	}
 	return func(ctx context.Context) {
-		runtime.DeliverControls(ctx, boundary.Store, func(err error) {
-			if logger != nil {
-				logger.Warn("Agent control delivery pending", zap.Error(err))
-			}
-		})
+		var wg sync.WaitGroup
+		if runtime != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				runtime.DeliverControls(ctx, boundary.Store, func(err error) {
+					if logger != nil {
+						logger.Warn("Agent control delivery pending", zap.Error(err))
+					}
+				})
+			}()
+		}
+		if businessLis != nil {
+			grpcSrv := agentgrpc.NewServer(boundary.Store, options.BusinessToken)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if logger != nil {
+					logger.Info("agent business gRPC listening", zap.String("addr", businessLis.Addr().String()))
+				}
+				if err := grpcSrv.Serve(businessLis); err != nil && logger != nil {
+					logger.Warn("agent business gRPC stopped", zap.Error(err))
+				}
+			}()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-ctx.Done()
+				grpcSrv.GracefulStop()
+			}()
+		}
+		wg.Wait()
 	}, nil
 }
 

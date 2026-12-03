@@ -15,16 +15,37 @@ type SkillInput struct {
 
 // SkillVersion is the safe metadata projection of an immutable skill version.
 type SkillVersion struct {
-	SkillID        uuid.UUID `json:"skill_id"`
-	Name           string    `json:"name"`
-	Version        string    `json:"version"`
-	Description    string    `json:"description"`
-	ResourceHash   string    `json:"resource_hash"`
-	Enabled        bool      `json:"enabled"`
-	BuiltinName    string    `json:"builtin_name,omitempty"`
-	GenerationKind string    `json:"generation_kind,omitempty" gorm:"-"`
-	PreviewImage   string    `json:"preview_image,omitempty" gorm:"-"`
-	DomainKind     string    `json:"domain_kind,omitempty" gorm:"-"`
+	SkillID         uuid.UUID `json:"skill_id"`
+	Name            string    `json:"name"`
+	Version         string    `json:"version"`
+	Description     string    `json:"description"`
+	ResourceHash    string    `json:"resource_hash"`
+	Enabled         bool      `json:"enabled"`
+	BuiltinName     string    `json:"builtin_name,omitempty"`
+	GenerationKind  string    `json:"generation_kind,omitempty" gorm:"-"`
+	PreviewImage    string    `json:"preview_image,omitempty" gorm:"-"`
+	Scope           string    `json:"scope,omitempty" gorm:"-"`
+	DeliveryKind    string    `json:"delivery_kind,omitempty" gorm:"-"`
+	DeliveryKinds   []string  `json:"delivery_kinds,omitempty" gorm:"-"`
+	Entries         []string  `json:"entries,omitempty" gorm:"-"`
+	Role            string    `json:"role,omitempty" gorm:"-"`
+	ReasoningEffort string    `json:"reasoning_effort,omitempty" gorm:"-"`
+	SourceKind      string    `json:"source_kind,omitempty"`
+}
+
+// PublishedSkillRecord is the complete immutable Skill version stored in PostgreSQL
+// for serving AgentBusiness.ListProjectSkills over gRPC.
+type PublishedSkillRecord struct {
+	SkillID      uuid.UUID
+	Name         string
+	Version      string
+	Description  string
+	ResourceHash string
+	SourceKind   string
+	Enabled      bool
+	Body         string
+	Resources    map[string][]byte
+	MetadataJSON []byte
 }
 
 // SkillContent contains a pinned skill resource and its version metadata.

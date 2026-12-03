@@ -311,7 +311,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		return nil, fmt.Errorf("configure agent model gateway: %w", err)
 	}
 	documentExtractor := scriptwire.NewSourceExtractor()
-	deliverAgentControls, err := registerAgentBoundary(router, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger)
+	deliverAgentControls, err := registerAgentBoundary(router, protected, database, AgentBoundaryOptions{Gateway: gatewayRuntime, DocumentExtractor: documentExtractor, Origin: cfg.AgentOrigin, ServiceToken: cfg.AgentServiceToken, BusinessToken: cfg.AgentBusinessToken, BusinessGRPCAddr: cfg.AgentBusinessGRPCAddr, Model: agentModel, ModelRecover: agentRecover, MediaObjects: subjectObjects.Routed, SourceObjects: scriptobjects.NewRoutedStorage(registry, pgmedia.NewStorageRoutes(database)), CanvasRuntime: yjsruntime.New(cfg.CanvasRuntimeURL, cfg.CanvasRuntimeToken), CanvasNotify: live.Notify, CreditOperationSagaEnabled: cfg.CreditOperationSagaEnabled}, logger)
 	if err != nil {
 		return nil, fmt.Errorf("configure agent boundary: %w", err)
 	}

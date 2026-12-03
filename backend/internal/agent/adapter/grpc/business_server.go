@@ -1,0 +1,192 @@
+// Package grpc exposes the authenticated Go AgentBusiness gRPC server for
+// runtime Skill catalog discovery, pinned bundle loading, and health checks.
+package grpc
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	gogrpc "google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+)
+
+const maxBusinessGRPCBytes = 8 << 20
+
+// SkillCatalogStore provides published and pinned Skill bundles to AgentBusiness gRPC.
+type SkillCatalogStore interface {
+	ListPublishedCatalogSkills(ctx context.Context, projectID uuid.UUID, entry string) ([]domain.PublishedSkillRecord, error)
+	ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, version, hash, resource string) (domain.SkillContent, error)
+}
+
+// BusinessServer implements glowloom.agent.AgentBusinessServer over gRPC.
+type BusinessServer struct {
+	agentpb.UnimplementedAgentBusinessServer
+	skills SkillCatalogStore
+}
+
+// NewBusinessServer constructs an AgentBusiness gRPC handler.
+func NewBusinessServer(skills SkillCatalogStore) *BusinessServer {
+	return &BusinessServer{skills: skills}
+}
+
+// NewServer constructs an authenticated gRPC server hosting AgentBusiness.
+func NewServer(skills SkillCatalogStore, businessToken string) *gogrpc.Server {
+	srv := gogrpc.NewServer(
+		gogrpc.MaxRecvMsgSize(maxBusinessGRPCBytes),
+		gogrpc.MaxSendMsgSize(maxBusinessGRPCBytes),
+		gogrpc.UnaryInterceptor(businessAuthInterceptor(businessToken)),
+	)
+	agentpb.RegisterAgentBusinessServer(srv, NewBusinessServer(skills))
+	return srv
+}
+
+func businessAuthInterceptor(token string) gogrpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, _ *gogrpc.UnaryServerInfo, handler gogrpc.UnaryHandler) (any, error) {
+		if len(token) < 32 {
+			return nil, status.Error(codes.Unavailable, "agent business token unconfigured")
+		}
+		md, ok := metadata.FromIncomingContext(ctx)
+		if !ok {
+			return nil, status.Error(codes.Unauthenticated, "missing gRPC metadata")
+		}
+		authValues := md.Get("authorization")
+		audValues := md.Get("x-agent-audience")
+		if len(authValues) == 0 || len(audValues) == 0 {
+			return nil, status.Error(codes.Unauthenticated, "missing service credentials")
+		}
+		rawAuth := strings.TrimSpace(authValues[0])
+		if !strings.HasPrefix(rawAuth, "Bearer ") {
+			return nil, status.Error(codes.Unauthenticated, "invalid authorization scheme")
+		}
+		provided := strings.TrimPrefix(rawAuth, "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
+			return nil, status.Error(codes.Unauthenticated, "invalid service token")
+		}
+		if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(audValues[0])), []byte("agent-business")) != 1 {
+			return nil, status.Error(codes.PermissionDenied, "invalid service audience")
+		}
+		return handler(ctx, req)
+	}
+}
+
+// CheckHealth confirms the Go AgentBusiness gRPC boundary is serving.
+func (s *BusinessServer) CheckHealth(_ context.Context, _ *agentpb.HealthRequest) (*agentpb.HealthResponse, error) {
+	return &agentpb.HealthResponse{Status: "ok"}, nil
+}
+
+// ListProjectSkills returns enabled, non-revoked builtin, marketplace, and project Skills from PostgreSQL.
+func (s *BusinessServer) ListProjectSkills(ctx context.Context, req *agentpb.ListProjectSkillsRequest) (*agentpb.ListProjectSkillsResponse, error) {
+	if s.skills == nil {
+		return nil, status.Error(codes.Unavailable, "skill catalog store unavailable")
+	}
+	var projectID uuid.UUID
+	if raw := strings.TrimSpace(req.GetIdentity().GetProjectId()); raw != "" {
+		parsed, err := uuid.Parse(raw)
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "invalid project_id")
+		}
+		projectID = parsed
+	}
+	records, err := s.skills.ListPublishedCatalogSkills(ctx, projectID, strings.TrimSpace(req.GetEntry()))
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	out := make([]*agentpb.ProjectSkillEntry, 0, len(records))
+	for _, rec := range records {
+		title := rec.Name
+		if len(rec.MetadataJSON) > 0 {
+			var meta struct {
+				Title string `json:"title"`
+			}
+			if json.Unmarshal(rec.MetadataJSON, &meta) == nil && strings.TrimSpace(meta.Title) != "" {
+				title = strings.TrimSpace(meta.Title)
+			}
+		}
+		out = append(out, &agentpb.ProjectSkillEntry{
+			SkillId:      rec.SkillID.String(),
+			Name:         rec.Name,
+			Title:        title,
+			Description:  rec.Description,
+			Version:      rec.Version,
+			ResourceHash: rec.ResourceHash,
+			SourceKind:   rec.SourceKind,
+			Enabled:      rec.Enabled,
+			MetadataJson: rec.MetadataJSON,
+			Body:         rec.Body,
+			Resources:    rec.Resources,
+		})
+	}
+	return &agentpb.ListProjectSkillsResponse{Skills: out}, nil
+}
+
+// LoadSkillBundle loads one pinned Skill bundle authorized by an active execution grant.
+func (s *BusinessServer) LoadSkillBundle(ctx context.Context, req *agentpb.LoadSkillBundleRequest) (*agentpb.LoadSkillBundleResponse, error) {
+	if s.skills == nil {
+		return nil, status.Error(codes.Unavailable, "skill catalog store unavailable")
+	}
+	skillID, err := uuid.Parse(strings.TrimSpace(req.GetSkillId()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid skill_id")
+	}
+	rootRunID, err := uuid.Parse(strings.TrimSpace(req.GetRootRunId()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid root_run_id")
+	}
+	submissionID, err := uuid.Parse(strings.TrimSpace(req.GetSubmissionId()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid submission_id")
+	}
+	leaseUntil, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(req.GetLeaseUntil()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "invalid lease_until")
+	}
+	content, err := s.skills.ReadSkill(
+		ctx,
+		domain.Grant{
+			RootRunID:    rootRunID,
+			SubmissionID: submissionID,
+			ExpiresAt:    leaseUntil,
+		},
+		skillID,
+		req.GetVersion(),
+		req.GetResourceHash(),
+		"",
+	)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return &agentpb.LoadSkillBundleResponse{
+		SkillId:      content.SkillID.String(),
+		Version:      content.Version,
+		ResourceHash: content.ResourceHash,
+		Name:         content.Name,
+		Description:  content.Description,
+		Content:      content.Content,
+		Resources:    content.Resources,
+	}, nil
+}
+
+func mapDomainError(err error) error {
+	switch {
+	case errors.Is(err, domain.ErrInvalid):
+		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, domain.ErrNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, domain.ErrGrant):
+		return status.Error(codes.PermissionDenied, err.Error())
+	case errors.Is(err, domain.ErrConflict), errors.Is(err, domain.ErrBlocked):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	default:
+		return status.Error(codes.Internal, err.Error())
+	}
+}

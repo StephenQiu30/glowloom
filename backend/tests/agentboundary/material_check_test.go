@@ -147,7 +147,7 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 		decode(t, requestJSON(t, client, http.MethodGet, endpoint, nil, nil, http.StatusOK), &catalog)
 		for _, entry := range catalog {
 			if entry.BuiltinName == pin["id"] {
-				require.Equal(t, "expert", entry.DomainKind)
+				require.Equal(t, "continuity_reviewer", entry.Role)
 				require.Equal(t, pin["version"], entry.Version)
 				expertDigest = entry.ResourceHash
 			}

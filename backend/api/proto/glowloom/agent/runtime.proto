@@ -83,11 +83,13 @@ message ListBuiltinSkillsRequest {
 }
 
 message BuiltinSkill {
+  reserved 5;
+  reserved "domain_kind";
+
   string name = 1;
   string title = 2;
   string description = 3;
   string digest = 4;
-  string domain_kind = 5;
   string version = 6;
   string preview_image = 7;
   string generation_kind = 8;
@@ -97,6 +99,7 @@ message BuiltinSkill {
   string role = 12;
   string reasoning_effort = 13;
   string source_kind = 14;
+  repeated string delivery_kinds = 15;
 }
 
 message ListBuiltinSkillsResponse {
@@ -368,6 +371,8 @@ message ProjectSkillEntry {
   string source_kind = 7;
   bool enabled = 8;
   bytes metadata_json = 9;
+  string body = 10;
+  map<string, bytes> resources = 11;
 }
 
 message ListProjectSkillsResponse {
