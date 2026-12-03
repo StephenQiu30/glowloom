@@ -43,3 +43,27 @@ it("Escape关闭当前通知后仍有恢复操作", async () => {
     expect(document.querySelector('[data-slot="alert"]')).not.toBeNull(),
   );
 });
+
+it("菜单中的 Escape 留给菜单，焦点回到通知后依然可以关闭通知", async () => {
+  render(
+    <>
+      <div role="menu" aria-label="当前空间">
+        <button role="menuitem">个人空间</button>
+      </div>
+      <FeedbackNotice
+        message="邀请已更新"
+        action={{ label: "查看邀请", onClick: mockFn() }}
+      />
+    </>,
+  );
+  const close = await screen.findByRole("button", { name: "关闭提示" });
+  const item = screen.getByRole("menuitem", { name: "个人空间" });
+  item.focus();
+  expect(fireEvent.keyDown(item, { key: "Escape" })).toBe(true);
+  expect(document.querySelector('[data-slot="alert"]')).toBeNull();
+  close.focus();
+  fireEvent.keyDown(close, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="alert"]')).not.toBeNull(),
+  );
+});

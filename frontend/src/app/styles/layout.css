@@ -737,6 +737,10 @@
   gap: 4px;
   padding: 14px 12px 30px;
 }
+.sidebar-brand.sidebar-brand-with-space {
+  height: var(--layout-sidebar-collapsed);
+  padding-bottom: 0;
+}
 .sidebar-brand .sidebar-home {
   min-width: 0;
   padding: 0;

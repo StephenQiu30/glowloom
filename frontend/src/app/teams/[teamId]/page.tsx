@@ -9,7 +9,7 @@ export default async function Page({
   const { teamId } = await params;
   return (
     <PageLayout screen="teams">
-      <TeamPage id={teamId} />
+      <TeamPage key={teamId} id={teamId} />
     </PageLayout>
   );
 }

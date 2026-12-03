@@ -34,6 +34,18 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 
+import { SpaceSwitchGuards, type SpaceSwitchCheck } from "./space-switch-guard";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
 export const SpaceContext = createContext<{
   spaces: API.SpaceView[];
   selected: API.SpaceView | null;
@@ -68,6 +80,52 @@ export function SpaceProvider({
   const [error, setError] = useState("");
   const flight = useRef<AbortController | null>(null);
   const locked = useRef(false);
+  const [guards] = useState(() => new Set<SpaceSwitchCheck>());
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const confirmResult = useRef<((confirmed: boolean) => void) | null>(null);
+  const checking = useRef(false);
+  const actorGeneration = useRef(0);
+
+  function settleSwitch(confirmed: boolean) {
+    confirmResult.current?.(confirmed);
+    confirmResult.current = null;
+    setConfirmSwitch(false);
+  }
+
+  async function select(id: string) {
+    if (id === selected?.id || locked.current || checking.current) return;
+    checking.current = true;
+    const source = getCreationScope();
+    const actorAtStart = actorGeneration.current;
+    const stillCurrent = () =>
+      actorAtStart === actorGeneration.current && source === getCreationScope();
+    try {
+      let unsent = false;
+      for (const check of Array.from(guards)) {
+        const result = await check();
+        if (!stillCurrent()) return;
+        if (result === false) {
+          setNotice("请先确认当前编辑或生成状态，再切换空间。");
+          return;
+        }
+        if (result === "unsent") unsent = true;
+      }
+      if (!stillCurrent()) return;
+      if (
+        unsent &&
+        !(await new Promise<boolean>((resolve) => {
+          confirmResult.current = resolve;
+          setConfirmSwitch(true);
+        }))
+      )
+        return;
+      if (stillCurrent()) await load(id);
+    } catch (cause) {
+      setNotice(authErrorMessage(cause));
+    } finally {
+      checking.current = false;
+    }
+  }
   async function load(id?: string) {
     if (!session || locked.current) return;
     locked.current = true;
@@ -95,6 +153,7 @@ export function SpaceProvider({
         (selected &&
           (selected.role !== next.role || selected.writable !== next.writable))
       ) {
+        if (confirmResult.current) settleSwitch(false);
         setCreationScope(null);
         await clearPrivateResources();
         if (controller.signal.aborted) return;
@@ -125,6 +184,8 @@ export function SpaceProvider({
     });
     return () => {
       active = false;
+      actorGeneration.current += 1;
+      if (confirmResult.current) settleSwitch(false);
       flight.current?.abort();
       locked.current = false;
       setScopeSwitching(false);
@@ -145,10 +206,37 @@ export function SpaceProvider({
         pending,
         error,
         refresh: () => load(),
-        select: (id) => load(id),
+        select,
       }}
     >
-      {notice ? <FeedbackToast message={notice} tone="info" /> : null}
+      <AlertDialog
+        open={confirmSwitch}
+        onOpenChange={(open) => {
+          if (!open) settleSwitch(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>切换空间？</AlertDialogTitle>
+            <AlertDialogDescription>
+              切换后，当前空间尚未发送的输入会被清除。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续编辑</AlertDialogCancel>
+            <AlertDialogAction onClick={() => settleSwitch(true)}>
+              切换空间
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {notice ? (
+        <FeedbackToast
+          message={notice}
+          tone="info"
+          onDismiss={() => setNotice("")}
+        />
+      ) : null}
       {error ? (
         <FeedbackToast
           message={error}
@@ -161,27 +249,29 @@ export function SpaceProvider({
           }}
         />
       ) : null}
-      <div
-        key={`${session?.actor.id ?? "guest"}:${generation}`}
-        className="contents"
-      >
-        {blockUntilReady &&
-        session &&
-        (!selected || selectedActor !== session.actor.id) ? (
-          error && !pending ? (
-            <ContentState
-              state="error"
-              title="暂时无法打开空间"
-              description={error}
-              actions={<Button onClick={() => void load()}>重试</Button>}
-            />
+      <SpaceSwitchGuards.Provider value={guards}>
+        <div
+          key={`${session?.actor.id ?? "guest"}:${generation}`}
+          className="contents"
+        >
+          {blockUntilReady &&
+          session &&
+          (!selected || selectedActor !== session.actor.id) ? (
+            error && !pending ? (
+              <ContentState
+                state="error"
+                title="暂时无法打开空间"
+                description={error}
+                actions={<Button onClick={() => void load()}>重试</Button>}
+              />
+            ) : (
+              <PageLoading message="正在加载…" />
+            )
           ) : (
-            <PageLoading message="正在加载…" />
-          )
-        ) : (
-          children
-        )}
-      </div>
+            children
+          )}
+        </div>
+      </SpaceSwitchGuards.Provider>
     </SpaceContext.Provider>
   );
 }

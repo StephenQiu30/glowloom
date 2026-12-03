@@ -1,8 +1,21 @@
 "use client";
+import { cn } from "cn";
+import styles from "@/components/teams/team-controls.module.css";
 import { PageHeader } from "@/components/layout/page-header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ContentState } from "@/components/layout/content-state";
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { teamRoleLabel, teamStatusLabel } from "@/components/teams/team-labels";
 import { useRouter } from "next/navigation";
 import { getTeam, renameTeam, leaveTeam, teamAvatar } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
@@ -47,10 +60,32 @@ export function TeamPage({ id }: { id: string }) {
     setReload((n) => n + 1);
     await space.refresh();
   }
-  const manage = team?.capabilities.includes("team:manage");
+  const manage = team?.capabilities.includes("team:manage") ?? false;
+  const showGovernance = team?.role === "team_admin";
   return (
-    <div className="grid w-full max-w-5xl gap-(--layout-gap)">
-      <PageHeader title="团队管理" />
+    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
+      <PageHeader
+        title={team?.name ?? "团队管理"}
+        description={
+          team
+            ? [
+                teamRoleLabel(team.role),
+                `${team.member_count} 位成员`,
+                ...(team.status !== "active"
+                  ? [teamStatusLabel(team.status)]
+                  : []),
+                ...(team.governance_blocked ? ["管理操作已冻结"] : []),
+              ].join(" · ")
+            : undefined
+        }
+      >
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/teams">
+            <ChevronLeft data-icon="inline-start" />
+            我的团队
+          </Link>
+        </Button>
+      </PageHeader>
       {error ? (
         <ContentState
           state="error"
@@ -71,99 +106,173 @@ export function TeamPage({ id }: { id: string }) {
         <ContentState state="loading" title="正在读取团队" />
       ) : null}
       {team ? (
-        <>
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <h2>{team.name}</h2>
-              </CardTitle>
-              <p className="text-muted-foreground">
-                {team.status} · {team.member_count} 位成员
-                {team.governance_blocked ? " · 管理操作已冻结" : ""}
-              </p>
-            </CardHeader>
-            <CardContent className="grid gap-4">
-              {manage ? (
-                <>
-                  <AvatarEditor
-                    assetID={team.avatar_asset_id}
-                    onConflict={() => setReload((n) => n + 1)}
-                    load={(signal) => teamAvatar({ id }, { signal })}
-                    bind={async (asset, signal) => {
-                      const body = { expected_revision: team.revision };
-                      await renameTeam({ id }, body, {
-                        signal,
-                        data: { ...body, avatar_asset_id: asset },
-                      });
-                      const t = await getTeam({ id }, { signal });
-                      if (!signal.aborted) setTeam(t);
-                    }}
-                  />
-                  <form
-                    className="flex flex-wrap gap-2"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setAction({
-                        title: "保存团队资料",
-                        effect: "更新团队名称。成员和创作归属保持原状态。",
-                        password: false,
-                        run: (_r, signal) =>
-                          renameTeam(
-                            { id },
-                            {
-                              expected_revision: team.revision,
-                              name: name.trim(),
-                            },
-                            { signal },
-                          ),
-                      });
-                    }}
-                  >
-                    <Input
-                      aria-label="团队名称"
-                      required
-                      minLength={2}
-                      maxLength={50}
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
+        <Tabs
+          key={`${id}:${team.role}`}
+          defaultValue="members"
+          className="min-w-0 gap-5"
+        >
+          <TabsList variant="line" aria-label="团队管理">
+            <TabsTrigger value="members">团队成员</TabsTrigger>
+            {showGovernance ? (
+              <TabsTrigger value="invitations">邀请与转交</TabsTrigger>
+            ) : null}
+            <TabsTrigger value="settings">团队设置</TabsTrigger>
+          </TabsList>
+          <TabsContent value="members">
+            <MemberDirectory team={team} reload={reload} onAction={setAction} />
+          </TabsContent>
+          {showGovernance ? (
+            <TabsContent value="invitations">
+              <GovernanceLists
+                teamID={id}
+                canManage={manage}
+                invitationEnabled={team.invitation_enabled}
+                reload={reload}
+                onAction={setAction}
+              />
+            </TabsContent>
+          ) : null}
+          <TabsContent
+            value="settings"
+            className={cn("max-w-2xl", styles.controls)}
+          >
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <h2>团队资料</h2>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid justify-items-start gap-4">
+                {manage ? (
+                  <>
+                    <AvatarEditor
+                      compact
+                      label={team.name}
+                      assetID={team.avatar_asset_id}
+                      onConflict={() => setReload((n) => n + 1)}
+                      load={(signal) => teamAvatar({ id }, { signal })}
+                      bind={async (asset, signal) => {
+                        const body = { expected_revision: team.revision };
+                        await renameTeam({ id }, body, {
+                          signal,
+                          data: { ...body, avatar_asset_id: asset },
+                        });
+                        const t = await getTeam({ id }, { signal });
+                        if (!signal.aborted) setTeam(t);
+                      }}
                     />
-                    <Button>保存团队名称</Button>
-                  </form>
+                    <form
+                      className="flex w-full flex-wrap items-end gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setAction({
+                          title: "保存团队资料",
+                          effect: "更新团队名称。成员和创作归属保持原状态。",
+                          password: false,
+                          run: (_r, signal) =>
+                            renameTeam(
+                              { id },
+                              {
+                                expected_revision: team.revision,
+                                name: name.trim(),
+                              },
+                              { signal },
+                            ),
+                        });
+                      }}
+                    >
+                      <FieldGroup className="min-w-44 flex-1">
+                        <Field>
+                          <FieldLabel htmlFor="team-name">团队名称</FieldLabel>
+                          <Input
+                            id="team-name"
+                            required
+                            minLength={2}
+                            maxLength={50}
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                          />
+                        </Field>
+                      </FieldGroup>
+                      <Button
+                        className="justify-self-start"
+                        disabled={
+                          name.trim() === team.name ||
+                          [...name.trim()].length < 2
+                        }
+                      >
+                        保存团队名称
+                      </Button>
+                    </form>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {team.name} · {teamStatusLabel(team.status)}
+                  </p>
+                )}
+              </CardContent>
+              <CardFooter className="flex-wrap gap-2">
+                {manage && (
+                  <>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        setAction({
+                          title: team.invitation_enabled
+                            ? "关闭团队邀请"
+                            : "开放团队邀请",
+                          effect: team.invitation_enabled
+                            ? "关闭后未接受的邀请失效。"
+                            : "允许管理员继续邀请成员。",
+                          password: false,
+                          run: (_r, signal) =>
+                            updateTeamSettings(
+                              { id },
+                              {
+                                expected_revision: team.revision,
+                                invitation_enabled: !team.invitation_enabled,
+                              },
+                              { signal },
+                            ),
+                        })
+                      }
+                    >
+                      {team.invitation_enabled
+                        ? "关闭团队邀请"
+                        : "开放团队邀请"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        setAction({
+                          title: "归档团队",
+                          effect:
+                            "归档后团队内容只读，未完成的创作可能阻止归档。",
+                          reason: true,
+                          run: (reason, signal) =>
+                            archiveTeam(
+                              { id },
+                              { expected_revision: team.revision, reason },
+                              { signal },
+                            ),
+                        })
+                      }
+                    >
+                      归档团队
+                    </Button>
+                  </>
+                )}
+                {team.role === "team_admin" &&
+                team.status === "archived" &&
+                !team.governance_blocked ? (
                   <Button
-                    variant="outline"
                     onClick={() =>
                       setAction({
-                        title: team.invitation_enabled
-                          ? "关闭团队邀请"
-                          : "开放团队邀请",
-                        effect: team.invitation_enabled
-                          ? "关闭后未接受的邀请失效。"
-                          : "允许管理员继续邀请成员。",
-                        password: false,
-                        run: (_r, signal) =>
-                          updateTeamSettings(
-                            { id },
-                            {
-                              expected_revision: team.revision,
-                              invitation_enabled: !team.invitation_enabled,
-                            },
-                            { signal },
-                          ),
-                      })
-                    }
-                  >
-                    {team.invitation_enabled ? "关闭团队邀请" : "开放团队邀请"}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      setAction({
-                        title: "归档团队",
-                        effect:
-                          "归档后团队内容只读，未完成的创作可能阻止归档。",
+                        title: "恢复归档团队",
+                        effect: "恢复后重新允许团队创作；平台冻结独立生效。",
                         reason: true,
                         run: (reason, signal) =>
-                          archiveTeam(
+                          restoreTeam(
                             { id },
                             { expected_revision: team.revision, reason },
                             { signal },
@@ -171,61 +280,37 @@ export function TeamPage({ id }: { id: string }) {
                       })
                     }
                   >
-                    归档团队
+                    恢复团队
                   </Button>
-                </>
-              ) : null}
-              {team.role === "team_admin" &&
-              team.status === "archived" &&
-              !team.governance_blocked ? (
+                ) : null}
                 <Button
+                  variant="destructive"
+                  className="sm:ml-auto"
                   onClick={() =>
                     setAction({
-                      title: "恢复归档团队",
-                      effect: "恢复后重新允许团队创作；平台冻结独立生效。",
-                      reason: true,
-                      run: (reason, signal) =>
-                        restoreTeam(
+                      title: "退出团队",
+                      effect:
+                        "退出后失去团队内容访问权限。个人账号保留；最后一位管理员须先完成管理转交。",
+                      run: async (_r, signal) => {
+                        await leaveTeam(
                           { id },
-                          { expected_revision: team.revision, reason },
+                          { expected_revision: team.membership_revision },
                           { signal },
-                        ),
+                        );
+                        if (!signal.aborted) {
+                          await space.refresh();
+                          router.replace("/teams");
+                        }
+                      },
                     })
                   }
                 >
-                  恢复团队
+                  退出团队
                 </Button>
-              ) : null}
-              <Button
-                variant="destructive"
-                onClick={() =>
-                  setAction({
-                    title: "退出团队",
-                    effect:
-                      "退出后失去团队内容访问权限。个人账号保留；最后一位管理员须先完成管理转交。",
-                    run: async (_r, signal) => {
-                      await leaveTeam(
-                        { id },
-                        { expected_revision: team.membership_revision },
-                        { signal },
-                      );
-                      if (!signal.aborted) {
-                        await space.refresh();
-                        router.replace("/teams");
-                      }
-                    },
-                  })
-                }
-              >
-                退出团队
-              </Button>
-            </CardContent>
-          </Card>
-          <MemberDirectory team={team} reload={reload} onAction={setAction} />
-          {manage ? (
-            <GovernanceLists teamID={id} reload={reload} onAction={setAction} />
-          ) : null}
-        </>
+              </CardFooter>
+            </Card>
+          </TabsContent>
+        </Tabs>
       ) : null}
       <Confirmation
         key={action?.title ?? "closed"}

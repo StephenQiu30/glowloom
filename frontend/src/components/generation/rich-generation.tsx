@@ -1,4 +1,5 @@
 "use client";
+import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { Badge } from "@/components/ui/badge";
 import { QuoteCostDetail } from "./quote-cost-detail";
 import { GenerationCredits, useGenerationCredits } from "./generation-credits";
@@ -901,17 +902,19 @@ function EditorWorkspace({
       revision: saved.revision,
     } satisfies API.InputSource;
   }
+  async function saveBeforeLeave() {
+    if (confirmUnknown || busy.current) return false;
+    try {
+      await flush();
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
+  }
+  useSpaceSwitchGuard(saveBeforeLeave);
   useEffect(() => {
-    onCloseGuard?.(async () => {
-      if (confirmUnknown || busy.current) return false;
-      try {
-        await flush();
-        return true;
-      } catch (e) {
-        setError(errorText(e));
-        return false;
-      }
-    });
+    onCloseGuard?.(saveBeforeLeave);
     return () => onCloseGuard?.(null);
   });
   async function discover() {

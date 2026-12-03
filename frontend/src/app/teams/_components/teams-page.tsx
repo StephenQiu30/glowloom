@@ -1,118 +1,109 @@
 "use client";
-import { PageHeader } from "@/components/layout/page-header";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Item, ItemContent, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { ContentState } from "@/components/layout/content-state";
-import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { useId, useRef, useState } from "react";
+
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { createTeam } from "@/api/identity";
+import { ChevronRight, Mail, Plus, Users } from "lucide-react";
+import { PageHeader } from "@/components/layout/page-header";
+import { ContentState } from "@/components/layout/content-state";
 import { useSpace } from "@/components/spaces/space-context";
-import { authErrorMessage } from "@/components/auth/contracts";
+import { CreateTeamDialog } from "@/components/teams/create-team-dialog";
+import { teamRoleLabel } from "@/components/teams/team-labels";
+import { SpaceAvatar } from "@/components/spaces/space-avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
+
 export function TeamsPage() {
-  const nameID = useId();
-  const { spaces, refresh } = useSpace();
-  const [name, setName] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [created, setCreated] = useState("");
-  const lock = useRef(false);
-  const creationKey = useRef(crypto.randomUUID());
+  const { spaces, selected, pending, error, refresh } = useSpace();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const teams = spaces.filter((space) => space.kind === "team");
+
+  useEffect(() => {
+    // The platform team directory links directly to this creation flow.
+    function openFromAnchor() {
+      if (window.location.hash === "#team-create") setOpen(true);
+    }
+    openFromAnchor();
+    window.addEventListener("hashchange", openFromAnchor);
+    return () => window.removeEventListener("hashchange", openFromAnchor);
+  }, []);
   return (
-    <div className="grid w-full max-w-3xl gap-(--layout-gap)">
-      <PageHeader
-        title="我的团队"
-        description="团队角色仅在对应团队内生效。选择团队空间后，创作归属于该空间。"
-      />
-      {teams.length ? (
+    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
+      <PageHeader title="我的团队">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/invitations">
+            <Mail data-icon="inline-start" />
+            邀请与授权
+          </Link>
+        </Button>
+        <Button
+          id="team-create"
+          ref={trigger}
+          onClick={() => setOpen(true)}
+          size="sm"
+        >
+          <Plus data-icon="inline-start" />
+          创建团队
+        </Button>
+      </PageHeader>
+      {error ? (
+        <ContentState
+          state="error"
+          title="团队暂时无法读取"
+          description={error}
+          actions={<Button onClick={() => void refresh()}>重试</Button>}
+        />
+      ) : pending && !selected ? (
+        <ContentState state="loading" title="正在读取团队" />
+      ) : teams.length ? (
         <ItemGroup aria-label="已加入的团队">
           {teams.map((team) => (
             <div key={team.id} role="listitem">
-              <Item asChild variant="muted">
-                <Link href={`/teams/${team.team_id}`}>
+              <Item asChild variant="muted" size="sm" className="flex-nowrap">
+                <Link href={`/teams/${encodeURIComponent(team.team_id)}`}>
+                  <SpaceAvatar name={team.name} />
                   <ItemContent className="min-w-0">
-                    <ItemTitle>{team.name}</ItemTitle>
+                    <ItemTitle className="max-w-full">
+                      <span className="truncate">{team.name}</span>
+                    </ItemTitle>
+                    <ItemDescription>
+                      {teamRoleLabel(team.role)}
+                    </ItemDescription>
                   </ItemContent>
-                  <span className="text-muted-foreground">
-                    {team.role}
-                    {!team.writable ? " · 只读" : ""}
-                  </span>
+                  <ItemActions>
+                    {!team.writable && <Badge variant="secondary">只读</Badge>}
+                    <ChevronRight aria-hidden size={16} />
+                  </ItemActions>
                 </Link>
               </Item>
             </div>
           ))}
         </ItemGroup>
       ) : (
-        <ContentState title="尚未加入团队" />
+        <ContentState title="尚未加入团队" icon={Users} />
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2>创建团队</h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form
-            id="team-create"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (lock.current) return;
-              lock.current = true;
-              setPending(true);
-              setError("");
-              try {
-                const team = await createTeam(
-                  { name: name.trim() },
-                  { headers: { "Idempotency-Key": creationKey.current } },
-                );
-                creationKey.current = crypto.randomUUID();
-                setCreated(team.id);
-                setName("");
-                await refresh();
-              } catch (e) {
-                setError(authErrorMessage(e));
-              } finally {
-                lock.current = false;
-                setPending(false);
-              }
-            }}
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={nameID}>团队名称</FieldLabel>
-                <Input
-                  id={nameID}
-                  required
-                  minLength={2}
-                  maxLength={50}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    creationKey.current = crypto.randomUUID();
-                  }}
-                  disabled={pending}
-                />
-              </Field>
-              <p className="text-sm text-muted-foreground">
-                创建后，你将成为团队管理员。
-              </p>
-              <Button disabled={pending || !name.trim()}>
-                {pending ? "正在创建…" : "创建团队"}
-              </Button>
-            </FieldGroup>
-            {error ? <FeedbackToast message={error} /> : null}
-            {created ? (
-              <Link href={`/teams/${created}`} className="underline">
-                管理新团队
-              </Link>
-            ) : null}
-          </form>
-        </CardContent>
-      </Card>
+      <CreateTeamDialog
+        open={open}
+        returnFocusRef={trigger}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next && window.location.hash === "#team-create") {
+            window.history.replaceState(
+              window.history.state,
+              "",
+              window.location.pathname + window.location.search,
+            );
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,10 +1,19 @@
 "use client";
+import { teamRoleLabel, teamStatusLabel } from "./team-labels";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemTitle,
+} from "@/components/ui/item";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { PageSizeSelect } from "@/components/ui/page-size-select";
 import { ContentState } from "@/components/layout/content-state";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   listTeamMembers,
   teamMemberAvatar,
@@ -20,15 +29,24 @@ import { BoundAvatar } from "@/components/account/avatar-editor";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ChartNoAxesColumn, Ellipsis, Search } from "lucide-react";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { IconAction } from "@/components/ui/icon-action";
 import {
-  Select,
-  SelectGroup,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { MemberFilterPanel, type MemberFilters } from "./member-filters";
 
 export function MemberDirectory({
   team,
@@ -42,15 +60,24 @@ export function MemberDirectory({
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState<API.TeamMemberPageView | null>(null);
   const [search, setSearch] = useState("");
-  const [role, setRole] = useState("");
-  const [status, setStatus] = useState("");
-  const [filter, setFilter] = useState<API.DirectoryExportFilter>({
-    search: "",
-    role: "",
-    status: "",
-  });
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [criteria, setCriteria] = useState<MemberFilters & { search?: string }>(
+    {},
+  );
+  const { search: appliedSearch, ...facetFilters } = criteria;
+  const filter = useMemo(
+    () => ({
+      ...criteria,
+      from: criteria.from ? new Date(criteria.from).toISOString() : undefined,
+      to: criteria.to ? new Date(criteria.to).toISOString() : undefined,
+    }),
+    [criteria],
+  );
+  function applyCriteria(next: typeof criteria) {
+    setPage(null);
+    setError("");
+    setPending(true);
+    setCriteria(next);
+  }
   const [toolsOpen, setToolsOpen] = useState(false);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
@@ -136,104 +163,56 @@ export function MemberDirectory({
   }
   return (
     <section className="grid gap-3">
-      <h2>团队成员</h2>
+      <h2 className="sr-only">团队成员</h2>
       <form
-        className="flex flex-wrap gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (from && to && new Date(from) >= new Date(to)) {
-            setError("结束时间必须晚于开始时间。");
-            return;
-          }
-          setPending(true);
-          setPage(null);
-          setFilter({
-            search: search.trim(),
-            role,
-            status,
-            ...(from ? { from: new Date(from).toISOString() } : {}),
-            ...(to ? { to: new Date(to).toISOString() } : {}),
-          });
+        className="w-full min-w-0 sm:max-w-sm"
+        role="search"
+        aria-label="搜索团队成员"
+        onSubmit={(event) => {
+          event.preventDefault();
+          applyCriteria({ ...facetFilters, search: search.trim() });
         }}
       >
-        <Input
-          aria-label="搜索团队成员"
-          placeholder="显示名或邮箱"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <Select
-          value={role || "all"}
-          onValueChange={(selectedValue) =>
-            setRole(selectedValue === "all" ? "" : selectedValue)
-          }
-        >
-          <SelectTrigger aria-label="团队角色筛选" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent
-            position="popper"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-          >
-            <SelectGroup>
-              <SelectItem value="all">全部角色</SelectItem>
-              <SelectItem value="member">普通成员</SelectItem>
-              <SelectItem value="team_admin">团队管理员</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        {team.role === "team_admin" ? (
-          <Select
-            value={status || "all"}
-            onValueChange={(selectedValue) =>
-              setStatus(selectedValue === "all" ? "" : selectedValue)
+        <InputGroup className="max-md:h-11">
+          <InputGroupInput
+            aria-label="搜索团队成员"
+            placeholder={
+              team.role === "team_admin" ? "搜索显示名或邮箱" : "搜索显示名"
             }
-          >
-            <SelectTrigger aria-label="成员状态筛选" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton
+              type="submit"
+              size="icon-sm"
+              disabled={pending}
+              aria-label="查询成员"
+              title="查询成员"
             >
-              <SelectGroup>
-                <SelectItem value="all">全部状态</SelectItem>
-                {["active", "suspended", "removed"].map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        ) : null}
-        <Input
-          type="datetime-local"
-          aria-label="加入团队时间起"
-          value={from}
-          onChange={(e) => setFrom(e.target.value)}
-        />
-        <Input
-          type="datetime-local"
-          aria-label="加入团队时间止（不含）"
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-        />
-        <Button disabled={pending}>查询成员</Button>
+              <Search />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
       </form>
-      {team.role === "team_admin" ? (
-        <Button
-          variant="outline"
-          aria-expanded={toolsOpen}
-          onClick={() => setToolsOpen((v) => !v)}
-        >
-          成员统计与导出
-        </Button>
-      ) : null}
+      <PageActionToolbar label="成员目录工具">
+        <MemberFilterPanel
+          admin={team.role === "team_admin"}
+          value={facetFilters}
+          onApply={(fields) =>
+            applyCriteria({ ...fields, search: appliedSearch })
+          }
+        />
+        {team.role === "team_admin" && (
+          <IconAction
+            icon={ChartNoAxesColumn}
+            label="成员统计与导出"
+            variant={toolsOpen ? "secondary" : "outline"}
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen(!toolsOpen)}
+          />
+        )}
+      </PageActionToolbar>
       {toolsOpen && team.role === "team_admin" ? (
         <DirectoryTools
           key={`${team.id}:${JSON.stringify(filter)}`}
@@ -247,7 +226,7 @@ export function MemberDirectory({
           目录读取时间：{new Date(page.as_of).toLocaleString()}
         </p>
       ) : null}
-      {pending ? (
+      {pending && !page ? (
         <ContentState
           className="min-h-40"
           state="loading"
@@ -266,7 +245,7 @@ export function MemberDirectory({
                 onClick={() => {
                   setError("");
                   setPending(true);
-                  setFilter((current) => ({ ...current }));
+                  setCriteria((current) => ({ ...current }));
                 }}
               >
                 重新读取
@@ -280,75 +259,101 @@ export function MemberDirectory({
       {page?.items.length === 0 ? (
         <ContentState className="min-h-40" title="没有符合条件的成员" />
       ) : null}
-      {page?.items.map((m) => (
-        <article
-          key={m.user_id}
-          className="flex flex-wrap items-center gap-3 rounded-xl border p-4"
-        >
-          <BoundAvatar
-            key={m.avatar_asset_id || "default"}
-            assetID={m.avatar_asset_id}
-            load={(signal) =>
-              teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
-            }
-          />
-          <div className="min-w-0 flex-1 break-words">
-            <p>
-              {m.display_name} · {m.role}
-            </p>
-            <p>
-              {m.email} · {m.status}
-              {m.access_available === false ? " · 当前不可访问" : ""}
-            </p>
-          </div>
-          {admin && m.revision ? (
-            <div className="flex flex-wrap gap-2">
-              {m.status === "active" ? (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => mutation(m, "role")}
-                  >
-                    {m.role === "team_admin" ? "改为普通成员" : "设为管理员"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => mutation(m, "suspend")}
-                  >
-                    停用
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      m.user_id === actor?.actor.id ||
-                      m.access_available === false
-                    }
-                    onClick={() => mutation(m, "transfer")}
-                  >
-                    转交管理
-                  </Button>
-                </>
-              ) : m.status === "suspended" ? (
-                <Button size="sm" onClick={() => mutation(m, "restore")}>
-                  恢复成员
-                </Button>
-              ) : null}
-              {m.status !== "removed" ? (
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => mutation(m, "remove")}
-                >
-                  移出团队
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </article>
-      ))}
+      {page && page.items.length > 0 ? (
+        <ItemGroup aria-label="成员列表" aria-busy={pending}>
+          {page.items.map((m) => (
+            <Item
+              key={m.user_id}
+              role="listitem"
+              variant="muted"
+              size="sm"
+              className="flex-nowrap"
+            >
+              <BoundAvatar
+                key={m.avatar_asset_id || "default"}
+                label={m.display_name}
+                size="menu"
+                assetID={m.avatar_asset_id}
+                load={(signal) =>
+                  teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
+                }
+              />
+              <ItemContent className="min-w-0">
+                <ItemTitle className="max-w-full">
+                  <span className="truncate">{m.display_name}</span>
+                </ItemTitle>
+                <ItemDescription className="break-words">
+                  {[
+                    teamRoleLabel(m.role),
+                    m.email,
+                    m.status && teamStatusLabel(m.status),
+                    m.access_available === false && "当前不可访问",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </ItemDescription>
+              </ItemContent>
+              {admin && m.revision && m.status !== "removed" && (
+                <ItemActions>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <IconAction
+                        icon={Ellipsis}
+                        label={m.display_name + "的更多操作"}
+                      />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-40">
+                      <DropdownMenuGroup>
+                        {m.status === "active" && (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => mutation(m, "role")}
+                            >
+                              {m.role === "team_admin"
+                                ? "改为普通成员"
+                                : "设为管理员"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              disabled={
+                                m.user_id === actor?.actor.id ||
+                                m.access_available === false
+                              }
+                              onSelect={() => mutation(m, "transfer")}
+                            >
+                              转交管理
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => mutation(m, "suspend")}
+                            >
+                              停用
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {m.status === "suspended" && (
+                          <DropdownMenuItem
+                            onSelect={() => mutation(m, "restore")}
+                          >
+                            恢复成员
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuGroup>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuGroup>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => mutation(m, "remove")}
+                        >
+                          移出团队
+                        </DropdownMenuItem>
+                      </DropdownMenuGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </ItemActions>
+              )}
+            </Item>
+          ))}
+        </ItemGroup>
+      ) : null}
       <PageSizeSelect
         label="成员每页数量"
         value={pageSize}

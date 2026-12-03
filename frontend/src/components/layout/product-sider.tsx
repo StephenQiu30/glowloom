@@ -2,6 +2,7 @@
 import { NewCanvasButton } from "@/components/projects/new-canvas-button";
 import { useOptionalSession } from "@/components/auth/session";
 import { useSpace } from "@/components/spaces/space-context";
+import { SidebarSpaceMenu } from "@/components/spaces/sidebar-space-menu";
 import {
   ConversationHistory,
   NewConversationLink,
@@ -74,6 +75,7 @@ function PrimaryNavigation({ screen }: { screen: Screen }) {
       className="primary-navigation"
     >
       <SidebarMenu>
+        <SidebarSpaceMenu />
         {links.map(({ id, label, icon, href }) => (
           <SidebarNavLink
             key={id}
@@ -167,7 +169,11 @@ export function ProductSider({
       onMobileCloseAutoFocus={onMobileCloseAutoFocus}
     >
       <SidebarHeader
-        className={cn("sidebar-brand", compact && "sidebar-brand-compact")}
+        className={cn(
+          "sidebar-brand",
+          compact && "sidebar-brand-compact",
+          session && !compact && "sidebar-brand-with-space",
+        )}
       >
         <Button asChild variant="ghost" className="sidebar-home">
           <Link

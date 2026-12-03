@@ -1,4 +1,5 @@
 "use client";
+import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import {
   useEffect,
   useImperativeHandle,
@@ -15,6 +16,7 @@ import {
 } from "./conversation-composer";
 import { ConversationWelcome } from "./conversation-welcome";
 import {
+  draftText,
   isSameSkillVersion,
   isVersionedSkill,
   selectSkillVersion,
@@ -92,6 +94,12 @@ export function ConversationWorkspace({
   homeGeneration?: boolean;
 }) {
   const c = useConversation({ ...options, independent });
+  useSpaceSwitchGuard(() => {
+    if (c.phase !== "idle") return false;
+    return draftText(c.draft).trim() || c.draft.references.length
+      ? "unsent"
+      : true;
+  });
   useEffect(() => {
     onSessionTitleChange?.(c.session?.title);
   }, [c.session?.title, onSessionTitleChange]);

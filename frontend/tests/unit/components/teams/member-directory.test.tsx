@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
@@ -40,6 +40,12 @@ const member = {
   revision: "5",
   access_available: true,
 };
+async function openMemberMenu() {
+  fireEvent.keyDown(
+    await screen.findByRole("button", { name: "Other的更多操作" }),
+    { key: "ArrowDown" },
+  );
+}
 afterEach(() => {
   cleanup();
   resetTestMocks();
@@ -51,7 +57,8 @@ it("角色变更使用成员版本，管理员转交使用团队版本并保留�
   });
   const choose = mockFn();
   render(<MemberDirectory team={team} reload={0} onAction={choose} />);
-  fireEvent.click(await screen.findByText("设为管理员"));
+  await openMemberMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "设为管理员" }));
   const role = choose.mock.calls.at(-1)![0];
   await role.run("调整角色", new AbortController().signal, "request-key");
   expect(request).toHaveBeenLastCalledWith(
@@ -60,7 +67,8 @@ it("角色变更使用成员版本，管理员转交使用团队版本并保留�
       data: { expected_revision: "5", reason: "调整角色", role: "team_admin" },
     }),
   );
-  fireEvent.click(screen.getByText("转交管理"));
+  await openMemberMenu();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "转交管理" }));
   await choose.mock.calls
     .at(-1)![0]
     .run("管理交接", new AbortController().signal, "request-key");
@@ -89,6 +97,11 @@ it("普通成员目录不显示管理动作，即使列表含有可见版本字�
     />,
   );
   await screen.findByText(/Other/);
+  expect(screen.queryByRole("button", { name: "Other的更多操作" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+  await screen.findByLabelText("团队角色");
+  expect(screen.queryByLabelText("加入时间起")).toBeNull();
+  expect(screen.queryByLabelText("成员状态")).toBeNull();
   expect(screen.queryByText("停用")).toBeNull();
   expect(screen.queryByText("移出团队")).toBeNull();
 });
@@ -100,7 +113,10 @@ it("降级团队管理员发送 member，独立于全局 creator 身份", async 
   });
   const choose = mockFn();
   render(<MemberDirectory team={team} reload={0} onAction={choose} />);
-  fireEvent.click(await screen.findByText("改为普通成员"));
+  await openMemberMenu();
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "改为普通成员" }),
+  );
   await choose.mock.calls
     .at(-1)![0]
     .run("完成管理交接", new AbortController().signal, "request-key");
@@ -109,5 +125,49 @@ it("降级团队管理员发送 member，独立于全局 creator 身份", async 
     expect.objectContaining({
       data: { expected_revision: "5", reason: "完成管理交接", role: "member" },
     }),
+  );
+});
+
+it("应用和重置高级筛选保留搜索，允许只设加入时间的下限", async () => {
+  mockedFunction(request).mockResolvedValue({
+    items: [member],
+    next_cursor: "",
+  });
+  render(<MemberDirectory team={team} reload={0} onAction={mockFn()} />);
+  await screen.findByText("Other");
+  fireEvent.change(screen.getByRole("textbox", { name: "搜索团队成员" }), {
+    target: { value: "Other" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "查询成员" }));
+  await screen.findByText("Other");
+  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+  fireEvent.change(await screen.findByLabelText("团队角色"), {
+    target: { value: "member" },
+  });
+  const start = "2026-12-02T12:00";
+  fireEvent.change(screen.getByLabelText("加入时间起"), {
+    target: { value: start },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "应用筛选" }));
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/teams/team/members",
+      expect.objectContaining({
+        params: {
+          limit: 20,
+          search: "Other",
+          role: "member",
+          from: new Date(start).toISOString(),
+        },
+      }),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "筛选成员" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重置筛选" }));
+  await waitFor(() =>
+    expect(request).toHaveBeenLastCalledWith(
+      "/api/teams/team/members",
+      expect.objectContaining({ params: { limit: 20, search: "Other" } }),
+    ),
   );
 });

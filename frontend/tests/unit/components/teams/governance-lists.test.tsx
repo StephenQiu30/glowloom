@@ -26,7 +26,13 @@ function View({ teamID }: { teamID?: string }) {
   return (
     <>
       {teamID ? (
-        <GovernanceLists teamID={teamID} reload={0} onAction={setAction} />
+        <GovernanceLists
+          teamID={teamID}
+          canManage
+          invitationEnabled
+          reload={0}
+          onAction={setAction}
+        />
       ) : (
         <AccountGovernanceLists reload={0} onAction={setAction} />
       )}
@@ -106,4 +112,58 @@ it("重发邀请保留只有版本的合同，不要求原因", async () => {
       expect.objectContaining({ data: { expected_revision: "4" } }),
     ),
   );
+});
+
+it("关闭团队邀请时保留历史和转交记录，隐藏发送入口", async () => {
+  mockedFunction(request).mockResolvedValue({ items: [] });
+  render(
+    <GovernanceLists
+      teamID="team"
+      canManage
+      invitationEnabled={false}
+      reload={0}
+      onAction={mockFn()}
+    />,
+  );
+  await screen.findByText("暂无邀请");
+  expect(screen.getByText("暂无管理授权提议")).toBeDefined();
+  expect(screen.getByText(/团队邀请已关闭/)).toBeDefined();
+  expect(screen.queryByRole("button", { name: "发送邀请" })).toBeNull();
+});
+
+it("团队只读时管理员可以查看邀请和转交记录", async () => {
+  mockedFunction(request).mockImplementation(async (url) => ({
+    items: url.endsWith("/invitations")
+      ? [
+          {
+            id: "invite",
+            email: "member@example.com",
+            status: "pending",
+            revision: "1",
+          },
+        ]
+      : [
+          {
+            id: "proposal",
+            kind: "team_transfer",
+            target_user_id: "next-admin",
+            status: "pending",
+            revision: "1",
+          },
+        ],
+  }));
+  render(
+    <GovernanceLists
+      teamID="team"
+      canManage={false}
+      invitationEnabled
+      reload={0}
+      onAction={mockFn()}
+    />,
+  );
+  await screen.findByText(/member@example.com/);
+  expect(screen.getByText(/next-admin/)).toBeDefined();
+  for (const name of ["发送邀请", "重发", "撤销", "撤销提议"]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
 });

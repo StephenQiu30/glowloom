@@ -17,7 +17,8 @@ export function Toaster({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       const focused = document.activeElement;
       if (
-        document.querySelector('[role="dialog"], [role="alertdialog"]') &&
+        (document.querySelector('[role="dialog"], [role="alertdialog"]') ||
+          focused?.closest('[role="menu"]')) &&
         !focused?.closest("[data-sonner-toast]")
       )
         return;

@@ -1,0 +1,11 @@
+@media (width < 768px), (pointer: coarse) {
+  .controls
+    :is(
+      [data-slot="button"],
+      [data-slot="input"],
+      [data-slot="select-trigger"],
+      [data-slot="native-select"]
+    ) {
+    min-height: var(--ui-control-size-touch);
+  }
+}

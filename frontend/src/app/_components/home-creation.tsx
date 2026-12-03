@@ -40,6 +40,7 @@ import { Field, FieldGroup } from "@/components/ui/field";
 import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
 
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useSpaceSwitchGuard } from "@/components/spaces/space-switch-guard";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ComposerLight } from "@/components/generation/composer-light";
@@ -170,6 +171,10 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
     type === "video" ||
     (type === "audio" && homeDraft.mode === "omni_audio");
   const hasInput = !!prompt.trim() || homeDraft.references.length > 0;
+  useSpaceSwitchGuard(() => {
+    if (locked || switchFlight.current) return false;
+    return type !== "agent" && !workspace && hasInput ? "unsent" : true;
+  });
 
   function rememberedDraft(projectID: string, kind: CreationType) {
     return drafts.current.get(`${subjectScope}/${projectID}/${kind}`);

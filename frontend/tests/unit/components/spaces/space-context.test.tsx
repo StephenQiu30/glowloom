@@ -4,6 +4,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 
@@ -33,7 +34,9 @@ jest.doMock("next/navigation", () => ({
 }));
 
 jest.doMock("@/components/auth/session", () => ({
-  useOptionalSession: () => ({ actor: { id: "actor" } }),
+  useOptionalSession: () => ({
+    actor: { id: "actor", display_name: "美术组长" },
+  }),
   clearPrivateResources: mocks.clear,
 }));
 
@@ -41,6 +44,12 @@ const { render } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { SpaceContext, SpaceProvider, SpaceSwitcher, useSpace } =
   require("@/components/spaces/space-context") as typeof import("@/components/spaces/space-context");
+const { SidebarSpaceMenu } =
+  require("@/components/spaces/sidebar-space-menu") as typeof import("@/components/spaces/sidebar-space-menu");
+const { SidebarMenu, SidebarProvider } =
+  require("@/components/ui/sidebar") as typeof import("@/components/ui/sidebar");
+const { useSpaceSwitchGuard } =
+  require("@/components/spaces/space-switch-guard") as typeof import("@/components/spaces/space-switch-guard");
 const { CanvasLocationGate } =
   require("@/components/canvas/canvas-location-gate") as typeof import("@/components/canvas/canvas-location-gate");
 const { getCreationScope, request, setCreationScope } =
@@ -266,4 +275,79 @@ it("retries canvas location after the space provider drops selection during a re
     refresh.resolve({ items: [...spaces] });
     mocks.query = "";
   }
+});
+
+it("侧栏以实际昵称显示个人空间，键盘退出空间菜单与创建对话框后恢复焦点", async () => {
+  mockedFunction(request).mockResolvedValue({ items: [personal] });
+  render(
+    <SpaceProvider>
+      <SidebarProvider>
+        <SidebarMenu>
+          <SidebarSpaceMenu />
+        </SidebarMenu>
+      </SidebarProvider>
+    </SpaceProvider>,
+  );
+  const trigger = await screen.findByRole("button", {
+    name: "切换空间，当前个人空间",
+  });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const personalOption = await screen.findByRole("menuitemradio", {
+    name: /美术组长，仅自己可见/,
+  });
+  expect(personalOption.getAttribute("aria-checked")).toBe("true");
+  fireEvent.keyDown(personalOption, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "创建团队" }));
+  const dialog = await screen.findByRole("dialog", { name: "创建团队" });
+  const name = within(dialog).getByRole("textbox", { name: "团队名称" });
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  fireEvent.keyDown(name, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后读取新的服务端范围", async () => {
+  const teamEntry = { ...team, name: "灯光组", writable: false };
+  mockedFunction(request).mockResolvedValue({ items: [personal, teamEntry] });
+  function Editor() {
+    useSpaceSwitchGuard(() => "unsent");
+    return (
+      <SidebarProvider>
+        <SidebarMenu>
+          <SidebarSpaceMenu />
+        </SidebarMenu>
+      </SidebarProvider>
+    );
+  }
+  render(
+    <SpaceProvider>
+      <Editor />
+    </SpaceProvider>,
+  );
+  const trigger = await screen.findByRole("button", {
+    name: "切换空间，当前个人空间",
+  });
+  async function chooseTeam() {
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /灯光组，只读/ }),
+    );
+    return screen.findByRole("alertdialog", { name: "切换空间？" });
+  }
+  const dialog = await chooseTeam();
+  fireEvent.click(within(dialog).getByRole("button", { name: "继续编辑" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(getCreationScope()).toBe(personal.id);
+  expect(mocks.clear).not.toHaveBeenCalled();
+  const confirmed = await chooseTeam();
+  fireEvent.click(within(confirmed).getByRole("button", { name: "切换空间" }));
+  await screen.findByRole("button", { name: "切换空间，当前灯光组" });
+  expect(getCreationScope()).toBe(team.id);
+  expect(mocks.clear).toHaveBeenCalledTimes(1);
+  mockedFunction(request).mockResolvedValue({ items: [personal] });
+  act(() => mocks.denied());
+  await screen.findByRole("button", { name: "切换空间，当前个人空间" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });
