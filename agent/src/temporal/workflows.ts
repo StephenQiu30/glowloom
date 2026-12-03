@@ -10,6 +10,9 @@ import {
 } from '@temporalio/workflow';
 import { decisionSignalName, type TemporalRunActivities } from './contracts.js';
 
+export { stageDagWorkflow } from '../modules/orchestration/temporal/workflows/stage-dag.workflow.js';
+export { knowledgeIngestWorkflow } from '../modules/orchestration/temporal/workflows/knowledge-ingest.workflow.js';
+
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<
   Omit<TemporalRunActivities, 'executeApprovedRun'>

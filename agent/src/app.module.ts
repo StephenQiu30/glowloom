@@ -1,5 +1,6 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { HttpClientModule } from './infrastructure/http/http-client.module.js';
+import { MilvusModule } from './infrastructure/milvus/milvus.module.js';
 import { ContextModule } from './modules/context/context.module.js';
 import { DeliveryModule } from './modules/delivery/delivery.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
@@ -25,6 +26,7 @@ export class AppModule {
       module: AppModule,
       imports: [
         HttpClientModule,
+        MilvusModule,
         ReasoningModule,
         ContextModule,
         DeliveryModule,
