@@ -27,7 +27,7 @@
 ### 1.3 不可违背的系统约束
 
 1. **数据库唯一真源与受限角色**：全部 PostgreSQL 结构唯一由 `backend/db/schema.sql` 定义，严禁任何服务启动或运行期动态 DDL。`glowloom_agent` 角色对 `agent_business`、`public` 与钱包表零写权限；离线 Skill 入库同步只能由受权运维/应用 DSN 通过幂等 `pnpm skills:sync` 执行。
-2. **Temporal 沙箱物理隔离**：`agent/src/temporal/workflows.ts` 与 `agent/src/modules/orchestration/temporal/workflows/*` 严禁引入 `@nestjs/*`、`reflect-metadata`、`undici`、`pg`、`kysely`，由架构边界单测（`tests/module-boundaries.test.ts`）强制拦截。
+2. **Temporal 沙箱物理隔离**：`agent/src/temporal/workflows.ts` 与 `agent/src/modules/orchestration/temporal/workflows/*` 严禁引入 `@nestjs/*`、`reflect-metadata`、`undici`、`pg`、`@prisma/client`、`generated/prisma`，由架构边界单测（`tests/module-boundaries.test.ts`）强制拦截。ORM 与 AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
 3. **Milvus 集合物理隔离**：Agent 侧 `AgentMilvusClientService` 仅允许操作 `agent_` 前缀私有集合（`agent_skill_index`、`agent_memory_index`），代码级拒绝直接读写 Go 持有的 `project_evidence` 集合。
 4. **单一出站 HTTP 通道**：Agent 源码 `src/` 除 `src/infrastructure/http/http-client.service.ts` 外，ESLint 禁止裸调全局 `fetch`，强制经 `HttpClientService (undici)` 统一施加超时、熔断与 `traceparent` 透传。
 

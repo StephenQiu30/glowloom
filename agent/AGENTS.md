@@ -1,14 +1,14 @@
 # Agent 服务代码规范
 
-本文件适用于 `agent/` 及其测试，继承[仓库工程规范](../AGENTS.md)。现行架构与技术选型合同由[设计48](../workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)唯一维护。当前运行依赖以包清单和锁文件为准。
+本文件适用于独立运行的 `agent/` 服务及其测试，继承[仓库工程规范](../AGENTS.md)。现行架构、AI 运行时网关与 Prisma 7 数据层合同由[设计48](../workspace/content/design/48-Agent服务Pi架构与技术选型设计.md)与[设计54](../workspace/content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)唯一维护。当前运行依赖以包清单和锁文件为准。
 
 ## Google TypeScript 与 NestJS 工程规范
 
 1. 手写代码遵循 [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html)。使用 Strict ESM、具名导出、`const` 优先及单引号。类型和类用 `PascalCase`，值和方法用 `lowerCamelCase`，接口省略 `I` 前缀，缩写按单词处理，例如 `HttpUrl`。Prettier 执行基础格式。
 2. 纯类型用 `import type`，对外部值以 `unknown` 收窄并统一使用 **Zod** 校验（`ZodValidationPipe`）。避免 `any`、不安全断言和非空断言。手写业务代码禁止 `@ts-ignore`、`@ts-nocheck`。`@ts-expect-error` 仅用于验证类型错误的测试并说明预期。
-3. NodeNext 项目约定相对导入使用运行时 `.js` 扩展名，Node 内置模块用 `node:`。**NestJS 11** 用于服务模块化与依赖注入（仅限应用与基础设施模块，严禁引入 `class-validator`、`class-transformer`、Swagger/OpenAPI、Prisma 或 `@nestjs/axios`）。
-4. 严格模块化组织与单向依赖：`src/main.ts` / `src/app.module.ts` 为根装配入口，`src/common/` 仅放横切原语（Config/Errors/Pipes/Guards/Interceptors，禁止无职责 `utils`），`src/infrastructure/` 封装跨服务通信与存储基础设施，`src/modules/` 按领域职责拆分（`transport`、`session`、`skill`、`mcp`、`gateway`、`reasoning`、`context`、`tool-calling`、`pi`、`delivery`、`orchestration`）。文件名统一 `kebab-case`，禁止手写 `index.ts` barrel。
-5. **Temporal Workflow 沙箱物理隔离铁律**：`src/modules/orchestration/temporal/workflows/**` 必须保持纯确定性 TypeScript，**严禁导入任何 `@nestjs/*`、`reflect-metadata`、`pg`、`kysely`、`undici`、`ioredis` 或业务 I/O 模块**，由独立打包器输出确定性 bundle。
+3. NodeNext 项目约定相对导入使用运行时 `.js` 扩展名，Node 内置模块用 `node:`。**NestJS 11** 用于服务模块化与依赖注入（仅限应用与基础设施模块，严禁引入 `class-validator`、`class-transformer`、Swagger/OpenAPI、Kysely 或 `@nestjs/axios`）。
+4. 严格模块化组织与单向依赖：`src/main.ts` / `src/app.module.ts` 为根装配入口，`src/config/` 承载 Zod 配置模块，`src/common/` 仅放横切原语（Errors/Pipes/Guards/Interceptors，禁止无职责 `utils`），`src/infrastructure/` 封装跨服务通信与存储基础设施（`prisma`、`http`、`redis`、`go-business`、`milvus`、`observability`），`src/modules/` 按领域职责拆分（`gateway`、`transport`、`session`、`skill`、`mcp`、`reasoning`、`context`、`tool-calling`、`pi`、`delivery`、`orchestration`）。文件名统一 `kebab-case`（带 `.module.ts`/`.controller.ts`/`.service.ts`/`.repository.ts` 等职责后缀），禁止手写 `index.ts` barrel。
+5. **Temporal Workflow 沙箱物理隔离铁律**：`src/modules/orchestration/temporal/workflows/**` 与 `src/temporal/workflows.ts` 必须保持纯确定性 TypeScript，**严禁导入任何 `@nestjs/*`、`reflect-metadata`、`@prisma/client`、`generated/prisma`、`pg`、`undici`、`ioredis` 或业务 I/O 模块**，由独立打包器输出确定性 bundle。
 6. **禁止绕过封装直调网络**：除 `src/infrastructure/http/http-client.service.ts` 外，全仓 `src/` 严禁直接调用全局 `fetch()`。
 7. **禁止按业务 Skill 名称硬编码**：`modules/delivery/`、`modules/session/`、`modules/pi/` 只按声明式 `metadata['glowloom.delivery']` 交付协议类型与标准接口路由，严禁写死具体业务 Skill 名称分支。
 
@@ -28,8 +28,8 @@
 3. **模型网关与思考链（Reasoning / CoT）**：
    - 制作人与专家用 `@earendil-works/pi-agent-core` 执行推理与工具循环，通过 `PiStreamAdapterService` 接入服务内 Vercel AI SDK Core（`ai` + `@ai-sdk/*`）。
    - `ReasoningModule` 统一跨供应商思考链策略（`effort` / `budgetTokens`），在同轮多步 Tool Calling 中原样保真 `thinking` 与 `providerMetadata`（如 `signature`），流式推送 `assistant.reasoning.delta` 供前端折叠展示，脱敏后持久化至 `service_public_messages(kind='reasoning')` 供刷新回看，但在下一轮拼装 LLM Context 时自动剥离旧轮思考正文；原始轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 账本。
-4. **数据库、Context 与知识库分工**：
-   - 复用 PostgreSQL 独立 `agent` schema 与受限 `glowloom_agent` 角色；`backend/db/schema.sql` 是唯一表结构真源，严禁任何运行时 DDL 或自动迁移。已移除 `agent.mastra_*` 遗留表，使用 `Kysely` + `pg` 访问控制表及 `context_summaries`、`user_preferences`、`context_manifests`。
+4. **数据库（Prisma 7）、Context 与知识库分工**：
+   - 复用 PostgreSQL 独立 `agent` schema 与受限 `glowloom_agent` 角色；`backend/db/schema.sql` 是唯一表结构真源，严禁 `prisma migrate`、`prisma db push` 或任何运行时 DDL。统一采用 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`）** 访问控制表、`context_*` 记忆表与 `gateway_dispatches` / `gateway_attempts` 网关表；`agent/prisma/schema.prisma` 严格镜像 `agent` schema，PG 专有锁与原子冲突原语在 Repository 内部以参数化 `$queryRaw` + Zod 校验封装，严禁在 Prisma 事务内持锁等待上游网络 I/O。
    - **知识库分层协作**：项目权威知识与 `project_evidence` Milvus 集合归 Go 控制面独占守门（保证 ACL 与撤权即时生效）；Agent 侧承接 Temporal 异步大剧本解析/切分流水线、Embedding/Rerank 网关与 `ContextModule` Agentic RAG 编排，并仅在 Agent 侧 `MilvusModule` 管理非项目权威的私有向量集合（如 Skill 语义路由、跨会话记忆）。
 5. **零硬编码动态 Skill 生命周期**：
    - 彻底废除 `agent/capabilities/`。所有标准 Skill 遵循 `agentskills.io` 规范（`SKILL.md` + `metadata['glowloom.*']` + `references/` + `agents/openai.yaml`）。
@@ -40,4 +40,4 @@
 
 ## 质量门禁
 
-按变更范围执行 `pnpm proto:generate`（如改动 proto）、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。记录实际执行结果、未执行项与环境限制。
+按变更范围执行 `pnpm prisma:generate`（如改动 `schema.prisma`）、`pnpm proto:generate`（如改动 proto）、`pnpm typecheck`、`pnpm lint`、`pnpm format:check`、`pnpm test` 和 `pnpm build`。记录实际执行结果、未执行项与环境限制。

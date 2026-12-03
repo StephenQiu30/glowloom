@@ -1,6 +1,6 @@
 # Agent 服务 Pi 架构与技术选型设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [创作项目知识库](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作Agent与Skill多Agent](../requirement/19-完整创作Agent与Skill多Agent需求.md) · 关联设计：[产品入口合同](24-产品总览与交付边界设计.md#agent-entry-io) · [Go模块化单体](47-Go模块化单体架构与RPC集成设计.md) · [AI短剧制作编排](49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [创作项目知识库](50-创作项目知识库设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · [AI运行时网关与Prisma数据层](54-Agent服务AI运行时网关与Prisma数据层设计.md) · 关联调研：[调研01](../research/01-Agent服务架构与技术选型调研.md) · [调研12](../research/12-Agent与项目RAG产品方向决策报告.md) · 评审状态：已确认（2026-12-03 全量定型，并吸收原设计 32 通用创作运行合同）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -16,6 +16,7 @@
 
 - **本设计承接**：[需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) `FR-AGV2-01`～`14`、`NFR-AGV2-01`～`02`（统一宿主、传输协议、AI 运行时网关、静态 Schema 持久化、Temporal 长任务、上下文/压缩、动态 Skill、生产交付合同与内容评测），以及原设计 32 的通用创作编排边界、五种能力组合方式与项目约定规则。
 - **专项设计承接**：
+  - 独立 Agent 服务的 Prisma 7（`@prisma/adapter-pg`）数据层、Google TS + NestJS 11 标准目录组织与 Vercel AI SDK AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
   - CoT/ReAct 思考链循环、Tool Calling 四重门禁、官方 MCP 注册表与分层 RAG 协同详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
   - 创作项目知识库的入库、版本发布、实时 ACL、词法/Milvus 检索与解析内容评测详见[设计50](50-创作项目知识库设计.md)。
   - 短剧六阶段工作流、领域资产与交付顺序详见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
@@ -25,7 +26,7 @@
 1. **数据库唯一真源**：`backend/db/schema.sql` 是仓库唯一 PostgreSQL 结构定义；严禁 `migrations/`、ORM 自动迁移与运行时 DDL。`agent` 服务仅使用受限 `agent` 数据库角色访问 `agent` schema，不持有 DDL 权限。
 2. **Go 单体权威边界**：身份认证、组织/项目授权、积分与预算预冻结/实扣/释放账本、模型目录/凭据/计价发布、作品/画布/剧本/设定集权威写入均归 Go 模块化单体（[设计47](47-Go模块化单体架构与RPC集成设计.md)）。
 3. **公共前端合同不变**：浏览器始终经 Frontend 同站代理访问 Go 公开 `/api` 与 SSE，不直接暴露内部 gRPC 或内部 MCP。
-4. **工程规范与边界门禁**：Agent 代码遵循 Google TypeScript Style Guide（strict ESM、扁平职责模块、禁裸 `fetch`、禁 `class-validator`/Prisma/Mastra、禁硬编码业务 Skill 名称），并由 `agent/tests/architecture/module-boundaries.test.ts` 静态 AST 强制校验。
+4. **工程规范与边界门禁**：Agent 代码遵循 Google TypeScript Style Guide（strict ESM、扁平职责模块、禁裸 `fetch`、禁 `class-validator`/Kysely/Mastra、禁硬编码业务 Skill 名称）与 NestJS 11 官方模块化目录规范，并由 `agent/tests/architecture/module-boundaries.test.ts` 静态 AST 强制校验。
 5. **实施与开放边界**：首版允许第三方自助公开发布声明式 `SKILL.md` 及静态附件；代码执行工具、供应商连接与资金操作由平台持有。工作室自定义专家、第三方远程托管专家、代表客户接入外部企业服务以及自动写入范围，须分别经产品与安全评审后开放。
 
 ## 2. 关键场景与流程
@@ -75,7 +76,8 @@
 
 | 决策项 | 选定方案 | 放弃/退出方案与依据 | 复评条件 |
 | --- | --- | --- | --- |
-| 服务工程与通信 | NestJS 11 + Fastify 5（`:4401` 探针）+ `ts-proto` 强类型双向 gRPC（`:4402`）+ `undici` + Zod v4 | 放弃 Express、OpenAPI 内部 HTTP 隧道、Prisma、`class-validator` 与 `@nestjs/axios`；消除四套生成链与弱类型 `payload_json` | 若需对外暴露非 Go 代理的公开 HTTP 端点再评估 |
+| 服务工程与通信 | NestJS 11 + Fastify 5（`:4401` 探针）+ `ts-proto` 强类型双向 gRPC（`:4402`）+ `undici` + Zod v4 | 放弃 Express、OpenAPI 内部 HTTP 隧道、`class-validator` 与 `@nestjs/axios`；消除四套生成链与弱类型 `payload_json` | 若需对外暴露非 Go 代理的公开 HTTP 端点再评估 |
+| ORM 与数据层 | Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`），严格镜像 `backend/db/schema.sql` 且禁用 `prisma migrate` | 放弃 Kysely 及双套访问层并存：统一为社区成熟单轨 ORM，并发锁原语通过强类型 `$queryRaw` 封装在 Repository 内部（详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)） | 以 CI 核验 `schema.prisma` 与 `schema.sql` 零漂移 |
 | 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
 | 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
 | Skill 体系 | `.agents/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
@@ -106,7 +108,7 @@ flowchart LR
   E --> GW
   GW -->|"理解/思考/嵌入供应商"| Up["LLM / Embedding 供应商"]
   WK -->|"异步媒体任务"| Media["媒体任务适配"] --> MP["媒体供应商"]
-  C <-->|"会话 / Run / 公开消息 / 摘要 / 偏好"| PG[("PostgreSQL · agent schema (Kysely)")]
+  C <-->|"会话 / Run / 公开消息 / 摘要 / 偏好 / 网关派发"| PG[("PostgreSQL · agent schema (Prisma 7)")]
   MCP --> K[("项目证据 · Go PG + Milvus project_evidence")]
   Nest -.-> O["nestjs-pino / OTel / Langfuse"]
 ```
@@ -119,11 +121,11 @@ flowchart LR
 
 | 层级 | 选用技术 | 职责与硬性落地边界 |
 | --- | --- | --- |
-| 服务框架与通信 | NestJS 11、Node.js 24、TS strict ESM、Fastify 5（`:4401` 探针）、`@nestjs/microservices` + `ts-proto (nestJs=true)` + `@grpc/grpc-js`（`:4402`）、`undici`、Zod v4 | 禁用 `class-validator`/Prisma/Mastra/`@nestjs/axios`。出站 HTTP 全部收口至 `OutboundHttpModule`（SSRF 防护、超时、W3C `traceparent` 透传、Zod 校验），全仓禁止裸 `fetch`。 |
+| 服务框架与通信 | NestJS 11、Node.js 24、TS strict ESM、Fastify 5（`:4401` 探针）、`@nestjs/microservices` + `ts-proto (nestJs=true)` + `@grpc/grpc-js`（`:4402`）、`undici`、Zod v4 | 禁用 `class-validator`/Mastra/`@nestjs/axios`。出站 HTTP 全部收口至 `OutboundHttpModule`（SSRF 防护、超时、W3C `traceparent` 透传、Zod 校验），全仓禁止裸 `fetch`。 |
 | MCP 协议层 | 官方 `@modelcontextprotocol/sdk`（`Client` + `StreamableHTTPClientTransport`） | 消费 Go 内部 MCP（画布操控与取证）及受控外部 MCP；支持 `structuredContent`、命名空间隔离（`mcp__<server>__<tool>`）、连接复用与本地只读二次校验。 |
-| 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*`、`wrapLanguageModel`、`ReasoningModule` | 统一 LLM / Embedding / 多模态调用与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`）。 |
-| 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、Temporal TypeScript SDK | 短任务与单轮委派由 Pi 直接执行；跨进程恢复、HITL 审批、画布 DAG、异步媒体回调、大剧本知识解析均走 Temporal（`workflows/` 严禁导入 NestJS 或任何 I/O）。 |
-| 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、Kysely、`pg`、Redis（`ioredis`） | 仅维护 `backend/db/schema.sql` 静态表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`。 |
+| 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*`、`wrapLanguageModel`、`GatewayModule`、`ReasoningModule` | 统一 LLM / Embedding / 多模态调用、受控出站（`maxRetries: 0`）、号池选路与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`），详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。 |
+| 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、Temporal TypeScript SDK | 短任务与单轮委派由 Pi 直接执行；跨进程恢复、HITL 审批、画布 DAG、异步媒体回调、大剧本知识解析均走 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
+| 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、**Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）**、`pg`、Redis（`ioredis`） | 唯一 DDL 真源仍为 `backend/db/schema.sql`（严禁 `prisma migrate` 与运行时 DDL），`agent/prisma/schema.prisma` 严格镜像 `agent.*` 表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches`、`gateway_attempts`。 |
 | 知识库与 Milvus | Go 独占 `project_evidence`；Agent 承担异步解析计算、Agentic RAG 编排与可选 `agent_*` 私有向量 | 严禁 Agent 复制项目原文到私有向量库；`agent_*` 仅服务超量 Skill 语义路由与跨会话显式记忆。 |
 | 动态 Skill 与交付 | `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `DeliveryStrategyRegistry` | 零硬编码 Skill 名称；交付写回按声明的 `glowloom.delivery` 策略分发。 |
 | 质量与观测 | Jest、AST 架构边界门禁、`nestjs-pino`、OpenTelemetry、`AsyncLocalStorage`、自托管 Langfuse | W3C `traceparent` 贯穿 gRPC / Temporal / Pi / AI SDK / MCP；轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 计费账本。 |
@@ -174,7 +176,7 @@ flowchart LR
 
 ### 4.5 持久化、静态 Schema 与 Temporal 确定性恢复
 
-1. **运行表与无 DDL 启动**：Kysely 通过受限 `agent` 角色读写 `service_sessions`、`service_runs`、`service_run_events`、`service_public_messages`、`service_control_inbox`、`context_summaries`、`user_preferences`、`context_manifests`，表结构唯一定义于 `backend/db/schema.sql`。
+1. **运行表与无 DDL 启动**：Prisma 7（`@prisma/adapter-pg` + `pg.Pool`）通过受限 `glowloom_agent` 角色读写 `service_sessions`、`service_runs`、`service_run_events`、`service_public_messages`、`service_control_inbox`、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches` 与 `gateway_attempts`，物理表结构唯一定义于 `backend/db/schema.sql`，`agent/prisma/schema.prisma` 仅做类型镜像，严禁 `prisma migrate` 与运行时 DDL（详见[设计54 §4.2](54-Agent服务AI运行时网关与Prisma数据层设计.md)）。
 2. **受理与预算防重**：受理事务原子写入 Run、冻结的流程/资源引用、稳定 Workflow ID 与待启动指令；事务提交后可重复转发 Start，终态重复请求返回原 Run。付费操作在 Activity 派发前再次复核授权与剩余预算，操作 ID 绑定 `(run_id, node_id, logical_action)` 跨重试沿用。
 3. **确定性边界与事件续传**：Workflow 仅流转业务 ID、产物引用与小型控制数据；所有 LLM、MCP、DB、对象存储与媒体 I/O 均在 Activity 内执行（长 Activity 按可恢复进度发 heartbeat）。产物与公开事件按稳定事件键幂等写 PG，前端经 Go 按公开递增序号断线续传。
 4. **审批、回调与取消**：Go 先校验当前权限、报价与输入摘要，在业务事务内落库决定与待投递通知，携带 `decision_id` 发 Signal（需同步结果时用 Update）唤醒 Workflow；Workflow 按 ID 幂等合并重复或早到 Signal；用户取消立即停止未派发节点，已受理媒体任务按供应商取消能力与实耗核对结算。
@@ -250,11 +252,12 @@ flowchart LR
 | --- | --- |
 | `agent/.agents/skills/<name>/` | 唯一内置 Skill 开发真源（`SKILL.md` + `metadata['glowloom.*']` + `references/`），离线幂等同步入 Go PG；本地开发支持 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` |
 | `agent/prompts/` | 角色本地兜底系统指令（Langfuse 不可达时启用） |
-| `src/main.ts`、`app.module.ts`、`common/`、`generated/` | Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置管道、Service Auth 守卫、`traceparent` 拦截器、`ts-proto` 生成代码 |
-| `src/infrastructure/` | `http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`database/`（Kysely + `pg`，零 DDL）、`redis/`、`milvus/`（可选 `agent_*` 私有集合）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
+| `prisma/schema.prisma`、`prisma.config.ts` | Prisma 7 数据模型定义（严格镜像 `backend/db/schema.sql` 的 `agent` schema，ESM Client 输出至 `src/generated/prisma/`，禁用自动迁移） |
+| `src/main.ts`、`app.module.ts`、`config/`、`common/`、`generated/` | Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置与校验管道、Service Auth 守卫、`traceparent` 拦截器、`ts-proto` 与 Prisma 7 生成产物 |
+| `src/infrastructure/` | `prisma/`（`PrismaService` + `@prisma/adapter-pg` + `pg.Pool`，零 DDL）、`http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`redis/`、`milvus/`（可选 `agent_*` 私有集合）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
 | `src/modules/transport/`、`session/` | 薄 gRPC/HTTP 控制器与拆解用例（`session`、`run-admission`、`run-executor`、`approval`、`event-stream`、`recovery`） |
 | `src/modules/skill/`、`mcp/`、`tool-calling/` | 三层动态 Skill 加载；官方 `@modelcontextprotocol/sdk` 客户端与连接池；四重授权交集、幂等/裁剪/冲突熔断/HITL 门禁工具管线 |
-| `src/modules/gateway/`、`reasoning/`、`context/`、`pi/`、`delivery/` | Vercel AI SDK 网关；思考链策略/保真/脱敏/流式映射；8 层上下文、压缩与 Agentic RAG；Pi 循环与委派；零硬编码 `DeliveryStrategyRegistry` |
+| `src/modules/gateway/`、`reasoning/`、`context/`、`pi/`、`delivery/` | Vercel AI SDK 运行时网关（[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)）；思考链策略/保真/脱敏/流式映射；8 层上下文、压缩与 Agentic RAG；Pi 循环与委派；零硬编码 `DeliveryStrategyRegistry` |
 | `src/modules/orchestration/temporal/` | 物理沙箱隔离的 `workflows/`（零 NestJS / I/O 导入）与 DI 注入的 `activities/` |
 | `agent/tests/` | `architecture/module-boundaries.test.ts` AST 静态门禁、单元/集成测试与轨迹评测 |
 
