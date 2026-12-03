@@ -5,12 +5,17 @@ import {
   type ApprovalTarget,
 } from '../business/approval.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { sql, type Kysely, type NotNull, type Transaction } from 'kysely';
+import {
+  Prisma,
+  type PrismaClient,
+  type ServiceRun,
+  type ServiceSession,
+} from '../generated/prisma/client.js';
 import {
   temporalWorkflowId,
   type DeclinedAction,
 } from '../temporal/contracts.js';
-import type { AgentDatabase, RunStatus } from '../database/schema.js';
+import type { RunStatus } from '../database/schema.js';
 import { runIdentifier } from '../business/run-identity.js';
 import {
   promptByRole,
@@ -45,15 +50,41 @@ export function isTerminalStatus(status: RunStatus): boolean {
   );
 }
 
-function cursorSequence(cursor: string): string {
+function asRunStatus(value: string): RunStatus {
+  switch (value) {
+    case 'queued':
+    case 'running':
+    case 'waiting_approval':
+    case 'completed':
+    case 'failed':
+    case 'cancelled':
+      return value;
+    default:
+      throw new AgentError('internal_error', `Unexpected run status: ${value}`);
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return {};
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function cursorSequence(cursor: string): bigint {
   const sequence = /^(0|[1-9]\d{0,18}):0$/.exec(cursor)?.[1];
   if (sequence === undefined || BigInt(sequence) > 9223372036854775807n) {
     throw new AgentError('invalid_cursor', 'Invalid run cursor');
   }
-  return sequence;
+  return BigInt(sequence);
 }
 
-type StoreTransaction = Transaction<AgentDatabase>;
+type StoreClient = PrismaClient | Prisma.TransactionClient;
 
 interface RunTransitionOptions {
   temporal?: boolean;
@@ -70,75 +101,84 @@ export interface TemporalDispatch {
   root_run_id: string;
 }
 
-async function enqueueTemporal(trx: StoreTransaction, task: TemporalDispatch) {
-  await trx
-    .insertInto('agent.recovery_backoff')
-    .values({ ...task, attempts: 0, code: 'temporal_dispatch' })
-    .execute();
+async function enqueueTemporal(
+  trx: Prisma.TransactionClient,
+  task: TemporalDispatch,
+): Promise<void> {
+  await trx.recoveryBackoff.create({
+    data: {
+      kind: task.kind,
+      subjectId: task.subject_id,
+      rootRunId: task.root_run_id,
+      attempts: 0,
+      code: 'temporal_dispatch',
+    },
+  });
 }
 
 async function markDecisionApplied(
-  trx: StoreTransaction,
+  trx: Prisma.TransactionClient,
   runId: string,
   decisionId: string,
 ): Promise<void> {
-  await trx
-    .updateTable('agent.service_control_inbox')
-    .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
-    .where('root_run_id', '=', runId)
-    .where('decision_id', '=', decisionId)
-    .executeTakeFirstOrThrow();
+  const updated = await trx.$executeRaw`
+    UPDATE agent.service_control_inbox
+    SET receipt = COALESCE(receipt, '{}'::jsonb) || '{"applied":true}'::jsonb
+    WHERE root_run_id = ${runId}::uuid
+      AND decision_id = ${decisionId}::uuid
+  `;
+  if (updated === 0) {
+    throw new AgentError('internal_error', 'Control inbox row not found');
+  }
 }
 
 async function insertEvent(
-  trx: StoreTransaction,
+  trx: Prisma.TransactionClient,
   runId: string,
   event: string,
   data: Record<string, unknown>,
 ): Promise<RunEvent> {
   // The caller holds the run row lock, serializing event sequence allocation.
-  const last = await trx
-    .selectFrom('agent.service_run_events')
-    .select('seq')
-    .where('run_id', '=', runId)
-    .orderBy('seq', 'desc')
-    .limit(1)
-    .executeTakeFirst();
-  const seq = Number(last?.seq ?? 0) + 1;
-  await trx
-    .insertInto('agent.service_run_events')
-    .values({ run_id: runId, seq, event_type: event, payload: data })
-    .execute();
+  const last = await trx.serviceRunEvent.findFirst({
+    where: { runId },
+    select: { seq: true },
+    orderBy: { seq: 'desc' },
+  });
+  const seq = Number(last?.seq ?? 0n) + 1;
+  await trx.serviceRunEvent.create({
+    data: {
+      runId,
+      seq: BigInt(seq),
+      eventType: event,
+      payload: data as Prisma.InputJsonValue,
+    },
+  });
   return { id: `${seq}:0`, seq, runId, event, data };
 }
 
 async function insertMessage(
-  trx: StoreTransaction,
+  trx: Prisma.TransactionClient,
   runId: string,
   kind: string,
   content: string,
 ): Promise<PublicMessageView> {
-  const last = await trx
-    .selectFrom('agent.service_public_messages')
-    .select('seq')
-    .where('run_id', '=', runId)
-    .orderBy('seq', 'desc')
-    .limit(1)
-    .executeTakeFirst();
-
+  const last = await trx.servicePublicMessage.findFirst({
+    where: { runId },
+    select: { seq: true },
+    orderBy: { seq: 'desc' },
+  });
   const nextSeq = last ? Number(last.seq) + 1 : 1;
   const messageId = randomUUID();
-  await trx
-    .insertInto('agent.service_public_messages')
-    .values({
-      run_id: runId,
-      seq: nextSeq,
-      part_index: 0,
-      message_id: messageId,
+  await trx.servicePublicMessage.create({
+    data: {
+      runId,
+      seq: BigInt(nextSeq),
+      partIndex: 0,
+      messageId,
       kind,
       content,
-    })
-    .execute();
+    },
+  });
 
   return {
     message_id: messageId,
@@ -153,7 +193,7 @@ async function insertMessage(
 
 export class SessionStore {
   constructor(
-    private readonly db: Kysely<AgentDatabase>,
+    private readonly db: PrismaClient,
     private readonly runBudget?: {
       maxModelRequests: number;
       maxToolSteps: number;
@@ -162,7 +202,7 @@ export class SessionStore {
 
   async ready(): Promise<boolean> {
     try {
-      await sql`SELECT 1`.execute(this.db);
+      await this.db.$queryRaw`SELECT 1`;
       return true;
     } catch {
       return false;
@@ -174,42 +214,46 @@ export class SessionStore {
       title: input.title,
       canvasId: input.canvasId ?? null,
     });
-    const inserted = await this.db
-      .insertInto('agent.service_sessions')
-      .values({
-        id: randomUUID(),
-        actor_id: input.identity.actorId,
-        org_id: input.identity.orgId ?? input.identity.actorId,
-        scope_id: input.identity.scopeId ?? input.identity.projectId,
-        project_id: input.identity.projectId,
-        canvas_id: input.canvasId ?? null,
-        title: input.title,
-        request_id: input.requestId,
-        content_hash: contentHash,
-        execution_revision: 0,
-      })
-      .onConflict((conflict) =>
-        conflict.columns(['actor_id', 'project_id', 'request_id']).doNothing(),
-      )
-      .returningAll()
-      .executeTakeFirst();
-    if (inserted) return this.toSessionView(inserted);
+    const orgId = input.identity.orgId ?? input.identity.actorId;
+    const scopeId = input.identity.scopeId ?? input.identity.projectId;
+    const newId = randomUUID();
 
-    const existing = await this.db
-      .selectFrom('agent.service_sessions')
-      .selectAll()
-      .where('actor_id', '=', input.identity.actorId)
-      .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
-      .where(
-        'scope_id',
-        '=',
-        input.identity.scopeId ?? input.identity.projectId,
-      )
-      .where('project_id', '=', input.identity.projectId)
-      .where('request_id', '=', input.requestId)
-      .executeTakeFirst();
+    const created = await this.db.serviceSession.createMany({
+      data: [
+        {
+          id: newId,
+          actorId: input.identity.actorId,
+          orgId,
+          scopeId,
+          projectId: input.identity.projectId,
+          canvasId: input.canvasId ?? null,
+          title: input.title,
+          requestId: input.requestId,
+          contentHash,
+          executionRevision: 0n,
+        },
+      ],
+      skipDuplicates: true,
+    });
 
-    if (!existing || existing.content_hash !== contentHash) {
+    if (created.count > 0) {
+      const inserted = await this.db.serviceSession.findUniqueOrThrow({
+        where: { id: newId },
+      });
+      return this.toSessionView(inserted);
+    }
+
+    const existing = await this.db.serviceSession.findFirst({
+      where: {
+        actorId: input.identity.actorId,
+        orgId,
+        scopeId,
+        projectId: input.identity.projectId,
+        requestId: input.requestId,
+      },
+    });
+
+    if (!existing || existing.contentHash !== contentHash) {
       throw new AgentError(
         'idempotency_conflict',
         'Session request_id reused with different content',
@@ -223,17 +267,16 @@ export class SessionStore {
     limit = 20,
   ): Promise<{ items: SessionView[]; next_cursor?: string }> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.db
-      .selectFrom('agent.service_sessions')
-      .selectAll()
-      .where('actor_id', '=', identity.actorId)
-      .where('org_id', '=', identity.orgId ?? identity.actorId)
-      .where('scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('project_id', '=', identity.projectId)
-      .orderBy('created_at', 'desc')
-      .orderBy('id', 'desc')
-      .limit(safeLimit)
-      .execute();
+    const rows = await this.db.serviceSession.findMany({
+      where: {
+        actorId: identity.actorId,
+        orgId: identity.orgId ?? identity.actorId,
+        scopeId: identity.scopeId ?? identity.projectId,
+        projectId: identity.projectId,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: safeLimit,
+    });
 
     return { items: rows.map((row) => this.toSessionView(row)) };
   }
@@ -242,27 +285,24 @@ export class SessionStore {
     identity: Identity,
     sessionId: string,
   ): Promise<SessionView> {
-    const row = await this.db
-      .selectFrom('agent.service_sessions')
-      .selectAll()
-      .where('id', '=', sessionId)
-      .where('actor_id', '=', identity.actorId)
-      .where('org_id', '=', identity.orgId ?? identity.actorId)
-      .where('scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('project_id', '=', identity.projectId)
-      .executeTakeFirst();
+    const row = await this.db.serviceSession.findFirst({
+      where: {
+        id: sessionId,
+        actorId: identity.actorId,
+        orgId: identity.orgId ?? identity.actorId,
+        scopeId: identity.scopeId ?? identity.projectId,
+        projectId: identity.projectId,
+      },
+    });
 
     if (!row) {
       throw new AgentError('session_not_found', 'Session not found');
     }
 
-    const latestRun = await this.db
-      .selectFrom('agent.service_runs')
-      .selectAll()
-      .where('session_id', '=', sessionId)
-      .orderBy('accepted_revision', 'desc')
-      .limit(1)
-      .executeTakeFirst();
+    const latestRun = await this.db.serviceRun.findFirst({
+      where: { sessionId },
+      orderBy: { acceptedRevision: 'desc' },
+    });
 
     const view = this.toSessionView(row);
     if (latestRun) {
@@ -272,31 +312,34 @@ export class SessionStore {
   }
 
   async updateSession(input: UpdateSessionInput): Promise<SessionView> {
-    const updates: Record<string, unknown> = {};
-    if (input.title !== undefined) updates.title = input.title;
-    if (input.pinned !== undefined) updates.pinned = input.pinned;
+    const data: Prisma.ServiceSessionUpdateManyMutationInput = {};
+    if (input.title !== undefined) data.title = input.title;
+    if (input.pinned !== undefined) data.pinned = input.pinned;
     if (input.archived !== undefined) {
-      updates.archived_at = input.archived ? sql`clock_timestamp()` : null;
+      data.archivedAt = input.archived ? new Date() : null;
     }
 
-    const row = await this.db
-      .updateTable('agent.service_sessions')
-      .set(updates)
-      .where('id', '=', input.sessionId)
-      .where('actor_id', '=', input.identity.actorId)
-      .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
-      .where(
-        'scope_id',
-        '=',
-        input.identity.scopeId ?? input.identity.projectId,
-      )
-      .where('project_id', '=', input.identity.projectId)
-      .returningAll()
-      .executeTakeFirst();
+    const orgId = input.identity.orgId ?? input.identity.actorId;
+    const scopeId = input.identity.scopeId ?? input.identity.projectId;
 
-    if (!row) {
+    const updated = await this.db.serviceSession.updateMany({
+      where: {
+        id: input.sessionId,
+        actorId: input.identity.actorId,
+        orgId,
+        scopeId,
+        projectId: input.identity.projectId,
+      },
+      data,
+    });
+
+    if (updated.count === 0) {
       throw new AgentError('session_not_found', 'Session not found');
     }
+
+    const row = await this.db.serviceSession.findUniqueOrThrow({
+      where: { id: input.sessionId },
+    });
     return this.toSessionView(row);
   }
 
@@ -332,365 +375,374 @@ export class SessionStore {
         input: input.input ?? null,
       });
 
-    return this.db.transaction().execute(async (trx) => {
-      const session = await trx
-        .selectFrom('agent.service_sessions')
-        .selectAll()
-        .where('id', '=', input.sessionId)
-        .where('actor_id', '=', input.identity.actorId)
-        .where('org_id', '=', input.identity.orgId ?? input.identity.actorId)
-        .where(
-          'scope_id',
-          '=',
-          input.identity.scopeId ?? input.identity.projectId,
-        )
-        .where('project_id', '=', input.identity.projectId)
-        .forUpdate()
-        .executeTakeFirst();
+    const orgId = input.identity.orgId ?? input.identity.actorId;
+    const scopeId = input.identity.scopeId ?? input.identity.projectId;
 
-      if (!session) {
-        throw new AgentError('session_not_found', 'Session not found');
-      }
+    return this.db.$transaction(
+      async (trx) => {
+        const lockedSessions = await trx.$queryRaw<
+          Array<{
+            id: string;
+            canvas_id: string | null;
+            execution_revision: bigint;
+          }>
+        >`
+          SELECT id, canvas_id, execution_revision
+          FROM agent.service_sessions
+          WHERE id = ${input.sessionId}::uuid
+            AND actor_id = ${input.identity.actorId}::uuid
+            AND org_id = ${orgId}::uuid
+            AND scope_id = ${scopeId}::uuid
+            AND project_id = ${input.identity.projectId}::uuid
+          FOR UPDATE
+        `;
+        const session = lockedSessions[0];
+        if (!session) {
+          throw new AgentError('session_not_found', 'Session not found');
+        }
 
-      const workflow = input.manifest.workflow;
-      const source =
-        workflow && typeof workflow === 'object' && 'source' in workflow
-          ? workflow.source
-          : undefined;
-      if (
-        source &&
-        typeof source === 'object' &&
-        'canvasId' in source &&
-        source.canvasId !== session.canvas_id
-      ) {
-        throw new AgentError(
-          'invalid_request',
-          'Skill workflow canvas does not match the session',
-        );
-      }
-      if (workflow && !session.canvas_id) {
-        throw new AgentError(
-          'invalid_request',
-          'A Skill workflow requires a canvas session',
-        );
-      }
-
-      const existing = await trx
-        .selectFrom('agent.service_runs')
-        .selectAll()
-        .where('session_id', '=', input.sessionId)
-        .where('request_id', '=', input.requestId)
-        .executeTakeFirst();
-
-      if (existing) {
-        if (existing.content_hash !== contentHash) {
+        const workflow = input.manifest.workflow;
+        const source =
+          workflow && typeof workflow === 'object' && 'source' in workflow
+            ? workflow.source
+            : undefined;
+        if (
+          source &&
+          typeof source === 'object' &&
+          'canvasId' in source &&
+          source.canvasId !== session.canvas_id
+        ) {
           throw new AgentError(
-            'idempotency_conflict',
-            'Run request_id reused with different payload',
+            'invalid_request',
+            'Skill workflow canvas does not match the session',
           );
         }
-        return {
-          runId: existing.id,
-          workflowRunId: existing.workflow_run_id,
-          status: existing.status,
-          submissionId: existing.submission_id,
-          acceptedRevision: Number(existing.accepted_revision),
-          deduplicated: true,
-        };
-      }
+        if (workflow && !session.canvas_id) {
+          throw new AgentError(
+            'invalid_request',
+            'A Skill workflow requires a canvas session',
+          );
+        }
 
-      const approval = z
-        .object({
-          requires_approval: z.boolean().optional(),
-          approval_operation_id: z.uuid().optional(),
-          approval_batch_id: z.uuid().optional(),
-          expected_canvas_revision: z.int().nonnegative().optional(),
-        })
-        .safeParse(input.manifest);
-      if (
-        !approval.success ||
-        (approval.data.approval_operation_id &&
-          approval.data.approval_batch_id) ||
-        (approval.data.requires_approval &&
-          !approval.data.approval_operation_id &&
-          !approval.data.approval_batch_id)
-      )
-        throw new AgentError(
-          'invalid_request',
-          'An approval workflow requires exactly one operation or batch ID and a valid optional canvas revision',
-        );
-      const requiresApproval = approval.data.requires_approval === true;
-      if (requiresApproval && !temporalAvailable)
-        throw new AgentError(
-          'internal_error',
-          'Temporal is unavailable for approval workflows',
-          503,
-        );
-      const currentRev = Number(session.execution_revision);
-      if (
-        input.expectedExecutionRevision >= 0 &&
-        input.expectedExecutionRevision !== currentRev
-      ) {
-        throw new AgentError(
-          'revision_conflict',
-          `Expected revision ${input.expectedExecutionRevision}, current ${currentRev}`,
-        );
-      }
+        const existing = await trx.serviceRun.findUnique({
+          where: {
+            sessionId_requestId: {
+              sessionId: input.sessionId,
+              requestId: input.requestId,
+            },
+          },
+        });
 
-      const active = await trx
-        .selectFrom('agent.service_runs')
-        .select('id')
-        .where('session_id', '=', input.sessionId)
-        .where('status', 'in', ['queued', 'running', 'waiting_approval'])
-        .executeTakeFirst();
+        if (existing) {
+          if (existing.contentHash !== contentHash) {
+            throw new AgentError(
+              'idempotency_conflict',
+              'Run request_id reused with different payload',
+            );
+          }
+          return {
+            runId: existing.id,
+            workflowRunId: existing.workflowRunId,
+            status: asRunStatus(existing.status),
+            submissionId: existing.submissionId,
+            acceptedRevision: Number(existing.acceptedRevision),
+            deduplicated: true,
+          };
+        }
 
-      if (active) {
-        throw new AgentError(
-          'run_already_active',
-          'Another run is currently active in this session',
-        );
-      }
-
-      const nextRev = currentRev + 1;
-      const runId = runIdentifier(
-        input.sessionId,
-        `run:${input.requestId.toLowerCase()}`,
-      );
-      const submissionId = runIdentifier(runId, 'submission:initial');
-      const workflowRunId = requiresApproval ? temporalWorkflowId(runId) : null;
-      const status = requiresApproval ? 'queued' : 'running';
-      let domain: DomainSnapshot | undefined;
-      let domainResources: unknown;
-      let manifest = input.manifest;
-      let skillRevisions: string[];
-      let promptRevisions: PromptSnapshot;
-      if (input.retryOfRunId) {
-        const original = await trx
-          .selectFrom('agent.service_runs')
-          .select([
-            'manifest',
-            'skill_revisions',
-            'prompt_revisions',
-            'status',
-            'error_code',
-            'workflow_run_id',
-          ])
-          .where('id', '=', input.retryOfRunId)
-          .where('session_id', '=', input.sessionId)
-          .executeTakeFirst();
-        if (!original)
-          throw new AgentError('run_not_found', 'Original run not found');
+        const approval = z
+          .object({
+            requires_approval: z.boolean().optional(),
+            approval_operation_id: z.uuid().optional(),
+            approval_batch_id: z.uuid().optional(),
+            expected_canvas_revision: z.int().nonnegative().optional(),
+          })
+          .safeParse(input.manifest);
         if (
-          original.error_code === 'execution_outcome_unknown' ||
-          (original.workflow_run_id ===
-            temporalWorkflowId(input.retryOfRunId) &&
-            original.status !== 'failed' &&
-            original.status !== 'cancelled')
-        )
+          !approval.success ||
+          (approval.data.approval_operation_id &&
+            approval.data.approval_batch_id) ||
+          (approval.data.requires_approval &&
+            !approval.data.approval_operation_id &&
+            !approval.data.approval_batch_id)
+        ) {
+          throw new AgentError(
+            'invalid_request',
+            'An approval workflow requires exactly one operation or batch ID and a valid optional canvas revision',
+          );
+        }
+        const requiresApproval = approval.data.requires_approval === true;
+        if (requiresApproval && !temporalAvailable) {
+          throw new AgentError(
+            'internal_error',
+            'Temporal is unavailable for approval workflows',
+            503,
+          );
+        }
+
+        const currentRev = Number(session.execution_revision);
+        if (
+          input.expectedExecutionRevision >= 0 &&
+          input.expectedExecutionRevision !== currentRev
+        ) {
           throw new AgentError(
             'revision_conflict',
-            'The original paid run cannot be retried',
+            `Expected revision ${input.expectedExecutionRevision}, current ${currentRev}`,
           );
-        const accepted = await trx
-          .selectFrom('agent.service_run_events')
-          .select('payload')
-          .where('run_id', '=', input.retryOfRunId)
-          .where('event_type', '=', 'run.accepted')
-          .orderBy('seq', 'asc')
-          .executeTakeFirst();
-        domain = domainSnapshotSchema
-          .optional()
-          .parse(accepted?.payload.domain_snapshot);
-        domainResources = accepted?.payload.domain_resources;
-        await verifyDomainRetry?.(domain);
-        if (domain)
-          manifest = {
-            ...manifest,
-            ...(original.manifest.domain_package !== undefined
-              ? { domain_package: original.manifest.domain_package }
-              : { builtin_skills: original.manifest.builtin_skills }),
-          };
-        skillRevisions = original.skill_revisions;
-        promptRevisions = promptSnapshotSchema.parse(original.prompt_revisions);
-      } else {
-        const resources = await prepareResources(runId, submissionId);
-        const { skills, prompts } = resources;
-        domain = resources.domain;
-        if (domain)
-          domainResources = {
-            skills: skills.map(({ name, digest }) => ({ name, digest })),
-            experts: domain.contract.experts.map(({ id, role }) => ({
-              id,
-              role,
-              prompt_digest: prompts[promptByRole[role]].digest,
-            })),
-          };
-        promptRevisions = prompts;
-        skillRevisions = skills.map((skill) => skill.digest);
-        if (skills.length > 0) {
-          await trx
-            .insertInto('agent.skill_revisions')
-            .values(
-              skills.map((skill) => ({
-                digest: skill.digest,
-                bundle: JSON.stringify(skill),
-              })),
-            )
-            .onConflict((conflict) => conflict.column('digest').doNothing())
-            .execute();
         }
-      }
 
-      await trx
-        .updateTable('agent.service_sessions')
-        .set({
-          execution_revision: nextRev,
-          last_input_at: sql`clock_timestamp()`,
-        })
-        .where('id', '=', input.sessionId)
-        .execute();
-
-      await trx
-        .insertInto('agent.service_runs')
-        .values({
-          id: runId,
-          session_id: input.sessionId,
-          request_id: input.requestId,
-          content_hash: contentHash,
-          goal: input.goal,
-          manifest,
-          prompt_revisions: promptRevisions,
-          skill_revisions: sql<
-            string[]
-          >`CAST(${JSON.stringify(skillRevisions)} AS jsonb)`,
-          submission_id: submissionId,
-          accepted_revision: nextRev,
-          status,
-          lease_owner: requiresApproval ? null : ownerId,
-          lease_until: requiresApproval
-            ? null
-            : sql`clock_timestamp() + (${leaseMs} || ' milliseconds')::interval`,
-          workflow_run_id: workflowRunId,
-          ...(this.runBudget && {
-            max_model_requests: this.runBudget.maxModelRequests,
-            max_tool_steps: this.runBudget.maxToolSteps,
-          }),
-          error_code: null,
-          input: input.input ?? null,
-          retry_of_run_id: input.retryOfRunId ?? null,
-        })
-        .execute();
-
-      if (workflowRunId)
-        await enqueueTemporal(trx, {
-          kind: 'run',
-          subject_id: runId,
-          root_run_id: runId,
+        const active = await trx.serviceRun.findFirst({
+          where: {
+            sessionId: input.sessionId,
+            status: { in: ['queued', 'running', 'waiting_approval'] },
+          },
+          select: { id: true },
         });
-      const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
-        root_run_id: runId,
-        session_id: input.sessionId,
-        accepted_revision: nextRev,
-        ...(domain
-          ? { domain_snapshot: domain, domain_resources: domainResources }
-          : {}),
-      });
-      return {
-        ...(domain ? { domain } : {}),
-        runId,
-        status,
-        workflowRunId,
-        acceptedEvent,
-        submissionId,
-        acceptedRevision: nextRev,
-        deduplicated: false,
-      };
-    });
+        if (active) {
+          throw new AgentError(
+            'run_already_active',
+            'Another run is currently active in this session',
+          );
+        }
+
+        const nextRev = currentRev + 1;
+        const runId = runIdentifier(
+          input.sessionId,
+          `run:${input.requestId.toLowerCase()}`,
+        );
+        const submissionId = runIdentifier(runId, 'submission:initial');
+        const workflowRunId = requiresApproval
+          ? temporalWorkflowId(runId)
+          : null;
+        const status: RunStatus = requiresApproval ? 'queued' : 'running';
+        let domain: DomainSnapshot | undefined;
+        let domainResources: unknown;
+        let manifest = input.manifest;
+        let skillRevisions: string[];
+        let promptRevisions: PromptSnapshot;
+
+        if (input.retryOfRunId) {
+          const original = await trx.serviceRun.findFirst({
+            where: {
+              id: input.retryOfRunId,
+              sessionId: input.sessionId,
+            },
+            select: {
+              manifest: true,
+              skillRevisions: true,
+              promptRevisions: true,
+              status: true,
+              errorCode: true,
+              workflowRunId: true,
+            },
+          });
+          if (!original) {
+            throw new AgentError('run_not_found', 'Original run not found');
+          }
+          if (
+            original.errorCode === 'execution_outcome_unknown' ||
+            (original.workflowRunId ===
+              temporalWorkflowId(input.retryOfRunId) &&
+              original.status !== 'failed' &&
+              original.status !== 'cancelled')
+          ) {
+            throw new AgentError(
+              'revision_conflict',
+              'The original paid run cannot be retried',
+            );
+          }
+
+          const accepted = await trx.serviceRunEvent.findFirst({
+            where: {
+              runId: input.retryOfRunId,
+              eventType: 'run.accepted',
+            },
+            select: { payload: true },
+            orderBy: { seq: 'asc' },
+          });
+          const acceptedPayload = asRecord(accepted?.payload);
+          domain = domainSnapshotSchema
+            .optional()
+            .parse(acceptedPayload.domain_snapshot);
+          domainResources = acceptedPayload.domain_resources;
+          await verifyDomainRetry?.(domain);
+
+          const originalManifest = asRecord(original.manifest);
+          if (domain) {
+            manifest = {
+              ...manifest,
+              ...(originalManifest.domain_package !== undefined
+                ? { domain_package: originalManifest.domain_package }
+                : { builtin_skills: originalManifest.builtin_skills }),
+            };
+          }
+          skillRevisions = asStringArray(original.skillRevisions);
+          promptRevisions = promptSnapshotSchema.parse(
+            original.promptRevisions,
+          );
+        } else {
+          const resources = await prepareResources(runId, submissionId);
+          const { skills, prompts } = resources;
+          domain = resources.domain;
+          if (domain) {
+            domainResources = {
+              skills: skills.map(({ name, digest }) => ({ name, digest })),
+              experts: domain.contract.experts.map(({ id, role }) => ({
+                id,
+                role,
+                prompt_digest: prompts[promptByRole[role]].digest,
+              })),
+            };
+          }
+          promptRevisions = prompts;
+          skillRevisions = skills.map((skill) => skill.digest);
+          if (skills.length > 0) {
+            await trx.skillRevision.createMany({
+              data: skills.map((skill) => ({
+                digest: skill.digest,
+                bundle: skill as unknown as Prisma.InputJsonValue,
+              })),
+              skipDuplicates: true,
+            });
+          }
+        }
+
+        await trx.$executeRaw`
+          UPDATE agent.service_sessions
+          SET execution_revision = ${BigInt(nextRev)},
+              last_input_at = clock_timestamp()
+          WHERE id = ${input.sessionId}::uuid
+        `;
+
+        await trx.serviceRun.create({
+          data: {
+            id: runId,
+            sessionId: input.sessionId,
+            requestId: input.requestId,
+            contentHash,
+            goal: input.goal,
+            manifest: manifest as Prisma.InputJsonValue,
+            promptRevisions:
+              promptRevisions as unknown as Prisma.InputJsonValue,
+            skillRevisions: skillRevisions as Prisma.InputJsonValue,
+            submissionId,
+            acceptedRevision: BigInt(nextRev),
+            status,
+            leaseOwner: requiresApproval ? null : ownerId,
+            leaseUntil: requiresApproval
+              ? null
+              : new Date(Date.now() + leaseMs),
+            workflowRunId,
+            ...(this.runBudget
+              ? {
+                  maxModelRequests: this.runBudget.maxModelRequests,
+                  maxToolSteps: this.runBudget.maxToolSteps,
+                }
+              : {}),
+            errorCode: null,
+            input:
+              input.input !== undefined && input.input !== null
+                ? (input.input as Prisma.InputJsonValue)
+                : Prisma.DbNull,
+            retryOfRunId: input.retryOfRunId ?? null,
+          },
+        });
+
+        if (workflowRunId) {
+          await enqueueTemporal(trx, {
+            kind: 'run',
+            subject_id: runId,
+            root_run_id: runId,
+          });
+        }
+        const acceptedEvent = await insertEvent(trx, runId, 'run.accepted', {
+          root_run_id: runId,
+          session_id: input.sessionId,
+          accepted_revision: nextRev,
+          ...(domain
+            ? { domain_snapshot: domain, domain_resources: domainResources }
+            : {}),
+        });
+        return {
+          ...(domain ? { domain } : {}),
+          runId,
+          status,
+          workflowRunId,
+          acceptedEvent,
+          submissionId,
+          acceptedRevision: nextRev,
+          deduplicated: false,
+        };
+      },
+      { timeout: 15000 },
+    );
   }
 
   async skillsForRun(runId: string): Promise<PinnedSkill[]> {
-    const run = await this.db
-      .selectFrom('agent.service_runs')
-      .select('skill_revisions')
-      .where('id', '=', runId)
-      .executeTakeFirstOrThrow();
-    if (run.skill_revisions.length === 0) return [];
-    const rows = await this.db
-      .selectFrom('agent.skill_revisions')
-      .selectAll()
-      .where('digest', 'in', run.skill_revisions)
-      .execute();
+    const run = await this.db.serviceRun.findUniqueOrThrow({
+      where: { id: runId },
+      select: { skillRevisions: true },
+    });
+    const digests = asStringArray(run.skillRevisions);
+    if (digests.length === 0) return [];
+    const rows = await this.db.skillRevision.findMany({
+      where: { digest: { in: digests } },
+    });
     const byDigest = new Map(
       rows.map((row) => [row.digest, pinnedSkillSchema.parse(row.bundle)]),
     );
-    return run.skill_revisions.map((digest) => {
+    return digests.map((digest) => {
       const skill = byDigest.get(digest);
-      if (!skill || skill.digest !== digest)
+      if (!skill || skill.digest !== digest) {
         throw new Error('Pinned Skill revision unavailable');
+      }
       return skill;
     });
   }
 
   async canvasIdForRun(runId: string): Promise<string | undefined> {
-    const session = await this.db
-      .selectFrom('agent.service_runs as r')
-      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-      .select('s.canvas_id')
-      .where('r.id', '=', runId)
-      .executeTakeFirstOrThrow();
-    return session.canvas_id ?? undefined;
+    const run = await this.db.serviceRun.findUniqueOrThrow({
+      where: { id: runId },
+      select: { session: { select: { canvasId: true } } },
+    });
+    return run.session.canvasId ?? undefined;
   }
 
   async canvasDraftTarget(
     runId: string,
   ): Promise<{ canvas_id: string; source_run_id: string } | undefined> {
-    return this.db
-      .withRecursive('lineage', (db) =>
-        db
-          .selectFrom('agent.service_runs')
-          .select(['id', 'session_id', 'retry_of_run_id', 'accepted_revision'])
-          .where('id', '=', runId)
-          .unionAll(
-            db
-              .selectFrom('agent.service_runs as older')
-              .innerJoin('lineage as newer', (join) =>
-                join
-                  .onRef('newer.retry_of_run_id', '=', 'older.id')
-                  .onRef('newer.session_id', '=', 'older.session_id')
-                  .onRef(
-                    'older.accepted_revision',
-                    '<',
-                    'newer.accepted_revision',
-                  ),
-              )
-              .select([
-                'older.id',
-                'older.session_id',
-                'older.retry_of_run_id',
-                'older.accepted_revision',
-              ]),
-          ),
+    const rows = await this.db.$queryRaw<
+      Array<{ canvas_id: string; source_run_id: string }>
+    >`
+      WITH RECURSIVE lineage AS (
+        SELECT id, session_id, retry_of_run_id, accepted_revision
+        FROM agent.service_runs
+        WHERE id = ${runId}::uuid
+        UNION ALL
+        SELECT older.id, older.session_id, older.retry_of_run_id, older.accepted_revision
+        FROM agent.service_runs AS older
+        INNER JOIN lineage AS newer
+          ON newer.retry_of_run_id = older.id
+         AND newer.session_id = older.session_id
+         AND older.accepted_revision < newer.accepted_revision
       )
-      .selectFrom('lineage')
-      .innerJoin(
-        'agent.service_sessions as session',
-        'session.id',
-        'lineage.session_id',
-      )
-      .select(['session.canvas_id', 'lineage.id as source_run_id'])
-      .where('lineage.retry_of_run_id', 'is', null)
-      .where('session.canvas_id', 'is not', null)
-      .$narrowType<{ canvas_id: NotNull }>()
-      .executeTakeFirst();
+      SELECT session.canvas_id, lineage.id AS source_run_id
+      FROM lineage
+      INNER JOIN agent.service_sessions AS session
+        ON session.id = lineage.session_id
+      WHERE lineage.retry_of_run_id IS NULL
+        AND session.canvas_id IS NOT NULL
+      LIMIT 1
+    `;
+    return rows[0];
   }
 
   async promptsForRun(runId: string): Promise<PromptSnapshot> {
-    const run = await this.db
-      .selectFrom('agent.service_runs')
-      .select('prompt_revisions')
-      .where('id', '=', runId)
-      .executeTakeFirstOrThrow();
-    return promptSnapshotSchema.parse(run.prompt_revisions);
+    const run = await this.db.serviceRun.findUniqueOrThrow({
+      where: { id: runId },
+      select: { promptRevisions: true },
+    });
+    return promptSnapshotSchema.parse(run.promptRevisions);
   }
 
   async appendEvent(
@@ -698,13 +750,13 @@ export class SessionStore {
     eventType: string,
     payload: Record<string, unknown>,
   ): Promise<RunEvent> {
-    return this.db.transaction().execute(async (trx) => {
-      await trx
-        .selectFrom('agent.service_runs')
-        .select('id')
-        .where('id', '=', runId)
-        .forUpdate()
-        .executeTakeFirstOrThrow();
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new AgentError('run_not_found', 'Run not found');
+      }
       return insertEvent(trx, runId, eventType, payload);
     });
   }
@@ -714,13 +766,13 @@ export class SessionStore {
     kind: string,
     content: string,
   ): Promise<PublicMessageView> {
-    return this.db.transaction().execute(async (trx) => {
-      await trx
-        .selectFrom('agent.service_runs')
-        .select('id')
-        .where('id', '=', runId)
-        .forUpdate()
-        .executeTakeFirstOrThrow();
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new AgentError('run_not_found', 'Run not found');
+      }
       return insertMessage(trx, runId, kind, content);
     });
   }
@@ -730,23 +782,23 @@ export class SessionStore {
     status: RunStatus,
     extra?: { workflowRunId?: string | null; errorCode?: string | null },
   ): Promise<void> {
-    await this.db
-      .updateTable('agent.service_runs')
-      .set({
+    const now = new Date();
+    await this.db.serviceRun.updateMany({
+      where: { id: runId },
+      data: {
         status,
         ...(extra?.workflowRunId !== undefined
-          ? { workflow_run_id: extra.workflowRunId }
+          ? { workflowRunId: extra.workflowRunId }
           : {}),
         ...(extra?.errorCode !== undefined
-          ? { error_code: extra.errorCode }
+          ? { errorCode: extra.errorCode }
           : {}),
-        updated_at: sql`clock_timestamp()`,
+        updatedAt: now,
         ...(isTerminalStatus(status)
-          ? { completed_at: sql`clock_timestamp()`, lease_until: null }
+          ? { completedAt: now, leaseUntil: null }
           : {}),
-      })
-      .where('id', '=', runId)
-      .execute();
+      },
+    });
   }
 
   async renewLease(
@@ -754,15 +806,13 @@ export class SessionStore {
     ownerId: string,
     leaseMs: number,
   ): Promise<void> {
-    await this.db
-      .updateTable('agent.service_runs')
-      .set({
-        lease_until: sql`clock_timestamp() + (${leaseMs} || ' milliseconds')::interval`,
-        updated_at: sql`clock_timestamp()`,
-      })
-      .where('id', '=', runId)
-      .where('lease_owner', '=', ownerId)
-      .execute();
+    await this.db.$executeRaw`
+      UPDATE agent.service_runs
+      SET lease_until = clock_timestamp() + (${leaseMs} || ' milliseconds')::interval,
+          updated_at = clock_timestamp()
+      WHERE id = ${runId}::uuid
+        AND lease_owner = ${ownerId}
+    `;
   }
 
   async claimExpiredRuns(limit = 10): Promise<
@@ -773,19 +823,25 @@ export class SessionStore {
       status: RunStatus;
     }>
   > {
-    return this.db
-      .selectFrom('agent.service_runs')
-      .select(['id', 'session_id', 'workflow_run_id', 'status'])
-      .where('status', 'in', ['queued', 'running'])
-      .where((eb) =>
-        eb.or([
-          eb('workflow_run_id', 'is', null),
-          eb('workflow_run_id', 'not like', 'temporal:%'),
-        ]),
-      )
-      .where('lease_until', '<', sql<Date>`clock_timestamp()`)
-      .limit(limit)
-      .execute();
+    const rows = await this.db.$queryRaw<
+      Array<{
+        id: string;
+        session_id: string;
+        workflow_run_id: string | null;
+        status: string;
+      }>
+    >`
+      SELECT id, session_id, workflow_run_id, status
+      FROM agent.service_runs
+      WHERE status IN ('queued', 'running')
+        AND (workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')
+        AND lease_until < clock_timestamp()
+      LIMIT ${limit}
+    `;
+    return rows.map((row) => ({
+      ...row,
+      status: asRunStatus(row.status),
+    }));
   }
 
   async recordDecision(input: ApplyDecisionInput): Promise<{
@@ -797,29 +853,35 @@ export class SessionStore {
       !z.uuid().safeParse(input.decisionId).success ||
       !Number.isSafeInteger(input.authorizationRevision) ||
       input.authorizationRevision < 1
-    )
+    ) {
       throw new AgentError(
         'invalid_request',
         'Invalid decision identity or authorization revision',
       );
+    }
     const contentHash = hashContent(input.payload);
-    return this.db.transaction().execute(async (trx) => {
-      const run = await trx
-        .selectFrom('agent.service_runs as r')
-        .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-        .select(['r.id', 'r.workflow_run_id', 'r.status'])
-        .where('r.id', '=', input.runId)
-        .where('s.actor_id', '=', input.identity.actorId)
-        .where('s.org_id', '=', input.identity.orgId ?? input.identity.actorId)
-        .where(
-          's.scope_id',
-          '=',
-          input.identity.scopeId ?? input.identity.projectId,
-        )
-        .where('s.project_id', '=', input.identity.projectId)
-        .forUpdate('r')
-        .executeTakeFirst();
+    const orgId = input.identity.orgId ?? input.identity.actorId;
+    const scopeId = input.identity.scopeId ?? input.identity.projectId;
 
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<
+        Array<{
+          id: string;
+          workflow_run_id: string | null;
+          status: string;
+        }>
+      >`
+        SELECT r.id, r.workflow_run_id, r.status
+        FROM agent.service_runs AS r
+        INNER JOIN agent.service_sessions AS s ON s.id = r.session_id
+        WHERE r.id = ${input.runId}::uuid
+          AND s.actor_id = ${input.identity.actorId}::uuid
+          AND s.org_id = ${orgId}::uuid
+          AND s.scope_id = ${scopeId}::uuid
+          AND s.project_id = ${input.identity.projectId}::uuid
+        FOR UPDATE OF r
+      `;
+      const run = locked[0];
       if (!run) {
         throw new AgentError('run_not_found', 'Run not found');
       }
@@ -827,37 +889,34 @@ export class SessionStore {
       if (
         run.workflow_run_id === temporalWorkflowId(run.id) &&
         !['approve', 'reject', 'stop', 'cancel'].includes(input.action)
-      )
+      ) {
         throw new AgentError(
           'invalid_request',
           'Unsupported control for this approval workflow',
         );
-      const existing = await trx
-        .selectFrom('agent.service_control_inbox')
-        .selectAll()
-        .where((eb) =>
-          eb.or([
-            eb('decision_id', '=', input.decisionId),
-            eb.and([
-              eb('root_run_id', '=', input.runId),
-              eb(
-                'authorization_revision',
-                '=',
-                String(input.authorizationRevision),
-              ),
-            ]),
-          ]),
-        )
-        .executeTakeFirst();
+      }
 
+      const existing = await trx.serviceControlInbox.findFirst({
+        where: {
+          OR: [
+            { decisionId: input.decisionId },
+            {
+              rootRunId: input.runId,
+              authorizationRevision: BigInt(input.authorizationRevision),
+            },
+          ],
+        },
+      });
+
+      const existingReceipt = asRecord(existing?.receipt);
       if (existing) {
         if (
-          existing.decision_id !== input.decisionId ||
-          existing.root_run_id !== input.runId ||
-          existing.receipt?.action !== input.action ||
-          Number(existing.authorization_revision) !==
+          existing.decisionId !== input.decisionId ||
+          existing.rootRunId !== input.runId ||
+          existingReceipt.action !== input.action ||
+          Number(existing.authorizationRevision) !==
             input.authorizationRevision ||
-          existing.content_hash !== contentHash
+          existing.contentHash !== contentHash
         ) {
           throw new AgentError(
             'idempotency_conflict',
@@ -866,25 +925,26 @@ export class SessionStore {
         }
       }
 
+      const runStatus = asRunStatus(run.status);
       const temporal = run.workflow_run_id === temporalWorkflowId(run.id);
       const stopping = input.action === 'stop' || input.action === 'cancel';
-      const terminal = isTerminalStatus(run.status);
+      const terminal = isTerminalStatus(runStatus);
+
       if (!existing) {
-        await trx
-          .insertInto('agent.service_control_inbox')
-          .values({
-            decision_id: input.decisionId,
-            root_run_id: run.id,
-            authorization_revision: input.authorizationRevision,
-            content_hash: contentHash,
-            input: input.payload,
+        await trx.serviceControlInbox.create({
+          data: {
+            decisionId: input.decisionId,
+            rootRunId: run.id,
+            authorizationRevision: BigInt(input.authorizationRevision),
+            contentHash,
+            input: input.payload as Prisma.InputJsonValue,
             receipt: {
               accepted: true,
               action: input.action,
               ...(temporal && stopping && terminal ? { applied: true } : {}),
-            },
-          })
-          .execute();
+            } as Prisma.InputJsonValue,
+          },
+        });
 
         if (temporal && !terminal) {
           await enqueueTemporal(trx, {
@@ -900,17 +960,17 @@ export class SessionStore {
         workflowRunId: run.workflow_run_id,
       };
       if (temporal || !stopping) return recorded;
-      if (existing?.receipt?.applied) return { ...recorded, stopEvents: [] };
+      if (existingReceipt.applied) return { ...recorded, stopEvents: [] };
 
-      // Older workers may have committed only the inbox row before stopping.
       if (terminal) {
         await markDecisionApplied(trx, run.id, input.decisionId);
         return { ...recorded, stopEvents: [] };
       }
+
       const stopEvents = await this.transitionRunInTransaction(
         trx,
         run.id,
-        [run.status],
+        [runStatus],
         'cancelled',
         'run.cancelled',
         { decision_id: input.decisionId },
@@ -921,27 +981,34 @@ export class SessionStore {
   }
 
   async pendingTemporalDispatches(limit: number): Promise<TemporalDispatch[]> {
-    return this.db
-      .selectFrom('agent.recovery_backoff')
-      .select(['kind', 'subject_id', 'root_run_id'])
-      .where('code', '=', 'temporal_dispatch')
-      .where('parked_at', 'is', null)
-      .where('next_attempt_at', '<=', sql<Date>`clock_timestamp()`)
-      .orderBy('next_attempt_at')
-      .orderBy('subject_id')
-      .limit(limit)
-      .execute();
+    const rows = await this.db.$queryRaw<
+      Array<{ kind: string; subject_id: string; root_run_id: string }>
+    >`
+      SELECT kind, subject_id, root_run_id
+      FROM agent.recovery_backoff
+      WHERE code = 'temporal_dispatch'
+        AND parked_at IS NULL
+        AND next_attempt_at <= clock_timestamp()
+      ORDER BY next_attempt_at ASC, subject_id ASC
+      LIMIT ${limit}
+    `;
+    return rows.map((row) => ({
+      kind: row.kind as 'run' | 'control',
+      subject_id: row.subject_id,
+      root_run_id: row.root_run_id,
+    }));
   }
 
   async needsTemporalDispatch(task: TemporalDispatch): Promise<boolean> {
-    const item = await this.db
-      .selectFrom('agent.recovery_backoff')
-      .select('subject_id')
-      .where('kind', '=', task.kind)
-      .where('subject_id', '=', task.subject_id)
-      .where('code', '=', 'temporal_dispatch')
-      .where('parked_at', 'is', null)
-      .executeTakeFirst();
+    const item = await this.db.recoveryBackoff.findFirst({
+      where: {
+        kind: task.kind,
+        subjectId: task.subject_id,
+        code: 'temporal_dispatch',
+        parkedAt: null,
+      },
+      select: { subjectId: true },
+    });
     return Boolean(item);
   }
 
@@ -949,21 +1016,26 @@ export class SessionStore {
     task: TemporalDispatch,
     success: boolean,
   ): Promise<void> {
-    await this.db
-      .updateTable('agent.recovery_backoff')
-      .set(
-        success
-          ? { parked_at: sql`clock_timestamp()` }
-          : {
-              attempts: sql`attempts + 1`,
-              next_attempt_at: sql`clock_timestamp() + least(60, 1 + attempts * 2) * interval '1 second'`,
-            },
-      )
-      .where('kind', '=', task.kind)
-      .where('subject_id', '=', task.subject_id)
-      .where('code', '=', 'temporal_dispatch')
-      .where('parked_at', 'is', null)
-      .execute();
+    if (success) {
+      await this.db.$executeRaw`
+        UPDATE agent.recovery_backoff
+        SET parked_at = clock_timestamp()
+        WHERE kind = ${task.kind}
+          AND subject_id = ${task.subject_id}::uuid
+          AND code = 'temporal_dispatch'
+          AND parked_at IS NULL
+      `;
+    } else {
+      await this.db.$executeRaw`
+        UPDATE agent.recovery_backoff
+        SET attempts = attempts + 1,
+            next_attempt_at = clock_timestamp() + least(60, 1 + attempts * 2) * interval '1 second'
+        WHERE kind = ${task.kind}
+          AND subject_id = ${task.subject_id}::uuid
+          AND code = 'temporal_dispatch'
+          AND parked_at IS NULL
+      `;
+    }
   }
 
   async handOffApproval(
@@ -972,44 +1044,39 @@ export class SessionStore {
     target: ApprovalTarget,
     canvasRevision?: number,
   ): Promise<RunEvent> {
-    return this.db.transaction().execute(async (trx) => {
-      // Serialize the handoff with recordDecision before inspecting the inbox.
-      await trx
-        .selectFrom('agent.service_runs')
-        .select('id')
-        .where('id', '=', runId)
-        .forUpdate()
-        .executeTakeFirstOrThrow();
-      const changed = await trx
-        .updateTable('agent.service_runs')
-        .set({
-          status: 'queued',
-          workflow_run_id: temporalWorkflowId(runId),
-          lease_owner: null,
-          lease_until: null,
-          updated_at: sql`clock_timestamp()`,
-        })
-        .where('id', '=', runId)
-        .where('status', '=', 'running')
-        .where('lease_owner', '=', owner)
-        .where('workflow_run_id', 'is', null)
-        .where((eb) =>
-          eb.not(
-            eb.exists(
-              eb
-                .selectFrom('agent.service_control_inbox')
-                .select('decision_id')
-                .where('root_run_id', '=', runId),
-            ),
-          ),
-        )
-        .returning('id')
-        .executeTakeFirst();
-      if (!changed)
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM agent.service_runs WHERE id = ${runId}::uuid FOR UPDATE
+      `;
+      if (locked.length === 0) {
+        throw new AgentError('run_not_found', 'Run not found');
+      }
+
+      const workflowId = temporalWorkflowId(runId);
+      const changed = await trx.$queryRaw<Array<{ id: string }>>`
+        UPDATE agent.service_runs
+        SET status = 'queued',
+            workflow_run_id = ${workflowId},
+            lease_owner = NULL,
+            lease_until = NULL,
+            updated_at = clock_timestamp()
+        WHERE id = ${runId}::uuid
+          AND status = 'running'
+          AND lease_owner = ${owner}
+          AND workflow_run_id IS NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM agent.service_control_inbox
+            WHERE root_run_id = ${runId}::uuid
+          )
+        RETURNING id
+      `;
+      if (changed.length === 0) {
         throw new AgentError(
           'revision_conflict',
           'The run no longer owns the proposal step',
         );
+      }
+
       await enqueueTemporal(trx, {
         kind: 'run',
         subject_id: runId,
@@ -1026,50 +1093,50 @@ export class SessionStore {
   }
 
   async temporalApproval(runId: string) {
-    const row = await this.db
-      .selectFrom('agent.service_runs as r')
-      .leftJoin('agent.service_run_events as e', (join) =>
-        join
-          .onRef('e.run_id', '=', 'r.id')
-          .on('e.event_type', '=', 'approval.requested'),
-      )
-      .select(['r.status', 'r.manifest', 'e.payload'])
-      .select((eb) =>
-        eb
-          .selectFrom('agent.service_run_events as f')
-          .select('f.payload')
-          .whereRef('f.run_id', '=', 'r.id')
-          .where('f.event_type', '=', 'run.failed')
-          .orderBy('f.seq', 'desc')
-          .limit(1)
-          .as('failure'),
-      )
-      .select((eb) =>
-        eb
-          .selectFrom('agent.service_run_events as a')
-          .select('a.payload')
-          .whereRef('a.run_id', '=', 'r.id')
-          .where('a.event_type', '=', 'approval.accepted')
-          .orderBy('a.seq', 'desc')
-          .limit(1)
-          .as('accepted'),
-      )
-      .where('r.id', '=', runId)
-      .where('r.workflow_run_id', '=', temporalWorkflowId(runId))
-      .executeTakeFirstOrThrow();
+    const workflowId = temporalWorkflowId(runId);
+    const run = await this.db.serviceRun.findFirstOrThrow({
+      where: { id: runId, workflowRunId: workflowId },
+      select: { status: true, manifest: true },
+    });
+
+    const [requested, failure, accepted] = await Promise.all([
+      this.db.serviceRunEvent.findFirst({
+        where: { runId, eventType: 'approval.requested' },
+        select: { payload: true },
+        orderBy: { seq: 'asc' },
+      }),
+      this.db.serviceRunEvent.findFirst({
+        where: { runId, eventType: 'run.failed' },
+        select: { payload: true },
+        orderBy: { seq: 'desc' },
+      }),
+      this.db.serviceRunEvent.findFirst({
+        where: { runId, eventType: 'approval.accepted' },
+        select: { payload: true },
+        orderBy: { seq: 'desc' },
+      }),
+    ]);
+
+    const manifest = asRecord(run.manifest);
+    const requestedPayload = requested
+      ? asRecord(requested.payload)
+      : undefined;
+    const failurePayload = failure ? asRecord(failure.payload) : undefined;
+    const acceptedPayload = accepted ? asRecord(accepted.payload) : undefined;
+
     return {
-      status: row.status,
-      ...(row.failure?.code === 'execution_outcome_unknown' &&
-      row.failure.decision_id
-        ? { uncertainDecisionId: z.uuid().parse(row.failure.decision_id) }
+      status: asRunStatus(run.status),
+      ...(failurePayload?.code === 'execution_outcome_unknown' &&
+      failurePayload.decision_id
+        ? { uncertainDecisionId: z.uuid().parse(failurePayload.decision_id) }
         : {}),
-      ...(row.accepted
-        ? { acceptedDecisionId: z.uuid().parse(row.accepted.decision_id) }
+      ...(acceptedPayload
+        ? { acceptedDecisionId: z.uuid().parse(acceptedPayload.decision_id) }
         : {}),
       target: approvalTargetSchema.parse(
-        row.payload ?? {
-          operation_id: row.manifest.approval_operation_id,
-          batch_id: row.manifest.approval_batch_id,
+        requestedPayload ?? {
+          operation_id: manifest.approval_operation_id,
+          batch_id: manifest.approval_batch_id,
         },
       ),
       canvasRevision: z
@@ -1077,43 +1144,45 @@ export class SessionStore {
         .nonnegative()
         .optional()
         .parse(
-          row.payload?.expected_canvas_revision ??
-            row.manifest.expected_canvas_revision,
+          requestedPayload?.expected_canvas_revision ??
+            manifest.expected_canvas_revision,
         ),
     };
   }
 
-  async temporalDecision(runId: string, decisionId: string, db = this.db) {
-    const row = await db
-      .selectFrom('agent.service_control_inbox as c')
-      .innerJoin('agent.service_runs as r', 'r.id', 'c.root_run_id')
-      .select(['c.receipt', 'c.input', 'c.authorization_revision'])
-      .where('c.decision_id', '=', decisionId)
-      .where('r.id', '=', runId)
-      .where('r.workflow_run_id', '=', temporalWorkflowId(runId))
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom('agent.service_control_inbox as newer')
-              .select('newer.decision_id')
-              .whereRef('newer.root_run_id', '=', 'c.root_run_id')
-              .whereRef(
-                'newer.authorization_revision',
-                '>',
-                'c.authorization_revision',
-              ),
-          ),
-        ),
-      )
-      .executeTakeFirst();
-    return row
-      ? {
-          action: row.receipt?.action,
-          payload: row.input,
-          revision: Number(row.authorization_revision),
-        }
-      : undefined;
+  async temporalDecision(
+    runId: string,
+    decisionId: string,
+    db: StoreClient = this.db,
+  ) {
+    const workflowId = temporalWorkflowId(runId);
+    const rows = await db.$queryRaw<
+      Array<{
+        receipt: unknown;
+        input: unknown;
+        authorization_revision: bigint;
+      }>
+    >`
+      SELECT c.receipt, c.input, c.authorization_revision
+      FROM agent.service_control_inbox AS c
+      INNER JOIN agent.service_runs AS r ON r.id = c.root_run_id
+      WHERE c.decision_id = ${decisionId}::uuid
+        AND r.id = ${runId}::uuid
+        AND r.workflow_run_id = ${workflowId}
+        AND NOT EXISTS (
+          SELECT 1 FROM agent.service_control_inbox AS newer
+          WHERE newer.root_run_id = c.root_run_id
+            AND newer.authorization_revision > c.authorization_revision
+        )
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+    return {
+      action: asRecord(row.receipt).action,
+      payload: asRecord(row.input),
+      revision: Number(row.authorization_revision),
+    };
   }
 
   async transitionCurrentApproval(
@@ -1124,21 +1193,25 @@ export class SessionStore {
     details: Record<string, unknown>,
     options: RunTransitionOptions = {},
   ): Promise<RunEvent[] | undefined> {
-    return this.db.transaction().execute(async (trx) => {
-      // recordDecision takes the same lock before inserting a newer revision.
-      const run = await trx
-        .selectFrom('agent.service_runs')
-        .select('status')
-        .where('id', '=', runId)
-        .where('workflow_run_id', '=', temporalWorkflowId(runId))
-        .forUpdate()
-        .executeTakeFirstOrThrow();
+    const workflowId = temporalWorkflowId(runId);
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<Array<{ status: string }>>`
+        SELECT status FROM agent.service_runs
+        WHERE id = ${runId}::uuid
+          AND workflow_run_id = ${workflowId}
+        FOR UPDATE
+      `;
+      const run = locked[0];
+      if (!run) {
+        throw new AgentError('run_not_found', 'Run not found');
+      }
       if (run.status !== 'waiting_approval') return [];
       if (
         (await this.temporalDecision(runId, decisionId, trx))?.action !==
         'approve'
-      )
+      ) {
         return undefined;
+      }
       return this.transitionRunInTransaction(
         trx,
         runId,
@@ -1156,29 +1229,34 @@ export class SessionStore {
     decisionId: string,
     action: DeclinedAction,
   ): Promise<RunEvent[] | undefined> {
-    return this.db.transaction().execute(async (trx) => {
-      // Decisions are also recorded under this lock. A newer revision cannot
-      // appear between checking the decision and committing the terminal state.
-      const run = await trx
-        .selectFrom('agent.service_runs')
-        .select('status')
-        .where('id', '=', runId)
-        .where('workflow_run_id', '=', temporalWorkflowId(runId))
-        .forUpdate()
-        .executeTakeFirstOrThrow();
+    const workflowId = temporalWorkflowId(runId);
+    return this.db.$transaction(async (trx) => {
+      const locked = await trx.$queryRaw<Array<{ status: string }>>`
+        SELECT status FROM agent.service_runs
+        WHERE id = ${runId}::uuid
+          AND workflow_run_id = ${workflowId}
+        FOR UPDATE
+      `;
+      const run = locked[0];
+      if (!run) {
+        throw new AgentError('run_not_found', 'Run not found');
+      }
       if (
         (await this.temporalDecision(runId, decisionId, trx))?.action !== action
-      )
+      ) {
         return undefined;
-      if (isTerminalStatus(run.status)) {
-        if (action === 'stop' || action === 'cancel')
+      }
+      const runStatus = asRunStatus(run.status);
+      if (isTerminalStatus(runStatus)) {
+        if (action === 'stop' || action === 'cancel') {
           await markDecisionApplied(trx, runId, decisionId);
+        }
         return [];
       }
       return this.transitionRunInTransaction(
         trx,
         runId,
-        [run.status],
+        [runStatus],
         'cancelled',
         'run.cancelled',
         { decision_id: decisionId, action },
@@ -1191,69 +1269,68 @@ export class SessionStore {
     runId: string,
     decisionId: string,
   ): Promise<void> {
-    await this.db
-      .updateTable('agent.service_control_inbox')
-      .set({ receipt: sql`receipt || '{"applied":true}'::jsonb` })
-      .where('root_run_id', '=', runId)
-      .where('decision_id', '=', decisionId)
-      .where(
-        sql<boolean>`receipt->>'action' in ('stop', 'cancel') and receipt->>'applied' is distinct from 'true'`,
-      )
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('agent.service_runs')
-            .select('id')
-            .where('id', '=', runId)
-            .where('workflow_run_id', '=', temporalWorkflowId(runId))
-            .where('status', 'in', ['completed', 'failed', 'cancelled']),
-        ),
-      )
-      .execute();
+    const workflowId = temporalWorkflowId(runId);
+    await this.db.$executeRaw`
+      UPDATE agent.service_control_inbox
+      SET receipt = COALESCE(receipt, '{}'::jsonb) || '{"applied":true}'::jsonb
+      WHERE root_run_id = ${runId}::uuid
+        AND decision_id = ${decisionId}::uuid
+        AND receipt->>'action' IN ('stop', 'cancel')
+        AND receipt->>'applied' IS DISTINCT FROM 'true'
+        AND EXISTS (
+          SELECT 1 FROM agent.service_runs
+          WHERE id = ${runId}::uuid
+            AND workflow_run_id = ${workflowId}
+            AND status IN ('completed', 'failed', 'cancelled')
+        )
+    `;
   }
 
   async decisionReceipt(
     input: ApplyDecisionInput,
   ): Promise<Record<string, unknown>> {
-    const row = await this.db
-      .selectFrom('agent.service_control_inbox as d')
-      .innerJoin('agent.service_runs as r', 'r.id', 'd.root_run_id')
-      .select(['d.receipt', 'r.accepted_revision'])
-      .select((eb) =>
-        eb
-          .exists(
-            eb
-              .selectFrom('agent.service_control_inbox as newer')
-              .select('newer.decision_id')
-              .whereRef('newer.root_run_id', '=', 'd.root_run_id')
-              .whereRef(
-                'newer.authorization_revision',
-                '>',
-                'd.authorization_revision',
-              ),
-          )
-          .as('superseded'),
-      )
-      .where('d.decision_id', '=', input.decisionId)
-      .where('r.id', '=', input.runId)
-      .executeTakeFirstOrThrow();
-    if (!row.superseded && !row.receipt?.applied)
+    const rows = await this.db.$queryRaw<
+      Array<{
+        receipt: unknown;
+        accepted_revision: bigint;
+        superseded: boolean;
+      }>
+    >`
+      SELECT
+        d.receipt,
+        r.accepted_revision,
+        EXISTS (
+          SELECT 1 FROM agent.service_control_inbox AS newer
+          WHERE newer.root_run_id = d.root_run_id
+            AND newer.authorization_revision > d.authorization_revision
+        ) AS superseded
+      FROM agent.service_control_inbox AS d
+      INNER JOIN agent.service_runs AS r ON r.id = d.root_run_id
+      WHERE d.decision_id = ${input.decisionId}::uuid
+        AND r.id = ${input.runId}::uuid
+      LIMIT 1
+    `;
+    const row = rows[0];
+    if (!row) {
+      throw new AgentError('run_not_found', 'Decision not found');
+    }
+    const receipt = asRecord(row.receipt);
+    if (!row.superseded && !receipt.applied) {
       throw new AgentError(
         'internal_error',
         'Control decision awaits application',
         503,
       );
+    }
     return {
       receipt_id: runIdentifier(input.decisionId, 'applied-receipt'),
       decision_id: input.decisionId,
       authorization_revision: input.authorizationRevision,
       execution_revision: Number(row.accepted_revision),
-      status: row.receipt?.applied ? 'applied' : 'superseded',
+      status: receipt.applied ? 'applied' : 'superseded',
     };
   }
 
-  // A transition, its public events and any final message commit together. A retried
-  // Activity whose transition has already committed returns no events.
   async transitionRun(
     runId: string,
     from: RunStatus[],
@@ -1262,23 +1339,21 @@ export class SessionStore {
     details: Record<string, unknown> = {},
     options: RunTransitionOptions = {},
   ): Promise<RunEvent[]> {
-    return this.db
-      .transaction()
-      .execute((trx) =>
-        this.transitionRunInTransaction(
-          trx,
-          runId,
-          from,
-          status,
-          event,
-          details,
-          options,
-        ),
-      );
+    return this.db.$transaction((trx) =>
+      this.transitionRunInTransaction(
+        trx,
+        runId,
+        from,
+        status,
+        event,
+        details,
+        options,
+      ),
+    );
   }
 
   private async transitionRunInTransaction(
-    trx: StoreTransaction,
+    trx: Prisma.TransactionClient,
     runId: string,
     from: RunStatus[],
     status: RunStatus,
@@ -1286,43 +1361,55 @@ export class SessionStore {
     details: Record<string, unknown>,
     options: RunTransitionOptions,
   ): Promise<RunEvent[]> {
-    const changed = await trx
-      .updateTable('agent.service_runs')
-      .set({
-        status,
-        updated_at: sql`clock_timestamp()`,
-        ...(options.errorCode !== undefined
-          ? { error_code: options.errorCode }
-          : {}),
-        ...(isTerminalStatus(status)
-          ? { completed_at: sql`clock_timestamp()`, lease_until: null }
-          : {}),
-      })
-      .where('id', '=', runId)
-      .where('status', 'in', from)
-      .$if(options.expectedErrorCode !== undefined, (q) =>
-        q.where('error_code', '=', options.expectedErrorCode ?? null),
-      )
-      .$if(Boolean(options.temporal), (q) =>
-        q.where('workflow_run_id', '=', temporalWorkflowId(runId)),
-      )
-      .$if(!options.temporal, (q) =>
-        q.where((eb) =>
-          eb.or([
-            eb('workflow_run_id', 'is', null),
-            eb('workflow_run_id', 'not like', 'temporal:%'),
-          ]),
-        ),
-      )
-      .$if(Boolean(options.expired), (q) =>
-        q.where('lease_until', '<', sql<Date>`clock_timestamp()`),
-      )
-      .returning('id')
-      .executeTakeFirst();
-    if (!changed) return [];
-    if (options.appliedDecisionId)
+    if (from.length === 0) return [];
+
+    const setClauses: Prisma.Sql[] = [
+      Prisma.sql`status = ${status}`,
+      Prisma.sql`updated_at = clock_timestamp()`,
+    ];
+    if (options.errorCode !== undefined) {
+      setClauses.push(Prisma.sql`error_code = ${options.errorCode}`);
+    }
+    if (isTerminalStatus(status)) {
+      setClauses.push(Prisma.sql`completed_at = clock_timestamp()`);
+      setClauses.push(Prisma.sql`lease_until = NULL`);
+    }
+
+    const whereClauses: Prisma.Sql[] = [
+      Prisma.sql`id = ${runId}::uuid`,
+      Prisma.sql`status IN (${Prisma.join(from)})`,
+    ];
+    if (options.expectedErrorCode !== undefined) {
+      whereClauses.push(Prisma.sql`error_code = ${options.expectedErrorCode}`);
+    }
+    if (options.temporal) {
+      whereClauses.push(
+        Prisma.sql`workflow_run_id = ${temporalWorkflowId(runId)}`,
+      );
+    } else {
+      whereClauses.push(
+        Prisma.sql`(workflow_run_id IS NULL OR workflow_run_id NOT LIKE 'temporal:%')`,
+      );
+    }
+    if (options.expired) {
+      whereClauses.push(Prisma.sql`lease_until < clock_timestamp()`);
+    }
+
+    const changed = await trx.$queryRaw<Array<{ id: string }>>(
+      Prisma.sql`
+        UPDATE agent.service_runs
+        SET ${Prisma.join(setClauses, ', ')}
+        WHERE ${Prisma.join(whereClauses, ' AND ')}
+        RETURNING id
+      `,
+    );
+    if (changed.length === 0) return [];
+
+    if (options.appliedDecisionId) {
       await markDecisionApplied(trx, runId, options.appliedDecisionId);
-    const events = [];
+    }
+
+    const events: RunEvent[] = [];
     if (options.assistantText !== undefined) {
       const message = await insertMessage(
         trx,
@@ -1343,14 +1430,15 @@ export class SessionStore {
         ...details,
       }),
     );
+
     if (options.temporal && isTerminalStatus(status)) {
-      await trx
-        .updateTable('agent.recovery_backoff')
-        .set({ parked_at: sql`clock_timestamp()` })
-        .where('root_run_id', '=', runId)
-        .where('code', '=', 'temporal_dispatch')
-        .where('parked_at', 'is', null)
-        .execute();
+      await trx.$executeRaw`
+        UPDATE agent.recovery_backoff
+        SET parked_at = clock_timestamp()
+        WHERE root_run_id = ${runId}::uuid
+          AND code = 'temporal_dispatch'
+          AND parked_at IS NULL
+      `;
     }
     return events;
   }
@@ -1358,27 +1446,22 @@ export class SessionStore {
   async conversationHistory(
     runId: string,
   ): Promise<Array<{ role: 'user' | 'assistant'; content: string }>> {
-    const rows = await this.db
-      .selectFrom('agent.service_runs as current')
-      .innerJoin(
-        'agent.service_runs as previous',
-        'previous.session_id',
-        'current.session_id',
-      )
-      .innerJoin(
-        'agent.service_public_messages as reply',
-        'reply.run_id',
-        'previous.id',
-      )
-      .select(['previous.goal', 'reply.content'])
-      .where('current.id', '=', runId)
-      .whereRef('previous.accepted_revision', '<', 'current.accepted_revision')
-      .where('previous.status', '=', 'completed')
-      .where('reply.kind', '=', 'assistant')
-      .orderBy('previous.accepted_revision', 'desc')
-      .orderBy('reply.seq', 'desc')
-      .limit(8)
-      .execute();
+    const rows = await this.db.$queryRaw<
+      Array<{ goal: string; content: string }>
+    >`
+      SELECT previous.goal, reply.content
+      FROM agent.service_runs AS current
+      INNER JOIN agent.service_runs AS previous
+        ON previous.session_id = current.session_id
+      INNER JOIN agent.service_public_messages AS reply
+        ON reply.run_id = previous.id
+      WHERE current.id = ${runId}::uuid
+        AND previous.accepted_revision < current.accepted_revision
+        AND previous.status = 'completed'
+        AND reply.kind = 'assistant'
+      ORDER BY previous.accepted_revision DESC, reply.seq DESC
+      LIMIT 8
+    `;
     return rows.reverse().flatMap((row) => [
       { role: 'user' as const, content: row.goal.slice(0, 2048) },
       { role: 'assistant' as const, content: row.content.slice(0, 4096) },
@@ -1386,17 +1469,17 @@ export class SessionStore {
   }
 
   async getRun(identity: Identity, runId: string): Promise<RunView> {
-    const run = await this.db
-      .selectFrom('agent.service_runs as r')
-      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-      .selectAll('r')
-      .where('r.id', '=', runId)
-      .where('s.actor_id', '=', identity.actorId)
-      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
-      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('s.project_id', '=', identity.projectId)
-      .executeTakeFirst();
-
+    const run = await this.db.serviceRun.findFirst({
+      where: {
+        id: runId,
+        session: {
+          actorId: identity.actorId,
+          orgId: identity.orgId ?? identity.actorId,
+          scopeId: identity.scopeId ?? identity.projectId,
+          projectId: identity.projectId,
+        },
+      },
+    });
     if (!run) {
       throw new AgentError('run_not_found', 'Run not found');
     }
@@ -1409,32 +1492,33 @@ export class SessionStore {
     limit = 20,
   ): Promise<{ items: Array<Record<string, unknown>>; next_cursor?: string }> {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
-    const rows = await this.db
-      .selectFrom('agent.service_runs as r')
-      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-      .selectAll('r')
-      .where('r.session_id', '=', sessionId)
-      .where('s.actor_id', '=', identity.actorId)
-      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
-      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('s.project_id', '=', identity.projectId)
-      .orderBy('r.accepted_revision', 'desc')
-      .limit(safeLimit)
-      .execute();
+    const rows = await this.db.serviceRun.findMany({
+      where: {
+        sessionId,
+        session: {
+          actorId: identity.actorId,
+          orgId: identity.orgId ?? identity.actorId,
+          scopeId: identity.scopeId ?? identity.projectId,
+          projectId: identity.projectId,
+        },
+      },
+      orderBy: { acceptedRevision: 'desc' },
+      take: safeLimit,
+    });
 
     return {
       items: rows.map((r) => ({
         root_run_id: r.id,
-        session_id: r.session_id,
-        submission_id: r.submission_id,
-        accepted_revision: Number(r.accepted_revision),
+        session_id: r.sessionId,
+        submission_id: r.submissionId,
+        accepted_revision: Number(r.acceptedRevision),
         status: r.status,
         goal: r.goal,
-        created_at: r.created_at.toISOString(),
-        ...(r.error_code
-          ? { error_code: r.error_code, failure: { code: r.error_code } }
+        created_at: r.createdAt.toISOString(),
+        ...(r.errorCode
+          ? { error_code: r.errorCode, failure: { code: r.errorCode } }
           : {}),
-        ...(r.retry_of_run_id ? { retry_of_run_id: r.retry_of_run_id } : {}),
+        ...(r.retryOfRunId ? { retry_of_run_id: r.retryOfRunId } : {}),
       })),
     };
   }
@@ -1444,29 +1528,30 @@ export class SessionStore {
     sessionId: string,
     requestId: string,
   ): Promise<Record<string, unknown>> {
-    const row = await this.db
-      .selectFrom('agent.service_runs as r')
-      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-      .selectAll('r')
-      .where('r.session_id', '=', sessionId)
-      .where('r.request_id', '=', requestId)
-      .where('s.actor_id', '=', identity.actorId)
-      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
-      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('s.project_id', '=', identity.projectId)
-      .executeTakeFirst();
+    const row = await this.db.serviceRun.findFirst({
+      where: {
+        sessionId,
+        requestId,
+        session: {
+          actorId: identity.actorId,
+          orgId: identity.orgId ?? identity.actorId,
+          scopeId: identity.scopeId ?? identity.projectId,
+          projectId: identity.projectId,
+        },
+      },
+    });
 
     if (!row) {
       throw new AgentError('submission_not_found', 'Submission not found');
     }
     return {
       root_run_id: row.id,
-      session_id: row.session_id,
-      submission_id: row.submission_id,
-      accepted_revision: Number(row.accepted_revision),
+      session_id: row.sessionId,
+      submission_id: row.submissionId,
+      accepted_revision: Number(row.acceptedRevision),
       status: row.status,
-      ...(row.error_code
-        ? { error_code: row.error_code, failure: { code: row.error_code } }
+      ...(row.errorCode
+        ? { error_code: row.errorCode, failure: { code: row.errorCode } }
         : {}),
     };
   }
@@ -1475,38 +1560,18 @@ export class SessionStore {
     identity: Identity,
     sessionId: string,
   ): Promise<Record<string, unknown>> {
-    const latest = await this.db
-      .selectFrom('agent.service_runs as r')
-      .innerJoin('agent.service_sessions as s', 's.id', 'r.session_id')
-      .selectAll('r')
-      .select((eb) =>
-        sql<string[]>`ARRAY(${eb
-          .selectFrom('agent.service_runs as u')
-          .select('u.id')
-          .whereRef('u.session_id', '=', 'r.session_id')
-          .where((filter) =>
-            filter.or([
-              filter('u.status', 'in', [
-                'queued',
-                'running',
-                'waiting_approval',
-              ]),
-              filter.and([
-                filter('u.status', '=', 'failed'),
-                filter('u.error_code', '=', 'execution_outcome_unknown'),
-              ]),
-            ]),
-          )
-          .orderBy('u.accepted_revision', 'desc')})`.as('unresolved_ids'),
-      )
-      .where('r.session_id', '=', sessionId)
-      .where('s.actor_id', '=', identity.actorId)
-      .where('s.org_id', '=', identity.orgId ?? identity.actorId)
-      .where('s.scope_id', '=', identity.scopeId ?? identity.projectId)
-      .where('s.project_id', '=', identity.projectId)
-      .orderBy('r.accepted_revision', 'desc')
-      .limit(1)
-      .executeTakeFirst();
+    const latest = await this.db.serviceRun.findFirst({
+      where: {
+        sessionId,
+        session: {
+          actorId: identity.actorId,
+          orgId: identity.orgId ?? identity.actorId,
+          scopeId: identity.scopeId ?? identity.projectId,
+          projectId: identity.projectId,
+        },
+      },
+      orderBy: { acceptedRevision: 'desc' },
+    });
 
     if (!latest) {
       return {
@@ -1516,24 +1581,36 @@ export class SessionStore {
       };
     }
 
+    const unresolvedRows = await this.db.serviceRun.findMany({
+      where: {
+        sessionId: latest.sessionId,
+        OR: [
+          { status: { in: ['queued', 'running', 'waiting_approval'] } },
+          { status: 'failed', errorCode: 'execution_outcome_unknown' },
+        ],
+      },
+      select: { id: true },
+      orderBy: { acceptedRevision: 'desc' },
+    });
+
     const summary = {
       root_run_id: latest.id,
-      session_id: latest.session_id,
-      submission_id: latest.submission_id,
-      accepted_revision: Number(latest.accepted_revision),
+      session_id: latest.sessionId,
+      submission_id: latest.submissionId,
+      accepted_revision: Number(latest.acceptedRevision),
       status: latest.status,
-      ...(latest.error_code
+      ...(latest.errorCode
         ? {
-            error_code: latest.error_code,
-            failure: { code: latest.error_code },
+            error_code: latest.errorCode,
+            failure: { code: latest.errorCode },
           }
         : {}),
     };
 
     return {
-      active_run: isTerminalStatus(latest.status) ? null : summary,
+      active_run: isTerminalStatus(asRunStatus(latest.status)) ? null : summary,
       latest_accepted: summary,
-      unresolved_run_ids: latest.unresolved_ids,
+      unresolved_run_ids: unresolvedRows.map((row) => row.id),
     };
   }
 
@@ -1551,26 +1628,25 @@ export class SessionStore {
     await this.getRun(identity, runId);
     const safeLimit = Math.min(Math.max(limit, 1), 100);
 
-    let query = this.db
-      .selectFrom('agent.service_public_messages')
-      .selectAll()
-      .where('run_id', '=', runId);
+    const seqFilter: Prisma.BigIntFilter = {};
+    if (before) seqFilter.lt = cursorSequence(before);
+    if (through) seqFilter.lte = cursorSequence(through);
 
-    if (before) query = query.where('seq', '<', cursorSequence(before));
-    if (through) query = query.where('seq', '<=', cursorSequence(through));
-
-    const rows = await query
-      .orderBy('seq', 'desc')
-      .orderBy('part_index', 'desc')
-      .limit(safeLimit)
-      .execute();
+    const rows = await this.db.servicePublicMessage.findMany({
+      where: {
+        runId,
+        ...(before || through ? { seq: seqFilter } : {}),
+      },
+      orderBy: [{ seq: 'desc' }, { partIndex: 'desc' }],
+      take: safeLimit,
+    });
 
     const items = rows.reverse().map((row) => ({
-      message_id: row.message_id,
-      run_id: row.run_id,
+      message_id: row.messageId,
+      run_id: row.runId,
       conversation_id: 1,
       sequence: `${row.seq}:0`,
-      part_index: row.part_index,
+      part_index: row.partIndex,
       kind: row.kind,
       content: row.content,
     }));
@@ -1585,22 +1661,19 @@ export class SessionStore {
     messageId: string,
   ): Promise<PublicMessageView> {
     await this.getRun(identity, runId);
-    const row = await this.db
-      .selectFrom('agent.service_public_messages')
-      .selectAll()
-      .where('run_id', '=', runId)
-      .where('message_id', '=', messageId)
-      .executeTakeFirst();
+    const row = await this.db.servicePublicMessage.findFirst({
+      where: { runId, messageId },
+    });
 
     if (!row) {
       throw new AgentError('message_not_found', 'Message not found');
     }
     return {
-      message_id: row.message_id,
-      run_id: row.run_id,
+      message_id: row.messageId,
+      run_id: row.runId,
       conversation_id: 1,
       sequence: `${row.seq}:0`,
-      part_index: row.part_index,
+      part_index: row.partIndex,
       kind: row.kind,
       content: row.content,
     };
@@ -1612,57 +1685,40 @@ export class SessionStore {
     lastEventId?: string,
   ): Promise<{ events: RunEvent[]; terminal: boolean }> {
     const run = await this.getRun(identity, runId);
-    let query = this.db
-      .selectFrom('agent.service_run_events')
-      .selectAll()
-      .where('run_id', '=', runId);
-
-    if (lastEventId)
-      query = query.where('seq', '>', cursorSequence(lastEventId));
-
-    const rows = await query.orderBy('seq', 'asc').execute();
+    const rows = await this.db.serviceRunEvent.findMany({
+      where: {
+        runId,
+        ...(lastEventId ? { seq: { gt: cursorSequence(lastEventId) } } : {}),
+      },
+      orderBy: { seq: 'asc' },
+    });
     return {
       events: rows.map((row) => ({
         id: `${row.seq}:0`,
         seq: Number(row.seq),
-        runId: row.run_id,
-        event: row.event_type,
-        data: row.payload,
+        runId: row.runId,
+        event: row.eventType,
+        data: asRecord(row.payload),
       })),
       terminal: isTerminalStatus(run.state.status),
     };
   }
 
-  private toSessionView(row: {
-    id: string;
-    actor_id: string;
-    org_id: string;
-    scope_id: string;
-    project_id: string;
-    canvas_id: string | null;
-    title: string;
-    execution_revision: string;
-    pinned: boolean;
-    archived_at: Date | null;
-    created_at: Date;
-    last_input_at: Date | null;
-  }): SessionView {
+  private toSessionView(row: ServiceSession): SessionView {
     return {
       id: row.id,
-      actor_id: row.actor_id,
-      org_id: row.org_id,
-      scope_id: row.scope_id,
-      project_id: row.project_id,
-      ...(row.canvas_id ? { canvas_id: row.canvas_id } : {}),
+      actor_id: row.actorId,
+      org_id: row.orgId,
+      scope_id: row.scopeId,
+      project_id: row.projectId,
+      ...(row.canvasId ? { canvas_id: row.canvasId } : {}),
       title: row.title,
-      execution_revision: Number(row.execution_revision),
+      execution_revision: Number(row.executionRevision),
       pinned: row.pinned,
-      ...(row.archived_at
-        ? { archived_at: row.archived_at.toISOString() }
-        : {}),
-      created_at: row.created_at.toISOString(),
-      ...(row.last_input_at
-        ? { last_input_at: row.last_input_at.toISOString() }
+      ...(row.archivedAt ? { archived_at: row.archivedAt.toISOString() } : {}),
+      created_at: row.createdAt.toISOString(),
+      ...(row.lastInputAt
+        ? { last_input_at: row.lastInputAt.toISOString() }
         : {}),
     };
   }
@@ -1679,114 +1735,118 @@ export class SessionStore {
     runId: string,
     kind: 'model' | 'tool',
   ): Promise<{ allowed: boolean; used: number; max: number }> {
-    const [used, max] =
+    const updated =
       kind === 'model'
-        ? (['used_model_requests', 'max_model_requests'] as const)
-        : (['used_tool_steps', 'max_tool_steps'] as const);
-    // Test and increment in one UPDATE so concurrent workers cannot exceed the cap.
-    const updated = await this.db
-      .updateTable('agent.service_runs')
-      .set((eb) => ({
-        [used]: eb(used, '+', 1),
-        updated_at: eb.fn<Date>('clock_timestamp'),
-      }))
-      .where('id', '=', runId)
-      .whereRef(used, '<', max)
-      .returning((eb) => [eb.ref(used).as('used'), eb.ref(max).as('max')])
-      .executeTakeFirst();
-    if (updated) return { allowed: true, ...updated };
+        ? await this.db.$queryRaw<Array<{ used: number; max: number }>>`
+            UPDATE agent.service_runs
+            SET used_model_requests = used_model_requests + 1,
+                updated_at = clock_timestamp()
+            WHERE id = ${runId}::uuid
+              AND used_model_requests < max_model_requests
+            RETURNING used_model_requests AS used, max_model_requests AS max
+          `
+        : await this.db.$queryRaw<Array<{ used: number; max: number }>>`
+            UPDATE agent.service_runs
+            SET used_tool_steps = used_tool_steps + 1,
+                updated_at = clock_timestamp()
+            WHERE id = ${runId}::uuid
+              AND used_tool_steps < max_tool_steps
+            RETURNING used_tool_steps AS used, max_tool_steps AS max
+          `;
+    if (updated[0]) {
+      return { allowed: true, used: updated[0].used, max: updated[0].max };
+    }
 
-    const current = await this.db
-      .selectFrom('agent.service_runs')
-      .select((eb) => [eb.ref(used).as('used'), eb.ref(max).as('max')])
-      .where('id', '=', runId)
-      .executeTakeFirst();
-    return { allowed: false, used: current?.used ?? 0, max: current?.max ?? 0 };
+    const current = await this.db.serviceRun.findUnique({
+      where: { id: runId },
+      select: {
+        usedModelRequests: true,
+        maxModelRequests: true,
+        usedToolSteps: true,
+        maxToolSteps: true,
+      },
+    });
+    if (!current) return { allowed: false, used: 0, max: 0 };
+    return kind === 'model'
+      ? {
+          allowed: false,
+          used: current.usedModelRequests,
+          max: current.maxModelRequests,
+        }
+      : {
+          allowed: false,
+          used: current.usedToolSteps,
+          max: current.maxToolSteps,
+        };
   }
 
-  private async buildRunView(row: {
-    id: string;
-    session_id: string;
-    submission_id: string;
-    goal: string;
-    manifest: Record<string, unknown>;
-    accepted_revision: string;
-    status: RunStatus;
-    workflow_run_id: string | null;
-    error_code: string | null;
-  }): Promise<RunView> {
-    const events = await this.db
-      .selectFrom('agent.service_run_events')
-      .selectAll()
-      .where('run_id', '=', row.id)
-      .orderBy('seq', 'asc')
-      .limit(100)
-      .execute();
+  private async buildRunView(row: ServiceRun): Promise<RunView> {
+    const [events, messages] = await Promise.all([
+      this.db.serviceRunEvent.findMany({
+        where: { runId: row.id },
+        orderBy: { seq: 'asc' },
+        take: 100,
+      }),
+      this.db.servicePublicMessage.findMany({
+        where: { runId: row.id },
+        orderBy: { seq: 'asc' },
+        take: 50,
+      }),
+    ]);
 
     const pending =
       row.status === 'waiting_approval' &&
-      row.workflow_run_id === temporalWorkflowId(row.id)
-        ? await this.db
-            .selectFrom('agent.service_run_events')
-            .select('payload')
-            .where('run_id', '=', row.id)
-            .where('event_type', '=', 'approval.required')
-            .orderBy('seq', 'desc')
-            .limit(1)
-            .executeTakeFirst()
-        : undefined;
-    const proposal = pending && approvalProposalSchema.parse(pending.payload);
-
-    const messages = await this.db
-      .selectFrom('agent.service_public_messages')
-      .selectAll()
-      .where('run_id', '=', row.id)
-      .orderBy('seq', 'asc')
-      .limit(50)
-      .execute();
+      row.workflowRunId === temporalWorkflowId(row.id)
+        ? await this.db.serviceRunEvent.findFirst({
+            where: { runId: row.id, eventType: 'approval.required' },
+            select: { payload: true },
+            orderBy: { seq: 'desc' },
+          })
+        : null;
+    const proposal = pending
+      ? approvalProposalSchema.parse(pending.payload)
+      : undefined;
 
     const lastSeq =
       events.length > 0 ? String(events[events.length - 1]!.seq) : '0';
 
     return {
       root_run_id: row.id,
-      session_id: row.session_id,
-      submission_id: row.submission_id,
+      session_id: row.sessionId,
+      submission_id: row.submissionId,
       goal: row.goal,
-      manifest: row.manifest,
+      manifest: asRecord(row.manifest),
       execution_available: true,
       state: {
-        status: row.status,
+        status: asRunStatus(row.status),
         ...(proposal
           ? {
               proposal,
               authorization_revision: proposal.authorization_revision,
             }
           : {}),
-        execution_revision: Number(row.accepted_revision),
-        ...(row.workflow_run_id
-          ? { workflow_run_id: row.workflow_run_id }
-          : {}),
-        ...(row.error_code
-          ? { error_code: row.error_code, failure: { code: row.error_code } }
+        execution_revision: Number(row.acceptedRevision),
+        ...(row.workflowRunId ? { workflow_run_id: row.workflowRunId } : {}),
+        ...(row.errorCode
+          ? { error_code: row.errorCode, failure: { code: row.errorCode } }
           : {}),
       },
       snapshot_cursor: `${lastSeq}:0`,
       messages_page: {
         items: messages.map((m) => ({
-          message_id: m.message_id,
-          run_id: m.run_id,
+          message_id: m.messageId,
+          run_id: m.runId,
           conversation_id: 1,
           sequence: `${m.seq}:0`,
-          part_index: m.part_index,
+          part_index: m.partIndex,
           kind: m.kind,
           content: m.content,
         })),
         through: `${messages.at(-1)?.seq ?? '0'}:0`,
       },
       events: events.map((e) => ({
-        event_type: e.event_type,
-        payload: e.payload,
+        event_type: e.eventType,
+        payload: asRecord(e.payload),
       })),
     };
   }

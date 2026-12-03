@@ -397,6 +397,166 @@ export interface EstimateVideoTokensResponse {
   tokens: number;
 }
 
+export interface GatewayCandidateChannel {
+  channel_id: string;
+  provider_id: string;
+  protocol: string;
+  base_url: string;
+  upstream_model_id: string;
+  api_key: string;
+  credential_version: string;
+  pricing_version_id: string;
+  priority: number;
+  quota_group_id: string;
+  max_concurrency: number;
+  rpm_limit: number;
+  extra_headers: { [key: string]: string };
+  allow_private_network: boolean;
+  supports_streaming: boolean;
+}
+
+export interface GatewayCandidateChannel_ExtraHeadersEntry {
+  key: string;
+  value: string;
+}
+
+export interface ResolveDispatchPlanRequest {
+  identity?: Identity | undefined;
+  dispatch_id: string;
+  request_id: string;
+  idempotency_key: string;
+  input_hash: string;
+  model_key: string;
+  capability: string;
+  run_id: string;
+  max_output_tokens: number;
+}
+
+export interface ResolveDispatchPlanResponse {
+  model_release_id: string;
+  freeze_id: string;
+  candidates: GatewayCandidateChannel[];
+  deadline_ms: number;
+}
+
+export interface GatewayNormalizedUsage {
+  input_tokens: number;
+  cached_input_tokens: number;
+  cache_write_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  total_tokens: number;
+  source: string;
+}
+
+export interface SettleDispatchRequest {
+  identity?: Identity | undefined;
+  dispatch_id: string;
+  attempt_id: string;
+  freeze_id: string;
+  channel_id: string;
+  credential_version: string;
+  pricing_version_id: string;
+  provider_request_id: string;
+  status: string;
+  finish_reason: string;
+  error_code: string;
+  usage?: GatewayNormalizedUsage | undefined;
+  raw_usage_json: Uint8Array;
+}
+
+export interface SettleDispatchResponse {
+  settlement_status: string;
+  receipt_id: string;
+}
+
+export interface GatewayToolDefinition {
+  name: string;
+  description: string;
+  input_schema_json: Uint8Array;
+}
+
+export interface GatewayToolCall {
+  tool_call_id: string;
+  tool_name: string;
+  input_json: Uint8Array;
+}
+
+export interface GatewayTextRequest {
+  identity?: Identity | undefined;
+  request_id: string;
+  idempotency_key: string;
+  model_key: string;
+  run_id: string;
+  session_id: string;
+  system_prompt: string;
+  messages_json: Uint8Array;
+  tools: GatewayToolDefinition[];
+  max_output_tokens: number;
+  temperature?: number | undefined;
+  reasoning_effort: string;
+  reasoning_budget_tokens: number;
+  timeout_ms: number;
+  /** Optional pre-resolved dispatch plan (when Go already authorized & froze). */
+  model_release_id: string;
+  freeze_id: string;
+  candidates: GatewayCandidateChannel[];
+}
+
+export interface GatewayTextResponse {
+  dispatch_id: string;
+  attempt_id: string;
+  provider_request_id: string;
+  text: string;
+  reasoning: string;
+  tool_calls: GatewayToolCall[];
+  finish_reason: string;
+  usage?: GatewayNormalizedUsage | undefined;
+  raw_usage_json: Uint8Array;
+  settlement_status: string;
+}
+
+export interface GatewayStreamFrame {
+  dispatch_id: string;
+  attempt_id: string;
+  frame_type: string;
+  text_delta: string;
+  reasoning_delta: string;
+  tool_call?: GatewayToolCall | undefined;
+  finish_reason: string;
+  provider_request_id: string;
+  usage?: GatewayNormalizedUsage | undefined;
+  raw_usage_json: Uint8Array;
+  error_code: string;
+  error_message: string;
+  settlement_status: string;
+}
+
+export interface GatewayEmbeddingRequest {
+  identity?: Identity | undefined;
+  request_id: string;
+  idempotency_key: string;
+  model_key: string;
+  values: string[];
+  timeout_ms: number;
+  model_release_id: string;
+  freeze_id: string;
+  candidates: GatewayCandidateChannel[];
+}
+
+export interface GatewayEmbeddingVector {
+  values: number[];
+}
+
+export interface GatewayEmbeddingResponse {
+  dispatch_id: string;
+  attempt_id: string;
+  provider_request_id: string;
+  embeddings: GatewayEmbeddingVector[];
+  usage?: GatewayNormalizedUsage | undefined;
+  settlement_status: string;
+}
+
 export const GLOWLOOM_AGENT_PACKAGE_NAME = "glowloom.agent";
 
 /** AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC. */
@@ -577,6 +737,13 @@ export interface AgentBusinessClient {
 
   loadSkillBundle(request: LoadSkillBundleRequest, metadata?: Metadata): Observable<LoadSkillBundleResponse>;
 
+  resolveDispatchPlan(
+    request: ResolveDispatchPlanRequest,
+    metadata?: Metadata,
+  ): Observable<ResolveDispatchPlanResponse>;
+
+  settleDispatch(request: SettleDispatchRequest, metadata?: Metadata): Observable<SettleDispatchResponse>;
+
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
 }
 
@@ -646,6 +813,16 @@ export interface AgentBusinessController {
     metadata?: Metadata,
   ): Promise<LoadSkillBundleResponse> | Observable<LoadSkillBundleResponse> | LoadSkillBundleResponse;
 
+  resolveDispatchPlan(
+    request: ResolveDispatchPlanRequest,
+    metadata?: Metadata,
+  ): Promise<ResolveDispatchPlanResponse> | Observable<ResolveDispatchPlanResponse> | ResolveDispatchPlanResponse;
+
+  settleDispatch(
+    request: SettleDispatchRequest,
+    metadata?: Metadata,
+  ): Promise<SettleDispatchResponse> | Observable<SettleDispatchResponse> | SettleDispatchResponse;
+
   checkHealth(
     request: HealthRequest,
     metadata?: Metadata,
@@ -667,6 +844,8 @@ export function AgentBusinessControllerMethods() {
       "getCallReceipt",
       "listProjectSkills",
       "loadSkillBundle",
+      "resolveDispatchPlan",
+      "settleDispatch",
       "checkHealth",
     ];
     for (const method of grpcMethods) {
@@ -692,6 +871,12 @@ export interface AiRuntimeGatewayClient {
     request: EstimateVideoTokensRequest,
     metadata?: Metadata,
   ): Observable<EstimateVideoTokensResponse>;
+
+  generateText(request: GatewayTextRequest, metadata?: Metadata): Observable<GatewayTextResponse>;
+
+  streamText(request: GatewayTextRequest, metadata?: Metadata): Observable<GatewayStreamFrame>;
+
+  generateEmbedding(request: GatewayEmbeddingRequest, metadata?: Metadata): Observable<GatewayEmbeddingResponse>;
 }
 
 /** AiRuntimeGateway serves model execution capabilities independently of conversation runs. */
@@ -701,11 +886,23 @@ export interface AiRuntimeGatewayController {
     request: EstimateVideoTokensRequest,
     metadata?: Metadata,
   ): Promise<EstimateVideoTokensResponse> | Observable<EstimateVideoTokensResponse> | EstimateVideoTokensResponse;
+
+  generateText(
+    request: GatewayTextRequest,
+    metadata?: Metadata,
+  ): Promise<GatewayTextResponse> | Observable<GatewayTextResponse> | GatewayTextResponse;
+
+  streamText(request: GatewayTextRequest, metadata?: Metadata): Observable<GatewayStreamFrame>;
+
+  generateEmbedding(
+    request: GatewayEmbeddingRequest,
+    metadata?: Metadata,
+  ): Promise<GatewayEmbeddingResponse> | Observable<GatewayEmbeddingResponse> | GatewayEmbeddingResponse;
 }
 
 export function AiRuntimeGatewayControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["estimateVideoTokens"];
+    const grpcMethods: string[] = ["estimateVideoTokens", "generateText", "streamText", "generateEmbedding"];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("AiRuntimeGateway", method)(constructor.prototype[method], method, descriptor);

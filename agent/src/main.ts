@@ -14,6 +14,12 @@ import { loadConfig } from './config.js';
 import { createDatabaseBundle } from './database/connection.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
 import { BusinessGrpcClient } from './infrastructure/go-business/business-grpc.service.js';
+import type { PrismaModuleOptions } from './infrastructure/prisma/prisma.module.js';
+import type { GatewayModuleOptions } from './modules/gateway/gateway.module.js';
+import type {
+  GatewayBusinessBridge,
+  GatewayProviderProtocol,
+} from './modules/gateway/gateway.types.js';
 import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.js';
 import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
@@ -74,6 +80,8 @@ export async function startAgentHybridServer(options: {
   httpPort: number;
   grpcAddr: string;
   skills?: SkillModuleOptions;
+  prisma?: PrismaModuleOptions;
+  gateway?: GatewayModuleOptions;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -82,6 +90,8 @@ export async function startAgentHybridServer(options: {
       serviceToken: options.serviceToken,
       healthState,
       ...(options.skills ? { skills: options.skills } : {}),
+      ...(options.prisma ? { prisma: options.prisma } : {}),
+      ...(options.gateway ? { gateway: options.gateway } : {}),
     }),
     new FastifyAdapter({ logger: false }),
     { logger: false },
@@ -246,12 +256,112 @@ export async function bootstrapAgentProcess(
       if (closing) return;
     }
 
+    const gatewayBusinessBridge: GatewayBusinessBridge | undefined =
+      businessGrpc
+        ? {
+            async resolveDispatchPlan(req) {
+              const resp = await businessGrpc!.resolveDispatchPlan({
+                identity: {
+                  actor_id: req.identity.actorId,
+                  org_id: req.identity.orgId,
+                  scope_id: req.identity.scopeId,
+                  project_id: req.identity.projectId ?? '',
+                },
+                dispatch_id: req.dispatchId,
+                request_id: req.requestId,
+                idempotency_key: req.idempotencyKey,
+                input_hash: req.inputHash,
+                model_key: req.modelKey,
+                capability: req.capability,
+                run_id: req.identity.runId ?? '',
+                max_output_tokens: req.maxOutputTokens ?? 0,
+              });
+              return {
+                modelReleaseId: resp.model_release_id,
+                freezeId: resp.freeze_id,
+                ...(resp.deadline_ms > 0
+                  ? { deadlineMs: resp.deadline_ms }
+                  : {}),
+                candidates: (resp.candidates ?? []).map((item) => ({
+                  channelId: item.channel_id,
+                  providerId: item.provider_id,
+                  protocol: (item.protocol ||
+                    'openai-compatible') as GatewayProviderProtocol,
+                  baseUrl: item.base_url,
+                  upstreamModelId: item.upstream_model_id,
+                  apiKey: item.api_key,
+                  credentialVersion: item.credential_version,
+                  pricingVersionId: item.pricing_version_id,
+                  priority: item.priority,
+                  quotaGroupId: item.quota_group_id,
+                  maxConcurrency: item.max_concurrency,
+                  rpmLimit: item.rpm_limit,
+                  ...(item.extra_headers
+                    ? { extraHeaders: item.extra_headers }
+                    : {}),
+                  allowPrivateNetwork: item.allow_private_network,
+                  supportsStreaming: item.supports_streaming,
+                })),
+              };
+            },
+            async settleDispatch(req) {
+              const resp = await businessGrpc!.settleDispatch({
+                identity: {
+                  actor_id: req.identity.actorId,
+                  org_id: req.identity.orgId,
+                  scope_id: req.identity.scopeId,
+                  project_id: req.identity.projectId ?? '',
+                },
+                dispatch_id: req.dispatchId,
+                attempt_id: req.attemptId,
+                freeze_id: req.freezeId,
+                channel_id: req.channelId,
+                credential_version: req.credentialVersion,
+                pricing_version_id: req.pricingVersionId,
+                provider_request_id: req.providerRequestId ?? '',
+                status: req.status,
+                finish_reason: req.finishReason ?? '',
+                error_code: req.errorCode ?? '',
+                usage: {
+                  input_tokens: req.usage.inputTokens,
+                  cached_input_tokens: req.usage.cachedInputTokens,
+                  cache_write_tokens: req.usage.cacheWriteTokens,
+                  output_tokens: req.usage.outputTokens,
+                  reasoning_tokens: req.usage.reasoningTokens,
+                  total_tokens: req.usage.totalTokens,
+                  source: req.usage.source,
+                },
+                raw_usage_json: Buffer.from(
+                  JSON.stringify(req.rawUsage),
+                  'utf8',
+                ),
+              });
+              return {
+                settlementStatus:
+                  resp.settlement_status === 'settled'
+                    ? 'settled'
+                    : resp.settlement_status === 'pending'
+                      ? 'pending'
+                      : 'reconciliation_required',
+                ...(resp.receipt_id ? { receiptId: resp.receipt_id } : {}),
+              };
+            },
+          }
+        : undefined;
+
     hybridServer = await startAgentHybridServer({
       service,
       serviceToken: config.serviceToken,
       httpHost: config.httpHost,
       httpPort: config.httpPort,
       grpcAddr: config.grpcAddr,
+      prisma: { bundle: dbBundle, ownsBundle: false },
+      gateway: {
+        prisma: dbBundle.db,
+        ...(gatewayBusinessBridge
+          ? { businessBridge: gatewayBusinessBridge }
+          : {}),
+      },
       skills: {
         builtinDirs: config.skillDirectories,
         ...(dbProvider ? { dbProvider } : {}),

@@ -29,7 +29,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ['config.ts', []],
   ['generated', []],
   ['common', ['infrastructure', 'sessions']],
-  ['infrastructure', []],
+  ['infrastructure', ['generated']],
   [
     'modules',
     [
@@ -46,7 +46,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
     ],
   ],
   ['business', ['infrastructure']],
-  ['database', []],
+  ['database', ['generated', 'infrastructure']],
   ['observability', ['config.ts']],
   ['pi', ['business', 'modules', 'observability', 'skills']],
   [
@@ -54,6 +54,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
     [
       'business',
       'database',
+      'generated',
       'modules',
       'observability',
       'pi',
@@ -103,6 +104,9 @@ it('keeps Agent imports within the service, enforces dependency direction, and i
 
   for (const [file, imports] of importsByFile) {
     const owner = moduleOf(file);
+    if (owner === 'generated') {
+      continue;
+    }
     const allowed = allowedDependencies.get(owner);
     if (!allowed) {
       violations.push(`${file}: declare the module's dependency direction`);
@@ -119,7 +123,10 @@ it('keeps Agent imports within the service, enforces dependency direction, and i
           fileName === 'reflect-metadata' ||
           fileName === 'undici' ||
           fileName === 'pg' ||
-          fileName === 'kysely')
+          fileName === 'ioredis' ||
+          fileName === '@prisma/client' ||
+          fileName === '@prisma/adapter-pg' ||
+          fileName.includes('generated/prisma'))
       ) {
         violations.push(
           `${file} -> ${fileName}: Temporal workflow sandbox must stay free of NestJS and I/O`,

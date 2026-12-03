@@ -9,6 +9,7 @@ export type AgentErrorCode =
   | 'run_already_active'
   | 'invalid_cursor'
   | 'shutting_down'
+  | 'no_healthy_channel'
   | 'internal_error';
 
 export class AgentError extends Error {
@@ -41,6 +42,7 @@ function defaultStatusForCode(code: AgentErrorCode): number {
     case 'run_already_active':
       return 409;
     case 'shutting_down':
+    case 'no_healthy_channel':
       return 503;
     default:
       return 500;

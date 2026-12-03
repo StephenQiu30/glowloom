@@ -1,0 +1,65 @@
+import { Module, type DynamicModule, type Provider } from '@nestjs/common';
+import type { Redis } from 'ioredis';
+import type { PrismaClient } from '../../generated/prisma/client.js';
+import { HttpClientModule } from '../../infrastructure/http/http-client.module.js';
+import { ReasoningModule } from '../reasoning/reasoning.module.js';
+import { GatewayDispatchRepository } from './gateway-dispatch.repository.js';
+import { GatewayOrchestratorService } from './gateway-orchestrator.service.js';
+import {
+  GATEWAY_BUSINESS_BRIDGE_TOKEN,
+  GATEWAY_REDIS_TOKEN,
+  type GatewayBusinessBridge,
+} from './gateway.types.js';
+import { ProviderFactoryService } from './provider-factory.service.js';
+import { RouteSelectorService } from './route-selector.service.js';
+import { UsageNormalizerService } from './usage-normalizer.service.js';
+
+export interface GatewayModuleOptions {
+  prisma?: PrismaClient;
+  redis?: Redis;
+  businessBridge?: GatewayBusinessBridge;
+}
+
+@Module({})
+export class GatewayModule {
+  static register(options: GatewayModuleOptions = {}): DynamicModule {
+    const providers: Provider[] = [
+      ProviderFactoryService,
+      RouteSelectorService,
+      UsageNormalizerService,
+      GatewayOrchestratorService,
+    ];
+
+    if (options.prisma) {
+      providers.push({
+        provide: GatewayDispatchRepository,
+        useValue: new GatewayDispatchRepository(options.prisma),
+      });
+    }
+    if (options.redis) {
+      providers.push({
+        provide: GATEWAY_REDIS_TOKEN,
+        useValue: options.redis,
+      });
+    }
+    if (options.businessBridge) {
+      providers.push({
+        provide: GATEWAY_BUSINESS_BRIDGE_TOKEN,
+        useValue: options.businessBridge,
+      });
+    }
+
+    return {
+      module: GatewayModule,
+      imports: [HttpClientModule, ReasoningModule],
+      providers,
+      exports: [
+        GatewayOrchestratorService,
+        ProviderFactoryService,
+        RouteSelectorService,
+        UsageNormalizerService,
+        ...(options.prisma ? [GatewayDispatchRepository] : []),
+      ],
+    };
+  }
+}

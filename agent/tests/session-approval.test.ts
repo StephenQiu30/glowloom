@@ -393,17 +393,16 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         };
         if (initial === 'pending') {
           // Old workers could commit the inbox row before updating the Run.
-          await db.db
-            .insertInto('agent.service_control_inbox')
-            .values({
-              decision_id: stop.decisionId,
-              root_run_id: runId,
-              authorization_revision: stop.authorizationRevision,
-              content_hash: hashContent(stop.payload),
+          await db.db.serviceControlInbox.create({
+            data: {
+              decisionId: stop.decisionId,
+              rootRunId: runId,
+              authorizationRevision: BigInt(stop.authorizationRevision),
+              contentHash: hashContent(stop.payload),
               input: stop.payload,
               receipt: { accepted: true, action: 'stop' },
-            })
-            .execute();
+            },
+          });
         }
         if (initial === 'completed') {
           expect(

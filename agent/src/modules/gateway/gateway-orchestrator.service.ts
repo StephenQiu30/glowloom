@@ -1,0 +1,926 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import {
+  embedMany,
+  generateText,
+  jsonSchema,
+  streamText,
+  tool,
+  type ToolSet,
+} from 'ai';
+import { createHash, randomUUID } from 'node:crypto';
+import type {
+  GatewayAttemptStatus,
+  GatewaySettlementStatus,
+} from '../../database/schema.js';
+import { AgentError } from '../../sessions/errors.js';
+import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
+import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
+import { GatewayDispatchRepository } from './gateway-dispatch.repository.js';
+import {
+  GATEWAY_BUSINESS_BRIDGE_TOKEN,
+  type GatewayBusinessBridge,
+  type GatewayCandidateChannel,
+  type GatewayDispatchPlan,
+  type GatewayEmbeddingInput,
+  type GatewayEmbeddingResult,
+  type GatewayNormalizedUsage,
+  type GatewayProviderProtocol,
+  type GatewayStreamFrameEvent,
+  type GatewayTextInput,
+  type GatewayTextResult,
+  type GatewayToolCallResult,
+  type GatewayToolSpec,
+  type RouteFailureCategory,
+} from './gateway.types.js';
+import { ProviderFactoryService } from './provider-factory.service.js';
+import { RouteSelectorService } from './route-selector.service.js';
+import { UsageNormalizerService } from './usage-normalizer.service.js';
+
+const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
+
+function sha256Json(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function mapProtocolForReasoning(
+  protocol: GatewayProviderProtocol,
+):
+  'openai' | 'openai-responses' | 'anthropic' | 'google' | 'openai-compatible' {
+  if (protocol === 'openai-chat') return 'openai';
+  return protocol;
+}
+
+function buildAiSdkTools(
+  specs: readonly GatewayToolSpec[] | undefined,
+): ToolSet | undefined {
+  if (!specs || specs.length === 0) return undefined;
+  const tools: ToolSet = {};
+  for (const spec of specs) {
+    tools[spec.name] = tool({
+      ...(spec.description ? { description: spec.description } : {}),
+      inputSchema: jsonSchema(spec.inputSchema),
+    });
+  }
+  return tools;
+}
+
+const PRE_SEND_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function isPreSendNetworkError(error: unknown): boolean {
+  const queue: unknown[] = [error];
+  const seen = new Set<unknown>();
+  let depth = 0;
+
+  while (queue.length > 0 && depth < 12) {
+    depth += 1;
+    const current = queue.shift();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+
+    const record = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+      errors?: unknown;
+    };
+    if (
+      typeof record.code === 'string' &&
+      PRE_SEND_ERROR_CODES.has(record.code)
+    ) {
+      return true;
+    }
+    if (typeof record.message === 'string') {
+      const msg = record.message.toLowerCase();
+      if (
+        msg.includes('blocked private/reserved') ||
+        msg.includes('blocked non-public') ||
+        msg.includes('blocked dns resolution') ||
+        msg.includes('must use https') ||
+        msg.includes('econnrefused') ||
+        msg.includes('enotfound')
+      ) {
+        return true;
+      }
+    }
+    if (record.cause !== undefined) {
+      queue.push(record.cause);
+    }
+    if (Array.isArray(record.errors)) {
+      for (const nested of record.errors) {
+        queue.push(nested);
+      }
+    }
+  }
+  return false;
+}
+
+function classifyFailure(error: unknown): {
+  category: RouteFailureCategory;
+  errorCode: string;
+  retryAfterMs?: number;
+  definitelyPreSend: boolean;
+} {
+  if (error instanceof Error && error.name === 'AbortError') {
+    return {
+      category: 'cancelled',
+      errorCode: 'request_cancelled',
+      definitelyPreSend: false,
+    };
+  }
+  const statusCode = (error as { statusCode?: unknown }).statusCode;
+  if (typeof statusCode === 'number') {
+    if (statusCode === 401 || statusCode === 403) {
+      return {
+        category: 'auth',
+        errorCode: 'provider_auth_failed',
+        definitelyPreSend: true,
+      };
+    }
+    if (statusCode === 402) {
+      return {
+        category: 'quota_exhausted',
+        errorCode: 'provider_quota_exhausted',
+        definitelyPreSend: false,
+      };
+    }
+    if (statusCode === 429) {
+      return {
+        category: 'rate_limit',
+        errorCode: 'provider_rate_limited',
+        definitelyPreSend: false,
+      };
+    }
+    if (statusCode >= 400 && statusCode < 500) {
+      return {
+        category: 'bad_request',
+        errorCode: `provider_http_${statusCode}`,
+        definitelyPreSend: false,
+      };
+    }
+    if (statusCode >= 500) {
+      return {
+        category: 'endpoint',
+        errorCode: `provider_http_${statusCode}`,
+        definitelyPreSend: false,
+      };
+    }
+  }
+  const preSend = isPreSendNetworkError(error);
+  return {
+    category: 'endpoint',
+    errorCode: preSend ? 'provider_connect_failed' : 'provider_outcome_unknown',
+    definitelyPreSend: preSend,
+  };
+}
+
+/**
+ * Unified Vercel AI SDK Runtime Gateway Orchestrator (Design 54).
+ *
+ * Enforces:
+ * - Durable Prisma idempotency (`agent.gateway_dispatches`) & immutable attempts
+ *   (`agent.gateway_attempts`) without holding DB transactions during network I/O;
+ * - Strict `maxRetries: 0` on all Vercel AI SDK calls (single retry authority);
+ * - At most 1 safe fallback attempt ONLY when pre-send failure is proven;
+ *   post-send timeouts/mid-stream errors become `unknown` + `reconciliation_required`;
+ * - Cross-provider CoT parameters via `ReasoningPolicyService`;
+ * - Exact usage normalization & idempotent Go settlement (`SettleDispatch`).
+ */
+@Injectable()
+export class GatewayOrchestratorService {
+  constructor(
+    private readonly providerFactory: ProviderFactoryService,
+    private readonly routeSelector: RouteSelectorService,
+    private readonly usageNormalizer: UsageNormalizerService,
+    private readonly reasoningPolicy: ReasoningPolicyService,
+    @Optional() private readonly repository?: GatewayDispatchRepository,
+    @Optional()
+    @Inject(GATEWAY_BUSINESS_BRIDGE_TOKEN)
+    private readonly businessBridge?: GatewayBusinessBridge,
+  ) {}
+
+  async generateText(input: GatewayTextInput): Promise<GatewayTextResult> {
+    const inputHash = sha256Json({
+      kind: 'text',
+      modelKey: input.modelKey,
+      systemPrompt: input.systemPrompt ?? '',
+      messages: input.messages,
+      tools: input.tools ?? [],
+      maxOutputTokens: input.maxOutputTokens ?? null,
+      temperature: input.temperature ?? null,
+      reasoningEffort: input.reasoningEffort ?? 'none',
+    });
+
+    const dispatch = await this.claimDispatch(
+      input.identity,
+      input.requestId,
+      input.idempotencyKey,
+      inputHash,
+      input.modelKey,
+      'text',
+    );
+    const plan = await this.resolvePlan({
+      identity: input.identity,
+      dispatchId: dispatch.id,
+      requestId: input.requestId,
+      idempotencyKey: input.idempotencyKey,
+      inputHash,
+      modelKey: input.modelKey,
+      capability: 'text',
+      ...(input.maxOutputTokens !== undefined
+        ? { maxOutputTokens: input.maxOutputTokens }
+        : {}),
+      ...(input.preResolvedPlan
+        ? { preResolvedPlan: input.preResolvedPlan }
+        : {}),
+    });
+
+    const excluded = new Set<string>();
+    const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 120_000;
+    const deadlineAt = Date.now() + deadlineMs;
+    const effort: ReasoningEffort = input.reasoningEffort ?? 'none';
+
+    for (
+      let attemptNo = 1;
+      attemptNo <= MAX_SAFE_FALLBACK_ATTEMPTS;
+      attemptNo += 1
+    ) {
+      const remainingMs = Math.max(1_000, deadlineAt - Date.now());
+      const lease = await this.routeSelector.acquireRoute(
+        plan.candidates,
+        excluded,
+        remainingMs,
+      );
+      if (!lease) {
+        throw new AgentError(
+          'no_healthy_channel',
+          `No eligible model channel available for ${input.modelKey}`,
+          503,
+        );
+      }
+
+      const candidate = lease.candidate;
+      excluded.add(candidate.channelId);
+      const attemptId = await this.prepareAttempt(
+        dispatch.id,
+        attemptNo,
+        candidate,
+      );
+
+      let dispatchedToNetwork = false;
+      try {
+        const model = this.providerFactory.createLanguageModel({
+          candidate,
+          identity: input.identity,
+          timeoutMs: remainingMs,
+          ...(input.reserveModelRequest
+            ? { reserveModelRequest: input.reserveModelRequest }
+            : {}),
+        });
+        const reasoning = this.reasoningPolicy.resolve({
+          protocol: mapProtocolForReasoning(candidate.protocol),
+          effort,
+          ...(input.reasoningBudgetTokens !== undefined
+            ? { budgetTokens: input.reasoningBudgetTokens }
+            : {}),
+        });
+        const sdkTools = buildAiSdkTools(input.tools);
+
+        await this.markDispatched(attemptId);
+        dispatchedToNetwork = true;
+
+        const result = await generateText({
+          model,
+          ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
+          messages: input.messages,
+          ...(sdkTools ? { tools: sdkTools } : {}),
+          ...(input.maxOutputTokens !== undefined
+            ? { maxOutputTokens: input.maxOutputTokens }
+            : {}),
+          ...(input.temperature !== undefined
+            ? { temperature: input.temperature }
+            : {}),
+          ...(Object.keys(reasoning.providerOptions).length > 0
+            ? {
+                providerOptions: reasoning.providerOptions as NonNullable<
+                  Parameters<typeof generateText>[0]['providerOptions']
+                >,
+              }
+            : {}),
+          maxRetries: 0,
+          abortSignal: input.signal
+            ? AbortSignal.any([input.signal, AbortSignal.timeout(remainingMs)])
+            : AbortSignal.timeout(remainingMs),
+        });
+
+        const { normalized, rawRecord } =
+          this.usageNormalizer.normalizeLanguageUsage(
+            result.totalUsage ?? result.usage,
+            result.providerMetadata,
+          );
+        const providerRequestId = result.response?.id;
+        const settlementStatus = await this.settleAndFinalize({
+          identity: input.identity,
+          dispatchId: dispatch.id,
+          attemptId,
+          freezeId: plan.freezeId,
+          candidate,
+          attemptStatus: 'succeeded',
+          dispatchStatus: 'succeeded',
+          ...(providerRequestId ? { providerRequestId } : {}),
+          finishReason: String(result.finishReason ?? 'stop'),
+          usage: normalized,
+          rawUsage: rawRecord,
+          terminalDispatch: true,
+        });
+
+        const toolCalls: GatewayToolCallResult[] = (result.toolCalls ?? []).map(
+          (tc) => ({
+            toolCallId: tc.toolCallId,
+            toolName: tc.toolName,
+            input:
+              typeof tc.input === 'object' && tc.input !== null
+                ? (tc.input as Record<string, unknown>)
+                : {},
+          }),
+        );
+
+        return {
+          dispatchId: dispatch.id,
+          attemptId,
+          ...(providerRequestId ? { providerRequestId } : {}),
+          text: result.text ?? '',
+          reasoning: result.reasoningText ?? '',
+          toolCalls,
+          finishReason: String(result.finishReason ?? 'stop'),
+          usage: normalized,
+          rawUsage: rawRecord,
+          settlementStatus,
+        };
+      } catch (error: unknown) {
+        const failure = classifyFailure(error);
+        await this.routeSelector.recordFailure(
+          candidate,
+          failure.category,
+          failure.retryAfterMs,
+        );
+
+        const canSafeRetry =
+          failure.definitelyPreSend &&
+          attemptNo < MAX_SAFE_FALLBACK_ATTEMPTS &&
+          Date.now() < deadlineAt;
+
+        const attemptStatus: GatewayAttemptStatus = canSafeRetry
+          ? 'failed'
+          : failure.category === 'cancelled'
+            ? 'cancelled'
+            : failure.definitelyPreSend || failure.category === 'bad_request'
+              ? 'failed'
+              : dispatchedToNetwork
+                ? 'unknown'
+                : 'failed';
+
+        await this.settleAndFinalize({
+          identity: input.identity,
+          dispatchId: dispatch.id,
+          attemptId,
+          freezeId: plan.freezeId,
+          candidate,
+          attemptStatus,
+          dispatchStatus: canSafeRetry
+            ? 'dispatching'
+            : attemptStatus === 'unknown'
+              ? 'unknown'
+              : attemptStatus === 'cancelled'
+                ? 'cancelled'
+                : 'failed',
+          errorCode: failure.errorCode,
+          usage: this.usageNormalizer.missingUsage(),
+          rawUsage: {},
+          terminalDispatch: !canSafeRetry,
+        });
+
+        if (canSafeRetry) {
+          continue;
+        }
+        throw error;
+      } finally {
+        await lease.release();
+      }
+    }
+
+    throw new AgentError(
+      'no_healthy_channel',
+      `All candidate channels exhausted for ${input.modelKey}`,
+      503,
+    );
+  }
+
+  async *streamText(
+    input: GatewayTextInput,
+  ): AsyncGenerator<GatewayStreamFrameEvent> {
+    const inputHash = sha256Json({
+      kind: 'stream_text',
+      modelKey: input.modelKey,
+      systemPrompt: input.systemPrompt ?? '',
+      messages: input.messages,
+      tools: input.tools ?? [],
+      maxOutputTokens: input.maxOutputTokens ?? null,
+      temperature: input.temperature ?? null,
+      reasoningEffort: input.reasoningEffort ?? 'none',
+    });
+
+    const dispatch = await this.claimDispatch(
+      input.identity,
+      input.requestId,
+      input.idempotencyKey,
+      inputHash,
+      input.modelKey,
+      'stream_text',
+    );
+    const plan = await this.resolvePlan({
+      identity: input.identity,
+      dispatchId: dispatch.id,
+      requestId: input.requestId,
+      idempotencyKey: input.idempotencyKey,
+      inputHash,
+      modelKey: input.modelKey,
+      capability: 'text',
+      ...(input.maxOutputTokens !== undefined
+        ? { maxOutputTokens: input.maxOutputTokens }
+        : {}),
+      ...(input.preResolvedPlan
+        ? { preResolvedPlan: input.preResolvedPlan }
+        : {}),
+    });
+
+    const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 120_000;
+    const lease = await this.routeSelector.acquireRoute(
+      plan.candidates,
+      new Set(),
+      deadlineMs,
+    );
+    if (!lease) {
+      throw new AgentError(
+        'no_healthy_channel',
+        `No eligible streaming channel available for ${input.modelKey}`,
+        503,
+      );
+    }
+
+    const candidate = lease.candidate;
+    const attemptId = await this.prepareAttempt(dispatch.id, 1, candidate);
+    let emittedAnyChunk = false;
+
+    try {
+      const model = this.providerFactory.createLanguageModel({
+        candidate,
+        identity: input.identity,
+        timeoutMs: deadlineMs,
+        ...(input.reserveModelRequest
+          ? { reserveModelRequest: input.reserveModelRequest }
+          : {}),
+      });
+      const reasoning = this.reasoningPolicy.resolve({
+        protocol: mapProtocolForReasoning(candidate.protocol),
+        effort: input.reasoningEffort ?? 'none',
+        ...(input.reasoningBudgetTokens !== undefined
+          ? { budgetTokens: input.reasoningBudgetTokens }
+          : {}),
+      });
+      const sdkTools = buildAiSdkTools(input.tools);
+
+      await this.markDispatched(attemptId);
+
+      const stream = streamText({
+        model,
+        ...(input.systemPrompt ? { system: input.systemPrompt } : {}),
+        messages: input.messages,
+        ...(sdkTools ? { tools: sdkTools } : {}),
+        ...(input.maxOutputTokens !== undefined
+          ? { maxOutputTokens: input.maxOutputTokens }
+          : {}),
+        ...(input.temperature !== undefined
+          ? { temperature: input.temperature }
+          : {}),
+        ...(Object.keys(reasoning.providerOptions).length > 0
+          ? {
+              providerOptions: reasoning.providerOptions as NonNullable<
+                Parameters<typeof streamText>[0]['providerOptions']
+              >,
+            }
+          : {}),
+        maxRetries: 0,
+        abortSignal: input.signal
+          ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
+          : AbortSignal.timeout(deadlineMs),
+      });
+
+      for await (const part of stream.fullStream) {
+        if (part.type === 'text-delta') {
+          emittedAnyChunk = true;
+          yield {
+            dispatchId: dispatch.id,
+            attemptId,
+            frameType: 'text_delta',
+            textDelta: part.text,
+          };
+        } else if (part.type === 'reasoning-delta') {
+          emittedAnyChunk = true;
+          yield {
+            dispatchId: dispatch.id,
+            attemptId,
+            frameType: 'reasoning_delta',
+            reasoningDelta: part.text,
+          };
+        } else if (part.type === 'tool-call') {
+          emittedAnyChunk = true;
+          yield {
+            dispatchId: dispatch.id,
+            attemptId,
+            frameType: 'tool_call',
+            toolCall: {
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              input:
+                typeof part.input === 'object' && part.input !== null
+                  ? (part.input as Record<string, unknown>)
+                  : {},
+            },
+          };
+        } else if (part.type === 'error') {
+          throw part.error instanceof Error
+            ? part.error
+            : new Error(String(part.error));
+        }
+      }
+
+      const [usageRaw, responseMeta, finishReason, providerMetadata] =
+        await Promise.all([
+          stream.totalUsage,
+          stream.response,
+          stream.finishReason,
+          stream.providerMetadata,
+        ]);
+      const { normalized, rawRecord } =
+        this.usageNormalizer.normalizeLanguageUsage(usageRaw, providerMetadata);
+      const providerRequestId = responseMeta?.id;
+      const settlementStatus = await this.settleAndFinalize({
+        identity: input.identity,
+        dispatchId: dispatch.id,
+        attemptId,
+        freezeId: plan.freezeId,
+        candidate,
+        attemptStatus: 'succeeded',
+        dispatchStatus: 'succeeded',
+        ...(providerRequestId ? { providerRequestId } : {}),
+        finishReason: String(finishReason ?? 'stop'),
+        usage: normalized,
+        rawUsage: rawRecord,
+        terminalDispatch: true,
+      });
+
+      yield {
+        dispatchId: dispatch.id,
+        attemptId,
+        frameType: 'finish',
+        finishReason: String(finishReason ?? 'stop'),
+        ...(providerRequestId ? { providerRequestId } : {}),
+        usage: normalized,
+        rawUsage: rawRecord,
+        settlementStatus,
+      };
+    } catch (error: unknown) {
+      const failure = classifyFailure(error);
+      await this.routeSelector.recordFailure(
+        candidate,
+        failure.category,
+        failure.retryAfterMs,
+      );
+      const attemptStatus: GatewayAttemptStatus = emittedAnyChunk
+        ? 'unknown'
+        : failure.category === 'cancelled'
+          ? 'cancelled'
+          : failure.definitelyPreSend
+            ? 'failed'
+            : 'unknown';
+
+      const settlementStatus = await this.settleAndFinalize({
+        identity: input.identity,
+        dispatchId: dispatch.id,
+        attemptId,
+        freezeId: plan.freezeId,
+        candidate,
+        attemptStatus,
+        dispatchStatus:
+          attemptStatus === 'unknown'
+            ? 'unknown'
+            : attemptStatus === 'cancelled'
+              ? 'cancelled'
+              : 'failed',
+        errorCode: failure.errorCode,
+        usage: this.usageNormalizer.missingUsage(),
+        rawUsage: {},
+        terminalDispatch: true,
+      });
+
+      yield {
+        dispatchId: dispatch.id,
+        attemptId,
+        frameType: 'error',
+        errorCode: failure.errorCode,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        settlementStatus,
+      };
+    } finally {
+      await lease.release();
+    }
+  }
+
+  async generateEmbedding(
+    input: GatewayEmbeddingInput,
+  ): Promise<GatewayEmbeddingResult> {
+    const inputHash = sha256Json({
+      kind: 'embedding',
+      modelKey: input.modelKey,
+      values: input.values,
+    });
+    const dispatch = await this.claimDispatch(
+      input.identity,
+      input.requestId,
+      input.idempotencyKey,
+      inputHash,
+      input.modelKey,
+      'embedding',
+    );
+    const plan = await this.resolvePlan({
+      identity: input.identity,
+      dispatchId: dispatch.id,
+      requestId: input.requestId,
+      idempotencyKey: input.idempotencyKey,
+      inputHash,
+      modelKey: input.modelKey,
+      capability: 'embedding',
+      ...(input.preResolvedPlan
+        ? { preResolvedPlan: input.preResolvedPlan }
+        : {}),
+    });
+
+    const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 60_000;
+    const lease = await this.routeSelector.acquireRoute(
+      plan.candidates,
+      new Set(),
+      deadlineMs,
+    );
+    if (!lease) {
+      throw new AgentError(
+        'no_healthy_channel',
+        `No eligible embedding channel available for ${input.modelKey}`,
+        503,
+      );
+    }
+
+    const candidate = lease.candidate;
+    const attemptId = await this.prepareAttempt(dispatch.id, 1, candidate);
+
+    try {
+      const model = this.providerFactory.createEmbeddingModel({
+        candidate,
+        timeoutMs: deadlineMs,
+      });
+      await this.markDispatched(attemptId);
+      const result = await embedMany({
+        model,
+        values: [...input.values],
+        maxRetries: 0,
+        abortSignal: input.signal
+          ? AbortSignal.any([input.signal, AbortSignal.timeout(deadlineMs)])
+          : AbortSignal.timeout(deadlineMs),
+      });
+
+      const { normalized, rawRecord } =
+        this.usageNormalizer.normalizeEmbeddingUsage(result.usage);
+      const settlementStatus = await this.settleAndFinalize({
+        identity: input.identity,
+        dispatchId: dispatch.id,
+        attemptId,
+        freezeId: plan.freezeId,
+        candidate,
+        attemptStatus: 'succeeded',
+        dispatchStatus: 'succeeded',
+        finishReason: 'stop',
+        usage: normalized,
+        rawUsage: rawRecord,
+        terminalDispatch: true,
+      });
+
+      return {
+        dispatchId: dispatch.id,
+        attemptId,
+        embeddings: result.embeddings,
+        usage: normalized,
+        settlementStatus,
+      };
+    } catch (error: unknown) {
+      const failure = classifyFailure(error);
+      await this.routeSelector.recordFailure(
+        candidate,
+        failure.category,
+        failure.retryAfterMs,
+      );
+      await this.settleAndFinalize({
+        identity: input.identity,
+        dispatchId: dispatch.id,
+        attemptId,
+        freezeId: plan.freezeId,
+        candidate,
+        attemptStatus: failure.definitelyPreSend ? 'failed' : 'unknown',
+        dispatchStatus: failure.definitelyPreSend ? 'failed' : 'unknown',
+        errorCode: failure.errorCode,
+        usage: this.usageNormalizer.missingUsage(),
+        rawUsage: {},
+        terminalDispatch: true,
+      });
+      throw error;
+    } finally {
+      await lease.release();
+    }
+  }
+
+  private async claimDispatch(
+    identity: GatewayTextInput['identity'],
+    requestId: string,
+    idempotencyKey: string,
+    inputHash: string,
+    modelKey: string,
+    protocol: string,
+  ): Promise<{ id: string }> {
+    if (!this.repository) {
+      return { id: randomUUID() };
+    }
+    const { record } = await this.repository.claimOrGetDispatch({
+      identity,
+      requestId,
+      idempotencyKey,
+      inputHash,
+      modelKey,
+      protocol,
+    });
+    return { id: record.id };
+  }
+
+  private async resolvePlan(input: {
+    identity: GatewayTextInput['identity'];
+    dispatchId: string;
+    requestId: string;
+    idempotencyKey: string;
+    inputHash: string;
+    modelKey: string;
+    capability: 'text' | 'embedding';
+    maxOutputTokens?: number;
+    preResolvedPlan?: GatewayDispatchPlan;
+  }): Promise<GatewayDispatchPlan> {
+    const plan =
+      input.preResolvedPlan ??
+      (this.businessBridge
+        ? await this.businessBridge.resolveDispatchPlan({
+            identity: input.identity,
+            dispatchId: input.dispatchId,
+            requestId: input.requestId,
+            idempotencyKey: input.idempotencyKey,
+            inputHash: input.inputHash,
+            modelKey: input.modelKey,
+            capability: input.capability,
+            ...(input.maxOutputTokens !== undefined
+              ? { maxOutputTokens: input.maxOutputTokens }
+              : {}),
+          })
+        : undefined);
+
+    if (!plan || plan.candidates.length === 0) {
+      throw new AgentError(
+        'no_healthy_channel',
+        `No dispatch plan candidates resolved for ${input.modelKey}`,
+        503,
+      );
+    }
+    if (this.repository) {
+      await this.repository.attachDispatchPlan(input.dispatchId, {
+        modelReleaseId: plan.modelReleaseId,
+        freezeId: plan.freezeId,
+      });
+    }
+    return plan;
+  }
+
+  private async prepareAttempt(
+    dispatchId: string,
+    attemptNo: number,
+    candidate: GatewayCandidateChannel,
+  ): Promise<string> {
+    if (!this.repository) {
+      return randomUUID();
+    }
+    const attempt = await this.repository.createPreparedAttempt({
+      dispatchId,
+      attemptNo,
+      candidate,
+    });
+    return attempt.id;
+  }
+
+  private async markDispatched(attemptId: string): Promise<void> {
+    if (!this.repository) return;
+    await this.repository.markAttemptDispatched(attemptId);
+  }
+
+  private async settleAndFinalize(input: {
+    identity: GatewayTextInput['identity'];
+    dispatchId: string;
+    attemptId: string;
+    freezeId: string;
+    candidate: GatewayCandidateChannel;
+    attemptStatus: GatewayAttemptStatus;
+    dispatchStatus:
+      'dispatching' | 'succeeded' | 'failed' | 'unknown' | 'cancelled';
+    providerRequestId?: string;
+    finishReason?: string;
+    errorCode?: string;
+    usage: GatewayNormalizedUsage;
+    rawUsage: Record<string, unknown>;
+    terminalDispatch: boolean;
+  }): Promise<GatewaySettlementStatus> {
+    const needsReconciliation =
+      input.attemptStatus === 'unknown' ||
+      (input.attemptStatus === 'succeeded' && input.usage.source === 'missing');
+
+    let settlementStatus: GatewaySettlementStatus = needsReconciliation
+      ? 'reconciliation_required'
+      : 'pending';
+
+    if (this.repository) {
+      await this.repository.finalizeAttempt({
+        dispatchId: input.dispatchId,
+        attemptId: input.attemptId,
+        attemptStatus: input.attemptStatus,
+        dispatchStatus: input.dispatchStatus,
+        settlementStatus,
+        ...(input.providerRequestId
+          ? { providerRequestId: input.providerRequestId }
+          : {}),
+        ...(input.finishReason ? { finishReason: input.finishReason } : {}),
+        rawUsage: input.rawUsage,
+        normalizedUsage: input.usage,
+        ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+        terminalDispatch: input.terminalDispatch,
+      });
+    }
+
+    if (this.businessBridge && input.terminalDispatch) {
+      try {
+        const settled = await this.businessBridge.settleDispatch({
+          identity: input.identity,
+          dispatchId: input.dispatchId,
+          attemptId: input.attemptId,
+          freezeId: input.freezeId,
+          channelId: input.candidate.channelId,
+          credentialVersion: input.candidate.credentialVersion,
+          pricingVersionId: input.candidate.pricingVersionId,
+          ...(input.providerRequestId
+            ? { providerRequestId: input.providerRequestId }
+            : {}),
+          status: input.attemptStatus,
+          ...(input.finishReason ? { finishReason: input.finishReason } : {}),
+          ...(input.errorCode ? { errorCode: input.errorCode } : {}),
+          usage: input.usage,
+          rawUsage: input.rawUsage,
+        });
+        settlementStatus = needsReconciliation
+          ? 'reconciliation_required'
+          : settled.settlementStatus;
+        if (this.repository) {
+          await this.repository.updateSettlementStatus(
+            input.dispatchId,
+            settlementStatus,
+          );
+        }
+      } catch {
+        settlementStatus = 'reconciliation_required';
+        if (this.repository) {
+          await this.repository.updateSettlementStatus(
+            input.dispatchId,
+            settlementStatus,
+          );
+        }
+      }
+    }
+
+    return settlementStatus;
+  }
+}

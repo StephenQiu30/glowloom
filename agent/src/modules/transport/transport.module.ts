@@ -5,6 +5,10 @@ import {
   AGENT_SERVICE_TOKEN,
 } from '../../common/tokens.js';
 import type { AgentApplication } from '../../sessions/types.js';
+import {
+  GatewayModule,
+  type GatewayModuleOptions,
+} from '../gateway/gateway.module.js';
 import { AgentRuntimeController } from './grpc/agent-runtime.controller.js';
 import { AiGatewayController } from './grpc/ai-gateway.controller.js';
 import {
@@ -16,6 +20,7 @@ export interface TransportModuleOptions {
   service: AgentApplication;
   serviceToken: string;
   healthState: HealthDrainState;
+  gateway?: GatewayModuleOptions;
 }
 
 @Module({})
@@ -23,6 +28,7 @@ export class TransportModule {
   static register(options: TransportModuleOptions): DynamicModule {
     return {
       module: TransportModule,
+      imports: [GatewayModule.register(options.gateway ?? {})],
       controllers: [
         HealthController,
         AgentRuntimeController,

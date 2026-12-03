@@ -1,11 +1,14 @@
 import {
   Controller,
+  Optional,
   UseFilters,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
+import type { ModelMessage } from 'ai';
+import { Observable } from 'rxjs';
 import { estimateVideoTokens } from '../../../business/video-metering.js';
 import { AgentRpcExceptionFilter } from '../../../common/errors/rpc-exception.filter.js';
 import { ServiceAuthGuard } from '../../../common/guards/service-auth.guard.js';
@@ -15,7 +18,89 @@ import {
   type AiRuntimeGatewayController,
   type EstimateVideoTokensRequest,
   type EstimateVideoTokensResponse,
+  type GatewayCandidateChannel as ProtoCandidateChannel,
+  type GatewayEmbeddingRequest,
+  type GatewayEmbeddingResponse,
+  type GatewayNormalizedUsage as ProtoUsage,
+  type GatewayStreamFrame,
+  type GatewayTextRequest,
+  type GatewayTextResponse,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
+import { GatewayOrchestratorService } from '../../gateway/gateway-orchestrator.service.js';
+import type {
+  GatewayCandidateChannel,
+  GatewayDispatchPlan,
+  GatewayNormalizedUsage,
+  GatewayProviderProtocol,
+  GatewayToolSpec,
+} from '../../gateway/gateway.types.js';
+import type { ReasoningEffort } from '../../reasoning/reasoning.types.js';
+
+function normalizeProtocol(raw: string): GatewayProviderProtocol {
+  switch (raw) {
+    case 'openai':
+    case 'openai-chat':
+      return 'openai-chat';
+    case 'openai-responses':
+      return 'openai-responses';
+    case 'anthropic':
+      return 'anthropic';
+    case 'google':
+      return 'google';
+    default:
+      return 'openai-compatible';
+  }
+}
+
+function normalizeEffort(raw: string): ReasoningEffort {
+  switch (raw) {
+    case 'low':
+    case 'medium':
+    case 'high':
+      return raw;
+    default:
+      return 'none';
+  }
+}
+
+function fromProtoCandidates(
+  items: ProtoCandidateChannel[] | undefined,
+): GatewayCandidateChannel[] {
+  return (items ?? []).map((item) => ({
+    channelId: item.channel_id,
+    providerId: item.provider_id,
+    protocol: normalizeProtocol(item.protocol),
+    baseUrl: item.base_url,
+    upstreamModelId: item.upstream_model_id,
+    apiKey: item.api_key,
+    credentialVersion: item.credential_version,
+    pricingVersionId: item.pricing_version_id,
+    priority: item.priority,
+    quotaGroupId: item.quota_group_id,
+    maxConcurrency: item.max_concurrency,
+    rpmLimit: item.rpm_limit,
+    ...(item.extra_headers ? { extraHeaders: item.extra_headers } : {}),
+    allowPrivateNetwork: item.allow_private_network,
+    supportsStreaming: item.supports_streaming,
+  }));
+}
+
+function toProtoUsage(usage: GatewayNormalizedUsage): ProtoUsage {
+  return {
+    input_tokens: usage.inputTokens,
+    cached_input_tokens: usage.cachedInputTokens,
+    cache_write_tokens: usage.cacheWriteTokens,
+    output_tokens: usage.outputTokens,
+    reasoning_tokens: usage.reasoningTokens,
+    total_tokens: usage.totalTokens,
+    source: usage.source,
+  };
+}
+
+function parseJsonBytes<T>(raw: Uint8Array | undefined, fallback: T): T {
+  if (!raw || raw.byteLength === 0) return fallback;
+  return JSON.parse(Buffer.from(raw).toString('utf8')) as T;
+}
 
 @Controller()
 @AiRuntimeGatewayControllerMethods()
@@ -23,6 +108,10 @@ import {
 @UseInterceptors(TraceContextInterceptor)
 @UseFilters(AgentRpcExceptionFilter)
 export class AiGatewayController implements AiRuntimeGatewayController {
+  constructor(
+    @Optional() private readonly orchestrator?: GatewayOrchestratorService,
+  ) {}
+
   estimateVideoTokens(
     request: EstimateVideoTokensRequest,
   ): EstimateVideoTokensResponse {
@@ -34,5 +123,243 @@ export class AiGatewayController implements AiRuntimeGatewayController {
       });
     }
     return { tokens: Number(tokens) };
+  }
+
+  async generateText(
+    request: GatewayTextRequest,
+  ): Promise<GatewayTextResponse> {
+    if (!this.orchestrator) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'AI_GATEWAY_ORCHESTRATOR_UNAVAILABLE',
+      });
+    }
+    const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
+    const tools: GatewayToolSpec[] = (request.tools ?? []).map((t) => ({
+      name: t.name,
+      ...(t.description ? { description: t.description } : {}),
+      inputSchema: parseJsonBytes<Record<string, unknown>>(
+        t.input_schema_json,
+        { type: 'object', properties: {} },
+      ),
+    }));
+    const candidates = fromProtoCandidates(request.candidates);
+    const preResolvedPlan: GatewayDispatchPlan | undefined =
+      candidates.length > 0
+        ? {
+            modelReleaseId: request.model_release_id,
+            freezeId: request.freeze_id,
+            candidates,
+            ...(request.timeout_ms > 0
+              ? { deadlineMs: request.timeout_ms }
+              : {}),
+          }
+        : undefined;
+
+    const result = await this.orchestrator.generateText({
+      identity: {
+        actorId: request.identity?.actor_id ?? '',
+        orgId: request.identity?.org_id ?? '',
+        scopeId: request.identity?.scope_id ?? '',
+        ...(request.identity?.project_id
+          ? { projectId: request.identity.project_id }
+          : {}),
+        ...(request.session_id ? { sessionId: request.session_id } : {}),
+        ...(request.run_id ? { runId: request.run_id } : {}),
+      },
+      requestId: request.request_id,
+      idempotencyKey: request.idempotency_key || request.request_id,
+      modelKey: request.model_key,
+      ...(request.system_prompt ? { systemPrompt: request.system_prompt } : {}),
+      messages,
+      ...(tools.length > 0 ? { tools } : {}),
+      ...(request.max_output_tokens > 0
+        ? { maxOutputTokens: request.max_output_tokens }
+        : {}),
+      ...(request.temperature !== undefined
+        ? { temperature: request.temperature }
+        : {}),
+      reasoningEffort: normalizeEffort(request.reasoning_effort),
+      ...(request.reasoning_budget_tokens > 0
+        ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
+        : {}),
+      ...(request.timeout_ms > 0 ? { timeoutMs: request.timeout_ms } : {}),
+      ...(preResolvedPlan ? { preResolvedPlan } : {}),
+    });
+
+    return {
+      dispatch_id: result.dispatchId,
+      attempt_id: result.attemptId,
+      provider_request_id: result.providerRequestId ?? '',
+      text: result.text,
+      reasoning: result.reasoning,
+      tool_calls: result.toolCalls.map((tc) => ({
+        tool_call_id: tc.toolCallId,
+        tool_name: tc.toolName,
+        input_json: Buffer.from(JSON.stringify(tc.input), 'utf8'),
+      })),
+      finish_reason: result.finishReason,
+      usage: toProtoUsage(result.usage),
+      raw_usage_json: Buffer.from(JSON.stringify(result.rawUsage), 'utf8'),
+      settlement_status: result.settlementStatus,
+    };
+  }
+
+  streamText(request: GatewayTextRequest): Observable<GatewayStreamFrame> {
+    if (!this.orchestrator) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'AI_GATEWAY_ORCHESTRATOR_UNAVAILABLE',
+      });
+    }
+    const orchestrator = this.orchestrator;
+    const messages = parseJsonBytes<ModelMessage[]>(request.messages_json, []);
+    const tools: GatewayToolSpec[] = (request.tools ?? []).map((t) => ({
+      name: t.name,
+      ...(t.description ? { description: t.description } : {}),
+      inputSchema: parseJsonBytes<Record<string, unknown>>(
+        t.input_schema_json,
+        { type: 'object', properties: {} },
+      ),
+    }));
+    const candidates = fromProtoCandidates(request.candidates);
+    const preResolvedPlan: GatewayDispatchPlan | undefined =
+      candidates.length > 0
+        ? {
+            modelReleaseId: request.model_release_id,
+            freezeId: request.freeze_id,
+            candidates,
+            ...(request.timeout_ms > 0
+              ? { deadlineMs: request.timeout_ms }
+              : {}),
+          }
+        : undefined;
+
+    return new Observable<GatewayStreamFrame>((subscriber) => {
+      const controller = new AbortController();
+      void (async () => {
+        try {
+          for await (const frame of orchestrator.streamText({
+            identity: {
+              actorId: request.identity?.actor_id ?? '',
+              orgId: request.identity?.org_id ?? '',
+              scopeId: request.identity?.scope_id ?? '',
+              ...(request.identity?.project_id
+                ? { projectId: request.identity.project_id }
+                : {}),
+              ...(request.session_id ? { sessionId: request.session_id } : {}),
+              ...(request.run_id ? { runId: request.run_id } : {}),
+            },
+            requestId: request.request_id,
+            idempotencyKey: request.idempotency_key || request.request_id,
+            modelKey: request.model_key,
+            ...(request.system_prompt
+              ? { systemPrompt: request.system_prompt }
+              : {}),
+            messages,
+            ...(tools.length > 0 ? { tools } : {}),
+            ...(request.max_output_tokens > 0
+              ? { maxOutputTokens: request.max_output_tokens }
+              : {}),
+            ...(request.temperature !== undefined
+              ? { temperature: request.temperature }
+              : {}),
+            reasoningEffort: normalizeEffort(request.reasoning_effort),
+            ...(request.reasoning_budget_tokens > 0
+              ? { reasoningBudgetTokens: request.reasoning_budget_tokens }
+              : {}),
+            ...(request.timeout_ms > 0
+              ? { timeoutMs: request.timeout_ms }
+              : {}),
+            signal: controller.signal,
+            ...(preResolvedPlan ? { preResolvedPlan } : {}),
+          })) {
+            subscriber.next({
+              dispatch_id: frame.dispatchId,
+              attempt_id: frame.attemptId,
+              frame_type: frame.frameType,
+              text_delta: frame.textDelta ?? '',
+              reasoning_delta: frame.reasoningDelta ?? '',
+              ...(frame.toolCall
+                ? {
+                    tool_call: {
+                      tool_call_id: frame.toolCall.toolCallId,
+                      tool_name: frame.toolCall.toolName,
+                      input_json: Buffer.from(
+                        JSON.stringify(frame.toolCall.input),
+                        'utf8',
+                      ),
+                    },
+                  }
+                : {}),
+              finish_reason: frame.finishReason ?? '',
+              provider_request_id: frame.providerRequestId ?? '',
+              ...(frame.usage ? { usage: toProtoUsage(frame.usage) } : {}),
+              raw_usage_json: frame.rawUsage
+                ? Buffer.from(JSON.stringify(frame.rawUsage), 'utf8')
+                : Buffer.alloc(0),
+              error_code: frame.errorCode ?? '',
+              error_message: frame.errorMessage ?? '',
+              settlement_status: frame.settlementStatus ?? '',
+            });
+          }
+          subscriber.complete();
+        } catch (error: unknown) {
+          subscriber.error(error);
+        }
+      })();
+      return () => {
+        controller.abort();
+      };
+    });
+  }
+
+  async generateEmbedding(
+    request: GatewayEmbeddingRequest,
+  ): Promise<GatewayEmbeddingResponse> {
+    if (!this.orchestrator) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'AI_GATEWAY_ORCHESTRATOR_UNAVAILABLE',
+      });
+    }
+    const candidates = fromProtoCandidates(request.candidates);
+    const preResolvedPlan: GatewayDispatchPlan | undefined =
+      candidates.length > 0
+        ? {
+            modelReleaseId: request.model_release_id,
+            freezeId: request.freeze_id,
+            candidates,
+            ...(request.timeout_ms > 0
+              ? { deadlineMs: request.timeout_ms }
+              : {}),
+          }
+        : undefined;
+
+    const result = await this.orchestrator.generateEmbedding({
+      identity: {
+        actorId: request.identity?.actor_id ?? '',
+        orgId: request.identity?.org_id ?? '',
+        scopeId: request.identity?.scope_id ?? '',
+        ...(request.identity?.project_id
+          ? { projectId: request.identity.project_id }
+          : {}),
+      },
+      requestId: request.request_id,
+      idempotencyKey: request.idempotency_key || request.request_id,
+      modelKey: request.model_key,
+      values: request.values ?? [],
+      ...(request.timeout_ms > 0 ? { timeoutMs: request.timeout_ms } : {}),
+      ...(preResolvedPlan ? { preResolvedPlan } : {}),
+    });
+
+    return {
+      dispatch_id: result.dispatchId,
+      attempt_id: result.attemptId,
+      provider_request_id: result.providerRequestId ?? '',
+      embeddings: result.embeddings.map((values) => ({ values })),
+      usage: toProtoUsage(result.usage),
+      settlement_status: result.settlementStatus,
+    };
   }
 }

@@ -120,8 +120,21 @@ function gatewayPrompt(
   return prompt;
 }
 
-/** One buffered Vercel request per Pi turn. Pi dispatches the tools. */
-export function gatewayStream(model: GatewayModel, stepMs: number): StreamFn {
+export interface GatewayStreamOptions {
+  /** Enable real-time token & reasoning streaming via `model.doStream()` on verified routes. */
+  streaming?: boolean;
+}
+
+/**
+ * Bridges a wrapped Vercel AI SDK LanguageModel into Pi's `StreamFn`.
+ * Supports both buffered `doGenerate()` and real-time `doStream()` (emitting
+ * incremental text/thinking deltas while preserving provider signatures across tool rounds).
+ */
+export function gatewayStream(
+  model: GatewayModel,
+  stepMs: number,
+  streamOptions: GatewayStreamOptions = {},
+): StreamFn {
   const native = new WeakMap<AssistantMessage, GatewayAssistantContent>();
   return async (descriptor, transcript, options) => {
     const timeout = AbortSignal.timeout(stepMs);
@@ -130,7 +143,7 @@ export function gatewayStream(model: GatewayModel, stepMs: number): StreamFn {
       : timeout;
     signal.throwIfAborted();
     const tools = getCurrentTools(transcript.messages);
-    const result = await model.doGenerate({
+    const requestPayload: GatewayRequest = {
       prompt: gatewayPrompt(transcript.messages, native),
       abortSignal: signal,
       ...(tools.length
@@ -143,7 +156,154 @@ export function gatewayStream(model: GatewayModel, stepMs: number): StreamFn {
             })),
           }
         : {}),
-    });
+    };
+
+    if (streamOptions.streaming && typeof model.doStream === 'function') {
+      const eventStream = createAssistantMessageEventStream();
+      void (async () => {
+        try {
+          const { stream: modelStream } = await model.doStream(requestPayload);
+          const message = assistantMessage(descriptor);
+          const nativeParts: GatewayAssistantContent = [];
+          const toolCallIds = new Set<string>();
+          let textIndex = -1;
+          let thinkingIndex = -1;
+          let finishReason: 'stop' | 'tool-calls' | 'length' = 'stop';
+
+          const reader = modelStream.getReader();
+          while (true) {
+            const { value: part, done } = await reader.read();
+            if (done) break;
+            signal.throwIfAborted();
+            if (part.type === 'text-delta') {
+              if (textIndex < 0) {
+                textIndex = message.content.length;
+                message.content.push({ type: 'text', text: '' });
+                nativeParts.push({ type: 'text', text: '' });
+              }
+              const block = message.content[textIndex] as {
+                type: 'text';
+                text: string;
+              };
+              block.text += part.delta;
+              const nativeBlock = nativeParts[textIndex] as {
+                type: 'text';
+                text: string;
+              };
+              nativeBlock.text += part.delta;
+              eventStream.push({
+                type: 'text_delta',
+                contentIndex: textIndex,
+                delta: part.delta,
+                partial: message,
+              });
+            } else if (part.type === 'reasoning-delta') {
+              if (thinkingIndex < 0) {
+                thinkingIndex = message.content.length;
+                message.content.push({ type: 'thinking', thinking: '' });
+                nativeParts.push({ type: 'reasoning', text: '' });
+              }
+              const block = message.content[thinkingIndex] as {
+                type: 'thinking';
+                thinking: string;
+              };
+              block.thinking += part.delta;
+              const nativeBlock = nativeParts[thinkingIndex] as {
+                type: 'reasoning';
+                text: string;
+                providerOptions?: unknown;
+              };
+              nativeBlock.text += part.delta;
+              if (part.providerMetadata) {
+                nativeBlock.providerOptions = part.providerMetadata;
+              }
+              eventStream.push({
+                type: 'thinking_delta',
+                contentIndex: thinkingIndex,
+                delta: part.delta,
+                partial: message,
+              });
+            } else if (part.type === 'tool-call') {
+              if (!part.toolCallId || toolCallIds.has(part.toolCallId)) {
+                throw new Error(
+                  'Gateway returned incomplete or ambiguous tool calls',
+                );
+              }
+              toolCallIds.add(part.toolCallId);
+              if (part.providerExecuted) {
+                throw new Error('Unexpected provider-executed tool');
+              }
+              const args = toolArguments(part.toolName, part.input);
+              const call: ToolCall = {
+                type: 'toolCall',
+                id: part.toolCallId,
+                name: part.toolName,
+                arguments: args,
+              };
+              nativeParts.push({
+                type: 'tool-call',
+                toolCallId: call.id,
+                toolName: call.name,
+                input: args,
+                ...(part.providerMetadata
+                  ? { providerOptions: part.providerMetadata }
+                  : {}),
+              });
+              message.content.push(call);
+            } else if (part.type === 'finish') {
+              const unified = part.finishReason.unified;
+              if (
+                unified !== 'stop' &&
+                unified !== 'tool-calls' &&
+                unified !== 'length'
+              ) {
+                throw new Error(`Gateway generation ended with ${unified}`);
+              }
+              finishReason = unified;
+              const { inputTokens, outputTokens } = part.usage;
+              message.usage.input =
+                inputTokens.noCache ??
+                Math.max(
+                  0,
+                  (inputTokens.total ?? 0) -
+                    (inputTokens.cacheRead ?? 0) -
+                    (inputTokens.cacheWrite ?? 0),
+                );
+              message.usage.output = outputTokens.total ?? 0;
+              message.usage.cacheRead = inputTokens.cacheRead ?? 0;
+              message.usage.cacheWrite = inputTokens.cacheWrite ?? 0;
+              message.usage.totalTokens =
+                (inputTokens.total ?? 0) + message.usage.output;
+            } else if (part.type === 'error') {
+              throw part.error instanceof Error
+                ? part.error
+                : new Error(String(part.error));
+            }
+          }
+
+          if (finishReason === 'tool-calls' && !toolCallIds.size) {
+            throw new Error('Gateway returned an empty tool turn');
+          }
+          native.set(message, nativeParts);
+          message.stopReason =
+            finishReason === 'tool-calls' ? 'toolUse' : finishReason;
+          eventStream.push({
+            type: 'done',
+            reason: message.stopReason,
+            message,
+          });
+        } catch (error: unknown) {
+          const message = assistantMessage(descriptor);
+          message.stopReason = 'error';
+          message.errorMessage =
+            error instanceof Error ? error.message : String(error);
+          eventStream.push({ type: 'error', reason: 'error', error: message });
+        }
+      })();
+      return eventStream;
+    }
+
+    const result = await model.doGenerate(requestPayload);
     signal.throwIfAborted();
     const reason = result.finishReason.unified;
     if (reason !== 'stop' && reason !== 'tool-calls' && reason !== 'length')

@@ -1,0 +1,499 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
+  HttpClientService,
+  isPrivateOrReservedIp,
+} from '../src/infrastructure/http/http-client.service.js';
+import { runWithTraceContext } from '../src/infrastructure/observability/trace-context.store.js';
+import { GatewayOrchestratorService } from '../src/modules/gateway/gateway-orchestrator.service.js';
+import type {
+  GatewayBusinessBridge,
+  GatewayCandidateChannel,
+} from '../src/modules/gateway/gateway.types.js';
+import { ProviderFactoryService } from '../src/modules/gateway/provider-factory.service.js';
+import { RouteSelectorService } from '../src/modules/gateway/route-selector.service.js';
+import { UsageNormalizerService } from '../src/modules/gateway/usage-normalizer.service.js';
+import { ReasoningPolicyService } from '../src/modules/reasoning/reasoning-policy.service.js';
+import { gatewayStream, piModel } from '../src/pi/gateway.js';
+
+function makeCandidate(
+  overrides: Partial<GatewayCandidateChannel> = {},
+): GatewayCandidateChannel {
+  return {
+    channelId: '00000000-0000-4000-8000-000000000001',
+    providerId: 'openai-compatible',
+    protocol: 'openai-compatible',
+    baseUrl: 'http://127.0.0.1:1/v1',
+    upstreamModelId: 'test-model',
+    apiKey: 'sk-test-secret-do-not-log',
+    credentialVersion: 'cred-v1',
+    pricingVersionId: '00000000-0000-4000-8000-000000000010',
+    priority: 1,
+    quotaGroupId: 'group-a',
+    maxConcurrency: 2,
+    rpmLimit: 0,
+    allowPrivateNetwork: true,
+    supportsStreaming: true,
+    ...overrides,
+  };
+}
+
+async function allocateClosedLocalUrl(): Promise<string> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return `http://127.0.0.1:${address.port}/v1`;
+}
+
+async function startMockServer(
+  handler: (req: IncomingMessage, res: ServerResponse) => void,
+): Promise<{ url: string; close(): Promise<void> }> {
+  const server = createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}/v1`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+describe('AI Runtime Gateway (Design 54)', () => {
+  describe('HttpClientService SSRF & controlled fetch guards', () => {
+    it('classifies private, loopback, metadata, and IPv6 local addresses', () => {
+      expect(isPrivateOrReservedIp('127.0.0.1')).toBe(true);
+      expect(isPrivateOrReservedIp('10.0.0.5')).toBe(true);
+      expect(isPrivateOrReservedIp('172.16.0.1')).toBe(true);
+      expect(isPrivateOrReservedIp('192.168.1.1')).toBe(true);
+      expect(isPrivateOrReservedIp('169.254.169.254')).toBe(true);
+      expect(isPrivateOrReservedIp('::1')).toBe(true);
+      expect(isPrivateOrReservedIp('::ffff:127.0.0.1')).toBe(true);
+      expect(isPrivateOrReservedIp('fc00::1')).toBe(true);
+      expect(isPrivateOrReservedIp('8.8.8.8')).toBe(false);
+      expect(isPrivateOrReservedIp('1.1.1.1')).toBe(false);
+    });
+
+    it('rejects non-HTTPS and private targets for public provider fetches and propagates traceparent', async () => {
+      const seenInit: Array<{
+        url: string;
+        redirect?: string;
+        trace?: string;
+      }> = [];
+      const fakeFetch = (async (
+        input: string | URL,
+        init?: { redirect?: string; headers?: Record<string, string> },
+      ) => {
+        seenInit.push({
+          url: String(input),
+          ...(init?.redirect ? { redirect: init.redirect } : {}),
+          ...(init?.headers?.traceparent
+            ? { trace: init.headers.traceparent }
+            : {}),
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as unknown as ConstructorParameters<typeof HttpClientService>[0];
+
+      const client = new HttpClientService(fakeFetch);
+      const publicFetch = client.createControlledFetch({
+        allowPrivateNetwork: false,
+      });
+
+      await expect(publicFetch('http://1.1.1.1/v1/chat')).rejects.toThrow(
+        /HTTPS/,
+      );
+      await expect(
+        publicFetch('https://169.254.169.254/latest/meta-data/'),
+      ).rejects.toThrow(/private\/reserved/);
+      await expect(publicFetch('https://localhost/v1/chat')).rejects.toThrow(
+        /non-public/,
+      );
+
+      await runWithTraceContext(
+        {
+          traceparent:
+            '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        },
+        async () => {
+          await publicFetch('https://1.1.1.1/v1/chat', { method: 'POST' });
+        },
+      );
+
+      expect(seenInit).toEqual([
+        {
+          url: 'https://1.1.1.1/v1/chat',
+          redirect: 'error',
+          trace: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01',
+        },
+      ]);
+    });
+  });
+
+  describe('RouteSelectorService priority tiers, shared quotas, and cooldowns', () => {
+    it('enforces shared quota group concurrency across multiple keys and falls back across priority tiers', async () => {
+      const selector = new RouteSelectorService();
+      const key1 = makeCandidate({
+        channelId: 'ch-1',
+        priority: 1,
+        quotaGroupId: 'shared-account',
+        maxConcurrency: 1,
+      });
+      const key2 = makeCandidate({
+        channelId: 'ch-2',
+        priority: 1,
+        quotaGroupId: 'shared-account',
+        maxConcurrency: 1,
+      });
+      const backup = makeCandidate({
+        channelId: 'ch-backup',
+        priority: 2,
+        quotaGroupId: 'backup-account',
+        maxConcurrency: 2,
+      });
+
+      const firstLease = await selector.acquireRoute([key1, key2, backup]);
+      expect(firstLease?.candidate.channelId).toBe('ch-1');
+
+      // Second concurrent call cannot reuse shared-account even though key2 is a second key.
+      const secondLease = await selector.acquireRoute([key1, key2, backup]);
+      expect(secondLease?.candidate.channelId).toBe('ch-backup');
+
+      await firstLease?.release();
+      await secondLease?.release();
+
+      // Quota-exhausted failure isolates the entire shared quota group.
+      await selector.recordFailure(key1, 'quota_exhausted', 60_000);
+      const afterQuota = await selector.acquireRoute([key1, key2, backup]);
+      expect(afterQuota?.candidate.channelId).toBe('ch-backup');
+      await afterQuota?.release();
+    });
+  });
+
+  describe('UsageNormalizerService', () => {
+    it('extracts cached input and reasoning tokens and marks missing usage safely', () => {
+      const normalizer = new UsageNormalizerService();
+      const ok = normalizer.normalizeLanguageUsage({
+        inputTokens: 1200,
+        outputTokens: 350,
+        totalTokens: 1550,
+        inputTokenDetails: { cacheReadTokens: 800, cacheWriteTokens: 100 },
+        outputTokenDetails: { reasoningTokens: 200 },
+      });
+      expect(ok.normalized).toEqual({
+        inputTokens: 1200,
+        cachedInputTokens: 800,
+        cacheWriteTokens: 100,
+        outputTokens: 350,
+        reasoningTokens: 200,
+        totalTokens: 1550,
+        source: 'provider_usage',
+      });
+
+      const missing = normalizer.normalizeLanguageUsage({});
+      expect(missing.normalized.source).toBe('missing');
+      expect(missing.normalized.totalTokens).toBe(0);
+    });
+  });
+
+  describe('GatewayOrchestratorService end-to-end text & streaming with maxRetries: 0', () => {
+    it('safely falls back once on pre-send connection error and settles usage via Go bridge', async () => {
+      let backupHits = 0;
+      const backupServer = await startMockServer((req, res) => {
+        backupHits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-backup-1',
+            object: 'chat.completion',
+            created: 1700000000,
+            model: 'test-model',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'fallback ok' },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: {
+              prompt_tokens: 12,
+              completion_tokens: 6,
+              total_tokens: 18,
+            },
+          }),
+        );
+      });
+
+      const closedPrimaryUrl = await allocateClosedLocalUrl();
+      const settleCalls: Array<Record<string, unknown>> = [];
+      const bridge: GatewayBusinessBridge = {
+        resolveDispatchPlan: jest.fn(async () => ({
+          modelReleaseId: '00000000-0000-4000-8000-000000000099',
+          freezeId: '00000000-0000-4000-8000-000000000088',
+          candidates: [
+            makeCandidate({
+              channelId: '00000000-0000-4000-8000-000000000001',
+              priority: 1,
+              baseUrl: closedPrimaryUrl, // genuine ECONNREFUSED pre-send
+            }),
+            makeCandidate({
+              channelId: '00000000-0000-4000-8000-000000000002',
+              priority: 2,
+              quotaGroupId: 'group-b',
+              baseUrl: backupServer.url,
+            }),
+          ],
+        })),
+        settleDispatch: jest.fn(async (req) => {
+          settleCalls.push(req as unknown as Record<string, unknown>);
+          return { settlementStatus: 'settled' as const, receiptId: 'rcpt-1' };
+        }),
+      };
+
+      const orchestrator = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        bridge,
+      );
+
+      try {
+        const result = await orchestrator.generateText({
+          identity: {
+            actorId: '00000000-0000-4000-8000-000000000101',
+            orgId: '00000000-0000-4000-8000-000000000102',
+            scopeId: '00000000-0000-4000-8000-000000000103',
+          },
+          requestId: '00000000-0000-4000-8000-000000000201',
+          idempotencyKey: 'idem-fallback-1',
+          modelKey: 'test-model',
+          messages: [{ role: 'user', content: 'hello' }],
+        });
+
+        expect(backupHits).toBe(1);
+        expect(result.text).toBe('fallback ok');
+        expect(result.usage.source).toBe('provider_usage');
+        expect(result.usage.inputTokens).toBe(12);
+        expect(result.usage.outputTokens).toBe(6);
+        expect(result.settlementStatus).toBe('settled');
+        expect(settleCalls).toHaveLength(1);
+      } finally {
+        await backupServer.close();
+      }
+    });
+
+    it('never retries on upstream HTTP 500 (maxRetries: 0) and marks reconciliation_required', async () => {
+      let primaryHits = 0;
+      let backupHits = 0;
+      const primaryServer = await startMockServer((_req, res) => {
+        primaryHits += 1;
+        res.writeHead(500, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'upstream boom' } }));
+      });
+      const backupServer = await startMockServer((_req, res) => {
+        backupHits += 1;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{}');
+      });
+
+      const settledStatuses: string[] = [];
+      const bridge: GatewayBusinessBridge = {
+        resolveDispatchPlan: jest.fn(async () => ({
+          modelReleaseId: '00000000-0000-4000-8000-000000000099',
+          freezeId: '00000000-0000-4000-8000-000000000088',
+          candidates: [
+            makeCandidate({
+              channelId: '00000000-0000-4000-8000-000000000001',
+              priority: 1,
+              baseUrl: primaryServer.url,
+            }),
+            makeCandidate({
+              channelId: '00000000-0000-4000-8000-000000000002',
+              priority: 2,
+              quotaGroupId: 'group-b',
+              baseUrl: backupServer.url,
+            }),
+          ],
+        })),
+        settleDispatch: jest.fn<GatewayBusinessBridge['settleDispatch']>(
+          async (req) => {
+            settledStatuses.push(req.status);
+            return { settlementStatus: 'reconciliation_required' as const };
+          },
+        ),
+      };
+
+      const orchestrator = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        bridge,
+      );
+
+      try {
+        await expect(
+          orchestrator.generateText({
+            identity: {
+              actorId: '00000000-0000-4000-8000-000000000101',
+              orgId: '00000000-0000-4000-8000-000000000102',
+              scopeId: '00000000-0000-4000-8000-000000000103',
+            },
+            requestId: '00000000-0000-4000-8000-000000000202',
+            idempotencyKey: 'idem-no-retry-500',
+            modelKey: 'test-model',
+            messages: [{ role: 'user', content: 'hello' }],
+          }),
+        ).rejects.toThrow();
+
+        expect(primaryHits).toBe(1);
+        expect(backupHits).toBe(0);
+        expect(settledStatuses).toEqual(['unknown']);
+      } finally {
+        await primaryServer.close();
+        await backupServer.close();
+      }
+    });
+
+    it('streams real-time text_delta and finish frames through Vercel AI SDK streamText', async () => {
+      const sseServer = await startMockServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        const chunk1 = {
+          id: 'chatcmpl-stream-1',
+          object: 'chat.completion.chunk',
+          created: 1700000000,
+          model: 'test-model',
+          choices: [
+            {
+              index: 0,
+              delta: { role: 'assistant', content: 'Hello ' },
+              finish_reason: null,
+            },
+          ],
+        };
+        const chunk2 = {
+          id: 'chatcmpl-stream-1',
+          object: 'chat.completion.chunk',
+          created: 1700000000,
+          model: 'test-model',
+          choices: [
+            { index: 0, delta: { content: 'Glowloom' }, finish_reason: 'stop' },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        };
+        res.write(`data: ${JSON.stringify(chunk1)}\n\n`);
+        res.write(`data: ${JSON.stringify(chunk2)}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+      });
+
+      const orchestrator = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+      );
+
+      try {
+        const frames = [];
+        for await (const frame of orchestrator.streamText({
+          identity: {
+            actorId: '00000000-0000-4000-8000-000000000101',
+            orgId: '00000000-0000-4000-8000-000000000102',
+            scopeId: '00000000-0000-4000-8000-000000000103',
+          },
+          requestId: '00000000-0000-4000-8000-000000000203',
+          idempotencyKey: 'idem-stream-1',
+          modelKey: 'test-model',
+          messages: [{ role: 'user', content: 'stream hi' }],
+          preResolvedPlan: {
+            modelReleaseId: '00000000-0000-4000-8000-000000000099',
+            freezeId: '00000000-0000-4000-8000-000000000088',
+            candidates: [makeCandidate({ baseUrl: sseServer.url })],
+          },
+        })) {
+          frames.push(frame);
+        }
+
+        const text = frames
+          .filter((f) => f.frameType === 'text_delta')
+          .map((f) => f.textDelta)
+          .join('');
+        const finish = frames.find((f) => f.frameType === 'finish');
+
+        expect(text).toBe('Hello Glowloom');
+        expect(finish?.finishReason).toBe('stop');
+        expect(finish?.usage?.totalTokens).toBe(15);
+      } finally {
+        await sseServer.close();
+      }
+    });
+  });
+
+  describe('Pi gatewayStream real-time streaming mode', () => {
+    it('emits thinking_delta and text_delta when streaming is enabled', async () => {
+      const fakeModel = {
+        modelId: 'stream-model',
+        provider: 'anthropic',
+        doStream: async () => ({
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({
+                type: 'reasoning-delta',
+                id: 'r1',
+                delta: 'Step 1. ',
+                providerMetadata: { anthropic: { signature: 'sig-123' } },
+              });
+              controller.enqueue({
+                type: 'text-delta',
+                id: 't1',
+                delta: 'Final answer',
+              });
+              controller.enqueue({
+                type: 'finish',
+                finishReason: { unified: 'stop', raw: 'end_turn' },
+                usage: {
+                  inputTokens: {
+                    total: 20,
+                    noCache: 20,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                  },
+                  outputTokens: { total: 10 },
+                },
+              });
+              controller.close();
+            },
+          }),
+        }),
+      } as unknown as Parameters<typeof gatewayStream>[0];
+
+      const streamFn = gatewayStream(fakeModel, 10_000, { streaming: true });
+      const descriptor = piModel(fakeModel);
+      const stream = await streamFn(descriptor, {
+        messages: [{ role: 'user', content: 'hi', timestamp: Date.now() }],
+      } as unknown as Parameters<typeof streamFn>[1]);
+
+      const events: string[] = [];
+      let finalText = '';
+      for await (const event of stream) {
+        events.push(event.type);
+        if (event.type === 'done') {
+          const textPart = event.message.content.find((p) => p.type === 'text');
+          if (textPart && textPart.type === 'text') {
+            finalText = textPart.text;
+          }
+        }
+      }
+
+      expect(events).toEqual(['thinking_delta', 'text_delta', 'done']);
+      expect(finalText).toBe('Final answer');
+    });
+  });
+});

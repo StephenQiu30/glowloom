@@ -673,6 +673,8 @@ const (
 	AgentBusiness_GetCallReceipt_FullMethodName      = "/glowloom.agent.AgentBusiness/GetCallReceipt"
 	AgentBusiness_ListProjectSkills_FullMethodName   = "/glowloom.agent.AgentBusiness/ListProjectSkills"
 	AgentBusiness_LoadSkillBundle_FullMethodName     = "/glowloom.agent.AgentBusiness/LoadSkillBundle"
+	AgentBusiness_ResolveDispatchPlan_FullMethodName = "/glowloom.agent.AgentBusiness/ResolveDispatchPlan"
+	AgentBusiness_SettleDispatch_FullMethodName      = "/glowloom.agent.AgentBusiness/SettleDispatch"
 	AgentBusiness_CheckHealth_FullMethodName         = "/glowloom.agent.AgentBusiness/CheckHealth"
 )
 
@@ -695,6 +697,8 @@ type AgentBusinessClient interface {
 	GetCallReceipt(ctx context.Context, in *GetCallReceiptRequest, opts ...grpc.CallOption) (*CallReceiptResponse, error)
 	ListProjectSkills(ctx context.Context, in *ListProjectSkillsRequest, opts ...grpc.CallOption) (*ListProjectSkillsResponse, error)
 	LoadSkillBundle(ctx context.Context, in *LoadSkillBundleRequest, opts ...grpc.CallOption) (*LoadSkillBundleResponse, error)
+	ResolveDispatchPlan(ctx context.Context, in *ResolveDispatchPlanRequest, opts ...grpc.CallOption) (*ResolveDispatchPlanResponse, error)
+	SettleDispatch(ctx context.Context, in *SettleDispatchRequest, opts ...grpc.CallOption) (*SettleDispatchResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 }
 
@@ -826,6 +830,26 @@ func (c *agentBusinessClient) LoadSkillBundle(ctx context.Context, in *LoadSkill
 	return out, nil
 }
 
+func (c *agentBusinessClient) ResolveDispatchPlan(ctx context.Context, in *ResolveDispatchPlanRequest, opts ...grpc.CallOption) (*ResolveDispatchPlanResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveDispatchPlanResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_ResolveDispatchPlan_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) SettleDispatch(ctx context.Context, in *SettleDispatchRequest, opts ...grpc.CallOption) (*SettleDispatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SettleDispatchResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_SettleDispatch_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentBusinessClient) CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
@@ -855,6 +879,8 @@ type AgentBusinessServer interface {
 	GetCallReceipt(context.Context, *GetCallReceiptRequest) (*CallReceiptResponse, error)
 	ListProjectSkills(context.Context, *ListProjectSkillsRequest) (*ListProjectSkillsResponse, error)
 	LoadSkillBundle(context.Context, *LoadSkillBundleRequest) (*LoadSkillBundleResponse, error)
+	ResolveDispatchPlan(context.Context, *ResolveDispatchPlanRequest) (*ResolveDispatchPlanResponse, error)
+	SettleDispatch(context.Context, *SettleDispatchRequest) (*SettleDispatchResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
 	mustEmbedUnimplementedAgentBusinessServer()
 }
@@ -901,6 +927,12 @@ func (UnimplementedAgentBusinessServer) ListProjectSkills(context.Context, *List
 }
 func (UnimplementedAgentBusinessServer) LoadSkillBundle(context.Context, *LoadSkillBundleRequest) (*LoadSkillBundleResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method LoadSkillBundle not implemented")
+}
+func (UnimplementedAgentBusinessServer) ResolveDispatchPlan(context.Context, *ResolveDispatchPlanRequest) (*ResolveDispatchPlanResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveDispatchPlan not implemented")
+}
+func (UnimplementedAgentBusinessServer) SettleDispatch(context.Context, *SettleDispatchRequest) (*SettleDispatchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SettleDispatch not implemented")
 }
 func (UnimplementedAgentBusinessServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
@@ -1142,6 +1174,42 @@ func _AgentBusiness_LoadSkillBundle_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentBusiness_ResolveDispatchPlan_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveDispatchPlanRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).ResolveDispatchPlan(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_ResolveDispatchPlan_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).ResolveDispatchPlan(ctx, req.(*ResolveDispatchPlanRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_SettleDispatch_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SettleDispatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).SettleDispatch(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_SettleDispatch_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).SettleDispatch(ctx, req.(*SettleDispatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentBusiness_CheckHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
 	if err := dec(in); err != nil {
@@ -1216,6 +1284,14 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _AgentBusiness_LoadSkillBundle_Handler,
 		},
 		{
+			MethodName: "ResolveDispatchPlan",
+			Handler:    _AgentBusiness_ResolveDispatchPlan_Handler,
+		},
+		{
+			MethodName: "SettleDispatch",
+			Handler:    _AgentBusiness_SettleDispatch_Handler,
+		},
+		{
 			MethodName: "CheckHealth",
 			Handler:    _AgentBusiness_CheckHealth_Handler,
 		},
@@ -1226,6 +1302,9 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 
 const (
 	AiRuntimeGateway_EstimateVideoTokens_FullMethodName = "/glowloom.agent.AiRuntimeGateway/EstimateVideoTokens"
+	AiRuntimeGateway_GenerateText_FullMethodName        = "/glowloom.agent.AiRuntimeGateway/GenerateText"
+	AiRuntimeGateway_StreamText_FullMethodName          = "/glowloom.agent.AiRuntimeGateway/StreamText"
+	AiRuntimeGateway_GenerateEmbedding_FullMethodName   = "/glowloom.agent.AiRuntimeGateway/GenerateEmbedding"
 )
 
 // AiRuntimeGatewayClient is the client API for AiRuntimeGateway service.
@@ -1235,6 +1314,9 @@ const (
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 type AiRuntimeGatewayClient interface {
 	EstimateVideoTokens(ctx context.Context, in *EstimateVideoTokensRequest, opts ...grpc.CallOption) (*EstimateVideoTokensResponse, error)
+	GenerateText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (*GatewayTextResponse, error)
+	StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error)
+	GenerateEmbedding(ctx context.Context, in *GatewayEmbeddingRequest, opts ...grpc.CallOption) (*GatewayEmbeddingResponse, error)
 }
 
 type aiRuntimeGatewayClient struct {
@@ -1255,6 +1337,45 @@ func (c *aiRuntimeGatewayClient) EstimateVideoTokens(ctx context.Context, in *Es
 	return out, nil
 }
 
+func (c *aiRuntimeGatewayClient) GenerateText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (*GatewayTextResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GatewayTextResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_GenerateText_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *aiRuntimeGatewayClient) StreamText(ctx context.Context, in *GatewayTextRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GatewayStreamFrame], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AiRuntimeGateway_ServiceDesc.Streams[0], AiRuntimeGateway_StreamText_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GatewayTextRequest, GatewayStreamFrame]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AiRuntimeGateway_StreamTextClient = grpc.ServerStreamingClient[GatewayStreamFrame]
+
+func (c *aiRuntimeGatewayClient) GenerateEmbedding(ctx context.Context, in *GatewayEmbeddingRequest, opts ...grpc.CallOption) (*GatewayEmbeddingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GatewayEmbeddingResponse)
+	err := c.cc.Invoke(ctx, AiRuntimeGateway_GenerateEmbedding_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AiRuntimeGatewayServer is the server API for AiRuntimeGateway service.
 // All implementations must embed UnimplementedAiRuntimeGatewayServer
 // for forward compatibility.
@@ -1262,6 +1383,9 @@ func (c *aiRuntimeGatewayClient) EstimateVideoTokens(ctx context.Context, in *Es
 // AiRuntimeGateway serves model execution capabilities independently of conversation runs.
 type AiRuntimeGatewayServer interface {
 	EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error)
+	GenerateText(context.Context, *GatewayTextRequest) (*GatewayTextResponse, error)
+	StreamText(*GatewayTextRequest, grpc.ServerStreamingServer[GatewayStreamFrame]) error
+	GenerateEmbedding(context.Context, *GatewayEmbeddingRequest) (*GatewayEmbeddingResponse, error)
 	mustEmbedUnimplementedAiRuntimeGatewayServer()
 }
 
@@ -1274,6 +1398,15 @@ type UnimplementedAiRuntimeGatewayServer struct{}
 
 func (UnimplementedAiRuntimeGatewayServer) EstimateVideoTokens(context.Context, *EstimateVideoTokensRequest) (*EstimateVideoTokensResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EstimateVideoTokens not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) GenerateText(context.Context, *GatewayTextRequest) (*GatewayTextResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GenerateText not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) StreamText(*GatewayTextRequest, grpc.ServerStreamingServer[GatewayStreamFrame]) error {
+	return status.Error(codes.Unimplemented, "method StreamText not implemented")
+}
+func (UnimplementedAiRuntimeGatewayServer) GenerateEmbedding(context.Context, *GatewayEmbeddingRequest) (*GatewayEmbeddingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GenerateEmbedding not implemented")
 }
 func (UnimplementedAiRuntimeGatewayServer) mustEmbedUnimplementedAiRuntimeGatewayServer() {}
 func (UnimplementedAiRuntimeGatewayServer) testEmbeddedByValue()                          {}
@@ -1314,6 +1447,53 @@ func _AiRuntimeGateway_EstimateVideoTokens_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AiRuntimeGateway_GenerateText_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GatewayTextRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).GenerateText(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_GenerateText_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).GenerateText(ctx, req.(*GatewayTextRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AiRuntimeGateway_StreamText_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GatewayTextRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(AiRuntimeGatewayServer).StreamText(m, &grpc.GenericServerStream[GatewayTextRequest, GatewayStreamFrame]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AiRuntimeGateway_StreamTextServer = grpc.ServerStreamingServer[GatewayStreamFrame]
+
+func _AiRuntimeGateway_GenerateEmbedding_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GatewayEmbeddingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AiRuntimeGatewayServer).GenerateEmbedding(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AiRuntimeGateway_GenerateEmbedding_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AiRuntimeGatewayServer).GenerateEmbedding(ctx, req.(*GatewayEmbeddingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AiRuntimeGateway_ServiceDesc is the grpc.ServiceDesc for AiRuntimeGateway service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1325,7 +1505,21 @@ var AiRuntimeGateway_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "EstimateVideoTokens",
 			Handler:    _AiRuntimeGateway_EstimateVideoTokens_Handler,
 		},
+		{
+			MethodName: "GenerateText",
+			Handler:    _AiRuntimeGateway_GenerateText_Handler,
+		},
+		{
+			MethodName: "GenerateEmbedding",
+			Handler:    _AiRuntimeGateway_GenerateEmbedding_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamText",
+			Handler:       _AiRuntimeGateway_StreamText_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "glowloom/agent/runtime.proto",
 }

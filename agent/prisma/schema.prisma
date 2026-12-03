@@ -1,0 +1,257 @@
+// Standalone Agent service Prisma 7 schema (Design 54).
+// DDL authority: `backend/db/schema.sql` (zero prisma migrate / zero runtime DDL).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["agent"]
+}
+
+model SkillRevision {
+  digest String @id
+  bundle Json
+
+  @@map("skill_revisions")
+  @@schema("agent")
+}
+
+model ServiceSession {
+  id                String           @id @db.Uuid
+  actorId           String           @map("actor_id") @db.Uuid
+  orgId             String           @map("org_id") @db.Uuid
+  scopeId           String           @map("scope_id") @db.Uuid
+  projectId         String           @map("project_id") @db.Uuid
+  canvasId          String?          @map("canvas_id") @db.Uuid
+  title             String
+  requestId         String           @map("request_id") @db.Uuid
+  contentHash       String           @map("content_hash")
+  executionRevision BigInt           @default(0) @map("execution_revision")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastInputAt       DateTime?        @map("last_input_at") @db.Timestamptz(6)
+  pinned            Boolean          @default(false)
+  archivedAt        DateTime?        @map("archived_at") @db.Timestamptz(6)
+  runs              ServiceRun[]
+  contextSummaries  ContextSummary[]
+  contextManifests  ContextManifest[]
+
+  @@unique([actorId, projectId, requestId])
+  @@index([actorId, projectId, createdAt(sort: Desc), id], map: "service_sessions_owner")
+  @@index([actorId, projectId, lastInputAt(sort: Desc), id], map: "service_sessions_input")
+  @@map("service_sessions")
+  @@schema("agent")
+}
+
+model ServiceRun {
+  id                String                 @id @db.Uuid
+  sessionId         String                 @map("session_id") @db.Uuid
+  requestId         String                 @map("request_id") @db.Uuid
+  contentHash       String                 @map("content_hash")
+  goal              String
+  manifest          Json
+  skillRevisions    Json                   @default("[]") @map("skill_revisions")
+  promptRevisions   Json                   @map("prompt_revisions")
+  submissionId      String                 @map("submission_id") @db.Uuid
+  acceptedRevision  BigInt                 @map("accepted_revision")
+  status            String                 @default("queued")
+  leaseOwner        String?                @map("lease_owner")
+  leaseUntil        DateTime?              @map("lease_until") @db.Timestamptz(6)
+  workflowRunId     String?                @map("workflow_run_id")
+  errorCode         String?                @map("error_code")
+  maxModelRequests  Int                    @default(24) @map("max_model_requests")
+  usedModelRequests Int                    @default(0) @map("used_model_requests")
+  maxToolSteps      Int                    @default(32) @map("max_tool_steps")
+  usedToolSteps     Int                    @default(0) @map("used_tool_steps")
+  input             Json?
+  retryOfRunId      String?                @map("retry_of_run_id") @db.Uuid
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime               @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt       DateTime?              @map("completed_at") @db.Timestamptz(6)
+  session           ServiceSession         @relation(fields: [sessionId], references: [id])
+  retryOf           ServiceRun?            @relation("RunRetries", fields: [retryOfRunId], references: [id])
+  retries           ServiceRun[]           @relation("RunRetries")
+  events            ServiceRunEvent[]
+  publicMessages    ServicePublicMessage[]
+  controlInbox      ServiceControlInbox[]
+  recoveryBackoffs  RecoveryBackoff[]
+  contextManifest   ContextManifest?
+  userPreferences   UserPreference[]
+  gatewayDispatches GatewayDispatch[]
+
+  @@unique([sessionId, requestId])
+  @@index([sessionId, acceptedRevision(sort: Desc), id], map: "service_runs_history")
+  @@map("service_runs")
+  @@schema("agent")
+}
+
+model ServiceRunEvent {
+  runId     String     @map("run_id") @db.Uuid
+  seq       BigInt
+  eventType String     @map("event_type")
+  payload   Json
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  run       ServiceRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, seq])
+  @@map("service_run_events")
+  @@schema("agent")
+}
+
+model ServicePublicMessage {
+  runId     String     @map("run_id") @db.Uuid
+  seq       BigInt
+  partIndex Int        @default(0) @map("part_index")
+  messageId String     @map("message_id") @db.Uuid
+  kind      String
+  content   String
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  run       ServiceRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@id([runId, seq, partIndex])
+  @@index([runId, seq(sort: Desc), partIndex(sort: Desc)], map: "service_public_messages_history")
+  @@index([runId, messageId, partIndex], map: "service_public_messages_identity")
+  @@map("service_public_messages")
+  @@schema("agent")
+}
+
+model ServiceControlInbox {
+  decisionId            String     @id @map("decision_id") @db.Uuid
+  rootRunId             String     @map("root_run_id") @db.Uuid
+  authorizationRevision BigInt     @map("authorization_revision")
+  contentHash           String     @map("content_hash")
+  input                 Json
+  receipt               Json?
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  run                   ServiceRun @relation(fields: [rootRunId], references: [id], onDelete: Cascade)
+
+  @@unique([rootRunId, authorizationRevision])
+  @@map("service_control_inbox")
+  @@schema("agent")
+}
+
+model RecoveryBackoff {
+  kind          String
+  subjectId     String     @map("subject_id") @db.Uuid
+  rootRunId     String     @map("root_run_id") @db.Uuid
+  attempts      Int        @default(0)
+  code          String?
+  nextAttemptAt DateTime   @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  parkedAt      DateTime?  @map("parked_at") @db.Timestamptz(6)
+  run           ServiceRun @relation(fields: [rootRunId], references: [id], onDelete: Cascade)
+
+  @@id([kind, subjectId])
+  @@index([rootRunId], map: "recovery_backoff_run")
+  @@map("recovery_backoff")
+  @@schema("agent")
+}
+
+model ContextSummary {
+  id            String         @id @db.Uuid
+  sessionId     String         @map("session_id") @db.Uuid
+  actorId       String         @map("actor_id") @db.Uuid
+  projectId     String         @map("project_id") @db.Uuid
+  fromSeq       BigInt         @map("from_seq")
+  throughSeq    BigInt         @map("through_seq")
+  inputDigest   String         @map("input_digest")
+  summaryJson   Json           @map("summary_json")
+  evidenceRefs  Json           @default("[]") @map("evidence_refs")
+  modelKey      String         @map("model_key")
+  promptDigest  String         @map("prompt_digest")
+  invalidatedAt DateTime?      @map("invalidated_at") @db.Timestamptz(6)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  session       ServiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, fromSeq, throughSeq, inputDigest])
+  @@map("context_summaries")
+  @@schema("agent")
+}
+
+model UserPreference {
+  id          String      @id @db.Uuid
+  actorId     String      @map("actor_id") @db.Uuid
+  orgId       String      @map("org_id") @db.Uuid
+  projectId   String?     @map("project_id") @db.Uuid
+  scope       String
+  prefKey     String      @map("pref_key")
+  prefValue   String      @map("pref_value")
+  sourceRunId String?     @map("source_run_id") @db.Uuid
+  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  sourceRun   ServiceRun? @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
+
+  @@map("user_preferences")
+  @@schema("agent")
+}
+
+model ContextManifest {
+  runId           String         @id @map("run_id") @db.Uuid
+  sessionId       String         @map("session_id") @db.Uuid
+  modelKey        String         @map("model_key")
+  reasoningEffort String         @default("none") @map("reasoning_effort")
+  tokenBudget     Json           @map("token_budget")
+  manifest        Json
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  run             ServiceRun     @relation(fields: [runId], references: [id], onDelete: Cascade)
+  session         ServiceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@map("context_manifests")
+  @@schema("agent")
+}
+
+model GatewayDispatch {
+  id               String           @id @db.Uuid
+  requestId        String           @map("request_id") @db.Uuid
+  scopeId          String           @map("scope_id") @db.Uuid
+  orgId            String           @map("org_id") @db.Uuid
+  actorId          String           @map("actor_id") @db.Uuid
+  projectId        String?          @map("project_id") @db.Uuid
+  runId            String?          @map("run_id") @db.Uuid
+  idempotencyKey   String           @map("idempotency_key")
+  inputHash        String           @map("input_hash")
+  modelKey         String           @map("model_key")
+  protocol         String
+  modelReleaseId   String?          @map("model_release_id") @db.Uuid
+  freezeId         String?          @map("freeze_id") @db.Uuid
+  status           String           @default("admitted")
+  settlementStatus String           @default("pending") @map("settlement_status")
+  finalAttemptId   String?          @map("final_attempt_id") @db.Uuid
+  errorCode        String?          @map("error_code")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @default(now()) @map("updated_at") @db.Timestamptz(6)
+  completedAt      DateTime?        @map("completed_at") @db.Timestamptz(6)
+  run              ServiceRun?      @relation(fields: [runId], references: [id], onDelete: SetNull)
+  attempts         GatewayAttempt[]
+
+  @@unique([scopeId, idempotencyKey])
+  @@map("gateway_dispatches")
+  @@schema("agent")
+}
+
+model GatewayAttempt {
+  id                String          @id @db.Uuid
+  dispatchId        String          @map("dispatch_id") @db.Uuid
+  attemptNo         Int             @map("attempt_no")
+  channelId         String          @map("channel_id") @db.Uuid
+  providerId        String          @map("provider_id")
+  upstreamModelId   String          @map("upstream_model_id")
+  credentialVersion String          @map("credential_version")
+  pricingVersionId  String          @map("pricing_version_id") @db.Uuid
+  status            String          @default("prepared")
+  providerRequestId String?         @map("provider_request_id")
+  finishReason      String?         @map("finish_reason")
+  rawUsage          Json?           @map("raw_usage")
+  normalizedUsage   Json?           @map("normalized_usage")
+  errorCode         String?         @map("error_code")
+  startedAt         DateTime        @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt        DateTime?       @map("finished_at") @db.Timestamptz(6)
+  dispatch          GatewayDispatch @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+
+  @@unique([dispatchId, attemptNo])
+  @@index([dispatchId, attemptNo(sort: Desc)], map: "gateway_attempts_dispatch_idx")
+  @@map("gateway_attempts")
+  @@schema("agent")
+}

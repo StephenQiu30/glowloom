@@ -7198,7 +7198,7 @@ GRANT SELECT,INSERT,DELETE ON mediatool.export_launch TO glowloom_app;
 CREATE SCHEMA agent;
 GRANT USAGE ON SCHEMA agent TO glowloom_agent;
 
--- Agent service control metadata (managed by Kysely).
+-- Agent service control metadata (managed by Prisma 7 + @prisma/adapter-pg; DDL solely owned by schema.sql).
 CREATE TABLE agent.service_sessions (
     id uuid PRIMARY KEY,
     actor_id uuid NOT NULL,
@@ -7342,6 +7342,58 @@ CREATE TABLE agent.context_manifests (
 REVOKE ALL ON agent.context_summaries, agent.user_preferences, agent.context_manifests FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON agent.context_summaries, agent.user_preferences TO glowloom_agent;
 GRANT SELECT, INSERT ON agent.context_manifests TO glowloom_agent;
+
+-- Agent AI Runtime Gateway durable idempotency & immutable attempt ledger (Design 54).
+CREATE TABLE agent.gateway_dispatches (
+    id uuid PRIMARY KEY,
+    request_id uuid NOT NULL,
+    scope_id uuid NOT NULL,
+    org_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    project_id uuid,
+    run_id uuid REFERENCES agent.service_runs(id) ON DELETE SET NULL,
+    idempotency_key text NOT NULL,
+    input_hash text NOT NULL CHECK (input_hash ~ '^[a-f0-9]{64}$'),
+    model_key text NOT NULL,
+    protocol text NOT NULL,
+    model_release_id uuid,
+    freeze_id uuid,
+    status text NOT NULL DEFAULT 'admitted' CHECK (status IN ('admitted', 'dispatching', 'succeeded', 'failed', 'unknown', 'cancelled')),
+    settlement_status text NOT NULL DEFAULT 'pending' CHECK (settlement_status IN ('pending', 'settled', 'reconciliation_required')),
+    final_attempt_id uuid,
+    error_code text,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    completed_at timestamptz,
+    UNIQUE (scope_id, idempotency_key)
+);
+CREATE INDEX gateway_dispatches_run_idx ON agent.gateway_dispatches(run_id, created_at DESC) WHERE run_id IS NOT NULL;
+CREATE INDEX gateway_dispatches_recovery_idx ON agent.gateway_dispatches(status, updated_at) WHERE status IN ('admitted', 'dispatching', 'unknown');
+
+CREATE TABLE agent.gateway_attempts (
+    id uuid PRIMARY KEY,
+    dispatch_id uuid NOT NULL REFERENCES agent.gateway_dispatches(id) ON DELETE CASCADE,
+    attempt_no integer NOT NULL CHECK (attempt_no > 0),
+    channel_id uuid NOT NULL,
+    provider_id text NOT NULL,
+    upstream_model_id text NOT NULL,
+    credential_version text NOT NULL,
+    pricing_version_id uuid NOT NULL,
+    status text NOT NULL DEFAULT 'prepared' CHECK (status IN ('prepared', 'dispatched', 'succeeded', 'failed', 'unknown', 'cancelled')),
+    provider_request_id text,
+    finish_reason text,
+    raw_usage jsonb,
+    normalized_usage jsonb,
+    error_code text,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    finished_at timestamptz,
+    UNIQUE (dispatch_id, attempt_no)
+);
+CREATE INDEX gateway_attempts_dispatch_idx ON agent.gateway_attempts(dispatch_id, attempt_no DESC);
+CREATE INDEX gateway_attempts_unknown_idx ON agent.gateway_attempts(status, started_at) WHERE status IN ('prepared', 'dispatched', 'unknown');
+
+REVOKE ALL ON agent.gateway_dispatches, agent.gateway_attempts FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON agent.gateway_dispatches, agent.gateway_attempts TO glowloom_agent;
 
 -- Agent business authorization.
 CREATE SCHEMA agent_business;

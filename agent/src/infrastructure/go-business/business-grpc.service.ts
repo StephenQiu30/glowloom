@@ -3,6 +3,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
+import type {
+  ResolveDispatchPlanRequest,
+  ResolveDispatchPlanResponse,
+  SettleDispatchRequest,
+  SettleDispatchResponse,
+} from '../../generated/proto/glowloom/agent/runtime.js';
 import { getTraceContext } from '../observability/trace-context.store.js';
 
 export interface BusinessGrpcSkillRecord {
@@ -83,6 +89,24 @@ interface RawBusinessClient extends grpc.Client {
       response?: { skills?: RawProjectSkillEntry[] },
     ) => void,
   ): void;
+  ResolveDispatchPlan(
+    request: ResolveDispatchPlanRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ResolveDispatchPlanResponse,
+    ) => void,
+  ): void;
+  SettleDispatch(
+    request: SettleDispatchRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: SettleDispatchResponse,
+    ) => void,
+  ): void;
 }
 
 /**
@@ -94,11 +118,11 @@ export class BusinessGrpcClient {
   constructor(
     target: string,
     private readonly businessToken: string,
-    private readonly timeoutMs = 3_000,
+    private readonly timeoutMs = 5_000,
   ) {
     const pkgDef = protoLoader.loadSync(resolveProtoPath(), {
       keepCase: true,
-      longs: String,
+      longs: Number,
       enums: String,
       defaults: false,
       oneofs: true,
@@ -162,6 +186,60 @@ export class BusinessGrpcClient {
             });
           }
           resolve(records);
+        },
+      );
+    });
+  }
+
+  resolveDispatchPlan(
+    request: ResolveDispatchPlanRequest,
+  ): Promise<ResolveDispatchPlanResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.ResolveDispatchPlan(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              model_release_id: '',
+              freeze_id: '',
+              candidates: [],
+              deadline_ms: 0,
+            },
+          );
+        },
+      );
+    });
+  }
+
+  settleDispatch(
+    request: SettleDispatchRequest,
+  ): Promise<SettleDispatchResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.SettleDispatch(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              settlement_status: 'reconciliation_required',
+              receipt_id: '',
+            },
+          );
         },
       );
     });
