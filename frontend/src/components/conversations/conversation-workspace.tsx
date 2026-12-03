@@ -555,6 +555,7 @@ export function ConversationWorkspace({
               compactEntry={compactEntry}
               panel={panel}
               homeGeneration={homeGeneration || (!panel && !embedded)}
+              showIdleLight={embedded && homeGeneration}
               textReference={textReference}
             />
           ))

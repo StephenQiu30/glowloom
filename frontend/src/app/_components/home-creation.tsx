@@ -42,6 +42,7 @@ import { InputGroupAddon, InputGroup } from "@/components/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useHomeDraftRecovery } from "./home-draft-recovery";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
+import { ComposerLight } from "@/components/generation/composer-light";
 import { ReferenceControls } from "@/components/generation/reference-controls";
 import type { ComposerSession } from "@/components/generation/composer-session";
 import {
@@ -398,6 +399,9 @@ function ScopedHomeCreation({ initialType }: { initialType: CreationType }) {
                         data-variant="composer"
                         className="creation-input-surface creation-composer"
                       >
+                        <ComposerLight
+                          quiet={hasInput || locked || switching}
+                        />
                         <div
                           className={
                             type === "motion"

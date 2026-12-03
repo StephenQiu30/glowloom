@@ -83,12 +83,12 @@
   --creation-card: rgb(0 0 0 / 5%);
   --creation-border: rgb(0 0 0 / 8%);
   --home-switch-track: var(--surface-4);
-  --home-switch-active: var(--primary);
-  --home-composer-surface: linear-gradient(
-    110deg,
-    var(--card),
-    color-mix(in srgb, var(--card) 94%, var(--studio-ambient))
-  );
+  --home-switch-base: #fafafa;
+  --home-switch-ink: #181818;
+  --home-switch-warm: #ffe2ce;
+  --home-switch-cool: #aeeefa;
+  --home-composer-shade: #dce9ed;
+  --home-composer-light: #f8fcfd;
   --studio-ambient: #577fb9;
 
   --canvas-connection-highlight: #008ee5;
@@ -234,17 +234,8 @@
     var(--surface-4) 90%,
     var(--foreground)
   );
-  --home-switch-active: linear-gradient(
-    100deg,
-    var(--primary),
-    color-mix(in srgb, var(--primary) 89%, var(--atmosphere-glow)),
-    var(--primary)
-  );
-  --home-composer-surface: linear-gradient(
-    110deg,
-    color-mix(in srgb, var(--background) 94%, var(--atmosphere-glow)),
-    color-mix(in srgb, var(--surface-3) 89%, var(--studio-ambient))
-  );
+  --home-composer-shade: #10171b;
+  --home-composer-light: #242e32;
   --creation-track: rgb(255 255 255 / 8%);
   --creation-card: rgb(255 255 255 / 8%);
   --creation-border: rgb(255 255 255 / 8%);

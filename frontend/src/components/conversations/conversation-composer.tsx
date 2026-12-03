@@ -45,6 +45,7 @@ import {
 } from "./conversation-skill-picker";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
+import { ComposerLight } from "@/components/generation/composer-light";
 import { InputGroup } from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
 import {
@@ -94,6 +95,7 @@ export function ConversationComposer({
   panel = false,
   initialSkillsOpen = false,
   homeGeneration = false,
+  showIdleLight = false,
   textReference,
 }: {
   ref?: Ref<ConversationComposerHandle>;
@@ -110,6 +112,7 @@ export function ConversationComposer({
   panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
+  showIdleLight?: boolean;
   textReference?: DraftTextReference;
 }) {
   const [session, setSession] = useState<ComposerSession | null>(null);
@@ -338,6 +341,9 @@ export function ConversationComposer({
       data-home-generation={homeGeneration || undefined}
       aria-label="创作输入"
     >
+      {showIdleLight && (
+        <ComposerLight quiet={hasInput || c.phase !== "idle" || !!c.active} />
+      )}
       {c.quote ? (
         <div className="mb-3 flex items-start gap-2 rounded-lg border-l-2 bg-muted/60 px-3 py-2 text-sm">
           <div className="min-w-0 flex-1">

@@ -81,6 +81,7 @@ import {
   ComposerToolbarButton,
   ComposerSelectTrigger,
 } from "./composer-toolbar";
+import { ComposerLight } from "./composer-light";
 import { AvatarTextDrive } from "./avatar-text-drive";
 import type { VoiceSelection } from "./voice-library-api";
 const VoiceLibrary = dynamic(() =>
@@ -632,6 +633,12 @@ function EditorWorkspace({
     return () => controller.abort();
   }, [sourceKey, projectID]);
   const frozen = confirmUnknown || canvas?.readOnly === true;
+  const hasPrompt = draft.document.content.some((paragraph) =>
+    paragraph.content?.some(
+      (node) =>
+        node.type === "reference" || (node.type === "text" && node.text.trim()),
+    ),
+  );
   const recoveredChanged =
     !quote &&
     !!current.submission?.draft &&
@@ -2004,16 +2011,7 @@ function EditorWorkspace({
                 disabled={
                   pending ||
                   confirmUnknown ||
-                  (!current.submission &&
-                    (!session ||
-                      frozen ||
-                      !draft.document.content.some((p) =>
-                        p.content?.some(
-                          (n) =>
-                            n.type === "reference" ||
-                            (n.type === "text" && n.text.trim()),
-                        ),
-                      )))
+                  (!current.submission && (!session || frozen || !hasPrompt))
                 }
                 onClick={() =>
                   current.submission
@@ -2041,6 +2039,17 @@ function EditorWorkspace({
               : "flex-col items-stretch gap-1"
           }
         >
+          {presentation === "home" && (
+            <ComposerLight
+              quiet={
+                hasPrompt ||
+                draft.references.length > 0 ||
+                pending ||
+                frozen ||
+                !!current.submission
+              }
+            />
+          )}
           <div
             className={cn(
               presentation === "home" ? "creation-ready-body" : "min-w-0",

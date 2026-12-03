@@ -1,0 +1,66 @@
+.light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: clip;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--home-composer-surface);
+  transition: opacity var(--home-composer-fade) var(--ui-motion-ease-standard);
+}
+
+.light::before {
+  content: "";
+  position: absolute;
+  inset: -35% -25%;
+  background:
+    radial-gradient(
+      ellipse 20% 90% at 35% 76%,
+      var(--home-composer-light),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 17% 115% at 57% 18%,
+      var(--home-composer-shade),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 29% 100% at 86% 78%,
+      var(--home-composer-light),
+      transparent
+    );
+}
+
+.light[data-quiet="true"],
+:global([data-variant="composer"]):is(
+    :focus-within,
+    :has([aria-expanded="true"])
+  )
+  > .light {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .light::before {
+    animation: composer-drift var(--home-composer-cycle) ease-in-out infinite
+      alternate;
+  }
+
+  .light[data-quiet="true"]::before,
+  :global([data-variant="composer"]):is(
+      :focus-within,
+      :has([aria-expanded="true"])
+    )
+    > .light::before {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes composer-drift {
+  from {
+    transform: translate(-12%, -5%);
+  }
+  to {
+    transform: translate(12%, 5%);
+  }
+}
