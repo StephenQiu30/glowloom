@@ -342,9 +342,17 @@ export function CanvasConversationPanel({
               enabled={!selection || selection.node_ids.length <= 32}
               requiredPackage={
                 field
-                  ? "canvas-shot-field"
+                  ? {
+                      entry: "canvas",
+                      scope: "canvas-selection",
+                      delivery_kind: "shot-field",
+                    }
                   : selection
-                    ? "canvas-selection-review"
+                    ? {
+                        entry: "canvas",
+                        scope: "canvas-selection",
+                        delivery_kind: "text",
+                      }
                     : undefined
               }
               canvasSelection={selection}

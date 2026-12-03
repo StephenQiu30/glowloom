@@ -157,19 +157,17 @@ export function selectSkillVersion(
     version,
     resource_hash,
     builtin_name,
-    domain_kind,
+    role,
   }: ConversationSkillPin,
 ) {
   return [
-    ...pins.filter(
-      (pin) => !domain_kind && !pin.domain_kind && pin.skill_id !== skill_id,
-    ),
+    ...pins.filter((pin) => !role && !pin.role && pin.skill_id !== skill_id),
     {
       skill_id,
       version,
       resource_hash,
       ...(builtin_name ? { builtin_name } : {}),
-      ...(domain_kind ? { domain_kind } : {}),
+      ...(role ? { role } : {}),
     },
   ];
 }

@@ -18,7 +18,7 @@ it("选择领域专家时固定目录摘要，切换回普通技能时保留其�
     version: "1.0.0",
     resource_hash: "cc",
     builtin_name: "material-check",
-    domain_kind: "expert",
+    role: "continuity_reviewer",
   };
   const selected = selectSkillVersion([a, b], expert);
   expect(selected).toEqual([expert]);

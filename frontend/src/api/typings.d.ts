@@ -6409,14 +6409,20 @@ declare namespace API {
 
   type SkillVersion = {
     builtin_name?: string;
+    delivery_kind?: string;
+    delivery_kinds?: string[];
     description?: string;
-    domain_kind?: string;
     enabled?: boolean;
+    entries?: string[];
     generation_kind?: string;
     name?: string;
     preview_image?: string;
+    reasoning_effort?: string;
     resource_hash?: string;
+    role?: string;
+    scope?: string;
     skill_id?: string;
+    source_kind?: string;
     version?: string;
   };
 

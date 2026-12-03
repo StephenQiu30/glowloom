@@ -81,12 +81,50 @@ export type CanvasSelection = {
   commit_seq: string;
   node_ids: string[];
 };
+export interface RequiredSkillMatcher {
+  entry?: string;
+  scope?: string;
+  delivery_kind?: string;
+  delivery_kind_includes?: string;
+}
+export function matchesRequiredSkill(
+  skill: API.SkillVersion,
+  requirement: string | RequiredSkillMatcher,
+): boolean {
+  if (!skill.enabled) return false;
+  if (typeof requirement === "string") {
+    return skill.builtin_name === requirement;
+  }
+  if (
+    requirement.entry &&
+    skill.entries?.length &&
+    !skill.entries.includes(requirement.entry)
+  ) {
+    return false;
+  }
+  if (requirement.scope && skill.scope !== requirement.scope) {
+    return false;
+  }
+  if (
+    requirement.delivery_kind &&
+    skill.delivery_kind !== requirement.delivery_kind
+  ) {
+    return false;
+  }
+  if (
+    requirement.delivery_kind_includes &&
+    !skill.delivery_kinds?.includes(requirement.delivery_kind_includes)
+  ) {
+    return false;
+  }
+  return Boolean(skill.builtin_name);
+}
 export interface ConversationOptions {
   ownerKey: string;
   projectID: string;
   canvasID?: string;
   createCanvas?: boolean;
-  requiredPackage?: string;
+  requiredPackage?: string | RequiredSkillMatcher;
   generationKind?: "image" | "video";
   studioContext?: { episode_id?: string };
   scriptEpisode?: { episode_id: string; continuity: string };
@@ -288,9 +326,7 @@ export function useConversation({
   const requiredPin = requiredPackage
     ? state.skills
         .filter(isVersionedSkill)
-        .find(
-          (skill) => skill.enabled && skill.builtin_name === requiredPackage,
-        )
+        .find((skill) => matchesRequiredSkill(skill, requiredPackage))
     : undefined;
   const settings = requiredPackage
     ? { ...storedSettings, skills: requiredPin ? [requiredPin] : [] }

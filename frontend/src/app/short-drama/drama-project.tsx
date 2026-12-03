@@ -4,8 +4,10 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import { useEffect, useRef, useState } from "react";
+import { listAgentSkills } from "@/api/agent";
 import { getProject } from "@/api/projects";
 import { getScriptWorkspace, listScriptEpisodes } from "@/api/script";
+import type { RequiredSkillMatcher } from "@/components/conversations/use-conversation";
 import { useOptionalSession } from "@/components/auth/session";
 import { useLoginDialog } from "@/components/layout/basic-layout";
 import {
@@ -221,7 +223,8 @@ function ProjectWorkspace({
     initialTab === "video" ? undefined : initialSession,
   );
   const [linkedSession, setLinkedSession] = useState(initialSession);
-  const [method, setMethod] = useState<string>();
+  const [method, setMethod] = useState<string | RequiredSkillMatcher>();
+  const [methodTitle, setMethodTitle] = useState<string>();
   const [episodeTask, setEpisodeTask] = useState<{
     episode_id: string;
     continuity: string;
@@ -278,6 +281,26 @@ function ProjectWorkspace({
         new AbortController().signal,
       ),
   );
+  const projectSkills = useSWR(
+    !accessDenied(project.error) ? [owner, projectID, "agent-skills"] : null,
+    () => listAgentSkills({ pid: projectID }),
+  );
+  const cardSkills = (projectSkills.data ?? []).filter(
+    (skill) =>
+      skill.enabled &&
+      skill.builtin_name &&
+      skill.delivery_kind === "canvas-cards" &&
+      (!skill.entries?.length || skill.entries.includes("short-drama")),
+  );
+  const shotCardSkill = cardSkills.find((skill) =>
+    skill.delivery_kinds?.includes("shot"),
+  );
+  const shotCardMatcher: RequiredSkillMatcher = {
+    entry: "short-drama",
+    delivery_kind: "canvas-cards",
+    delivery_kind_includes: "shot",
+  };
+
   const script = useSWR(
     (stage === "script" || stage === "episodes") && !accessDenied(project.error)
       ? [owner, projectID, "script-workspace"]
@@ -371,10 +394,11 @@ function ProjectWorkspace({
     openStage(next);
   }
   function prepareCards(
-    name: string,
+    target: string | RequiredSkillMatcher,
     source: string,
     pin?: ScriptExcerpt,
     episode?: { episode_id: string; continuity: string },
+    label?: string,
   ) {
     const input = emptyPromptDraft();
     input.document.content = [
@@ -386,7 +410,13 @@ function ProjectWorkspace({
     setCanvasSelection(undefined);
     setDraft(input);
     setNewConversation(true);
-    setMethod(name);
+    setMethod(target);
+    setMethodTitle(
+      label ??
+        (typeof target === "string"
+          ? cardSkills.find((s) => s.builtin_name === target)?.name
+          : shotCardSkill?.name),
+    );
     setExcerpt(pin);
     setEpisodeTask(episode);
     setSessionID(undefined);
@@ -554,9 +584,11 @@ function ProjectWorkspace({
                 <p role="status" className="mb-2 text-sm">
                   {episodeTask
                     ? "整集分镜"
-                    : method === "drama-scene-shots"
-                      ? "一场三镜"
-                      : "本场资产"}{" "}
+                    : methodTitle ||
+                      (typeof method === "string"
+                        ? (cardSkills.find((s) => s.builtin_name === method)
+                            ?.name ?? method)
+                        : (shotCardSkill?.name ?? "画布交付"))}{" "}
                   · 结果写到本项目画布
                 </p>
               )}
@@ -840,6 +872,7 @@ function ProjectWorkspace({
                         studioInput?.kind === "upload" ? studioInput : undefined
                       }
                       onOpenEpisodes={() => selectTab("episodes")}
+                      cardSkills={cardSkills}
                       onPrepareCards={
                         canWrite && project.data.canvas_id
                           ? prepareCards
@@ -919,17 +952,20 @@ function ProjectWorkspace({
               onChange={script.mutate}
               onEpisode={(title, pin) =>
                 prepareCards(
-                  "drama-scene-shots",
+                  shotCardSkill?.builtin_name ?? shotCardMatcher,
                   "为《" + title + "》制作尚未完成的各场分镜。",
                   undefined,
                   pin,
+                  shotCardSkill?.name,
                 )
               }
               onPrepare={(title, source) =>
                 prepareCards(
-                  "drama-scene-shots",
+                  shotCardSkill?.builtin_name ?? shotCardMatcher,
                   "制作本场三镜：" + title,
                   source,
+                  undefined,
+                  shotCardSkill?.name,
                 )
               }
             />

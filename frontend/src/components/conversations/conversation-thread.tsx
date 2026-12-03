@@ -171,7 +171,9 @@ export function ConversationThread({
                         typeof skill === "object" &&
                         skill !== null &&
                         "name" in skill &&
-                        skill.name === "project-evidence-review",
+                        typeof skill.name === "string" &&
+                        c.skills.find((k) => k.builtin_name === skill.name)
+                          ?.delivery_kind === "evidence-review",
                     ))) &&
                 typeof failedEvent.reason === "string"
                   ? failedEvent.reason

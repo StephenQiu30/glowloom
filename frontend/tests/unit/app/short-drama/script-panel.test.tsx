@@ -199,6 +199,19 @@ it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送�
         writable
         onChange={async () => {}}
         onLock={() => {}}
+        cardSkills={[
+          {
+            skill_id: "skill-1",
+            builtin_name: "custom-scene-shots",
+            name: "拆成三张分镜",
+            version: "1.0.0",
+            resource_hash: "a".repeat(64),
+            enabled: true,
+            delivery_kind: "canvas-cards",
+            delivery_kinds: ["shot"],
+            entries: ["short-drama"],
+          },
+        ]}
         onPrepareCards={prepare}
       />
     </SWRConfig>,
@@ -210,7 +223,7 @@ it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送�
   text.setSelectionRange(2, 4);
   fireEvent.click(screen.getByRole("button", { name: "拆成三张分镜" }));
   expect(prepare).toHaveBeenCalledWith(
-    "drama-scene-shots",
+    "custom-scene-shots",
     expect.stringContaining("第 2–3 字"),
     {
       version_id: version,
@@ -219,6 +232,8 @@ it("从正式剧本选一场时按 Unicode 字符固定版本和来源，发送�
       start: 1,
       end: 3,
     },
+    undefined,
+    "拆成三张分镜",
   );
 });
 

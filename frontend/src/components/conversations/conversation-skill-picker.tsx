@@ -97,7 +97,7 @@ export function ConversationSkillPicker({
                         {skill.name}
                       </span>
                       <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
-                        {skill.domain_kind === "expert"
+                        {skill.role
                           ? "专家"
                           : skill.builtin_name
                             ? "内置"

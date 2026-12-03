@@ -99,6 +99,7 @@ export function ScriptPanel({
   initialInput,
   onConsumed,
   onOpenEpisodes,
+  cardSkills = [],
   onPrepareCards,
   initialExcerpt,
   onChange,
@@ -112,11 +113,18 @@ export function ScriptPanel({
   generatedText?: string;
   initialInput?: { text: string; file?: File };
   initialExcerpt?: ScriptExcerpt;
+  cardSkills?: API.SkillVersion[];
   onLock: (locked: boolean) => void;
   onChange: () => Promise<unknown>;
   onConsumed?: () => void;
   onOpenEpisodes?: () => void;
-  onPrepareCards?: (method: string, text: string, pin: ScriptExcerpt) => void;
+  onPrepareCards?: (
+    method: string,
+    text: string,
+    pin: ScriptExcerpt,
+    episode?: undefined,
+    label?: string,
+  ) => void;
 }) {
   const id = useId();
   const [text, setText] = useState(initialInput?.text ?? "");
@@ -675,55 +683,59 @@ export function ScriptPanel({
             {writable &&
               !edit &&
               onPrepareCards &&
+              cardSkills.length > 0 &&
               version &&
               selected &&
               sourceDetail.source_lineage_id === selected &&
               sourceDetail.plain_text && (
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    ["drama-scene-shots", "拆成三张分镜"],
-                    ["drama-scene-assets", "提取本场资产"],
-                  ].map(([method, label]) => (
-                    <Button
-                      key={method}
-                      variant="outline"
-                      disabled={write.locked}
-                      onClick={() => {
-                        const el = sourceInput.current;
-                        if (!el || !isProjectID(sourceDetail?.id)) return;
-                        const hasRange = el.selectionEnd > el.selectionStart;
-                        const start = hasRange ? el.selectionStart : 0,
-                          end = hasRange ? el.selectionEnd : el.value.length;
-                        const from = Array.from(
-                            el.value.slice(0, start),
-                          ).length,
-                          length = Array.from(
-                            el.value.slice(start, end),
-                          ).length;
-                        if (
-                          length > 8000 ||
-                          !el.value.slice(start, end).trim()
-                        ) {
-                          setExcerptError("请选取本场 1–8000 字的剧本正文。");
-                          return;
-                        }
-                        setExcerptError("");
-                        onPrepareCards(
-                          method!,
-                          `${label}。剧本《${sourceDetail.title || "未命名"}》，第 ${from + 1}–${from + length} 字。`,
-                          {
-                            version_id: version,
-                            lineage_id: selected,
-                            source_id: sourceDetail.id,
-                            start: from,
-                            end: from + length,
-                          },
-                        );
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  ))}
+                  {cardSkills.map((skill) => {
+                    const method = skill.builtin_name!;
+                    const label = skill.name || method;
+                    return (
+                      <Button
+                        key={method}
+                        variant="outline"
+                        disabled={write.locked}
+                        onClick={() => {
+                          const el = sourceInput.current;
+                          if (!el || !isProjectID(sourceDetail?.id)) return;
+                          const hasRange = el.selectionEnd > el.selectionStart;
+                          const start = hasRange ? el.selectionStart : 0,
+                            end = hasRange ? el.selectionEnd : el.value.length;
+                          const from = Array.from(
+                              el.value.slice(0, start),
+                            ).length,
+                            length = Array.from(
+                              el.value.slice(start, end),
+                            ).length;
+                          if (
+                            length > 8000 ||
+                            !el.value.slice(start, end).trim()
+                          ) {
+                            setExcerptError("请选取本场 1–8000 字的剧本正文。");
+                            return;
+                          }
+                          setExcerptError("");
+                          onPrepareCards(
+                            method,
+                            `${label}。剧本《${sourceDetail.title || "未命名"}》，第 ${from + 1}–${from + length} 字。`,
+                            {
+                              version_id: version,
+                              lineage_id: selected,
+                              source_id: sourceDetail.id,
+                              start: from,
+                              end: from + length,
+                            },
+                            undefined,
+                            label,
+                          );
+                        }}
+                      >
+                        {label}
+                      </Button>
+                    );
+                  })}
                 </div>
               )}
           </div>
