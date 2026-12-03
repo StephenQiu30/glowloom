@@ -126,7 +126,7 @@
       "explanation": "工作台显示结果和打开原文入口。Agent 的回答及会话历史以同一版本化引用再次核验。",
       "sources": [
         {
-          "path": "workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md",
+          "path": "workspace/content/design/48-Agent服务Pi架构与技术选型设计.md",
           "line": 64,
           "end_line": 66,
           "label": "现有引用设计"
@@ -206,7 +206,7 @@
       "explanation": "历史或交付答案中的依赖片段按当前权限处理；依赖范围未知时限制整条正文。",
       "sources": [
         {
-          "path": "workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md",
+          "path": "workspace/content/design/48-Agent服务Pi架构与技术选型设计.md",
           "line": 58,
           "end_line": 66,
           "label": "现有上下文与证据原则"
@@ -263,7 +263,7 @@
       "explanation": "允许时打开原文定位；版本已变提示重新检索；撤回或失权隐藏引用和依赖正文。",
       "sources": [
         {
-          "path": "workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md",
+          "path": "workspace/content/design/48-Agent服务Pi架构与技术选型设计.md",
           "line": 64,
           "end_line": 66,
           "label": "现有引用回源要求"

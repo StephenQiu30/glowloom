@@ -47,7 +47,7 @@
       "explanation": "拟新增的项目知识库入口。维护者从现有项目可用资产中选择文本，正式剧本和共享约定仍沿原业务入口生效。",
       "sources": [
         {
-          "path": "workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md",
+          "path": "workspace/content/design/48-Agent服务Pi架构与技术选型设计.md",
           "line": 58,
           "end_line": 72,
           "label": "项目资料的既有边界"
@@ -223,7 +223,7 @@
       "explanation": "清理任务可以重试。旧切片或向量存在时，当前证据投影已排除撤回内容。",
       "sources": [
         {
-          "path": "workspace/content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md",
+          "path": "workspace/content/design/48-Agent服务Pi架构与技术选型设计.md",
           "line": 64,
           "end_line": 66,
           "label": "先阻断读取的设计约束"

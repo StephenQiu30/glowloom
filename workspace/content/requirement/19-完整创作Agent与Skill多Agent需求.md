@@ -1,6 +1,6 @@
 # 完整创作 Agent、Skill 与多 Agent 原始需求
 
-原始来源始于 2026-11-01。11 月 4 日记录的 Pi Durable 是当时的方案。本轮确认用 Pi 搭建整个服务，当前包选择与持久化边界见[需求33](33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。范围确认与技术建议分开维护。架构见[设计32](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md)，产品接受见[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)，实施状态仅见 [BACKLOG](../../../BACKLOG.md)。
+原始来源始于 2026-11-01。11 月 4 日记录的 Pi Durable 是当时的方案。本轮确认用 Pi 搭建整个服务，当前包选择与持久化边界见[需求33](33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[设计48](../design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)。范围确认与技术建议分开维护。架构见[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)，产品接受见[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)，实施状态仅见 [BACKLOG](../../../BACKLOG.md)。
 
 2026-11-12补充来源SRC-AGH-16：完整执行体系进一步明确包括主Agent、子Agent、Skill调用、外部MCP服务接入、稳定执行和自动推进。此次继续只完善文档；具体调度、连接器与自动化策略是设计决策，不冒称已实现。
 
@@ -18,7 +18,7 @@
 
 ## 2. 解决思路、取舍与对应设计
 
-主 Agent 按明确目标和约束委派专业 Agent，声明式 Skill 描述方法并由平台分配工具权限。按产物依赖组织流程，Go 负责有副作用的操作、审批和作品回执。运行时与模型网关沿需求33，短剧专项沿需求34。 [设计32](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md)。
+主 Agent 按明确目标和约束委派专业 Agent，声明式 Skill 描述方法并由平台分配工具权限。按产物依赖组织流程，Go 负责有副作用的操作、审批和作品回执。运行时与模型网关沿需求33，短剧专项沿需求34。 [设计32](../design/48-Agent服务Pi架构与技术选型设计.md)。
 
 ### 1. 功能诉求与有效确认
 
@@ -152,7 +152,7 @@ AGH-001～059 中有效条目，覆盖任务拆解、专家委派、项目上下
 
 ### 3.3 外部接口、数据与约束
 
-入口权限、正式操作、作品和账本依各自的数据权威维护。请求和回执按同一业务身份追溯。接口与状态的详细合同见[设计32](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md)以及规格正文。
+入口权限、正式操作、作品和账本依各自的数据权威维护。请求和回执按同一业务身份追溯。接口与状态的详细合同见[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)以及规格正文。
 
 ### 3.4 生命周期需求
 
@@ -233,11 +233,11 @@ AGH-001～059 中有效条目，覆盖任务拆解、专家委派、项目上下
 | AGH-053 | 评审者判断权限、引用、恢复和费用是否正确 | 针对同一案例核查实际出站请求和业务终态，能定位失败步骤并复现 |
 | AGH-054 | 产品和工程共同判断语义检索、重排或记忆策略是否值得采用 | 在同一封存集对照质量、延迟、成本及作品接受，报告样本量和未验证边界 |
 
-**待决定的产品规则。** 产品与项目权限所有者确认默认可索引资料以及共享约定的发布角色；数据所有者确认真实语料保留、脱敏与出站范围；产品与运维按实测确定质量增益和成本预算。评审入口见[服务合同](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md#harness-module-contracts)，后续分别由 PRD19 与 Plan28 承接。
+**待决定的产品规则。** 产品与项目权限所有者确认默认可索引资料以及共享约定的发布角色；数据所有者确认真实语料保留、脱敏与出站范围；产品与运维按实测确定质量增益和成本预算。评审入口见[服务合同](../design/48-Agent服务Pi架构与技术选型设计.md#harness-module-contracts)，后续分别由 PRD19 与 Plan28 承接。
 
 ## 4. 需求来源、验证、追溯与变更
 
-按下文来源和规格逐项追踪至[设计32](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md)、[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)、[Plan43](../plan/43-Agent服务Pi架构重构执行计划.md)。原确认日期与证据适用范围随原记录保留。跨领域条目沿其权威链验收。
+按下文来源和规格逐项追踪至[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)、[PRD19](../prd/19-完整创作Agent与Skill多Agent.md)、[Plan43](../plan/43-Agent服务Pi架构重构执行计划.md)。原确认日期与证据适用范围随原记录保留。跨领域条目沿其权威链验收。
 
 <a id="src-agh-23"></a>
 
@@ -291,7 +291,7 @@ SRC-AGH-20用户原话：
 
 > 相对应的我们应该如何设计我们的上下文，如何设计我们的rag，如何设计我们的项目记忆，以及如何做我们的evals，包括应该使用什么合适的技术栈以及对应的组件或者中间件来实现，都是我们当前需要明确的点，并且需要做详尽的调研和分析
 
-延续 SRC-AGH-25 的调研评审范围。产品目标沿用从一句创意到可编辑故事板及一镜可采用样片的已确认流程。新增的记忆发布方式、检索组件、部署条件与评测门槛列为建议。[技术专题](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/research/69-2026-11-23-%E5%88%9B%E4%BD%9CAgent%E4%B8%8A%E4%B8%8B%E6%96%87%E4%B8%8E%E6%A3%80%E7%B4%A2%E6%8A%80%E6%9C%AF%E9%80%89%E5%9E%8B%E5%92%8C%E8%AF%84%E6%B5%8B.md) · [架构设计](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md#creative-context-design)
+延续 SRC-AGH-25 的调研评审范围。产品目标沿用从一句创意到可编辑故事板及一镜可采用样片的已确认流程。新增的记忆发布方式、检索组件、部署条件与评测门槛列为建议。[技术专题](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/research/69-2026-11-23-%E5%88%9B%E4%BD%9CAgent%E4%B8%8A%E4%B8%8B%E6%96%87%E4%B8%8E%E6%A3%80%E7%B4%A2%E6%8A%80%E6%9C%AF%E9%80%89%E5%9E%8B%E5%92%8C%E8%AF%84%E6%B5%8B.md) · [架构设计](../design/48-Agent服务Pi架构与技术选型设计.md#creative-context-design)
 
 <a id="src-agh-28"></a>
 
@@ -311,7 +311,7 @@ SRC-AGH-20用户原话：
 
 > 先阅读一下我们的workspace下的相关服务的设计，先对我们的agent服务进行完整，保证我们的项目的上下文以及项目记忆可以完整的落地
 
-沿 [设计32 §7.18](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md#creative-context-design) 和 [Plan28 §11](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/plan/28-%E5%AE%8C%E6%95%B4%E5%88%9B%E4%BD%9CAgent%E4%B8%8ESkill%E5%A4%9AAgent%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92.md#harness-module-plan) 实施。复用现行项目成员权限、画布和脚本来源、Pi 会话和 Go 模型受理回执。普通画布的镜头级作用范围依赖稳定镜头身份和写入归属合同。
+沿 [设计32 §7.18](../design/48-Agent服务Pi架构与技术选型设计.md#creative-context-design) 和 [Plan28 §11](https://github.com/StephenQiu30/glowloom/blob/4b697599a30a4e3b3c11f57b8dd0ed73035503ff/workspace/content/plan/28-%E5%AE%8C%E6%95%B4%E5%88%9B%E4%BD%9CAgent%E4%B8%8ESkill%E5%A4%9AAgent%E5%AE%9E%E6%96%BD%E8%AE%A1%E5%88%92.md#harness-module-plan) 实施。复用现行项目成员权限、画布和脚本来源、Pi 会话和 Go 模型受理回执。普通画布的镜头级作用范围依赖稳定镜头身份和写入归属合同。
 
 <a id="src-agh-30"></a>
 

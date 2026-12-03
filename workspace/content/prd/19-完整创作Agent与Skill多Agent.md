@@ -1,6 +1,6 @@
 # 完整创作 Agent、Skill 与多 Agent PRD
 
-主设计：[设计32](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md)。范围与有效确认见[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)，运行架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)，实施状态见 [BACKLOG](../../../BACKLOG.md)。
+主设计：[设计32](../design/48-Agent服务Pi架构与技术选型设计.md)。范围与有效确认见[需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md)，运行架构见[设计48](../design/48-Agent服务Pi架构与技术选型设计.md)，实施状态见 [BACKLOG](../../../BACKLOG.md)。
 
 ## 1. 产品目标与成功指标
 
@@ -33,7 +33,7 @@
 
 #### 创作会话的四个用户故事
 
-产品目标见[原始确认](../requirement/20-对话工作台与参考输入一致性需求.md#src-conv-10)。以下故事根据[本轮需求](../requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-27)细化，唯一来源设计为[设计32 创作上下文](../design/32-完整创作AgentHarness与Skill多Agent架构设计.md#harness-module-contracts)。验收细节为评审建议。
+产品目标见[原始确认](../requirement/20-对话工作台与参考输入一致性需求.md#src-conv-10)。以下故事根据[本轮需求](../requirement/19-完整创作Agent与Skill多Agent需求.md#src-agh-27)细化，唯一来源设计为[设计32 创作上下文](../design/48-Agent服务Pi架构与技术选型设计.md#harness-module-contracts)。验收细节为评审建议。
 
 | 故事 | 用户、操作与价值 | 前置与范围 | 验收与场景 |
 | --- | --- | --- | --- |

@@ -12,7 +12,7 @@ description: 项目知识按 requirement → design → prd → plan 维护当�
 
 ## 领域入口
 
-**通用创作 Agent。** 创作者在同一会话提出目标，主 Agent 可以直接使用 Skill，也可以将需要独立判断的任务委派给领域子 Agent。平台统一校验项目权限、作品修订、收费清单和交付。先用一部短剧验证创作、审稿和批量制作，再用商品广告检验领域接入。[产品总览](design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](design/32-完整创作AgentHarness与Skill多Agent架构设计.md#domain-extension-contract) · [产品方向与 BeefTV 对照方法](research/12-Agent与项目RAG产品方向决策报告.md)
+**通用创作 Agent。** 创作者在同一会话提出目标，主 Agent 可以直接使用 Skill，也可以将需要独立判断的任务委派给领域子 Agent。平台统一校验项目权限、作品修订、收费清单和交付。先用一部短剧验证创作、审稿和批量制作，再用商品广告检验领域接入。[产品总览](design/24-产品总览与交付边界设计.md#creative-agent-product-boundary) · [领域接入契约](design/48-Agent服务Pi架构与技术选型设计.md#domain-extension-contract) · [产品方向与 BeefTV 对照方法](research/12-Agent与项目RAG产品方向决策报告.md)
 
 **短剧工作室。** 按剧本、创作想法、原片或商品资料确定起点。三层五种制作职责、六阶段人工确认流程及画布副驾驶用于短剧领域。工作室保留逐镜编辑、局部重做、成片导出与工程回开。[需求34](requirement/34-AI短剧制作多Agent编排需求.md) · [工作室入口](design/38-短剧工作室一致性设计.md#drama-studio-entry) · [短剧领域流程](design/49-AI短剧制作三层Agent与六阶段Workflow设计.md#drama-domain-workflow) · [PRD35](prd/35-AI短剧制作多Agent编排.md) · [Plan44](plan/44-AI短剧制作多Agent编排执行计划.md)
 
@@ -26,7 +26,7 @@ Workspace 知识库：[需求30](requirement/30-Workspace官方Fumadocs接入需
 
 管理后台的两条交付链见下表。数据管理中心以解释指标变化、核对明细为验收任务；日志服务中心以限时找出故障环节、影响范围和证据为验收任务。两者通过获授权的任务编号联验。原始诉求与最新交付要求见[需求来源](requirement/27-日志与创作经营分析需求.md#src-log-08)。
 
-模型号池与多供应商路由：[原始需求 26](requirement/26-模型号池与多供应商路由需求.md) · [号池与路由](design/40-模型号池与路由设计.md) · [模型采购计量与对账设计](design/41-模型采购计量与对账设计.md) · [八个对照项目与计费调研](research/06-模型号池与多供应商路由调研.md)。
+模型号池与多供应商路由：[原始需求 26](requirement/26-模型号池与多供应商路由需求.md) · [号池与路由](design/40-模型号池与路由设计.md) · [模型采购计量与对账设计](design/40-模型号池与路由设计.md#procurement-metering) · [八个对照项目与计费调研](research/06-模型号池与多供应商路由调研.md)。
 
 创作积分与会员权益：[需求](requirement/21-创作积分与会员权益需求.md) → [设计](design/36-创作积分账户与权益设计.md) → [产品验收](prd/23-创作积分与会员权益.md) → [实施计划](plan/32-创作积分与会员权益实施计划.md)。
 

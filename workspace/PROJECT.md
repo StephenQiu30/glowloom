@@ -9,7 +9,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 ## 1. 当前阶段与文件职责
 
-已确认规则保留：邮箱 + 密码、注册验证邮箱；个人与团队创作者共用账号，平台管理与团队管理权限分别校验；账号注销采用即时软删除并撤权。当前实施进度、下一步与剩余接受统一见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md)，历史证据保留在[用户系统设计](./content/design/01-用户系统总体设计.md)和[测试与运行设计](./content/design/04-用户系统测试与运行设计.md)。
+已确认规则保留：邮箱 + 密码、注册验证邮箱；个人与团队创作者共用账号，平台管理与团队管理权限分别校验；账号注销采用即时软删除并撤权。当前实施进度、下一步与剩余接受统一见 [BACKLOG](https://github.com/StephenQiu30/glowloom/blob/main/BACKLOG.md)，历史证据保留在[用户系统设计](./content/design/01-用户系统总体设计.md)和[测试与运行设计](./content/design/01-用户系统总体设计.md)。
 
 [文档索引](./content/index.mdx)提供 Requirement → Design → PRD → Plan 的入口。Requirement 记录问题推导、功能与非功能规格和生命周期追溯。Design 维护技术合同，PRD 维护用户目标、交付与产品验收，Plan 维护执行、验证与实际证据。每份 PRD 指定一个主设计，每份 Plan 指定一个主 PRD，专项依赖用章节链接表达。按[四层模板](./content/templates/00-模板导航.md)和[编写规范](./content/templates/05-编写规范.md)组织正文。BACKLOG 维护当前进度、优先级与阻塞。调研保留来源、适用版本与边界，设计采纳及产品验收各有独立记录。AGENTS 维护长期协作规则，根 DESIGN 维护共享视觉与交互。产品范围沿[产品规格](./content/requirement/01-产品范围.md)与[总 PRD](./content/prd/10-产品总览与交付边界.md)核对。
 
@@ -25,7 +25,7 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 `canvas` 服务对应 `canvas/`、Compose 内部地址 `canvas:4402`（gRPC）/ `canvas:4400`（HTTP 健康）、镜像 `glowloom/canvas` 与私有包 `@glowloom/canvas`。服务定位为**纯协作引擎（前后端同构 Yjs/Tiptap 协议内核 + 无状态 Node 24 gRPC 候选计算边车）**，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
 
-Agent 创作业务合同由[设计32](./content/design/32-完整创作AgentHarness与Skill多Agent架构设计.md)维护，运行架构与工程目录规范由[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md)和 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) 维护。
+Agent 创作业务合同由[设计32](./content/design/48-Agent服务Pi架构与技术选型设计.md)维护，运行架构与工程目录规范由[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md)和 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) 维护。
 
 Go 业务模块按 `adapter → application → domain` 单向依赖并显式注入依赖；编码与审查遵循根 [AGENTS](https://github.com/StephenQiu30/glowloom/blob/main/AGENTS.md) 中的 Google Go 与 Vercel/Next.js 规则。独立 Node 24 TypeScript 服务遵循 Google TypeScript Style Guide 及各自目录下的 `AGENTS.md` 约定。两端都不预建空层、通用框架或仅转发调用的抽象。
 
