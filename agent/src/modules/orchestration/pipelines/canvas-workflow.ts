@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { pinnedSkillSchema } from '../skills/loader.js';
+import { pinnedSkillSchema } from '../../../skills/loader.js';
 
 const key = z.string().min(1).max(100);
 const nodeSchema = z
@@ -111,7 +111,7 @@ export type CanvasWorkflowRunOutcome =
 
 /**
  * Native deterministic topological DAG runner for canvas skill graphs.
- * Replaces `@mastra/core/workflows` with zero framework overhead.
+ * Deterministic topological DAG runner for canvas skill graphs.
  */
 export function createCanvasWorkflow(
   graph: CanvasWorkflow,

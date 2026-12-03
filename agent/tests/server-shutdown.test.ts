@@ -4,11 +4,10 @@ const stopRecovery = jest.fn(async () => {});
 const startRecovery = jest.fn();
 const closeDatabase = jest.fn(async () => {});
 const closeWorker = jest.fn(async () => {});
-const closeHealth = jest.fn(async () => {});
-const closeGrpc = jest.fn(async () => {});
+const closeHybrid = jest.fn(async () => {});
 const markDraining = jest.fn();
 const logInfo = jest.fn();
-const stages = ['connection', 'worker', 'health', 'grpc'] as const;
+const stages = ['connection', 'worker', 'hybrid'] as const;
 type Stage = (typeof stages)[number];
 let pauseStartup: (stage: Stage) => Promise<void>;
 
@@ -16,48 +15,76 @@ const startWorker = jest.fn(async () => {
   await pauseStartup('worker');
   return { done: Promise.resolve() };
 });
-const startHealth = jest.fn(async () => {
-  await pauseStartup('health');
-  return { close: closeHealth, markDraining };
-});
-const startGrpc = jest.fn(async () => {
-  await pauseStartup('grpc');
-  return { close: closeGrpc };
+const mockCreateApp = jest.fn(async () => {
+  await pauseStartup('hybrid');
+  return {
+    connectMicroservice: jest.fn(),
+    startAllMicroservices: jest.fn(async () => {}),
+    listen: jest.fn(async () => {}),
+    getHttpServer: () => ({
+      address: () => ({ address: '127.0.0.1', port: 4401 }),
+    }),
+    close: closeHybrid,
+  };
 });
 
+jest.unstable_mockModule('@nestjs/core', () => ({
+  NestFactory: { create: mockCreateApp },
+}));
 jest.unstable_mockModule('../src/config.js', () => ({
-  loadConfig: () => ({ temporal: {}, maxModelRequests: 10, maxToolSteps: 12 }),
+  resourceDirectory: (name: string) => name,
+  loadConfig: () => ({
+    temporal: {},
+    skillDirectories: [],
+    skillLocalOverride: true,
+    pipelineDirectories: [],
+    httpHost: '127.0.0.1',
+    httpPort: 4401,
+    grpcAddr: '127.0.0.1:4402',
+    serviceToken: 's'.repeat(32),
+    businessOrigin: 'http://127.0.0.1:18080',
+    businessToken: 'b'.repeat(32),
+    maxModelRequests: 10,
+    maxToolSteps: 12,
+    logLevel: 'info',
+  }),
 }));
 jest.unstable_mockModule('../src/observability/logger.js', () => ({
-  createAgentLogger: () => ({ info: logInfo, error: jest.fn() }),
+  createAgentLogger: () => ({
+    info: logInfo,
+    warn: jest.fn(),
+    error: jest.fn(),
+  }),
 }));
 jest.unstable_mockModule('../src/observability/langfuse.js', () => ({
+  promptByRole: {},
+  promptSnapshotSchema: {},
   PromptRegistry: class {
     async validateLocal() {}
     async shutdown() {}
   },
 }));
-jest.unstable_mockModule('../src/skills/loader.js', () => ({
-  SkillRegistry: class {
-    async reload() {}
-    list() {
-      return [];
-    }
-  },
-}));
-jest.unstable_mockModule('../src/skills/domains.js', () => ({
-  DomainRegistry: class {
-    async validate() {}
-  },
-}));
-jest.unstable_mockModule('../src/mastra/pipeline-engine.js', () => ({
-  PipelineRegistry: class {
-    async reload() {}
-    list() {
-      return [];
-    }
-  },
-}));
+jest.unstable_mockModule(
+  '../src/modules/skill/skill-registry.service.js',
+  () => ({
+    DynamicSkillRegistryService: class {
+      async discover() {
+        return [];
+      }
+    },
+  }),
+);
+jest.unstable_mockModule(
+  '../src/modules/orchestration/pipelines/pipeline-engine.js',
+  () => ({
+    PipelineRegistry: class {
+      async reload() {}
+      list() {
+        return [];
+      }
+    },
+  }),
+);
 jest.unstable_mockModule('../src/database/connection.js', () => ({
   createDatabaseBundle: () => ({ close: closeDatabase }),
 }));
@@ -85,21 +112,16 @@ jest.unstable_mockModule('../src/temporal/runtime.js', () => ({
     return { startWorker, close: closeWorker };
   },
 }));
-jest.unstable_mockModule('../src/transport/health-server.js', () => ({
-  startHealthServer: startHealth,
-}));
-jest.unstable_mockModule('../src/transport/grpc-server.js', () => ({
-  startAgentGrpcServer: startGrpc,
-}));
 
 const signals = ['SIGTERM', 'SIGINT'] as const;
 
-describe('Agent shutdown during startup', () => {
+describe('Agent NestJS hybrid shutdown during startup', () => {
   it.each(stages)(
     'finishes shutdown when SIGTERM interrupts %s startup',
     async (stage) => {
       jest.resetModules();
       jest.clearAllMocks();
+      markDraining.mockClear();
       const existing = signals.map(
         (signal) => new Set(process.listeners(signal)),
       );
@@ -111,7 +133,8 @@ describe('Agent shutdown during startup', () => {
           await release.promise;
         }
       };
-      const launching = import('../src/server.js');
+      const { bootstrapAgentProcess } = await import('../src/main.js');
+      const launching = bootstrapAgentProcess({});
       try {
         await entered.promise;
         process.emit('SIGTERM');
@@ -119,27 +142,22 @@ describe('Agent shutdown during startup', () => {
         await Promise.resolve();
         expect(closeWorker).not.toHaveBeenCalled();
         expect(closeDatabase).not.toHaveBeenCalled();
-        if (stage === 'grpc') expect(markDraining).toHaveBeenCalled();
 
         release.resolve();
         await launching;
 
         const workerStarted = stage !== 'connection' ? 1 : 0;
-        const healthStarted = stage === 'health' || stage === 'grpc' ? 1 : 0;
-        const grpcStarted = stage === 'grpc' ? 1 : 0;
+        const hybridStarted = stage === 'hybrid' ? 1 : 0;
         expect(startRecovery).not.toHaveBeenCalled();
         expect(stopRecovery).toHaveBeenCalledTimes(workerStarted);
         expect(startWorker).toHaveBeenCalledTimes(workerStarted);
         expect(closeWorker).toHaveBeenCalledTimes(1);
         expect(closeDatabase).toHaveBeenCalledTimes(1);
-        expect(startHealth).toHaveBeenCalledTimes(healthStarted);
-        expect(closeHealth).toHaveBeenCalledTimes(healthStarted);
-        expect(markDraining).toHaveBeenCalledTimes(healthStarted);
-        expect(startGrpc).toHaveBeenCalledTimes(grpcStarted);
-        expect(closeGrpc).toHaveBeenCalledTimes(grpcStarted);
+        expect(mockCreateApp).toHaveBeenCalledTimes(hybridStarted);
+        expect(closeHybrid).toHaveBeenCalledTimes(hybridStarted);
         expect(logInfo).not.toHaveBeenCalledWith(
           expect.anything(),
-          'Glowloom Agent service listening',
+          'Glowloom Agent NestJS hybrid service listening',
         );
       } finally {
         release.resolve();

@@ -1,4 +1,21 @@
-import type { DynamicSkillRegistryService } from '../modules/skill/skill-registry.service.js';
+import { ContextAssemblerService } from '../modules/context/context-assembler.service.js';
+import { TokenBudgetService } from '../modules/context/token-budget.service.js';
+import { DeliveryRegistryService } from '../modules/delivery/delivery-registry.service.js';
+import {
+  McpSessionManagerService,
+  type ActiveMcpSession,
+} from '../modules/mcp/mcp-session.manager.js';
+import { canvasWorkflowSchema } from '../modules/orchestration/pipelines/canvas-workflow.js';
+import { ReasoningPolicyService } from '../modules/reasoning/reasoning-policy.service.js';
+import { ReasoningSanitizerService } from '../modules/reasoning/reasoning-sanitizer.service.js';
+import { FsSkillProvider } from '../modules/skill/providers/fs-skill.provider.js';
+import {
+  dynamicSkillToDomainSnapshot,
+  hasRuntimeContract,
+} from '../modules/skill/skill-contract.adapter.js';
+import { SkillParserService } from '../modules/skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from '../modules/skill/skill-registry.service.js';
+import { ToolPolicyService } from '../modules/tool-calling/tool-policy.service.js';
 import type { MCPClient } from '../business/mcp-client.js';
 import { McpServiceRegistry } from '../skills/mcp-registry.js';
 import { runIdentifier } from '../business/run-identity.js';
@@ -15,25 +32,16 @@ import {
   domainToolName,
   studioContext,
   DomainError,
-  DomainRegistry,
   domainTools,
   grantsDomainTool,
   validateDomainValue,
   type DomainSnapshot,
 } from '../skills/domains.js';
-import { allowsRole } from '../pi/producer.js';
 import { loadPrivateSkills } from '../skills/run-skills.js';
-import {
-  builtinSkillCatalog,
-  resolveBuiltinSkills,
-} from '../skills/catalog.js';
+import { resolveBuiltinSkills } from '../skills/catalog.js';
 import { wrapMcpToolsetWithHarness } from '../business/canvas-bridge.js';
-import {
-  createBusinessMcpClient,
-  type BusinessMcpConfig,
-} from '../business/mcp-client.js';
+import type { BusinessMcpConfig } from '../business/mcp-client.js';
 import type { GatewayProtocol } from '../business/gateway-provider.js';
-import { canvasWorkflowSchema } from '../mastra/canvas-workflow.js';
 import {
   ApprovalConfirmationDeclined,
   ApprovalProposalError,
@@ -94,7 +102,12 @@ export interface SessionServiceOptions {
   mcpRegistryFile?: string;
   skills: SkillRegistry;
   dynamicSkills?: DynamicSkillRegistryService;
-  domains?: DomainRegistry;
+  deliveryRegistry?: DeliveryRegistryService;
+  reasoningPolicy?: ReasoningPolicyService;
+  reasoningSanitizer?: ReasoningSanitizerService;
+  contextAssembler?: ContextAssemblerService;
+  toolPolicy?: ToolPolicyService;
+  mcpSessionManager?: McpSessionManagerService;
   logger: Logger;
   leaseMs: number;
   recoveryPollMs: number;
@@ -109,12 +122,145 @@ export class SessionService implements AgentApplication {
   private stopping = false;
   private recovering = false;
 
-  private readonly domains: DomainRegistry;
+  private readonly dynamicSkills: DynamicSkillRegistryService;
+  private readonly deliveryRegistry: DeliveryRegistryService;
+  private readonly reasoningPolicy: ReasoningPolicyService;
+  private readonly reasoningSanitizer: ReasoningSanitizerService;
+  private readonly contextAssembler: ContextAssemblerService;
+  private readonly toolPolicy: ToolPolicyService;
+  private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
 
   constructor(private readonly options: SessionServiceOptions) {
     this.mcpServices = new McpServiceRegistry(options.mcpRegistryFile);
-    this.domains = options.domains ?? new DomainRegistry();
+    this.dynamicSkills =
+      options.dynamicSkills ??
+      new DynamicSkillRegistryService({
+        localProvider: new FsSkillProvider(
+          options.skills.directories(),
+          'builtin',
+          new SkillParserService(),
+          options.logger,
+        ),
+        localOverride: true,
+      });
+    this.deliveryRegistry =
+      options.deliveryRegistry ?? new DeliveryRegistryService();
+    this.reasoningPolicy =
+      options.reasoningPolicy ?? new ReasoningPolicyService();
+    this.reasoningSanitizer =
+      options.reasoningSanitizer ?? new ReasoningSanitizerService();
+    this.contextAssembler =
+      options.contextAssembler ??
+      new ContextAssemblerService(
+        new TokenBudgetService(),
+        this.reasoningSanitizer,
+      );
+    this.toolPolicy = options.toolPolicy ?? new ToolPolicyService();
+    this.mcpSessionManager =
+      options.mcpSessionManager ?? new McpSessionManagerService();
+  }
+
+  private async selectDynamicSkillContract(
+    manifest: Record<string, unknown>,
+    projectId: string,
+    goal: string,
+    allowStudioMatch: boolean,
+  ): Promise<
+    | {
+        domain: DomainSnapshot;
+        skills: [import('../skills/loader.js').PinnedSkill];
+      }
+    | undefined
+  > {
+    if (manifest.domain_package !== undefined) {
+      const ref = z
+        .object({ id: z.string().min(1), version: z.string().min(1) })
+        .safeParse(manifest.domain_package);
+      if (!ref.success) {
+        throw new DomainError(
+          'domain_contract_mismatch',
+          'Invalid Skill package reference',
+        );
+      }
+      const packages = await this.dynamicSkills.discover(projectId);
+      const found = packages.find(
+        (pkg) =>
+          pkg.name === ref.data.id && pkg.runtime.version === ref.data.version,
+      );
+      if (!found) {
+        throw new DomainError(
+          'domain_contract_mismatch',
+          `Unknown Skill version: ${ref.data.id}@${ref.data.version}`,
+        );
+      }
+      const domain = dynamicSkillToDomainSnapshot(found);
+      validateDomainValue(goal, domain.contract.input);
+      return { domain, skills: [found] };
+    }
+
+    if (
+      Array.isArray(manifest.builtin_skills) &&
+      manifest.builtin_skills.length === 1
+    ) {
+      const pin = z
+        .object({
+          name: z.string().min(1),
+          digest: z.string().regex(/^[a-f0-9]{64}$/),
+        })
+        .safeParse(manifest.builtin_skills[0]);
+      if (pin.success) {
+        const packages = await this.dynamicSkills.discover(projectId);
+        const found = packages.find((pkg) => pkg.name === pin.data.name);
+        if (found && hasRuntimeContract(found)) {
+          if (found.digest !== pin.data.digest) {
+            throw new DomainError(
+              'domain_contract_mismatch',
+              'Selected Skill changed or is unavailable',
+            );
+          }
+          const domain = dynamicSkillToDomainSnapshot(found);
+          validateDomainValue(goal, domain.contract.input);
+          return { domain, skills: [found] };
+        }
+      }
+    }
+
+    if (allowStudioMatch) {
+      const match = await this.dynamicSkills.matchStudioPhrase(goal, projectId);
+      if (match.ambiguous && match.ambiguous.length > 1) {
+        throw new DomainError(
+          'domain_contract_mismatch',
+          `匹配到多个审稿技能（${match.ambiguous.map((m) => m.skill.runtime.title ?? m.skill.name).join('、')}），请显式选择。`,
+        );
+      }
+      if (match.matched) {
+        const domain = dynamicSkillToDomainSnapshot(match.matched.skill);
+        validateDomainValue(goal, domain.contract.input);
+        return { domain, skills: [match.matched.skill] };
+      }
+    }
+
+    return undefined;
+  }
+
+  private async reauthorizeDynamicSkill(
+    previous: DomainSnapshot,
+    projectId: string,
+  ): Promise<DomainSnapshot['contract']> {
+    const packages = await this.dynamicSkills.discover(projectId);
+    const current = packages.find((pkg) => pkg.name === previous.contract.id);
+    if (
+      !current ||
+      current.digest !== previous.digest ||
+      current.runtime.version !== previous.contract.version
+    ) {
+      throw new DomainError(
+        'domain_contract_mismatch',
+        `Skill ${previous.contract.id}@${previous.contract.version} is no longer authorized`,
+      );
+    }
+    return previous.contract;
   }
 
   async ready(): Promise<boolean> {
@@ -123,35 +269,25 @@ export class SessionService implements AgentApplication {
   }
 
   async listBuiltinSkills(projectId?: string) {
-    if (this.options.dynamicSkills) {
-      const entries = await this.options.dynamicSkills.catalog(
-        projectId ? { projectId } : undefined,
-      );
-      return entries.map((e) => ({
-        name: e.name,
-        title: e.title,
-        description: e.description,
-        digest: e.digest,
-        version: e.version,
-        scope: e.scope,
-        delivery_kind: e.deliveryKind,
-        entries: e.entries,
-        reasoning_effort: e.reasoningEffort,
-        source_kind: e.sourceKind,
-        ...(e.role ? { role: e.role, domain_kind: 'expert' } : {}),
-        ...(e.previewImage ? { preview_image: e.previewImage } : {}),
-        ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
-      }));
-    }
-    const [methods, skills] = await Promise.all([
-      this.domains.catalogEntries(projectId),
-      this.options.skills.discover(),
-    ]);
-    const catalog = [...builtinSkillCatalog(skills), ...methods];
-    const counts = new Map<string, number>();
-    for (const item of catalog)
-      counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
-    return catalog.filter((item) => counts.get(item.name) === 1);
+    const entries = await this.dynamicSkills.catalog(
+      projectId ? { projectId } : undefined,
+    );
+    return entries.map((e) => ({
+      name: e.name,
+      title: e.title,
+      description: e.description,
+      digest: e.digest,
+      version: e.version,
+      scope: e.scope,
+      delivery_kind: e.deliveryKind,
+      delivery_kinds: e.deliveryKinds,
+      entries: e.entries,
+      reasoning_effort: e.reasoningEffort,
+      source_kind: e.sourceKind,
+      ...(e.role ? { role: e.role } : {}),
+      ...(e.previewImage ? { preview_image: e.previewImage } : {}),
+      ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
+    }));
   }
 
   createSession(input: CreateSessionInput): Promise<SessionView> {
@@ -213,21 +349,8 @@ export class SessionService implements AgentApplication {
         this.options.leaseMs,
         async (runId, submissionId) => {
           checkDomainSelection(input.manifest);
-          let selectedDomain =
-            input.manifest.domain_package !== undefined
-              ? await this.domains.select(
-                  input.manifest.domain_package,
-                  input.identity.projectId,
-                  input.goal,
-                )
-              : await this.domains.selectBuiltin(
-                  input.manifest.builtin_skills,
-                  input.identity.projectId,
-                  input.goal,
-                );
-          if (
+          const allowStudioMatch = Boolean(
             studio.data &&
-            !selectedDomain &&
             !graph &&
             !input.manifest.requires_approval &&
             [
@@ -244,24 +367,15 @@ export class SessionService implements AgentApplication {
             ].every((key) => input.manifest[key] === undefined) &&
             (input.manifest.skills === undefined ||
               (Array.isArray(input.manifest.skills) &&
-                input.manifest.skills.length === 0))
-          ) {
-            selectedDomain = await this.domains.selectForStudio(
-              input.identity.projectId,
-              input.goal,
-            );
-          }
+                input.manifest.skills.length === 0)),
+          );
+          const selectedDomain = await this.selectDynamicSkillContract(
+            input.manifest,
+            input.identity.projectId,
+            input.goal,
+            allowStudioMatch,
+          );
           if (selectedDomain) {
-            if (
-              input.manifest.builtin_skills !== undefined &&
-              builtinSkillCatalog(await this.options.skills.discover()).some(
-                (skill) => skill.name === selectedDomain.domain.contract.id,
-              )
-            )
-              throw new DomainError(
-                'domain_contract_mismatch',
-                'Ambiguous public method name',
-              );
             checkDomainSelection(input.manifest, selectedDomain.domain);
             const mcpBindings = await this.mcpServices.pin(
               selectedDomain.domain.contract,
@@ -356,7 +470,10 @@ export class SessionService implements AgentApplication {
                 input.identity.projectId,
               );
             validateDomainValue(input.goal, previous.contract.input);
-            await this.domains.reauthorize(previous, input.identity.projectId);
+            await this.reauthorizeDynamicSkill(
+              previous,
+              input.identity.projectId,
+            );
           }
         },
       )
@@ -918,14 +1035,15 @@ export class SessionService implements AgentApplication {
     leaseTimer.unref();
 
     const externalClients: MCPClient[] = [];
-    const mcpClient = createBusinessMcpClient(this.options.mcpConfig, {
+    let goMcpSession: ActiveMcpSession | undefined;
+    const mcpIdentity = {
       actorId: input.identity.actorId,
       orgId: input.identity.orgId ?? input.identity.actorId,
       scopeId: input.identity.scopeId ?? input.identity.projectId,
       projectId: input.identity.projectId,
       runId,
       ...(input.traceparent ? { traceparent: input.traceparent } : {}),
-    });
+    };
 
     try {
       const [packages, prompts] = await Promise.all([
@@ -987,7 +1105,8 @@ export class SessionService implements AgentApplication {
             input.identity.projectId,
           );
         return (
-          domain && this.domains.reauthorize(domain, input.identity.projectId)
+          domain &&
+          this.reauthorizeDynamicSkill(domain, input.identity.projectId)
         );
       };
       const current = await authorize();
@@ -1015,16 +1134,22 @@ export class SessionService implements AgentApplication {
           (tool) => !tool.server || tool.server === 'glowloom',
         )
           ? {}
-          : await mcpClient.listTools().catch((error) => {
-              this.options.logger.warn(
-                {
-                  runId,
-                  err: error instanceof Error ? error.message : String(error),
-                },
-                'Go MCP tool discovery unavailable',
-              );
-              return {};
-            });
+          : await this.mcpSessionManager
+              .openGoSession(this.options.mcpConfig, mcpIdentity)
+              .then((session) => {
+                goMcpSession = session;
+                return session.tools;
+              })
+              .catch((error) => {
+                this.options.logger.warn(
+                  {
+                    runId,
+                    err: error instanceof Error ? error.message : String(error),
+                  },
+                  'Go MCP tool discovery unavailable',
+                );
+                return {};
+              });
       const discoveredTools = {
         ...internalTools,
         ...(domain?.mcpBindings
@@ -1049,22 +1174,31 @@ export class SessionService implements AgentApplication {
       let scopedTools = discoveredTools;
       let missing: string[] = [];
       if (domain && current) {
-        const allowedBySkill =
+        const declaredSkillTools =
           packages.length && !domain.contract.experts.length
-            ? filterToolsByAllowlist(
-                discoveredTools,
-                packages.flatMap((pkg) => pkg.allowedTools),
-              )
-            : discoveredTools;
-        const available = Object.fromEntries(
-          Object.entries(allowedBySkill).filter(
-            ([name, tool]) =>
-              allowsRole(name, tool, 'producer') ||
-              domain.contract.experts.some((expert) =>
-                allowsRole(name, tool, expert.role),
-              ),
-          ),
+            ? packages.flatMap((pkg) => pkg.allowedTools)
+            : [];
+        const producerAllowed = this.toolPolicy.filterTools(discoveredTools, {
+          role: 'producer',
+          ...(declaredSkillTools.length > 0
+            ? { declaredTools: declaredSkillTools }
+            : {}),
+        });
+        const expertAllowed = domain.contract.experts.reduce<
+          Record<string, (typeof discoveredTools)[string]>
+        >(
+          (acc, expert) => ({
+            ...acc,
+            ...this.toolPolicy.filterTools(discoveredTools, {
+              role: expert.role,
+              ...(declaredSkillTools.length > 0
+                ? { declaredTools: declaredSkillTools }
+                : {}),
+            }),
+          }),
+          {},
         );
+        const available = { ...producerAllowed, ...expertAllowed };
         const scoped = await domainTools(domain, current, available);
         scopedTools = scoped.tools;
         missing = scoped.missing;
@@ -1323,10 +1457,39 @@ export class SessionService implements AgentApplication {
             maxSteps: 8,
             history: domain
               ? []
-              : await this.options.store.conversationHistory(runId),
+              : this.contextAssembler.assemble({
+                  runId,
+                  modelKey: modelKey ?? 'default',
+                  budget: {
+                    contextWindow: 128_000,
+                    reservedOutputTokens: 8_192,
+                    reasoningBudgetTokens: this.reasoningPolicy.resolve({
+                      protocol: modelProtocol ?? 'openai-compatible',
+                      effort: 'low',
+                    }).budgetTokens,
+                  },
+                  systemInstructions: skillInstructions ?? '',
+                  currentGoal: goal,
+                  recentHistory: (
+                    await this.options.store.conversationHistory(runId)
+                  ).map((turn) => ({
+                    role: turn.role,
+                    kind: turn.role,
+                    content: turn.content,
+                  })),
+                }).history,
             abortSignal: controller.signal,
             modelSettings: {
               timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+              ...this.reasoningPolicy.resolve({
+                protocol: modelProtocol ?? 'openai-compatible',
+                effort:
+                  domain?.contract.output.type === 'evidence-review'
+                    ? 'high'
+                    : domain?.contract.output.type === 'canvas-cards'
+                      ? 'medium'
+                      : 'low',
+              }).providerOptions,
             } as Record<string, unknown>,
             toolsets: {
               glowloom: modelTools,
@@ -1334,9 +1497,11 @@ export class SessionService implements AgentApplication {
           })
         ).text ?? '';
       if (input.manifest.script_episode !== undefined) {
+        const supportsShotCards =
+          domain?.contract.output.type === 'canvas-cards' &&
+          domain.contract.output.kinds.includes('shot');
         if (
-          !domain ||
-          domain.contract.id !== 'drama-scene-shots' ||
+          !supportsShotCards ||
           !draftTarget ||
           graph ||
           source ||
@@ -1344,7 +1509,7 @@ export class SessionService implements AgentApplication {
         )
           throw new DomainError(
             'domain_contract_mismatch',
-            '请选择整集制作与本集分镜能力。',
+            '请选择支持分镜卡片交付的整集分镜能力。',
           );
         const progress = await runEpisodeStoryboards(
           discoveredTools,
@@ -1451,7 +1616,33 @@ export class SessionService implements AgentApplication {
               error instanceof Error ? error.message : '审稿证据不完整。',
             );
           }
-        } else validateDomainValue(assistantText, domain.contract.output);
+        } else {
+          const check = this.deliveryRegistry.validate(assistantText, {
+            version: domain.contract.version,
+            scope: domain.contract.scope,
+            entries: [],
+            deliveryKind: domain.contract.output.type,
+            deliveryKinds:
+              domain.contract.output.type === 'canvas-cards'
+                ? [...domain.contract.output.kinds]
+                : [],
+            ...(domain.contract.output.type === 'canvas-cards' &&
+            domain.contract.output.count !== undefined
+              ? { deliveryCount: domain.contract.output.count }
+              : {}),
+            tools: [],
+            optionalTools: [],
+            mcpServers: [],
+            studioPhrases: [],
+            reasoningEffort: 'low',
+          });
+          if (!check.valid) {
+            throw new DomainError(
+              'domain_contract_mismatch',
+              check.reason ?? 'Delivery contract validation failed',
+            );
+          }
+        }
       }
       let proposal: Record<string, unknown> | undefined;
       if (field && shot?.shot_id && before) {
@@ -1582,9 +1773,10 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
-      await Promise.allSettled(
-        [mcpClient, ...externalClients].map((client) => client.disconnect()),
-      );
+      await Promise.allSettled([
+        ...(goMcpSession ? [goMcpSession.close()] : []),
+        ...externalClients.map((client) => client.disconnect()),
+      ]);
     }
   }
 

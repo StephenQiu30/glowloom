@@ -100,6 +100,7 @@ export class DynamicSkillRegistryService {
           sourceKind: pkg.sourceKind,
           scope: pkg.runtime.scope,
           deliveryKind: pkg.runtime.deliveryKind,
+          deliveryKinds: pkg.runtime.deliveryKinds,
           entries: pkg.runtime.entries,
           ...(pkg.runtime.role ? { role: pkg.runtime.role } : {}),
           reasoningEffort: pkg.runtime.reasoningEffort,

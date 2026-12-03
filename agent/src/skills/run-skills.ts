@@ -48,7 +48,7 @@ function extractMcpToolPayload(result: unknown): unknown {
 }
 
 /**
- * Loads pinned private skills via the Go internal MCP Server (`@mastra/mcp`)
+ * Loads pinned private skills via the Go internal MCP Server (`@modelcontextprotocol/sdk`)
  * without any hand-written outbound HTTP/fetch calls.
  */
 export async function loadPrivateSkills(

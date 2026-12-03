@@ -30,7 +30,6 @@ function directoryList(name?: string) {
 }
 
 const envSchema = z.object({
-  GLOWLOOM_AGENT_DOMAINS_DIRS: directoryList(),
   GLOWLOOM_AGENT_MCP_REGISTRY_FILE: z
     .string()
     .refine(
@@ -57,6 +56,7 @@ const envSchema = z.object({
     .string()
     .min(32, 'GLOWLOOM_AGENT_SERVICE_TOKEN must be at least 32 chars'),
   GLOWLOOM_AGENT_BUSINESS_ORIGIN: z.string().url(),
+  GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR: z.string().trim().default(''),
   GLOWLOOM_AGENT_BUSINESS_TOKEN: z
     .string()
     .min(32, 'GLOWLOOM_AGENT_BUSINESS_TOKEN must be at least 32 chars'),
@@ -132,7 +132,6 @@ const envSchema = z.object({
 });
 
 export interface AgentConfig {
-  domainDirectories: string[];
   mcpRegistryFile?: string;
   skillDirectories: string[];
   skillLocalOverride: boolean;
@@ -147,6 +146,7 @@ export interface AgentConfig {
   dbDsn: string;
   serviceToken: string;
   businessOrigin: string;
+  businessGrpcAddr?: string;
   businessToken: string;
   temporal?: { address: string; namespace: string; taskQueue: string };
   poolMax: number;
@@ -196,7 +196,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     Boolean(parsed.LANGFUSE_SECRET_KEY);
 
   return {
-    domainDirectories: parsed.GLOWLOOM_AGENT_DOMAINS_DIRS,
     ...(parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE
       ? { mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE }
       : {}),
@@ -219,6 +218,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
     dbDsn: parsed.GLOWLOOM_AGENT_DB_DSN,
     serviceToken: parsed.GLOWLOOM_AGENT_SERVICE_TOKEN,
     businessOrigin: parsed.GLOWLOOM_AGENT_BUSINESS_ORIGIN.replace(/\/+$/, ''),
+    ...(parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR
+      ? { businessGrpcAddr: parsed.GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR }
+      : {}),
     businessToken: parsed.GLOWLOOM_AGENT_BUSINESS_TOKEN,
     ...(parsed.GLOWLOOM_AGENT_TEMPORAL_ADDRESS
       ? {

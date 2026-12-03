@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
+import { createServer as createNetServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { InMemoryEventBus } from '../src/sessions/event-bus.js';
 import { resourceDirectory } from '../src/config.js';
+import { startAgentHybridServer, type AgentHybridServer } from '../src/main.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
@@ -14,16 +16,21 @@ import type {
   RunView,
   SessionView,
 } from '../src/sessions/types.js';
-import {
-  startAgentGrpcServer,
-  type AgentGrpcServer,
-} from '../src/transport/grpc-server.js';
-import {
-  startHealthServer,
-  type HealthServer,
-} from '../src/transport/health-server.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+
+function allocateFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createNetServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 const serviceToken = 't'.repeat(32);
 
@@ -92,8 +99,7 @@ function openRunEventStream(address: string, runId: string) {
 
 describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () => {
   const eventBus = new InMemoryEventBus();
-  let healthServer: HealthServer;
-  let grpcServer: AgentGrpcServer;
+  let hybridServer: AgentHybridServer;
 
   const stubService: AgentApplication = {
     async ready() {
@@ -117,7 +123,13 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         description: e.description,
         digest: e.digest,
         version: e.version,
-        ...(e.role ? { domain_kind: 'expert' } : {}),
+        scope: e.scope,
+        delivery_kind: e.deliveryKind,
+        delivery_kinds: e.deliveryKinds,
+        entries: e.entries,
+        reasoning_effort: e.reasoningEffort,
+        source_kind: e.sourceKind,
+        ...(e.role ? { role: e.role } : {}),
         ...(e.previewImage ? { preview_image: e.previewImage } : {}),
         ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
       }));
@@ -252,26 +264,23 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
   };
 
   beforeAll(async () => {
-    healthServer = await startHealthServer({
-      host: '127.0.0.1',
-      port: 0,
+    const grpcPort = await allocateFreePort();
+    hybridServer = await startAgentHybridServer({
       service: stubService,
-    });
-    grpcServer = await startAgentGrpcServer({
-      service: stubService,
-      address: '127.0.0.1:0',
       serviceToken,
+      httpHost: '127.0.0.1',
+      httpPort: 0,
+      grpcAddr: `127.0.0.1:${grpcPort}`,
     });
   });
 
   afterAll(async () => {
-    await grpcServer.close();
-    await healthServer.close();
+    await hybridServer.close();
     await eventBus.close();
   });
 
   it('serves /healthz and /readyz on minimal HTTP health server', async () => {
-    const res = await fetch(`http://${healthServer.address}/healthz`);
+    const res = await fetch(`http://${hybridServer.httpAddress}/healthz`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { status: string; service: string };
     expect(body).toEqual({ status: 'ok', service: 'agent' });
@@ -279,7 +288,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
 
   it('publishes the digest of the published method only through authenticated gRPC', async () => {
     const client = loadRuntimeClient(
-      grpcServer.address,
+      hybridServer.grpcAddress,
     ) as unknown as grpc.Client & {
       ListBuiltinSkills(
         input: { project_id?: string },
@@ -318,7 +327,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       ).resolves.toContainEqual(
         expect.objectContaining({
           name: 'material-check',
-          domain_kind: 'expert',
+          role: 'continuity_reviewer',
           version: '1.0.0',
         }),
       );
@@ -348,7 +357,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
 
   it('meters a Seedance video without opening an Agent run', async () => {
     const client = loadRuntimeClient(
-      grpcServer.address,
+      hybridServer.grpcAddress,
       'AiRuntimeGateway',
     ) as unknown as grpc.Client & {
       EstimateVideoTokens(
@@ -436,7 +445,10 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
         });
 
       try {
-        const { stream, done } = openRunEventStream(grpcServer.address, runId);
+        const { stream, done } = openRunEventStream(
+          hybridServer.grpcAddress,
+          runId,
+        );
         if (source === 'live') {
           stream.once('data', () => {
             void eventBus.publish(started);
@@ -484,7 +496,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       });
     const runId = 'stream-cancelled';
     const { stream, done, frames } = openRunEventStream(
-      grpcServer.address,
+      hybridServer.grpcAddress,
       runId,
     );
 
@@ -503,7 +515,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
   });
 
   it('rejects unauthenticated gRPC calls and handles CreateSession + StreamRunEvents', async () => {
-    const client = loadRuntimeClient(grpcServer.address) as unknown as {
+    const client = loadRuntimeClient(hybridServer.grpcAddress) as unknown as {
       CreateSession(
         req: Record<string, unknown>,
         md: grpc.Metadata,

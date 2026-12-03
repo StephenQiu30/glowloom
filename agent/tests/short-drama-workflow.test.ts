@@ -2,7 +2,7 @@ import { resourceDirectory } from '../src/config.js';
 import {
   createDynamicPipelineWorkflow,
   PipelineRegistry,
-} from '../src/mastra/pipeline-engine.js';
+} from '../src/modules/orchestration/pipelines/pipeline-engine.js';
 import { SkillRegistry } from '../src/skills/loader.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';

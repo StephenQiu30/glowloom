@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { startAgentGrpcServer } from '../src/transport/grpc-server.js';
+import { startAgentHybridServer } from '../src/main.js';
 import { bundleWorkflowCode } from '@temporalio/worker';
 import { z } from 'zod';
 import { BusinessApproval } from '../src/business/approval.js';
 import { createDatabaseBundle } from '../src/database/connection.js';
-import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
 import { createAgentTeam } from '../src/pi/team.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
@@ -25,19 +26,35 @@ import { expect, it } from '@jest/globals';
 
 import { retryAssertion } from './test-mocks.js';
 
+function allocateFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = createNetServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
 async function runtimeRpc(
   service: SessionService,
   methodName: string,
   request: object,
 ) {
   const token = 'runtime-tail-test-'.repeat(2);
-  const server = await startAgentGrpcServer({
-    address: '127.0.0.1:0',
+  const grpcPort = await allocateFreePort();
+  const server = await startAgentHybridServer({
+    httpHost: '127.0.0.1',
+    httpPort: 0,
+    grpcAddr: `127.0.0.1:${grpcPort}`,
     service,
     serviceToken: token,
   });
   const client = new grpc.Client(
-    server.address,
+    server.grpcAddress,
     grpc.credentials.createInsecure(),
   );
   try {

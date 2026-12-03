@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { promptByRole } from '../src/observability/langfuse.js';
-import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
 
 import { expect, it } from '@jest/globals';
 

@@ -56,7 +56,6 @@ export interface BuiltinSkill {
   title: string;
   description: string;
   digest: string;
-  domain_kind: string;
   version: string;
   preview_image: string;
   generation_kind: string;
@@ -66,6 +65,7 @@ export interface BuiltinSkill {
   role: string;
   reasoning_effort: string;
   source_kind: string;
+  delivery_kinds: string[];
 }
 
 export interface ListBuiltinSkillsResponse {
@@ -337,6 +337,13 @@ export interface ProjectSkillEntry {
   source_kind: string;
   enabled: boolean;
   metadata_json: Uint8Array;
+  body: string;
+  resources: { [key: string]: Uint8Array };
+}
+
+export interface ProjectSkillEntry_ResourcesEntry {
+  key: string;
+  value: Uint8Array;
 }
 
 export interface ListProjectSkillsResponse {

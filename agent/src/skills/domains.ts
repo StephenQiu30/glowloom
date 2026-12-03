@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
-import { lstat, readFile, readdir } from 'node:fs/promises';
-import path from 'node:path';
 import { z } from 'zod';
 import { asSchema } from 'ai';
 import { isBillableTool } from '../business/canvas-bridge.js';
 import { draftCardKind, parseDraftResult } from './draft-result.js';
-import { SkillRegistry } from './loader.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);
@@ -134,35 +131,18 @@ const contractSchema = z
     'Submitted-text domains only receive the current input',
   );
 
-const registration = z.strictObject({
-  contract: contractSchema,
-  access: z.strictObject({
-    discoverable: z.boolean().optional(),
-    projects: z.array(z.uuid()).refine(unique).optional(),
-    revokedVersions: z.array(version).refine(unique).default([]),
-  }),
-});
-function canDiscover(
-  { contract, access }: z.infer<typeof registration>,
-  projectId?: string,
-) {
-  if (access.revokedVersions.includes(contract.version)) return false;
-  if (access.projects && (!projectId || !access.projects.includes(projectId)))
-    return false;
-  const publicMethod =
-    !access.projects &&
-    !contract.experts.length &&
-    contract.scope === 'submitted-text';
-  return projectId
-    ? (access.discoverable ?? publicMethod)
-    : publicMethod && access.discoverable !== false;
-}
-
 const selection = z.strictObject({
   id: name,
   version,
   allow_partial: z.boolean().default(false),
 });
+
+function matchesCatalogPin(request: unknown, id: string, digest: string) {
+  return z
+    .tuple([z.strictObject({ name: z.literal(id), digest: z.literal(digest) })])
+    .safeParse(request).success;
+}
+
 export const domainSnapshotSchema = z.strictObject({
   contract: contractSchema,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -293,235 +273,6 @@ export function checkDomainSelection(
         'domain_contract_mismatch',
         'A retry retains its original domain selection',
       );
-  }
-}
-
-function matchesCatalogPin(request: unknown, id: string, digest: string) {
-  return z
-    .tuple([z.strictObject({ name: z.literal(id), digest: z.literal(digest) })])
-    .safeParse(request).success;
-}
-
-export class DomainRegistry {
-  constructor(private readonly roots: readonly string[] = []) {}
-
-  private async definitions() {
-    const definitions = new Map<
-      string,
-      z.infer<typeof registration> & { directory: string }
-    >();
-    for (const root of this.roots) {
-      const files = await readdir(root, { withFileTypes: true });
-      for (const file of files) {
-        if (file.name.startsWith('.')) continue;
-        if (file.isSymbolicLink())
-          throw new Error('Domain directories cannot be symbolic links');
-        if (!file.isDirectory()) continue;
-        const directory = path.join(root, file.name);
-        const manifest = path.join(directory, 'domain.json');
-        if (!(await lstat(manifest)).isFile())
-          throw new Error('Domain manifest must be a regular file');
-        const item = registration.parse(
-          JSON.parse(await readFile(manifest, 'utf8')),
-        );
-        if (file.name !== item.contract.id)
-          throw new Error('Domain ID must match the directory');
-        if (definitions.has(item.contract.id))
-          throw new Error(`Duplicate domain package: ${item.contract.id}`);
-        definitions.set(item.contract.id, { ...item, directory });
-      }
-    }
-    return definitions;
-  }
-
-  private async readSkills(directory: string, contract: DomainContract) {
-    if (!contract.skills.length) return [];
-    const root = path.join(directory, 'skills');
-    const rootInfo = await lstat(root).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return undefined;
-      throw error;
-    });
-    if (!rootInfo?.isDirectory())
-      throw new DomainError(
-        'domain_dependency_unavailable',
-        `Missing Skills directory for ${contract.id}`,
-      );
-    const skills = await new SkillRegistry([root]).discover();
-    if (
-      skills.length !== contract.skills.length ||
-      !contract.skills.every((name) =>
-        skills.some((skill) => skill.name === name),
-      )
-    )
-      throw new DomainError(
-        'domain_dependency_unavailable',
-        `Packaged Skills do not match ${contract.id}`,
-      );
-    return skills;
-  }
-
-  async validate() {
-    for (const { contract, directory } of (await this.definitions()).values())
-      await this.readSkills(directory, contract);
-  }
-
-  async catalogEntries(projectId?: string) {
-    const catalog = [];
-    for (const { access, contract, directory } of (
-      await this.definitions()
-    ).values()) {
-      if (!canDiscover({ contract, access }, projectId)) continue;
-      const skills = await this.readSkills(directory, contract);
-      catalog.push({
-        name: contract.id,
-        title: contract.title,
-        domain_kind: contract.experts.length ? 'expert' : 'method',
-        version: contract.version,
-        description: contract.appliesTo,
-        digest: digest([contract, skills.map((s) => s.digest)]),
-      });
-    }
-    return catalog;
-  }
-
-  async selectForStudio(projectId: string, goal: string) {
-    const normalize = (text: string) =>
-      text.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
-    const query = normalize(goal);
-    const matches = [];
-    for (const item of (await this.definitions()).values()) {
-      const { contract } = item;
-      if (!contract.studioPhrases || !canDiscover(item, projectId)) continue;
-      const terms = [contract.title, ...contract.studioPhrases].map(normalize);
-      const score = Math.max(
-        0,
-        ...terms
-          .filter((term) => query.includes(term))
-          .map((term) => term.length),
-      );
-      if (score) matches.push({ item, score });
-    }
-    const best = Math.max(0, ...matches.map((m) => m.score));
-    const candidates = matches.filter((m) => m.score === best);
-    if (candidates.length > 1)
-      throw new DomainError(
-        'domain_contract_mismatch',
-        '请在技能目录中选择：' +
-          candidates.map((m) => m.item.contract.title).join('、'),
-      );
-    const chosen = candidates[0]?.item;
-    if (!chosen) return;
-    validateDomainValue(goal, chosen.contract.input);
-    return {
-      domain: {
-        contract: chosen.contract,
-        digest: digest(chosen.contract),
-        allowPartial: false,
-      },
-      skills: await this.readSkills(chosen.directory, chosen.contract),
-    };
-  }
-
-  async selectBuiltin(request: unknown, projectId: string, goal: string) {
-    const ids = z.array(z.object({ name: z.string() })).safeParse(request);
-    if (!ids.success || !ids.data.length) return;
-    const packages = await this.definitions();
-    if (!ids.data.some((entry) => packages.has(entry.name))) return;
-    const id = ids.data[0]?.name ?? '';
-    const item = packages.get(id);
-    if (!item || !canDiscover(item, projectId))
-      throw new DomainError(
-        'domain_contract_mismatch',
-        'Select a listed domain package with its current digest',
-      );
-    const result = await this.select(
-      { id, version: item.contract.version },
-      projectId,
-      goal,
-    );
-    const catalogDigest = digest([
-      result.domain.contract,
-      result.skills.map((s) => s.digest),
-    ]);
-    if (!matchesCatalogPin(request, id, catalogDigest))
-      throw new DomainError(
-        'domain_contract_mismatch',
-        'Select one listed domain package with its current digest',
-      );
-    return { ...result, domain: { ...result.domain, catalogDigest } };
-  }
-
-  private async authorized(
-    id: string,
-    requestedVersion: string,
-    projectId: string,
-  ) {
-    const item = (await this.definitions()).get(id);
-    if (
-      !item ||
-      (item.access.projects && !item.access.projects.includes(projectId)) ||
-      item.access.revokedVersions.includes(requestedVersion)
-    )
-      throw new DomainError(
-        'domain_access_revoked',
-        'Domain package or version is unavailable in this project',
-      );
-    return item;
-  }
-
-  async select(request: unknown, projectId: string, goal: string) {
-    const parsed = selection.safeParse(request);
-    if (!parsed.success)
-      throw new DomainError(
-        'domain_contract_mismatch',
-        'Select exactly one domain ID and version',
-      );
-    const { id, version, allow_partial } = parsed.data;
-    const { contract, directory } = await this.authorized(
-      id,
-      version,
-      projectId,
-    );
-    if (contract.version !== version)
-      throw new DomainError(
-        'domain_contract_mismatch',
-        'The selected domain version changed',
-      );
-    validateDomainValue(goal, contract.input);
-    const skills = await this.readSkills(directory, contract);
-    return {
-      domain: {
-        contract,
-        digest: digest(contract),
-        allowPartial: allow_partial,
-      },
-      skills,
-    };
-  }
-
-  async reauthorize(pin: DomainSnapshot, projectId: string) {
-    const contract = pin.contract;
-    const { contract: current } = await this.authorized(
-      contract.id,
-      contract.version,
-      projectId,
-    );
-    if (
-      (current.version === contract.version &&
-        digest(current) !== pin.digest) ||
-      contract.experts.some(
-        (expert) =>
-          !current.experts.some(
-            (active) => active.id === expert.id && active.role === expert.role,
-          ),
-      ) ||
-      contract.scope !== current.scope
-    )
-      throw new DomainError(
-        'domain_access_revoked',
-        'The domain contract changed without a compatible grant',
-      );
-    return current;
   }
 }
 

@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   type CanActivate,
   type ExecutionContext,
@@ -6,8 +7,30 @@ import {
 } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
-import { verifyServiceIdentity } from '../../transport/auth.js';
 import { AGENT_SERVICE_TOKEN } from '../tokens.js';
+
+export type IdentityFailure = 'unauthorized' | 'invalid_audience' | null;
+
+export function verifyServiceIdentity(
+  authorization: string | undefined,
+  audience: string | undefined,
+  expectedAuthorization: Buffer,
+): IdentityFailure {
+  if (!authorization) {
+    return 'unauthorized';
+  }
+  const actual = Buffer.from(authorization);
+  if (
+    actual.length !== expectedAuthorization.length ||
+    !timingSafeEqual(actual, expectedAuthorization)
+  ) {
+    return 'unauthorized';
+  }
+  if (audience !== 'agent') {
+    return 'invalid_audience';
+  }
+  return null;
+}
 
 @Injectable()
 export class ServiceAuthGuard implements CanActivate {

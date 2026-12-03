@@ -46,7 +46,8 @@ const {
   ApprovalReceiptError,
 } = await import('../src/business/approval.js');
 const { createDatabaseBundle } = await import('../src/database/connection.js');
-const { PipelineRegistry } = await import('../src/mastra/pipeline-engine.js');
+const { PipelineRegistry } =
+  await import('../src/modules/orchestration/pipelines/pipeline-engine.js');
 const { createAgentTeam } = await import('../src/pi/team.js');
 const { createAgentLogger } = await import('../src/observability/logger.js');
 const { PromptRegistry } = await import('../src/observability/langfuse.js');

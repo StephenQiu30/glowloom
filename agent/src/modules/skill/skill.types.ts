@@ -78,6 +78,7 @@ export interface SkillCatalogProjection {
   sourceKind: SkillSourceKind;
   scope: SkillScope;
   deliveryKind: SkillDeliveryKind;
+  deliveryKinds: string[];
   entries: string[];
   role?: SkillRole;
   reasoningEffort: SkillReasoningEffort;

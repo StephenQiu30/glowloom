@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createAgentTeam } from '../dist/src/pi/team.js';
 import { loadConfig } from '../dist/src/config.js';
 import { createDatabaseBundle } from '../dist/src/database/connection.js';
-import { PipelineRegistry } from '../dist/src/mastra/pipeline-engine.js';
+import { PipelineRegistry } from '../dist/src/modules/orchestration/pipelines/pipeline-engine.js';
 import { PromptRegistry } from '../dist/src/observability/langfuse.js';
 import { createAgentLogger } from '../dist/src/observability/logger.js';
 import { SkillRegistry, skillWorkspace } from '../dist/src/skills/loader.js';

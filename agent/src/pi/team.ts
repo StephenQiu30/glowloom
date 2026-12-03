@@ -5,7 +5,7 @@ import {
   createCanvasWorkflow,
   type CanvasStageRunner,
   type CanvasWorkflow,
-} from '../mastra/canvas-workflow.js';
+} from '../modules/orchestration/pipelines/canvas-workflow.js';
 import {
   createGatewayModel,
   type CreateGatewayModelOptions,
@@ -20,7 +20,7 @@ import type { SkillRegistry, SkillWorkspace } from '../skills/loader.js';
 import type {
   PipelineRegistry,
   DynamicStageExecutor,
-} from '../mastra/pipeline-engine.js';
+} from '../modules/orchestration/pipelines/pipeline-engine.js';
 
 export interface AgentTeamOptions {
   gatewayConfig: GatewayProviderConfig;

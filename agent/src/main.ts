@@ -13,7 +13,9 @@ import { BusinessApproval } from './business/approval.js';
 import { loadConfig } from './config.js';
 import { createDatabaseBundle } from './database/connection.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
-import { PipelineRegistry } from './mastra/pipeline-engine.js';
+import { BusinessGrpcClient } from './infrastructure/go-business/business-grpc.service.js';
+import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.js';
+import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from './modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from './modules/skill/skill-registry.service.js';
@@ -26,7 +28,6 @@ import { createEventBus } from './sessions/event-bus.js';
 import { SessionService } from './sessions/service.js';
 import { SessionStore } from './sessions/store.js';
 import type { AgentApplication } from './sessions/types.js';
-import { DomainRegistry } from './skills/domains.js';
 import { SkillRegistry } from './skills/loader.js';
 import { connectTemporalRuns } from './temporal/runtime.js';
 
@@ -137,6 +138,7 @@ export async function bootstrapAgentProcess(
   let dbBundle: ReturnType<typeof createDatabaseBundle> | undefined;
   let eventBus: ReturnType<typeof createEventBus> | undefined;
   let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
+  let businessGrpc: BusinessGrpcClient | undefined;
   let service: SessionService | undefined;
   let hybridServer: AgentHybridServer | undefined;
   let closing: Promise<void> | undefined;
@@ -147,6 +149,29 @@ export async function bootstrapAgentProcess(
     await skills.reload();
 
     const skillParser = new SkillParserService();
+    let dbProvider: DbSkillProvider | undefined;
+    if (config.businessGrpcAddr) {
+      businessGrpc = new BusinessGrpcClient(
+        config.businessGrpcAddr,
+        config.businessToken,
+      );
+      dbProvider = new DbSkillProvider(
+        async (projectId) => {
+          try {
+            return await businessGrpc!.listProjectSkills(projectId);
+          } catch (error: unknown) {
+            logger.warn(
+              { err: error instanceof Error ? error.message : String(error) },
+              'AgentBusiness gRPC Skill discovery failed; falling back to local builtin catalog',
+            );
+            return [];
+          }
+        },
+        skillParser,
+        logger,
+      );
+    }
+
     const dynamicSkills = new DynamicSkillRegistryService({
       localProvider: new FsSkillProvider(
         config.skillDirectories,
@@ -154,12 +179,11 @@ export async function bootstrapAgentProcess(
         skillParser,
         logger,
       ),
+      ...(dbProvider ? { dbProvider } : {}),
       localOverride: config.skillLocalOverride,
     });
     const discoveredSkills = await dynamicSkills.discover();
 
-    const domains = new DomainRegistry(config.domainDirectories);
-    await domains.validate();
     const pipelines = new PipelineRegistry(config.pipelineDirectories);
     await pipelines.reload(skills);
     if (closing) return;
@@ -202,7 +226,6 @@ export async function bootstrapAgentProcess(
       },
       skills,
       dynamicSkills,
-      domains,
       logger,
       leaseMs: config.leaseMs,
       recoveryPollMs: config.recoveryPollMs,
@@ -231,6 +254,7 @@ export async function bootstrapAgentProcess(
       grpcAddr: config.grpcAddr,
       skills: {
         builtinDirs: config.skillDirectories,
+        ...(dbProvider ? { dbProvider } : {}),
         localOverride: config.skillLocalOverride,
       },
     });
@@ -244,6 +268,7 @@ export async function bootstrapAgentProcess(
       {
         http: hybridServer.httpAddress,
         grpc: hybridServer.grpcAddress,
+        businessGrpcEnabled: Boolean(businessGrpc),
         skills: discoveredSkills.map((s) => s.name),
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map((p) => p.id),
@@ -279,6 +304,7 @@ export async function bootstrapAgentProcess(
             }
           })(),
         ]);
+        businessGrpc?.close();
         const cleanup = await Promise.allSettled([
           eventBus?.close(),
           prompts.shutdown(),

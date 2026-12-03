@@ -331,7 +331,7 @@ function isTerminalTask(task: UnknownRecord): {
 }
 
 /**
- * Wraps an `@mastra/mcp` toolset in memory (zero hand-written HTTP/fetch):
+ * Wraps an official `@modelcontextprotocol/sdk` MCP toolset in memory (zero hand-written HTTP/fetch):
  * - Enforces pre-dispatch durable tool-step budget
  * - Projects large canvas reads under 40KB UTF-8 with explicit `complete: false`
  * - Rebases same-turn local canvas writes onto the latest known revision and

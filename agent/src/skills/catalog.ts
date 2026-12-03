@@ -20,10 +20,10 @@ export interface BuiltinSkill {
   digest: string;
   preview_image?: string;
   generation_kind?: 'image' | 'video';
-  domain_kind?: string;
   version?: string;
   scope?: string;
   delivery_kind?: string;
+  delivery_kinds?: string[];
   entries?: string[];
   role?: string;
   reasoning_effort?: string;

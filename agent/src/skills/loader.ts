@@ -374,6 +374,10 @@ export class SkillRegistry {
     private readonly publishedDir = resourceDirectory('.agents/skills'),
   ) {}
 
+  directories(): readonly string[] {
+    return this.dirs;
+  }
+
   discover(): Promise<PinnedSkill[]> {
     this.pending ??= this.scan().finally(() => {
       this.pending = undefined;

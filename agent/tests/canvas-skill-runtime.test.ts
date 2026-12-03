@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createDatabaseBundle } from '../src/database/connection.js';
 import { createAgentTeam } from '../src/pi/team.js';
-import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
 import { PromptRegistry } from '../src/observability/langfuse.js';
 import { createAgentLogger } from '../src/observability/logger.js';
 import { InMemoryEventBus } from '../src/sessions/event-bus.js';

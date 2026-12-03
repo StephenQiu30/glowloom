@@ -7,8 +7,8 @@ import {
   canvasStageStepId,
   canvasWorkflowSchema,
   createCanvasWorkflow,
-} from '../src/mastra/canvas-workflow.js';
-import { PipelineRegistry } from '../src/mastra/pipeline-engine.js';
+} from '../src/modules/orchestration/pipelines/canvas-workflow.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
 import {
   pinnedSkillSchema,
   pinSkill,

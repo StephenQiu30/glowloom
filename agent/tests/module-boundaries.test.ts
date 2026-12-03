@@ -9,21 +9,6 @@ const sourceRoot = fileURLToPath(new URL('../src/', import.meta.url));
 
 const allowedDependencies = new Map<string, readonly string[]>([
   [
-    'server.ts',
-    [
-      'business',
-      'config.ts',
-      'database',
-      'mastra',
-      'observability',
-      'pi',
-      'sessions',
-      'skills',
-      'temporal',
-      'transport',
-    ],
-  ],
-  [
     'main.ts',
     [
       'app.module.ts',
@@ -31,7 +16,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
       'config.ts',
       'database',
       'generated',
-      'mastra',
+      'infrastructure',
       'modules',
       'observability',
       'pi',
@@ -43,7 +28,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ['app.module.ts', ['infrastructure', 'modules']],
   ['config.ts', []],
   ['generated', []],
-  ['common', ['infrastructure', 'sessions', 'transport']],
+  ['common', ['infrastructure', 'sessions']],
   ['infrastructure', []],
   [
     'modules',
@@ -54,6 +39,7 @@ const allowedDependencies = new Map<string, readonly string[]>([
       'database',
       'generated',
       'infrastructure',
+      'observability',
       'pi',
       'sessions',
       'skills',
@@ -61,15 +47,13 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ],
   ['business', ['infrastructure']],
   ['database', []],
-  ['mastra', ['business', 'config.ts', 'database', 'observability', 'skills']],
   ['observability', ['config.ts']],
-  ['pi', ['business', 'mastra', 'observability', 'skills']],
+  ['pi', ['business', 'modules', 'observability', 'skills']],
   [
     'sessions',
     [
       'business',
       'database',
-      'mastra',
       'modules',
       'observability',
       'pi',
@@ -79,7 +63,6 @@ const allowedDependencies = new Map<string, readonly string[]>([
   ],
   ['skills', ['business', 'config.ts']],
   ['temporal', ['modules']],
-  ['transport', ['business', 'sessions']],
 ]);
 
 function moduleOf(file: string): string {

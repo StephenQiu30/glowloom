@@ -1,4 +1,4 @@
-import { creativeDeliveryWorkflow } from '../src/mastra/workflows.js';
+import { creativeDeliveryWorkflow } from '../src/modules/orchestration/pipelines/creative-delivery.workflow.js';
 
 import { describe, expect, it } from '@jest/globals';
 
