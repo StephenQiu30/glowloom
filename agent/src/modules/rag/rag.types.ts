@@ -1,0 +1,211 @@
+import type { ContextEvidenceSnippet } from '../context/context-assembler.service.js';
+import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+
+export const AGENT_SKILL_COLLECTION = 'agent_skill_index' as const;
+export const AGENT_MEMORY_COLLECTION = 'agent_memory_index' as const;
+
+export type ScriptLineKind =
+  | 'scene_heading'
+  | 'dialogue'
+  | 'action'
+  | 'voiceover'
+  | 'inner_monologue'
+  | 'narration';
+
+export type StatementPolarity = 'affirmative' | 'negative' | 'uncertain';
+
+export interface ParsedScriptLine {
+  lineNumber: number;
+  kind: ScriptLineKind;
+  speaker?: string;
+  text: string;
+  startOffset: number;
+  endOffset: number;
+  polarity: StatementPolarity;
+}
+
+export interface ScriptChunk {
+  chunkIndex: number;
+  sceneNumber?: string;
+  sceneHeading?: string;
+  startOffset: number;
+  endOffset: number;
+  text: string;
+  speakers: string[];
+  hasNegation: boolean;
+  lines: ParsedScriptLine[];
+}
+
+export interface ScriptFactCandidate {
+  sceneHeading?: string;
+  speaker?: string;
+  polarity: StatementPolarity;
+  statement: string;
+  startOffset: number;
+  endOffset: number;
+}
+
+export interface ScriptChunkingOptions {
+  maxChunkChars?: number;
+  overlapChars?: number;
+  strategy?: 'scene_boundary' | 'fixed_window';
+}
+
+export interface ScriptChunkingResult {
+  strategy: 'scene_boundary' | 'fixed_window';
+  chunks: ScriptChunk[];
+  facts: ScriptFactCandidate[];
+  speakers: string[];
+}
+
+export interface EvidenceCandidate {
+  kind: string;
+  id: string;
+  part: number;
+  version: string;
+  title: string;
+  excerpt: string;
+  retrievalMode?: string;
+  exact?: boolean;
+  draft?: boolean;
+  start?: number;
+  end?: number;
+}
+
+export interface RankedEvidenceCandidate extends EvidenceCandidate {
+  rrfScore: number;
+  matchedQueries: string[];
+  bestRank: number;
+}
+
+export interface ProjectEvidenceSearchToolInput {
+  query?: string;
+  episode_id?: string;
+  after_part?: number;
+  shot_id?: string;
+  kinds?: string[];
+  limit?: number;
+}
+
+export interface ProjectEvidenceReadToolInput {
+  kind: string;
+  id: string;
+  part?: number;
+  version?: string;
+}
+
+export interface ProjectEvidenceToolResult {
+  status: 'ok' | 'ambiguous' | 'no_match' | 'unavailable' | 'changed';
+  retrieval_mode?: string;
+  next_after_part?: number;
+  script_index_pending?: boolean;
+  items: EvidenceCandidate[];
+}
+
+/**
+ * Authorized Go Control Plane MCP adapter consumed by AgenticRagOrchestratorService.
+ * Every search & read passes through Go's real-time ACL & revision checks.
+ */
+export interface ProjectEvidenceGateway {
+  search(
+    input: ProjectEvidenceSearchToolInput,
+    signal?: AbortSignal,
+  ): Promise<ProjectEvidenceToolResult>;
+  read(
+    input: ProjectEvidenceReadToolInput,
+    signal?: AbortSignal,
+  ): Promise<ProjectEvidenceToolResult>;
+}
+
+export interface AgenticRagRequest {
+  question: string;
+  episodeId?: string;
+  shotId?: string;
+  kinds?: string[];
+  aliases?: readonly string[];
+  maxSubQueries?: number;
+  perQueryLimit?: number;
+  maxOpenedSources?: number;
+  includeCounterQuery?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface AgenticRagEvidenceItem extends ContextEvidenceSnippet {
+  kind: string;
+  id: string;
+  part: number;
+  rrfScore: number;
+}
+
+export interface AgenticRagResult {
+  evidence: AgenticRagEvidenceItem[];
+  searchedQueries: string[];
+  retrievalModes: string[];
+  ambiguousCandidates: EvidenceCandidate[];
+  staleOrUnavailableCount: number;
+  scriptIndexPending: boolean;
+  gaps: string[];
+}
+
+export interface RagEmbeddingProvider {
+  embed(input: {
+    identity: GatewayDispatchIdentity;
+    values: string[];
+    modelKey?: string;
+    signal?: AbortSignal;
+  }): Promise<number[][]>;
+}
+
+export interface SkillIndexDocument {
+  skillId: string;
+  name: string;
+  title: string;
+  description: string;
+  triggers?: readonly string[];
+  deliveryKind?: string;
+  version: string;
+}
+
+export interface MemoryIndexDocument {
+  id: string;
+  orgId: string;
+  actorId: string;
+  projectId?: string;
+  kind: 'summary' | 'preference';
+  text: string;
+}
+
+export interface PrivateVectorSearchHit<TMeta = Record<string, unknown>> {
+  id: string;
+  score: number;
+  mode: 'vector' | 'lexical_fallback';
+  metadata: TMeta;
+}
+
+export interface RagEvalCase {
+  caseId: string;
+  question: string;
+  answerable: boolean;
+  expectedRefs: readonly string[];
+  retrievedRefs: readonly string[];
+  citedRefs?: readonly string[];
+  openedRefs?: readonly string[];
+  unauthorizedRefs?: readonly string[];
+}
+
+export interface RagEvalReport {
+  totalCases: number;
+  answerableCases: number;
+  unanswerableCases: number;
+  recallAtK: number;
+  mrr: number;
+  falsePositiveRate: number;
+  fabricatedCitationCount: number;
+  aclLeakCount: number;
+}
+
+export const RAG_EMBEDDING_PROVIDER_TOKEN = Symbol('RAG_EMBEDDING_PROVIDER');
+export const RAG_MILVUS_CONFIG_TOKEN = Symbol('RAG_MILVUS_CONFIG');
+export const RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN = Symbol(
+  'RAG_KNOWLEDGE_COMMIT_BRIDGE',
+);

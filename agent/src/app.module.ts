@@ -8,6 +8,7 @@ import {
 import { ContextModule } from './modules/context/context.module.js';
 import { DeliveryModule } from './modules/delivery/delivery.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
+import { RagModule, type RagModuleOptions } from './modules/rag/rag.module.js';
 import { ReasoningModule } from './modules/reasoning/reasoning.module.js';
 import {
   SkillModule,
@@ -22,6 +23,7 @@ import {
 export interface AppModuleOptions extends TransportModuleOptions {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
+  rag?: RagModuleOptions;
 }
 
 @Module({})
@@ -38,6 +40,7 @@ export class AppModule {
         DeliveryModule,
         ToolCallingModule,
         McpModule,
+        RagModule.register(options.rag ?? {}),
         ...(options.skills ? [SkillModule.register(options.skills)] : []),
         TransportModule.register({
           service: options.service,

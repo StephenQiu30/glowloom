@@ -21,6 +21,7 @@ import type {
   GatewayProviderProtocol,
 } from './modules/gateway/gateway.types.js';
 import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.service.js';
+import type { RagModuleOptions } from './modules/rag/rag.module.js';
 import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from './modules/skill/skill-parser.service.js';
@@ -82,6 +83,7 @@ export async function startAgentHybridServer(options: {
   skills?: SkillModuleOptions;
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
+  rag?: RagModuleOptions;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -92,6 +94,7 @@ export async function startAgentHybridServer(options: {
       ...(options.skills ? { skills: options.skills } : {}),
       ...(options.prisma ? { prisma: options.prisma } : {}),
       ...(options.gateway ? { gateway: options.gateway } : {}),
+      ...(options.rag ? { rag: options.rag } : {}),
     }),
     new FastifyAdapter({ logger: false }),
     { logger: false },
@@ -366,6 +369,9 @@ export async function bootstrapAgentProcess(
         builtinDirs: config.skillDirectories,
         ...(dbProvider ? { dbProvider } : {}),
         localOverride: config.skillLocalOverride,
+      },
+      rag: {
+        ...(config.milvus ? { milvus: config.milvus } : {}),
       },
     });
     if (closing) {

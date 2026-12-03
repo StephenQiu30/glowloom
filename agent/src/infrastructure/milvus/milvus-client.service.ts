@@ -134,4 +134,42 @@ export class AgentMilvusClientService {
       );
     }
   }
+
+  async delete(
+    config: AgentMilvusConfig,
+    input: {
+      collection: string;
+      orgId: string;
+      ids?: readonly string[];
+      extraFilter?: string;
+    },
+  ): Promise<void> {
+    assertPrivateAgentCollection(input.collection);
+    const filters = [`org_id == "${escapeFilterValue(input.orgId)}"`];
+    if (input.ids && input.ids.length > 0) {
+      const escaped = input.ids
+        .map((id) => `"${escapeFilterValue(id)}"`)
+        .join(', ');
+      filters.push(`id in [${escaped}]`);
+    }
+    if (input.extraFilter && input.extraFilter.trim().length > 0) {
+      filters.push(`(${input.extraFilter.trim()})`);
+    }
+    const res = await this.httpClient.requestJson({
+      method: 'POST',
+      url: `${config.origin}/v2/vectordb/entities/delete`,
+      headers: this.headers(config.token),
+      timeoutMs: config.timeoutMs ?? 10_000,
+      schema: milvusWriteResponseSchema,
+      body: {
+        collectionName: input.collection,
+        filter: filters.join(' && '),
+      },
+    });
+    if (!res || res.code !== 0) {
+      throw new Error(
+        `Milvus delete failed: ${res?.message ?? String(res?.code ?? 'empty')}`,
+      );
+    }
+  }
 }

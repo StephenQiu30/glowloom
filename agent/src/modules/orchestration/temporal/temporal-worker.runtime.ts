@@ -12,6 +12,7 @@ import {
   type TemporalRunActivities,
   type TemporalRunGateway,
 } from './session-workflow.contracts.js';
+import type { KnowledgeIngestActivities } from './temporal.contracts.js';
 import type { creativeApprovalWorkflow } from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
@@ -88,10 +89,13 @@ export async function connectTemporalRuns(
   let closing: Promise<void> | undefined;
   return {
     gateway,
-    async startWorker(service: TemporalRunActivities) {
+    async startWorker(
+      service: TemporalRunActivities,
+      extraActivities?: Partial<KnowledgeIngestActivities>,
+    ) {
       if (worker || closing)
         throw new Error('Temporal worker already started or closing');
-      const activities: TemporalRunActivities = {
+      const runActivities: TemporalRunActivities = {
         markWaiting: (runId) => projection(() => service.markWaiting(runId)),
         resolveDecision: (runId, decisionId) =>
           projection(() => service.resolveDecision(runId, decisionId)),
@@ -125,6 +129,10 @@ export async function connectTemporalRuns(
             clearInterval(timer);
           }
         },
+      };
+      const activities = {
+        ...(extraActivities ?? {}),
+        ...runActivities,
       };
       worker = await Worker.create({
         connection,
