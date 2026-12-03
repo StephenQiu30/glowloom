@@ -762,15 +762,19 @@ it("asset header options stay stable under the shared login context", async () =
   ).toBeTruthy();
   const tools = within(header).getByRole("group", { name: "页面工具" });
   const batch = within(tools).getByRole("button", { name: "批量操作" });
-  expect(tools.getAttribute("data-slot")).toBe("button-group");
-  expect(within(tools).getAllByRole("button")).toHaveLength(3);
-  expect(within(tools).getByRole("button", { name: "资产筛选" })).toBeTruthy();
+  expect(tools.getAttribute("data-appearance")).toBe("surface");
+  expect(tools.hasAttribute("data-separated")).toBe(true);
+  expect(tools.closest('[data-toolbar-density="navigation"]')).toBeTruthy();
+  expect(within(tools).getAllByRole("button")).toHaveLength(2);
+  const main = screen.getByRole("main");
+  expect(within(main).getByLabelText("资产筛选")).toBeTruthy();
   expect(
     within(tools).getByRole("button", { name: "搜索本人生成历史" }),
   ).toBeTruthy();
   fireEvent.click(batch);
   const cancel = screen.getByRole("button", { name: "取消选择" });
-  expect(tools.contains(cancel)).toBeTruthy();
+  expect(main.contains(cancel)).toBe(true);
+  expect(within(main).queryByLabelText("资产筛选")).toBeNull();
   expect(document.activeElement).toBe(cancel);
   expect(screen.queryByRole("button", { name: "搜索本人生成历史" })).toBeNull();
   fireEvent.click(cancel);
@@ -798,12 +802,8 @@ it("asset header options stay stable under the shared login context", async () =
   ).toBeTruthy();
   expect(within(header).queryByRole("button", { name: "切换主题" })).toBeNull();
   expect(screen.queryByRole("contentinfo")).toBeNull();
-  expect(within(header).getByRole("button", { name: "资产筛选" })).toBeTruthy();
-  expect(
-    within(screen.getByRole("main")).queryByRole("button", {
-      name: "资产筛选",
-    }),
-  ).toBeNull();
+  expect(within(header).queryByLabelText("资产筛选")).toBeNull();
+  expect(within(main).getByLabelText("资产筛选")).toBeTruthy();
   const heading = screen.getByRole("heading", { name: /^资产和主体$/ });
   expect(heading.closest("main")).toBeTruthy();
   expect(heading.classList.contains("sr-only")).toBe(true);

@@ -1,21 +1,6 @@
 .categories {
   overflow: clip;
 }
-.categories .categoryList {
-  display: flex;
-  width: max-content;
-  min-width: 100%;
-  max-width: none;
-  justify-content: space-between;
-  height: auto;
-  gap: var(--ui-tab-gap);
-  padding: 0;
-  background: transparent;
-  overflow: visible;
-}
-.categoryList [role="tab"] {
-  padding-inline: var(--ui-tab-padding-inline);
-}
 .categoryList [role="tab"]:has(.tabArt) {
   gap: var(--ui-tab-gap);
   padding-inline-end: 0;

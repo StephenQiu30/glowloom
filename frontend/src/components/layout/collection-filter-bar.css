@@ -1,5 +1,6 @@
-.collection-filter-bar {
-  --toolbar-control-size: var(--ui-control-size-standard);
+.collection-filter-bar,
+[data-selection-toolbar][data-asset-batch] {
+  --toolbar-control-size: var(--secondary-tab-height);
   display: flex;
   min-width: 0;
   min-height: var(--toolbar-control-size);
@@ -7,15 +8,24 @@
   align-items: center;
   gap: var(--spacing);
 }
-.collection-filter-bar [data-slot="toggle-group-item"] {
+[data-selection-toolbar][data-asset-batch] button[data-size="toolbar"] {
   height: var(--toolbar-control-size);
-  padding-inline: var(--secondary-tab-padding-inline);
+  font-size: var(--ui-text-control);
+  line-height: var(--ui-leading-control);
+}
+.collection-filter-bar
+  > [data-slot="toggle-group"][data-density="toolbar"]
+  [data-slot="toggle-group-item"] {
+  height: var(--toolbar-control-size);
   border-radius: var(--radius-control);
   font-size: var(--ui-text-control);
   line-height: var(--ui-leading-control);
   transition-property: background-color, color;
   transition-duration: var(--ui-motion-duration-fast);
   transition-timing-function: var(--ui-motion-ease);
+}
+.collection-filter-bar [data-slot="toggle-group-item"] {
+  padding-inline: var(--secondary-tab-padding-inline);
 }
 .collection-filter-bar [data-slot="toggle-group-item"][data-state="off"] {
   color: var(--muted-foreground);
@@ -46,28 +56,14 @@
 .collection-filter-bar > [data-slot="button-group"] {
   max-inline-size: 100%;
 }
-.collection-filter-bar
-  > [data-slot="button-group"]:not([data-separated])
-  > [data-variant="filter"]:not(:first-child),
-.collection-filter-bar
-  > [data-slot="button-group"]:not([data-separated])
-  > .collection-filter-field:not(:first-child)
-  > [data-variant="filter"] {
-  border-inline-start-width: 0;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
+.collection-filter-bar > [data-slot="button-group"][data-separated] {
+  flex-wrap: wrap;
+  gap: var(--spacing);
 }
-.collection-filter-bar
-  > [data-slot="button-group"]:not([data-separated])
-  > [data-variant="filter"]:not(:last-child),
-.collection-filter-bar
-  > [data-slot="button-group"]:not([data-separated])
-  > .collection-filter-field:not(:last-child)
-  > [data-variant="filter"] {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-.collection-filter-bar [data-slot="button"][data-variant="filter"] {
+.collection-filter-bar button[data-variant="filter"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
   height: var(--toolbar-control-size);
   padding-inline: calc(var(--spacing) * 2.5);
   gap: var(--spacing);
@@ -75,6 +71,15 @@
   font-size: var(--ui-text-control);
   line-height: var(--ui-leading-control);
   font-weight: 500;
+}
+.collection-filter-bar
+  button[data-variant="filter"]:is(
+    :hover,
+    [aria-expanded="true"],
+    [data-active]
+  ) {
+  background: var(--secondary);
+  color: var(--foreground);
 }
 .collection-filter-field {
   position: relative;
@@ -120,14 +125,9 @@
   gap: 8px;
   padding-inline: 12px;
 }
-[data-selection-toolbar][data-asset-batch] {
-  min-height: var(--ui-control-size-standard);
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--spacing);
+[data-selection-toolbar][data-asset-batch] > * {
+  flex: none;
+  white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
   .collection-filter-bar [data-slot="toggle-group-item"],
@@ -137,21 +137,23 @@
   }
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .collection-filter-bar {
-    --toolbar-control-size: var(--ui-control-size-touch);
-  }
-  .collection-filter-bar
-    :is(
-      [data-slot="toggle-group-item"],
-      [data-slot="button"]:not([data-clear-trigger])
-    ) {
-    min-block-size: var(--ui-control-size-touch);
-  }
   .collection-filter-bar [data-slot="toggle-group-item"] {
     padding-inline: var(--ui-tab-padding-inline);
   }
   .collection-filter-field[data-active] .collection-filter-chevron {
     opacity: 0;
+  }
+  .collection-filter-bar
+    .collection-filter-field[data-active]
+    button[data-variant="filter"] {
+    padding-inline-end: var(--ui-control-size-touch);
+  }
+  .collection-filter-bar
+    .collection-filter-field[data-active]
+    .collection-filter-clear {
+    width: var(--ui-control-size-touch);
+    height: var(--ui-control-size-touch);
+    inset-inline-end: 0;
   }
   .collection-filter-field[data-active] .collection-filter-clear {
     opacity: 1;

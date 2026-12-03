@@ -104,12 +104,7 @@
 
 .home-destinations,
 .home-page .inspiration {
-  max-width: 80rem;
-  margin: clamp(2.75rem, 6cqi, 5rem) auto 0;
-}
-
-.home-page .inspiration {
-  margin-top: var(--ui-control-size-large);
+  margin-block-start: var(--layout-section-gap);
 }
 
 .home-destinations .workspace-section-heading,
@@ -219,6 +214,10 @@
 }
 
 @container product-content (width < 800px) {
+  .creation-hero {
+    max-width: none;
+  }
+
   .home-destination-grid {
     grid-template-columns: minmax(0, 1fr);
   }

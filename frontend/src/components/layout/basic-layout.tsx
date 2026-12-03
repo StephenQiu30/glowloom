@@ -140,6 +140,9 @@ function Shell({
           pageActionsRef={setActionsTarget}
           replaceBase={actionsRegistration?.presentation === "replace-base"}
           search={pageSearch}
+          inlineActions={
+            pageOptions?.screen === screen && pageOptions.inlineActions
+          }
           hideSearch={pageOptions?.screen === screen && pageOptions.hideSearch}
           actor={session?.actor}
           isMobile={isMobile}

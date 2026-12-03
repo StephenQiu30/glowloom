@@ -28,7 +28,10 @@
   --workspace-navigation-history-line-height: var(--ui-leading-caption);
   --workspace-navigation-section-line-height: var(--ui-leading-body);
   --workspace-navigation-gap: 0.5rem;
-  --layout-content-x: --spacing(8);
+  --layout-content-x: clamp(--spacing(4), 2.25vw, --spacing(10));
+  --layout-header-inset: --spacing(5);
+  --layout-header-bottom: --spacing(3);
+  --layout-section-gap: clamp(--spacing(6), 3cqi, --spacing(12));
   --layout-sidebar: 15rem;
   --layout-sidebar-collapsed: 4rem;
   --layout-sidebar-mobile: min(18rem, calc(100dvw - 2rem));
@@ -39,13 +42,13 @@
     calc(1rem + 1.2cqi),
     var(--text-3xl)
   );
-  --home-hero-width: --spacing(256);
+  --home-hero-width: min(83cqi, --spacing(300));
   --home-toggle-width: --spacing(80);
   --home-tool-row: calc(2 * var(--ui-control-size-large) + --spacing(1.5));
   --home-card-gap: --spacing(2);
   --home-feature-width: --spacing(80);
   --home-composer-height: calc(4 * var(--ui-control-size-large));
-  --home-hero-top: clamp(--spacing(20), 7cqi, --spacing(26));
+  --home-hero-top: --spacing(20);
   --product-toolbar-gap: 0.5rem;
   --product-toolbar-padding: 0.25rem;
   --product-toolbar-touch-padding: 0.1875rem;
@@ -63,6 +66,7 @@
   --ui-tab-selected: var(--secondary);
   --ui-tab-text: var(--workspace-muted-foreground);
   --ui-tab-text-selected: var(--workspace-foreground);
+  --secondary-tab-height: var(--ui-control-size-default);
   --secondary-tab-padding-inline: calc(var(--spacing) * 4);
   --secondary-tab-gap: calc(var(--spacing) * 2);
 
@@ -87,6 +91,7 @@
 
 @media (width < 768px), (pointer: coarse) {
   :root {
+    --secondary-tab-height: var(--ui-control-size-touch);
     --ui-text-body: --spacing(3.5);
     --ui-text-prompt: var(--ui-text-title);
     --ui-icon-size: --spacing(4.5);

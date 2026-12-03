@@ -364,7 +364,10 @@ function SubjectLibrary({
         filterTools
       ) : null}
 
-      <PageToolbar inHeader={toolbarInHeader && !embedded} slot="actions">
+      <PageToolbar
+        inHeader={toolbarInHeader && (!embedded || !batch)}
+        slot="actions"
+      >
         {batch ? (
           <Toolbar
             className={cn(

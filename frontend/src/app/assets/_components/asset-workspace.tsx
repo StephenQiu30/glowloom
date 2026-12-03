@@ -1,6 +1,5 @@
 "use client";
 
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { defaultAssetFilters as defaultFilters } from "@/components/assets/asset-collection";
 import "./asset-workspace.css";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
@@ -208,6 +207,7 @@ function WorkspaceScope({
   return (
     <PageLayout
       screen="assets"
+      inlineActions
       search={pageSearch}
       hideSearch={!authenticated || batch}
     >
@@ -218,115 +218,104 @@ function WorkspaceScope({
         className="asset-workspace-tabs"
       >
         <HeaderNavigation label="资产分类" active={view}>
-          <TabsList aria-label="资产来源" className="gap-(--secondary-tab-gap)">
+          <TabsList aria-label="资产来源">
             {sources.map((source) => (
-              <TabsTrigger
-                key={source.id}
-                value={source.id}
-                disabled={locked}
-                className="rounded-full px-(--secondary-tab-padding-inline)"
-              >
+              <TabsTrigger key={source.id} value={source.id} disabled={locked}>
                 {source.label}
               </TabsTrigger>
             ))}
           </TabsList>
         </HeaderNavigation>
-        {authenticated && view !== "subjects" && (
-          <PageToolbar inHeader slot="actions">
-            <PageToolPanel label="资产筛选">
-              <CollectionFilterBar aria-label="资产筛选">
-                {(view === "history" ||
-                  view === "motion" ||
-                  view === "marketing") && (
-                  <ToggleGroup
-                    data-density="toolbar"
-                    spacing={1}
-                    type="single"
-                    value={kind}
-                    onValueChange={(value) => {
-                      if (value) {
-                        setKind(value as AssetKind);
-                        setFilters((current) => ({
-                          ...current,
-                          processTypes: [],
-                          resolutions: [],
-                          ratios: [],
-                          generationModes: [],
-                        }));
-                      }
-                    }}
-                    aria-label="生成内容类型"
-                  >
-                    {assetKinds
-                      .filter(
-                        (item) => view !== "motion" || item.id !== "document",
-                      )
-                      .map((item) => (
-                        <ToggleGroupItem
-                          key={item.id}
-                          value={item.id}
-                          disabled={locked}
-                        >
-                          {item.label}
-                        </ToggleGroupItem>
-                      ))}
-                  </ToggleGroup>
-                )}
-                {view === "canvas" && (
-                  <ToggleGroup
-                    data-density="toolbar"
-                    spacing={1}
-                    type="single"
-                    value={collection}
-                    onValueChange={(value) => {
-                      if (value) setCollection(value as "current" | "legacy");
-                    }}
-                    aria-label="画布类型"
-                  >
-                    <ToggleGroupItem value="current" disabled={locked}>
-                      画布
+        {authenticated && !batch && view !== "subjects" && (
+          <CollectionFilterBar aria-label="资产筛选">
+            {(view === "history" ||
+              view === "motion" ||
+              view === "marketing") && (
+              <ToggleGroup
+                data-density="toolbar"
+                spacing={1}
+                type="single"
+                value={kind}
+                onValueChange={(value) => {
+                  if (value) {
+                    setKind(value as AssetKind);
+                    setFilters((current) => ({
+                      ...current,
+                      processTypes: [],
+                      resolutions: [],
+                      ratios: [],
+                      generationModes: [],
+                    }));
+                  }
+                }}
+                aria-label="生成内容类型"
+              >
+                {assetKinds
+                  .filter((item) => view !== "motion" || item.id !== "document")
+                  .map((item) => (
+                    <ToggleGroupItem
+                      key={item.id}
+                      value={item.id}
+                      disabled={locked}
+                    >
+                      {item.label}
                     </ToggleGroupItem>
-                    <ToggleGroupItem value="legacy" disabled={locked}>
-                      历史画布
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-                {view !== "short_drama" && (
-                  <Separator orientation="vertical" className="max-md:hidden" />
-                )}
-                <ToolbarGroup appearance="plain" aria-label="筛选与排序">
-                  <AssetFilterMenu
-                    kind={view === "history" ? kind : undefined}
-                    value={filters}
-                    disabled={!authenticated || locked}
-                    onChange={setFilters}
-                  />
-                  <CollectionDateRange
-                    from={filters.from}
-                    through={filters.through}
-                    disabled={!authenticated || locked}
-                    panelLabel="资产时间范围"
-                    onChange={(from, through) =>
-                      setFilters((current) => ({ ...current, from, through }))
-                    }
-                  />
-                  <CollectionSortMenu
-                    order={filters.order}
-                    sort={filters.sort}
-                    showSortField={view !== "history"}
-                    disabled={!authenticated || locked}
-                    label="资产排序"
-                    onOrderChange={(order) =>
-                      setFilters((current) => ({ ...current, order }))
-                    }
-                    onSortChange={(sort) =>
-                      setFilters((current) => ({ ...current, sort }))
-                    }
-                  />
-                </ToolbarGroup>
-              </CollectionFilterBar>
-            </PageToolPanel>
-          </PageToolbar>
+                  ))}
+              </ToggleGroup>
+            )}
+            {view === "canvas" && (
+              <ToggleGroup
+                data-density="toolbar"
+                spacing={1}
+                type="single"
+                value={collection}
+                onValueChange={(value) => {
+                  if (value) setCollection(value as "current" | "legacy");
+                }}
+                aria-label="画布类型"
+              >
+                <ToggleGroupItem value="current" disabled={locked}>
+                  画布
+                </ToggleGroupItem>
+                <ToggleGroupItem value="legacy" disabled={locked}>
+                  历史画布
+                </ToggleGroupItem>
+              </ToggleGroup>
+            )}
+            {view !== "short_drama" && (
+              <Separator orientation="vertical" className="max-md:hidden" />
+            )}
+            <ToolbarGroup appearance="plain" separated aria-label="筛选与排序">
+              <AssetFilterMenu
+                kind={view === "history" ? kind : undefined}
+                value={filters}
+                disabled={!authenticated || locked}
+                onChange={setFilters}
+              />
+              <CollectionDateRange
+                from={filters.from}
+                through={filters.through}
+                disabled={!authenticated || locked}
+                panelLabel="资产时间范围"
+                onChange={(from, through) =>
+                  setFilters((current) => ({ ...current, from, through }))
+                }
+              />
+              <CollectionSortMenu
+                order={filters.order}
+                sort={filters.sort}
+                showSortField={view !== "history"}
+                disabled={!authenticated || locked}
+                label="资产排序"
+                onOrderChange={(order) =>
+                  setFilters((current) => ({ ...current, order }))
+                }
+                onSortChange={(sort) =>
+                  setFilters((current) => ({ ...current, sort }))
+                }
+              />
+            </ToolbarGroup>
+          </CollectionFilterBar>
         )}
         <TabsContent value={view} className="min-w-0">
           {!authenticated ? (

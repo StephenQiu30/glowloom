@@ -462,7 +462,7 @@ export function AssetCanvasList({
   return (
     <div className="grid min-w-0 gap-5">
       {!recent && (
-        <PageToolbar inHeader={toolbarInHeader} slot="actions">
+        <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
           {batch ? (
             toolbar
           ) : (

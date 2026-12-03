@@ -112,7 +112,7 @@ export function ExplorePage({
           active={category.id}
           className={styles.categories}
         >
-          <OverflowNavigation label="探索分类">
+          <OverflowNavigation label="探索分类" overlay>
             <TabsList aria-label="探索分类" className={styles.categoryList}>
               {exploreCategories.map((item) => (
                 <Fragment key={item.id}>

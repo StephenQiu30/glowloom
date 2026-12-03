@@ -8,6 +8,8 @@ import {
   within,
 } from "@testing-library/react";
 
+import type { PageActionsRegistration } from "@/components/layout/page-toolbar";
+
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
 import { resetTestMocks, mockFn } from "../../../../test-mocks";
@@ -83,12 +85,21 @@ jest.doMock("@/components/layout/page-layout", () => ({
     search: typeof state.search;
   }) => {
     const [target, setTarget] = useState<HTMLElement | null>(null);
+    const [actions, setActions] = useState<HTMLElement | null>(null);
+    const [, setPresentation] = useState<PageActionsRegistration | null>(null);
     state.search = search;
     return (
       <TooltipProvider>
         <PageToolbarContext.Provider value={target}>
-          <header ref={setTarget} />
-          {children}
+          <PageActionsContext.Provider
+            value={{ target: actions, setPresentation }}
+          >
+            <header>
+              <div ref={setTarget} />
+              <div ref={setActions} />
+            </header>
+            {children}
+          </PageActionsContext.Provider>
         </PageToolbarContext.Provider>
       </TooltipProvider>
     );
@@ -141,7 +152,7 @@ const { render, findFeedback } =
   require("../../../../feedback") as typeof import("../../../../feedback");
 const { TooltipProvider } =
   require("@/components/ui/tooltip") as typeof import("@/components/ui/tooltip");
-const { PageToolbarContext } =
+const { PageActionsContext, PageToolbarContext } =
   require("@/components/layout/page-toolbar") as typeof import("@/components/layout/page-toolbar");
 const { AssetWorkspace } =
   require("@/app/assets/_components/asset-workspace") as typeof import("@/app/assets/_components/asset-workspace");
@@ -1530,9 +1541,14 @@ it.each(["history", "canvas", "short_drama"] as const)(
       ).toBe(false),
     );
     const trigger = screen.getByRole("button", { name: "批量操作" });
+    const header = screen.getByRole("banner");
+    expect(header.contains(trigger)).toBe(true);
+    expect(header.contains(screen.getByLabelText("资产筛选"))).toBe(false);
     act(() => trigger.focus());
     fireEvent.click(trigger);
     const cancel = screen.getByRole("button", { name: "取消选择" });
+    expect(header.contains(cancel)).toBe(false);
+    expect(screen.queryByLabelText("资产筛选")).toBeNull();
     expect(document.activeElement).toBe(cancel);
     fireEvent.click(cancel);
     expect(document.activeElement).toBe(

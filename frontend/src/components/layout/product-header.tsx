@@ -5,6 +5,7 @@ import { Menu } from "lucide-react";
 import { Brand } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { ToolbarGroup } from "@/components/ui/toolbar";
 import { ProductSearch } from "./product-search";
 import {
   ProductHeaderActions,
@@ -15,6 +16,7 @@ import {
 export function ProductHeader({
   floating = false,
   inlineNavigation = false,
+  inlineActions = false,
   toolbarRef,
   pageActionsRef,
   replaceBase = false,
@@ -32,6 +34,7 @@ export function ProductHeader({
 }: {
   floating?: boolean;
   inlineNavigation?: boolean;
+  inlineActions?: boolean;
   toolbarRef?: Ref<HTMLDivElement>;
   pageActionsRef?: Ref<HTMLDivElement>;
   replaceBase?: boolean;
@@ -40,23 +43,23 @@ export function ProductHeader({
   navigationTriggerRef?: Ref<HTMLButtonElement>;
   onOpenNavigation: () => void;
 } & ProductHeaderActionsProps) {
-  const stackMobileActions = isMobile && !inlineNavigation;
   const commandSearch = search && (!search.mode || search.mode === "command");
   const navigation = (
     <div key="navigation" className="product-header-toolbar" ref={toolbarRef} />
   );
+  const PageActionGroup = inlineActions ? ToolbarGroup : ButtonGroup;
   const pageActions = (
-    <ButtonGroup
+    <PageActionGroup
       key="page-actions"
       className="product-header-page-actions"
       aria-label="页面工具"
-      orientation={null}
+      {...(inlineActions ? { separated: true } : { orientation: null })}
     >
       {commandSearch && (
         <ProductSearch search={search} hidden={!showSearch || replaceBase} />
       )}
       <div className="product-header-page-action-slot" ref={pageActionsRef} />
-    </ButtonGroup>
+    </PageActionGroup>
   );
   const common = (
     <ProductHeaderActions
@@ -72,7 +75,9 @@ export function ProductHeader({
   );
   return (
     <div
+      data-toolbar-density={inlineActions ? "navigation" : undefined}
       data-inline-navigation={inlineNavigation || undefined}
+      data-inline-actions={inlineActions || undefined}
       data-replace-base={replaceBase || undefined}
       className={floating ? "product-global-actions" : "product-header"}
       role={floating ? "group" : "banner"}
@@ -97,8 +102,10 @@ export function ProductHeader({
           </>
         ) : null}
       </div>
-      {stackMobileActions
-        ? [common, navigation, pageActions]
+      {isMobile && !inlineNavigation
+        ? inlineActions
+          ? [pageActions, common, navigation]
+          : [common, navigation, pageActions]
         : [navigation, pageActions, common]}
     </div>
   );

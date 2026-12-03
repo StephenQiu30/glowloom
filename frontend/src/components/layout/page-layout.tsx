@@ -23,6 +23,7 @@ export type PageOptions = {
   screen: Screen;
   search?: PageSearch;
   hideSearch?: boolean;
+  inlineActions?: boolean;
 };
 
 // Only the stable setter is shared with pages. Header updates do not subscribe
@@ -37,23 +38,21 @@ export function PageLayout({
   fullBleed = false,
   search,
   hideSearch = false,
-}: {
-  screen: Screen;
+  inlineActions = screen === "conversations",
+}: Omit<PageOptions, "owner"> & {
   children: ReactNode;
   fullBleed?: boolean;
-  search?: PageSearch;
-  hideSearch?: boolean;
 }) {
   const setOptions = useContext(PageOptionsContext);
   const owner = useRef(Symbol("page"));
   useIsomorphicLayoutEffect(() => {
     if (!setOptions) return;
     const id = owner.current;
-    setOptions({ owner: id, screen, search, hideSearch });
+    setOptions({ owner: id, screen, search, hideSearch, inlineActions });
     return () => {
       setOptions((current) => (current?.owner === id ? null : current));
     };
-  }, [screen, search, hideSearch, setOptions]);
+  }, [screen, search, hideSearch, inlineActions, setOptions]);
 
   return (
     <div
