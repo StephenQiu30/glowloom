@@ -1,3 +1,4 @@
+import type { DynamicSkillRegistryService } from '../modules/skill/skill-registry.service.js';
 import type { MCPClient } from '../business/mcp-client.js';
 import { McpServiceRegistry } from '../skills/mcp-registry.js';
 import { runIdentifier } from '../business/run-identity.js';
@@ -92,6 +93,7 @@ export interface SessionServiceOptions {
   mcpConfig: BusinessMcpConfig;
   mcpRegistryFile?: string;
   skills: SkillRegistry;
+  dynamicSkills?: DynamicSkillRegistryService;
   domains?: DomainRegistry;
   logger: Logger;
   leaseMs: number;
@@ -121,6 +123,26 @@ export class SessionService implements AgentApplication {
   }
 
   async listBuiltinSkills(projectId?: string) {
+    if (this.options.dynamicSkills) {
+      const entries = await this.options.dynamicSkills.catalog(
+        projectId ? { projectId } : undefined,
+      );
+      return entries.map((e) => ({
+        name: e.name,
+        title: e.title,
+        description: e.description,
+        digest: e.digest,
+        version: e.version,
+        scope: e.scope,
+        delivery_kind: e.deliveryKind,
+        entries: e.entries,
+        reasoning_effort: e.reasoningEffort,
+        source_kind: e.sourceKind,
+        ...(e.role ? { role: e.role, domain_kind: 'expert' } : {}),
+        ...(e.previewImage ? { preview_image: e.previewImage } : {}),
+        ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
+      }));
+    }
     const [methods, skills] = await Promise.all([
       this.domains.catalogEntries(projectId),
       this.options.skills.discover(),

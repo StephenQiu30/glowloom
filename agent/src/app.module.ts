@@ -1,16 +1,42 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { HttpClientModule } from './infrastructure/http/http-client.module.js';
+import { ContextModule } from './modules/context/context.module.js';
+import { DeliveryModule } from './modules/delivery/delivery.module.js';
+import { McpModule } from './modules/mcp/mcp.module.js';
+import { ReasoningModule } from './modules/reasoning/reasoning.module.js';
+import {
+  SkillModule,
+  type SkillModuleOptions,
+} from './modules/skill/skill.module.js';
+import { ToolCallingModule } from './modules/tool-calling/tool-calling.module.js';
 import {
   TransportModule,
   type TransportModuleOptions,
 } from './modules/transport/transport.module.js';
 
+export interface AppModuleOptions extends TransportModuleOptions {
+  skills?: SkillModuleOptions;
+}
+
 @Module({})
 export class AppModule {
-  static register(options: TransportModuleOptions): DynamicModule {
+  static register(options: AppModuleOptions): DynamicModule {
     return {
       module: AppModule,
-      imports: [HttpClientModule, TransportModule.register(options)],
+      imports: [
+        HttpClientModule,
+        ReasoningModule,
+        ContextModule,
+        DeliveryModule,
+        ToolCallingModule,
+        McpModule,
+        ...(options.skills ? [SkillModule.register(options.skills)] : []),
+        TransportModule.register({
+          service: options.service,
+          serviceToken: options.serviceToken,
+          healthState: options.healthState,
+        }),
+      ],
     };
   }
 }

@@ -134,12 +134,12 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
           version: skill.version ?? '',
           preview_image: skill.preview_image ?? '',
           generation_kind: skill.generation_kind ?? '',
-          scope: '',
-          delivery_kind: '',
-          entries: [],
-          role: '',
-          reasoning_effort: '',
-          source_kind: 'builtin',
+          scope: skill.scope ?? '',
+          delivery_kind: skill.delivery_kind ?? '',
+          entries: skill.entries ?? [],
+          role: skill.role ?? '',
+          reasoning_effort: skill.reasoning_effort ?? '',
+          source_kind: skill.source_kind ?? 'builtin',
         })),
       };
     } catch {

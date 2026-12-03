@@ -1,0 +1,141 @@
+import { describe, expect, it } from '@jest/globals';
+import { ContextAssemblerService } from '../src/modules/context/context-assembler.service.js';
+import { TokenBudgetService } from '../src/modules/context/token-budget.service.js';
+import { ReasoningPolicyService } from '../src/modules/reasoning/reasoning-policy.service.js';
+import { ReasoningSanitizerService } from '../src/modules/reasoning/reasoning-sanitizer.service.js';
+import { ToolPolicyService } from '../src/modules/tool-calling/tool-policy.service.js';
+
+describe('ReasoningModule, ContextModule & ToolCallingModule', () => {
+  it('maps unified reasoning effort across Anthropic, OpenAI, Google, and OpenAI-compatible providers', () => {
+    const policy = new ReasoningPolicyService();
+
+    const anthropic = policy.resolve({
+      protocol: 'anthropic',
+      effort: 'high',
+    });
+    expect(anthropic.providerOptions.anthropic).toEqual({
+      thinking: { type: 'enabled', budgetTokens: 10240 },
+    });
+
+    const openai = policy.resolve({
+      protocol: 'openai-responses',
+      effort: 'medium',
+    });
+    expect(openai.providerOptions.openai).toEqual({
+      reasoningEffort: 'medium',
+      reasoningSummary: 'auto',
+    });
+
+    const google = policy.resolve({
+      protocol: 'google',
+      effort: 'low',
+      budgetTokens: 2048,
+    });
+    expect(google.providerOptions.google).toEqual({
+      thinkingConfig: { thinkingBudget: 2048, includeThoughts: true },
+    });
+
+    const none = policy.resolve({ protocol: 'anthropic', effort: 'none' });
+    expect(none.budgetTokens).toBe(0);
+    expect(none.providerOptions).toEqual({});
+  });
+
+  it('redacts secrets for collapsible UI reasoning and strips reasoning blocks across turns', () => {
+    const sanitizer = new ReasoningSanitizerService();
+    const redacted = sanitizer.redactForUi(
+      'Check header Bearer super_secret_token_1234567890 and GLOWLOOM_AGENT_DB_DSN=postgres://x',
+    );
+    expect(redacted).not.toContain('super_secret_token_1234567890');
+    expect(redacted).not.toContain('postgres://x');
+    expect(redacted).toContain('[REDACTED]');
+
+    const stripped = sanitizer.stripReasoningFromCrossTurnHistory([
+      { role: 'user', content: '第一集戒指在哪？' },
+      { role: 'assistant', kind: 'reasoning', content: '长思考过程...' },
+      { role: 'assistant', kind: 'text', content: '戒指在书房抽屉里 [E1]' },
+    ]);
+    expect(stripped).toEqual([
+      { role: 'user', content: '第一集戒指在哪？' },
+      { role: 'assistant', content: '戒指在书房抽屉里 [E1]' },
+    ]);
+
+    const extracted = sanitizer.extractInlineThinkBlocks(
+      '<think>先查第一集</think>\n最终回答：符合设定。',
+    );
+    expect(extracted.reasoning).toEqual(['先查第一集']);
+    expect(extracted.visibleText).toBe('最终回答：符合设定。');
+  });
+
+  it('assembles 8-layer context within token budget and produces an auditable ContextManifest', () => {
+    const budget = new TokenBudgetService();
+    const sanitizer = new ReasoningSanitizerService();
+    const assembler = new ContextAssemblerService(budget, sanitizer);
+
+    const result = assembler.assemble({
+      runId: '11111111-1111-4111-8111-111111111111',
+      modelKey: 'claude-sonnet-4',
+      budget: {
+        contextWindow: 4096,
+        reservedOutputTokens: 1024,
+        reasoningBudgetTokens: 1024,
+        safetyMarginTokens: 512,
+      },
+      systemInstructions: '你是 Glowloom 短剧审稿助手。',
+      confirmedConstraints: ['保留结尾停顿', '严禁剧透第六集'],
+      preferences: ['偏好简洁表格输出'],
+      evidence: [
+        {
+          citation: 'E1',
+          title: '第1集·书房',
+          version: 'a'.repeat(64),
+          excerpt: '阿渡把铜铃锁进抽屉。',
+        },
+      ],
+      summaries: [
+        {
+          id: 'sum-1',
+          fromSeq: 1,
+          throughSeq: 6,
+          summaryText: '前6轮已确认主角造型与色调。',
+        },
+      ],
+      recentHistory: [
+        { role: 'user', content: '检查铜铃连续性' },
+        { role: 'assistant', kind: 'reasoning', content: '不应进入下轮历史' },
+        { role: 'assistant', kind: 'text', content: '已检查第1集。' },
+      ],
+      currentGoal: '核对第2集第3镜是否矛盾',
+    });
+
+    expect(result.systemPrompt).toContain('保留结尾停顿');
+    expect(result.systemPrompt).toContain('[E1]');
+    expect(result.systemPrompt).toContain('[#1-6]');
+    expect(result.history).toHaveLength(2);
+    expect(
+      result.history.some((m) => m.content.includes('不应进入下轮历史')),
+    ).toBe(false);
+    expect(result.manifest.includedEvidenceCitations).toEqual(['E1']);
+    expect(result.manifest.includedSummaryIds).toEqual(['sum-1']);
+  });
+
+  it('enforces 4-way tool intersection and blocks billable/confirmation tools from direct model calling', () => {
+    const policy = new ToolPolicyService();
+    const tools = {
+      glowloom_search_project_evidence: {
+        mcp: { _meta: { roles: ['continuity_reviewer'], effect: 'read' } },
+      },
+      glowloom_canvas_node_update: {
+        mcp: { _meta: { roles: ['production'], effect: 'write' } },
+      },
+      glowloom_operation_confirm: {
+        mcp: { _meta: { roles: ['producer'], effect: 'billable' } },
+      },
+    };
+
+    const allowed = policy.filterTools(tools, {
+      role: 'continuity_reviewer',
+      declaredTools: ['search_project_evidence', 'operation_confirm'],
+    });
+    expect(Object.keys(allowed)).toEqual(['glowloom_search_project_evidence']);
+  });
+});

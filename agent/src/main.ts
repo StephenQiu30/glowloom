@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { NestFactory } from '@nestjs/core';
 import { Transport, type MicroserviceOptions } from '@nestjs/microservices';
 import {
@@ -9,9 +9,26 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
+import { BusinessApproval } from './business/approval.js';
+import { loadConfig } from './config.js';
+import { createDatabaseBundle } from './database/connection.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
+import { PipelineRegistry } from './mastra/pipeline-engine.js';
+import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
+import { SkillParserService } from './modules/skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from './modules/skill/skill-registry.service.js';
+import type { SkillModuleOptions } from './modules/skill/skill.module.js';
 import type { HealthDrainState } from './modules/transport/http/health.controller.js';
+import { PromptRegistry } from './observability/langfuse.js';
+import { createAgentLogger } from './observability/logger.js';
+import { createAgentTeam } from './pi/team.js';
+import { createEventBus } from './sessions/event-bus.js';
+import { SessionService } from './sessions/service.js';
+import { SessionStore } from './sessions/store.js';
 import type { AgentApplication } from './sessions/types.js';
+import { DomainRegistry } from './skills/domains.js';
+import { SkillRegistry } from './skills/loader.js';
+import { connectTemporalRuns } from './temporal/runtime.js';
 
 const maxGrpcMessageBytes = 8 * 1024 * 1024;
 
@@ -55,6 +72,7 @@ export async function startAgentHybridServer(options: {
   httpHost: string;
   httpPort: number;
   grpcAddr: string;
+  skills?: SkillModuleOptions;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -62,6 +80,7 @@ export async function startAgentHybridServer(options: {
       service: options.service,
       serviceToken: options.serviceToken,
       healthState,
+      ...(options.skills ? { skills: options.skills } : {}),
     }),
     new FastifyAdapter({ logger: false }),
     { logger: false },
@@ -104,4 +123,207 @@ export async function startAgentHybridServer(options: {
       await app.close();
     },
   };
+}
+
+/**
+ * Production process entrypoint for Glowloom Agent (NestJS 11 + Fastify 5 + gRPC Hybrid).
+ */
+export async function bootstrapAgentProcess(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const config = loadConfig(env);
+  const logger = createAgentLogger(config.logLevel);
+  const prompts = new PromptRegistry(config.langfuse, logger);
+  let dbBundle: ReturnType<typeof createDatabaseBundle> | undefined;
+  let eventBus: ReturnType<typeof createEventBus> | undefined;
+  let temporal: Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
+  let service: SessionService | undefined;
+  let hybridServer: AgentHybridServer | undefined;
+  let closing: Promise<void> | undefined;
+
+  const start = async (): Promise<void> => {
+    await prompts.validateLocal();
+    const skills = new SkillRegistry(config.skillDirectories);
+    await skills.reload();
+
+    const skillParser = new SkillParserService();
+    const dynamicSkills = new DynamicSkillRegistryService({
+      localProvider: new FsSkillProvider(
+        config.skillDirectories,
+        'builtin',
+        skillParser,
+        logger,
+      ),
+      localOverride: config.skillLocalOverride,
+    });
+    const discoveredSkills = await dynamicSkills.discover();
+
+    const domains = new DomainRegistry(config.domainDirectories);
+    await domains.validate();
+    const pipelines = new PipelineRegistry(config.pipelineDirectories);
+    await pipelines.reload(skills);
+    if (closing) return;
+
+    dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
+    eventBus = createEventBus(config.redisUrl, logger);
+    const agentTeam = createAgentTeam({
+      gatewayConfig: {
+        businessOrigin: config.businessOrigin,
+        businessToken: config.businessToken,
+        defaultModel: config.defaultModel,
+        protocol: config.gatewayProtocol,
+      },
+      prompts,
+      skills,
+      pipelines,
+    });
+
+    if (config.temporal) {
+      temporal = await connectTemporalRuns(config.temporal);
+      if (closing) return;
+    }
+
+    service = new SessionService({
+      store: new SessionStore(dbBundle.db, {
+        maxModelRequests: config.maxModelRequests,
+        maxToolSteps: config.maxToolSteps,
+      }),
+      eventBus,
+      agentTeam,
+      ...(temporal
+        ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
+        : {}),
+      ...(config.mcpRegistryFile
+        ? { mcpRegistryFile: config.mcpRegistryFile }
+        : {}),
+      mcpConfig: {
+        businessOrigin: config.businessOrigin,
+        businessToken: config.businessToken,
+      },
+      skills,
+      dynamicSkills,
+      domains,
+      logger,
+      leaseMs: config.leaseMs,
+      recoveryPollMs: config.recoveryPollMs,
+      stepTimeoutMs: config.stepTimeoutMs,
+      chunkTimeoutMs: config.chunkTimeoutMs,
+    });
+
+    if (temporal) {
+      const worker = await temporal.startWorker(service);
+      void worker.done.catch((error: unknown) => {
+        logger.error(
+          { err: error instanceof Error ? error.message : String(error) },
+          'Temporal Worker stopped',
+        );
+        process.exitCode = 1;
+        onSignal();
+      });
+      if (closing) return;
+    }
+
+    hybridServer = await startAgentHybridServer({
+      service,
+      serviceToken: config.serviceToken,
+      httpHost: config.httpHost,
+      httpPort: config.httpPort,
+      grpcAddr: config.grpcAddr,
+      skills: {
+        builtinDirs: config.skillDirectories,
+        localOverride: config.skillLocalOverride,
+      },
+    });
+    if (closing) {
+      hybridServer.markDraining();
+      return;
+    }
+
+    service.startRecovery();
+    logger.info(
+      {
+        http: hybridServer.httpAddress,
+        grpc: hybridServer.grpcAddress,
+        skills: discoveredSkills.map((s) => s.name),
+        skillLocalOverride: config.skillLocalOverride,
+        pipelines: pipelines.list().map((p) => p.id),
+        langfuseEnabled: Boolean(config.langfuse),
+        temporalEnabled: Boolean(temporal),
+        redisEnabled: Boolean(config.redisUrl),
+        milvusEnabled: Boolean(config.milvus),
+      },
+      'Glowloom Agent NestJS hybrid service listening',
+    );
+  };
+
+  const close = (): Promise<void> => {
+    closing ??= (async () => {
+      logger.info('Shutting down Glowloom Agent NestJS hybrid service');
+      hybridServer?.markDraining();
+      const deadline = setTimeout(() => {
+        logger.error(
+          { code: 'shutdown_timeout' },
+          'Agent shutdown deadline exceeded',
+        );
+        process.exit(1);
+      }, 30_000);
+      try {
+        await startup.catch(() => undefined);
+        const shutdown = await Promise.allSettled([
+          hybridServer?.close(),
+          (async () => {
+            try {
+              await service?.stopRecovery();
+            } finally {
+              await temporal?.close();
+            }
+          })(),
+        ]);
+        const cleanup = await Promise.allSettled([
+          eventBus?.close(),
+          prompts.shutdown(),
+          dbBundle?.close(),
+        ]);
+        if (
+          [...shutdown, ...cleanup].some((entry) => entry.status === 'rejected')
+        ) {
+          process.exitCode = 1;
+        }
+      } finally {
+        clearTimeout(deadline);
+      }
+    })();
+    return closing;
+  };
+
+  const onSignal = (): void => {
+    void close().catch(() => {
+      process.exitCode = 1;
+    });
+  };
+
+  const startup = Promise.resolve().then(start);
+  process.on('SIGTERM', onSignal);
+  process.on('SIGINT', onSignal);
+
+  try {
+    await startup;
+  } catch (error: unknown) {
+    logger.error(
+      { err: error instanceof Error ? error.message : String(error) },
+      'Agent NestJS startup failed',
+    );
+    await close();
+    throw error;
+  }
+  if (closing) await closing;
+}
+
+const entrypoint = process.argv[1];
+const isDirectExecution =
+  entrypoint !== undefined &&
+  import.meta.url === pathToFileURL(path.resolve(entrypoint)).href;
+
+if (isDirectExecution) {
+  await bootstrapAgentProcess();
 }
