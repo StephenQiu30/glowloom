@@ -71,13 +71,7 @@ export function ConnectionFlowLayer({
       foreign = foreignRef.current,
       container = containerRef.current;
     if (!registry || !canvas || !foreign || !container) return;
-    let surface: ReturnType<typeof createConnectionFlowSurface>;
-    try {
-      surface = createConnectionFlowSurface(canvas);
-    } catch {
-      canvas.dataset.rendering = "unavailable";
-      return;
-    }
+    let surface: ReturnType<typeof createConnectionFlowSurface> | undefined;
     let frame: number | null = null,
       dirty = true,
       failed = false;
@@ -95,8 +89,10 @@ export function ConnectionFlowLayer({
         registry.entries.size === 0
       ) {
         cancel();
-        surface.clear();
-        canvas.dataset.rendering = "suspended";
+        if (canvas.dataset.rendering !== "suspended") {
+          surface?.clear();
+          canvas.dataset.rendering = "suspended";
+        }
         return;
       }
       if (frame === null) frame = requestAnimationFrame(draw);
@@ -107,16 +103,18 @@ export function ConnectionFlowLayer({
         const first = registry.entries.values().next().value;
         const matrix = first?.element.getScreenCTM();
         if (matrix && matrix.a > 0) {
+          surface ??= createConnectionFlowSurface(canvas);
           const bounds = container.getBoundingClientRect();
           const x = matrix.e - bounds.left,
             y = matrix.f - bounds.top,
             zoom = matrix.a;
-          foreign.setAttribute(
-            "transform",
-            `matrix(${1 / zoom},0,0,${1 / zoom},${-x / zoom},${-y / zoom})`,
-          );
-          foreign.setAttribute("width", String(bounds.width));
-          foreign.setAttribute("height", String(bounds.height));
+          const transform = `matrix(${1 / zoom},0,0,${1 / zoom},${-x / zoom},${-y / zoom})`;
+          if (foreign.getAttribute("transform") !== transform)
+            foreign.setAttribute("transform", transform);
+          if (foreign.getAttribute("width") !== String(bounds.width))
+            foreign.setAttribute("width", String(bounds.width));
+          if (foreign.getAttribute("height") !== String(bounds.height))
+            foreign.setAttribute("height", String(bounds.height));
           // Node dragging paints SVG paths directly between React commits.
           // Sample that same geometry so the raster trail never follows a stale curve.
           for (const entry of registry.entries.values()) {
@@ -152,12 +150,13 @@ export function ConnectionFlowLayer({
             },
             timestamp,
           );
-          canvas.dataset.rendering = "running";
+          if (canvas.dataset.rendering !== "running")
+            canvas.dataset.rendering = "running";
         }
       } catch {
         failed = true;
-        canvas.dataset.rendering = "failed";
-        surface.clear();
+        canvas.dataset.rendering = surface ? "failed" : "unavailable";
+        surface?.clear();
       }
       schedule();
     };
@@ -184,7 +183,7 @@ export function ConnectionFlowLayer({
       document.removeEventListener("visibilitychange", schedule);
       motion.removeEventListener("change", schedule);
       canvas.removeEventListener("webglcontextlost", contextLost);
-      surface.dispose();
+      surface?.dispose();
     };
   }, [registry, containerRef]);
   return (

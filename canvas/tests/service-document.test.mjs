@@ -194,3 +194,67 @@ test("graph edits after plain-text promotion retain the derived composer registr
     doc.destroy();
   }
 });
+
+test("sticky note collaborators edit one body and independent reactions, then reopen accepted bytes", () => {
+  const dto = source();
+  const node = dto.nodes[0];
+  node.node_type = "sticky_note";
+  node.node_action = "tool";
+  node.config = {
+    editor: {
+      schemaVersion: 1,
+      parameters: { mode: "MANUAL", values: { author: "编导" } },
+      document: {
+        schemaVersion: 1,
+        content: {
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "镜头" }] },
+          ],
+        },
+      },
+    },
+  };
+  const initial = createCanvasDocument(serviceSnapshot(dto));
+  const a = new Y.Doc(),
+    b = new Y.Doc(),
+    reopened = new Y.Doc();
+  try {
+    const saved = Y.encodeStateAsUpdate(initial);
+    Y.applyUpdate(a, saved);
+    Y.applyUpdate(b, saved);
+    for (const [doc, actor, text, emoji] of [
+      [a, "11111111-1111-4111-8111-111111111111", "甲", "👍"],
+      [b, "22222222-2222-4222-8222-222222222222", "乙", "🎉"],
+    ]) {
+      nodeTextBinding(doc, node.id).fragment.get(0).get(0).insert(2, text);
+      const base = readCanvasDocument(doc),
+        next = structuredClone(base);
+      next.graph.nodes[0].parameters.values["reaction:" + actor] = [emoji];
+      if (doc === a) next.graph.nodes[0].parameters.values.color = "indigo";
+      if (doc === b) next.graph.nodes[0].parameters.values.showAuthor = true;
+      applyCanvasChanges(doc, base, next);
+    }
+    Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
+    Y.applyUpdate(reopened, Y.encodeStateAsUpdate(a));
+    const note = serviceProjection(readCanvasDocument(reopened), dto).nodes[0];
+    assert.equal(note.node_type, "sticky_note");
+    assert.match(
+      note.config.editor.document.content.content[0].content[0].text,
+      /甲/,
+    );
+    assert.match(
+      note.config.editor.document.content.content[0].content[0].text,
+      /乙/,
+    );
+    assert.deepEqual(note.config.editor.parameters.values, {
+      author: "编导",
+      color: "indigo",
+      showAuthor: true,
+      "reaction:11111111-1111-4111-8111-111111111111": ["👍"],
+      "reaction:22222222-2222-4222-8222-222222222222": ["🎉"],
+    });
+  } finally {
+    for (const doc of [initial, a, b, reopened]) doc.destroy();
+  }
+});

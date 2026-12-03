@@ -9,6 +9,9 @@ export const canvasSearchTypes = [
   { type: "subject", label: "主体" },
   { type: "timeline", label: "时间线" },
   { type: "cinema_studio", label: "导演工具箱" },
+  { type: "director", label: "导演台" },
+  { type: "layer_editor", label: "图层编辑" },
+  { type: "sticky_note", label: "便签" },
   { type: "group", label: "组" },
   { type: "stack", label: "堆叠" },
   { type: "other", label: "其他" },
@@ -28,7 +31,6 @@ export function canvasSearchType(
     : "other";
 }
 export function canvasNodeTypeLabel(type: string, node?: CanvasNodeData) {
-  if (type === "director") return "导演台";
   return canvasSearchTypes.find(
     (item) => item.type === canvasSearchType(type, node),
   )!.label;

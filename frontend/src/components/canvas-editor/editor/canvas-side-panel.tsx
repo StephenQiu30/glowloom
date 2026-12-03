@@ -28,6 +28,7 @@ import {
   Image as ImageIcon,
   ListChecks,
   ListX,
+  Link2,
   PanelLeft,
   SquareCheck,
   UserRound,
@@ -42,6 +43,7 @@ import {
 import { motion } from "motion/react";
 import {
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type PointerEvent as ReactPointerEvent,
@@ -96,6 +98,9 @@ type PanelTab = "canvas" | "assets";
 
 type Props = {
   referenceAssets?: ReactNode;
+  referenceNode?: CanvasNodeData;
+  referencedByIds?: ReadonlySet<string>;
+  onClearReference?: () => void;
   navigationRef: Ref<HTMLDivElement>;
   nodes: CanvasNodeData[];
   selectedNodeIds: Set<string>;
@@ -131,6 +136,9 @@ function restoreAssetTriggerFocus() {
 
 export function CanvasSidePanel({
   referenceAssets,
+  referenceNode,
+  referencedByIds,
+  onClearReference,
   navigationRef,
   nodes,
   selectedNodeIds,
@@ -148,6 +156,7 @@ export function CanvasSidePanel({
   const panelClosing = useCanvasSidePanelStore((state) => state.panelClosing);
   const setWidth = useCanvasSidePanelStore((state) => state.setWidth);
   const [resizing, setResizing] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
 
   const startResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
@@ -184,6 +193,7 @@ export function CanvasSidePanel({
           title="收起资产管理"
           className="text-muted-foreground"
           data-canvas-side-panel-close
+          ref={closeButton}
           onClick={() => {
             closePanel();
             if (!isMobile) restoreAssetTriggerFocus();
@@ -210,6 +220,10 @@ export function CanvasSidePanel({
         className="min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden"
       >
         <CanvasNodesTab
+          key={referenceNode?.id ?? ""}
+          referenceNode={referenceNode}
+          referencedByIds={referencedByIds}
+          onClearReference={onClearReference}
           nodes={nodes}
           selectedNodeIds={selectedNodeIds}
           onFocusNode={(id) => {
@@ -243,6 +257,11 @@ export function CanvasSidePanel({
           side="left"
           className="gap-0 p-0"
           showCloseButton={false}
+          onOpenAutoFocus={(event) => {
+            if (!closeButton.current) return;
+            event.preventDefault();
+            closeButton.current.focus();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             restoreAssetTriggerFocus();
@@ -275,6 +294,18 @@ export function CanvasSidePanel({
         id={CANVAS_ASSET_PANEL_ID}
         aria-label="资产管理"
         inert={panelClosing}
+        onKeyDown={(event) => {
+          if (
+            event.key !== "Escape" ||
+            event.defaultPrevented ||
+            event.nativeEvent.isComposing ||
+            !event.currentTarget.contains(event.target as Node)
+          )
+            return;
+          event.stopPropagation();
+          closePanel();
+          restoreAssetTriggerFocus();
+        }}
         className="relative flex h-full shrink-0 flex-col overflow-hidden border-r bg-background text-foreground"
         initial={{ x: -48 }}
         animate={{ x: panelClosing ? -28 : 0 }}
@@ -323,6 +354,9 @@ function nodeAssetType(node: CanvasNodeData): NodeAssetType {
 
 function CanvasNodesTab({
   nodes,
+  referenceNode,
+  referencedByIds,
+  onClearReference,
   selectedNodeIds,
   onFocusNode,
   onPreviewNode,
@@ -346,6 +380,7 @@ function CanvasNodesTab({
     const query = keyword.trim().toLowerCase();
     return nodes.filter(
       (node) =>
+        (!referencedByIds || referencedByIds.has(node.id)) &&
         (typeFilter === "all" || nodeAssetType(node) === typeFilter) &&
         (!query ||
           [
@@ -358,10 +393,10 @@ function CanvasNodesTab({
             .toLowerCase()
             .includes(query)),
     );
-  }, [nodes, keyword, typeFilter]);
+  }, [nodes, keyword, typeFilter, referencedByIds]);
 
   const rows = useMemo(() => {
-    if (layout === "grid")
+    if (layout === "grid" || referencedByIds)
       return filtered.map((node) => ({
         node,
         grouped: false,
@@ -398,9 +433,13 @@ function CanvasNodesTab({
             }))),
       ];
     });
-  }, [collapsedGroups, filtered, layout, nodes]);
+  }, [collapsedGroups, filtered, layout, nodes, referencedByIds]);
 
-  const checkedNodes = nodes.filter((node) => checked.has(node.id));
+  const checkedNodes = nodes.filter(
+    (node) =>
+      checked.has(node.id) &&
+      (!referencedByIds || referencedByIds.has(node.id)),
+  );
   const allChecked =
     rows.length > 0 && rows.every(({ node }) => checked.has(node.id));
   function handleExport() {
@@ -415,24 +454,41 @@ function CanvasNodesTab({
   return (
     <div className="flex h-full flex-col">
       <div className="canvas-asset-tools">
-        <CanvasAssetSearch
-          label="搜索节点"
-          value={keyword}
-          onChange={setKeyword}
-          onClear={() => setKeyword("")}
-        />
+        {referenceNode ? (
+          <div className="canvas-reference-filter min-w-0 flex-1" role="status">
+            <div
+              className="truncate text-sm font-medium"
+              title={canvasNodeName(referenceNode)}
+            >
+              References to {canvasNodeName(referenceNode)}
+            </div>
+            <span className="canvas-reference-filter-chip">
+              <Link2 aria-hidden="true" />
+              查看引用该节点的资产
+            </span>
+          </div>
+        ) : (
+          <CanvasAssetSearch
+            label="搜索节点"
+            value={keyword}
+            onChange={setKeyword}
+            onClear={() => setKeyword("")}
+          />
+        )}
         <CanvasToolbarGroup appearance="plain" aria-label="画布资产工具">
-          <CanvasToolbarButton
-            aria-label="多选节点"
-            title={selectMode ? "退出多选" : "多选节点"}
-            aria-pressed={selectMode}
-            onClick={() => {
-              setSelectMode(!selectMode);
-              setChecked(new Set());
-            }}
-          >
-            <ListChecks />
-          </CanvasToolbarButton>
+          {!referenceNode && (
+            <CanvasToolbarButton
+              aria-label="多选节点"
+              title={selectMode ? "退出多选" : "多选节点"}
+              aria-pressed={selectMode}
+              onClick={() => {
+                setSelectMode(!selectMode);
+                setChecked(new Set());
+              }}
+            >
+              <ListChecks />
+            </CanvasToolbarButton>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <CanvasToolbarButton
@@ -461,7 +517,19 @@ function CanvasNodesTab({
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <CanvasAssetLayoutButton layout={layout} onChange={setLayout} />
+          {!referenceNode && (
+            <CanvasAssetLayoutButton layout={layout} onChange={setLayout} />
+          )}
+          {referenceNode && (
+            <CanvasToolbarButton
+              aria-label="清除引用筛选"
+              data-canvas-clear-reference
+              title="清除引用筛选"
+              onClick={onClearReference}
+            >
+              <X />
+            </CanvasToolbarButton>
+          )}
         </CanvasToolbarGroup>
       </div>
       <div className="canvas-asset-results">
@@ -588,7 +656,13 @@ function CanvasNodesTab({
           <ContentState
             className="min-h-24 p-3"
             icon={Search}
-            title={nodes.length ? "没有匹配的节点" : "画布暂无资产"}
+            title={
+              referenceNode
+                ? "未找到匹配节点"
+                : nodes.length
+                  ? "没有匹配的节点"
+                  : "画布暂无资产"
+            }
           />
         )}
       </div>

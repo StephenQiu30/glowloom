@@ -1,3 +1,4 @@
+import { emptyLayerBoard, withLayerBoard } from "../layers/layer-document";
 import { migrateDirectorDocument } from "../director/director-workspaces.ts";
 import { emptyDirectorConfig } from "../director/director-model.ts";
 import { emptyTimelineConfig } from "../timeline/timeline-model.ts";
@@ -46,7 +47,7 @@ export function createCanvasNode(
   const spec = getNodeSpec(type);
   const id = crypto.randomUUID();
 
-  return {
+  const node: CanvasNodeData = {
     id,
     type,
     ...(type === "timeline"
@@ -90,6 +91,9 @@ export function createCanvasNode(
     height: spec.height,
     metadata: { ...spec.metadata, ...metadata },
   };
+  return type === "layer_editor"
+    ? withLayerBoard(node, emptyLayerBoard())
+    : node;
 }
 
 export function imageMetadata(image: UploadedImage): CanvasNodeMetadata {

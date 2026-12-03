@@ -14,7 +14,11 @@ import {
   canvasThemes,
   type CanvasBackgroundMode,
 } from "../runtime/lib/theme.ts";
-import { CANVAS_GRID_SIZE, zoomAt } from "../lib/canvas-viewport.ts";
+import {
+  CANVAS_DOT_SPACING,
+  CANVAS_GRID_SIZE,
+  zoomAt,
+} from "../lib/canvas-viewport.ts";
 import { CANVAS_DRAG_THRESHOLD } from "../constants/canvas-drag.ts";
 import { canvasWheelViewport } from "../lib/canvas-wheel.ts";
 import {
@@ -700,16 +704,16 @@ function CanvasGrid({
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
   if (mode === "blank") return null;
 
-  const baseSize = (mode === "dots" ? 20 : CANVAS_GRID_SIZE) * viewport.k;
+  const baseSize =
+    (mode === "dots" ? CANVAS_DOT_SPACING : CANVAS_GRID_SIZE) * viewport.k;
   // Skip minor grid marks when zoomed out so the canvas stays legible instead of forming a moiré pattern.
   const gridSize =
     baseSize * Math.pow(2, Math.max(0, Math.ceil(Math.log2(12 / baseSize))));
   const x = viewport.x % gridSize;
   const y = viewport.y % gridSize;
-  const dotSize = 0.65;
   const backgroundImage =
     mode === "dots"
-      ? `radial-gradient(circle at 0.5px 0.5px, ${theme.canvas.dot} ${dotSize}px, transparent ${dotSize + 0.2}px)`
+      ? "var(--canvas-dot-pattern)"
       : `linear-gradient(${theme.canvas.line} 1px, transparent 1px), linear-gradient(90deg, ${theme.canvas.line} 1px, transparent 1px)`;
 
   return (
@@ -717,7 +721,7 @@ function CanvasGrid({
       className="pointer-events-none absolute inset-0"
       style={{
         backgroundImage,
-        opacity: mode === "dots" ? 0.6 : 0.4,
+        opacity: mode === "dots" ? 1 : 0.4,
         backgroundSize: `${gridSize}px ${gridSize}px`,
         backgroundPosition: `${x}px ${y}px`,
       }}

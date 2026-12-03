@@ -64,6 +64,7 @@ export function ConversationWorkspace({
   embedded = false,
   panel = false,
   panelEmptyMessage,
+  panelWelcome,
   compactEntry = false,
   initialSkillsOpen = false,
   homeGeneration = false,
@@ -85,8 +86,9 @@ export function ConversationWorkspace({
   textReference?: DraftTextReference;
   useReplyLabel?: string;
   embedded?: boolean;
-  panel?: boolean;
+  panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
+  panelWelcome?: ReactNode;
   compactEntry?: boolean | "landing";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
@@ -360,7 +362,9 @@ export function ConversationWorkspace({
       ) : c.historyLoading ? (
         <ConversationMessageSkeleton className="mx-auto w-full max-w-[800px] flex-1 px-4 py-6" />
       ) : !embedded ? (
-        panel && panelEmptyMessage === null ? (
+        panel && authorized && panelWelcome ? (
+          panelWelcome
+        ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized && panelEmptyMessage ? (
           <p className="flex-1 px-3 py-2 text-sm text-muted-foreground">

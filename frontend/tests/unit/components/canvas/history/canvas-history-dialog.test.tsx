@@ -13,21 +13,6 @@ import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
 
 jest.doMock("@/api/operations", () => ({ listProjectOperations: mockFn() }));
 
-jest.doMock("@/components/feedback/feedback-toast", () => ({
-  FeedbackToast: ({
-    message,
-    action,
-  }: {
-    message: string;
-    action: { label: string; onClick: () => void };
-  }) => (
-    <div role="alert">
-      {message}
-      <button onClick={action.onClick}>{action.label}</button>
-    </div>
-  ),
-}));
-
 jest.doMock("@/components/media/project-media", () => ({
   ProjectMediaPreview: () => <span>图片预览</span>,
 }));
@@ -104,4 +89,7 @@ it("读取失败不冒充空态，重试成功后显示空态", async () => {
   expect(screen.queryByText("暂无生成历史")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
   expect(await screen.findByText("暂无生成历史")).toBeTruthy();
+  expect(
+    screen.queryByRole("combobox", { name: "画布生成历史每页数量" }),
+  ).toBeNull();
 });

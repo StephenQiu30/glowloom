@@ -486,7 +486,7 @@ export function CanvasNodeHoverToolbar({
         ref={measureToolbar}
         role="toolbar"
         aria-label="节点工具栏"
-        className="shadow-overlay absolute z-[70] w-max -translate-x-1/2 -translate-y-full flex-wrap items-center overflow-visible rounded-xl border text-sm"
+        className="canvas-node-actions shadow-overlay absolute z-[70] w-max -translate-x-1/2 -translate-y-full flex-wrap items-center overflow-visible rounded-xl border text-sm"
         style={{
           left,
           top,

@@ -282,3 +282,26 @@ it("文档保持原件下载入口，并在授权退休时取消下载", async (
   expect(save).not.toHaveBeenCalled();
   expect(click).not.toHaveBeenCalled();
 });
+
+it("图层预览拒绝已变动的图片版本，重新选定当前版本后显示", async () => {
+  const current = receipt();
+  api.preview.mockResolvedValue({
+    ...current,
+    asset: { ...current.asset, kind: "image", revision: 3 },
+  });
+  const pinned = (revision: number) => (
+    <ProjectMediaPreview
+      projectID="project"
+      id="asset"
+      kind="image"
+      revision={revision}
+    />
+  );
+  const view = render(pinned(2));
+  await screen.findByTitle("预览暂时不可用");
+  expect(screen.queryByRole("img", { name: "素材预览" })).toBeNull();
+  view.rerender(pinned(3));
+  expect(
+    (await screen.findByRole("img", { name: "素材预览" })).getAttribute("src"),
+  ).toBe(url);
+});

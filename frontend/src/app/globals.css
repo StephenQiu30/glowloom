@@ -101,10 +101,13 @@
   --workspace-muted-foreground: var(--muted-foreground);
   --workspace-subtle-foreground: var(--subtle-foreground);
   /* REQ-JC-007: measured canvas surfaces, independent of ordinary page surfaces. */
+  --canvas-ui-font:
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
   --canvas-reference-background: #0d0d0d;
   --canvas-reference-toolbar: #202022;
   --canvas-reference-text-start: #222222;
   --canvas-reference-text-end: #141414;
+  --canvas-reference-text-fill: #161616;
   --canvas-reference-foreground: #ffffff;
   --canvas-text-cyan: #00cae0;
   --canvas-text-blue: #6d7cff;

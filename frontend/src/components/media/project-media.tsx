@@ -21,6 +21,7 @@ type PreviewProps = {
   projectID: string;
   id: string;
   kind?: string;
+  revision?: number;
   large?: boolean;
   fit?: "contain" | "cover";
   interactive?: boolean;
@@ -33,7 +34,12 @@ export function ProjectMediaPreview({
 }: PreviewProps & {
   owner?: { context: RequestContext; signal: AbortSignal };
 }) {
-  const key = JSON.stringify([props.projectID, props.id, props.kind]);
+  const key = JSON.stringify([
+    props.projectID,
+    props.id,
+    props.kind,
+    props.revision,
+  ]);
   return owner ? (
     <AuthorizedProjectMedia key={key} {...props} {...owner} />
   ) : (
@@ -127,6 +133,7 @@ function PlayableProjectPreview({
   projectID,
   id,
   kind = "image",
+  revision,
   large = false,
   fit = large ? "contain" : "cover",
   interactive = large,
@@ -140,6 +147,7 @@ function PlayableProjectPreview({
     id,
     {
       allowDevelopmentURL: true,
+      expected: revision === undefined ? undefined : { kind, revision },
       signal,
     },
   );

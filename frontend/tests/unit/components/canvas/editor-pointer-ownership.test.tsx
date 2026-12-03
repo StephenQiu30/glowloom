@@ -14,6 +14,7 @@ import { mockFn } from "../../../test-mocks";
 
 jest.doMock("next/navigation", () => ({
   useRouter: () => ({ push: mockFn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 const { CanvasProviders } =
@@ -33,7 +34,11 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
+function renderEditor(
+  nodes: CanvasEditorState["nodes"] = [],
+  frozen = false,
+  connections: CanvasEditorState["connections"] = [],
+) {
   const onChange =
     jest.fn<
       (
@@ -46,17 +51,22 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   const admit = mockFn(() => true);
   const initialState: CanvasEditorState = {
     nodes,
-    connections: [],
+    connections,
     backgroundMode: "dots",
     showImageInfo: false,
     viewport: { x: 0, y: 0, k: 1 },
   };
-  const workspace = (state: CanvasEditorState, readOnly: boolean) => (
+  const workspace = (
+    state: CanvasEditorState,
+    readOnly: boolean,
+    viewStateKey?: string,
+  ) => (
     <TooltipProvider>
       <CanvasProviders>
         <CanvasPage
           documentIntegration={{
             initialState: state,
+            viewStateKey,
             mediaEnabled: false,
             canNavigate: true,
             frozen: readOnly,
@@ -83,7 +93,11 @@ function renderEditor(nodes: CanvasEditorState["nodes"] = [], frozen = false) {
   const replaceDocument = (
     next: CanvasEditorState["nodes"],
     readOnly = frozen,
-  ) => view.rerender(workspace({ ...initialState, nodes: next }, readOnly));
+    viewStateKey?: string,
+  ) =>
+    view.rerender(
+      workspace({ ...initialState, nodes: next }, readOnly, viewStateKey),
+    );
   const surface = screen.getByLabelText("创作画布");
   expect(onChange).toHaveBeenLastCalledWith(expect.anything(), true);
   return { admit, onChange, surface, onCursor, replaceDocument };
@@ -1046,4 +1060,54 @@ it("ignores the native click and double-click from a canceled press, then permit
   fireEvent.click(body, { detail: 2 });
   expect(fireEvent.doubleClick(body, { detail: 2 })).toBe(true);
   expect(status()).toContain("正在编辑");
+});
+
+it("opens referencing canvas assets by outgoing edges, clears selection, and scopes the filter to its document", async () => {
+  const nodes = ["来源", "目标一", "目标二", "上游"].map((title, index) => ({
+    id: String(index),
+    title,
+    type: "text",
+    position: { x: index * 5, y: 0 },
+    width: 320,
+    height: 320,
+  }));
+  const edges = [
+    [0, 1],
+    [0, 2],
+    [0, 1],
+    [3, 0],
+  ].map(([from, to], index) => ({
+    id: String(index),
+    fromNodeId: String(from),
+    toNodeId: String(to),
+  }));
+  const { surface, replaceDocument } = renderEditor(nodes, true, edges);
+  function inspect(id: string) {
+    fireEvent.contextMenu(
+      surface.querySelector(`[data-node-id="${id}"] .canvas-node-body`)!,
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "查看引用节点" }));
+  }
+  inspect("0");
+  expect(await screen.findByText("References to 来源")).toBeTruthy();
+  expect(surface.querySelector("[data-node-selected=true]")).toBeNull();
+  expect(
+    screen.getByRole("tab", { name: "画布资产" }).getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(
+    screen.getAllByRole("button", { name: /^定位节点：目标/ }),
+  ).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /^定位节点：上游/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "清除引用筛选" }));
+  expect(screen.getAllByRole("button", { name: /^定位节点：/ })).toHaveLength(
+    4,
+  );
+  inspect("1");
+  expect(await screen.findByText("未找到匹配节点")).toBeTruthy();
+  replaceDocument(nodes, true, "another-canvas-with-the-same-node-ids");
+  expect(screen.queryByText("References to 目标一")).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^定位节点：/ })).toHaveLength(
+    4,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "收起资产管理" }));
 });

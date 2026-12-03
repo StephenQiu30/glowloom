@@ -99,7 +99,7 @@ export function ConversationComposer({
   projectSetting?: ReactNode;
   welcome?: boolean;
   compactEntry?: boolean | "landing";
-  panel?: boolean;
+  panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
   textReference?: DraftTextReference;
@@ -350,13 +350,15 @@ export function ConversationComposer({
             placeholder={
               textReference
                 ? "输入想法，或用 @ 引用素材"
-                : panel
-                  ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                  : compactEntry
-                    ? "输入想法、剧本或上传参考"
-                    : homeGeneration
-                      ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
-                      : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                : panel === "canvas"
+                  ? "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                  : panel
+                    ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                    : compactEntry
+                      ? "输入想法、剧本或上传参考"
+                      : homeGeneration
+                        ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
+                        : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
             }
             placeholderContent={
               inlineReferences &&

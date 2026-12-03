@@ -1,8 +1,12 @@
 "use client";
+import { Maximize2, Minimize2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -85,6 +89,30 @@ export function CanvasGenerationPanel({
   );
   const empty = useMemo(() => emptyPromptDraft(), []);
   const [recoveryError, setRecoveryError] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    function onEscape(event: KeyboardEvent) {
+      if (
+        event.key !== "Escape" ||
+        isImeComposing(event) ||
+        !(event.target instanceof Element) ||
+        !panel.current?.contains(event.target) ||
+        panel.current.querySelector(
+          '[aria-expanded="true"]:not([data-generator-expand])',
+        )
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      setExpanded(false);
+      expandButton.current?.focus({ preventScroll: true });
+    }
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [expanded]);
   const retained = view.inputDrafts[nodeID];
   const editor = useRef<ComposerSession | null>(null);
   const motionButton = useRef<HTMLButtonElement>(null);
@@ -272,7 +300,9 @@ export function CanvasGenerationPanel({
   };
   return (
     <div
+      ref={panel}
       className="canvas-formal-generator"
+      data-expanded={expanded || undefined}
       data-capability={capability}
       data-canvas-no-zoom
       data-canvas-shortcuts-ignore
@@ -315,6 +345,27 @@ export function CanvasGenerationPanel({
           source: { canvas_id: canvasID, node_id: nodeID },
         }}
         presentation="canvas"
+        headerActions={
+          <Button
+            ref={expandButton}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            data-generator-expand
+            aria-expanded={expanded}
+            aria-label={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
+            title={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
+            onClick={() => {
+              setExpanded(!expanded);
+              if (!expanded)
+                editor.current?.editor.commands.focus(undefined, {
+                  scrollIntoView: false,
+                });
+            }}
+          >
+            {expanded ? <Minimize2 /> : <Maximize2 />}
+          </Button>
+        }
         reviewQuote={isShotVideo(node, view.dto?.kind)}
         onOperationReady={operationReady}
         canvasToolbar={

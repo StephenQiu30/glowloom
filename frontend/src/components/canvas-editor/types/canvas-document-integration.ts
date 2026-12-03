@@ -16,6 +16,7 @@ export type BeginCanvasImageDerivation = (
 
 export type CanvasDocumentIntegration = {
   initialNodeID?: string;
+  noteActor?: import("../lib/canvas-sticky-note.ts").NoteActor;
   presenceOverlay?: ReactNode;
   onOpenAssistant?: (nodeIDs: string[]) => void;
   assistantOpen?: boolean;
@@ -27,7 +28,11 @@ export type CanvasDocumentIntegration = {
   mediaEnabled?: boolean;
   renderReferenceAssets?: (refreshKey: number) => ReactNode;
   textBinding?: (nodeId: string) => NodeTextBinding | undefined;
-  renderToolNode?: (nodeId: string, type: string) => ReactNode;
+  renderToolNode?: (
+    nodeId: string,
+    type: string,
+    selected: boolean,
+  ) => ReactNode;
   renderGenerationPanel?: (
     nodeId: string,
     onSubmitted: () => void,

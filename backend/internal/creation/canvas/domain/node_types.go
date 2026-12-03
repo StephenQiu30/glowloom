@@ -3,6 +3,7 @@ package domain
 // Node types are persisted wire values shared by canvas projections and their
 // business consumers. Keep them stable when adding new node behavior.
 const (
+	NodeTypeStickyNote      = "sticky_note"
 	NodeTypeText            = "text"
 	NodeTypeGroup           = "group"
 	NodeTypeConfig          = "config"

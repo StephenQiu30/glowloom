@@ -88,9 +88,15 @@ const nodes = [
   "custom:node",
 ].map((type) => make(type));
 it("keeps source cinema_studio distinct from external director and counts every node once", () => {
-  const state = searchCanvasNodes(nodes, "", "all");
+  const state = searchCanvasNodes(
+    [...nodes, make("layer_editor"), make("sticky_note")],
+    "",
+    "all",
+  );
   expect(state.counts).toEqual({
-    all: 9,
+    all: 11,
+    layer_editor: 1,
+    sticky_note: 1,
     image: 1,
     video: 1,
     audio: 1,
@@ -98,9 +104,10 @@ it("keeps source cinema_studio distinct from external director and counts every 
     subject: 1,
     timeline: 1,
     cinema_studio: 0,
+    director: 1,
     group: 1,
     stack: 0,
-    other: 2,
+    other: 1,
   });
   expect(
     searchCanvasNodes([make("image_generation")], "", "image").counts.image,
@@ -148,7 +155,8 @@ it("shows live counts, names and type, filters and clears, then locates the exac
   expect(
     screen.getByRole("tab", { name: "导演工具箱，0 个节点" }),
   ).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "其他，2 个节点" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "导演台，1 个节点" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "其他，1 个节点" })).toBeTruthy();
   expect(
     within(dialog).getByRole("tab", { name: "主体，1 个节点" }),
   ).toBeTruthy();

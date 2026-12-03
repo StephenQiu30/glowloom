@@ -11,8 +11,6 @@ import {
   generationStatusLabel,
   requireTask,
 } from "@/components/generation/contracts";
-import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { ContentState } from "@/components/layout/content-state";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,9 +42,11 @@ type Locate = (nodeID: string) => void;
 
 export function CanvasHistoryDialog({
   children,
+  onUsage,
   onLocate,
 }: {
   children: ReactNode;
+  onUsage?: () => void;
   onLocate?: Locate;
 }) {
   const [open, setOpen] = useState(false);
@@ -55,10 +55,12 @@ export function CanvasHistoryDialog({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
-        align="end"
-        sideOffset={8}
+        align="center"
+        sideOffset={12}
+        collisionPadding={12}
         aria-label="生成历史"
-        className="w-sm max-w-[calc(100dvw-2rem)] p-3"
+        className="canvas-header-popup w-80 gap-0 p-0"
+        data-canvas-wheel-scroll
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
       >
@@ -68,6 +70,13 @@ export function CanvasHistoryDialog({
               key={context.projectId + context.canvasId}
               projectID={context.projectId}
               canvasID={String(context.canvasId)}
+              onUsage={
+                onUsage &&
+                (() => {
+                  setOpen(false);
+                  onUsage();
+                })
+              }
               onLocate={
                 onLocate &&
                 ((id) => {
@@ -77,7 +86,9 @@ export function CanvasHistoryDialog({
               }
             />
           ) : (
-            <FeedbackToast message="无法读取生成历史" />
+            <p role="alert" className="py-4 text-center text-muted-foreground">
+              无法读取生成历史
+            </p>
           ))}
       </PopoverContent>
     </Popover>
@@ -86,25 +97,42 @@ export function CanvasHistoryDialog({
 function History({
   projectID,
   canvasID,
+  onUsage,
   onLocate,
 }: {
   projectID: string;
   canvasID: string;
+  onUsage?: () => void;
   onLocate?: Locate;
 }) {
   const [category, setCategory] = useState<Category>("all");
   return (
     <>
-      <h2 className="mb-2 text-sm font-medium">生成历史</h2>
-      <Tabs value={category} onValueChange={(v) => setCategory(v as Category)}>
-        <TabsList aria-label="生成历史类型">
+      <header className="mx-4 mt-4 flex h-9 items-center justify-between">
+        <h2 className="text-sm font-medium">生成历史</h2>
+        {onUsage && (
+          <Button onClick={onUsage} variant="ghost" size="sm">
+            积分明细
+          </Button>
+        )}
+      </header>
+      <Tabs
+        className="mt-1 gap-3"
+        value={category}
+        onValueChange={(v) => setCategory(v as Category)}
+      >
+        <TabsList
+          variant="line"
+          aria-label="生成历史类型"
+          className="canvas-history-tabs"
+        >
           {(Object.keys(categories) as Category[]).map((k) => (
             <TabsTrigger key={k} value={k}>
               {categories[k]}
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value={category}>
+        <TabsContent value={category} className="mx-4 mb-4">
           <HistoryList
             key={category}
             {...{ projectID, canvasID, category, onLocate }}
@@ -193,14 +221,32 @@ function HistoryList({
       data-canvas-wheel-scroll
     >
       {query.error && (
-        <FeedbackToast
-          message="生成历史暂时无法读取"
-          action={{ label: "重新读取", onClick: () => void query.mutate() }}
-        />
+        <div
+          role="alert"
+          className="flex items-center justify-center gap-2 py-4 text-muted-foreground"
+        >
+          生成历史暂时无法读取
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void query.mutate()}
+          >
+            重新读取
+          </Button>
+        </div>
       )}
-      {query.isLoading && <ContentState state="loading" title="正在读取历史" />}
+      {query.isLoading && (
+        <p
+          role="status"
+          className="grid min-h-[91px] place-items-center text-center text-muted-foreground"
+        >
+          正在读取历史
+        </p>
+      )}
       {!query.isLoading && !query.error && !items.length && (
-        <ContentState title="暂无生成历史" />
+        <p className="grid min-h-[91px] place-items-center text-center text-muted-foreground">
+          暂无生成历史
+        </p>
       )}
       <ul aria-label="生成记录" className="divide-y divide-border">
         {items.map((item) => (
@@ -213,12 +259,14 @@ function HistoryList({
           </li>
         ))}
       </ul>
-      <PageSizeSelect
-        label="画布生成历史每页数量"
-        value={pageSize}
-        disabled={query.isValidating}
-        onChange={setPageSize}
-      />
+      {items.length > 0 && (
+        <PageSizeSelect
+          label="画布生成历史每页数量"
+          value={pageSize}
+          disabled={query.isValidating}
+          onChange={setPageSize}
+        />
+      )}
       {query.data?.at(-1)?.next_cursor && (
         <Button
           variant="ghost"

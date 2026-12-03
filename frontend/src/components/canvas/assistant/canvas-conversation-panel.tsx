@@ -1,13 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { History, X } from "lucide-react";
-import { ConversationWorkspace } from "@/components/conversations/conversation-workspace";
+import {
+  GripHorizontal,
+  Minimize2,
+  PanelsTopLeft,
+  PictureInPicture2,
+  MessageSquarePlus,
+  Scan,
+  X,
+} from "lucide-react";
+import { CanvasConversationMenu } from "./canvas-conversation-menu";
+import { canvasConversationStarters } from "./assistant-skills";
+import { useConversationWindow } from "./canvas-conversation-window";
+import "./canvas-conversation.css";
+import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
+import {
+  ConversationWorkspace,
+  type ConversationWorkspaceHandle,
+} from "@/components/conversations/conversation-workspace";
 import Link from "next/link";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { FeedbackAlert } from "@/components/feedback/feedback-alert";
 import { Button } from "@/components/ui/button";
 import { readErrorMessage } from "@/lib/read-error";
@@ -16,17 +35,11 @@ import {
   type CanvasConversationScope,
 } from "./canvas-conversation";
 
-const minPanelWidth = 320;
-const maxPanelWidth = 460;
-
-function clampPanelWidth(width: number) {
-  return Math.round(Math.max(minPanelWidth, Math.min(maxPanelWidth, width)));
-}
-
 export function CanvasConversationPanel({
   actorID,
   initialSession,
   selection,
+  selectedNodeTitle,
   onClearSelection,
   sourceConversationHref,
   scopeID,
@@ -41,6 +54,7 @@ export function CanvasConversationPanel({
 }: CanvasConversationScope & {
   initialSession?: string;
   selection?: import("@/components/conversations/use-conversation").CanvasSelection;
+  selectedNodeTitle?: string;
   onClearSelection?: () => void;
   sourceConversationHref?: string;
   writable: boolean;
@@ -59,7 +73,14 @@ export function CanvasConversationPanel({
       ? edit?.field
       : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
-  const [session, setSession] = useState<string | null>();
+  const panel = useRef<HTMLElement>(null);
+  const composer = useRef<ConversationWorkspaceHandle>(null);
+  const windowState = useConversationWindow(panel, onWidthChange);
+  const [session, setSession] = useState<string | null | undefined>(
+    initialSession,
+  );
+  const [sessionTitle, setSessionTitle] = useState<string>();
+  const [locked, setLocked] = useState(false);
   const [sessionError, setSessionError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -84,8 +105,76 @@ export function CanvasConversationPanel({
     if (open) heading.current?.focus();
   }, [open]);
 
+  const selectionControls = selection && (
+    <div
+      className="canvas-conversation-selection"
+      role="group"
+      aria-label="画布选区"
+    >
+      <span className="canvas-selection-chip">
+        <Scan aria-hidden="true" />
+        <span className="truncate" title={selectedNodeTitle}>
+          {selection.node_ids.length === 1 && selectedNodeTitle
+            ? selectedNodeTitle
+            : `已选 ${selection.node_ids.length} 个节点`}
+        </span>
+        {onClearSelection && (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label="清除选区"
+            title="清除选区"
+            onClick={() => {
+              onClearSelection();
+              if (writable && session !== undefined)
+                composer.current?.focusPrompt();
+              else heading.current?.focus();
+            }}
+          >
+            <X />
+          </Button>
+        )}
+      </span>
+      {selection.node_ids.length === 1 && writable && (
+        <Select
+          value={field ?? "review"}
+          onValueChange={(value) => {
+            setEdit(
+              value === "framing" || value === "dialogue"
+                ? { field: value, selection }
+                : undefined,
+            );
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="选区任务">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent
+            position="popper"
+            align="start"
+            collisionPadding={12}
+            data-canvas-shortcuts-ignore
+          >
+            <SelectItem value="review">审阅节点</SelectItem>
+            <SelectItem value="framing">修改分镜景别</SelectItem>
+            <SelectItem value="dialogue">修改分镜对白</SelectItem>
+          </SelectContent>
+        </Select>
+      )}
+      {selection.node_ids.length > 32 && (
+        <p role="status" className="basis-full text-xs text-muted-foreground">
+          每次最多审阅 32 个节点，请缩小选区。
+        </p>
+      )}
+    </div>
+  );
+
   return (
     <section
+      ref={panel}
+      style={windowState.style}
+      data-window-mode={windowState.floating ? "floating" : "docked"}
+      data-canvas-shortcuts-ignore
       id="canvas-conversation-panel"
       hidden={!open}
       aria-labelledby="canvas-conversation-heading"
@@ -103,117 +192,120 @@ export function CanvasConversationPanel({
         onClose();
       }}
     >
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-label="调整对话宽度"
-        aria-orientation="vertical"
-        aria-controls="canvas-conversation-panel"
-        aria-valuemin={minPanelWidth}
-        aria-valuemax={maxPanelWidth}
-        aria-valuenow={width}
-        aria-valuetext={`${width} 像素`}
-        className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none focus-visible:bg-ring focus-visible:outline-none md:block"
-        onKeyDown={(event) => {
-          const delta =
-            event.key === "ArrowLeft"
-              ? 20
-              : event.key === "ArrowRight"
-                ? -20
-                : 0;
-          if (!delta) return;
-          event.preventDefault();
-          onWidthChange(clampPanelWidth(width + delta));
-        }}
-        onPointerDown={(event) => {
-          if (event.button === 0)
-            event.currentTarget.setPointerCapture(event.pointerId);
-        }}
-        onPointerMove={(event) => {
-          const panel = event.currentTarget.parentElement;
-          if (panel && event.currentTarget.hasPointerCapture(event.pointerId))
-            onWidthChange(
-              clampPanelWidth(
-                panel.getBoundingClientRect().right - event.clientX,
-              ),
-            );
-        }}
+      <ConversationResizeHandle
+        controls="canvas-conversation-panel"
+        width={Math.min(width, windowState.maxWidth)}
+        min={320}
+        max={windowState.maxWidth}
+        step={20}
+        onWidthChange={onWidthChange}
       />
       <div className="flex h-full min-h-0 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 px-4">
+        <header className="canvas-conversation-heading">
           <h2
             id="canvas-conversation-heading"
             ref={heading}
             tabIndex={-1}
-            className="min-w-0 truncate text-sm font-medium outline-none"
+            className="sr-only"
           >
             AI 对话
           </h2>
-          <div className="flex gap-2">
+          <CanvasConversationMenu
+            actorID={actorID}
+            canvasID={canvasID}
+            projectID={projectID}
+            scopeID={scopeID}
+            title={sessionTitle || "新会话"}
+            sessionID={session}
+            locked={locked || (session === undefined && !sessionError)}
+            onChoose={setSession}
+            onOpenLegacy={onOpenLegacy}
+          />
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <Button
               variant="ghost"
               size="icon-sm"
-              className="max-lg:size-11"
-              aria-label="旧助手历史"
-              title="旧助手历史"
-              onClick={onOpenLegacy}
+              aria-label="新建会话"
+              disabled={!session || locked || !writable}
+              title={!session ? "仅支持新建一个空会话" : "新建会话"}
+              onClick={() => {
+                setSession(null);
+                setSessionTitle(undefined);
+              }}
             >
-              <History />
+              <MessageSquarePlus />
             </Button>
             <Button
               variant="ghost"
               size="icon-sm"
-              className="max-lg:size-11"
+              className="max-md:hidden"
+              aria-label={windowState.floating ? "固定到侧边栏" : "切换到浮窗"}
+              title={windowState.floating ? "固定到侧边栏" : "切换到浮窗"}
+              onClick={() => windowState.setFloating(!windowState.floating)}
+            >
+              {windowState.floating ? <PanelsTopLeft /> : <PictureInPicture2 />}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
               aria-label="收起 AI 对话"
+              title="收起"
               onClick={onClose}
             >
-              <X />
+              <Minimize2 />
             </Button>
           </div>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-          {selection && (
-            <div className="flex items-center justify-between gap-2 text-sm">
-              <span>
-                {selection.node_ids.length > 32
-                  ? "每次最多审阅 32 个节点，请缩小选区。"
-                  : `审阅已选 ${selection.node_ids.length} 个节点`}
-              </span>
-              {selection.node_ids.length === 1 && writable && (
-                <NativeSelect
-                  aria-label="选区任务"
-                  value={field ?? "review"}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setEdit(
-                      value === "framing" || value === "dialogue"
-                        ? { field: value, selection }
-                        : undefined,
-                    );
-                  }}
-                >
-                  <NativeSelectOption value="review">
-                    审阅节点
-                  </NativeSelectOption>
-                  <NativeSelectOption value="framing">
-                    修改分镜景别
-                  </NativeSelectOption>
-                  <NativeSelectOption value="dialogue">
-                    修改分镜对白
-                  </NativeSelectOption>
-                </NativeSelect>
-              )}
-              <Button size="sm" variant="ghost" onClick={onClearSelection}>
-                清除选区
-              </Button>
-            </div>
-          )}
+        {windowState.floating && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="canvas-window-move"
+              aria-label="移动对话浮窗"
+              title="拖动或使用方向键移动"
+              {...windowState.handle("move")}
+            >
+              <GripHorizontal aria-hidden="true" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="canvas-window-height"
+              data-edge="top"
+              aria-label="调整浮窗高度"
+              title="拖动或使用上下键调整高度"
+              {...windowState.handle("top")}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="canvas-window-height"
+              data-edge="bottom"
+              aria-label="从底部调整浮窗高度"
+              {...windowState.handle("bottom")}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="canvas-window-right"
+              aria-label="从右侧调整浮窗宽度"
+              {...windowState.handle("right")}
+            />
+          </>
+        )}
+        <div className="canvas-conversation-body">
+          {(!writable || session === undefined) && selectionControls}
           {sourceConversationHref && (
             <Button asChild variant="outline" className="mb-2">
               <Link href={sourceConversationHref}>查看发起空间的原对话</Link>
             </Button>
           )}
-          {!initialSession && session === undefined ? (
+          {session === undefined ? (
             sessionError ? (
               <FeedbackAlert
                 tone="error"
@@ -239,10 +331,15 @@ export function CanvasConversationPanel({
             )
           ) : (
             <ConversationWorkspace
+              ref={composer}
+              onLock={setLocked}
+              headerActions={selectionControls}
+              onSessionTitleChange={setSessionTitle}
+              onAccepted={(id) => setSession(id)}
               ownerKey={`${actorID}/${scopeID}`}
               projectID={projectID}
               canvasID={canvasID}
-              sessionID={initialSession ?? session ?? undefined}
+              sessionID={session ?? undefined}
               enabled={!selection || selection.node_ids.length <= 32}
               requiredPackage={
                 field
@@ -254,11 +351,39 @@ export function CanvasConversationPanel({
               canvasSelection={selection}
               shotField={field}
               writable={writable}
-              panel
+              panel="canvas"
               compactEntry
               panelEmptyMessage={null}
+              panelWelcome={
+                <div className="canvas-conversation-welcome">
+                  <h3>探索更多专业创作模式</h3>
+                  <div role="group" aria-label="专业创作模式">
+                    {canvasConversationStarters.map((item) => (
+                      <Button
+                        key={item.id}
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        disabled={locked}
+                        onClick={() => {
+                          if (composer.current?.appendText(item.description))
+                            composer.current.focusPrompt();
+                        }}
+                      >
+                        <span aria-hidden="true">/</span>
+                        {item.title}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              }
               onChooseProject={() => {}}
             />
+          )}
+          {session !== undefined && writable && (
+            <small className="canvas-conversation-attribution">
+              以上内容由 AI 生成
+            </small>
           )}
         </div>
       </div>

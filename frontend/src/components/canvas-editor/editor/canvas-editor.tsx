@@ -16,6 +16,11 @@ import {
 import { layoutCanvasSelection } from "../lib/canvas-selection-layout.ts";
 import { CanvasTextActions } from "../nodes/canvas-text-actions.tsx";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
+import {
+  changeStickyNote,
+  stickyNoteType,
+  type NoteSetting,
+} from "../lib/canvas-sticky-note.ts";
 import { canvasConnectionHandles } from "../constants/canvas-input-ports.ts";
 import { hasCanvasOverlay, isCanvasShortcut } from "../lib/canvas-keyboard.ts";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
@@ -128,7 +133,10 @@ import {
   AssetPickerModal,
   type InsertAssetPayload,
 } from "@/components/canvas/runtime/components/assets/picker/asset-picker-modal";
-import { downloadCanvasOriginal } from "@/components/canvas/lib/canvas-original-download";
+import {
+  canvasOriginalFile,
+  downloadCanvasOriginal,
+} from "@/components/canvas/lib/canvas-original-download";
 import { useTransferAbort } from "@/components/canvas/runtime/components/assets/hooks/use-transfer-abort";
 import { CanvasConfigComposer } from "../parameters/canvas-config-composer.tsx";
 import { CanvasConfigNodePanel } from "../nodes/canvas-config-node-panel.tsx";
@@ -184,6 +192,7 @@ import {
   type CanvasColorTag,
 } from "../lib/canvas-color-tags.ts";
 import { CanvasSidePanel } from "./canvas-side-panel.tsx";
+import { useCanvasSidePanelStore } from "../store/use-canvas-side-panel-store.ts";
 import { CanvasToolbar } from "../controls/canvas-toolbar.tsx";
 import {
   buildCanvasSpatialIndex,
@@ -264,7 +273,12 @@ import {
   captureVideoFrame,
   type VideoFramePosition,
 } from "../lib/canvas-video-frame.ts";
-import { canvasPoint, fitCanvasNodes, zoomAt } from "../lib/canvas-viewport.ts";
+import {
+  CANVAS_ZOOM_STEP,
+  canvasPoint,
+  fitCanvasNodes,
+  zoomAt,
+} from "../lib/canvas-viewport.ts";
 import {
   getNodeDefinition,
   getNodeResizeRatio,
@@ -685,6 +699,17 @@ function InfiniteCanvasPage({
     useState<PendingConnectionCreate | null>(null);
   const [mouseWorld, setMouseWorld] = useState<Position>({ x: 0, y: 0 });
   const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
+  const assetPanelOwner =
+    documentIntegration?.viewStateKey ??
+    documentIntegration?.mediaContext?.canvasId ??
+    documentIntegration?.projectId ??
+    project?.id;
+  const [assetReference, setAssetReference] = useState<{
+    owner: typeof assetPanelOwner;
+    nodeId: string;
+  } | null>(null);
+  if (assetReference && assetReference.owner !== assetPanelOwner)
+    setAssetReference(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [nodeCreatePosition, setNodeCreatePosition] = useState<Position | null>(
     null,
@@ -695,6 +720,7 @@ function InfiniteCanvasPage({
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
   const [assetUploadOpen, setAssetUploadOpen] = useState(false);
+  const assetInsertPosition = useRef<Position | undefined>(undefined);
   const [assetTarget, setAssetTarget] = useState<
     Pick<CanvasNodeData, "id" | "type"> | undefined
   >();
@@ -2175,6 +2201,21 @@ function InfiniteCanvasPage({
     contextMenu?.type === "node"
       ? nodeById.get(contextMenu.nodeId) || null
       : null;
+  const assetReferenceNode =
+    assetReference && assetReference.owner === assetPanelOwner
+      ? nodeById.get(assetReference.nodeId)
+      : undefined;
+  const referencedByIds = useMemo(
+    () =>
+      assetReferenceNode
+        ? new Set(
+            connections
+              .filter((edge) => edge.fromNodeId === assetReferenceNode.id)
+              .map((edge) => edge.toNodeId),
+          )
+        : undefined,
+    [connections, assetReferenceNode],
+  );
   const previewNode = previewNodeId
     ? nodeById.get(previewNodeId) || null
     : null;
@@ -2328,12 +2369,19 @@ function InfiniteCanvasPage({
               ),
             }
           : undefined;
-      const newNode = createCanvasNode(
+      let newNode = createCanvasNode(
         type,
         targetPosition,
         configMetadata,
         nodesRef.current,
       );
+      if (type === stickyNoteType) {
+        const actor = integrationRef.current?.noteActor;
+        newNode = changeStickyNote(
+          newNode,
+          actor ? { author: actor.name } : {},
+        );
+      }
       if (!position)
         newNode.position = {
           x: targetPosition.x - newNode.width / 2,
@@ -2786,6 +2834,16 @@ function InfiniteCanvasPage({
         size,
       ),
     );
+    setContextMenu(null);
+  }, [size, setViewport]);
+
+  const fitSelection = useCallback(() => {
+    const selected = nodesRef.current.filter((node) =>
+      selectedNodeIdsRef.current.has(node.id),
+    );
+    if (!selected.length) return;
+    if (focusAnimRef.current) cancelAnimationFrame(focusAnimRef.current);
+    setViewport(fitCanvasNodes(selected, size));
     setContextMenu(null);
   }, [size, setViewport]);
 
@@ -3753,7 +3811,6 @@ function InfiniteCanvasPage({
         event.preventDefault();
         return;
       }
-      if (integrationRef.current?.frozen) return;
       if (!isCanvasShortcut(event)) return;
 
       const key = event.key.toLowerCase();
@@ -3775,14 +3832,34 @@ function InfiniteCanvasPage({
         window.getSelection()?.toString()
       )
         return;
-      if (isModifierShortcut && ["0", "=", "+", "-"].includes(key)) {
+      if (
+        event.shiftKey &&
+        !isModifierShortcut &&
+        !event.altKey &&
+        ["Digit1", "Digit2"].includes(event.code)
+      ) {
+        event.preventDefault();
+        if (event.code === "Digit1") resetViewport();
+        else fitSelection();
+        return;
+      }
+      if (
+        isModifierShortcut &&
+        !event.altKey &&
+        ["0", "1", "=", "+", "-"].includes(key)
+      ) {
         event.preventDefault();
         if (key === "0") resetViewport();
+        else if (key === "1") setZoomScale(1);
         else
-          setZoomScale(viewportRef.current.k * (key === "-" ? 1 / 1.1 : 1.1));
+          setZoomScale(
+            viewportRef.current.k *
+              (key === "-" ? 1 / CANVAS_ZOOM_STEP : CANVAS_ZOOM_STEP),
+          );
         return;
       }
 
+      if (integrationRef.current?.frozen) return;
       if (
         key === "tab" &&
         !isModifierShortcut &&
@@ -3917,6 +3994,7 @@ function InfiniteCanvasPage({
     pasteSystemClipboard,
     redoCanvas,
     resetViewport,
+    fitSelection,
     setZoomScale,
     selectedConnectionId,
     screenToCanvas,
@@ -4018,6 +4096,20 @@ function InfiniteCanvasPage({
             metadata: { ...node.metadata, freeResize },
           };
         }),
+      );
+    },
+    [setNodes],
+  );
+
+  const updateStickyNote = useCallback(
+    (nodeId: string, patch: NoteSetting) => {
+      if (integrationRef.current?.frozen) return;
+      setNodes((current) =>
+        current.map((node) =>
+          node.id === nodeId && node.type === stickyNoteType
+            ? changeStickyNote(node, patch)
+            : node,
+        ),
       );
     },
     [setNodes],
@@ -4221,15 +4313,22 @@ function InfiniteCanvasPage({
     [setNodes],
   );
 
+  const selectedDownloadMembers = useCallback((selectedIDs: Set<string>) => {
+    const ids = new Set(selectedIDs);
+    for (const id of selectedIDs)
+      for (const member of containerDescendantIDs(nodesRef.current, id))
+        ids.add(member);
+    return nodesRef.current.filter(
+      (node) => ids.has(node.id) && !containerKind(node),
+    );
+  }, []);
+  const contextDownloadMembers =
+    contextMenu?.type === "node"
+      ? selectedDownloadMembers(selectedNodeIds)
+      : [];
   const downloadSelection = useCallback(
     (selectedIDs: Set<string>) => {
-      const ids = new Set(selectedIDs);
-      for (const id of selectedIDs)
-        for (const member of containerDescendantIDs(nodesRef.current, id))
-          ids.add(member);
-      const members = nodesRef.current.filter(
-        (node) => ids.has(node.id) && !containerKind(node),
-      );
+      const members = selectedDownloadMembers(selectedIDs);
       void (async () => {
         if (!members.length) throw new Error("没有可下载节点");
         if (
@@ -4256,7 +4355,7 @@ function InfiniteCanvasPage({
         }
       })().catch((cause) => notifyError(cause, "选区下载未全部发起"));
     },
-    [downloadAbort],
+    [downloadAbort, selectedDownloadMembers],
   );
 
   const downloadNodeImage = useCallback(
@@ -4730,19 +4829,24 @@ function InfiniteCanvasPage({
     [setNodes],
   );
 
-  const handleUploadRequest = useCallback((node?: CanvasNodeData) => {
-    setAssetUploadOpen(false);
-    setAssetTarget(node ? { id: node.id, type: node.type } : undefined);
-    setSourceFile(undefined);
-    setSourceFiles([]);
-    setAssetPickerOpen(true);
-  }, []);
+  const handleUploadRequest = useCallback(
+    (node?: CanvasNodeData, position?: Position) => {
+      assetInsertPosition.current = position;
+      setAssetUploadOpen(false);
+      setAssetTarget(node ? { id: node.id, type: node.type } : undefined);
+      setSourceFile(undefined);
+      setSourceFiles([]);
+      setAssetPickerOpen(true);
+    },
+    [],
+  );
 
   const handleDrop = useCallback((event: ReactDragEvent<HTMLDivElement>) => {
     event.preventDefault();
     if (integrationRef.current?.frozen) return;
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
+    assetInsertPosition.current = undefined;
     setAssetTarget(undefined);
     if (files.length > 1 && files.some((file) => /\.zip$/i.test(file.name))) {
       notifyError(new Error("ZIP导入每次请选择一个压缩包"), "素材尚未导入");
@@ -6357,15 +6461,16 @@ function InfiniteCanvasPage({
         if (asset.kind === "subject") throw new Error("画布当前不可编辑");
         return;
       }
+      const view = viewportRef.current;
+      const position = assetInsertPosition.current ?? {
+        x: (size.width / 2 - view.x) / view.k,
+        y: (size.height / 2 - view.y) / view.k,
+      };
       if (asset.kind === "subject") {
         if (assetTarget) throw new Error("主体不能替换媒体节点");
-        const view = viewportRef.current;
         const node = setSubjectConfig(
           {
-            ...createCanvasNode("subject", {
-              x: (size.width / 2 - view.x) / view.k,
-              y: (size.height / 2 - view.y) / view.k,
-            }),
+            ...createCanvasNode("subject", position),
             title: asset.subject.name,
           },
           {
@@ -6414,11 +6519,7 @@ function InfiniteCanvasPage({
         message.warning("请选择已上传的固定版本素材");
         return;
       }
-      const view = viewportRef.current;
-      const node = createCanvasNode(asset.kind as CanvasNodeType, {
-        x: (size.width / 2 - view.x) / view.k,
-        y: (size.height / 2 - view.y) / view.k,
-      });
+      const node = createCanvasNode(asset.kind as CanvasNodeType, position);
       const documentData = toCanvasGraph({
         nodes: [node],
         connections: [],
@@ -6649,6 +6750,7 @@ function InfiniteCanvasPage({
       const tool = integrationRef.current?.renderToolNode?.(
         contentNode.id,
         contentNode.type,
+        selectedNodeIds.has(contentNode.id),
       );
       if (tool != null)
         return (
@@ -6746,6 +6848,7 @@ function InfiniteCanvasPage({
     },
     [
       nodes,
+      selectedNodeIds,
       selectCanvasMedia,
       configInputsById,
       documentIntegration,
@@ -6822,6 +6925,10 @@ function InfiniteCanvasPage({
         action={{ label: "重试", onClick: retryBackground }}
       />
       <CanvasSidePanel
+        key={assetPanelOwner}
+        referenceNode={assetReferenceNode}
+        referencedByIds={referencedByIds}
+        onClearReference={() => setAssetReference(null)}
         nodes={nodes}
         selectedNodeIds={selectedNodeIds}
         onFocusNode={focusNode}
@@ -7017,6 +7124,9 @@ function InfiniteCanvasPage({
             {visibleNodes.map((node) => (
               <CanvasNode
                 readOnly={documentIntegration?.frozen}
+                isSingleSelection={selectedNodeIds.size === 1}
+                noteActor={documentIntegration?.noteActor}
+                onStickyNoteChange={updateStickyNote}
                 collaboration={documentIntegration?.textBinding?.(node.id)}
                 key={node.id}
                 data={displayNode(node)}
@@ -7076,7 +7186,8 @@ function InfiniteCanvasPage({
                     : undefined
                 }
                 connectionTypes={
-                  hasMultipleSelectedNodes && selectedNodeIds.has(node.id)
+                  node.type === stickyNoteType ||
+                  (hasMultipleSelectedNodes && selectedNodeIds.has(node.id))
                     ? { input: false, output: false }
                     : documentIntegration
                       ? {
@@ -7218,8 +7329,9 @@ function InfiniteCanvasPage({
             <NodeCreateMenu
               position={nodeCreatePosition}
               onCreate={(type) => {
-                createNode(type, nodeCreatePosition);
+                const id = createNode(type, nodeCreatePosition);
                 setNodeCreatePosition(null);
+                return id;
               }}
               onClose={() => setNodeCreatePosition(null)}
             />
@@ -7290,6 +7402,7 @@ function InfiniteCanvasPage({
           node={
             toolbarNode?.type === CanvasNodeType.Text ||
             toolbarNode?.type === CanvasNodeType.Group ||
+            toolbarNode?.type === stickyNoteType ||
             isNodeDragging ||
             isNodeResizing ||
             nodeImageSettingsOpen ||
@@ -7520,23 +7633,7 @@ function InfiniteCanvasPage({
               scale={viewport.k}
               onScaleChange={setZoomScale}
               onFit={resetViewport}
-              onFitSelection={
-                selectedNodeIds.size
-                  ? () => {
-                      if (focusAnimRef.current)
-                        cancelAnimationFrame(focusAnimRef.current);
-                      setViewport(
-                        fitCanvasNodes(
-                          nodesRef.current.filter((node) =>
-                            selectedNodeIds.has(node.id),
-                          ),
-                          size,
-                        ),
-                      );
-                      setContextMenu(null);
-                    }
-                  : undefined
-              }
+              onFitSelection={selectedNodeIds.size ? fitSelection : undefined}
               isMiniMapOpen={isMiniMapOpen}
               onToggleMiniMap={() => setIsMiniMapOpen(!isMiniMapOpen)}
               showConnections={showConnections}
@@ -7577,6 +7674,38 @@ function InfiniteCanvasPage({
         {contextMenu ? (
           <CanvasNodeContextMenu
             menu={contextMenu}
+            onViewReferences={(nodeId) => {
+              setAssetReference({ owner: assetPanelOwner, nodeId });
+              setSelectedNodeIds(new Set());
+              setSelectedConnectionId(null);
+              setToolbarNodeId(null);
+              setDialogNodeId(null);
+              setContextMenu(null);
+              const panel = useCanvasSidePanelStore.getState();
+              panel.setTab("canvas");
+              panel.openPanel();
+            }}
+            onBrowseAssets={() =>
+              handleUploadRequest(
+                undefined,
+                screenToCanvas(contextMenu.x, contextMenu.y),
+              )
+            }
+            onUpload={() => {
+              handleUploadRequest(
+                undefined,
+                screenToCanvas(contextMenu.x, contextMenu.y),
+              );
+              setAssetUploadOpen(true);
+            }}
+            canDownload={
+              contextDownloadMembers.length > 0 &&
+              contextDownloadMembers.every(
+                (node) =>
+                  node.type === CanvasNodeType.Text || canvasOriginalFile(node),
+              )
+            }
+            onDownload={() => downloadSelection(selectedNodeIdsRef.current)}
             frozen={documentIntegration?.frozen}
             canUndo={documentIntegration?.undo?.canUndo ?? historyState.canUndo}
             canRedo={documentIntegration?.undo?.canRedo ?? historyState.canRedo}

@@ -73,19 +73,23 @@ export function CanvasInformationDialog({
   projectID,
   nodes,
   onClose,
+  initialTab = "basic",
+  onCloseAutoFocus,
 }: {
   canvasID: string;
   projectID: string;
   nodes: CanvasNodeData[];
+  initialTab?: "basic" | "usage";
+  onCloseAutoFocus?: (event: Event) => void;
   onClose: () => void;
 }) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const { context: dialogContext, current: dialogCurrent } =
     useRequestDialogContext(onClose);
-  const [tab, setTab] = useState("basic"),
+  const [tab, setTab] = useState<string>(initialTab),
     [page, setPage] = useState(1),
     [retry, setRetry] = useState(0),
-    [details, setDetails] = useState(false);
+    [details, setDetails] = useState(initialTab === "usage");
   const requestKey = `${canvasID}:${projectID}:${page}:${pageSize}:${retry}`;
   const [completion, setCompletion] = useState<{
     key: string;
@@ -132,8 +136,9 @@ export function CanvasInformationDialog({
       }}
     >
       <DialogContent
+        onCloseAutoFocus={onCloseAutoFocus}
         aria-describedby={undefined}
-        className="canvas-information-surface flex min-h-[546px] flex-col gap-4 rounded-2xl sm:max-w-[800px]"
+        className="canvas-information-surface flex max-h-[calc(100dvh-1.5rem)] min-h-[min(546px,calc(100dvh-1.5rem))] w-[calc(100dvw-1.5rem)] flex-col gap-4 overflow-y-auto rounded-2xl sm:max-w-[800px]"
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
         onPointerDown={(e) => e.stopPropagation()}

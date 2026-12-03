@@ -1,4 +1,5 @@
 import {
+  StickyNote,
   Type,
   Palette,
   Clapperboard,
@@ -8,9 +9,15 @@ import {
   Image as ImageIcon,
   AudioLines,
   Settings2,
+  Layers,
   SquarePlay,
 } from "lucide-react";
 
+import {
+  stickyNoteTitle,
+  stickyNoteSize,
+  stickyNoteType,
+} from "../lib/canvas-sticky-note.ts";
 import { NODE_SPECS } from "../constants/canvas.ts";
 import { registerNodeDefinitions } from "../lib/node-registry.ts";
 import { CanvasNodeType, type CanvasNodeData } from "../types/canvas.ts";
@@ -133,6 +140,24 @@ export function registerBuiltinNodes() {
         title: "3D导演台",
         icon: <Box className={iconClass} />,
         defaultSize: { width: 480, height: 320 },
+        defaultMetadata: {},
+        hidePanel: true,
+        hasSourceHandle: false,
+      },
+      {
+        type: "layer_editor",
+        title: "图层编辑",
+        icon: <Layers className={iconClass} />,
+        defaultSize: { width: 320, height: 320 },
+        defaultMetadata: {},
+        hidePanel: true,
+        hasSourceHandle: false,
+      },
+      {
+        type: stickyNoteType,
+        title: stickyNoteTitle,
+        icon: <StickyNote className={iconClass} />,
+        defaultSize: stickyNoteSize,
         defaultMetadata: {},
         hidePanel: true,
         hasSourceHandle: false,

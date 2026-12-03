@@ -1,43 +1,50 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "cn";
+import { Spinner } from "@/components/ui/spinner";
+import { CANVAS_DOT_SPACING } from "../lib/canvas-viewport.ts";
 
-export function CanvasRefreshShell() {
+export function CanvasPending({
+  message,
+  className,
+}: {
+  message: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      className={cn("grid min-h-0 place-items-center", className)}
+    >
+      <span className="canvas-pending-indicator inline-flex items-center gap-2 text-xs text-muted-foreground">
+        <Spinner
+          role="presentation"
+          aria-hidden="true"
+          className="motion-reduce:animate-none"
+        />
+        {message}
+      </span>
+    </div>
+  );
+}
+
+export function CanvasRefreshShell({
+  message = "正在打开画布…",
+  className,
+}: {
+  message?: string;
+  className?: string;
+}) {
   return (
     <section
-      className="relative h-full min-h-0 overflow-hidden bg-background text-foreground"
-      aria-busy="true"
-      aria-label="正在加载画布"
+      className={cn(
+        "canvas-workspace canvas-refresh-shell h-full min-h-0 w-full",
+        className,
+      )}
+      data-loading-layout="canvas"
+      style={{
+        backgroundSize: `${CANVAS_DOT_SPACING}px ${CANVAS_DOT_SPACING}px`,
+      }}
     >
-      <div
-        className="absolute inset-0 opacity-60"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle, var(--border) 1px, transparent 1px)",
-          backgroundSize: "20px 20px",
-        }}
-      />
-      <div
-        className="absolute top-3 left-3 flex h-11 items-center gap-3"
-        aria-hidden="true"
-      >
-        <Skeleton className="size-6" />
-        <Skeleton className="h-5 w-36" />
-      </div>
-      <div
-        className="absolute top-1/2 left-3 flex max-h-[calc(100dvh-9rem)] w-12 -translate-y-1/2 flex-col items-center gap-3 overflow-hidden rounded-2xl border bg-popover py-3"
-        aria-hidden="true"
-      >
-        {Array.from({ length: 8 }).map((_, index) => (
-          <Skeleton key={index} className="size-8 shrink-0" />
-        ))}
-      </div>
-      <div
-        className="absolute bottom-3 left-4 flex h-11 items-center gap-2"
-        aria-hidden="true"
-      >
-        <Skeleton className="size-9" />
-        <Skeleton className="size-9" />
-        <Skeleton className="h-5 w-16" />
-      </div>
+      <CanvasPending message={message} className="size-full" />
     </section>
   );
 }

@@ -626,7 +626,7 @@ func (s *Store) checkMediaReferences(ctx context.Context, tx *gorm.DB, a identit
 					if kind == "video_generation" {
 						kind = "video"
 					}
-					if ref.Purpose == "LAST_FRAME" {
+					if ref.Purpose == "LAST_FRAME" || ref.Purpose == "REFERENCE" {
 						kind = "image"
 					}
 					if err := check(ref.FileID, kind, index); err != nil {

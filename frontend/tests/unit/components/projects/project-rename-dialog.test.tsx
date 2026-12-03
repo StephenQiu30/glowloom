@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -32,8 +39,10 @@ const { render } =
   require("../../../feedback") as typeof import("../../../feedback");
 const { ProjectRenameDialog } =
   require("@/components/projects/project-rename-dialog") as typeof import("@/components/projects/project-rename-dialog");
-const { projectPresentationStore } =
+const { projectPresentationStore, publishProjectInvalidation } =
   require("@/components/projects/project-presentation-store") as typeof import("@/components/projects/project-presentation-store");
+const { useProjectCanvasTitle } =
+  require("@/components/projects/project-presentation") as typeof import("@/components/projects/project-presentation");
 import type { Project } from "@/components/projects/project";
 const { normalizeProjectName } =
   require("@/components/projects/project") as typeof import("@/components/projects/project");
@@ -64,6 +73,33 @@ beforeEach(() => {
   setCreationScope(fixture.space.selected.id);
 });
 afterEach(cleanup);
+it("shows the project name on its main canvas and observes a rename without reconnecting the document", async () => {
+  const { result, rerender } = renderHook(
+    ({ name }) => useProjectCanvasTitle(initial.id, initial.canvas_id!, name),
+    { initialProps: { name: "图中的旧名" } },
+  );
+  await waitFor(() => expect(result.current).toBe(initial.name));
+  rerender({ name: "重放的历史标题" });
+  expect(result.current).toBe(initial.name);
+  expect(fixture.project).toHaveBeenCalledTimes(1);
+  fixture.project.mockResolvedValue({
+    ...initial,
+    name: "验收画布",
+    revision: 2,
+  });
+  act(() => publishProjectInvalidation(initial.id));
+  await waitFor(() => expect(result.current).toBe("验收画布"));
+});
+it("follows secondary canvas document renames without reading the project on each update", async () => {
+  const { result, rerender } = renderHook(
+    ({ name }) => useProjectCanvasTitle(initial.id, "secondary-canvas", name),
+    { initialProps: { name: "分镜草稿" } },
+  );
+  await waitFor(() => expect(result.current).toBe("分镜草稿"));
+  rerender({ name: "分镜定稿" });
+  expect(result.current).toBe("分镜定稿");
+  expect(fixture.project).toHaveBeenCalledTimes(1);
+});
 it("matches Go whitespace and Unicode codepoint limits without normalization", () => {
   expect(normalizeProjectName("\u0085😀\u0085")).toBe("😀");
   expect(normalizeProjectName("\uFEFF名称\uFEFF")).toBe("\uFEFF名称\uFEFF");

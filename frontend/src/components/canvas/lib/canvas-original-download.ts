@@ -7,32 +7,41 @@ import {
   type CanvasNodeData,
 } from "@/components/canvas-editor/types/canvas.ts";
 
-export async function downloadCanvasOriginal(
-  node: CanvasNodeData,
-  imageId?: string,
-  signal?: AbortSignal,
-) {
-  if (
-    ![
-      CanvasNodeType.Image,
-      CanvasNodeType.Video,
-      CanvasNodeType.Audio,
-    ].includes(node.type as CanvasNodeType)
-  )
-    throw new Error("请选择图片、视频或音频原件");
+const originalTypes = new Set<CanvasNodeData["type"]>([
+  CanvasNodeType.Image,
+  CanvasNodeType.Video,
+  CanvasNodeType.Audio,
+]);
+
+export function canvasOriginalFile(node: CanvasNodeData, imageId?: string) {
+  if (!originalTypes.has(node.type)) return undefined;
   const content =
     node.documentData?.fileReferences?.filter(
       (ref) => ref.purpose === "CONTENT",
     ) ?? [];
   const references = node.metadata?.generationOutput?.files ?? content;
   const selectedId = imageId ?? node.metadata?.primaryImageId;
-  const reference = selectedId
+  return selectedId
     ? (content.find((ref) => ref.referenceKey === selectedId) ??
-      (references.length === 1 && node.metadata?.images?.length === 1
-        ? references[0]
-        : undefined))
+        (references.length === 1 && node.metadata?.images?.length === 1
+          ? references[0]
+          : undefined))
     : references[0];
-  if (!reference) throw new Error("该素材尚未取得已发布的固定文件版本");
+}
+
+export async function downloadCanvasOriginal(
+  node: CanvasNodeData,
+  imageId?: string,
+  signal?: AbortSignal,
+) {
+  const reference = canvasOriginalFile(node, imageId);
+  if (!reference) {
+    throw new Error(
+      originalTypes.has(node.type)
+        ? "该素材尚未取得已发布的固定文件版本"
+        : "请选择图片、视频或音频原件",
+    );
+  }
   if (
     "publicAssetId" in reference &&
     reference.publicAssetId &&

@@ -508,7 +508,9 @@ it("画布紧凑呈现等新节点保存但不物化空输入，重渲染不重�
   const { props, canvas, rerender } = await compactWorkspace();
   const editor = screen.getByRole("textbox", { name: "创作提示词" });
   expect(editor.getAttribute("contenteditable")).toBe("true");
-  expect(editor.getAttribute("data-placeholder")).toBe("描述创意，@ 引用素材");
+  expect(editor.getAttribute("data-placeholder")).toBe(
+    "描述画面、风格或参考图。",
+  );
   expect(editor.closest('[data-slot="input-group-control"]')).toBeTruthy();
   expect(
     screen.getByRole("combobox", { name: "生成模型" }).textContent,

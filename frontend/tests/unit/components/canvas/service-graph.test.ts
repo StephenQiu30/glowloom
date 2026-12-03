@@ -38,6 +38,53 @@ function document(): API.DocumentDTO {
   };
 }
 describe("Yjs editor projection boundary", () => {
+  it("reopens a sticky note as an annotation with independent format, author, reactions and rich text", () => {
+    const dto = document();
+    const before = serviceGraph(dto, canvas, project);
+    const sticky: (typeof before.nodes)[number] = {
+      ...before.nodes[0],
+      id: "44444444-4444-4444-8444-444444444444",
+      type: "sticky_note",
+      title: "便签",
+      width: 320,
+      height: 320,
+      metadata: {
+        content: "分镜注释",
+        richText: { schemaVersion: 1, content: textToDocument("分镜注释") },
+      },
+      serviceData: undefined,
+      documentData: {
+        ...before.nodes[0].documentData!,
+        parameters: {
+          mode: "MANUAL",
+          values: {
+            color: "cyan",
+            fontSize: "body",
+            author: "编导",
+            showAuthor: true,
+            ["reaction:" + node]: ["👍"],
+          },
+        },
+      },
+    };
+    const saved = serviceDocumentFromEditor(dto, {
+      ...before,
+      nodes: [...before.nodes, sticky],
+    });
+    expect(saved.nodes![1]).toMatchObject({
+      node_type: "sticky_note",
+      node_action: "tool",
+    });
+    const reopened = serviceGraph(saved, canvas, project).nodes[1];
+    expect(reopened.metadata?.content).toBe("分镜注释");
+    expect(reopened.documentData?.parameters?.values).toEqual(
+      sticky.documentData?.parameters?.values,
+    );
+    expect(
+      serviceDocumentFromEditor(saved, serviceGraph(saved, canvas, project)),
+    ).toEqual(saved);
+  });
+
   it("preserves a copied resource's independent generator input", () => {
     const dto = document();
     const input = emptyPromptDraft();

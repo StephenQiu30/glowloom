@@ -31,10 +31,12 @@ import {
 } from "./lib/canvas-operation-result";
 import type { Task } from "@/components/generation/contracts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { Skeleton } from "@/components/ui/skeleton";
+import { CanvasPending } from "@/components/canvas-editor/editor/canvas-refresh-shell";
+import "@/components/canvas-editor/assistant/assistant.css";
+import "./assistant/canvas-conversation.css";
 import { ContentState } from "@/components/layout/content-state";
 import { CanvasParticipants } from "@/components/canvas-editor/canvas-participants.tsx";
-import { SpaceSwitcher } from "@/components/spaces/space-context";
+import { SpaceSwitcher, useSpace } from "@/components/spaces/space-context";
 import { YjsPresence } from "@/components/canvas-editor/yjs-presence.tsx";
 import {
   CanvasConnectionState,
@@ -49,6 +51,7 @@ import { isShotVideo } from "./lib/shot-video";
 import { canvasSubjectSources } from "./lib/canvas-subject-source";
 import { getCSRFToken } from "@/lib/request";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useOptionalSession } from "@/components/auth/session";
 import { ensureSessionFresh } from "@/components/auth/session-renewal";
 import { WorkspaceAccountControls } from "@/components/account/workspace-account-controls";
 import {
@@ -74,7 +77,9 @@ import {
   requireProject,
   type Project,
 } from "@/components/projects/project";
+import { ProjectCopyDialog } from "@/components/projects/project-copy-dialog";
 import { ProjectRenameDialog } from "@/components/projects/project-rename-dialog";
+import { useProjectCanvasTitle } from "@/components/projects/project-presentation";
 import { ProjectMediaPreview } from "@/components/media/project-media";
 
 const ReferenceLibrary = dynamic(
@@ -103,7 +108,18 @@ const CanvasTimelineWorkspace = dynamic(
     ),
   {
     loading: () => (
-      <Skeleton className="size-full" aria-label="正在打开时间线…" />
+      <CanvasPending className="size-full" message="正在打开时间线…" />
+    ),
+  },
+);
+const CanvasLayerEditor = dynamic(
+  () =>
+    import("@/components/canvas-editor/layers/canvas-layer-editor").then(
+      (m) => m.CanvasLayerEditor,
+    ),
+  {
+    loading: () => (
+      <CanvasPending className="size-full" message="正在打开图层编辑" />
     ),
   },
 );
@@ -114,7 +130,7 @@ const CanvasSubjectNode = dynamic(
     ),
   {
     loading: () => (
-      <Skeleton className="size-full" aria-label="正在打开主体…" />
+      <CanvasPending className="size-full" message="正在打开主体…" />
     ),
   },
 );
@@ -126,7 +142,7 @@ const CanvasCinemaKitNode = dynamic(
     ),
   {
     loading: () => (
-      <Skeleton className="size-full" aria-label="正在打开导演工具箱" />
+      <CanvasPending className="size-full" message="正在打开导演工具箱" />
     ),
   },
 );
@@ -137,7 +153,7 @@ const CanvasDirectorWorkspace = dynamic(
     ),
   {
     loading: () => (
-      <Skeleton className="size-full" aria-label="正在打开导演台…" />
+      <CanvasPending className="size-full" message="正在打开导演台…" />
     ),
   },
 );
@@ -148,17 +164,26 @@ const CanvasAssistantPanel = dynamic(
     ),
   {
     loading: () => (
-      <Skeleton
-        className="absolute top-4 right-4 h-12 w-72"
-        aria-label="正在打开助手"
+      <CanvasPending
+        className="canvas-assistant-panel justify-center"
+        message="正在打开助手…"
       />
     ),
   },
 );
-const CanvasConversationPanel = dynamic(() =>
-  import("./assistant/canvas-conversation-panel").then(
-    (module) => module.CanvasConversationPanel,
-  ),
+const CanvasConversationPanel = dynamic(
+  () =>
+    import("./assistant/canvas-conversation-panel").then(
+      (module) => module.CanvasConversationPanel,
+    ),
+  {
+    loading: () => (
+      <CanvasPending
+        className="canvas-conversation-panel canvas-conversation-pending absolute inset-0 z-[60]"
+        message="正在打开 AI 对话…"
+      />
+    ),
+  },
 );
 
 type ProjectCanvasOptions = {
@@ -226,6 +251,12 @@ function CollaborativeEditor({
     client.subscribe,
     client.getSnapshot,
     client.getSnapshot,
+  );
+  const session = useOptionalSession();
+  const canvasTitle = useProjectCanvasTitle(
+    projectID,
+    canvasID,
+    view.dto?.name,
   );
   const operations = useCanvasOperationTasks({
     projectID,
@@ -331,19 +362,39 @@ function CollaborativeEditor({
   }
   const [transfer, setTransfer] = useState<CanvasClipboard | null>(null);
   const [rename, setRename] = useState<string | null>(null);
+  const { selected: selectedSpace } = useSpace();
+  const canCopyProject =
+    view.writable &&
+    !view.dirty &&
+    selectedSpace?.id === scopeID &&
+    selectedSpace.writable;
+  const copyTrigger = useRef<HTMLButtonElement | null>(null);
+  const [copyProject, setCopyProject] = useState<Project | null>(null);
   const [renameProject, setRenameProject] = useState<Project | null>(null);
-  const renameRequest = useRef<AbortController | null>(null);
-  useEffect(() => () => renameRequest.current?.abort(), []);
-  const openRename = async () => {
-    if (!view.writable || view.dirty || renameRequest.current) return;
+  const projectActionRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => projectActionRequest.current?.abort(), []);
+  const openProjectAction = async (action: "rename" | "copy") => {
+    if (
+      !view.writable ||
+      view.dirty ||
+      projectActionRequest.current ||
+      (action === "copy" && !canCopyProject)
+    )
+      return;
     const controller = new AbortController();
-    renameRequest.current = controller;
+    projectActionRequest.current = controller;
     try {
       const project = requireProject(
         await getProject({ pid: projectID }, { signal: controller.signal }),
       );
       if (controller.signal.aborted) return;
       if (project.id !== projectID) throw new Error("画布所属项目不匹配");
+      if (action === "copy") {
+        if (project.status !== "active" || project.is_delete !== false)
+          throw new Error("当前项目无法复制");
+        setCopyProject(project);
+        return;
+      }
       // The main canvas name belongs to the project's lifecycle and revision.
       // Sending it as a Yjs title edit is rejected and seals the local input.
       if (project.canvas_id === canvasID) setRenameProject(project);
@@ -351,10 +402,11 @@ function CollaborativeEditor({
     } catch (cause) {
       if (!controller.signal.aborted)
         toast.error(
-          cause instanceof Error ? cause.message : "无法读取画布名称",
+          cause instanceof Error ? cause.message : "无法读取画布所属项目",
         );
     } finally {
-      if (renameRequest.current === controller) renameRequest.current = null;
+      if (projectActionRequest.current === controller)
+        projectActionRequest.current = null;
     }
   };
   useEffect(() => {
@@ -514,6 +566,10 @@ function CollaborativeEditor({
           <CanvasPage
             documentIntegration={{
               projectId: projectID,
+              noteActor:
+                session?.actor.id === actorID
+                  ? { id: actorID, name: session.actor.display_name }
+                  : undefined,
               getDocumentEpoch: client.getDocumentEpoch,
               initialState: graph,
               initialNodeID,
@@ -545,13 +601,20 @@ function CollaborativeEditor({
               audioConnections,
               onChange: client.change,
               textBinding: client.textBinding,
-              renderToolNode: (nodeID, type) =>
+              renderToolNode: (nodeID, type, selected) =>
                 type === "storyboard" ? (
                   <ArchivedStoryboardPreview
                     projectID={projectID}
                     storyboard={
                       nodesByID.get(nodeID)?.serviceData?.config?.storyboard
                     }
+                  />
+                ) : type === "layer_editor" ? (
+                  <CanvasLayerEditor
+                    nodeSelected={selected}
+                    client={client}
+                    nodeID={nodeID}
+                    projectID={projectID}
                   />
                 ) : type === "timeline" ? (
                   <CanvasTimelineWorkspace
@@ -628,7 +691,7 @@ function CollaborativeEditor({
                     {...controls}
                     canvasID={canvasID}
                     projectID={projectID}
-                    title={dto.name ?? "画布"}
+                    title={canvasTitle}
                     canDeleteCanvas={false}
                     canRenameCanvas={view.writable && !view.dirty}
                     canSwitchCanvas={!view.unsafeToLeave}
@@ -646,7 +709,15 @@ function CollaborativeEditor({
                     }
                     presenceConnected={view.connected}
                     onDeleteProject={() => {}}
-                    onRenameProject={() => void openRename()}
+                    onRenameProject={() => void openProjectAction("rename")}
+                    onCopyProject={
+                      canCopyProject
+                        ? (trigger) => {
+                            copyTrigger.current = trigger;
+                            void openProjectAction("copy");
+                          }
+                        : undefined
+                    }
                     participantsControl={
                       <CanvasParticipants
                         client={client}
@@ -693,6 +764,11 @@ function CollaborativeEditor({
           <CanvasConversationPanel
             sourceConversationHref={sourceConversationHref}
             selection={selection}
+            selectedNodeTitle={
+              selection?.node_ids.length === 1
+                ? nodesByID.get(selection.node_ids[0])?.title
+                : undefined
+            }
             onClearSelection={() => setSelection(undefined)}
             initialSession={initialAgentSession}
             canvasID={canvasID}
@@ -780,15 +856,24 @@ function CollaborativeEditor({
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        {copyProject && (
+          <ProjectCopyDialog
+            project={copyProject}
+            onCloseAutoFocus={(event) => {
+              if (copyTrigger.current?.isConnected) {
+                event.preventDefault();
+                copyTrigger.current.focus({ preventScroll: true });
+              }
+            }}
+            onClose={() => setCopyProject(null)}
+          />
+        )}
         {renameProject && (
           <ProjectRenameDialog
             project={renameProject}
             open
             onOpenChange={(open) => {
-              if (!open) {
-                setRenameProject(null);
-                client.retry();
-              }
+              if (!open) setRenameProject(null);
             }}
           />
         )}

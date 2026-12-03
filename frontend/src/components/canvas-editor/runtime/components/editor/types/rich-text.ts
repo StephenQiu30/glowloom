@@ -26,6 +26,9 @@ export type RichTextInputProps = {
   acceptDocument?: (document: RichTextDocument) => boolean;
   references?: RichTextReference[];
   documentMode?: boolean;
+  inlineFormattingOnly?: boolean;
+  renderToolbar?: (editor: import("@tiptap/core").Editor) => ReactNode;
+  countCharacters?: (value: string) => number;
   floatingToolbar?: boolean;
   compactToolbar?: boolean;
   documentTitle?: string;

@@ -89,6 +89,12 @@ import type {
   CanvasNodeContext,
   CanvasPluginHost,
 } from "../types/canvas-plugin.ts";
+import { CanvasStickyNote } from "./canvas-sticky-note.tsx";
+import {
+  stickyNoteType,
+  type NoteActor,
+  type NoteSetting,
+} from "../lib/canvas-sticky-note.ts";
 import { RichTextInput } from "../runtime/components/editor/rich-text/rich-text-input.tsx";
 import { documentText } from "../runtime/components/editor/lib/rich-text-document.ts";
 import { RichTextContent } from "../runtime/components/editor/rich-text/rich-text-content.tsx";
@@ -104,6 +110,9 @@ import { getNodeSpec } from "../constants/canvas.ts";
 const selectionBlue = "var(--ring)";
 
 type CanvasNodeProps = {
+  noteActor?: NoteActor;
+  isSingleSelection?: boolean;
+  onStickyNoteChange?: (nodeID: string, patch: NoteSetting) => void;
   readOnly?: boolean;
   acceptContent?: (value: string, document: RichTextDocument) => boolean;
   collaboration?: import("@glowloom/canvas/model").NodeTextBinding;
@@ -230,6 +239,9 @@ export const CanvasNode = React.memo(function CanvasNode({
   batchExpanded = false,
   onDragPointerDown,
   onDragMultiClick,
+  noteActor,
+  isSingleSelection = true,
+  onStickyNoteChange,
   onSelectCapture,
   onHoverStart,
   onHoverEnd,
@@ -305,9 +317,12 @@ export const CanvasNode = React.memo(function CanvasNode({
   // Media selection stays neutral; blue is reserved for connection targets.
   const transparentBg = Boolean(definition?.transparentBackground);
   const isActive = isConnectionTarget || isSelected || isFocusRelated;
-  const selectionStroke = isSelected
-    ? "var(--canvas-node-selection-stroke)"
-    : theme.node.muted;
+  const selectionStroke =
+    isMedia && isSelected
+      ? theme.node.stroke
+      : isSelected
+        ? "var(--canvas-node-selection-stroke)"
+        : theme.node.muted;
   const imageBorderColor = isConnectionTarget
     ? selectionBlue
     : isSelected || isFocusRelated
@@ -446,7 +461,7 @@ export const CanvasNode = React.memo(function CanvasNode({
             data-node-selected={isSelected}
             data-node-editing={isEditingContent}
             className={cn(
-              "node-element group/node absolute flex flex-col transition-shadow duration-200 select-none",
+              "node-element group/node absolute flex flex-col select-none",
               isGroup ? "z-[5]" : isSelected ? "z-50" : "z-10",
               referenceSelectionState === "available"
                 ? "cursor-pointer"
@@ -456,11 +471,12 @@ export const CanvasNode = React.memo(function CanvasNode({
             )}
             style={
               {
+                "--sticky-toolbar-scale":
+                  data.type === stickyNoteType ? 1 / scale : undefined,
                 "--canvas-node-indicator-width": `${1 / scale}px`,
                 transform: `translate(${data.position.x}px, ${data.position.y}px)`,
                 width: data.width,
                 height: data.height,
-                transition: "box-shadow 200ms ease",
                 contain: "layout style",
               } as React.CSSProperties
             }
@@ -566,6 +582,9 @@ export const CanvasNode = React.memo(function CanvasNode({
             <div
               className="canvas-node-body relative h-full w-full overflow-visible rounded-xl border"
               data-media-frame={isMedia ? "" : undefined}
+              data-selection-frame={
+                isMedia && isSelected && !isConnectionTarget ? "" : undefined
+              }
               style={{
                 background: isGroup
                   ? containerKind(data) === "stack"
@@ -692,48 +711,69 @@ export const CanvasNode = React.memo(function CanvasNode({
                         ? "transparent"
                         : data.type === CanvasNodeType.Text
                           ? canvasTextBackground(data.metadata?.textBackground)
-                          : theme.node.fill,
+                          : isMedia
+                            ? "var(--canvas-media-surface, var(--card))"
+                            : theme.node.fill,
                     pointerEvents: contentInteractive ? undefined : "none",
                   } as React.CSSProperties
                 }
               >
-                <NodeContent
-                  readOnly={readOnly}
-                  acceptContent={acceptContent}
-                  collaboration={collaboration}
-                  node={data}
-                  theme={theme}
-                  isEditingContent={isEditingContent}
-                  textareaRef={textareaRef}
-                  isBatchRoot={isBatchRoot}
-                  batchCount={batchCount}
-                  batchExpanded={batchExpanded}
-                  scale={scale}
-                  renderNodeContent={renderNodeContent}
-                  pluginContext={pluginContext}
-                  mentionReferences={mentionReferences}
-                  onContentChange={onContentChange}
-                  onStopEditing={() => setIsEditingContent(false)}
-                  onRetry={onRetry}
-                  onToggleBatch={() => onToggleBatch?.(data.id)}
-                  onSetBatchPrimary={(itemId) =>
-                    onSetBatchPrimary?.(data.id, itemId)
-                  }
-                  onDuplicateBatchImage={(imageId) =>
-                    onDuplicateBatchImage?.(data, imageId)
-                  }
-                  onDownloadBatchImage={(imageId) =>
-                    onDownloadBatchImage?.(data, imageId)
-                  }
-                  onRetryBatchImage={(imageId) =>
-                    onRetryBatchImage?.(data, imageId)
-                  }
-                  onDeleteBatchImage={(imageId) =>
-                    onDeleteBatchImage?.(data.id, imageId)
-                  }
-                  onViewBatchImage={(imageId) => onViewImage?.(data, imageId)}
-                  groupChildCount={groupChildCount}
-                />
+                {data.type === stickyNoteType ? (
+                  <CanvasStickyNote
+                    node={data}
+                    actor={noteActor}
+                    selected={
+                      isSingleSelection &&
+                      isSelected &&
+                      !referenceSelectionState
+                    }
+                    readOnly={readOnly}
+                    collaboration={collaboration}
+                    change={(patch) => onStickyNoteChange?.(data.id, patch)}
+                    onContentChange={(content, doc) =>
+                      onContentChange(data.id, content, doc)
+                    }
+                    acceptContent={acceptContent}
+                  />
+                ) : (
+                  <NodeContent
+                    readOnly={readOnly}
+                    acceptContent={acceptContent}
+                    collaboration={collaboration}
+                    node={data}
+                    theme={theme}
+                    isEditingContent={isEditingContent}
+                    textareaRef={textareaRef}
+                    isBatchRoot={isBatchRoot}
+                    batchCount={batchCount}
+                    batchExpanded={batchExpanded}
+                    scale={scale}
+                    renderNodeContent={renderNodeContent}
+                    pluginContext={pluginContext}
+                    mentionReferences={mentionReferences}
+                    onContentChange={onContentChange}
+                    onStopEditing={() => setIsEditingContent(false)}
+                    onRetry={onRetry}
+                    onToggleBatch={() => onToggleBatch?.(data.id)}
+                    onSetBatchPrimary={(itemId) =>
+                      onSetBatchPrimary?.(data.id, itemId)
+                    }
+                    onDuplicateBatchImage={(imageId) =>
+                      onDuplicateBatchImage?.(data, imageId)
+                    }
+                    onDownloadBatchImage={(imageId) =>
+                      onDownloadBatchImage?.(data, imageId)
+                    }
+                    onRetryBatchImage={(imageId) =>
+                      onRetryBatchImage?.(data, imageId)
+                    }
+                    onDeleteBatchImage={(imageId) =>
+                      onDeleteBatchImage?.(data.id, imageId)
+                    }
+                    onViewBatchImage={(imageId) => onViewImage?.(data, imageId)}
+                    groupChildCount={groupChildCount}
+                  />
+                )}
               </div>
 
               {showImageInfo && hasImageContent ? (

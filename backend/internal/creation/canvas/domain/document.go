@@ -419,7 +419,7 @@ func editable(n Node) bool {
 	if n.NodeType == NodeTypeImageGeneration || n.NodeType == NodeTypeVideoGeneration {
 		return n.NodeAction == NodeActionGenerate && (n.RefType == "" && n.RefID == nil || n.Config.Editor != nil && n.RefType == RefTypeMediaAsset && n.RefID != nil && *n.RefID != uuid.Nil)
 	}
-	if n.NodeType == NodeTypeCinemaStudio || n.NodeType == NodeTypeBatchTable || n.NodeType == NodeTypeTimeline || n.NodeType == NodeTypeDirector || n.NodeType == NodeTypeGeneration || n.NodeType == NodeTypeStoryboard {
+	if n.NodeType == NodeTypeStickyNote || n.NodeType == NodeTypeCinemaStudio || n.NodeType == NodeTypeBatchTable || n.NodeType == NodeTypeTimeline || n.NodeType == NodeTypeDirector || n.NodeType == NodeTypeGeneration || n.NodeType == NodeTypeStoryboard {
 		return n.NodeAction == NodeActionTool && n.RefType == "" && n.RefID == nil
 	}
 	if n.NodeAction != NodeActionResource {
@@ -438,6 +438,9 @@ func annotation(e Edge) bool {
 	return e.EdgeType == "annotation" && e.Role == "" && (len(e.Binding) == 0 || validEditorConnection(e.Binding))
 }
 func validConfig(kind string, c NodeConfig) bool {
+	if kind == NodeTypeStickyNote {
+		return validStickyNote(c)
+	}
 	if kind == NodeTypeStoryboard {
 		board := c.Storyboard
 		c.Storyboard = nil

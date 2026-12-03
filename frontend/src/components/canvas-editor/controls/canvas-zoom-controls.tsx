@@ -1,25 +1,28 @@
+import { useRef, useState } from "react";
+import { Check, Hand, Map, MousePointer2, Share2 } from "lucide-react";
 import {
   CanvasToolbarButton,
   CanvasToolbarDivider,
   CanvasToolbarGroup,
 } from "./canvas-toolbar-primitives.tsx";
-import { CanvasModeMenu } from "./canvas-mode-menu.tsx";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
-  PopoverTrigger,
   PopoverTitle,
+  PopoverTrigger,
 } from "@/components/ui/popover";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Map, Share2, Focus, Minus, Plus, Check } from "lucide-react";
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { CANVAS_MIN_SCALE, CANVAS_MAX_SCALE } from "../lib/canvas-viewport.ts";
+import {
+  CANVAS_MAX_SCALE,
+  CANVAS_MIN_SCALE,
+  CANVAS_ZOOM_STEP,
+} from "../lib/canvas-viewport.ts";
 
 export function CanvasZoomControls({
   canvasTool = "select",
@@ -48,10 +51,44 @@ export function CanvasZoomControls({
   snapToGrid: boolean;
   onToggleSnap: () => void;
 }) {
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const percent = Math.round(scale * 100);
+  const pointerMode = canvasTool === "select";
+  const modifier =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/.test(navigator.platform)
+      ? "⌘"
+      : "Ctrl";
+  const actions = [
+    {
+      label: "放大视图",
+      shortcut: modifier + " +",
+      run:
+        scale < CANVAS_MAX_SCALE
+          ? () => onScaleChange(scale * CANVAS_ZOOM_STEP)
+          : undefined,
+    },
+    {
+      label: "缩小视图",
+      shortcut: modifier + " −",
+      run:
+        scale > CANVAS_MIN_SCALE
+          ? () => onScaleChange(scale / CANVAS_ZOOM_STEP)
+          : undefined,
+    },
+    { label: "适应画布", shortcut: "⇧ 1", run: onFit },
+    { label: "缩放至选中项", shortcut: "⇧ 2", run: onFitSelection },
+    ...[0.5, 1, 2].map((value) => ({
+      label: `缩放至${value * 100}%`,
+      shortcut: value === 1 ? modifier + " 1" : "",
+      run: () => onScaleChange(value),
+    })),
+  ];
+
   return (
     <CanvasToolbarGroup
       data-canvas-no-zoom
@@ -59,7 +96,21 @@ export function CanvasZoomControls({
       aria-label="画布视图控制"
     >
       {onCanvasToolChange && (
-        <CanvasModeMenu value={canvasTool} onChange={onCanvasToolChange} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <CanvasToolbarButton
+              data-canvas-mode-trigger
+              aria-label={`画布操作模式：${pointerMode ? "选择" : "抓手"}`}
+              aria-pressed={!pointerMode}
+              onClick={() => onCanvasToolChange(pointerMode ? "pan" : "select")}
+            >
+              {pointerMode ? <MousePointer2 /> : <Hand />}
+            </CanvasToolbarButton>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            {pointerMode ? "切换为抓手（H）" : "切换为选择（V）"}
+          </TooltipContent>
+        </Tooltip>
       )}
       {[
         {
@@ -90,108 +141,135 @@ export function CanvasZoomControls({
       ))}
       <CanvasToolbarDivider className="canvas-viewport-divider" />
       <Popover
-        open={zoomOpen}
-        onOpenChange={(open) => {
-          setZoomOpen(open);
-          if (open) {
-            setDraft(String(percent));
-            setError("");
-          }
+        open={open}
+        onOpenChange={(value) => {
+          setOpen(value);
+          setDraft(null);
+          setError("");
         }}
       >
-        <PopoverTrigger asChild>
-          <CanvasToolbarButton
-            iconOnly={false}
-            className="canvas-zoom-trigger"
-            aria-label={`缩放选项，当前 ${percent}%`}
-            data-canvas-view-control
-          >
-            {percent}%
-          </CanvasToolbarButton>
-        </PopoverTrigger>
-        <PopoverContent
-          side="top"
-          align="start"
-          className="canvas-zoom-menu"
-          data-canvas-view-control
-          data-canvas-no-zoom
-        >
-          <PopoverTitle className="sr-only">缩放</PopoverTitle>
-          <form
-            className="mb-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const input = draft.trim().replace(/%$/, "").trim();
-              const value = Number(input);
-              if (!input || !Number.isFinite(value) || value <= 0) {
-                setError("请输入有效的缩放比例");
-                return;
-              }
-              onScaleChange(
-                Math.min(
-                  CANVAS_MAX_SCALE,
-                  Math.max(CANVAS_MIN_SCALE, value / 100),
-                ),
-              );
-              setZoomOpen(false);
-            }}
-          >
+        <div className="canvas-zoom-field" data-canvas-view-control>
+          <PopoverTrigger asChild>
+            <CanvasToolbarButton
+              iconOnly={false}
+              className="canvas-zoom-trigger"
+              aria-label={`缩放选项，当前 ${percent}%`}
+            >
+              {percent}%
+            </CanvasToolbarButton>
+          </PopoverTrigger>
+          {open && (
             <Input
+              ref={input}
               aria-label="缩放比例（百分比）"
               inputMode="decimal"
-              value={draft}
               aria-invalid={!!error}
+              className="canvas-zoom-input"
+              value={draft ?? percent}
               onChange={(event) => {
                 setDraft(event.target.value);
                 setError("");
               }}
               onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing && event.key === "Enter")
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "Escape") {
                   event.preventDefault();
+                  setOpen(false);
+                }
+                if (
+                  event.key === "ArrowDown" ||
+                  (event.key === "Tab" && !event.shiftKey)
+                ) {
+                  event.preventDefault();
+                  menu.current
+                    ?.querySelector<HTMLElement>("button:not(:disabled)")
+                    ?.focus();
+                }
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const value = Number(
+                  String(draft ?? percent)
+                    .trim()
+                    .replace(/%$/, "")
+                    .trim(),
+                );
+                if (!Number.isFinite(value) || value <= 0) {
+                  setError("请输入有效的缩放比例");
+                  return;
+                }
+                onScaleChange(
+                  Math.min(
+                    CANVAS_MAX_SCALE,
+                    Math.max(CANVAS_MIN_SCALE, value / 100),
+                  ),
+                );
+                setError("");
+                setOpen(false);
               }}
             />
-            <p
-              className="mt-1 text-xs text-muted-foreground"
-              role={error ? "alert" : undefined}
-            >
-              {error || "5%–500%，按 Enter 应用"}
+          )}
+        </div>
+        <PopoverContent
+          ref={menu}
+          side="top"
+          align="center"
+          sideOffset={12}
+          collisionPadding={12}
+          className="canvas-zoom-menu"
+          data-canvas-view-control
+          data-canvas-no-zoom
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            input.current?.focus();
+            input.current?.select();
+          }}
+          onKeyDown={(event) => {
+            const direction =
+              event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+            if (!direction) return;
+            const buttons = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                "button:not(:disabled)",
+              ),
+            );
+            const index = buttons.indexOf(
+              document.activeElement as HTMLButtonElement,
+            );
+            event.preventDefault();
+            buttons[
+              (index + direction + buttons.length) % buttons.length
+            ]?.focus();
+          }}
+          onInteractOutside={(event) => {
+            if (event.target === input.current) event.preventDefault();
+          }}
+        >
+          <PopoverTitle className="sr-only">缩放</PopoverTitle>
+          {error && (
+            <p role="alert" className="px-2 text-xs text-destructive">
+              {error}
             </p>
-          </form>
-          {[
-            {
-              label: "放大视图",
-              icon: Plus,
-              action: () => onScaleChange(scale * 1.1),
-            },
-            {
-              label: "缩小视图",
-              icon: Minus,
-              action: () => onScaleChange(scale / 1.1),
-            },
-            { label: "适应画布", icon: Focus, action: onFit },
-            { label: "缩放至选中项", icon: Focus, action: onFitSelection },
-            ...[0.5, 1, 2].map((value) => ({
-              label: `缩放至${value * 100}%`,
-              icon: Focus,
-              action: () => onScaleChange(value),
-            })),
-          ].map(({ label, action }) => (
+          )}
+          {actions.map(({ label, shortcut, run }) => (
             <Button
               key={label}
               variant="ghost"
-              className="w-full justify-start"
-              disabled={!action}
+              className="canvas-zoom-action"
+              disabled={!run}
+              aria-label={label}
               onClick={() => {
-                action?.();
-                setZoomOpen(false);
+                setDraft(null);
+                setError("");
+                run?.();
               }}
             >
               {label}
+              {shortcut && <span aria-hidden="true">{shortcut}</span>}
             </Button>
           ))}
           <Button
             variant="ghost"
-            className="w-full justify-between"
+            className="canvas-zoom-action"
             aria-pressed={snapToGrid}
             onClick={onToggleSnap}
           >

@@ -28,11 +28,11 @@ func ValidateGraph(doc Document) error {
 			return fmt.Errorf("%w: unknown node configuration", ErrUnsupportedCommand)
 		}
 		switch node.NodeType {
-		case "cinema_studio", "subject", "config", "text", "group", "image", "video", "audio", "model", "image_generation", "video_generation", "batch_table", "timeline", "director", "generation", NodeTypeStoryboard:
+		case NodeTypeStickyNote, "cinema_studio", "subject", "config", "text", "group", "image", "video", "audio", "model", "image_generation", "video_generation", "batch_table", "timeline", "director", "generation", NodeTypeStoryboard:
 		default:
 			return fmt.Errorf("%w: unknown node type", ErrUnsupportedCommand)
 		}
-		if node.NodeType == NodeTypeSubject && !editable(node) {
+		if (node.NodeType == NodeTypeSubject || node.NodeType == NodeTypeStickyNote) && !editable(node) {
 			return ErrInvalidCommand
 		}
 		if !validConfig(node.NodeType, node.Config) || !validEditorFiles(node) {
@@ -47,6 +47,9 @@ func ValidateGraph(doc Document) error {
 	for _, edge := range doc.Edges {
 		if !annotation(edge) {
 			return fmt.Errorf("%w: unclassified stored relation", ErrUnsupportedCommand)
+		}
+		if nodes[edge.SourceNodeID].NodeType == NodeTypeStickyNote || nodes[edge.TargetNodeID].NodeType == NodeTypeStickyNote {
+			return ErrInvalidCommand
 		}
 		_, sourceOK := nodes[edge.SourceNodeID]
 		_, targetOK := nodes[edge.TargetNodeID]

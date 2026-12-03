@@ -8,6 +8,8 @@ import type {
 export const CANVAS_MIN_SCALE = 0.05;
 export const CANVAS_MAX_SCALE = 5;
 export const CANVAS_GRID_SIZE = 48;
+export const CANVAS_DOT_SPACING = 18;
+export const CANVAS_ZOOM_STEP = 1.2;
 
 export function canvasPoint(
   point: Position,

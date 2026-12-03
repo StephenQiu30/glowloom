@@ -193,6 +193,7 @@ const authoritativeDocument = new PluginKey("glowloom-authoritative-document");
 
 function createEditorExtensions({
   documentMode,
+  inlineFormattingOnly,
   collaborationFragment,
   mentionKey,
   readProps,
@@ -200,6 +201,7 @@ function createEditorExtensions({
   updateMenu,
 }: {
   documentMode?: boolean;
+  inlineFormattingOnly?: boolean;
   collaborationFragment?: XmlFragment;
   mentionKey: PluginKey;
   readProps: () => RichTextInputProps;
@@ -207,7 +209,8 @@ function createEditorExtensions({
   updateMenu: (menu: MentionMenu | null) => void;
 }) {
   let blockedLength = false;
-  return [
+  const fullDocument = documentMode && !inlineFormattingOnly;
+  const extensions = [
     Node.create({
       name: "reference",
       group: "inline",
@@ -242,24 +245,24 @@ function createEditorExtensions({
     }),
     StarterKit.configure({
       undoRedo: collaborationFragment ? false : {},
-      heading: documentMode ? { levels: [1, 2, 3] } : false,
+      heading: fullDocument ? { levels: [1, 2, 3] } : false,
       bold: documentMode ? {} : false,
       italic: documentMode ? {} : false,
       underline: documentMode ? {} : false,
       strike: documentMode ? {} : false,
-      bulletList: documentMode ? {} : false,
-      orderedList: documentMode ? {} : false,
-      listItem: documentMode ? {} : false,
-      listKeymap: documentMode ? {} : false,
-      blockquote: documentMode ? {} : false,
-      code: documentMode ? {} : false,
-      codeBlock: documentMode ? {} : false,
-      horizontalRule: documentMode ? {} : false,
-      link: documentMode
+      bulletList: fullDocument ? {} : false,
+      orderedList: fullDocument ? {} : false,
+      listItem: fullDocument ? {} : false,
+      listKeymap: fullDocument ? {} : false,
+      blockquote: fullDocument ? {} : false,
+      code: fullDocument ? {} : false,
+      codeBlock: fullDocument ? {} : false,
+      horizontalRule: fullDocument ? {} : false,
+      link: fullDocument
         ? { openOnClick: false, protocols: ["https", "http"] }
         : false,
     }),
-    ...(documentMode
+    ...(fullDocument
       ? [
           TextAlign.configure({
             types: ["paragraph", "heading"],
@@ -388,12 +391,15 @@ function createEditorExtensions({
               )
                 return false;
               const max = readProps().maxLength;
-              const length = documentText(transaction.doc.toJSON()).length;
+              const count =
+                readProps().countCharacters ??
+                ((value: string) => value.length);
+              const length = count(documentText(transaction.doc.toJSON()));
               if (
                 transaction.docChanged &&
                 max &&
                 length > max &&
-                length > documentText(state.doc.toJSON()).length
+                length > count(documentText(state.doc.toJSON()))
               ) {
                 if (!blockedLength) {
                   blockedLength = true;
@@ -409,6 +415,12 @@ function createEditorExtensions({
       },
     }),
   ];
+  return inlineFormattingOnly
+    ? extensions.filter(
+        (extension) =>
+          extension.name !== "mention" && extension.name !== "reference",
+      )
+    : extensions;
 }
 
 function readEditorDraft(
@@ -509,6 +521,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     () =>
       createEditorExtensions({
         documentMode: props.collaboration?.fragment ? true : props.documentMode,
+        inlineFormattingOnly: props.inlineFormattingOnly,
         collaborationFragment: props.collaboration?.fragment,
         mentionKey,
         readProps,
@@ -517,6 +530,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
       }),
     [
       props.documentMode,
+      props.inlineFormattingOnly,
       props.collaboration?.fragment,
       mentionKey,
       updateMenu,
@@ -682,7 +696,9 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     </ReferenceContext>
   ) : null;
   const toolbar =
-    editor && props.documentMode ? (
+    editor && props.renderToolbar ? (
+      props.renderToolbar(editor)
+    ) : editor && props.documentMode ? (
       <EditorToolbar
         editor={editor}
         disabled={props.disabled}

@@ -6,7 +6,7 @@ jest.doMock("@/api/agent", () => ({ listAgentSessions: mockFn() }));
 
 const { listAgentSessions } =
   require("@/api/agent") as typeof import("@/api/agent");
-const { findCanvasConversation } =
+const { canvasConversationPages, findCanvasConversation } =
   require("@/components/canvas/assistant/canvas-conversation") as typeof import("@/components/canvas/assistant/canvas-conversation");
 
 const owner = {
@@ -50,4 +50,25 @@ describe("findCanvasConversation", () => {
       { signal },
     );
   });
+});
+
+it("会话列表可继续读取后续页，并只展示一次属于当前画布的会话", async () => {
+  const controller = new AbortController();
+  mockedFunction(listAgentSessions)
+    .mockResolvedValueOnce({ items: [session], next_cursor: "next" })
+    .mockResolvedValueOnce({
+      items: [
+        session,
+        { ...session, id: "private", actor_id: "another-actor" },
+        { ...session, id: "next-session" },
+      ],
+      next_cursor: "last",
+    });
+  const pages = canvasConversationPages(owner, controller.signal);
+  expect((await pages.next()).value).toEqual([session]);
+  expect((await pages.next()).value).toEqual([
+    { ...session, id: "next-session" },
+  ]);
+  controller.abort();
+  expect((await pages.next()).done).toBe(true);
 });

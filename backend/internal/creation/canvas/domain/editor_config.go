@@ -159,7 +159,7 @@ func validEditor(c *EditorConfig) bool {
 	keys := map[string]bool{}
 	for _, ref := range c.Files {
 		version, err := strconv.ParseInt(ref.Version, 10, 64)
-		if ref.FileID == uuid.Nil || ref.ReferenceKey == "" || len(ref.ReferenceKey) > 256 || keys[ref.ReferenceKey] || err != nil || version < 1 || strconv.FormatInt(version, 10) != ref.Version || (ref.Purpose != "CONTENT" && ref.Purpose != "LAST_FRAME") {
+		if ref.FileID == uuid.Nil || ref.ReferenceKey == "" || len(ref.ReferenceKey) > 256 || keys[ref.ReferenceKey] || err != nil || version < 1 || strconv.FormatInt(version, 10) != ref.Version || (ref.Purpose != "CONTENT" && ref.Purpose != "LAST_FRAME" && ref.Purpose != "REFERENCE") {
 			return false
 		}
 		keys[ref.ReferenceKey] = true
@@ -224,8 +224,16 @@ func validEditorFiles(node Node) bool {
 	if node.Config.Editor == nil {
 		return true
 	}
+	if p := node.Config.Editor.Parameters; p != nil {
+		if raw, ok := p.Values["layerBoard"]; ok {
+			return validLayerBoard(node, raw)
+		}
+	}
 	var primary *EditorFileReference
 	for i, ref := range node.Config.Editor.Files {
+		if ref.Purpose == "REFERENCE" {
+			return false
+		}
 		if editorNodeType(node) != "image" && editorNodeType(node) != "video" && editorNodeType(node) != "audio" {
 			return false
 		}

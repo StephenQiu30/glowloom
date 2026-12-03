@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
+import { CanvasRefreshShell } from "@/components/canvas-editor/editor/canvas-refresh-shell";
 import type { Screen } from "./routes";
 
 /** Announce the real pending operation once; the spinner is decorative. */
@@ -111,7 +112,7 @@ export function ConversationMessageSkeleton({
   );
 }
 
-function LoadingBody({ layout }: { layout: LoadingLayout }) {
+function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
   switch (layout) {
     case "home":
       return (
@@ -210,20 +211,6 @@ function LoadingBody({ layout }: { layout: LoadingLayout }) {
           <Skeleton className="h-36 w-full rounded-3xl" />
         </div>
       );
-    case "canvas":
-      return (
-        <div className="flex min-h-dvh w-full flex-col justify-between gap-4 p-3 md:p-4">
-          <div className="flex items-center justify-between gap-3">
-            <Skeleton className="h-10 w-32 md:w-52" />
-            <Skeleton className="h-10 w-22 md:w-36" />
-          </div>
-          <Skeleton className="hidden h-56 w-11 rounded-xl md:block" />
-          <div className="flex justify-between gap-3">
-            <Skeleton className="h-10 w-28 md:w-44" />
-            <Skeleton className="h-10 w-24 md:w-32" />
-          </div>
-        </div>
-      );
     case "list":
       return (
         <div className="flex flex-col divide-y">
@@ -256,6 +243,13 @@ export function PageLoading({
   heading?: boolean;
   className?: string;
 }) {
+  if (layout === "canvas")
+    return (
+      <CanvasRefreshShell
+        message={message}
+        className={cn("h-dvh", className)}
+      />
+    );
   return (
     <div
       data-loading-layout={layout}

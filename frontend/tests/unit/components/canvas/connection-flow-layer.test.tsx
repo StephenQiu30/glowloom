@@ -12,10 +12,12 @@ const surface = (() => ({
   dispose: mockFn(),
 }))();
 
+const allocateSurface = mockFn(() => surface);
+
 jest.doMock(
   "@/components/canvas-editor/connections/connection-flow-surface.ts",
   () => ({
-    createConnectionFlowSurface: () => surface,
+    createConnectionFlowSurface: allocateSurface,
   }),
 );
 
@@ -95,7 +97,15 @@ it("shares one frame and surface, follows the viewport transform, then suspends 
     width: 800,
     height: 600,
   } as DOMRect);
-  const view = render(<Fixture />);
+  const view = render(<Fixture count={0} />);
+  expect(allocateSurface).not.toHaveBeenCalled();
+  expect(pending.size).toBe(0);
+  motion.matches = true;
+  view.rerender(<Fixture />);
+  expect(allocateSurface).not.toHaveBeenCalled();
+  expect(pending.size).toBe(0);
+  motion.matches = false;
+  onMotion();
   expect(pending.size).toBe(1);
   const [id, draw] = pending.entries().next().value!;
   pending.delete(id);
@@ -136,7 +146,13 @@ it("shares one frame and surface, follows the viewport transform, then suspends 
   ]);
   const [stableId, stableDraw] = pending.entries().next().value!;
   pending.delete(stableId);
+  const writeGeometry = jest.spyOn(
+    view.container.querySelector("foreignObject")!,
+    "setAttribute",
+  );
   stableDraw(1326);
+  expect(writeGeometry).not.toHaveBeenCalled();
+  expect(allocateSurface).toHaveBeenCalledTimes(1);
   expect(surface.upload).toHaveBeenCalledTimes(3);
   view.rerender(<Fixture fanout />);
   const [nextId, nextDraw] = pending.entries().next().value!;

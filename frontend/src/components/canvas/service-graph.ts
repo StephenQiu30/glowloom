@@ -1,3 +1,5 @@
+import { isLayerBoard } from "@/components/canvas-editor/layers/layer-document";
+import { stickyNoteType } from "@/components/canvas-editor/lib/canvas-sticky-note.ts";
 import type { JSONContent } from "@tiptap/core";
 import type { CanvasEditorState } from "@/components/canvas-editor/lib/canvas-document-adapter.ts";
 import type {
@@ -39,13 +41,16 @@ export function serviceGraph(
     const composer = node.config?.composer as PromptDraft | undefined;
     if (composer) validatePromptDraft(composer);
     const nodeType =
-      node.node_type === "image_generation"
-        ? "image"
-        : node.node_type === "video_generation"
-          ? "video"
-          : node.node_type === "generation"
-            ? "config"
-            : node.node_type!;
+      node.node_type === "group" &&
+      isLayerBoard(node.config?.editor?.parameters?.values?.layerBoard)
+        ? "layer_editor"
+        : node.node_type === "image_generation"
+          ? "image"
+          : node.node_type === "video_generation"
+            ? "video"
+            : node.node_type === "generation"
+              ? "config"
+              : node.node_type!;
     const editor = node.config?.editor;
     const stored = node.config?.rich_text ?? editor?.document;
     const richText = stored
@@ -104,7 +109,9 @@ export function serviceGraph(
         prompt: node.config?.draft?.prompt ?? node.config?.generation?.prompt,
         groupId: node.parent_id ?? undefined,
         content:
-          node.node_type === "text" ? documentText(richText.content) : "",
+          node.node_type === "text" || node.node_type === stickyNoteType
+            ? documentText(richText.content)
+            : "",
         ...(node.node_type === "text" ? { richText } : {}),
         ...(editor?.document ? { richText } : {}),
         ...editor?.metadata,
@@ -337,6 +344,7 @@ function projectionDifferences(
         ![
           "text",
           "group",
+          "layer_editor",
           "image",
           "video",
           "audio",
@@ -345,6 +353,7 @@ function projectionDifferences(
           "subject",
           "director",
           "cinema_studio",
+          stickyNoteType,
         ].includes(node.type)
       )
         throw new Error("此节点的保存接口尚未接入，修改已保留");
@@ -353,10 +362,13 @@ function projectionDifferences(
         node: {
           ...(source ?? {}),
           id: node.id,
-          node_type: node.type,
-          node_action: ["timeline", "director", "cinema_studio"].includes(
-            node.type,
-          )
+          node_type: node.type === "layer_editor" ? "group" : node.type,
+          node_action: [
+            "timeline",
+            "director",
+            "cinema_studio",
+            stickyNoteType,
+          ].includes(node.type)
             ? "tool"
             : "resource",
           title: node.title,
@@ -367,7 +379,7 @@ function projectionDifferences(
           parent_id: node.metadata?.groupId ?? null,
           z_index: node.documentData?.zIndex ?? (node.type === "group" ? 0 : 1),
           config:
-            node.type === "group"
+            node.type === "group" || node.type === "layer_editor"
               ? {
                   collapsed: node.documentData?.collapsed ?? false,
                   ...(source?.config?.container

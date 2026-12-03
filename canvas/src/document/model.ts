@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { patchLayerGroup, projectLayerGroup } from "./layer-board.js";
 import {
   modelIdentity,
   canonicalGraphJson,
@@ -345,6 +346,7 @@ export function applyCanvasChanges(
           if (!equal(actual, b.textDocument)) throw fail("USE_TEXT_BINDING");
         }
         actions.push(() => {
+          patchLayerGroup(current.get("data"), a, b);
           updateFields(current.get("data"), a.data, b.data, [
             "id",
             "type",
@@ -631,13 +633,13 @@ export function readCanvasDocument(doc: Y.Doc) {
           if (node.get("documentPresent") || !equal(content, emptyText))
             text = { textDocument: { schemaVersion: 1, content } };
         }
-        return {
+        return projectLayerGroup({
           ...data,
           ...copy(node.get("placement")),
           ...copy(node.get("size")),
           ...parameters,
           ...text,
-        };
+        });
       }),
       connections: ordered(canvas.get("connections")).map((edge: any) =>
         copy(edge.get("data")),

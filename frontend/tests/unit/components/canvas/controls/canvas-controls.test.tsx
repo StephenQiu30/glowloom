@@ -150,6 +150,41 @@ it("缩放菜单保留吸附开关和适应画布，移除重复视图菜单", (
   expect(fit).toHaveBeenCalledTimes(1);
 });
 
+it("在原位编辑缩放并保留键盘焦点，指针按钮直接切换模式", async () => {
+  const zoom = mockFn();
+  const mode = mockFn();
+  render(
+    <TooltipProvider>
+      <CanvasZoomControls
+        canvasTool="select"
+        onCanvasToolChange={mode}
+        scale={1}
+        onScaleChange={zoom}
+        onFit={mockFn()}
+        isMiniMapOpen={false}
+        onToggleMiniMap={mockFn()}
+        showConnections
+        onToggleConnections={mockFn()}
+        snapToGrid={false}
+        onToggleSnap={mockFn()}
+      />
+    </TooltipProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "画布操作模式：选择" }));
+  expect(mode).toHaveBeenCalledWith("pan");
+  fireEvent.click(screen.getByRole("button", { name: "缩放选项，当前 100%" }));
+  const input = screen.getByRole("textbox", { name: "缩放比例（百分比）" });
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  fireEvent.change(input, { target: { value: "abc" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(screen.getByRole("alert").textContent).toContain("有效");
+  expect(zoom).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "138%" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(zoom).toHaveBeenCalledWith(1.38);
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
 it("主题入口收进更多菜单，选择后持久保存并在重开时恢复", async () => {
   const { unmount } = render(
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>

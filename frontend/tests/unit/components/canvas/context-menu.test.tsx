@@ -62,4 +62,35 @@ describe("canvas context actions", () => {
         .getAttribute("aria-disabled"),
     ).toBeNull();
   });
+  it("keeps file downloads available in read-only mode only for a downloadable selection", () => {
+    const p = props();
+    const download = mockFn();
+    const menu = render(
+      <CanvasNodeContextMenu
+        {...p}
+        frozen
+        canDownload={false}
+        onDownload={download}
+      />,
+    );
+    const item = screen.getByRole("menuitem", { name: "下载" });
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(item);
+    expect(download).not.toHaveBeenCalled();
+
+    menu.rerender(
+      <CanvasNodeContextMenu {...p} frozen canDownload onDownload={download} />,
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "下载" }));
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the current node’s referencing assets from a read-only canvas", () => {
+    const p = props();
+    const view = mockFn();
+    render(<CanvasNodeContextMenu {...p} frozen onViewReferences={view} />);
+    fireEvent.click(screen.getByRole("menuitem", { name: "查看引用节点" }));
+    expect(view).toHaveBeenCalledWith(p.menu.nodeId);
+    expect(p.onCopy).not.toHaveBeenCalled();
+  });
 });

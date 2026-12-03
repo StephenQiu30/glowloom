@@ -1,6 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
 import { assertCanvasSubjectSourcePreview } from "../lib/canvas-subject-connection-preview.ts";
-import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandGroup,
@@ -20,7 +19,7 @@ import {
   Clapperboard,
   Contact,
   Box,
-  X,
+  Layers,
 } from "lucide-react";
 import {
   listNodeDefinitions,
@@ -83,6 +82,7 @@ export function ConnectionCreateMenu({
     { type: "timeline", title: "时间线", icon: <Clapperboard /> },
     { type: "subject", title: "主体", icon: <Contact /> },
     { type: "director", title: "3D导演台", icon: <Box /> },
+    { type: "layer_editor", title: "图层编辑", icon: <Layers /> },
   ] as const;
   return (
     <CanvasCreateMenu
@@ -196,7 +196,7 @@ export function NodeCreateMenu({
   onClose,
 }: {
   position: Position;
-  onCreate: (type: string) => void;
+  onCreate: (type: string) => string | void;
   onClose: () => void;
 }) {
   useNodeRegistryVersion();
@@ -256,12 +256,9 @@ function CanvasCreateMenu({
       </PopoverAnchor>
       <PopoverContent
         align="start"
-        sideOffset={reference ? 0 : 8}
-        className={
-          reference
-            ? "canvas-connection-create-menu w-[200px] gap-0 rounded-xl border-0 p-1 ring-0 data-open:animate-none data-closed:animate-none"
-            : "w-60 p-1"
-        }
+        sideOffset={0}
+        collisionPadding={8}
+        className="canvas-connection-create-menu gap-0 rounded-xl border-0 p-1 ring-0 data-open:animate-none data-closed:animate-none"
         data-keyboard-navigation={keyboardNavigation}
         onKeyDownCapture={(event) => {
           if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key))
@@ -288,45 +285,21 @@ function CanvasCreateMenu({
         onMouseDown={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        {reference ? (
-          <div className="canvas-connection-create-heading">{title}</div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <span className="text-xs text-muted-foreground">{title}</span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={onClose}
-              aria-label="关闭"
-            >
-              <X />
-            </Button>
-          </div>
-        )}
+        <div className="canvas-connection-create-heading">{title}</div>
         <Command
           ref={command}
           tabIndex={0}
           label={title}
-          className={reference ? "h-auto p-0" : "h-auto"}
+          className="h-auto p-0"
           loop
         >
-          <CommandList className={reference ? "max-h-none" : undefined}>
-            <CommandGroup
-              className={
-                reference
-                  ? "p-0 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-1"
-                  : undefined
-              }
-            >
+          <CommandList className="max-h-none">
+            <CommandGroup className="p-0 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-1">
               {options.map((option) => (
                 <CommandItem
                   key={option.type}
                   value={option.title}
-                  className={
-                    reference
-                      ? "canvas-connection-create-item h-9 min-h-9 gap-2 rounded-lg px-3 py-[9px] text-[13px] leading-[22px]"
-                      : "min-h-9 gap-2"
-                  }
+                  className="canvas-connection-create-item h-9 min-h-9 gap-2 rounded-lg px-3 py-[9px] text-[13px] leading-[22px]"
                   title={option.reason}
                   disabled={option.disabled}
                   onSelect={() => {
@@ -336,15 +309,7 @@ function CanvasCreateMenu({
                   {option.icon}
                   <span>{option.title}</span>
                   {option.reason ? (
-                    <span
-                      className={
-                        reference
-                          ? "sr-only"
-                          : "ml-auto text-xs text-muted-foreground"
-                      }
-                    >
-                      {option.reason}
-                    </span>
+                    <span className="sr-only">{option.reason}</span>
                   ) : null}
                 </CommandItem>
               ))}

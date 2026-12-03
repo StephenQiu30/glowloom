@@ -3,7 +3,7 @@ import {
   CanvasToolbarButton,
   CanvasToolbarGroup,
 } from "./canvas-toolbar-primitives.tsx";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { Button } from "@/components/ui/button";
 import { CanvasGuideDialog } from "./canvas-guide-dialog.tsx";
@@ -13,6 +13,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -30,9 +37,7 @@ import {
   Sparkles,
   Camera,
   Palette,
-  Clapperboard,
-  Axis3D,
-  Film,
+  createLucideIcon,
   SquareUserRound,
   SwatchBook,
   MoveRight,
@@ -47,6 +52,41 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
+
+const TimelineIcon = createLucideIcon("canvas-timeline", [
+  ["rect", { x: 3, y: 3.5, width: 18, height: 17, rx: 3, key: "frame" }],
+  ["path", { d: "M3 9.5h18M9 4v5.5m6-5.5v5.5", key: "tracks" }],
+]);
+
+const DirectorToolboxIcon = createLucideIcon("canvas-director-toolbox", [
+  ["circle", { cx: 11, cy: 11, r: 8.75, key: "reel" }],
+  ["path", { d: "M11 19.75h10.5", key: "tail" }],
+  [
+    "path",
+    {
+      d: "M11 6.5h.01m4.5 4.5h.01M11 15.5h.01M6.5 11h.01",
+      strokeWidth: 3,
+      key: "holes",
+    },
+  ],
+]);
+
+const DirectorStageIcon = createLucideIcon("canvas-director-stage", [
+  [
+    "path",
+    {
+      d: "m12 2 6 3.25v6.5L12 15l-6-3.25v-6.5L12 2Zm-6 3.25 6 3.25 6-3.25M12 8.5V15",
+      key: "cube",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "M3.25 13.5c-2.1 1.9-.1 4.8 5.75 5.6m-1.4-1.95L9.7 19.3 7.4 21m13.35-7.5c2.1 1.9.1 4.8-5.75 5.6",
+      key: "rotation",
+    },
+  ],
+]);
 
 function CanvasCreationTool({
   label,
@@ -69,6 +109,13 @@ function CanvasCreationTool({
 
 export type CanvasMoreControl = (options?: {
   shortcuts?: ReactNode;
+  projectActions?: {
+    onInformation: () => void;
+    onCopy?: (trigger: HTMLButtonElement | null) => void;
+    settingsOpen: boolean;
+    setSettingsOpen: (open: boolean) => void;
+    settingsTriggerID: string;
+  };
   appearanceInAccount?: boolean;
 }) => ReactNode;
 
@@ -117,7 +164,9 @@ export function CanvasToolbar({
 }) {
   useNodeRegistryVersion();
   const isMobile = useIsMobile();
+  const moreTrigger = useRef<HTMLButtonElement>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [toolboxOpen, setToolboxOpen] = useState(false);
   const definitions = listNodeDefinitions().filter(
     (definition) => definition.showInCreateMenu !== false,
   );
@@ -134,6 +183,8 @@ export function CanvasToolbar({
     "timeline",
     "subject",
     "director",
+    "layer_editor",
+    "sticky_note",
   ];
   const dock = (
     <CanvasToolbarGroup
@@ -148,23 +199,35 @@ export function CanvasToolbar({
         .map((definition) =>
           definition.type === "director" ? (
             <div key={definition.type} className="contents">
-              <Popover>
-                <PopoverTrigger asChild>
+              <DropdownMenu open={toolboxOpen} onOpenChange={setToolboxOpen}>
+                <DropdownMenuTrigger asChild>
                   <CanvasCreationTool
                     label="导演工具箱"
                     aria-label="导演工具箱"
                     disabled={!canEdit}
+                    // Open on release: the menu can cover the label under the pointer.
+                    onPointerDown={(event) => {
+                      if (event.button === 0 && !event.ctrlKey)
+                        event.preventDefault();
+                    }}
+                    onClick={(event) => {
+                      if (!event.ctrlKey) setToolboxOpen((open) => !open);
+                    }}
                   >
-                    <Clapperboard />
+                    <DirectorToolboxIcon />
                   </CanvasCreationTool>
-                </PopoverTrigger>
-                <PopoverContent
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
                   side="right"
                   align="center"
-                  className="w-44 p-1"
+                  sideOffset={8}
+                  collisionPadding={12}
+                  className="canvas-toolbox-menu"
+                  aria-label="导演工具箱"
                   data-canvas-no-zoom
                   data-canvas-shortcuts-ignore
                 >
+                  <DropdownMenuLabel>导演工具箱</DropdownMenuLabel>
                   {(
                     [
                       { kind: "camera", label: "相机", Icon: Camera },
@@ -173,25 +236,23 @@ export function CanvasToolbar({
                       { kind: "motion", label: "运镜", Icon: MoveRight },
                     ] as const
                   ).map(({ kind, label, Icon }) => (
-                    <Button
+                    <DropdownMenuItem
                       key={kind}
-                      variant="ghost"
-                      className="w-full justify-start"
-                      onClick={() => create(`cinema_studio:${kind}`)}
+                      onSelect={() => create(`cinema_studio:${kind}`)}
                     >
                       <Icon />
                       {label}
-                    </Button>
+                    </DropdownMenuItem>
                   ))}
-                </PopoverContent>
-              </Popover>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <CanvasCreationTool
                 label={definition.title}
                 aria-label={`添加${definition.title}节点`}
                 disabled={!canEdit}
                 onClick={() => create(definition.type)}
               >
-                <Axis3D />
+                <DirectorStageIcon />
               </CanvasCreationTool>
             </div>
           ) : (
@@ -203,7 +264,7 @@ export function CanvasToolbar({
               onClick={() => create(definition.type)}
             >
               {definition.type === "timeline" ? (
-                <Film />
+                <TimelineIcon />
               ) : definition.type === "subject" ? (
                 <SquareUserRound />
               ) : (
@@ -239,156 +300,238 @@ export function CanvasToolbar({
   );
   const renderMore: CanvasMoreControl = ({
     shortcuts,
+    projectActions,
     appearanceInAccount,
   } = {}) => (
     <CanvasToolbarGroup aria-label="画布操作">
-      <Popover>
-        <PopoverTrigger asChild>
-          <CanvasToolbarButton aria-label="更多画布操作" title="更多画布操作">
-            <MoreHorizontal />
-          </CanvasToolbarButton>
-        </PopoverTrigger>
-        <PopoverContent
-          side="bottom"
-          align="end"
-          sideOffset={8}
-          className="w-64"
-          data-canvas-no-zoom
+      {projectActions && !shortcuts && !projectActions.settingsOpen ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <CanvasToolbarButton
+              ref={moreTrigger}
+              data-canvas-more-trigger
+              aria-label="更多画布操作"
+              title="更多画布操作"
+            >
+              <MoreHorizontal />
+            </CanvasToolbarButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={12}
+            collisionPadding={12}
+            className="canvas-header-more-menu w-32 min-w-0 gap-0 p-1"
+            aria-label="更多画布操作"
+            data-canvas-no-zoom
+            data-canvas-shortcuts-ignore
+          >
+            <DropdownMenuItem onSelect={projectActions.onInformation}>
+              项目信息
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!projectActions.onCopy}
+              onSelect={() => projectActions.onCopy?.(moreTrigger.current)}
+            >
+              复制项目
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Popover
+          open={projectActions?.settingsOpen}
+          onOpenChange={projectActions?.setSettingsOpen}
         >
-          {shortcuts && (
-            <>
-              <div
-                className="flex flex-wrap items-center gap-1"
-                aria-label="画布快捷入口"
-              >
-                {shortcuts}
-              </div>
-              <Separator className="my-3" />
-            </>
-          )}
-          <div className="mb-3 flex flex-wrap items-center gap-1">
-            {[
-              {
-                label: "撤销",
-                icon: Undo2,
-                action: onUndo,
-                enabled: canUndo,
-              },
-              {
-                label: "重做",
-                icon: Redo2,
-                action: onRedo,
-                enabled: canRedo,
-              },
-            ].map(({ label, icon: Icon, action, enabled }) => (
-              <Tooltip key={label}>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    data-size="toolbar-icon"
-                    aria-label={label}
-                    onClick={action}
-                    disabled={!enabled}
-                  >
-                    <Icon data-icon="inline-start" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">{label}</TooltipContent>
-              </Tooltip>
-            ))}
-
-            <CanvasGuideDialog kind="shortcuts">
-              <Button
-                variant="ghost"
-                size="icon"
-                data-size="toolbar-icon"
-                aria-label="快捷键"
-                title="快捷键"
-              >
-                <Keyboard data-icon="inline-start" />
-              </Button>
-            </CanvasGuideDialog>
-          </div>
-          <FieldGroup>
-            {!appearanceInAccount && (
-              <Field orientation="horizontal">
-                <FieldLabel>主题</FieldLabel>
-                <ThemeToggle />
-              </Field>
+          <PopoverTrigger asChild>
+            <CanvasToolbarButton
+              ref={moreTrigger}
+              data-canvas-more-trigger
+              aria-label="更多画布操作"
+              title="更多画布操作"
+            >
+              <MoreHorizontal />
+            </CanvasToolbarButton>
+          </PopoverTrigger>
+          <PopoverContent
+            side="bottom"
+            align="end"
+            sideOffset={12}
+            collisionPadding={12}
+            aria-label="更多画布操作"
+            onCloseAutoFocus={(event) => {
+              if (projectActions && !shortcuts) {
+                event.preventDefault();
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById(projectActions.settingsTriggerID)
+                    ?.focus(),
+                );
+              }
+            }}
+            className="canvas-header-popup w-64 gap-1 p-2"
+            data-canvas-no-zoom
+            data-canvas-shortcuts-ignore
+            data-canvas-wheel-scroll
+          >
+            {shortcuts && (
+              <>
+                <div
+                  className="flex flex-wrap items-center gap-1"
+                  aria-label="画布快捷入口"
+                >
+                  {shortcuts}
+                  {projectActions && (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          projectActions.setSettingsOpen(false);
+                          projectActions.onInformation();
+                        }}
+                      >
+                        项目信息
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!projectActions.onCopy}
+                        onClick={() => {
+                          projectActions.setSettingsOpen(false);
+                          projectActions.onCopy?.(moreTrigger.current);
+                        }}
+                      >
+                        复制项目
+                      </Button>
+                    </>
+                  )}
+                </div>
+                <Separator className="my-1" />
+              </>
             )}
-            <Field>
-              <FieldLabel>画布背景</FieldLabel>
-              <ToggleGroup
-                type="single"
-                value={backgroundMode}
-                onValueChange={(value) => {
-                  if (value)
-                    onBackgroundModeChange(value as CanvasBackgroundMode);
-                }}
-                aria-label="画布背景"
-              >
-                <ToggleGroupItem value="dots">点阵</ToggleGroupItem>
-                <ToggleGroupItem value="lines">网格</ToggleGroupItem>
-                <ToggleGroupItem value="blank">无背景</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="canvas-image-info">
-                <Info />
-                图片信息
-              </FieldLabel>
-              <Switch
-                id="canvas-image-info"
-                checked={showImageInfo}
-                onCheckedChange={onShowImageInfoChange}
-              />
-            </Field>
-          </FieldGroup>
-          <Separator className="my-3" />
-          {definitions
-            .filter(
-              (item) =>
-                ![
-                  "text",
-                  "image",
-                  "video",
-                  "audio",
-                  "timeline",
-                  "subject",
-                ].includes(item.type),
-            )
-            .map((definition) => (
-              <Button
-                key={definition.type}
-                variant="ghost"
-                className="w-full justify-start"
-                disabled={!canEdit}
-                onClick={() => onCreateNode(definition.type)}
-              >
-                {definition.icon}添加{definition.title}节点
-              </Button>
-            ))}
-          <Button
-            variant="destructive"
-            className="w-full justify-start"
-            disabled={!canEdit || !selectedCount}
-            onClick={onDelete}
-          >
-            <Trash2 />
-            删除选中
-          </Button>
-          <Button
-            variant="destructive"
-            className="w-full justify-start"
-            disabled={!canEdit}
-            onClick={onClear}
-          >
-            <Eraser />
-            清空画布
-          </Button>
-        </PopoverContent>
-      </Popover>
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                {
+                  label: "撤销",
+                  icon: Undo2,
+                  action: onUndo,
+                  enabled: canUndo,
+                },
+                {
+                  label: "重做",
+                  icon: Redo2,
+                  action: onRedo,
+                  enabled: canRedo,
+                },
+              ].map(({ label, icon: Icon, action, enabled }) => (
+                <Tooltip key={label}>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      data-size="toolbar-icon"
+                      aria-label={label}
+                      onClick={action}
+                      disabled={!enabled}
+                    >
+                      <Icon data-icon="inline-start" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">{label}</TooltipContent>
+                </Tooltip>
+              ))}
+
+              <CanvasGuideDialog kind="shortcuts">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-size="toolbar-icon"
+                  aria-label="快捷键"
+                  title="快捷键"
+                >
+                  <Keyboard data-icon="inline-start" />
+                </Button>
+              </CanvasGuideDialog>
+            </div>
+            <FieldGroup className="gap-2 px-2 py-1">
+              {!appearanceInAccount && (
+                <Field orientation="horizontal">
+                  <FieldLabel>主题</FieldLabel>
+                  <ThemeToggle />
+                </Field>
+              )}
+              <Field>
+                <FieldLabel>画布背景</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  value={backgroundMode}
+                  onValueChange={(value) => {
+                    if (value)
+                      onBackgroundModeChange(value as CanvasBackgroundMode);
+                  }}
+                  aria-label="画布背景"
+                >
+                  <ToggleGroupItem value="dots">点阵</ToggleGroupItem>
+                  <ToggleGroupItem value="lines">网格</ToggleGroupItem>
+                  <ToggleGroupItem value="blank">无背景</ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="canvas-image-info">
+                  <Info />
+                  图片信息
+                </FieldLabel>
+                <Switch
+                  id="canvas-image-info"
+                  checked={showImageInfo}
+                  onCheckedChange={onShowImageInfoChange}
+                />
+              </Field>
+            </FieldGroup>
+            <Separator className="my-1" />
+            {definitions
+              .filter(
+                (item) =>
+                  ![
+                    "text",
+                    "image",
+                    "video",
+                    "audio",
+                    "timeline",
+                    "subject",
+                  ].includes(item.type),
+              )
+              .map((definition) => (
+                <Button
+                  key={definition.type}
+                  variant="ghost"
+                  className="w-full justify-start"
+                  disabled={!canEdit}
+                  onClick={() => onCreateNode(definition.type)}
+                >
+                  {definition.icon}添加{definition.title}节点
+                </Button>
+              ))}
+            <Button
+              variant="destructive"
+              className="w-full justify-start"
+              disabled={!canEdit || !selectedCount}
+              onClick={onDelete}
+            >
+              <Trash2 />
+              删除选中
+            </Button>
+            <Button
+              variant="destructive"
+              className="w-full justify-start"
+              disabled={!canEdit}
+              onClick={onClear}
+            >
+              <Eraser />
+              清空画布
+            </Button>
+          </PopoverContent>
+        </Popover>
+      )}
     </CanvasToolbarGroup>
   );
   return (
@@ -418,7 +561,7 @@ export function CanvasToolbar({
                 side="top"
                 align="end"
                 collisionPadding={12}
-                className="w-auto max-w-[calc(100dvw-24px)]"
+                className="canvas-mobile-create-menu w-auto max-w-[calc(100dvw-24px)]"
                 aria-label="添加画布节点和素材"
                 data-canvas-no-zoom
               >
@@ -449,7 +592,7 @@ export function CanvasToolbar({
                   }
                   onClick={onOpenAssistant}
                   disabled={!onOpenAssistant}
-                  className="border-border max-md:size-(--ui-control-size-touch)"
+                  className="canvas-conversation-launcher max-md:size-(--ui-control-size-touch)"
                 >
                   <Sparkles data-icon="inline-start" />
                   {!isMobile && <span>与 AI 对话</span>}

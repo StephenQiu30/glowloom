@@ -37,8 +37,8 @@ export function Minimap({
   ) => void;
 }) {
   const theme = canvasThemes[useThemeStore((state) => state.theme)];
-  const width = 240;
-  const height = 160;
+  const width = 156;
+  const height = 114;
 
   const mapViewport = useMemo(() => {
     if (!nodes.length) {
@@ -133,13 +133,8 @@ export function Minimap({
 
   return (
     <div
-      className="absolute bottom-32 left-4 z-50 touch-none overflow-hidden rounded-lg border shadow-2xl backdrop-blur-sm xl:bottom-16 2xl:bottom-16"
-      style={{
-        width: width + 2,
-        height: height + 2,
-        background: theme.toolbar.panel,
-        borderColor: theme.toolbar.border,
-      }}
+      className="canvas-minimap touch-none overflow-hidden"
+      style={{ width: width + 2, height: height + 4 }}
       onDoubleClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
       onDragOver={(event) => event.stopPropagation()}

@@ -1344,13 +1344,14 @@ function EditorWorkspace({
                   ? "输入需要朗读的文字。"
                   : presentation === "assistant"
                     ? "描述任务，@ 引用素材"
-                    : presentation === "home"
-                      ? creationTypes.find(
-                          (item) =>
-                            item.id === (seed.creationType ?? seed.capability),
-                        )?.placeholder
-                      : compact
-                        ? "描述创意，@ 引用素材"
+                    : presentation === "canvas" && seed.capability === "text"
+                      ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
+                      : presentation === "home" || presentation === "canvas"
+                        ? creationTypes.find(
+                            (item) =>
+                              item.id ===
+                              (seed.creationType ?? seed.capability),
+                          )?.placeholder
                         : undefined
         }
         resolveGeneration={compact ? resolveReferenceGeneration : undefined}

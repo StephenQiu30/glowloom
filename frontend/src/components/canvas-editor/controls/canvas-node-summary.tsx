@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/popover";
 import type { CanvasNodeData } from "../types/canvas.ts";
 import { canvasNodeStatistics } from "../information/node-statistics.ts";
-const InformationDialog = dynamic(
+export const InformationDialog = dynamic(
   () =>
     import("../information/canvas-information-dialog.tsx").then(
       (m) => m.CanvasInformationDialog,
@@ -67,7 +67,10 @@ export function CanvasNodeSummary({
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          className="w-[200px] gap-0 p-2"
+          collisionPadding={12}
+          aria-label="节点统计"
+          className="canvas-header-popup w-[200px] gap-0 p-2"
+          data-canvas-wheel-scroll
           data-canvas-no-zoom
           data-canvas-shortcuts-ignore
           onPointerDown={(e) => e.stopPropagation()}

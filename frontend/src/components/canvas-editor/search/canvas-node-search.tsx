@@ -23,17 +23,18 @@ import {
 import {
   AudioLines,
   Box,
-  ChevronRight,
   Clapperboard,
   FileText,
   Group,
   ImageIcon,
   Layers,
+  StickyNote,
   Search,
   UserRound,
   Video,
   X,
 } from "lucide-react";
+import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 import { Button } from "@/components/ui/button";
 import { PreviewImage } from "@/components/canvas/runtime/components/media/preview-image";
 import { Input } from "@/components/ui/input";
@@ -57,6 +58,8 @@ import {
 
 const icons = {
   all: Layers,
+  sticky_note: StickyNote,
+  layer_editor: Layers,
   image: ImageIcon,
   video: Video,
   audio: AudioLines,
@@ -64,6 +67,7 @@ const icons = {
   subject: UserRound,
   timeline: Clapperboard,
   cinema_studio: Clapperboard,
+  director: Box,
   group: Group,
   stack: Layers,
   other: Box,
@@ -83,7 +87,6 @@ export function CanvasNodeSearch({
   const [type, setType] = useState<CanvasSearchType>("all");
   const inputID = useId();
   const target = useRef<string | null>(null);
-  const categories = useRef<HTMLDivElement>(null);
   const { counts, results } = searchCanvasNodes(nodes, query, type);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -91,9 +94,9 @@ export function CanvasNodeSearch({
       <PopoverContent
         align="center"
         side="bottom"
-        sideOffset={8}
+        sideOffset={12}
         aria-label="搜索画布"
-        className="w-[min(320px,calc(100vw-24px))] gap-2 rounded-2xl p-4"
+        className="canvas-search-panel w-[min(320px,calc(100vw-24px))] gap-0 overflow-hidden rounded-2xl px-0 pt-4 pb-1"
         data-canvas-no-zoom
         data-canvas-shortcuts-ignore
         onMouseDown={(event) => event.stopPropagation()}
@@ -110,7 +113,7 @@ export function CanvasNodeSearch({
         <Label htmlFor={inputID} className="sr-only">
           节点名称
         </Label>
-        <div className="relative">
+        <div className="relative mx-4">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
@@ -120,7 +123,7 @@ export function CanvasNodeSearch({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="搜索节点…"
-            className="h-9 pr-8 pl-9"
+            className="h-9 rounded-lg bg-transparent pr-8 pl-9"
           />
           {query && (
             <Button
@@ -138,56 +141,33 @@ export function CanvasNodeSearch({
           <Tabs
             value={type}
             onValueChange={(value) => setType(value as CanvasSearchType)}
-            className="gap-2"
+            className="mt-1 min-h-0 gap-0"
           >
-            <div className="relative h-8">
-              <div
-                ref={categories}
-                className="[scrollbar-width:none] overflow-x-auto overflow-y-hidden pr-6"
+            <OverflowNavigation label="节点类型" overlay>
+              <TabsList
+                variant="line"
+                aria-label="节点类型筛选"
+                className="canvas-search-tabs"
               >
-                <TabsList aria-label="节点类型筛选" className="max-w-none">
-                  {canvasSearchTypes.map((item) => (
-                    <TabsTrigger
-                      key={item.type}
-                      value={item.type}
-                      aria-label={`${item.label}，${counts[item.type]} 个节点`}
-                      onFocus={(event) =>
-                        event.currentTarget.scrollIntoView?.({
-                          block: "nearest",
-                          inline: "nearest",
-                        })
-                      }
-                      className="flex-none gap-1"
-                    >
-                      {item.label}
-                      {counts[item.type] > 0 && (
-                        <span className="tabular-nums">
-                          {counts[item.type]}
-                        </span>
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="下一组节点类型"
-                className="absolute top-1 right-0"
-                onClick={() =>
-                  categories.current?.scrollBy?.({
-                    left: 160,
-                    behavior: "smooth",
-                  })
-                }
-              >
-                <ChevronRight />
-              </Button>
-            </div>
+                {canvasSearchTypes.map((item) => (
+                  <TabsTrigger
+                    key={item.type}
+                    value={item.type}
+                    aria-label={`${item.label}，${counts[item.type]} 个节点`}
+                  >
+                    {item.label}
+                    {counts[item.type] > 0 && (
+                      <span className="tabular-nums">{counts[item.type]}</span>
+                    )}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </OverflowNavigation>
             <TabsContent
               value={type}
               aria-label="画布搜索结果"
-              className="max-h-[min(340px,calc(100dvh-180px))] overflow-y-auto"
+              className="max-h-[min(340px,calc(100dvh-180px))] min-h-0 overflow-y-auto px-2"
+              data-canvas-wheel-scroll
             >
               <p role="status" className="sr-only">
                 {results.length} 个结果，共 {nodes.length} 个节点
@@ -199,7 +179,7 @@ export function CanvasNodeSearch({
                     <li key={node.id}>
                       <Button
                         variant="ghost"
-                        className="h-16 w-full justify-start gap-3 rounded-lg px-0 text-left"
+                        className="h-[4.25rem] w-full justify-start gap-3 rounded-lg px-2 text-left"
                         aria-label={`定位${canvasNodeTypeLabel(node.type, node)}节点：${canvasNodeName(node)}`}
                         onClick={() => {
                           target.current = node.id;
@@ -210,7 +190,7 @@ export function CanvasNodeSearch({
                           aria-hidden="true"
                           className="relative flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
                         >
-                          <span className="absolute top-0 left-1 text-[10px] tabular-nums">
+                          <span className="absolute top-0 left-0 z-1 rounded-br-md bg-popover/80 px-1 text-[10px] leading-4 tabular-nums">
                             {index + 1}
                           </span>
                           <CanvasNodeThumbnail
