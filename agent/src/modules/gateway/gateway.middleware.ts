@@ -1,10 +1,7 @@
 import type { LanguageModelMiddleware } from 'ai';
+import type { BudgetReservation } from '../../infrastructure/go-business/run-identity.types.js';
 
-export interface BudgetReservation {
-  allowed: boolean;
-  used: number;
-  max: number;
-}
+export type { BudgetReservation };
 
 export class ModelBudgetExhaustedError extends Error {
   readonly code = 'model_request_budget_exhausted';

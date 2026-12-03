@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { promptByRole } from '../src/observability/langfuse.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
+import { promptByRole } from '../src/infrastructure/observability/langfuse.service.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
 import { expect, it } from '@jest/globals';
 
@@ -44,7 +44,8 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
     await expect(
       new PipelineRegistry([path.join(root, 'missing')]).reload(),
     ).rejects.toThrow('missing');
-    const { SkillRegistry } = await import('../src/skills/loader.js');
+    const { SkillRegistry } =
+      await import('../src/modules/skill/skill-definition.loader.js');
     await expect(
       new PipelineRegistry([root]).reload(new SkillRegistry()),
     ).rejects.toThrow('Unknown Skill restart-fixture');

@@ -31,7 +31,7 @@ const mockCreateApp = jest.fn(async () => {
 jest.unstable_mockModule('@nestjs/core', () => ({
   NestFactory: { create: mockCreateApp },
 }));
-jest.unstable_mockModule('../src/config.js', () => ({
+jest.unstable_mockModule('../src/config/agent.config.js', () => ({
   resourceDirectory: (name: string) => name,
   loadConfig: () => ({
     temporal: {},
@@ -49,21 +49,27 @@ jest.unstable_mockModule('../src/config.js', () => ({
     logLevel: 'info',
   }),
 }));
-jest.unstable_mockModule('../src/observability/logger.js', () => ({
-  createAgentLogger: () => ({
-    info: logInfo,
-    warn: jest.fn(),
-    error: jest.fn(),
+jest.unstable_mockModule(
+  '../src/infrastructure/observability/logger.service.js',
+  () => ({
+    createAgentLogger: () => ({
+      info: logInfo,
+      warn: jest.fn(),
+      error: jest.fn(),
+    }),
   }),
-}));
-jest.unstable_mockModule('../src/observability/langfuse.js', () => ({
-  promptByRole: {},
-  promptSnapshotSchema: {},
-  PromptRegistry: class {
-    async validateLocal() {}
-    async shutdown() {}
-  },
-}));
+);
+jest.unstable_mockModule(
+  '../src/infrastructure/observability/langfuse.service.js',
+  () => ({
+    promptByRole: {},
+    promptSnapshotSchema: {},
+    PromptRegistry: class {
+      async validateLocal() {}
+      async shutdown() {}
+    },
+  }),
+);
 jest.unstable_mockModule(
   '../src/modules/skill/skill-registry.service.js',
   () => ({
@@ -75,7 +81,7 @@ jest.unstable_mockModule(
   }),
 );
 jest.unstable_mockModule(
-  '../src/modules/orchestration/pipelines/pipeline-engine.js',
+  '../src/modules/orchestration/pipelines/pipeline-engine.service.js',
   () => ({
     PipelineRegistry: class {
       async reload() {}
@@ -85,33 +91,50 @@ jest.unstable_mockModule(
     },
   }),
 );
-jest.unstable_mockModule('../src/database/connection.js', () => ({
-  createDatabaseBundle: () => ({ close: closeDatabase }),
-}));
-jest.unstable_mockModule('../src/sessions/event-bus.js', () => ({
-  createEventBus: () => ({ close: async () => {} }),
-}));
-jest.unstable_mockModule('../src/pi/team.js', () => ({
+jest.unstable_mockModule(
+  '../src/infrastructure/prisma/prisma.service.js',
+  () => ({
+    PrismaService: class {},
+    createPrismaDatabaseBundle: () => ({ close: closeDatabase }),
+    createDatabaseBundle: () => ({ close: closeDatabase }),
+  }),
+);
+jest.unstable_mockModule(
+  '../src/modules/session/session-event-bus.service.js',
+  () => ({
+    createEventBus: () => ({ close: async () => {} }),
+  }),
+);
+jest.unstable_mockModule('../src/modules/pi/pi-team.service.js', () => ({
   createAgentTeam: () => ({}),
 }));
-jest.unstable_mockModule('../src/business/approval.js', () => ({
-  BusinessApproval: class {},
-}));
-jest.unstable_mockModule('../src/sessions/store.js', () => ({
-  SessionStore: class {},
-}));
-jest.unstable_mockModule('../src/sessions/service.js', () => ({
+jest.unstable_mockModule(
+  '../src/infrastructure/go-business/approval.client.js',
+  () => ({
+    BusinessApproval: class {},
+  }),
+);
+jest.unstable_mockModule(
+  '../src/modules/session/session.repository.js',
+  () => ({
+    SessionStore: class {},
+  }),
+);
+jest.unstable_mockModule('../src/modules/session/session.service.js', () => ({
   SessionService: class {
     startRecovery = startRecovery;
     stopRecovery = stopRecovery;
   },
 }));
-jest.unstable_mockModule('../src/temporal/runtime.js', () => ({
-  connectTemporalRuns: async () => {
-    await pauseStartup('connection');
-    return { startWorker, close: closeWorker };
-  },
-}));
+jest.unstable_mockModule(
+  '../src/modules/orchestration/temporal/temporal-worker.runtime.js',
+  () => ({
+    connectTemporalRuns: async () => {
+      await pauseStartup('connection');
+      return { startWorker, close: closeWorker };
+    },
+  }),
+);
 
 const signals = ['SIGTERM', 'SIGINT'] as const;
 

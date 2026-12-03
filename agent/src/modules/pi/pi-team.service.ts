@@ -1,26 +1,32 @@
-import type { DomainExpert } from '../skills/domains.js';
-import { createScopedPiProducer, type ScopedPiProducer } from './producer.js';
+import type { DomainExpert } from '../skill/skill-domains.loader.js';
+import {
+  createScopedPiProducer,
+  type ScopedPiProducer,
+} from './pi-producer.service.js';
 import {
   canvasStageStepId,
   createCanvasWorkflow,
   type CanvasStageRunner,
   type CanvasWorkflow,
-} from '../modules/orchestration/pipelines/canvas-workflow.js';
+} from '../orchestration/pipelines/canvas-delivery.workflow.js';
 import {
   createGatewayModel,
   type CreateGatewayModelOptions,
   type GatewayProviderConfig,
   type RunIdentityHeaders,
-} from '../business/gateway-provider.js';
+} from '../gateway/business-gateway.provider.js';
 import type {
   PromptRegistry,
   PromptSnapshot,
-} from '../observability/langfuse.js';
-import type { SkillRegistry, SkillWorkspace } from '../skills/loader.js';
+} from '../../infrastructure/observability/langfuse.service.js';
+import type {
+  SkillRegistry,
+  SkillWorkspace,
+} from '../skill/skill-definition.loader.js';
 import type {
   PipelineRegistry,
   DynamicStageExecutor,
-} from '../modules/orchestration/pipelines/pipeline-engine.js';
+} from '../orchestration/pipelines/pipeline-engine.service.js';
 
 export interface AgentTeamOptions {
   gatewayConfig: GatewayProviderConfig;

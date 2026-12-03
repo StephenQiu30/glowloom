@@ -11,8 +11,8 @@ import {
   temporalWorkflowId,
   type TemporalRunActivities,
   type TemporalRunGateway,
-} from './contracts.js';
-import type { creativeApprovalWorkflow } from './workflows.js';
+} from './session-workflow.contracts.js';
+import type { creativeApprovalWorkflow } from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
   address: string;

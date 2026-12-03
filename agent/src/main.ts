@@ -9,9 +9,9 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
-import { BusinessApproval } from './business/approval.js';
-import { loadConfig } from './config.js';
-import { createDatabaseBundle } from './database/connection.js';
+import { BusinessApproval } from './infrastructure/go-business/approval.client.js';
+import { loadConfig } from './config/agent.config.js';
+import { createDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
 import { BusinessGrpcClient } from './infrastructure/go-business/business-grpc.service.js';
 import type { PrismaModuleOptions } from './infrastructure/prisma/prisma.module.js';
@@ -20,22 +20,22 @@ import type {
   GatewayBusinessBridge,
   GatewayProviderProtocol,
 } from './modules/gateway/gateway.types.js';
-import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.js';
+import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.service.js';
 import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from './modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from './modules/skill/skill-registry.service.js';
 import type { SkillModuleOptions } from './modules/skill/skill.module.js';
 import type { HealthDrainState } from './modules/transport/http/health.controller.js';
-import { PromptRegistry } from './observability/langfuse.js';
-import { createAgentLogger } from './observability/logger.js';
-import { createAgentTeam } from './pi/team.js';
-import { createEventBus } from './sessions/event-bus.js';
-import { SessionService } from './sessions/service.js';
-import { SessionStore } from './sessions/store.js';
-import type { AgentApplication } from './sessions/types.js';
-import { SkillRegistry } from './skills/loader.js';
-import { connectTemporalRuns } from './temporal/runtime.js';
+import { PromptRegistry } from './infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from './infrastructure/observability/logger.service.js';
+import { createAgentTeam } from './modules/pi/pi-team.service.js';
+import { createEventBus } from './modules/session/session-event-bus.service.js';
+import { SessionService } from './modules/session/session.service.js';
+import { SessionStore } from './modules/session/session.repository.js';
+import type { AgentApplication } from './modules/session/session.types.js';
+import { SkillRegistry } from './modules/skill/skill-definition.loader.js';
+import { connectTemporalRuns } from './modules/orchestration/temporal/temporal-worker.runtime.js';
 
 const maxGrpcMessageBytes = 8 * 1024 * 1024;
 

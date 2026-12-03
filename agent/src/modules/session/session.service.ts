@@ -1,29 +1,29 @@
-import { ContextAssemblerService } from '../modules/context/context-assembler.service.js';
-import { TokenBudgetService } from '../modules/context/token-budget.service.js';
-import { DeliveryRegistryService } from '../modules/delivery/delivery-registry.service.js';
+import { ContextAssemblerService } from '../context/context-assembler.service.js';
+import { TokenBudgetService } from '../context/token-budget.service.js';
+import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
 import {
   McpSessionManagerService,
   type ActiveMcpSession,
-} from '../modules/mcp/mcp-session.manager.js';
-import { canvasWorkflowSchema } from '../modules/orchestration/pipelines/canvas-workflow.js';
-import { ReasoningPolicyService } from '../modules/reasoning/reasoning-policy.service.js';
-import { ReasoningSanitizerService } from '../modules/reasoning/reasoning-sanitizer.service.js';
-import { FsSkillProvider } from '../modules/skill/providers/fs-skill.provider.js';
+} from '../mcp/mcp-session.service.js';
+import { canvasWorkflowSchema } from '../orchestration/pipelines/canvas-delivery.workflow.js';
+import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
+import { ReasoningSanitizerService } from '../reasoning/reasoning-sanitizer.service.js';
+import { FsSkillProvider } from '../skill/providers/fs-skill.provider.js';
 import {
   dynamicSkillToDomainSnapshot,
   hasRuntimeContract,
-} from '../modules/skill/skill-contract.adapter.js';
-import { SkillParserService } from '../modules/skill/skill-parser.service.js';
-import { DynamicSkillRegistryService } from '../modules/skill/skill-registry.service.js';
-import { ToolPolicyService } from '../modules/tool-calling/tool-policy.service.js';
-import type { MCPClient } from '../business/mcp-client.js';
-import { McpServiceRegistry } from '../skills/mcp-registry.js';
-import { runIdentifier } from '../business/run-identity.js';
+} from '../skill/skill-contract.adapter.js';
+import { SkillParserService } from '../skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from '../skill/skill-registry.service.js';
+import { ToolPolicyService } from '../tool-calling/tool-policy.service.js';
+import type { MCPClient } from '../../infrastructure/go-business/mcp-business.client.js';
+import { McpServiceRegistry } from '../mcp/mcp-registry.loader.js';
+import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
 import {
   RunEvidence,
   evidenceReviewInstructions,
   openPinnedEvidence,
-} from '../business/project-evidence.js';
+} from '../../infrastructure/go-business/project-evidence.client.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -36,26 +36,26 @@ import {
   grantsDomainTool,
   validateDomainValue,
   type DomainSnapshot,
-} from '../skills/domains.js';
-import { loadPrivateSkills } from '../skills/run-skills.js';
-import { resolveBuiltinSkills } from '../skills/catalog.js';
-import { wrapMcpToolsetWithHarness } from '../business/canvas-bridge.js';
-import type { BusinessMcpConfig } from '../business/mcp-client.js';
-import type { GatewayProtocol } from '../business/gateway-provider.js';
+} from '../skill/skill-domains.loader.js';
+import { loadPrivateSkills } from '../skill/run-skills.resolver.js';
+import { resolveBuiltinSkills } from '../skill/skill-catalog.service.js';
+import { wrapMcpToolsetWithHarness } from '../../infrastructure/go-business/canvas-bridge.client.js';
+import type { BusinessMcpConfig } from '../../infrastructure/go-business/mcp-business.client.js';
+import type { GatewayProtocol } from '../gateway/business-gateway.provider.js';
 import {
   ApprovalConfirmationDeclined,
   ApprovalProposalError,
   proposalToolInputs,
   type ApprovalConfirmation,
   type BusinessApproval,
-} from '../business/approval.js';
+} from '../../infrastructure/go-business/approval.client.js';
 import {
   temporalWorkflowId,
   type DeclinedAction,
   type TemporalDecision,
   type TemporalRunGateway,
-} from '../temporal/contracts.js';
-import { AgentError } from './errors.js';
+} from '../orchestration/temporal/session-workflow.contracts.js';
+import { AgentError } from '../../common/errors/agent.errors.js';
 import {
   draftInstructions,
   parseDraftResult,
@@ -67,15 +67,18 @@ import {
   proposeShotField,
   shotFieldName,
   writeCanvasDrafts,
-} from './canvas-drafts.js';
-import { CanvasNodeExecutionError, type AgentTeam } from '../pi/team.js';
+} from './canvas-drafts.helper.js';
+import {
+  CanvasNodeExecutionError,
+  type AgentTeam,
+} from '../pi/pi-team.service.js';
 import {
   filterToolsByAllowlist,
   skillWorkspace,
   type SkillRegistry,
-} from '../skills/loader.js';
-import type { RunEventBus } from './event-bus.js';
-import type { SessionStore, TemporalDispatch } from './store.js';
+} from '../skill/skill-definition.loader.js';
+import type { RunEventBus } from './session-event-bus.service.js';
+import type { SessionStore, TemporalDispatch } from './session.repository.js';
 import type {
   AgentApplication,
   ApplyDecisionInput,
@@ -87,7 +90,7 @@ import type {
   SessionView,
   StartRunInput,
   UpdateSessionInput,
-} from './types.js';
+} from './session.types.js';
 
 export interface SessionServiceOptions {
   store: SessionStore;
@@ -169,7 +172,7 @@ export class SessionService implements AgentApplication {
   ): Promise<
     | {
         domain: DomainSnapshot;
-        skills: [import('../skills/loader.js').PinnedSkill];
+        skills: [import('../skill/skill-definition.loader.js').PinnedSkill];
       }
     | undefined
   > {

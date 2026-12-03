@@ -8,7 +8,7 @@
 2. 纯类型用 `import type`，对外部值以 `unknown` 收窄并统一使用 **Zod** 校验（`ZodValidationPipe`）。避免 `any`、不安全断言和非空断言。手写业务代码禁止 `@ts-ignore`、`@ts-nocheck`。`@ts-expect-error` 仅用于验证类型错误的测试并说明预期。
 3. NodeNext 项目约定相对导入使用运行时 `.js` 扩展名，Node 内置模块用 `node:`。**NestJS 11** 用于服务模块化与依赖注入（仅限应用与基础设施模块，严禁引入 `class-validator`、`class-transformer`、Swagger/OpenAPI、Kysely 或 `@nestjs/axios`）。
 4. 严格模块化组织与单向依赖：`src/main.ts` / `src/app.module.ts` 为根装配入口，`src/config/` 承载 Zod 配置模块，`src/common/` 仅放横切原语（Errors/Pipes/Guards/Interceptors，禁止无职责 `utils`），`src/infrastructure/` 封装跨服务通信与存储基础设施（`prisma`、`http`、`redis`、`go-business`、`milvus`、`observability`），`src/modules/` 按领域职责拆分（`gateway`、`transport`、`session`、`skill`、`mcp`、`reasoning`、`context`、`tool-calling`、`pi`、`delivery`、`orchestration`）。文件名统一 `kebab-case`（带 `.module.ts`/`.controller.ts`/`.service.ts`/`.repository.ts` 等职责后缀），禁止手写 `index.ts` barrel。
-5. **Temporal Workflow 沙箱物理隔离铁律**：`src/modules/orchestration/temporal/workflows/**` 与 `src/temporal/workflows.ts` 必须保持纯确定性 TypeScript，**严禁导入任何 `@nestjs/*`、`reflect-metadata`、`@prisma/client`、`generated/prisma`、`pg`、`undici`、`ioredis` 或业务 I/O 模块**，由独立打包器输出确定性 bundle。
+5. **Temporal Workflow 沙箱物理隔离铁律**：`src/modules/orchestration/temporal/workflows/**` 必须保持纯确定性 TypeScript，**严禁导入任何 `@nestjs/*`、`reflect-metadata`、`@prisma/client`、`generated/prisma`、`pg`、`undici`、`ioredis` 或业务 I/O 模块**，由 `temporal-workflow.bundler.ts` 输出确定性 bundle。
 6. **禁止绕过封装直调网络**：除 `src/infrastructure/http/http-client.service.ts` 外，全仓 `src/` 严禁直接调用全局 `fetch()`。
 7. **禁止按业务 Skill 名称硬编码**：`modules/delivery/`、`modules/session/`、`modules/pi/` 只按声明式 `metadata['glowloom.delivery']` 交付协议类型与标准接口路由，严禁写死具体业务 Skill 名称分支。
 

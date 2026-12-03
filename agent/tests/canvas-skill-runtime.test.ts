@@ -1,16 +1,19 @@
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createDatabaseBundle } from '../src/database/connection.js';
-import { createAgentTeam } from '../src/pi/team.js';
-import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.js';
-import { PromptRegistry } from '../src/observability/langfuse.js';
-import { createAgentLogger } from '../src/observability/logger.js';
-import { InMemoryEventBus } from '../src/sessions/event-bus.js';
-import { SessionService } from '../src/sessions/service.js';
-import { SessionStore } from '../src/sessions/store.js';
-import { SkillRegistry, skillWorkspace } from '../src/skills/loader.js';
+import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
+import { createAgentTeam } from '../src/modules/pi/pi-team.service.js';
+import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
+import { SessionService } from '../src/modules/session/session.service.js';
+import { SessionStore } from '../src/modules/session/session.repository.js';
+import {
+  SkillRegistry,
+  skillWorkspace,
+} from '../src/modules/skill/skill-definition.loader.js';
 
 import {
   afterAll,

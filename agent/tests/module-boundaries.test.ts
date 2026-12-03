@@ -12,62 +12,67 @@ const allowedDependencies = new Map<string, readonly string[]>([
     'main.ts',
     [
       'app.module.ts',
-      'business',
-      'config.ts',
-      'database',
+      'common',
+      'config',
       'generated',
       'infrastructure',
       'modules',
-      'observability',
-      'pi',
-      'sessions',
-      'skills',
-      'temporal',
     ],
   ],
   ['app.module.ts', ['infrastructure', 'modules']],
-  ['config.ts', []],
+  ['config', []],
   ['generated', []],
-  ['common', ['infrastructure', 'sessions']],
-  ['infrastructure', ['generated']],
-  [
-    'modules',
-    [
-      'business',
-      'common',
-      'config.ts',
-      'database',
-      'generated',
-      'infrastructure',
-      'observability',
-      'pi',
-      'sessions',
-      'skills',
-    ],
-  ],
-  ['business', ['infrastructure']],
-  ['database', ['generated', 'infrastructure']],
-  ['observability', ['config.ts']],
-  ['pi', ['business', 'modules', 'observability', 'skills']],
-  [
-    'sessions',
-    [
-      'business',
-      'database',
-      'generated',
-      'modules',
-      'observability',
-      'pi',
-      'skills',
-      'temporal',
-    ],
-  ],
-  ['skills', ['business', 'config.ts']],
-  ['temporal', ['modules']],
+  ['infrastructure', ['config', 'generated']],
+  ['common', ['infrastructure']],
+  ['modules', ['common', 'config', 'generated', 'infrastructure']],
 ]);
+
+const allowedRoleSuffixes = [
+  '.module.ts',
+  '.controller.ts',
+  '.service.ts',
+  '.repository.ts',
+  '.provider.ts',
+  '.adapter.ts',
+  '.middleware.ts',
+  '.guard.ts',
+  '.pipe.ts',
+  '.filter.ts',
+  '.interceptor.ts',
+  '.store.ts',
+  '.client.ts',
+  '.types.ts',
+  '.errors.ts',
+  '.contracts.ts',
+  '.workflow.ts',
+  '.loader.ts',
+  '.parser.ts',
+  '.resolver.ts',
+  '.helper.ts',
+  '.runtime.ts',
+  '.bundler.ts',
+  '.config.ts',
+  '.cli.ts',
+];
+
+const kebabFilePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9-]+)?\.ts$/;
 
 function moduleOf(file: string): string {
   return file.split(path.sep)[0] ?? '';
+}
+
+function hasValidNestRoleNaming(file: string): boolean {
+  if (file === 'main.ts' || file === 'common/tokens.ts') {
+    return true;
+  }
+  const base = path.basename(file);
+  if (base === 'index.ts') {
+    return false;
+  }
+  if (!kebabFilePattern.test(base)) {
+    return false;
+  }
+  return allowedRoleSuffixes.some((suffix) => base.endsWith(suffix));
 }
 
 function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
@@ -92,7 +97,7 @@ function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
   return cycles;
 }
 
-it('keeps Agent imports within the service, enforces dependency direction, and isolates Temporal workflows from NestJS/IO', () => {
+it('enforces NestJS 5-layer boundaries, kebab-case role naming, and Temporal sandbox purity', () => {
   const files = readdirSync(sourceRoot, { encoding: 'utf8', recursive: true })
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -107,15 +112,21 @@ it('keeps Agent imports within the service, enforces dependency direction, and i
     if (owner === 'generated') {
       continue;
     }
+    if (!hasValidNestRoleNaming(file)) {
+      violations.push(
+        `${file}: must use kebab-case with an explicit NestJS/Google TS role suffix (no bare names or index.ts barrels)`,
+      );
+    }
     const allowed = allowedDependencies.get(owner);
     if (!allowed) {
-      violations.push(`${file}: declare the module's dependency direction`);
+      violations.push(
+        `${file}: unexpected top-level directory "${owner}" (must live under config/, common/, infrastructure/, or modules/)`,
+      );
       continue;
     }
     const source = readFileSync(path.join(sourceRoot, file), 'utf8');
     const { importedFiles } = ts.preProcessFile(source, true, true);
-    const isTemporalWorkflow =
-      file === 'temporal/workflows.ts' || file.includes('/temporal/workflows/');
+    const isTemporalWorkflow = file.includes('/temporal/workflows/');
     for (const { fileName } of importedFiles) {
       if (
         isTemporalWorkflow &&

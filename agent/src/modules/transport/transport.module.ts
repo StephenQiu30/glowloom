@@ -4,7 +4,7 @@ import {
   AGENT_HEALTH_STATE_TOKEN,
   AGENT_SERVICE_TOKEN,
 } from '../../common/tokens.js';
-import type { AgentApplication } from '../../sessions/types.js';
+import type { AgentApplication } from '../session/session.types.js';
 import {
   GatewayModule,
   type GatewayModuleOptions,

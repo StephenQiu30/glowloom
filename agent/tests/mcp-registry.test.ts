@@ -1,14 +1,17 @@
 import { expect, it } from '@jest/globals';
-import type { MCPClient } from '../src/business/mcp-client.js';
+import type { MCPClient } from '../src/infrastructure/go-business/mcp-business.client.js';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { McpServiceRegistry } from '../src/skills/mcp-registry.js';
-import { allowsRole } from '../src/pi/producer.js';
-import { domainTools, type DomainSnapshot } from '../src/skills/domains.js';
+import { McpServiceRegistry } from '../src/modules/mcp/mcp-registry.loader.js';
+import { allowsRole } from '../src/modules/pi/pi-producer.service.js';
+import {
+  domainTools,
+  type DomainSnapshot,
+} from '../src/modules/skill/skill-domains.loader.js';
 
 it('loads two project-approved MCP services with the same tool name, intersects live schemas and denies revoked bindings', async () => {
   const project = randomUUID();

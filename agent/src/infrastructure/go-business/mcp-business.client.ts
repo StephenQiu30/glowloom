@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { jsonSchema } from 'ai';
-import type { RunIdentityHeaders } from './gateway-provider.js';
+import type { RunIdentityHeaders } from './run-identity.types.js';
 
 export interface BusinessMcpConfig {
   businessOrigin: string;

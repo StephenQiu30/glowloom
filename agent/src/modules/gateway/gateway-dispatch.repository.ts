@@ -4,14 +4,14 @@ import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
-} from '../../database/schema.js';
+} from '../../infrastructure/prisma/database.types.js';
 import {
   Prisma,
   type GatewayAttempt,
   type GatewayDispatch,
   type PrismaClient,
 } from '../../generated/prisma/client.js';
-import { AgentError } from '../../sessions/errors.js';
+import { AgentError } from '../../common/errors/agent.errors.js';
 import type {
   GatewayAttemptRecord,
   GatewayCandidateChannel,

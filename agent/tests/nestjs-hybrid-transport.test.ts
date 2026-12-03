@@ -6,7 +6,7 @@ import {
   resolveRuntimeProtoPath,
   startAgentHybridServer,
 } from '../src/main.js';
-import type { AgentApplication } from '../src/sessions/types.js';
+import type { AgentApplication } from '../src/modules/session/session.types.js';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {

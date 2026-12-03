@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { HttpClientService } from '../infrastructure/http/http-client.service.js';
-import { UpstreamHttpError } from '../infrastructure/http/http.errors.js';
-import { runIdentifier } from './run-identity.js';
-import type { BusinessMcpConfig } from './mcp-client.js';
+import { HttpClientService } from '../http/http-client.service.js';
+import { UpstreamHttpError } from '../http/http.errors.js';
+import { runIdentifier } from './run-identity.types.js';
+import type { BusinessMcpConfig } from './mcp-business.client.js';
 
 const uuid = z.uuid();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);

@@ -5,13 +5,13 @@ import {
   deterministicOperationId,
   projectCanvasReadView,
   wrapMcpToolsetWithHarness,
-} from '../src/business/canvas-bridge.js';
-import { createGatewayModel } from '../src/business/gateway-provider.js';
+} from '../src/infrastructure/go-business/canvas-bridge.client.js';
+import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
 import {
   ModelBudgetExhaustedError,
   createHarnessModelMiddleware,
   pinPromptCacheAnchor,
-} from '../src/business/model-middleware.js';
+} from '../src/modules/gateway/gateway.middleware.js';
 
 import { describe, expect, it } from '@jest/globals';
 

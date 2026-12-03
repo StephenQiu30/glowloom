@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { draftCardKind } from '../../skills/draft-result.js';
-import type { DomainSnapshot } from '../../skills/domains.js';
+import { draftCardKind } from './skill-draft-result.parser.js';
+import type { DomainSnapshot } from './skill-domains.loader.js';
 import type { DynamicSkillPackage } from './skill.types.js';
 
 const validCardKinds = new Set(draftCardKind.options);

@@ -14,7 +14,7 @@
     "start": "node --enable-source-maps dist/src/main.js",
     "skills:sync": "node dist/src/modules/skill/skill-sync.cli.js",
     "typecheck": "pnpm run prisma:generate && tsc --noEmit",
-    "build": "pnpm run prisma:generate && node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist/src\", { recursive: true, force: true })' && tsc -p tsconfig.build.json && node dist/src/temporal/bundle.js",
+    "build": "pnpm run prisma:generate && node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist/src\", { recursive: true, force: true })' && tsc -p tsconfig.build.json && node dist/src/modules/orchestration/temporal/temporal-workflow.bundler.js",
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js"

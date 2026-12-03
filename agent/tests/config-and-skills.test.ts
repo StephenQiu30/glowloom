@@ -1,10 +1,10 @@
-import { loadConfig, resourceDirectory } from '../src/config.js';
-import { PromptRegistry } from '../src/observability/langfuse.js';
-import { createAgentLogger } from '../src/observability/logger.js';
+import { loadConfig, resourceDirectory } from '../src/config/agent.config.js';
+import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
 import {
   filterToolsByAllowlist,
   loadDeclarativeSkills,
-} from '../src/skills/loader.js';
+} from '../src/modules/skill/skill-definition.loader.js';
 
 import { describe, expect, it } from '@jest/globals';
 

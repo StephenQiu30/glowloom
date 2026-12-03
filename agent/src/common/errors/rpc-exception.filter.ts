@@ -2,7 +2,7 @@ import { Catch, type RpcExceptionFilter } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import * as grpc from '@grpc/grpc-js';
 import { throwError, type Observable } from 'rxjs';
-import { AgentError } from '../../sessions/errors.js';
+import { AgentError } from './agent.errors.js';
 
 export function mapAgentErrorToGrpcStatus(error: unknown): {
   code: number;

@@ -5,8 +5,8 @@ import { bundleWorkflowCode, Worker } from '@temporalio/worker';
 import {
   temporalWorkflowId,
   type TemporalRunActivities,
-} from '../src/temporal/contracts.js';
-import { connectTemporalRuns } from '../src/temporal/runtime.js';
+} from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
+import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 

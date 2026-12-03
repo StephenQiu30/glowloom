@@ -11,8 +11,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import type {
   GatewayAttemptStatus,
   GatewaySettlementStatus,
-} from '../../database/schema.js';
-import { AgentError } from '../../sessions/errors.js';
+} from '../../infrastructure/prisma/database.types.js';
+import { AgentError } from '../../common/errors/agent.errors.js';
 import { ReasoningPolicyService } from '../reasoning/reasoning-policy.service.js';
 import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
 import { GatewayDispatchRepository } from './gateway-dispatch.repository.js';

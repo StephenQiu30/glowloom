@@ -6,12 +6,12 @@ import {
   declarativeSkillSchema,
   pinnedSkillSchema,
   type SkillRegistry,
-} from '../../../skills/loader.js';
+} from '../../skill/skill-definition.loader.js';
 import {
   promptByRole,
   promptSnapshotSchema,
   type PromptRegistry,
-} from '../../../observability/langfuse.js';
+} from '../../../infrastructure/observability/langfuse.service.js';
 
 const roles = z.custom<keyof typeof promptByRole>(
   (value) => typeof value === 'string' && Object.hasOwn(promptByRole, value),

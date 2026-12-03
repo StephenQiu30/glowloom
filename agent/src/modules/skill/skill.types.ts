@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { pinnedSkillSchema, type PinnedSkill } from '../../skills/loader.js';
+import {
+  pinnedSkillSchema,
+  type PinnedSkill,
+} from './skill-definition.loader.js';
 
 export const skillScopeSchema = z.enum([
   'submitted-text',

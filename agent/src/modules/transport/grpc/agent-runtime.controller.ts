@@ -43,12 +43,12 @@ import {
   type UpdateSessionRequest,
 } from '../../../generated/proto/glowloom/agent/runtime.js';
 import { getTraceContext } from '../../../infrastructure/observability/trace-context.store.js';
-import { AgentError } from '../../../sessions/errors.js';
+import { AgentError } from '../../../common/errors/agent.errors.js';
 import type {
   AgentApplication,
   Identity,
   RunEvent,
-} from '../../../sessions/types.js';
+} from '../../session/session.types.js';
 
 function parseIdentity(raw: ProtoIdentity | undefined): Identity {
   const actorId = raw?.actor_id?.trim() ?? '';

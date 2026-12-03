@@ -1,14 +1,14 @@
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import { z } from 'zod';
-import { createGatewayModel } from '../src/business/gateway-provider.js';
-import { PromptRegistry } from '../src/observability/langfuse.js';
-import { createAgentLogger } from '../src/observability/logger.js';
-import { createScopedPiProducer } from '../src/pi/producer.js';
+import { createGatewayModel } from '../src/modules/gateway/business-gateway.provider.js';
+import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
+import { createScopedPiProducer } from '../src/modules/pi/pi-producer.service.js';
 import {
   filterToolsByAllowlist,
   SkillRegistry,
   skillWorkspace,
-} from '../src/skills/loader.js';
+} from '../src/modules/skill/skill-definition.loader.js';
 
 import { afterEach, describe, expect, it } from '@jest/globals';
 

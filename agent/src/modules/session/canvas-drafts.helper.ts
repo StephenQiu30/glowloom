@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { runIdentifier } from '../business/run-identity.js';
-import { DomainError } from '../skills/domains.js';
-import type { PinnedSkill } from '../skills/loader.js';
+import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
+import { DomainError } from '../skill/skill-domains.loader.js';
+import type { PinnedSkill } from '../skill/skill-definition.loader.js';
 
 import {
   draftCardKind as kinds,
   draftResult,
   parseDraftResult,
-} from '../skills/draft-result.js';
+} from '../skill/skill-draft-result.parser.js';
 export { parseDraftResult };
 
 const skills = new Map<string, readonly z.infer<typeof kinds>[]>([

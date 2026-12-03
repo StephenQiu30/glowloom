@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { pinnedSkillSchema } from '../../../skills/loader.js';
+import { pinnedSkillSchema } from '../../skill/skill-definition.loader.js';
 
 const key = z.string().min(1).max(100);
 const nodeSchema = z

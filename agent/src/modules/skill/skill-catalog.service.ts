@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PinnedSkill } from './loader.js';
+import type { PinnedSkill } from './skill-definition.loader.js';
 
 const builtinSkillPins = z
   .array(

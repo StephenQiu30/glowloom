@@ -19,7 +19,7 @@ import { ProviderFactoryService } from '../src/modules/gateway/provider-factory.
 import { RouteSelectorService } from '../src/modules/gateway/route-selector.service.js';
 import { UsageNormalizerService } from '../src/modules/gateway/usage-normalizer.service.js';
 import { ReasoningPolicyService } from '../src/modules/reasoning/reasoning-policy.service.js';
-import { gatewayStream, piModel } from '../src/pi/gateway.js';
+import { gatewayStream, piModel } from '../src/modules/pi/pi-stream.adapter.js';
 
 function makeCandidate(
   overrides: Partial<GatewayCandidateChannel> = {},

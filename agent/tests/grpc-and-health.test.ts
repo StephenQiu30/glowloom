@@ -4,8 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { InMemoryEventBus } from '../src/sessions/event-bus.js';
-import { resourceDirectory } from '../src/config.js';
+import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import { startAgentHybridServer, type AgentHybridServer } from '../src/main.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
@@ -15,7 +15,7 @@ import type {
   RunEvent,
   RunView,
   SessionView,
-} from '../src/sessions/types.js';
+} from '../src/modules/session/session.types.js';
 
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 

@@ -1,5 +1,8 @@
-import type { DomainExpert } from '../skills/domains.js';
-import { createSkillTools, type SkillWorkspace } from '../skills/loader.js';
+import type { DomainExpert } from '../skill/skill-domains.loader.js';
+import {
+  createSkillTools,
+  type SkillWorkspace,
+} from '../skill/skill-definition.loader.js';
 import { runAgentLoop, type AgentTool } from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
@@ -10,13 +13,13 @@ import { z } from 'zod';
 import {
   promptByRole,
   type PromptSnapshot,
-} from '../observability/langfuse.js';
+} from '../../infrastructure/observability/langfuse.service.js';
 import {
   assistantMessage,
   gatewayStream,
   piModel,
   type GatewayModel,
-} from './gateway.js';
+} from './pi-stream.adapter.js';
 
 interface ScopedPiOptions {
   model: GatewayModel;

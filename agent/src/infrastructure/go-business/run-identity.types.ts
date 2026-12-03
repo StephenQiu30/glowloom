@@ -1,6 +1,22 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
+export interface RunIdentityHeaders {
+  actorId: string;
+  orgId: string;
+  scopeId: string;
+  projectId: string;
+  sessionId?: string;
+  runId?: string;
+  traceparent?: string;
+}
+
+export interface BudgetReservation {
+  allowed: boolean;
+  used: number;
+  max: number;
+}
+
 /** Derives a stable child identity for persisted runs, submissions and approval receipts. */
 export function runIdentifier(namespace: string, label: string): string {
   const uuid = z.uuid().parse(namespace);

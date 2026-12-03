@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';

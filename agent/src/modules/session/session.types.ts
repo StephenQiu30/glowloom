@@ -1,5 +1,5 @@
-import type { RunStatus } from '../database/schema.js';
-import type { BuiltinSkill } from '../skills/catalog.js';
+import type { RunStatus } from '../../infrastructure/prisma/database.types.js';
+import type { BuiltinSkill } from '../skill/skill-catalog.service.js';
 
 export interface Identity {
   actorId: string;

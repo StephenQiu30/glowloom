@@ -3,23 +3,16 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { wrapLanguageModel } from 'ai';
+import type { RunIdentityHeaders } from '../../infrastructure/go-business/run-identity.types.js';
 import {
   createHarnessModelMiddleware,
   type BudgetReservation,
-} from './model-middleware.js';
+} from './gateway.middleware.js';
+
+export type { RunIdentityHeaders };
 
 export type GatewayProtocol =
   'openai-compatible' | 'openai' | 'openai-responses' | 'anthropic' | 'google';
-
-export interface RunIdentityHeaders {
-  actorId: string;
-  orgId: string;
-  scopeId: string;
-  projectId: string;
-  sessionId?: string;
-  runId?: string;
-  traceparent?: string;
-}
 
 export interface GatewayProviderConfig {
   businessOrigin: string;

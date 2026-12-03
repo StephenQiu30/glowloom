@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Pool } from 'pg';
-import { resourceDirectory } from '../../config.js';
+import { resourceDirectory } from '../../config/agent.config.js';
 import { FsSkillProvider } from './providers/fs-skill.provider.js';
 import { SkillParserService } from './skill-parser.service.js';
 import type { DynamicSkillPackage } from './skill.types.js';

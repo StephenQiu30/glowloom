@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { allowsRole } from '../../pi/producer.js';
+import { allowsRole } from '../pi/pi-producer.service.js';
 import type { SkillRole } from '../skill/skill.types.js';
 
 export interface ToolAccessContext {

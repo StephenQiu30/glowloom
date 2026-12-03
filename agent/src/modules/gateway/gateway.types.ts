@@ -3,7 +3,7 @@ import type {
   GatewayAttemptStatus,
   GatewayDispatchStatus,
   GatewaySettlementStatus,
-} from '../../database/schema.js';
+} from '../../infrastructure/prisma/database.types.js';
 import type { ReasoningEffort } from '../reasoning/reasoning.types.js';
 
 export type GatewayProviderProtocol =

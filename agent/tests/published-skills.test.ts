@@ -2,12 +2,12 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from '@jest/globals';
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import {
   builtinSkillCatalog,
   resolveBuiltinSkills,
-} from '../src/skills/catalog.js';
-import { SkillRegistry } from '../src/skills/loader.js';
+} from '../src/modules/skill/skill-catalog.service.js';
+import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
 
 it('publishes a standard mounted method and pins changes to its companion files', async () => {
   const temp = await mkdtemp(path.join(tmpdir(), 'glowloom-methods-'));

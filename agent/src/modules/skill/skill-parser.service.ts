@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { parse } from 'yaml';
 import { z } from 'zod';
-import { pinSkill } from '../../skills/loader.js';
+import { pinSkill } from './skill-definition.loader.js';
 import {
   skillRuntimeMetadataSchema,
   type DynamicSkillPackage,

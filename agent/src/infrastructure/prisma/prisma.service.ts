@@ -71,3 +71,6 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 }
+
+export type DatabaseBundle = PrismaDatabaseBundle;
+export const createDatabaseBundle = createPrismaDatabaseBundle;

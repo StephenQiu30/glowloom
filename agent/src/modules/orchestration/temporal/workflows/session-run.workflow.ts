@@ -8,10 +8,13 @@ import {
   setHandler,
   sleep,
 } from '@temporalio/workflow';
-import { decisionSignalName, type TemporalRunActivities } from './contracts.js';
+import {
+  decisionSignalName,
+  type TemporalRunActivities,
+} from '../session-workflow.contracts.js';
 
-export { stageDagWorkflow } from '../modules/orchestration/temporal/workflows/stage-dag.workflow.js';
-export { knowledgeIngestWorkflow } from '../modules/orchestration/temporal/workflows/knowledge-ingest.workflow.js';
+export { stageDagWorkflow } from './stage-dag.workflow.js';
+export { knowledgeIngestWorkflow } from './knowledge-ingest.workflow.js';
 
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<

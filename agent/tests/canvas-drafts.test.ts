@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   parseDraftResult,
   writeCanvasDrafts,
-} from '../src/sessions/canvas-drafts.js';
+} from '../src/modules/session/canvas-drafts.helper.js';
 
 import { expect, it } from '@jest/globals';
 

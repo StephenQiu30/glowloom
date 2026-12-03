@@ -1,5 +1,5 @@
 import { expect, it } from '@jest/globals';
-import { RunEvidence } from '../src/business/project-evidence.js';
+import { RunEvidence } from '../src/infrastructure/go-business/project-evidence.client.js';
 
 const pin = {
   kind: 'prop',

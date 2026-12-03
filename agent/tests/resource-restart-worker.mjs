@@ -1,12 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createAgentTeam } from '../dist/src/pi/team.js';
-import { loadConfig } from '../dist/src/config.js';
-import { createDatabaseBundle } from '../dist/src/database/connection.js';
-import { PipelineRegistry } from '../dist/src/modules/orchestration/pipelines/pipeline-engine.js';
-import { PromptRegistry } from '../dist/src/observability/langfuse.js';
-import { createAgentLogger } from '../dist/src/observability/logger.js';
-import { SkillRegistry, skillWorkspace } from '../dist/src/skills/loader.js';
+import { createAgentTeam } from '../dist/src/modules/pi/pi-team.service.js';
+import { loadConfig } from '../dist/src/config/agent.config.js';
+import { createDatabaseBundle } from '../dist/src/infrastructure/prisma/prisma.service.js';
+import { PipelineRegistry } from '../dist/src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import { PromptRegistry } from '../dist/src/infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from '../dist/src/infrastructure/observability/logger.service.js';
+import {
+  SkillRegistry,
+  skillWorkspace,
+} from '../dist/src/modules/skill/skill-definition.loader.js';
 
 const [phase, workflowRunId, newRunId, directory] = process.argv.slice(2);
 const config = loadConfig({

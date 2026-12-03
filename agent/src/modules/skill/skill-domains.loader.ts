@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { asSchema } from 'ai';
-import { isBillableTool } from '../business/canvas-bridge.js';
-import { draftCardKind, parseDraftResult } from './draft-result.js';
+import { isBillableTool } from '../../infrastructure/go-business/canvas-bridge.client.js';
+import {
+  draftCardKind,
+  parseDraftResult,
+} from './skill-draft-result.parser.js';
 
 const name = z.string().regex(/^[a-z][a-z0-9_-]{0,79}$/);
 const version = z.string().regex(/^[0-9]+\.[0-9]+\.[0-9]+$/);

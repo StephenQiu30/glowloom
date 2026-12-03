@@ -1,11 +1,11 @@
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import {
   createDynamicPipelineWorkflow,
   PipelineRegistry,
-} from '../src/modules/orchestration/pipelines/pipeline-engine.js';
-import { SkillRegistry } from '../src/skills/loader.js';
-import { PromptRegistry } from '../src/observability/langfuse.js';
-import { createAgentLogger } from '../src/observability/logger.js';
+} from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
+import { SkillRegistry } from '../src/modules/skill/skill-definition.loader.js';
+import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
+import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 

@@ -4,7 +4,7 @@ import {
   AGENT_APPLICATION_TOKEN,
   AGENT_HEALTH_STATE_TOKEN,
 } from '../../../common/tokens.js';
-import type { AgentApplication } from '../../../sessions/types.js';
+import type { AgentApplication } from '../../session/session.types.js';
 
 export interface HealthDrainState {
   draining: boolean;

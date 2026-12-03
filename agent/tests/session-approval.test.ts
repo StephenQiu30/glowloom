@@ -7,58 +7,74 @@ import { mockFn, retryAssertion } from './test-mocks.js';
 
 const originalPropose = (() => mockFn())();
 
-jest.unstable_mockModule('../src/business/mcp-client.js', () => ({
-  OfficialMcpClient: class {
-    listTools = async () => ({});
-    disconnect = async () => {};
-  },
-  createBusinessMcpClient: () => ({
-    listTools: async () => ({
-      glowloom_operation_propose: {
-        inputSchema: z.object({ operation_id: z.uuid() }),
-        execute: originalPropose,
-      },
-      glowloom_operation_batch_propose: {
-        inputSchema: z.object({ batch_id: z.uuid() }),
-        execute: originalPropose,
-      },
-      glowloom_operation_batch_confirm: {
-        inputSchema: z.object({ batch_id: z.uuid() }),
-        execute: mockFn(),
-      },
-      glowloom_operation_confirm: {
-        inputSchema: z.object({ operation_id: z.uuid() }),
-        execute: mockFn(),
-      },
+jest.unstable_mockModule(
+  '../src/infrastructure/go-business/mcp-business.client.js',
+  () => ({
+    OfficialMcpClient: class {
+      listTools = async () => ({});
+      disconnect = async () => {};
+    },
+    createBusinessMcpClient: () => ({
+      listTools: async () => ({
+        glowloom_operation_propose: {
+          inputSchema: z.object({ operation_id: z.uuid() }),
+          execute: originalPropose,
+        },
+        glowloom_operation_batch_propose: {
+          inputSchema: z.object({ batch_id: z.uuid() }),
+          execute: originalPropose,
+        },
+        glowloom_operation_batch_confirm: {
+          inputSchema: z.object({ batch_id: z.uuid() }),
+          execute: mockFn(),
+        },
+        glowloom_operation_confirm: {
+          inputSchema: z.object({ operation_id: z.uuid() }),
+          execute: mockFn(),
+        },
+      }),
+      disconnect: async () => {},
     }),
-    disconnect: async () => {},
   }),
-}));
+);
 
-type SessionStore = import('../src/sessions/store.js').SessionStore;
-type SessionService = import('../src/sessions/service.js').SessionService;
-type BusinessApproval = import('../src/business/approval.js').BusinessApproval;
+type SessionStore =
+  import('../src/modules/session/session.repository.js').SessionStore;
+type SessionService =
+  import('../src/modules/session/session.service.js').SessionService;
+type BusinessApproval =
+  import('../src/infrastructure/go-business/approval.client.js').BusinessApproval;
 const {
   ApprovalProposalError,
   approvalProposalSchema,
   BusinessApproval,
   ApprovalConfirmationDeclined,
   ApprovalReceiptError,
-} = await import('../src/business/approval.js');
-const { createDatabaseBundle } = await import('../src/database/connection.js');
+} = await import('../src/infrastructure/go-business/approval.client.js');
+const { createDatabaseBundle } =
+  await import('../src/infrastructure/prisma/prisma.service.js');
 const { PipelineRegistry } =
-  await import('../src/modules/orchestration/pipelines/pipeline-engine.js');
-const { createAgentTeam } = await import('../src/pi/team.js');
-const { createAgentLogger } = await import('../src/observability/logger.js');
-const { PromptRegistry } = await import('../src/observability/langfuse.js');
-const { InMemoryEventBus } = await import('../src/sessions/event-bus.js');
+  await import('../src/modules/orchestration/pipelines/pipeline-engine.service.js');
+const { createAgentTeam } =
+  await import('../src/modules/pi/pi-team.service.js');
+const { createAgentLogger } =
+  await import('../src/infrastructure/observability/logger.service.js');
+const { PromptRegistry } =
+  await import('../src/infrastructure/observability/langfuse.service.js');
+const { InMemoryEventBus } =
+  await import('../src/modules/session/session-event-bus.service.js');
 const { HttpClientService } =
   await import('../src/infrastructure/http/http-client.service.js');
-const { SessionService } = await import('../src/sessions/service.js');
-const { SessionStore, hashContent } = await import('../src/sessions/store.js');
-const { SkillRegistry } = await import('../src/skills/loader.js');
-const { runIdentifier } = await import('../src/business/run-identity.js');
-const { temporalWorkflowId } = await import('../src/temporal/contracts.js');
+const { SessionService } =
+  await import('../src/modules/session/session.service.js');
+const { SessionStore, hashContent } =
+  await import('../src/modules/session/session.repository.js');
+const { SkillRegistry } =
+  await import('../src/modules/skill/skill-definition.loader.js');
+const { runIdentifier } =
+  await import('../src/infrastructure/go-business/run-identity.types.js');
+const { temporalWorkflowId } =
+  await import('../src/modules/orchestration/temporal/session-workflow.contracts.js');
 
 function batchCandidate(batchId: string) {
   return {

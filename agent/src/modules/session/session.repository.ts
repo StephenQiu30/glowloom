@@ -3,31 +3,34 @@ import {
   approvalProposalSchema,
   approvalTargetSchema,
   type ApprovalTarget,
-} from '../business/approval.js';
+} from '../../infrastructure/go-business/approval.client.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   Prisma,
   type PrismaClient,
   type ServiceRun,
   type ServiceSession,
-} from '../generated/prisma/client.js';
+} from '../../generated/prisma/client.js';
 import {
   temporalWorkflowId,
   type DeclinedAction,
-} from '../temporal/contracts.js';
-import type { RunStatus } from '../database/schema.js';
-import { runIdentifier } from '../business/run-identity.js';
+} from '../orchestration/temporal/session-workflow.contracts.js';
+import type { RunStatus } from '../../infrastructure/prisma/database.types.js';
+import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
 import {
   promptByRole,
   promptSnapshotSchema,
   type PromptSnapshot,
-} from '../observability/langfuse.js';
+} from '../../infrastructure/observability/langfuse.service.js';
 import {
   domainSnapshotSchema,
   type DomainSnapshot,
-} from '../skills/domains.js';
-import { pinnedSkillSchema, type PinnedSkill } from '../skills/loader.js';
-import { AgentError } from './errors.js';
+} from '../skill/skill-domains.loader.js';
+import {
+  pinnedSkillSchema,
+  type PinnedSkill,
+} from '../skill/skill-definition.loader.js';
+import { AgentError } from '../../common/errors/agent.errors.js';
 import type {
   ApplyDecisionInput,
   CreateSessionInput,
@@ -38,7 +41,7 @@ import type {
   SessionView,
   StartRunInput,
   UpdateSessionInput,
-} from './types.js';
+} from './session.types.js';
 
 export function hashContent(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

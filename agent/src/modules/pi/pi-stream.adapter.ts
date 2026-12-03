@@ -9,7 +9,7 @@ import {
   type Model,
   type ToolCall,
 } from '@earendil-works/pi-ai';
-import type { createGatewayModel } from '../business/gateway-provider.js';
+import type { createGatewayModel } from '../gateway/business-gateway.provider.js';
 
 export type GatewayModel = ReturnType<typeof createGatewayModel>;
 type GatewayRequest = Parameters<GatewayModel['doGenerate']>[0];

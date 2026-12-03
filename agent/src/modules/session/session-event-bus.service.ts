@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
-import type { RunEvent } from './types.js';
+import type { RunEvent } from './session.types.js';
 
 export interface RunEventBus {
   publish(event: RunEvent): Promise<void>;

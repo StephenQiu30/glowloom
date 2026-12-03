@@ -1,8 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { OfficialMcpClient, type MCPClient } from '../business/mcp-client.js';
-import { DomainError, domainToolName, type DomainSnapshot } from './domains.js';
+import {
+  OfficialMcpClient,
+  type MCPClient,
+} from '../../infrastructure/go-business/mcp-business.client.js';
+import {
+  DomainError,
+  domainToolName,
+  type DomainSnapshot,
+} from '../skill/skill-domains.loader.js';
 
 const endpoint = z.url().refine((value) => {
   const url = new URL(value);

@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
-import { resourceDirectory } from '../src/config.js';
+import { resourceDirectory } from '../src/config/agent.config.js';
 import { DeliveryRegistryService } from '../src/modules/delivery/delivery-registry.service.js';
 import { DbSkillProvider } from '../src/modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';

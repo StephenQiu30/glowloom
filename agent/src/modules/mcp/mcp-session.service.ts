@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { RunIdentityHeaders } from '../../business/gateway-provider.js';
+import type { RunIdentityHeaders } from '../gateway/business-gateway.provider.js';
 import {
   createBusinessMcpClient,
   type BusinessMcpConfig,
   type McpExecutableTool,
   type OfficialMcpClient,
-} from '../../business/mcp-client.js';
+} from '../../infrastructure/go-business/mcp-business.client.js';
 
 export interface ActiveMcpSession {
   tools: Record<string, McpExecutableTool>;

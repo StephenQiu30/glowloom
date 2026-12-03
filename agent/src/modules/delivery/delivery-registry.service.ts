@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import { draftCardKind, parseDraftResult } from '../../skills/draft-result.js';
+import {
+  draftCardKind,
+  parseDraftResult,
+} from '../skill/skill-draft-result.parser.js';
 import type {
   SkillDeliveryKind,
   SkillRuntimeMetadata,

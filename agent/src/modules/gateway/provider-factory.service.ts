@@ -4,7 +4,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { wrapLanguageModel, type EmbeddingModel, type LanguageModel } from 'ai';
-import { createHarnessModelMiddleware } from '../../business/model-middleware.js';
+import { createHarnessModelMiddleware } from './gateway.middleware.js';
 import { HttpClientService } from '../../infrastructure/http/http-client.service.js';
 import type {
   GatewayCandidateChannel,
