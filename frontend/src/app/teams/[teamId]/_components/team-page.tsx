@@ -5,14 +5,15 @@ import { PageHeader } from "@/components/layout/page-header";
 import {
   Card,
   CardContent,
-  CardFooter,
+  CardAction,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { ContentState } from "@/components/layout/content-state";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, UserPlus } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { teamRoleLabel, teamStatusLabel } from "@/components/teams/team-labels";
@@ -32,6 +33,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 export function TeamPage({ id }: { id: string }) {
   const router = useRouter();
+  const [tab, setTab] = useState("members");
+  const focusInvite = useRef(false);
+  const inviteInput = useCallback((input: HTMLInputElement | null) => {
+    if (input && focusInvite.current) {
+      focusInvite.current = false;
+      input.focus();
+    }
+  }, []);
   const space = useSpace();
   const [team, setTeam] = useState<API.TeamView | null>(null);
   const [name, setName] = useState("");
@@ -62,30 +71,50 @@ export function TeamPage({ id }: { id: string }) {
   }
   const manage = team?.capabilities.includes("team:manage") ?? false;
   const showGovernance = team?.role === "team_admin";
+  const activeTab = tab === "invitations" && !showGovernance ? "members" : tab;
   return (
-    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
-      <PageHeader
-        title={team?.name ?? "团队管理"}
-        description={
-          team
-            ? [
-                teamRoleLabel(team.role),
-                `${team.member_count} 位成员`,
-                ...(team.status !== "active"
-                  ? [teamStatusLabel(team.status)]
-                  : []),
-                ...(team.governance_blocked ? ["管理操作已冻结"] : []),
-              ].join(" · ")
-            : undefined
-        }
-      >
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/teams">
-            <ChevronLeft data-icon="inline-start" />
-            我的团队
-          </Link>
-        </Button>
-      </PageHeader>
+    <div className="grid w-full max-w-[60rem] min-w-0 gap-(--layout-gap)">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader
+          className="min-w-0 flex-1"
+          title={team?.name ?? "团队管理"}
+          description={
+            team
+              ? [
+                  teamRoleLabel(team.role),
+                  `${team.member_count} 位成员`,
+                  ...(team.status !== "active"
+                    ? [teamStatusLabel(team.status)]
+                    : []),
+                  ...(team.governance_blocked ? ["管理操作已冻结"] : []),
+                ].join(" · ")
+              : undefined
+          }
+        >
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/teams">
+              <ChevronLeft data-icon="inline-start" />
+              我的团队
+            </Link>
+          </Button>
+        </PageHeader>
+        {activeTab === "members" &&
+          showGovernance &&
+          manage &&
+          team?.invitation_enabled && (
+            <Button
+              size="sm"
+              className="h-9 min-w-25 rounded-full max-md:h-11"
+              onClick={() => {
+                focusInvite.current = true;
+                setTab("invitations");
+              }}
+            >
+              <UserPlus data-icon="inline-start" />
+              邀请成员
+            </Button>
+          )}
+      </div>
       {error ? (
         <ContentState
           state="error"
@@ -108,7 +137,8 @@ export function TeamPage({ id }: { id: string }) {
       {team ? (
         <Tabs
           key={`${id}:${team.role}`}
-          defaultValue="members"
+          value={activeTab}
+          onValueChange={setTab}
           className="min-w-0 gap-5"
         >
           <TabsList variant="line" aria-label="团队管理">
@@ -124,6 +154,7 @@ export function TeamPage({ id }: { id: string }) {
           {showGovernance ? (
             <TabsContent value="invitations">
               <GovernanceLists
+                emailRef={inviteInput}
                 teamID={id}
                 canManage={manage}
                 invitationEnabled={team.invitation_enabled}
@@ -134,7 +165,7 @@ export function TeamPage({ id }: { id: string }) {
           ) : null}
           <TabsContent
             value="settings"
-            className={cn("max-w-2xl", styles.controls)}
+            className={cn("grid max-w-2xl gap-4", styles.controls)}
           >
             <Card>
               <CardHeader>
@@ -211,9 +242,17 @@ export function TeamPage({ id }: { id: string }) {
                   </p>
                 )}
               </CardContent>
-              <CardFooter className="flex-wrap gap-2">
-                {manage && (
-                  <>
+            </Card>
+            {manage && (
+              <Card size="sm">
+                <CardHeader>
+                  <CardTitle>
+                    <h2>成员邀请</h2>
+                  </CardTitle>
+                  <CardDescription>
+                    {team.invitation_enabled ? "已开放邀请" : "已关闭邀请"}
+                  </CardDescription>
+                  <CardAction>
                     <Button
                       variant="outline"
                       onClick={() =>
@@ -241,26 +280,37 @@ export function TeamPage({ id }: { id: string }) {
                         ? "关闭团队邀请"
                         : "开放团队邀请"}
                     </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        setAction({
-                          title: "归档团队",
-                          effect:
-                            "归档后团队内容只读，未完成的创作可能阻止归档。",
-                          reason: true,
-                          run: (reason, signal) =>
-                            archiveTeam(
-                              { id },
-                              { expected_revision: team.revision, reason },
-                              { signal },
-                            ),
-                        })
-                      }
-                    >
-                      归档团队
-                    </Button>
-                  </>
+                  </CardAction>
+                </CardHeader>
+              </Card>
+            )}
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle>
+                  <h2>团队状态</h2>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-wrap items-center gap-2">
+                {manage && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setAction({
+                        title: "归档团队",
+                        effect:
+                          "归档后团队内容只读，未完成的创作可能阻止归档。",
+                        reason: true,
+                        run: (reason, signal) =>
+                          archiveTeam(
+                            { id },
+                            { expected_revision: team.revision, reason },
+                            { signal },
+                          ),
+                      })
+                    }
+                  >
+                    归档团队
+                  </Button>
                 )}
                 {team.role === "team_admin" &&
                 team.status === "archived" &&
@@ -285,7 +335,6 @@ export function TeamPage({ id }: { id: string }) {
                 ) : null}
                 <Button
                   variant="destructive"
-                  className="sm:ml-auto"
                   onClick={() =>
                     setAction({
                       title: "退出团队",
@@ -307,7 +356,7 @@ export function TeamPage({ id }: { id: string }) {
                 >
                   退出团队
                 </Button>
-              </CardFooter>
+              </CardContent>
             </Card>
           </TabsContent>
         </Tabs>

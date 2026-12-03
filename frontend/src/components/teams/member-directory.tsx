@@ -30,7 +30,7 @@ import type { ConfirmAction } from "@/components/governance/confirmation";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { ChartNoAxesColumn, Ellipsis, Search } from "lucide-react";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { Toolbar } from "@/components/ui/toolbar";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   InputGroup,
@@ -164,55 +164,57 @@ export function MemberDirectory({
   return (
     <section className="grid gap-3">
       <h2 className="sr-only">团队成员</h2>
-      <form
-        className="w-full min-w-0 sm:max-w-sm"
-        role="search"
-        aria-label="搜索团队成员"
-        onSubmit={(event) => {
-          event.preventDefault();
-          applyCriteria({ ...facetFilters, search: search.trim() });
-        }}
-      >
-        <InputGroup className="max-md:h-11">
-          <InputGroupInput
-            aria-label="搜索团队成员"
-            placeholder={
-              team.role === "team_admin" ? "搜索显示名或邮箱" : "搜索显示名"
+      <div className="flex flex-wrap items-center gap-2">
+        <form
+          className="min-w-0 grow basis-52 sm:max-w-sm"
+          role="search"
+          aria-label="搜索团队成员"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyCriteria({ ...facetFilters, search: search.trim() });
+          }}
+        >
+          <InputGroup className="h-10 max-md:h-11">
+            <InputGroupInput
+              aria-label="搜索团队成员"
+              placeholder={
+                team.role === "team_admin" ? "搜索显示名或邮箱" : "搜索显示名"
+              }
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                type="submit"
+                size="icon-sm"
+                disabled={pending}
+                aria-label="查询成员"
+                title="查询成员"
+              >
+                <Search />
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+        </form>
+        <Toolbar role="group" aria-label="成员目录工具">
+          <MemberFilterPanel
+            admin={team.role === "team_admin"}
+            value={facetFilters}
+            onApply={(fields) =>
+              applyCriteria({ ...fields, search: appliedSearch })
             }
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
           />
-          <InputGroupAddon align="inline-end">
-            <InputGroupButton
-              type="submit"
-              size="icon-sm"
-              disabled={pending}
-              aria-label="查询成员"
-              title="查询成员"
-            >
-              <Search />
-            </InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
-      </form>
-      <PageActionToolbar label="成员目录工具">
-        <MemberFilterPanel
-          admin={team.role === "team_admin"}
-          value={facetFilters}
-          onApply={(fields) =>
-            applyCriteria({ ...fields, search: appliedSearch })
-          }
-        />
-        {team.role === "team_admin" && (
-          <IconAction
-            icon={ChartNoAxesColumn}
-            label="成员统计与导出"
-            variant={toolsOpen ? "secondary" : "outline"}
-            aria-expanded={toolsOpen}
-            onClick={() => setToolsOpen(!toolsOpen)}
-          />
-        )}
-      </PageActionToolbar>
+          {team.role === "team_admin" && (
+            <IconAction
+              icon={ChartNoAxesColumn}
+              label="成员统计与导出"
+              variant={toolsOpen ? "secondary" : "outline"}
+              aria-expanded={toolsOpen}
+              onClick={() => setToolsOpen(!toolsOpen)}
+            />
+          )}
+        </Toolbar>
+      </div>
       {toolsOpen && team.role === "team_admin" ? (
         <DirectoryTools
           key={`${team.id}:${JSON.stringify(filter)}`}

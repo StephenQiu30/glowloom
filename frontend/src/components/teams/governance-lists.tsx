@@ -16,7 +16,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type Ref } from "react";
 import {
   teamListInvitations,
   createTeamInvitation,
@@ -40,12 +40,14 @@ import {
 } from "@/components/ui/select";
 
 export function GovernanceLists({
+  emailRef,
   teamID,
   invitationEnabled,
   canManage,
   reload,
   onAction,
 }: {
+  emailRef?: Ref<HTMLInputElement>;
   teamID: string;
   invitationEnabled: boolean;
   canManage: boolean;
@@ -144,6 +146,7 @@ export function GovernanceLists({
         </div>
         {canManage && invitationEnabled ? (
           <form
+            className="@container"
             onSubmit={(e) => {
               e.preventDefault();
               onAction({
@@ -159,10 +162,12 @@ export function GovernanceLists({
               });
             }}
           >
-            <FieldGroup className="grid items-end gap-3 sm:grid-cols-[minmax(12rem,1fr)_10rem_auto]">
+            <FieldGroup className="grid items-end gap-3 @2xl:grid-cols-[minmax(0,25rem)_10rem_6.25rem] @2xl:gap-5">
               <Field>
                 <FieldLabel htmlFor={formID + "-email"}>受邀邮箱</FieldLabel>
                 <Input
+                  className="h-10"
+                  ref={emailRef}
                   id={formID + "-email"}
                   type="email"
                   placeholder="输入邮箱地址"
@@ -180,7 +185,7 @@ export function GovernanceLists({
                   <SelectTrigger
                     id={formID + "-role"}
                     aria-label="邀请团队角色"
-                    className="w-full"
+                    className="w-full data-[size=default]:h-10"
                   >
                     <SelectValue />
                   </SelectTrigger>
@@ -197,7 +202,7 @@ export function GovernanceLists({
                   </SelectContent>
                 </Select>
               </Field>
-              <Button>发送邀请</Button>
+              <Button className="h-9">发送邀请</Button>
             </FieldGroup>
           </form>
         ) : canManage ? (
@@ -324,7 +329,7 @@ export function GovernanceLists({
       </section>
       <section className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">管理授权提议</h2>
+          <h2 className="text-base font-medium">管理员转交</h2>
           <Select
             value={proposalStatus || "all"}
             onValueChange={(selectedValue) => {

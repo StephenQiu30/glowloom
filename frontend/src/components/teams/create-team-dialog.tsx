@@ -10,16 +10,19 @@ import {
   type FormEvent,
   type RefObject,
 } from "react";
+import { X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createTeam } from "@/api/identity";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSpace } from "@/components/spaces/space-context";
+import { Card } from "@/components/ui/card";
+import { IconAction } from "@/components/ui/icon-action";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
+  DialogClose,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -50,8 +53,8 @@ function CreateTeamForm({
   returnFocusRef,
 }: Omit<Props, "open">) {
   const router = useRouter();
-  const { refresh } = useSpace();
-  const formId = useId();
+  const { refresh, selected } = useSpace();
+  const input = useRef<HTMLInputElement>(null);
   const nameId = useId();
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
@@ -101,7 +104,11 @@ function CreateTeamForm({
       }}
     >
       <DialogContent
-        className={cn("sm:max-w-sm", styles.controls)}
+        className={cn(styles.createSurface, styles.controls)}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          input.current?.focus();
+        }}
         showCloseButton={false}
         onCloseAutoFocus={(event) => {
           if (returnFocusRef?.current) {
@@ -110,43 +117,62 @@ function CreateTeamForm({
           }
         }}
       >
-        <DialogHeader>
-          <DialogTitle>创建团队</DialogTitle>
-          <DialogDescription>创建后，你将成为团队管理员。</DialogDescription>
-        </DialogHeader>
-        <form id={formId} onSubmit={submit}>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor={nameId}>团队名称</FieldLabel>
-              <Input
-                id={nameId}
-                required
-                placeholder="输入 2 至 50 个字"
-                value={name}
-                disabled={pending}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError("");
-                }}
-              />
-              {error ? <FieldError>{error}</FieldError> : null}
-            </Field>
-          </FieldGroup>
-        </form>
-        <DialogFooter separated>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={() => onOpenChange(false)}
-          >
-            取消
-          </Button>
-          <Button type="submit" form={formId} disabled={pending || !valid}>
-            {pending && <Spinner aria-hidden data-icon="inline-start" />}
-            {pending ? "正在创建…" : "创建团队"}
-          </Button>
-        </DialogFooter>
+        <header className={styles.createTopbar}>
+          <span className="truncate text-sm text-muted-foreground">
+            {selected?.name ?? "个人空间"}
+          </span>
+          <DialogClose asChild>
+            <IconAction
+              icon={X}
+              label="取消"
+              variant="secondary"
+              disabled={pending}
+              className="size-11 rounded-full"
+            />
+          </DialogClose>
+        </header>
+        <Card className={styles.createCard}>
+          <DialogHeader className="gap-1.5">
+            <DialogTitle className="text-[1.375rem] leading-7">
+              创建团队
+            </DialogTitle>
+            <DialogDescription>创建后，你将成为团队管理员。</DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-2.5" onSubmit={submit} aria-busy={pending}>
+            <FieldGroup>
+              <Field className="gap-1.5" data-disabled={pending || undefined}>
+                <FieldLabel className="leading-5" htmlFor={nameId}>
+                  团队名称
+                </FieldLabel>
+                <Input
+                  ref={input}
+                  className="h-11"
+                  id={nameId}
+                  required
+                  placeholder="输入 2 至 50 个字"
+                  value={name}
+                  disabled={pending}
+                  aria-describedby={error ? nameId + "-error" : undefined}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setError("");
+                  }}
+                />
+                {error ? (
+                  <FieldError id={nameId + "-error"}>{error}</FieldError>
+                ) : null}
+              </Field>
+            </FieldGroup>
+            <Button
+              className="h-11 w-full rounded-full"
+              type="submit"
+              disabled={pending || !valid}
+            >
+              {pending && <Spinner aria-hidden data-icon="inline-start" />}
+              {pending ? "正在创建…" : "创建团队"}
+            </Button>
+          </form>
+        </Card>
       </DialogContent>
     </Dialog>
   );
