@@ -44,3 +44,27 @@ it('permits an explicit gap only after a real lookup and never records a failed 
   run.observe('search_project_evidence', receipt('no_match', []));
   expect(run.review(finding('insufficient', []))).toContain('证据不足');
 });
+
+it('requires opened original passages from distinct adopted episodes for each conclusive finding', () => {
+  const run = new RunEvidence();
+  const first = { ...item, kind: 'episode_passage' };
+  run.observe('read_project_evidence', receipt('ok', [first]));
+  run.observe('read_project_evidence', receipt('ok', [{ ...first, part: 2 }]));
+  run.observe('read_project_evidence', receipt('ok', [item]));
+  expect(() => run.review(finding('supported', ['E1', 'E2', 'E3']), 2)).toThrow(
+    '不同分集',
+  );
+  run.observe(
+    'mcp__reference__read_project_evidence',
+    receipt('ok', [{ ...first, id: '50849d36-40ee-4377-8228-716772505455' }]),
+  );
+  expect(run.sources).toHaveLength(3);
+  expect(run.review(finding('insufficient', ['E1']), 2)).toContain('证据不足');
+  run.observe(
+    'read_project_evidence',
+    receipt('ok', [{ ...first, id: '50849d36-40ee-4377-8228-716772505455' }]),
+  );
+  expect(run.review(finding('contradicted', ['E1', 'E4']), 2)).toContain(
+    '[E1] [E4]',
+  );
+});

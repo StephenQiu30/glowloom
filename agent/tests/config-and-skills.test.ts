@@ -20,6 +20,7 @@ describe('config, declarative skills, and prompt fallback', () => {
     };
     const config = loadConfig(env);
     expect(config.skillDirectories).toEqual([
+      resourceDirectory('.agents/skills'),
       '/opt/agent/skills',
       '/opt/agent/shared',
     ]);

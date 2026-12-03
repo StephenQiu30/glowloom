@@ -391,15 +391,17 @@ func (x *ListBuiltinSkillsRequest) GetProjectId() string {
 }
 
 type BuiltinSkill struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	Digest        string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
-	DomainKind    string                 `protobuf:"bytes,5,opt,name=domain_kind,json=domainKind,proto3" json:"domain_kind,omitempty"`
-	Version       string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Name           string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Title          string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Description    string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Digest         string                 `protobuf:"bytes,4,opt,name=digest,proto3" json:"digest,omitempty"`
+	DomainKind     string                 `protobuf:"bytes,5,opt,name=domain_kind,json=domainKind,proto3" json:"domain_kind,omitempty"`
+	Version        string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
+	PreviewImage   string                 `protobuf:"bytes,7,opt,name=preview_image,json=previewImage,proto3" json:"preview_image,omitempty"`
+	GenerationKind string                 `protobuf:"bytes,8,opt,name=generation_kind,json=generationKind,proto3" json:"generation_kind,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *BuiltinSkill) Reset() {
@@ -470,6 +472,20 @@ func (x *BuiltinSkill) GetDomainKind() string {
 func (x *BuiltinSkill) GetVersion() string {
 	if x != nil {
 		return x.Version
+	}
+	return ""
+}
+
+func (x *BuiltinSkill) GetPreviewImage() string {
+	if x != nil {
+		return x.PreviewImage
+	}
+	return ""
+}
+
+func (x *BuiltinSkill) GetGenerationKind() string {
+	if x != nil {
+		return x.GenerationKind
 	}
 	return ""
 }
@@ -2340,7 +2356,7 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\t_archived\"9\n" +
 	"\x18ListBuiltinSkillsRequest\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x01 \x01(\tR\tprojectId\"\xad\x01\n" +
+	"project_id\x18\x01 \x01(\tR\tprojectId\"\xfb\x01\n" +
 	"\fBuiltinSkill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -2348,7 +2364,9 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\x06digest\x18\x04 \x01(\tR\x06digest\x12\x1f\n" +
 	"\vdomain_kind\x18\x05 \x01(\tR\n" +
 	"domainKind\x12\x18\n" +
-	"\aversion\x18\x06 \x01(\tR\aversion\"Q\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\x12#\n" +
+	"\rpreview_image\x18\a \x01(\tR\fpreviewImage\x12'\n" +
+	"\x0fgeneration_kind\x18\b \x01(\tR\x0egenerationKind\"Q\n" +
 	"\x19ListBuiltinSkillsResponse\x124\n" +
 	"\x06skills\x18\x01 \x03(\v2\x1c.glowloom.agent.BuiltinSkillR\x06skills\"\x8c\x03\n" +
 	"\x0fStartRunRequest\x124\n" +

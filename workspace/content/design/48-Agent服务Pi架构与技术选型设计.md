@@ -273,6 +273,10 @@ flowchart LR
 
 <a id="domain-capability-contract"></a>
 
+##### 画布创作方法
+
+产品 Skill 放在 `agent/.agents/skills/<name>/`。项目目录从标准包读取名称、用途、可选封面和适用节点。运行时为本次调用固定完整包的摘要，正文按选择加入上下文，参考资料可用包内相对路径读取。图片与视频节点根据 `metadata.glowloom-output` 过滤候选，用户选方法、补充要求，再将助手回复采用到节点草稿。节点现有的报价、任务提交及回执链路负责生成。项目目录与节点入口均无影视方法 ID 清单。
+
 ##### 领域包注册与委派
 
 注册的领域包是一起发现和版本化的一组能力。宿主可在同一服务内装配这些能力，领域名称或供应商品牌无需成为主 Agent 的路由分支。业务上如何在 Skill、子 Agent、直接调用和工作流之间选择见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md#creative-agent-composition)。
@@ -285,6 +289,28 @@ flowchart LR
 | 升级与下线 | 新版本及兼容的依赖、样例与回退版本 | 新运行重新解析；旧运行沿受理快照复核当前授权。某版本失去授权或依赖已下线时，在对应步骤暂停并指出原因 |
 
 Agent Skills 规范中的 `allowed-tools` 为实验字段，作者填写的版本可用于展示。宿主另行校验内容摘要和当前工具授权。MCP 可用于发现工具和读取输入契约，Go 仍需对每次业务调用校验权限、修订和费用。即梦等第三方 CLI 或企业 API 可另做供应商适配实验，验证账号授权、价格、原任务查询和产物绑定后再决定接入。供应商适配器可被多个领域复用。[Agent Skills 规范](https://agentskills.io/specification) · [MCP 工具协议](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) · [即梦两类接入的依据](../research/12-Agent与项目RAG产品方向决策报告.md)
+
+**工作室发现。** 工作室在请求中携带 `studio_context`，可附当前分集 ID。受理时按项目访问范围从已发布领域的 `studioPhrases` 匹配用户原话；显式选择优先，同等匹配请创作者明确选择。自动匹配仅面向只读任务。方法、专家、工具依赖和包内资源随运行固定。跨集审稿的肯定或矛盾结论须同时引用不同正式分集的正文，缺少任一侧时给出缺证说明。
+
+**外部 MCP。** 运营方通过只读挂载的 JSON 文件注册项目可用服务和只读工具，配置路径由 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 指定。领域中的 `tools[].server` 绑定该服务 ID，默认 Go 业务服务保留现行合同。服务使用独立凭据；宿主在接单时固定服务配置摘要，在调用前复核授权。模型工具名带服务命名空间，引用项目正式资料仍由 Go 回执签发。
+
+**发布一个新方法。** 将完整包写入能力根目录下的隐藏目录（如 `.incoming`），校验后在同一文件系统重命名为契约 ID。内置目录为 `agent/capabilities`，额外目录由 `GLOWLOOM_AGENT_DOMAINS_DIRS` 指定。生产部署可将额外目录和注册文件的父目录只读挂入容器；挂载父目录可让进程看到原子替换的文件。在包根目录保留上游许可，在 `skills/<name>/` 放置 Skill 正文和参考资料，`domain.json` 填写适用范围、触发短语、专家、工具依赖和交付格式。打开工作室的技能目录会重新读取项目可用项。无匹配沿现有会话处理，相同最高分由创作者在目录中选择。
+
+**登记外部工具。** 例如，某项目的影视术语服务向连戏审稿角色提供 `lookup`。下列 JSON 为运维登记示例。将项目 ID、HTTPS 地址和凭据环境变量替换为实际值，并在对应领域的 `tools` 中声明 `server: "film-reference"`、`name: "lookup"`、`effect: "read"`、`optional: false` 以及与服务一致的 `inputSchema`。服务协议使用 Streamable HTTP。需要鉴权时，在 Agent 容器中注入登记的专用环境变量。必需工具缺失或输入契约变更时会在推理前返回错误，登记或领域授权在工具调用前撤销时会终止该运行。
+
+```json
+{
+  "servers": [
+    {
+      "id": "film-reference",
+      "url": "https://film-reference.example/mcp",
+      "projects": ["435dce0c-b3f3-4af8-a668-72c2cd56fc47"],
+      "bearerEnv": "GLOWLOOM_EXTERNAL_MCP_FILM_REFERENCE",
+      "tools": [{ "name": "lookup", "roles": ["continuity_reviewer"] }]
+    }
+  ]
+}
+```
 
 <a id="agent-context-and-memory"></a>
 

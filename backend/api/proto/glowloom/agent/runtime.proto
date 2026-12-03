@@ -81,6 +81,8 @@ message BuiltinSkill {
   string digest = 4;
   string domain_kind = 5;
   string version = 6;
+  string preview_image = 7;
+  string generation_kind = 8;
 }
 
 message ListBuiltinSkillsResponse {

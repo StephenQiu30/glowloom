@@ -17,6 +17,7 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=proto --chown=node:node glowloom/agent/runtime.proto ./proto/runtime.proto
 COPY --chown=node:node capabilities ./capabilities
+COPY --chown=node:node .agents/skills ./.agents/skills
 USER node
 EXPOSE 4401 4402
 CMD ["node", "--enable-source-maps", "dist/src/server.js"]

@@ -36,14 +36,3 @@ export const assistantSkills = [
   },
 ] as const;
 export type AssistantSkill = (typeof assistantSkills)[number]["id"] | "";
-
-export const canvasConversationStarters = [
-  assistantSkills[0],
-  assistantSkills[1],
-  {
-    id: "script",
-    title: "剧本开发",
-    description: "根据我的创意完善故事、人物和剧本",
-  },
-  assistantSkills[3],
-] as const;

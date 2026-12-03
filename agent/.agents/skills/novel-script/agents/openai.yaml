@@ -1,0 +1,3 @@
+interface:
+  display_name: "改编场景剧本"
+  short_description: "将改编大纲转为有场景和动作依据的剧本。"

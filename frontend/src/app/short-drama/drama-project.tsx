@@ -563,6 +563,9 @@ function ProjectWorkspace({
               <ConversationWorkspace
                 initialSkillsOpen={chooseSkill && !sessionID && !method}
                 requiredPackage={method}
+                studioContext={
+                  openedEpisode ? { episode_id: openedEpisode } : {}
+                }
                 onOpenEpisode={(id) => {
                   setOpenedEpisode(id);
                   openStage(

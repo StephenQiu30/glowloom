@@ -1,0 +1,3 @@
+interface:
+  display_name: "角色参考图"
+  short_description: "先确定角色正面锚点，再以同一参考设计侧面、背面和细节图。"

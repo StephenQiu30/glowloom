@@ -15,14 +15,16 @@ type SkillInput struct {
 
 // SkillVersion is the safe metadata projection of an immutable skill version.
 type SkillVersion struct {
-	SkillID      uuid.UUID `json:"skill_id"`
-	Name         string    `json:"name"`
-	Version      string    `json:"version"`
-	Description  string    `json:"description"`
-	ResourceHash string    `json:"resource_hash"`
-	Enabled      bool      `json:"enabled"`
-	BuiltinName  string    `json:"builtin_name,omitempty"`
-	DomainKind   string    `json:"domain_kind,omitempty" gorm:"-"`
+	SkillID        uuid.UUID `json:"skill_id"`
+	Name           string    `json:"name"`
+	Version        string    `json:"version"`
+	Description    string    `json:"description"`
+	ResourceHash   string    `json:"resource_hash"`
+	Enabled        bool      `json:"enabled"`
+	BuiltinName    string    `json:"builtin_name,omitempty"`
+	GenerationKind string    `json:"generation_kind,omitempty" gorm:"-"`
+	PreviewImage   string    `json:"preview_image,omitempty" gorm:"-"`
+	DomainKind     string    `json:"domain_kind,omitempty" gorm:"-"`
 }
 
 // SkillContent contains a pinned skill resource and its version metadata.

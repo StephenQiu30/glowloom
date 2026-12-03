@@ -31,7 +31,14 @@ function directoryList(name?: string) {
 
 const envSchema = z.object({
   GLOWLOOM_AGENT_DOMAINS_DIRS: directoryList('capabilities'),
-  GLOWLOOM_AGENT_SKILLS_DIRS: directoryList(),
+  GLOWLOOM_AGENT_MCP_REGISTRY_FILE: z
+    .string()
+    .refine(
+      (v) => !v || path.isAbsolute(v),
+      'Use an absolute MCP registry path',
+    )
+    .optional(),
+  GLOWLOOM_AGENT_SKILLS_DIRS: directoryList('.agents/skills'),
   GLOWLOOM_AGENT_PIPELINES_DIRS: directoryList(),
   GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
   GLOWLOOM_AGENT_GRPC_ADDR: z.string().default('0.0.0.0:4402'),
@@ -116,6 +123,7 @@ const envSchema = z.object({
 
 export interface AgentConfig {
   domainDirectories: string[];
+  mcpRegistryFile?: string;
   skillDirectories: string[];
   pipelineDirectories: string[];
   httpHost: string;
@@ -174,6 +182,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
 
   return {
     domainDirectories: parsed.GLOWLOOM_AGENT_DOMAINS_DIRS,
+    ...(parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE
+      ? { mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE }
+      : {}),
     skillDirectories: parsed.GLOWLOOM_AGENT_SKILLS_DIRS,
     pipelineDirectories: parsed.GLOWLOOM_AGENT_PIPELINES_DIRS,
     httpHost,

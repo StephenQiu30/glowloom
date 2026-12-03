@@ -1,5 +1,5 @@
 "use client";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { isImeComposing } from "../runtime/lib/keyboard-event.ts";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
@@ -36,6 +36,9 @@ import { canvasInputPort } from "../constants/canvas-input-ports.ts";
 import { canvasEdgeReferenceFiles } from "../lib/canvas-resource-references.ts";
 import { canonical } from "@/components/generation/draft-save";
 
+const CanvasPromptSkillDialog = dynamic(() =>
+  import("./canvas-prompt-skill-dialog").then((m) => m.CanvasPromptSkillDialog),
+);
 const CanvasCinemaKitBar = dynamic(
   () =>
     import("../cinema-kit/canvas-cinema-kit.tsx").then(
@@ -69,6 +72,7 @@ const RichGeneration = dynamic(
 
 export function CanvasGenerationPanel({
   client,
+  ownerKey,
   nodeID,
   canvasID,
   projectID,
@@ -76,6 +80,7 @@ export function CanvasGenerationPanel({
   onSubmitted,
 }: {
   client: CanvasYjsLiveSession;
+  ownerKey?: string;
   nodeID: string;
   canvasID: string;
   projectID: string;
@@ -90,6 +95,12 @@ export function CanvasGenerationPanel({
   const empty = useMemo(() => emptyPromptDraft(), []);
   const [recoveryError, setRecoveryError] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [skillTarget, setSkillTarget] = useState<{
+    nodeID: string;
+    epoch: string;
+    kind: "image" | "video";
+    draft: PromptDraft;
+  } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -346,25 +357,54 @@ export function CanvasGenerationPanel({
         }}
         presentation="canvas"
         headerActions={
-          <Button
-            ref={expandButton}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            data-generator-expand
-            aria-expanded={expanded}
-            aria-label={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
-            title={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
-            onClick={() => {
-              setExpanded(!expanded);
-              if (!expanded)
-                editor.current?.editor.commands.focus(undefined, {
-                  scrollIntoView: false,
-                });
-            }}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </Button>
+          <>
+            {(capability === "image" || capability === "video") &&
+              ownerKey &&
+              view.writable &&
+              !view.migration && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={
+                    capability === "image" ? "使用生图技能" : "使用视频技能"
+                  }
+                  title="使用创作技能"
+                  onClick={() => {
+                    const epoch = client.getDocumentEpoch();
+                    if (!epoch || !editor.current || editor.current.composing)
+                      return;
+                    setSkillTarget({
+                      nodeID,
+                      epoch,
+                      kind: capability,
+                      draft: structuredClone(editor.current.snapshot().draft),
+                    });
+                  }}
+                >
+                  <WandSparkles />
+                </Button>
+              )}
+            <Button
+              ref={expandButton}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              data-generator-expand
+              aria-expanded={expanded}
+              aria-label={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
+              title={expanded ? "收起提示词编辑器" : "展开提示词编辑器"}
+              onClick={() => {
+                setExpanded(!expanded);
+                if (!expanded)
+                  editor.current?.editor.commands.focus(undefined, {
+                    scrollIntoView: false,
+                  });
+              }}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          </>
         }
         reviewQuote={isShotVideo(node, view.dto?.kind)}
         onOperationReady={operationReady}
@@ -444,6 +484,45 @@ export function CanvasGenerationPanel({
           });
         }}
       />
+      {skillTarget &&
+        ownerKey &&
+        skillTarget.nodeID === nodeID &&
+        skillTarget.kind === capability && (
+          <CanvasPromptSkillDialog
+            ownerKey={ownerKey}
+            projectID={projectID}
+            canvasID={canvasID}
+            kind={skillTarget.kind}
+            source={skillTarget.draft}
+            writable={view.writable && !view.migration}
+            onClose={() => setSkillTarget(null)}
+            onApply={(draft) => {
+              const current = editor.current;
+              const latest = client.getSnapshot();
+              if (
+                !current ||
+                current.composing ||
+                !latest.writable ||
+                latest.migration ||
+                latest.inputDrafts[nodeID]?.reason ||
+                !latest.document?.nodes.some(
+                  (n) => n.id === nodeID && n.type === skillTarget.kind,
+                ) ||
+                client.getDocumentEpoch() !== skillTarget.epoch ||
+                canonical(current.snapshot().draft) !==
+                  canonical(skillTarget.draft)
+              )
+                throw new Error(
+                  "节点输入或编辑权限已变化，请重新打开技能并核对草稿。",
+                );
+              if (!current.adoptDraft(draft))
+                throw new Error("提示词未能写入当前节点。");
+              if (!client.changeInput(nodeID, draft, true))
+                throw new Error("生成输入尚未保存，请检查节点草稿。");
+              setSkillTarget(null);
+            }}
+          />
+        )}
     </div>
   );
 }

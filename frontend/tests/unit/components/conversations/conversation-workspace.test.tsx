@@ -54,6 +54,7 @@ function setup(overrides: Partial<ConversationController> = {}) {
     historyLoading: false,
     modelCatalogLoading: false,
     skillsLoading: false,
+    refreshSkillCatalog: jest.fn(),
     denied: false,
     active: false,
     connection: "connected",
@@ -233,4 +234,19 @@ it("keeps history pages separate from the new conversation landing", () => {
     screen.queryByRole("heading", { name: "你好，想创作什么？" }),
   ).toBeNull();
   expect(screen.queryByRole("button", { name: /试一试/ })).toBeNull();
+});
+
+it("画布欢迎入口使用项目热加载的技能版本", () => {
+  const c = setup({ skills: [{ ...featured, name: "刚发布的摄影方法" }] });
+  render(<ConversationWorkspace {...props} panel="canvas" />);
+  fireEvent.click(screen.getByRole("button", { name: "刚发布的摄影方法" }));
+  expect(c.changeSettings).toHaveBeenCalledWith(
+    expect.objectContaining({
+      skills: expect.arrayContaining([
+        expect.objectContaining({ resource_hash: featured.resource_hash }),
+      ]),
+    }),
+  );
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
 });

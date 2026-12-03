@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -38,14 +39,21 @@ import {
   ComposerToolbarButton,
   ComposerPopoverContent,
 } from "@/components/generation/composer-toolbar";
-import { Badge } from "@/components/ui/badge";
+import {
+  ConversationSkillPicker,
+  type CatalogSkill,
+} from "./conversation-skill-picker";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { InputGroup } from "@/components/ui/input-group";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Popover, PopoverTrigger, PopoverTitle } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+  PopoverTitle,
+} from "@/components/ui/popover";
 import {
   draftText,
   isSameSkillVersion,
@@ -107,7 +115,11 @@ export function ConversationComposer({
   const [session, setSession] = useState<ComposerSession | null>(null);
   const [skillSearch, setSkillSearch] = useState("");
   const [skillsOpen, setSkillsOpen] = useState(initialSkillsOpen);
+  const anchor = useRef<HTMLDivElement>(null);
+  const [highlight, setHighlight] = useState("");
+  const [previewSide, setPreviewSide] = useState<"left" | "right">();
   const skillsFromEditor = useRef(false);
+  const [inlineSearch, setInlineSearch] = useState(false);
   const skillQuery = skillSearch.trim().toLowerCase();
   const skills = c.skills.filter(isVersionedSkill);
   const matchingSkills = skills.filter(
@@ -116,6 +128,9 @@ export function ConversationComposer({
       skill.name?.toLowerCase().includes(skillQuery) ||
       skill.description?.toLowerCase().includes(skillQuery),
   );
+  const activeSkill =
+    matchingSkills.find((skill) => skill.skill_id === highlight) ??
+    matchingSkills[0];
   const [replicaID] = useState(() => crypto.randomUUID());
   const { editorDraft, textReferences } = useMemo(() => {
     const textReferences: {
@@ -171,9 +186,68 @@ export function ConversationComposer({
   const unknown = c.phase === "unknown",
     submitting = c.phase === "submitting";
   const hasInput = !!draftText(c.draft).trim() || c.draft.references.length > 0;
+  function resetSkillMenu() {
+    skillsFromEditor.current = false;
+    setInlineSearch(false);
+    setSkillSearch("");
+    setHighlight("");
+    setSkillsOpen(false);
+  }
   function openSkillShortcut() {
-    skillsFromEditor.current = true;
+    if (!session || session.editor.isDestroyed) return;
+    const { $from, empty } = session.editor.state.selection;
+    if (empty && !$from.parent.content.size) {
+      session.editor.chain().focus().insertContent("/").run();
+      skillsFromEditor.current = true;
+      setInlineSearch(true);
+    }
+    setSkillSearch("");
+    setHighlight("");
     setSkillsOpen(true);
+    c.refreshSkillCatalog();
+  }
+  function selectMethod(skill: CatalogSkill) {
+    const selected = c.settings.skills.some((pin) =>
+      isSameSkillVersion(pin, skill),
+    );
+    if (c.skillsLoading || (!skill.enabled && !selected)) return;
+    if (skillsFromEditor.current && session) {
+      const { $from } = session.editor.state.selection;
+      if ($from.parent.textContent.startsWith("/"))
+        session.editor.commands.deleteRange({
+          from: $from.start(),
+          to: $from.pos,
+        });
+    }
+    c.changeSettings({
+      ...c.settings,
+      skills: selected
+        ? c.settings.skills.filter((pin) => pin.skill_id !== skill.skill_id)
+        : selectSkillVersion(c.settings.skills, skill),
+    });
+    resetSkillMenu();
+  }
+  function navigateSkills(event: KeyboardEvent) {
+    if (
+      !skillsOpen ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    )
+      return;
+    if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return resetSkillMenu();
+    if (!activeSkill) return;
+    if (event.key === "Enter") return selectMethod(activeSkill);
+    const offset = event.key === "ArrowDown" ? 1 : -1;
+    setHighlight(
+      matchingSkills[
+        (matchingSkills.indexOf(activeSkill) + offset + matchingSkills.length) %
+          matchingSkills.length
+      ].skill_id,
+    );
   }
   function mention() {
     session?.editor.commands.focus();
@@ -251,6 +325,7 @@ export function ConversationComposer({
   );
   return (
     <InputGroup
+      ref={anchor}
       data-variant="composer"
       className={cn(
         "conversation-composer creation-input-surface creation-composer relative w-full flex-col items-stretch p-4 text-left",
@@ -282,6 +357,36 @@ export function ConversationComposer({
           </Button>
         </div>
       ) : null}
+      {c.settings.skills.length > 0 && (
+        <div aria-label="已选技能" className="mb-2 flex flex-wrap gap-1.5">
+          {c.settings.skills.map((pin) => {
+            const skill = skills.find((item) => isSameSkillVersion(pin, item));
+            const title = skill?.name || pin.builtin_name || "已选技能";
+            return (
+              <Button
+                key={pin.skill_id}
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-7 rounded-full px-2 text-xs"
+                aria-label={`移除技能 ${title}`}
+                onClick={() =>
+                  c.changeSettings({
+                    ...c.settings,
+                    skills: c.settings.skills.filter(
+                      (item) => item.skill_id !== pin.skill_id,
+                    ),
+                  })
+                }
+              >
+                <WandSparkles />
+                {title}
+                <X />
+              </Button>
+            );
+          })}
+        </div>
+      )}
       {textReferences.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2" aria-label="镜头引用">
           {textReferences.map(({ key, label, paragraph }) => (
@@ -326,6 +431,10 @@ export function ConversationComposer({
               : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
           )}
           onKeyDownCapture={(event) => {
+            if (skillsOpen) {
+              navigateSkills(event);
+              return;
+            }
             const selection = session?.editor.state.selection;
             if (
               event.key === "/" &&
@@ -400,7 +509,18 @@ export function ConversationComposer({
             )}
             inputGroup
             onReady={setSession}
-            onChange={(snapshot) => {
+            onChange={(snapshot, transaction) => {
+              if (skillsFromEditor.current && transaction) {
+                const { $from, empty } = transaction.selection;
+                const prefix = $from.parent.textBetween(0, $from.parentOffset);
+                if (
+                  empty &&
+                  prefix.startsWith("/") &&
+                  $from.parentOffset === $from.parent.content.size
+                )
+                  setSkillSearch(prefix.slice(1));
+                else resetSkillMenu();
+              }
               const value = canonical(snapshot.draft);
               if (last.current === value) return;
               last.current = value;
@@ -493,10 +613,13 @@ export function ConversationComposer({
         <Popover
           open={skillsOpen}
           onOpenChange={(open) => {
-            setSkillsOpen(open);
-            if (!open) setSkillSearch("");
+            if (open) {
+              setSkillsOpen(true);
+              c.refreshSkillCatalog();
+            } else resetSkillMenu();
           }}
         >
+          <PopoverAnchor virtualRef={anchor} />
           <PopoverTrigger asChild>
             <ComposerToolbarButton
               type="button"
@@ -511,125 +634,52 @@ export function ConversationComposer({
               </span>
             </ComposerToolbarButton>
           </PopoverTrigger>
-          <ComposerPopoverContent
-            width="compact"
+          <PopoverContent
             side="top"
             align="start"
-            className="gap-3"
-            onCloseAutoFocus={(event) => {
-              if (!skillsFromEditor.current) return;
-              skillsFromEditor.current = false;
-              if (!session || session.editor.isDestroyed) return;
-              event.preventDefault();
-              session.editor.commands.focus();
+            sideOffset={4}
+            collisionPadding={10}
+            aria-label="选择创作技能"
+            className="relative z-[80] w-[min(var(--radix-popover-trigger-width),23rem,calc(100vw-1.5rem))] gap-0 rounded-xl p-1.5"
+            onOpenAutoFocus={(event) => {
+              const rect = anchor.current?.getBoundingClientRect();
+              setPreviewSide(
+                rect &&
+                  (rect.left >= 276
+                    ? "left"
+                    : window.innerWidth - rect.right >= 276
+                      ? "right"
+                      : undefined),
+              );
+              if (skillsFromEditor.current) event.preventDefault();
             }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (session && !session.editor.isDestroyed)
+                session.editor.commands.focus();
+            }}
+            onInteractOutside={(event) => {
+              if (
+                skillsFromEditor.current &&
+                session?.editor.view.dom.contains(event.target as Node)
+              )
+                event.preventDefault();
+            }}
+            onKeyDownCapture={navigateSkills}
           >
-            <PopoverTitle className="mb-3">技能与专家</PopoverTitle>
-            {skills.length > 0 ? (
-              <Input
-                type="search"
-                className="mb-2"
-                aria-label="搜索技能或专家"
-                placeholder="搜索技能或专家"
-                value={skillSearch}
-                onChange={(event) => setSkillSearch(event.target.value)}
-              />
-            ) : null}
-            {c.skillsLoading ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                正在读取技能和专家…
-              </p>
-            ) : !skills.length ? (
-              <p className="text-sm text-muted-foreground">
-                暂未读取到可用技能或专家，可刷新连接后重试。
-              </p>
-            ) : matchingSkills.length === 0 ? (
-              <p role="status" className="py-2 text-sm text-muted-foreground">
-                没有匹配的技能或专家
-              </p>
-            ) : (
-              <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
-                {matchingSkills.map((skill) => {
-                  const selected = c.settings.skills.some((pin) =>
-                    isSameSkillVersion(pin, skill),
-                  );
-                  return (
-                    <Label
-                      key={`${skill.skill_id}/${skill.version}`}
-                      className={cn(
-                        "flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors hover:bg-accent/60",
-                        selected && "bg-accent/50",
-                      )}
-                    >
-                      <Checkbox
-                        className="mt-0.5 shrink-0"
-                        checked={selected}
-                        disabled={!skill.enabled && !selected}
-                        onCheckedChange={(checked) =>
-                          c.changeSettings({
-                            ...c.settings,
-                            skills:
-                              checked === true
-                                ? selectSkillVersion(c.settings.skills, skill)
-                                : c.settings.skills.filter(
-                                    (pin) => pin.skill_id !== skill.skill_id,
-                                  ),
-                          })
-                        }
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <span className="truncate font-medium">
-                            {skill.name ?? "创作技能"}
-                          </span>
-                          {skill.builtin_name ? (
-                            <Badge
-                              variant="secondary"
-                              className="h-4 shrink-0 px-1.5 text-[10px] font-normal"
-                            >
-                              官方
-                            </Badge>
-                          ) : null}
-                          {skill.domain_kind === "expert" ? (
-                            <Badge
-                              variant="outline"
-                              className="h-4 shrink-0 px-1.5 text-[10px] font-normal"
-                            >
-                              专家
-                            </Badge>
-                          ) : null}
-                        </span>
-                        {skill.domain_kind || !skill.builtin_name ? (
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {skill.domain_kind === "expert"
-                              ? "领域专家 · "
-                              : ""}
-                            {skill.version}
-                            {!skill.enabled ? " · 当前不可用" : ""}
-                          </span>
-                        ) : null}
-                        {skill.description ? (
-                          <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">
-                            {skill.description}
-                          </span>
-                        ) : null}
-                      </span>
-                    </Label>
-                  );
-                })}
-              </div>
-            )}
-            {c.settings.skills.length ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="mt-2"
-                onClick={() => c.changeSettings({ ...c.settings, skills: [] })}
-              >
-                清除技能选择
-              </Button>
-            ) : null}
-          </ComposerPopoverContent>
+            <ConversationSkillPicker
+              skills={matchingSkills}
+              selected={c.settings.skills}
+              active={activeSkill}
+              onHighlight={(skill) => setHighlight(skill.skill_id)}
+              onSelect={selectMethod}
+              loading={c.skillsLoading}
+              search={skillSearch}
+              onSearch={setSkillSearch}
+              showSearch={!inlineSearch}
+              previewSide={previewSide}
+            />
+          </PopoverContent>
         </Popover>
         {(!inlineReferences || panel) && (
           <ComposerToolbarButton

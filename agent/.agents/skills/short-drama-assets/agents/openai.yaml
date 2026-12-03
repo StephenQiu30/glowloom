@@ -1,0 +1,4 @@
+interface:
+  display_name: "角色与场景设定"
+  short_description: "统一角色、空间、道具与连续性约束，形成视觉设定。"
+  default_prompt: "使用 $short-drama-assets 从定稿剧本拆解人物、造型、地点、道具、角色声线与连戏锁，写入视觉设定.md。"

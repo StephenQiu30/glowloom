@@ -80,6 +80,7 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 		skills = append(skills, domain.SkillVersion{
 			SkillID:     uuid.NewSHA1(uuid.NameSpaceOID, []byte("glowloom:agent:builtin:"+skill.Name)),
 			BuiltinName: skill.Name, Name: skill.Title, Description: skill.Description,
+			PreviewImage: skill.GetPreviewImage(), GenerationKind: skill.GetGenerationKind(),
 			Version: version, DomainKind: skill.DomainKind, ResourceHash: skill.Digest, Enabled: true,
 		})
 	}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "集纲扩写"
+  short_description: "将分集大纲写成可拍剧本，保留人物动机、关键事件与集尾悬念。"
+  default_prompt: "使用 $em-outline-to-script 处理我提供的材料，按本次范围和要求完成任务。"

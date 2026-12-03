@@ -28,7 +28,11 @@ const dataType = z.strictObject({
 });
 const outputType = z.union([
   dataType,
-  z.strictObject({ type: z.literal('evidence-review'), description }),
+  z.strictObject({
+    type: z.literal('evidence-review'),
+    description,
+    minEpisodes: z.int().min(1).max(8).optional(),
+  }),
   z.strictObject({ type: z.literal('shot-field'), description }),
   z.strictObject({
     type: z.literal('canvas-cards'),
@@ -39,6 +43,10 @@ const outputType = z.union([
 ]);
 const effect = z.enum(['read', 'write', 'billable']);
 const dependency = z.strictObject({
+  server: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,23}$/)
+    .optional(),
   name,
   effect,
   optional: z.boolean(),
@@ -46,6 +54,16 @@ const dependency = z.strictObject({
     .record(z.string(), z.json())
     .and(z.object({ type: z.literal('object') })),
 });
+export function domainToolName(tool: z.infer<typeof dependency>): string {
+  return tool.server && tool.server !== 'glowloom'
+    ? `mcp__${tool.server}__${tool.name}`
+    : tool.name;
+}
+
+export const studioContext = z.strictObject({
+  episode_id: z.uuid().optional(),
+});
+
 const unique = (items: readonly string[]) =>
   new Set(items).size === items.length;
 
@@ -56,6 +74,12 @@ const contractSchema = z
     version,
     source: description,
     appliesTo: description,
+    studioPhrases: z
+      .array(z.string().trim().min(2).max(100))
+      .min(1)
+      .max(32)
+      .refine(unique)
+      .optional(),
     excludes: description,
     input: dataType,
     output: outputType,
@@ -68,8 +92,30 @@ const contractSchema = z
     tools: z
       .array(dependency)
       .max(64)
-      .refine((items) => unique(items.map((item) => item.name))),
+      .refine((items) => unique(items.map(domainToolName))),
   })
+  .refine(
+    (item) =>
+      item.tools.every(
+        (tool) =>
+          !domainToolName(tool).startsWith('mcp__') ||
+          (tool.server &&
+            tool.server !== 'glowloom' &&
+            tool.effect === 'read' &&
+            domainToolName(tool).length <= 64),
+      ),
+    'External dependencies require an explicit read-only server binding',
+  )
+  .refine(
+    (item) =>
+      !item.studioPhrases ||
+      (item.tools.every((t) => t.effect === 'read') &&
+        item.scope !== 'canvas-selection' &&
+        ['text', 'json-string-list', 'evidence-review'].includes(
+          item.output.type,
+        )),
+    'Studio discovery requires a read-only domain',
+  )
   .refine(
     (item) =>
       item.output.type !== 'canvas-cards' || item.scope === 'current-project',
@@ -122,6 +168,10 @@ export const domainSnapshotSchema = z.strictObject({
   contract: contractSchema,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
   allowPartial: z.boolean(),
+  studioContext: studioContext.optional(),
+  mcpBindings: z
+    .record(z.string(), z.string().regex(/^[a-f0-9]{64}$/))
+    .optional(),
   catalogDigest: z
     .string()
     .regex(/^[a-f0-9]{64}$/)
@@ -339,6 +389,44 @@ export class DomainRegistry {
     return catalog;
   }
 
+  async selectForStudio(projectId: string, goal: string) {
+    const normalize = (text: string) =>
+      text.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+    const query = normalize(goal);
+    const matches = [];
+    for (const item of (await this.definitions()).values()) {
+      const { contract } = item;
+      if (!contract.studioPhrases || !canDiscover(item, projectId)) continue;
+      const terms = [contract.title, ...contract.studioPhrases].map(normalize);
+      const score = Math.max(
+        0,
+        ...terms
+          .filter((term) => query.includes(term))
+          .map((term) => term.length),
+      );
+      if (score) matches.push({ item, score });
+    }
+    const best = Math.max(0, ...matches.map((m) => m.score));
+    const candidates = matches.filter((m) => m.score === best);
+    if (candidates.length > 1)
+      throw new DomainError(
+        'domain_contract_mismatch',
+        '请在技能目录中选择：' +
+          candidates.map((m) => m.item.contract.title).join('、'),
+      );
+    const chosen = candidates[0]?.item;
+    if (!chosen) return;
+    validateDomainValue(goal, chosen.contract.input);
+    return {
+      domain: {
+        contract: chosen.contract,
+        digest: digest(chosen.contract),
+        allowPartial: false,
+      },
+      skills: await this.readSkills(chosen.directory, chosen.contract),
+    };
+  }
+
   async selectBuiltin(request: unknown, projectId: string, goal: string) {
     const ids = z.array(z.object({ name: z.string() })).safeParse(request);
     if (!ids.success || !ids.data.length) return;
@@ -456,7 +544,7 @@ export function grantsDomainTool(
 ) {
   return current.tools.some(
     (tool) =>
-      tool.name === required.name &&
+      domainToolName(tool) === domainToolName(required) &&
       tool.effect === required.effect &&
       digest(tool.inputSchema) === digest(required.inputSchema),
   );
@@ -470,8 +558,12 @@ export async function domainTools<T>(
   const tools: Record<string, T> = {};
   const missing: string[] = [];
   for (const requirement of pin.contract.tools) {
-    const actual = Object.entries(discovered).find(
-      ([key]) => key.replace(/^glowloom_/, '') === requirement.name,
+    const binding = domainToolName(requirement);
+    const external = requirement.server && requirement.server !== 'glowloom';
+    const actual = Object.entries(discovered).find(([key]) =>
+      external
+        ? key === binding
+        : key === binding || key === 'glowloom_' + binding,
     );
     const policy = metadata.safeParse(actual?.[1]);
     const stillAllowed = grantsDomainTool(current, requirement);
@@ -503,11 +595,11 @@ export async function domainTools<T>(
     ) {
       tools[actual[0]] = actual[1];
     } else if (requirement.optional && pin.allowPartial) {
-      missing.push(requirement.name);
+      missing.push(binding);
     } else {
       throw new DomainError(
         'domain_dependency_unavailable',
-        `Unavailable domain tool: ${requirement.name}`,
+        `Unavailable domain tool: ${binding}`,
       );
     }
   }

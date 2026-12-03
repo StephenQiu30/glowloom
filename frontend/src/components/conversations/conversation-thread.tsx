@@ -157,11 +157,14 @@ export function ConversationThread({
                   ? s.events?.findLast((e) => e.event_type === "run.failed")
                       ?.payload
                   : undefined;
+              const domain =
+                s.events?.find((e) => e.event_type === "run.accepted")?.payload
+                  .domain_snapshot?.contract ??
+                s.manifest?.domain_snapshot?.contract;
               const evidenceFailure =
                 failedEvent &&
                 (s.manifest?.project_evidence ||
-                  s.manifest?.domain_snapshot?.contract?.output?.type ===
-                    "evidence-review" ||
+                  domain?.output?.type === "evidence-review" ||
                   (Array.isArray(s.manifest?.builtin_skills) &&
                     s.manifest.builtin_skills.some(
                       (skill: unknown) =>
@@ -178,7 +181,10 @@ export function ConversationThread({
                   ? s.events?.findLast((e) => e.event_type === "run.failed")
                       ?.payload
                   : undefined;
-              const skillLabels = runBuiltinSkillLabels(s.manifest, c.skills);
+              const skillLabels =
+                typeof domain?.title === "string"
+                  ? [domain.title]
+                  : runBuiltinSkillLabels(s.manifest, c.skills);
               const delivery = readShotDeliveryProposal(
                 state.proposal?.candidate,
               );

@@ -1,0 +1,3 @@
+interface:
+  display_name: "人物小传"
+  short_description: "依据剧本梳理主要人物与配角，为每个角色写小传并核对情节依据。"

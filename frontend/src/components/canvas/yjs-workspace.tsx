@@ -669,6 +669,7 @@ function CollaborativeEditor({
                 ) : null,
               renderGenerationPanel: (nodeID, onSubmitted) => (
                 <CanvasGenerationPanel
+                  ownerKey={`${actorID}/${scopeID}`}
                   client={client}
                   nodeID={nodeID}
                   canvasID={canvasID}

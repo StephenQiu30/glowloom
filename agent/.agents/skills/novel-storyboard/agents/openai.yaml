@@ -1,0 +1,3 @@
+interface:
+  display_name: "动态分镜"
+  short_description: "把场景剧本转为镜头序列，组织镜头节奏与视频画面。"

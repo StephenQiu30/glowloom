@@ -1,0 +1,3 @@
+interface:
+  display_name: "对白打磨"
+  short_description: "根据场景冲突与人物声线调整台词，用动作和潜台词推进对话。"

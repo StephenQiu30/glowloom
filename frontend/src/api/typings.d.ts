@@ -6412,7 +6412,9 @@ declare namespace API {
     description?: string;
     domain_kind?: string;
     enabled?: boolean;
+    generation_kind?: string;
     name?: string;
+    preview_image?: string;
     resource_hash?: string;
     skill_id?: string;
     version?: string;

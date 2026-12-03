@@ -1,0 +1,147 @@
+"use client";
+
+import { WandSparkles } from "lucide-react";
+import Image from "next/image";
+import { Command, CommandList, CommandItem } from "@/components/ui/command";
+import { cn } from "cn";
+import { Input } from "@/components/ui/input";
+import type { ConversationSkillPin } from "./conversation-context";
+import { isSameSkillVersion } from "./conversation-state";
+
+export type CatalogSkill = API.SkillVersion & ConversationSkillPin;
+
+export function ConversationSkillPicker({
+  skills,
+  selected,
+  active,
+  onHighlight,
+  onSelect,
+  loading,
+  search,
+  onSearch,
+  showSearch,
+  previewSide,
+}: {
+  skills: CatalogSkill[];
+  selected: ConversationSkillPin[];
+  active?: CatalogSkill;
+  onHighlight: (skill: CatalogSkill) => void;
+  onSelect: (skill: CatalogSkill) => void;
+  loading: boolean;
+  search: string;
+  onSearch: (query: string) => void;
+  showSearch: boolean;
+  previewSide?: "left" | "right";
+}) {
+  const preview = active?.preview_image;
+  return (
+    <>
+      {showSearch && (
+        <Input
+          type="search"
+          aria-label="搜索技能或专家"
+          placeholder="搜索技能或专家"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          className="mb-1 h-8 border-0 bg-transparent shadow-none"
+        />
+      )}
+      {loading || !skills.length ? (
+        <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
+          {loading
+            ? "正在读取技能…"
+            : search.trim()
+              ? "没有匹配的技能或专家"
+              : "暂无可用技能"}
+        </p>
+      ) : (
+        <Command
+          label="创作技能"
+          shouldFilter={false}
+          value={active?.skill_id}
+          onValueChange={(id) => {
+            const skill = skills.find((s) => s.skill_id === id);
+            if (skill) onHighlight(skill);
+          }}
+          className="h-auto p-0"
+        >
+          <CommandList
+            label="创作技能"
+            className="max-h-[min(45dvh,23rem)] overflow-y-auto overscroll-contain"
+          >
+            {skills.map((skill) => {
+              const picked = selected.some((pin) =>
+                isSameSkillVersion(pin, skill),
+              );
+              return (
+                <CommandItem
+                  value={skill.skill_id}
+                  key={skill.skill_id}
+                  data-checked={picked}
+                  aria-description={picked ? "已选用" : undefined}
+                  aria-label={skill.name}
+                  disabled={!skill.enabled && !picked}
+                  data-highlighted={active === skill}
+                  onPointerMove={() => onHighlight(skill)}
+                  onFocus={() => onHighlight(skill)}
+                  onSelect={() => onSelect(skill)}
+                  className={cn(
+                    "flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left disabled:opacity-50",
+                    active === skill && "bg-accent",
+                  )}
+                >
+                  <WandSparkles aria-hidden className="mt-1 size-4 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-medium">
+                        {skill.name}
+                      </span>
+                      <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                        {skill.domain_kind === "expert"
+                          ? "专家"
+                          : skill.builtin_name
+                            ? "内置"
+                            : "项目"}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {!skill.enabled ? "当前不可用" : skill.description}
+                    </span>
+                  </span>
+                </CommandItem>
+              );
+            })}
+          </CommandList>
+        </Command>
+      )}
+      {active && !loading && previewSide && (
+        <aside
+          aria-label="技能预览"
+          className={cn(
+            "absolute bottom-0 hidden w-64 overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-lg ring-1 ring-foreground/10 md:block",
+            previewSide === "left"
+              ? "right-[calc(100%+0.5rem)]"
+              : "left-[calc(100%+0.5rem)]",
+          )}
+        >
+          {preview?.startsWith("data:image/webp;base64,") && (
+            <Image
+              src={preview}
+              alt=""
+              width={420}
+              height={236}
+              unoptimized
+              className="aspect-video w-full object-cover"
+            />
+          )}
+          <div className="p-3">
+            <p className="font-medium">{active.name}</p>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              {active.description}
+            </p>
+          </div>
+        </aside>
+      )}
+    </>
+  );
+}

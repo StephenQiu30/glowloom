@@ -12,7 +12,8 @@ import {
   CompositeVersionedSkillSource,
   Workspace,
 } from '@mastra/core/workspace';
-import { parse } from 'yaml';
+import { parse, parseDocument } from 'yaml';
+import { resourceDirectory } from '../config.js';
 import { z } from 'zod';
 
 export const declarativeSkillSchema = z.object({
@@ -21,6 +22,8 @@ export const declarativeSkillSchema = z.object({
   instructions: z.string(),
   allowedTools: z.array(z.string()),
   catalogTitle: z.string().trim().min(1).max(128).optional(),
+  catalogDescription: z.string().optional(),
+  generationKind: z.enum(['image', 'video']).optional(),
 });
 export type DeclarativeSkill = z.infer<typeof declarativeSkillSchema>;
 
@@ -70,6 +73,7 @@ async function readPackage(directory: string) {
 export function pinSkill(
   name: string,
   files: ReadonlyMap<string, Buffer>,
+  publish = false,
 ): PinnedSkill {
   const content = files.get('SKILL.md');
   if (!content || !isUtf8(content) || content.includes(0))
@@ -86,13 +90,40 @@ export function pinSkill(
     .object({
       name: z.string(),
       description: z.string(),
+      metadata: z
+        .object({ 'glowloom-output': z.enum(['image', 'video']).optional() })
+        .optional(),
       'catalog-title': z.string().trim().min(1).max(128).optional(),
       'allowed-tools': z.union([z.string(), z.array(z.string())]).optional(),
     })
     .parse(
       parse(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(body)?.[1] ?? ''),
     );
-  const tools = meta['allowed-tools'];
+  // Standard method packages contribute instructions and references. Business tools
+  // are granted only through the existing host or versioned domain contracts.
+  const tools = publish ? [] : meta['allowed-tools'];
+  const interfaceYaml = publish && files.get('agents/openai.yaml');
+  const presentationDocument = interfaceYaml
+    ? parseDocument(interfaceYaml.toString('utf8'))
+    : undefined;
+  const presentation =
+    presentationDocument && !presentationDocument.errors.length
+      ? z
+          .object({
+            interface: z
+              .object({
+                display_name: z.string().optional(),
+                short_description: z.string().optional(),
+              })
+              .optional(),
+          })
+          .safeParse(presentationDocument.toJSON())
+      : undefined;
+  const ui = presentation?.success ? presentation.data.interface : undefined;
+  const headline = /^#\s+(.+)$/m.exec(validation.instructions)?.[1]?.trim();
+  const title =
+    meta['catalog-title'] ??
+    (publish ? ui?.display_name?.trim() || headline || name : undefined);
   const tree: PinnedSkill['tree'] = { entries: Object.create(null) };
   const blobs = new Map<string, PinnedSkill['blobs'][number]>();
   const identities = [];
@@ -122,7 +153,15 @@ export function pinSkill(
     name,
     description: meta.description,
     instructions: validation.instructions,
-    ...(meta['catalog-title'] ? { catalogTitle: meta['catalog-title'] } : {}),
+    ...(title
+      ? { catalogTitle: Array.from(title).slice(0, 128).join('') }
+      : {}),
+    ...(ui?.short_description?.trim()
+      ? { catalogDescription: ui.short_description.trim() }
+      : {}),
+    ...(publish && meta.metadata?.['glowloom-output']
+      ? { generationKind: meta.metadata['glowloom-output'] }
+      : {}),
     allowedTools:
       typeof tools === 'string'
         ? tools.split(/\s+/).filter(Boolean)
@@ -170,7 +209,10 @@ export async function skillWorkspace(
 export class SkillRegistry {
   private skills = new Map<string, DeclarativeSkill>();
   private pending: Promise<PinnedSkill[]> | undefined;
-  constructor(private readonly dirs: string[] = []) {}
+  constructor(
+    private readonly dirs: string[] = [],
+    private readonly publishedDir = resourceDirectory('.agents/skills'),
+  ) {}
 
   discover(): Promise<PinnedSkill[]> {
     this.pending ??= this.scan().finally(() => {
@@ -181,7 +223,7 @@ export class SkillRegistry {
 
   private async scan(): Promise<PinnedSkill[]> {
     const packages = new Map<string, PinnedSkill>();
-    for (const dir of this.dirs) {
+    for (const dir of new Set(this.dirs)) {
       const entries = await readdir(dir, { withFileTypes: true });
       for (const entry of entries.sort((a, b) =>
         a.name.localeCompare(b.name),
@@ -197,7 +239,13 @@ export class SkillRegistry {
           throw new Error(`Duplicate Skill: ${entry.name}`);
         packages.set(
           entry.name,
-          pinSkill(entry.name, await readPackage(directory)),
+          pinSkill(
+            entry.name,
+            await readPackage(directory),
+            path.resolve(dir) === path.resolve(this.publishedDir) ||
+              (path.basename(dir) === 'skills' &&
+                path.basename(path.dirname(dir)) === '.agents'),
+          ),
         );
       }
     }

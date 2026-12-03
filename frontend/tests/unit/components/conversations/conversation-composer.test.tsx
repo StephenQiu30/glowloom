@@ -32,6 +32,7 @@ function controller(active = false) {
     canSend: !active,
     models: [],
     skills: [],
+    refreshSkillCatalog: mockFn(),
     settings: { budget: "1", skills: [] },
     quote: null,
     changeDraft: mockFn(),
@@ -126,15 +127,25 @@ it("searches available skill descriptions and keeps a selected version while fil
   fireEvent.click(screen.getByRole("button", { name: "选择技能或专家" }));
   const search = screen.getByRole("searchbox", { name: "搜索技能或专家" });
   fireEvent.change(search, { target: { value: "  商品  " } });
-  expect(screen.getByText("海报设计")).toBeTruthy();
-  expect(screen.queryByText("创作分镜")).toBeNull();
+  expect(screen.getByRole("option", { name: "海报设计" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "创作分镜" })).toBeNull();
   fireEvent.change(search, { target: { value: "无匹配" } });
   expect(screen.getByText("没有匹配的技能或专家")).toBeTruthy();
   fireEvent.change(search, { target: { value: "" } });
   expect(
     screen
-      .getByRole("checkbox", { name: /创作分镜/ })
-      .getAttribute("aria-checked"),
+      .getByRole("option", { name: "创作分镜" })
+      .getAttribute("data-checked"),
   ).toBe("true");
   expect(value.changeSettings).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("option", { name: "海报设计" }));
+  expect(value.changeSettings).toHaveBeenCalledWith({
+    ...value.settings,
+    skills: [
+      ...value.settings.skills,
+      { skill_id: "poster", version: "2", resource_hash: "poster-hash" },
+    ],
+  });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(value.send).not.toHaveBeenCalled();
 });

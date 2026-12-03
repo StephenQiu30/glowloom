@@ -43,6 +43,7 @@ import {
 import {
   budgetMicros,
   isVersionedSkill,
+  isSameSkillVersion,
   canSubmitConversation,
   draftText,
   evidenceHidden,
@@ -86,6 +87,8 @@ export interface ConversationOptions {
   canvasID?: string;
   createCanvas?: boolean;
   requiredPackage?: string;
+  generationKind?: "image" | "video";
+  studioContext?: { episode_id?: string };
   scriptEpisode?: { episode_id: string; continuity: string };
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
@@ -227,6 +230,8 @@ export function useConversation({
   canvasID,
   createCanvas = false,
   requiredPackage,
+  generationKind,
+  studioContext,
   scriptEpisode,
   scriptExcerpt,
   canvasSelection,
@@ -275,6 +280,11 @@ export function useConversation({
     settingsRecord.identity === identity
       ? settingsRecord.settings
       : defaultSettings();
+  const availableSkills = generationKind
+    ? state.skills.filter(
+        (skill) => skill.enabled && skill.generation_kind === generationKind,
+      )
+    : state.skills;
   const requiredPin = requiredPackage
     ? state.skills
         .filter(isVersionedSkill)
@@ -284,13 +294,24 @@ export function useConversation({
     : undefined;
   const settings = requiredPackage
     ? { ...storedSettings, skills: requiredPin ? [requiredPin] : [] }
-    : storedSettings;
+    : generationKind
+      ? {
+          ...storedSettings,
+          skills: storedSettings.skills.filter((pin) =>
+            availableSkills.some(
+              (skill) =>
+                isVersionedSkill(skill) && isSameSkillVersion(pin, skill),
+            ),
+          ),
+        }
+      : storedSettings;
   const [quote, setQuote] = useState<{
     identity: string;
     ref: API.QuoteRef;
     text: string;
   } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [skillRefreshKey, setSkillRefreshKey] = useState(0);
   const [modelRefreshKey, setModelRefreshKey] = useState(0);
   const signal = useRef<AbortSignal | null>(null),
     activeIdentity = useRef(identity),
@@ -325,21 +346,23 @@ export function useConversation({
     (!!state.sessionID && !state.session);
   const canStartSubmission = authorized && !submissionBusy && !active;
   const allowed =
-    requiredPackage && !requiredPin
-      ? {
-          allowed: false,
-          reason: state.skillsLoading
-            ? "正在读取制作能力"
-            : "此项目无法使用所选制作能力，请重新读取。",
-        }
-      : canSubmitConversation({
-          draft,
-          planningModel: model,
-          authorized,
-          budget: settings.budget,
-          busy: submissionBusy,
-          active,
-        });
+    generationKind && !settings.skills.length
+      ? { allowed: false, reason: "请选择适用于当前节点的技能。" }
+      : requiredPackage && !requiredPin
+        ? {
+            allowed: false,
+            reason: state.skillsLoading
+              ? "正在读取制作能力"
+              : "此项目无法使用所选制作能力，请重新读取。",
+          }
+        : canSubmitConversation({
+            draft,
+            planningModel: model,
+            authorized,
+            budget: settings.budget,
+            busy: submissionBusy,
+            active,
+          });
   const current = () =>
     activeIdentity.current === identity && !signal.current?.aborted;
   const patch = useCallback(
@@ -347,6 +370,48 @@ export function useConversation({
       setView((old) => (old.identity === identity ? change(old) : old)),
     [identity],
   );
+  const settledSubmission =
+    activeRun &&
+    terminalStatuses.has(activeRun.snapshot.state.status) &&
+    state.unresolved.includes(activeRun.snapshot.root_run_id)
+      ? activeRun.snapshot.root_run_id
+      : null;
+  useEffect(() => {
+    if (
+      !enabled ||
+      !projectID ||
+      !state.sessionID ||
+      !settledSubmission ||
+      state.denied
+    )
+      return;
+    const controller = new AbortController();
+    const { isCurrent } = captureRequestContext();
+    void getCurrentAgentSubmission(
+      { pid: projectID, sid: state.sessionID },
+      { signal: controller.signal },
+    ).then(
+      (submission) => {
+        if (!controller.signal.aborted && isCurrent())
+          patch((old) =>
+            old.activeRunID === settledSubmission && !old.denied
+              ? { ...old, unresolved: submission.unresolved_run_ids ?? [] }
+              : old,
+          );
+      },
+      () => {
+        /* Keep the last acknowledged blockers until the next status read. */
+      },
+    );
+    return () => controller.abort();
+  }, [
+    enabled,
+    projectID,
+    state.sessionID,
+    state.denied,
+    settledSubmission,
+    patch,
+  ]);
   const publishControl = useCallback(
     (route: ControlRoute, status: API.ControlStatus) => {
       patch((old) => {
@@ -679,7 +744,7 @@ export function useConversation({
       },
     );
     return () => controller.abort();
-  }, [enabled, projectID, refreshKey, patch]);
+  }, [enabled, projectID, refreshKey, skillRefreshKey, patch]);
 
   const receiveEvent = useCallback(
     (event: ServerEvent) => {
@@ -914,6 +979,7 @@ export function useConversation({
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
+            ...(studioContext ? { studio_context: studioContext } : {}),
             ...(evidenceSource
               ? { project_evidence: citationPin(evidenceSource) }
               : {}),
@@ -1465,9 +1531,14 @@ export function useConversation({
     models: state.models,
     modelCatalogLoading: state.modelCatalogLoading,
     modelCatalogError: state.modelCatalogError,
+    refreshSkillCatalog: () => setSkillRefreshKey((key) => key + 1),
     retryModelCatalog: () => setModelRefreshKey((key) => key + 1),
     model,
-    skills: requiredPackage ? (requiredPin ? [requiredPin] : []) : state.skills,
+    skills: requiredPackage
+      ? requiredPin
+        ? [requiredPin]
+        : []
+      : availableSkills,
     skillsLoading: state.skillsLoading,
     session: state.session,
     sessionID: state.sessionID,

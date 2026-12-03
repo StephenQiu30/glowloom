@@ -306,6 +306,7 @@ it("submits a frozen full draft once on double click and clears only after admis
   await act(async () => {
     await Promise.all([result.current.send(), result.current.send()]);
   });
+  expect(calls.start.mock.calls[0]![1].manifest.studio_context).toBeUndefined();
   expect(calls.create).toHaveBeenCalledTimes(1);
   expect(calls.start).toHaveBeenCalledTimes(1);
   expect(calls.start.mock.calls[0]![1].input.document).toEqual(
@@ -1421,3 +1422,96 @@ it("pins the production obligation on the original request across an uncertain r
     expect(body.request_id).toBe(calls.start.mock.calls[0]![1].request_id);
   }
 });
+
+it("refreshes registered studio methods in the same assistant and sends the focused episode without choosing a package", async () => {
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+      studioContext: { episode_id: sid },
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.skills).toEqual([]);
+  calls.skills.mockResolvedValue([
+    { name: "新登记的方法", builtin_name: "registered-method" },
+  ]);
+  act(() => result.current.refreshSkillCatalog());
+  await waitFor(() =>
+    expect(result.current.skills[0]?.name).toBe("新登记的方法"),
+  );
+  await act(() => result.current.send());
+  const manifest = calls.start.mock.calls[0]![1].manifest;
+  expect(manifest.studio_context).toEqual({ episode_id: sid });
+  expect(manifest.builtin_skills).toBeUndefined();
+});
+
+it("rechecks an unresolved run after its terminal snapshot while preserving other unresolved attempts", async () => {
+  calls.read.mockResolvedValue({
+    id: sid,
+    project_id: pid,
+    title: "跨集",
+    execution_revision: 2,
+    run: snapshot,
+  });
+  calls.current
+    .mockResolvedValueOnce({ unresolved_run_ids: [rid, "older"] })
+    .mockResolvedValue({ unresolved_run_ids: ["older"] });
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      sessionID: sid,
+      enabled: true,
+    }),
+  );
+  await waitFor(() => expect(result.current.unresolved).toEqual(["older"]));
+  expect(calls.current).toHaveBeenCalledTimes(2);
+});
+
+it.each(["image", "video"] as const)(
+  "仅向 %s 节点提供当前项目匹配的方法，并提交所选资源摘要",
+  async (kind) => {
+    const skill = {
+      name: "新增方法",
+      enabled: true,
+      generation_kind: kind,
+      builtin_name: "new-method",
+      skill_id: "new-id",
+      resource_hash: "a".repeat(64),
+      version: "builtin",
+    };
+    calls.skills.mockResolvedValue([
+      skill,
+      {
+        ...skill,
+        skill_id: "wrong-kind",
+        generation_kind: kind === "image" ? "video" : "image",
+      },
+    ]);
+    const { result } = renderHook(() =>
+      useConversation({
+        ownerKey: "actor/scope",
+        projectID: pid,
+        enabled: true,
+        initialDraft: draft(),
+        generationKind: kind,
+      }),
+    );
+    await waitFor(() => expect(result.current.skills).toEqual([skill]));
+    expect(result.current.canSend).toBe(false);
+    act(() =>
+      result.current.changeSettings({
+        ...result.current.settings,
+        skills: [skill],
+      }),
+    );
+    await waitFor(() => expect(result.current.canSend).toBe(true));
+    await act(() => result.current.send());
+    expect(calls.start.mock.calls[0]![1].manifest.builtin_skills).toEqual([
+      { name: skill.builtin_name, digest: skill.resource_hash },
+    ]);
+  },
+);

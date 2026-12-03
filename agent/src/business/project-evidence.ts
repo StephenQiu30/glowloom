@@ -87,7 +87,7 @@ export class RunEvidence {
     return { ...result, citation: source.key };
   }
 
-  review(text: string): string {
+  review(text: string, minEpisodes = 0): string {
     if (!this.lookedUp) throw new Error('尚未取得项目检索回执。');
     let value: unknown;
     try {
@@ -108,6 +108,16 @@ export class RunEvidence {
           /\[E\d+\]/.test(statement)
         )
           throw new Error('审稿判断引用了本轮未打开的来源。');
+        if (judgment !== 'insufficient' && minEpisodes) {
+          const episodes = this.sources.filter(
+            (source) =>
+              keys.includes(source.key) && source.kind === 'episode_passage',
+          );
+          if (new Set(episodes.map((source) => source.id)).size < minEpisodes)
+            throw new Error(
+              `跨集审稿需要引用至少 ${minEpisodes} 个不同分集的正式正文。`,
+            );
+        }
         return [
           labels[judgment] + ' · ' + statement,
           ...keys.map((key) => '[' + key + ']'),

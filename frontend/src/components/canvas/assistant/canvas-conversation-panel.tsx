@@ -11,7 +11,6 @@ import {
   X,
 } from "lucide-react";
 import { CanvasConversationMenu } from "./canvas-conversation-menu";
-import { canvasConversationStarters } from "./assistant-skills";
 import { useConversationWindow } from "./canvas-conversation-window";
 import "./canvas-conversation.css";
 import { ConversationResizeHandle } from "@/components/conversations/conversation-resize-handle";
@@ -354,29 +353,6 @@ export function CanvasConversationPanel({
               panel="canvas"
               compactEntry
               panelEmptyMessage={null}
-              panelWelcome={
-                <div className="canvas-conversation-welcome">
-                  <h3>探索更多专业创作模式</h3>
-                  <div role="group" aria-label="专业创作模式">
-                    {canvasConversationStarters.map((item) => (
-                      <Button
-                        key={item.id}
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        disabled={locked}
-                        onClick={() => {
-                          if (composer.current?.appendText(item.description))
-                            composer.current.focusPrompt();
-                        }}
-                      >
-                        <span aria-hidden="true">/</span>
-                        {item.title}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              }
               onChooseProject={() => {}}
             />
           )}

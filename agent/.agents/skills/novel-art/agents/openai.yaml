@@ -1,0 +1,3 @@
+interface:
+  display_name: "场景与道具设定图"
+  short_description: "从原作提取空间与道具，确定可重复使用的视觉细节和画面。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "剪辑单编排"
+  short_description: "依据已有镜头编排接镜、声音和字幕，交付剪辑单。"
+  default_prompt: "使用 $short-drama-edit 按分镜和实测音频编排剪辑单，并渲染台词完整、节奏紧实的短剧成片。"

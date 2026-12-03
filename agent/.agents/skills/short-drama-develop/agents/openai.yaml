@@ -1,0 +1,4 @@
+interface:
+  display_name: "故事开发"
+  short_description: "从创意、人物关系和戏剧冲突发展系列大纲。"
+  default_prompt: "使用 $short-drama-develop 把我的短剧点子、原著材料或多集剧本整理为立项简报、核心冲突设定与分集大纲。"

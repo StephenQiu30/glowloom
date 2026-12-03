@@ -1,0 +1,4 @@
+interface:
+  display_name: "短剧制作统筹"
+  short_description: "组织制作阶段、视觉基调和交付清单。"
+  default_prompt: "使用 $short-drama 初始化或配置我的短剧项目、统筹视觉定调（Lookdev）、打开本地创作台或导出校验交付成果。"

@@ -206,6 +206,15 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
     let exposeCanvas = false;
     let canvasReads = 0;
     let rejectRead = false;
+    const dictionarySchema = {
+      type: 'object',
+      properties: { term: { type: 'string' } },
+      required: ['term'],
+      additionalProperties: false,
+    };
+    let dictionaryURL: string;
+    let dictionaryCalls = 0;
+    let revokeDictionary: (() => Promise<void>) | undefined;
     let beforeCanvasCall: (() => Promise<void>) | undefined;
     let temp: string;
     let globalRoot: string;
@@ -236,7 +245,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks).toString());
-        if (req.url === '/internal/agent-mcp') {
+        if (req.url === '/internal/agent-mcp' || req.url === '/film-mcp') {
           if (!body.id && body.id !== 0) {
             res.writeHead(202).end();
             return;
@@ -248,7 +257,32 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
               capabilities: { tools: {} },
               serverInfo: { name: 'domain-test', version: '1.0.0' },
             };
-          else if (body.method === 'tools/list')
+          else if (req.url === '/film-mcp' && body.method === 'tools/list')
+            result = {
+              tools: [
+                {
+                  name: 'lookup',
+                  description: '查影视术语',
+                  inputSchema: dictionarySchema,
+                  annotations: { readOnlyHint: true },
+                },
+              ],
+            };
+          else if (
+            req.url === '/film-mcp' &&
+            body.method === 'tools/call' &&
+            body.params.name === 'lookup'
+          ) {
+            dictionaryCalls++;
+            result = {
+              content: [
+                {
+                  type: 'text',
+                  text: '词典回执：' + body.params.arguments.term,
+                },
+              ],
+            };
+          } else if (body.method === 'tools/list')
             result = {
               tools: exposeCanvas
                 ? [
@@ -333,11 +367,12 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         )?.[1];
         const invoke =
           !body.messages.some((m: { role: string }) => m.role === 'tool') &&
-          (tools.includes('delegate_material_reviewer')
-            ? 'delegate_material_reviewer'
-            : tools.includes('glowloom_canvas_get')
-              ? 'glowloom_canvas_get'
-              : undefined);
+          [
+            'delegate_material_reviewer',
+            'glowloom_canvas_get',
+            'mcp__film__lookup',
+          ].find((name) => tools.includes(name));
+        if (invoke === 'mcp__film__lookup') await revokeDictionary?.();
         if (invoke === 'glowloom_canvas_get' && beforeCanvasCall)
           await beforeCanvasCall();
         const message = invoke
@@ -353,7 +388,9 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
                     arguments: JSON.stringify(
                       invoke === 'delegate_material_reviewer'
                         ? { task: '核对说明，返回标注。' }
-                        : { canvas_id: trustedCanvasId },
+                        : invoke === 'mcp__film__lookup'
+                          ? { term: '悬念' }
+                          : { canvas_id: trustedCanvasId },
                     ),
                   },
                 },
@@ -394,6 +431,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         businessToken: 'test-token'.repeat(4),
         defaultModel: 'test',
       };
+      dictionaryURL = gateway.businessOrigin + '/film-mcp';
       const logger = createAgentLogger('error');
       const skills = new SkillRegistry([globalRoot]);
       const team = createAgentTeam({
@@ -412,6 +450,7 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
           skills,
           domains: new DomainRegistry([temp]),
           mcpConfig: gateway,
+          mcpRegistryFile: path.join(temp, '.services.json'),
           logger,
           leaseMs: 30_000,
           recoveryPollMs: 5_000,
@@ -679,6 +718,92 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
         exposeCanvas = false;
         beforeCanvasCall = undefined;
         await writeFile(file, original);
+      }
+    }, 30000);
+
+    it('hot-registers an external tool for a studio expert and revokes it between inference and invocation', async () => {
+      const id = 'film-reference-test';
+      const directory = path.join(temp, id);
+      const file = path.join(temp, '.services.json');
+      const template = JSON.parse(
+        await readFile(path.join(root, expert.id, 'domain.json'), 'utf8'),
+      );
+      template.contract.id = id;
+      template.contract.title = '影视词典';
+      template.contract.studioPhrases = ['查询影视词典'];
+      template.contract.tools = [
+        {
+          name: 'lookup',
+          server: 'film',
+          effect: 'read',
+          optional: false,
+          inputSchema: dictionarySchema,
+        },
+      ];
+      template.access = { projects: [project], discoverable: true };
+      await mkdir(directory);
+      await writeFile(
+        path.join(directory, 'domain.json'),
+        JSON.stringify(template),
+      );
+      const start = {
+        ...(await session()),
+        goal: '请查询影视词典',
+        manifest: { studio_context: {} },
+      };
+      try {
+        await writeFile(file, JSON.stringify({ servers: [] }));
+        await expect(service.startRun(start)).rejects.toThrow(
+          'mcp__film__lookup',
+        );
+        await writeFile(
+          file,
+          JSON.stringify({
+            servers: [
+              {
+                id: 'film',
+                url: dictionaryURL,
+                projects: [project],
+                tools: [{ name: 'lookup', roles: ['continuity_reviewer'] }],
+              },
+            ],
+          }),
+        );
+        const from = gatewayCalls.length;
+        const first = await wait(
+          (await service.startRun(start)).root_run_id,
+          'completed',
+        );
+        expect(first.events[0]?.payload.domain_snapshot).toMatchObject({
+          contract: { id },
+          mcpBindings: { film: expect.stringMatching(/^[a-f0-9]{64}$/) },
+        });
+        expect(dictionaryCalls).toBe(1);
+        const calls = gatewayCalls.slice(from);
+        expect(calls[0]?.tools?.map((t) => t.function.name)).toEqual([
+          'delegate_material_reviewer',
+        ]);
+        expect(calls[1]?.tools?.map((t) => t.function.name)).toEqual([
+          'mcp__film__lookup',
+        ]);
+        expect(JSON.stringify(calls[2]?.messages)).toContain('词典回执');
+        revokeDictionary = () =>
+          writeFile(file, JSON.stringify({ servers: [] }));
+        const aborted = await wait(
+          (
+            await service.startRun({
+              ...start,
+              ...(await session()),
+              goal: start.goal,
+            })
+          ).root_run_id,
+          'failed',
+        );
+        expect(aborted.state.error_code).toBe('domain_access_revoked');
+        expect(dictionaryCalls).toBe(1);
+      } finally {
+        revokeDictionary = undefined;
+        await rm(directory, { recursive: true, force: true });
       }
     }, 30000);
 

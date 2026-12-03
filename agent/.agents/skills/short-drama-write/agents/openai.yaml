@@ -1,0 +1,4 @@
+interface:
+  display_name: "短剧剧本写作"
+  short_description: "依照既定大纲写场景、动作和对白。"
+  default_prompt: "使用 $short-drama-write 创作、局部修订或格式化我的单集 Markdown 短剧剧本，写入剧集目录的剧本.md。"

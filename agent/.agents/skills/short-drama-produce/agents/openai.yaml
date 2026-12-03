@@ -1,0 +1,4 @@
+interface:
+  display_name: "素材投产规划"
+  short_description: "整理参考素材、镜头依赖和生成顺序，交付可确认的任务方案。"
+  default_prompt: "使用 $short-drama-produce 先预览图片、视频、配音或配乐生成任务清单，经创作者明确确认后再执行。"

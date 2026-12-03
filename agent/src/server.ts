@@ -119,6 +119,9 @@ async function start(): Promise<void> {
     ...(temporal
       ? { temporal: temporal.gateway, approval: new BusinessApproval(config) }
       : {}),
+    ...(config.mcpRegistryFile
+      ? { mcpRegistryFile: config.mcpRegistryFile }
+      : {}),
     mcpConfig: {
       businessOrigin: config.businessOrigin,
       businessToken: config.businessToken,

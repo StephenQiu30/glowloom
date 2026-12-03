@@ -11,7 +11,6 @@ import {
 import dynamic from "next/dynamic";
 import { History, Plus, Minimize2, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
@@ -28,7 +27,6 @@ import { createPromptDraft, currentPromptSubmission } from "@/api/promptEditor";
 import { getOperation } from "@/api/operations";
 import { readProjectMediaPreview } from "@/components/media/project-preview";
 import { draftRequest, requireSaved } from "@/components/generation/draft-save";
-import type { ComposerSession } from "@/components/generation/composer-session";
 import type { PromptDraft } from "@/components/generation/prompt-document";
 import type {
   CanvasReferenceSource,
@@ -37,7 +35,6 @@ import type {
 import { captureRequestContext, RequestError } from "@/lib/request";
 import { flowError } from "@/components/generation/contracts";
 import {
-  assistantSkills,
   assistantContinuation,
   assistantInitialDraft,
   requireAssistantSession,
@@ -89,15 +86,9 @@ function AssistantPanel({
   const [error, setError] = useState(""),
     [pending, setPending] = useState(false),
     [reload, setReload] = useState(0);
-  const [width, setWidth] = useState(400),
-    [search, setSearch] = useState("");
-  const [loaded, setLoaded] = useState(false),
-    [skillsOpen, setSkillsOpen] = useState(false);
-  const initialized = useRef(false),
-    composer = useRef<ComposerSession | null>(null);
-  const onComposerSession = useCallback((value: ComposerSession | null) => {
-    composer.current = value;
-  }, []);
+  const [width, setWidth] = useState(400);
+  const [loaded, setLoaded] = useState(false);
+  const initialized = useRef(false);
   const onOperationReady = useCallback(
     (operationID: string, draftID: string) => {
       if (!panelContext.isCurrent()) return;
@@ -385,73 +376,6 @@ function AssistantPanel({
     return value.turns.every((t) => !t.operation_id);
   });
   const hasConversation = current?.turns.some((t) => t.operation_id);
-  const filtered = assistantSkills.filter(
-    (item) => item.id !== "storyboard" && item.title.includes(search),
-  );
-  function insertSkill(title: string, description: string) {
-    if (!composer.current?.editor.isEditable) return;
-    composer.current.editor
-      .chain()
-      .focus(undefined, { scrollIntoView: false })
-      .insertContent([
-        {
-          type: "paragraph",
-          content: [{ type: "text", text: `/ ${title}：${description}` }],
-        },
-      ])
-      .run();
-    setSkillsOpen(false);
-  }
-  const skillControl = (
-    <Popover open={skillsOpen} onOpenChange={setSkillsOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label="使用技能">
-          <WandSparkles />
-          使用技能
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        side="top"
-        className="canvas-assistant-skills"
-        data-canvas-no-zoom
-        data-canvas-shortcuts-ignore
-        onMouseDown={(event) => event.stopPropagation()}
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="搜索技能"
-          aria-label="搜索技能"
-        />
-        {filtered.map((s) => (
-          <Button
-            key={s.id}
-            variant="ghost"
-            className="canvas-assistant-skill"
-            onClick={() => insertSkill(s.title, s.description)}
-          >
-            <span>{s.title}</span>
-            <small>{s.description}</small>
-          </Button>
-        ))}
-        <p className="text-xs text-muted-foreground">
-          选择后可补充创作需求，再发送讨论方案。
-        </p>
-      </PopoverContent>
-    </Popover>
-  );
-  const shortcuts = [
-    assistantSkills[0],
-    assistantSkills[2],
-    {
-      id: "script",
-      title: "剧本开发",
-      description: "根据我的创意完善故事、人物和剧本",
-    },
-    assistantSkills[3],
-  ];
   return (
     <aside
       className="canvas-assistant-panel"
@@ -459,16 +383,6 @@ function AssistantPanel({
       data-canvas-shortcuts-ignore
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
-      onKeyDownCapture={(event) => {
-        if (
-          event.key === "/" &&
-          !event.nativeEvent.isComposing &&
-          (event.target as HTMLElement).closest('[contenteditable="true"]')
-        ) {
-          event.preventDefault();
-          setSkillsOpen(true);
-        }
-      }}
       aria-label="与 AI 对话"
       style={{ "--assistant-width": `${width}px` } as CSSProperties}
     >
@@ -565,23 +479,17 @@ function AssistantPanel({
         </div>
       </header>
       <div className="canvas-assistant-scroll">
-        {!hasConversation ? (
+        {!hasConversation && (
           <div className="canvas-assistant-empty">
-            <h2>探索更多专业创作模式</h2>
-            <div className="canvas-assistant-shortcuts">
-              {shortcuts.map((item) => (
-                <Button
-                  key={item.id}
-                  variant="secondary"
-                  disabled={pending || !turn}
-                  onClick={() => insertSkill(item.title, item.description)}
-                >
-                  ／ {item.title}
-                </Button>
-              ))}
-            </div>
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={() => void close()}
+            >
+              返回画布助手
+            </Button>
           </div>
-        ) : null}
+        )}
         {current?.turns
           .filter((t) => t.operation_id)
           .map((t) => (
@@ -621,8 +529,19 @@ function AssistantPanel({
           <RichGeneration
             key={turn.draft_id}
             presentation="assistant"
-            headerActions={skillControl}
-            onComposerSession={onComposerSession}
+            headerActions={
+              hasConversation ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => void close()}
+                >
+                  <WandSparkles />
+                  返回画布助手
+                </Button>
+              ) : undefined
+            }
             onOperationReady={onOperationReady}
             projectID={projectID}
             draftID={turn.draft_id}

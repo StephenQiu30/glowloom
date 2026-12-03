@@ -1,0 +1,4 @@
+interface:
+  display_name: "镜头拆分"
+  short_description: "设计镜头目的、景别、切镜依据和首尾帧。"
+  default_prompt: "使用 $short-drama-storyboard 快速起草单场分镜，或把定稿剧本和视觉设定拆成正式分镜与首尾帧提示词。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "短剧创作审稿"
+  short_description: "检查剧本、设定和分镜的一致性并给出修改依据。"
+  default_prompt: "使用 $short-drama-review 审查我指定的短剧稿件、提示词或成片素材，给出位置明确、有凭有据的结论与返修建议。"

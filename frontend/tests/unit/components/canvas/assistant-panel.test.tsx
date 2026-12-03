@@ -306,34 +306,20 @@ describe("assistant durable input binding", () => {
       "仅支持新建一个空会话",
     );
   });
-  it("source shortcuts insert a request through the bound composer without creating a task", async () => {
+  it("旧历史入口回到项目助手并保留原有草稿保护", async () => {
+    const close = jest.fn();
     render(
-      <>
-        <Toaster />
-        <CanvasAssistantPanel
-          canvasID={canvas}
-          projectID={project}
-          onClose={() => {}}
-        />
-      </>,
+      <CanvasAssistantPanel
+        canvasID={canvas}
+        projectID={project}
+        onClose={close}
+      />,
     );
     await screen.findByTestId("formal-generator");
-    fireEvent.click(screen.getByRole("button", { name: "／ 剧本开发" }));
-    expect(api.insert).toHaveBeenCalledWith([
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "/ 剧本开发：根据我的创意完善故事、人物和剧本",
-          },
-        ],
-      },
-    ]);
-    fireEvent.click(screen.getByRole("button", { name: "使用技能" }));
-    fireEvent.click(await screen.findByRole("button", { name: /海报设计/ }));
-    expect(api.insert).toHaveBeenCalledTimes(2);
-    expect(api.create).toHaveBeenCalledTimes(1);
-    expect(api.append).toHaveBeenCalledTimes(1);
+    const existing = api.append.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "返回画布助手" }));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(api.insert).not.toHaveBeenCalled();
+    expect(api.append).toHaveBeenCalledTimes(existing);
   });
 });

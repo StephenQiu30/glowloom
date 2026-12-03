@@ -1,3 +1,5 @@
+import type { MCPClient } from '@mastra/mcp';
+import { McpServiceRegistry } from '../skills/mcp-registry.js';
 import { runIdentifier } from '../business/run-identity.js';
 import {
   RunEvidence,
@@ -9,6 +11,8 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
   checkDomainSelection,
+  domainToolName,
+  studioContext,
   DomainError,
   DomainRegistry,
   domainTools,
@@ -86,6 +90,7 @@ export interface SessionServiceOptions {
   >;
   agentTeam: AgentTeam;
   mcpConfig: BusinessMcpConfig;
+  mcpRegistryFile?: string;
   skills: SkillRegistry;
   domains?: DomainRegistry;
   logger: Logger;
@@ -103,8 +108,10 @@ export class SessionService implements AgentApplication {
   private recovering = false;
 
   private readonly domains: DomainRegistry;
+  private readonly mcpServices: McpServiceRegistry;
 
   constructor(private readonly options: SessionServiceOptions) {
+    this.mcpServices = new McpServiceRegistry(options.mcpRegistryFile);
     this.domains = options.domains ?? new DomainRegistry();
   }
 
@@ -118,7 +125,7 @@ export class SessionService implements AgentApplication {
       this.domains.catalogEntries(projectId),
       this.options.skills.discover(),
     ]);
-    const catalog = [...methods, ...builtinSkillCatalog(skills)];
+    const catalog = [...builtinSkillCatalog(skills), ...methods];
     const counts = new Map<string, number>();
     for (const item of catalog)
       counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
@@ -165,6 +172,11 @@ export class SessionService implements AgentApplication {
         'invalid_request',
         parsedWorkflow.error.issues.map((issue) => issue.message).join(', '),
       );
+    const studio = studioContext
+      .optional()
+      .safeParse(input.manifest.studio_context);
+    if (!studio.success)
+      throw new AgentError('invalid_request', '无效的工作室上下文。');
     const graph = parsedWorkflow.data;
     if (
       input.manifest.builtin_skills !== undefined &&
@@ -179,7 +191,7 @@ export class SessionService implements AgentApplication {
         this.options.leaseMs,
         async (runId, submissionId) => {
           checkDomainSelection(input.manifest);
-          const selectedDomain =
+          let selectedDomain =
             input.manifest.domain_package !== undefined
               ? await this.domains.select(
                   input.manifest.domain_package,
@@ -191,6 +203,32 @@ export class SessionService implements AgentApplication {
                   input.identity.projectId,
                   input.goal,
                 );
+          if (
+            studio.data &&
+            !selectedDomain &&
+            !graph &&
+            !input.manifest.requires_approval &&
+            [
+              'domain_package',
+              'builtin_skills',
+              'skill_names',
+              'script_episode',
+              'script_excerpt',
+              'canvas_selection',
+              'shot_field',
+              'project_evidence',
+              'approval_operation_id',
+              'approval_batch_id',
+            ].every((key) => input.manifest[key] === undefined) &&
+            (input.manifest.skills === undefined ||
+              (Array.isArray(input.manifest.skills) &&
+                input.manifest.skills.length === 0))
+          ) {
+            selectedDomain = await this.domains.selectForStudio(
+              input.identity.projectId,
+              input.goal,
+            );
+          }
           if (selectedDomain) {
             if (
               input.manifest.builtin_skills !== undefined &&
@@ -203,8 +241,18 @@ export class SessionService implements AgentApplication {
                 'Ambiguous public method name',
               );
             checkDomainSelection(input.manifest, selectedDomain.domain);
+            const mcpBindings = await this.mcpServices.pin(
+              selectedDomain.domain.contract,
+              input.identity.projectId,
+              selectedDomain.domain.allowPartial,
+            );
             return {
               ...selectedDomain,
+              domain: {
+                ...selectedDomain.domain,
+                ...(studio.data ? { studioContext: studio.data } : {}),
+                ...(mcpBindings ? { mcpBindings } : {}),
+              },
               prompts: await this.options.agentTeam.snapshotPrompts(),
             };
           }
@@ -280,6 +328,11 @@ export class SessionService implements AgentApplication {
             );
           checkDomainSelection(input.manifest, previous);
           if (previous) {
+            if (previous.mcpBindings)
+              await this.mcpServices.authorize(
+                previous.mcpBindings,
+                input.identity.projectId,
+              );
             validateDomainValue(input.goal, previous.contract.input);
             await this.domains.reauthorize(previous, input.identity.projectId);
           }
@@ -860,6 +913,7 @@ export class SessionService implements AgentApplication {
     );
     leaseTimer.unref();
 
+    const externalClients: MCPClient[] = [];
     const mcpClient = createBusinessMcpClient(this.options.mcpConfig, {
       actorId: input.identity.actorId,
       orgId: input.identity.orgId ?? input.identity.actorId,
@@ -923,6 +977,11 @@ export class SessionService implements AgentApplication {
       };
       const authorize = async () => {
         if (failedDomainTool) throw failedDomainTool;
+        if (domain?.mcpBindings)
+          await this.mcpServices.authorize(
+            domain.mcpBindings,
+            input.identity.projectId,
+          );
         return (
           domain && this.domains.reauthorize(domain, input.identity.projectId)
         );
@@ -944,11 +1003,13 @@ export class SessionService implements AgentApplication {
           'domain_contract_mismatch',
           '选区审阅需要明确的节点与画布修订。',
         );
-      const discoveredTools =
+      const internalTools =
         domain &&
         !cardOutput &&
         !selectionRequired &&
-        domain.contract.tools.length === 0
+        !domain.contract.tools.some(
+          (tool) => !tool.server || tool.server === 'glowloom',
+        )
           ? {}
           : await mcpClient.listTools().catch((error) => {
               this.options.logger.warn(
@@ -960,6 +1021,17 @@ export class SessionService implements AgentApplication {
               );
               return {};
             });
+      const discoveredTools = {
+        ...internalTools,
+        ...(domain?.mcpBindings
+          ? await this.mcpServices.discover(
+              domain,
+              input.identity.projectId,
+              externalClients,
+              this.options.mcpConfig.timeoutMs ?? 15_000,
+            )
+          : {}),
+      };
       if (
         cardOutput &&
         !Object.keys(discoveredTools).some(
@@ -1012,7 +1084,7 @@ export class SessionService implements AgentApplication {
           ? {
               onToolFailure: async (name: string) => {
                 const dependency = domain.contract.tools.find(
-                  (tool) => tool.name === name,
+                  (tool) => domainToolName(tool) === name,
                 );
                 if (
                   !dependency?.optional ||
@@ -1044,7 +1116,7 @@ export class SessionService implements AgentApplication {
                 'Domain tool unavailable for this run',
               );
             const required = domain.contract.tools.find(
-              (item) => item.name === toolName,
+              (item) => domainToolName(item) === toolName,
             );
             if (!required || !grantsDomainTool(latest, required))
               throw new DomainError(
@@ -1184,6 +1256,9 @@ export class SessionService implements AgentApplication {
             : selected
               ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
               : input.goal;
+      const studio = domain?.studioContext;
+      if (domain?.contract.studioPhrases && studio?.episode_id)
+        userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
       const modelTools = toolsFor(
         explicitlySelected && !domain
           ? packages.flatMap((pkg) => pkg.allowedTools)
@@ -1362,7 +1437,10 @@ export class SessionService implements AgentApplication {
         await authorize();
         if (domain.contract.output.type === 'evidence-review') {
           try {
-            assistantText = evidence.review(assistantText);
+            assistantText = evidence.review(
+              assistantText,
+              domain.contract.output.minEpisodes,
+            );
           } catch (error) {
             throw new DomainError(
               'domain_contract_mismatch',
@@ -1500,7 +1578,9 @@ export class SessionService implements AgentApplication {
     } finally {
       clearInterval(leaseTimer);
       this.activeControllers.delete(runId);
-      await mcpClient.disconnect().catch(() => undefined);
+      await Promise.allSettled(
+        [mcpClient, ...externalClients].map((client) => client.disconnect()),
+      );
     }
   }
 

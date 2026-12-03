@@ -55,7 +55,7 @@ func (p sceneObjects) RemoveObject(_ context.Context, f scriptdomain.ObjectFact)
 	return os.Remove(filepath.Join(string(p), f.LocationID.String()))
 }
 
-func sceneSource(t *testing.T, db, admin *gorm.DB, actor identity.Principal, project uuid.UUID) (sceneObjects, map[string]any) {
+func sceneScriptStore(t *testing.T, db, admin *gorm.DB) (sceneObjects, *scriptpg.SourceStore) {
 	t.Helper()
 	profile := sceneStorageProfile
 	require.NoError(t, mediapg.NewStorageRoutes(admin).RegisterProfiles(t.Context(), []media.StorageProfile{{ID: profile, Provider: "cos", Endpoint: sceneStorageEndpoint, SigningEndpoint: sceneStorageEndpoint, Region: "us-east-1", Bucket: sceneStorageBucket}}))
@@ -64,6 +64,12 @@ func sceneSource(t *testing.T, db, admin *gorm.DB, actor identity.Principal, pro
 	store := scriptpg.NewSourceStore(db, func(tx *gorm.DB) script.ProjectAccess {
 		return scriptwire.ProjectAccess(scopewire.ProvideWorkerProjectContentAccess(tx))
 	}).WithObjectLocations(scriptwire.ProvideScriptObjectLocations).WithPublicationAuthorization(scriptwire.ProvideSourcePublicationAuthorization)
+	return objects, store
+}
+
+func sceneSource(t *testing.T, db, admin *gorm.DB, actor identity.Principal, project uuid.UUID) (sceneObjects, map[string]any) {
+	t.Helper()
+	objects, store := sceneScriptStore(t, db, admin)
 	rich := scriptdomain.RichDocument{Type: "doc", Content: []scriptdomain.RichDocument{{Type: "paragraph", Content: []scriptdomain.RichDocument{{Type: "text", Text: "🚂玻璃窗反光。隔壁场的秘密。"}}}}}
 	out, err := script.NewSourceService(store, objects, time.Now).Write(t.Context(), scriptwire.Actor(actor), script.SourceCommand{ProjectID: project, Key: uuid.New(), RequestID: uuid.New(), RightsConfirmed: true, Action: "create", Sources: []script.SourceInput{{Kind: "chapter", Title: "站台告别", Status: "draft", Document: rich}}})
 	require.NoError(t, err)

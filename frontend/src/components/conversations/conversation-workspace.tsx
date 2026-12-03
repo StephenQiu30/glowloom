@@ -64,7 +64,6 @@ export function ConversationWorkspace({
   embedded = false,
   panel = false,
   panelEmptyMessage,
-  panelWelcome,
   compactEntry = false,
   initialSkillsOpen = false,
   homeGeneration = false,
@@ -88,7 +87,6 @@ export function ConversationWorkspace({
   embedded?: boolean;
   panel?: boolean | "canvas";
   panelEmptyMessage?: string | null;
-  panelWelcome?: ReactNode;
   compactEntry?: boolean | "landing";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
@@ -106,7 +104,9 @@ export function ConversationWorkspace({
   const welcome = !embedded && !panel && !options.sessionID && !hasMessages;
   const authorized = options.enabled && options.writable !== false && !c.denied;
   const suggestedSkills =
-    homeGeneration && authorized && !c.skillsLoading
+    (homeGeneration || panel === "canvas" || options.generationKind) &&
+    authorized &&
+    !c.skillsLoading
       ? c.skills
           .filter(isVersionedSkill)
           .filter((skill) => skill.enabled)
@@ -197,6 +197,50 @@ export function ConversationWorkspace({
       return true;
     },
   }));
+  const skillSuggestions = suggestedSkills.length > 0 && (
+    <div
+      role="group"
+      aria-label="推荐技能"
+      className="mt-3 flex flex-wrap justify-center gap-2"
+    >
+      {suggestedSkills.map((skill) => {
+        const selected = c.settings.skills.some((pin) =>
+          isSameSkillVersion(pin, skill),
+        );
+        return (
+          <Button
+            key={`${skill.skill_id}/${skill.version}`}
+            variant={selected ? "secondary" : "outline"}
+            size="sm"
+            data-size="skill"
+            className={cn(
+              "rounded-full px-3.5 max-md:min-h-11",
+              !selected &&
+                "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+            aria-pressed={selected}
+            disabled={c.active || c.phase !== "idle"}
+            onClick={() => {
+              c.changeSettings({
+                ...c.settings,
+                skills: selected
+                  ? c.settings.skills.filter(
+                      (pin) => !isSameSkillVersion(pin, skill),
+                    )
+                  : selectSkillVersion(c.settings.skills, skill),
+              });
+              composer.current?.focusPrompt();
+            }}
+          >
+            <span>
+              <span aria-hidden="true">/ </span>
+              {skill.name || "创作技能"}
+            </span>
+          </Button>
+        );
+      })}
+    </div>
+  );
   return (
     <div
       data-conversation-welcome={welcome || undefined}
@@ -362,8 +406,15 @@ export function ConversationWorkspace({
       ) : c.historyLoading ? (
         <ConversationMessageSkeleton className="mx-auto w-full max-w-[800px] flex-1 px-4 py-6" />
       ) : !embedded ? (
-        panel && authorized && panelWelcome ? (
-          panelWelcome
+        options.generationKind && skillSuggestions ? (
+          <div className="flex flex-1 items-center justify-center">
+            {skillSuggestions}
+          </div>
+        ) : panel === "canvas" && skillSuggestions ? (
+          <div className="canvas-conversation-welcome">
+            <h3>探索更多专业创作模式</h3>
+            {skillSuggestions}
+          </div>
         ) : panel && panelEmptyMessage === null ? (
           <div className="flex-1" />
         ) : panel && authorized && panelEmptyMessage ? (
@@ -508,50 +559,7 @@ export function ConversationWorkspace({
             />
           ))
         )}
-        {suggestedSkills.length > 0 && (
-          <div
-            role="group"
-            aria-label="推荐技能"
-            className="mt-3 flex flex-wrap justify-center gap-2"
-          >
-            {suggestedSkills.map((skill) => {
-              const selected = c.settings.skills.some((pin) =>
-                isSameSkillVersion(pin, skill),
-              );
-              return (
-                <Button
-                  key={`${skill.skill_id}/${skill.version}`}
-                  variant={selected ? "secondary" : "outline"}
-                  size="sm"
-                  data-size="skill"
-                  className={cn(
-                    "rounded-full px-3.5 max-md:min-h-11",
-                    !selected &&
-                      "bg-card/60 text-muted-foreground hover:bg-accent hover:text-foreground",
-                  )}
-                  aria-pressed={selected}
-                  disabled={c.active || c.phase !== "idle"}
-                  onClick={() => {
-                    c.changeSettings({
-                      ...c.settings,
-                      skills: selected
-                        ? c.settings.skills.filter(
-                            (pin) => !isSameSkillVersion(pin, skill),
-                          )
-                        : selectSkillVersion(c.settings.skills, skill),
-                    });
-                    composer.current?.focusPrompt();
-                  }}
-                >
-                  <span>
-                    <span aria-hidden="true">/ </span>
-                    {skill.name || "创作技能"}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-        )}
+        {homeGeneration && panel !== "canvas" && skillSuggestions}
         {alternateComposer && projectActions}
       </div>
       {authorized && memory && memory.project === options.projectID && (
