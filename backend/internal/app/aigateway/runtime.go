@@ -65,6 +65,7 @@ type Runtime struct {
 	Objects         *objectstorage.Registry
 	DB              *gorm.DB
 	Provider        application.Provider
+	AgentGateway    *runtimeclient.GatewayClient
 	Sealer          gatewayhttp.Sealer
 	VideoTokenMeter func(context.Context, domain.VideoTokenTerms) (int64, error)
 }
@@ -86,6 +87,13 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 		}
 		r.VideoTokenMeter = meter
 	}
+	if cfg.AgentGatewayEnabled {
+		gw, err := runtimeclient.NewGatewayClient(cfg.AgentOrigin, cfg.AgentServiceToken)
+		if err != nil {
+			return nil, err
+		}
+		r.AgentGateway = gw
+	}
 	if cfg.CredentialPrivateKeyPEM != "" || cfg.CredentialPrivateKeyFile != "" {
 		private, err := cfg.CredentialPrivateBytes()
 		if err != nil {
@@ -97,7 +105,12 @@ func New(database *gorm.DB, cfg config.Config) (*Runtime, error) {
 			return nil, err
 		}
 		r.Keys = keys
-		r.Provider = provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
+		baseProvider := provider.New(keys, nil).WithMediaReferences(r.mediaReferences)
+		if r.AgentGateway != nil {
+			r.Provider = NewAgentGatewayProvider(r.AgentGateway, keys, baseProvider)
+		} else {
+			r.Provider = baseProvider
+		}
 	}
 	if cfg.CredentialPublicKeyPEM != "" || cfg.CredentialPublicKeyFile != "" {
 		public, err := cfg.CredentialPublicBytes()

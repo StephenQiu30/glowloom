@@ -10,6 +10,7 @@ export type AgentErrorCode =
   | 'invalid_cursor'
   | 'shutting_down'
   | 'no_healthy_channel'
+  | 'provider_pre_send_failed'
   | 'internal_error';
 
 export class AgentError extends Error {
@@ -43,6 +44,7 @@ function defaultStatusForCode(code: AgentErrorCode): number {
       return 409;
     case 'shutting_down':
     case 'no_healthy_channel':
+    case 'provider_pre_send_failed':
       return 503;
     default:
       return 500;

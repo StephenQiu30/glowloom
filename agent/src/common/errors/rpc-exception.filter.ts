@@ -19,6 +19,8 @@ export function mapAgentErrorToGrpcStatus(error: unknown): {
       case 'invalid_cursor':
         return { code: grpc.status.INVALID_ARGUMENT, message: error.code };
       case 'shutting_down':
+      case 'no_healthy_channel':
+      case 'provider_pre_send_failed':
         return { code: grpc.status.UNAVAILABLE, message: error.code };
       default:
         return { code: grpc.status.FAILED_PRECONDITION, message: error.code };

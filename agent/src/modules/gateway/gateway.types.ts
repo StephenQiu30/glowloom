@@ -197,7 +197,7 @@ export interface GatewayBusinessBridge {
     credentialVersion: string;
     pricingVersionId: string;
     providerRequestId?: string;
-    status: GatewayAttemptStatus;
+    status: GatewayAttemptStatus | 'failed_pre_send';
     finishReason?: string;
     errorCode?: string;
     usage: GatewayNormalizedUsage;

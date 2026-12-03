@@ -1,0 +1,800 @@
+package aigateway
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/adapter/runtimeclient"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
+)
+
+// AgentGatewayTransport is the minimal gRPC transport contract consumed by AgentGatewayProvider.
+type AgentGatewayTransport interface {
+	GenerateText(ctx context.Context, req *agentpb.GatewayTextRequest) (*agentpb.GatewayTextResponse, error)
+	StreamText(ctx context.Context, req *agentpb.GatewayTextRequest, onFrame func(*agentpb.GatewayStreamFrame) error) error
+}
+
+var _ AgentGatewayTransport = (*runtimeclient.GatewayClient)(nil)
+
+// AgentGatewayProvider delegates synchronous text protocols (chat, responses, messages)
+// to the standalone Agent AiRuntimeGateway (Vercel AI SDK), while keeping async media
+// generation and proprietary Ark multimodal embeddings on the Go fallback provider.
+type AgentGatewayProvider struct {
+	gateway  AgentGatewayTransport
+	keys     provider.Keys
+	fallback application.Provider
+}
+
+// NewAgentGatewayProvider wraps a fallback Go provider with Agent AiRuntimeGateway cutover.
+func NewAgentGatewayProvider(gateway AgentGatewayTransport, keys provider.Keys, fallback application.Provider) *AgentGatewayProvider {
+	return &AgentGatewayProvider{
+		gateway:  gateway,
+		keys:     keys,
+		fallback: fallback,
+	}
+}
+
+var _ application.Provider = (*AgentGatewayProvider)(nil)
+
+// Send executes one committed dispatch attempt via Agent AiRuntimeGateway for text protocols.
+func (p *AgentGatewayProvider) Send(ctx context.Context, d application.Dispatch, emit func(json.RawMessage) error) (domain.Receipt, error) {
+	if p == nil {
+		return domain.Receipt{}, domain.ErrUnavailable
+	}
+	if d.Route.Protocol == "media" || d.Route.Protocol == domain.EmbeddingProtocol {
+		if p.fallback == nil {
+			return domain.Receipt{}, domain.ErrUnavailable
+		}
+		return p.fallback.Send(ctx, d, emit)
+	}
+	if p.gateway == nil || p.keys == nil || d.Route.Protocol != d.Call.Model.Protocol {
+		return domain.Receipt{}, application.ErrNotSent
+	}
+	startedAt := time.Now().UTC()
+	if !d.Route.Purchase.AvailableAt(startedAt) || !d.Route.Purchase.AvailableAt(d.Call.Deadline) {
+		return domain.Receipt{}, application.ErrNotSent
+	}
+
+	apiKey, err := unsealRouteAPIKey(p.keys, d.Route)
+	if err != nil {
+		return domain.Receipt{}, application.ErrNotSent
+	}
+
+	req, err := buildGatewayTextRequest(d, apiKey, startedAt)
+	if err != nil {
+		return domain.Receipt{}, application.ErrNotSent
+	}
+
+	if !d.Call.Stream {
+		return p.sendUnary(ctx, d, req)
+	}
+	return p.sendStreaming(ctx, d, req, emit)
+}
+
+func (p *AgentGatewayProvider) sendUnary(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest) (domain.Receipt, error) {
+	resp, err := p.gateway.GenerateText(ctx, req)
+	if err != nil {
+		return domain.Receipt{}, err
+	}
+	usage, err := convertGatewayUsage(resp.GetUsage())
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	purchaseMicros, err := d.Route.Purchase.Cost(usage)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	body, err := synthesizeNativeResponseBody(
+		d.Route.Protocol,
+		d.Route.UpstreamModel,
+		d.Call.ID,
+		resp.GetProviderRequestId(),
+		resp.GetText(),
+		resp.GetFinishReason(),
+		resp.GetToolCalls(),
+		usage,
+	)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	return domain.Receipt{
+		Body:           body,
+		Usage:          usage,
+		UpstreamID:     resp.GetProviderRequestId(),
+		PurchaseMicros: purchaseMicros,
+	}, nil
+}
+
+func (p *AgentGatewayProvider) sendStreaming(ctx context.Context, d application.Dispatch, req *agentpb.GatewayTextRequest, emit func(json.RawMessage) error) (domain.Receipt, error) {
+	var (
+		textBuilder strings.Builder
+		toolCalls   []*agentpb.GatewayToolCall
+		events      []json.RawMessage
+		finishFrame *agentpb.GatewayStreamFrame
+		upstreamID  string
+	)
+	streamID := "gw-" + d.Call.ID.String()
+
+	emitEvent := func(ev provider.Event) error {
+		encoded, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		events = append(events, encoded)
+		if emit != nil {
+			return emit(encoded)
+		}
+		return nil
+	}
+
+	err := p.gateway.StreamText(ctx, req, func(frame *agentpb.GatewayStreamFrame) error {
+		switch frame.GetFrameType() {
+		case "text_delta":
+			delta := frame.GetTextDelta()
+			if delta == "" {
+				return nil
+			}
+			textBuilder.WriteString(delta)
+			ev, ok := buildStreamDeltaEvent(d.Route.Protocol, streamID, d.Route.UpstreamModel, delta)
+			if ok {
+				return emitEvent(ev)
+			}
+		case "tool_call":
+			if tc := frame.GetToolCall(); tc != nil {
+				toolCalls = append(toolCalls, tc)
+			}
+		case "finish":
+			finishFrame = frame
+			if id := strings.TrimSpace(frame.GetProviderRequestId()); id != "" {
+				upstreamID = id
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Receipt{}, err
+	}
+	if finishFrame == nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	usage, err := convertGatewayUsage(finishFrame.GetUsage())
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	purchaseMicros, err := d.Route.Purchase.Cost(usage)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	body, err := synthesizeNativeResponseBody(
+		d.Route.Protocol,
+		d.Route.UpstreamModel,
+		d.Call.ID,
+		upstreamID,
+		textBuilder.String(),
+		finishFrame.GetFinishReason(),
+		toolCalls,
+		usage,
+	)
+	if err != nil {
+		return domain.Receipt{}, domain.ErrUnknown
+	}
+	for _, terminal := range buildStreamTerminalEvents(d.Route.Protocol, streamID, d.Route.UpstreamModel, finishFrame.GetFinishReason(), body, usage) {
+		if err := emitEvent(terminal); err != nil {
+			return domain.Receipt{}, domain.ErrUnknown
+		}
+	}
+	return domain.Receipt{
+		Body:           body,
+		Events:         events,
+		Usage:          usage,
+		UpstreamID:     upstreamID,
+		PurchaseMicros: purchaseMicros,
+	}, nil
+}
+
+func buildGatewayTextRequest(d application.Dispatch, apiKey string, now time.Time) (*agentpb.GatewayTextRequest, error) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(d.Call.Raw, &fields) != nil {
+		return nil, domain.ErrInvalid
+	}
+
+	systemPrompt, messages, err := extractCanonicalMessages(d.Route.Protocol, fields)
+	if err != nil {
+		return nil, err
+	}
+	messagesJSON, err := json.Marshal(messages)
+	if err != nil {
+		return nil, err
+	}
+	tools, err := extractGatewayTools(d.Route.Protocol, fields["tools"])
+	if err != nil {
+		return nil, err
+	}
+
+	var maxOutput int32
+	for _, key := range []string{"max_completion_tokens", "max_output_tokens", "max_tokens"} {
+		if raw, ok := fields[key]; ok {
+			var n int32
+			if json.Unmarshal(raw, &n) == nil && n > 0 {
+				maxOutput = n
+				break
+			}
+		}
+	}
+	var temperature *float64
+	if raw, ok := fields["temperature"]; ok {
+		var t float64
+		if json.Unmarshal(raw, &t) == nil {
+			temperature = &t
+		}
+	}
+
+	timeoutMS := int64(180_000)
+	if !d.Call.Deadline.IsZero() {
+		if rem := time.Until(d.Call.Deadline).Milliseconds(); rem > 1_000 && rem < timeoutMS {
+			timeoutMS = rem
+		}
+	}
+	_ = now
+
+	projectID := ""
+	if d.Call.Project != uuid.Nil {
+		projectID = d.Call.Project.String()
+	}
+	runID := ""
+	if d.Call.Run != uuid.Nil {
+		runID = d.Call.Run.String()
+	}
+	attemptKey := d.Call.Key
+	if d.Attempt != uuid.Nil {
+		attemptKey = fmt.Sprintf("%s:attempt:%s", d.Call.Key, d.Attempt.String())
+	}
+
+	candidate := buildGatewayCandidateProto(d.Route, apiKey, 0, 0, d.Call.Model.Stream)
+	return &agentpb.GatewayTextRequest{
+		Identity: &agentpb.Identity{
+			ActorId:   d.Call.Actor.String(),
+			OrgId:     d.Call.Scope.String(),
+			ScopeId:   d.Call.Scope.String(),
+			ProjectId: projectID,
+		},
+		RequestId:       d.Attempt.String(),
+		IdempotencyKey:  attemptKey,
+		ModelKey:        d.Call.Model.Name,
+		RunId:           runID,
+		SystemPrompt:    systemPrompt,
+		MessagesJson:    messagesJSON,
+		Tools:           tools,
+		MaxOutputTokens: maxOutput,
+		Temperature:     temperature,
+		TimeoutMs:       timeoutMS,
+		ModelReleaseId:  d.Call.Model.ID.String(),
+		FreezeId:        d.Call.ID.String(),
+		Candidates:      []*agentpb.GatewayCandidateChannel{candidate},
+	}, nil
+}
+
+func extractCanonicalMessages(protocol string, fields map[string]json.RawMessage) (string, []map[string]any, error) {
+	var systemParts []string
+	var messages []map[string]any
+
+	switch protocol {
+	case "chat":
+		var rawMessages []struct {
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolCallID string          `json:"tool_call_id"`
+			ToolCalls  []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		}
+		if json.Unmarshal(fields["messages"], &rawMessages) != nil || len(rawMessages) == 0 {
+			return "", nil, domain.ErrInvalid
+		}
+		toolNames := map[string]string{}
+		for _, m := range rawMessages {
+			text := extractPlainText(m.Content)
+			switch m.Role {
+			case "system", "developer":
+				if text != "" {
+					systemParts = append(systemParts, text)
+				}
+			case "user":
+				messages = append(messages, map[string]any{"role": "user", "content": text})
+			case "assistant":
+				if len(m.ToolCalls) > 0 {
+					parts := make([]map[string]any, 0, len(m.ToolCalls)+1)
+					if text != "" {
+						parts = append(parts, map[string]any{"type": "text", "text": text})
+					}
+					for _, tc := range m.ToolCalls {
+						toolNames[tc.ID] = tc.Function.Name
+						var parsedInput any = map[string]any{}
+						_ = json.Unmarshal([]byte(tc.Function.Arguments), &parsedInput)
+						parts = append(parts, map[string]any{
+							"type":       "tool-call",
+							"toolCallId": tc.ID,
+							"toolName":   tc.Function.Name,
+							"input":      parsedInput,
+						})
+					}
+					messages = append(messages, map[string]any{"role": "assistant", "content": parts})
+				} else {
+					messages = append(messages, map[string]any{"role": "assistant", "content": text})
+				}
+			case "tool":
+				toolName := toolNames[m.ToolCallID]
+				if toolName == "" {
+					toolName = "tool"
+				}
+				messages = append(messages, map[string]any{
+					"role": "tool",
+					"content": []map[string]any{{
+						"type":       "tool-result",
+						"toolCallId": m.ToolCallID,
+						"toolName":   toolName,
+						"output":     map[string]any{"type": "text", "value": text},
+					}},
+				})
+			}
+		}
+
+	case "responses":
+		if raw, ok := fields["instructions"]; ok {
+			if s := extractPlainText(raw); s != "" {
+				systemParts = append(systemParts, s)
+			}
+		}
+		var plainInput string
+		if json.Unmarshal(fields["input"], &plainInput) == nil {
+			messages = append(messages, map[string]any{"role": "user", "content": plainInput})
+		} else {
+			var items []map[string]json.RawMessage
+			if json.Unmarshal(fields["input"], &items) != nil || len(items) == 0 {
+				return "", nil, domain.ErrInvalid
+			}
+			toolNames := map[string]string{}
+			for _, item := range items {
+				var kind, role string
+				_ = json.Unmarshal(item["type"], &kind)
+				_ = json.Unmarshal(item["role"], &role)
+				switch kind {
+				case "function_call":
+					var callID, name, args string
+					_ = json.Unmarshal(item["call_id"], &callID)
+					_ = json.Unmarshal(item["name"], &name)
+					_ = json.Unmarshal(item["arguments"], &args)
+					toolNames[callID] = name
+					var parsed any = map[string]any{}
+					_ = json.Unmarshal([]byte(args), &parsed)
+					messages = append(messages, map[string]any{
+						"role": "assistant",
+						"content": []map[string]any{{
+							"type":       "tool-call",
+							"toolCallId": callID,
+							"toolName":   name,
+							"input":      parsed,
+						}},
+					})
+				case "function_call_output":
+					var callID, out string
+					_ = json.Unmarshal(item["call_id"], &callID)
+					_ = json.Unmarshal(item["output"], &out)
+					name := toolNames[callID]
+					if name == "" {
+						name = "tool"
+					}
+					messages = append(messages, map[string]any{
+						"role": "tool",
+						"content": []map[string]any{{
+							"type":       "tool-result",
+							"toolCallId": callID,
+							"toolName":   name,
+							"output":     map[string]any{"type": "text", "value": out},
+						}},
+					})
+				default:
+					text := extractPlainText(item["content"])
+					if role == "system" || role == "developer" {
+						if text != "" {
+							systemParts = append(systemParts, text)
+						}
+					} else if role == "user" || role == "assistant" {
+						messages = append(messages, map[string]any{"role": role, "content": text})
+					}
+				}
+			}
+		}
+
+	case "messages":
+		if raw, ok := fields["system"]; ok {
+			if s := extractPlainText(raw); s != "" {
+				systemParts = append(systemParts, s)
+			}
+		}
+		var rawMessages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		}
+		if json.Unmarshal(fields["messages"], &rawMessages) != nil || len(rawMessages) == 0 {
+			return "", nil, domain.ErrInvalid
+		}
+		toolNames := map[string]string{}
+		for _, m := range rawMessages {
+			var plain string
+			if json.Unmarshal(m.Content, &plain) == nil {
+				messages = append(messages, map[string]any{"role": m.Role, "content": plain})
+				continue
+			}
+			var blocks []map[string]json.RawMessage
+			if json.Unmarshal(m.Content, &blocks) != nil {
+				return "", nil, domain.ErrInvalid
+			}
+			var parts []map[string]any
+			var toolResults []map[string]any
+			for _, b := range blocks {
+				var kind string
+				_ = json.Unmarshal(b["type"], &kind)
+				switch kind {
+				case "text":
+					var t string
+					_ = json.Unmarshal(b["text"], &t)
+					parts = append(parts, map[string]any{"type": "text", "text": t})
+				case "tool_use":
+					var id, name string
+					var input any = map[string]any{}
+					_ = json.Unmarshal(b["id"], &id)
+					_ = json.Unmarshal(b["name"], &name)
+					_ = json.Unmarshal(b["input"], &input)
+					toolNames[id] = name
+					parts = append(parts, map[string]any{
+						"type":       "tool-call",
+						"toolCallId": id,
+						"toolName":   name,
+						"input":      input,
+					})
+				case "tool_result":
+					var id string
+					_ = json.Unmarshal(b["tool_use_id"], &id)
+					outText := extractPlainText(b["content"])
+					name := toolNames[id]
+					if name == "" {
+						name = "tool"
+					}
+					toolResults = append(toolResults, map[string]any{
+						"type":       "tool-result",
+						"toolCallId": id,
+						"toolName":   name,
+						"output":     map[string]any{"type": "text", "value": outText},
+					})
+				}
+			}
+			if len(toolResults) > 0 {
+				messages = append(messages, map[string]any{"role": "tool", "content": toolResults})
+			} else if len(parts) > 0 {
+				messages = append(messages, map[string]any{"role": m.Role, "content": parts})
+			}
+		}
+
+	default:
+		return "", nil, domain.ErrInvalid
+	}
+
+	if len(messages) == 0 {
+		return "", nil, domain.ErrInvalid
+	}
+	return strings.Join(systemParts, "\n"), messages, nil
+}
+
+func extractPlainText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) == nil {
+		var buf strings.Builder
+		for _, part := range parts {
+			if part.Text != "" {
+				buf.WriteString(part.Text)
+			}
+		}
+		return buf.String()
+	}
+	return ""
+}
+
+func extractGatewayTools(protocol string, raw json.RawMessage) ([]*agentpb.GatewayToolDefinition, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return nil, domain.ErrInvalid
+	}
+	out := make([]*agentpb.GatewayToolDefinition, 0, len(list))
+	for _, item := range list {
+		var name, desc string
+		var schema json.RawMessage
+		switch protocol {
+		case "chat":
+			var fn struct {
+				Name        string          `json:"name"`
+				Description string          `json:"description"`
+				Parameters  json.RawMessage `json:"parameters"`
+			}
+			if json.Unmarshal(item["function"], &fn) != nil {
+				return nil, domain.ErrInvalid
+			}
+			name, desc, schema = fn.Name, fn.Description, fn.Parameters
+		case "responses":
+			_ = json.Unmarshal(item["name"], &name)
+			_ = json.Unmarshal(item["description"], &desc)
+			schema = item["parameters"]
+		case "messages":
+			_ = json.Unmarshal(item["name"], &name)
+			_ = json.Unmarshal(item["description"], &desc)
+			schema = item["input_schema"]
+		}
+		if name == "" || len(schema) == 0 {
+			return nil, domain.ErrInvalid
+		}
+		out = append(out, &agentpb.GatewayToolDefinition{
+			Name:            name,
+			Description:     desc,
+			InputSchemaJson: schema,
+		})
+	}
+	return out, nil
+}
+
+func convertGatewayUsage(u *agentpb.GatewayNormalizedUsage) (domain.Usage, error) {
+	if u == nil || u.GetSource() != "provider_usage" {
+		return domain.Usage{}, domain.ErrUnknown
+	}
+	usage := domain.Usage{
+		Input:      u.GetInputTokens(),
+		CacheRead:  u.GetCachedInputTokens(),
+		CacheWrite: u.GetCacheWriteTokens(),
+		Output:     u.GetOutputTokens(),
+		Reasoning:  u.GetReasoningTokens(),
+	}
+	if err := usage.Validate(); err != nil {
+		return domain.Usage{}, err
+	}
+	return usage, nil
+}
+
+func synthesizeNativeResponseBody(
+	protocol, upstreamModel string,
+	callID uuid.UUID,
+	upstreamID, text, finishReason string,
+	toolCalls []*agentpb.GatewayToolCall,
+	usage domain.Usage,
+) (json.RawMessage, error) {
+	id := strings.TrimSpace(upstreamID)
+	if id == "" {
+		id = callID.String()
+	}
+
+	switch protocol {
+	case "chat":
+		finish := "stop"
+		if finishReason == "length" {
+			finish = "length"
+		}
+		message := map[string]any{"role": "assistant", "content": text}
+		if len(toolCalls) > 0 {
+			finish = "tool_calls"
+			calls := make([]map[string]any, 0, len(toolCalls))
+			for _, tc := range toolCalls {
+				args := string(tc.GetInputJson())
+				if args == "" {
+					args = "{}"
+				}
+				calls = append(calls, map[string]any{
+					"id":   tc.GetToolCallId(),
+					"type": "function",
+					"function": map[string]any{
+						"name":      tc.GetToolName(),
+						"arguments": args,
+					},
+				})
+			}
+			message["tool_calls"] = calls
+		}
+		u := map[string]any{
+			"prompt_tokens":     usage.Input,
+			"completion_tokens": usage.Output,
+			"total_tokens":      usage.Input + usage.Output,
+		}
+		if usage.CacheRead > 0 {
+			u["prompt_tokens_details"] = map[string]any{"cached_tokens": usage.CacheRead}
+		}
+		return json.Marshal(map[string]any{
+			"id":      id,
+			"object":  "chat.completion",
+			"model":   upstreamModel,
+			"choices": []map[string]any{{"index": 0, "message": message, "finish_reason": finish}},
+			"usage":   u,
+		})
+
+	case "responses":
+		statusStr := "completed"
+		if finishReason == "length" {
+			statusStr = "incomplete"
+		}
+		output := make([]map[string]any, 0, 1+len(toolCalls))
+		if text != "" || len(toolCalls) == 0 {
+			output = append(output, map[string]any{
+				"id":     "msg_" + id,
+				"type":   "message",
+				"status": "completed",
+				"role":   "assistant",
+				"content": []map[string]any{{
+					"type":        "output_text",
+					"text":        text,
+					"annotations": []any{},
+				}},
+			})
+		}
+		for _, tc := range toolCalls {
+			args := string(tc.GetInputJson())
+			if args == "" {
+				args = "{}"
+			}
+			output = append(output, map[string]any{
+				"id":        "fc_" + tc.GetToolCallId(),
+				"type":      "function_call",
+				"call_id":   tc.GetToolCallId(),
+				"name":      tc.GetToolName(),
+				"arguments": args,
+				"status":    "completed",
+			})
+		}
+		return json.Marshal(map[string]any{
+			"id":     id,
+			"object": "response",
+			"status": statusStr,
+			"model":  upstreamModel,
+			"output": output,
+			"usage": map[string]any{
+				"input_tokens":  usage.Input,
+				"output_tokens": usage.Output,
+				"total_tokens":  usage.Input + usage.Output,
+			},
+		})
+
+	case "messages":
+		stop := "end_turn"
+		if finishReason == "length" {
+			stop = "max_tokens"
+		}
+		blocks := make([]map[string]any, 0, 1+len(toolCalls))
+		if text != "" || len(toolCalls) == 0 {
+			blocks = append(blocks, map[string]any{"type": "text", "text": text})
+		}
+		for _, tc := range toolCalls {
+			var input any = map[string]any{}
+			if len(tc.GetInputJson()) > 0 {
+				_ = json.Unmarshal(tc.GetInputJson(), &input)
+			}
+			blocks = append(blocks, map[string]any{
+				"type":  "tool_use",
+				"id":    tc.GetToolCallId(),
+				"name":  tc.GetToolName(),
+				"input": input,
+			})
+		}
+		if len(toolCalls) > 0 {
+			stop = "tool_use"
+		}
+		return json.Marshal(map[string]any{
+			"id":          id,
+			"type":        "message",
+			"role":        "assistant",
+			"model":       upstreamModel,
+			"content":     blocks,
+			"stop_reason": stop,
+			"usage": map[string]any{
+				"input_tokens":                usage.Input - usage.CacheRead - usage.CacheWrite,
+				"cache_read_input_tokens":     usage.CacheRead,
+				"cache_creation_input_tokens": usage.CacheWrite,
+				"output_tokens":               usage.Output,
+			},
+		})
+	default:
+		return nil, domain.ErrInvalid
+	}
+}
+
+func buildStreamDeltaEvent(protocol, streamID, upstreamModel, delta string) (provider.Event, bool) {
+	switch protocol {
+	case "chat":
+		data, _ := json.Marshal(map[string]any{
+			"id":     streamID,
+			"object": "chat.completion.chunk",
+			"model":  upstreamModel,
+			"choices": []map[string]any{{
+				"index":         0,
+				"delta":         map[string]any{"content": delta},
+				"finish_reason": nil,
+			}},
+		})
+		return provider.Event{Data: string(data)}, true
+	case "responses":
+		data, _ := json.Marshal(map[string]any{
+			"type":  "response.output_text.delta",
+			"delta": delta,
+		})
+		return provider.Event{Event: "response.output_text.delta", Data: string(data)}, true
+	case "messages":
+		data, _ := json.Marshal(map[string]any{
+			"type":  "content_block_delta",
+			"index": 0,
+			"delta": map[string]any{"type": "text_delta", "text": delta},
+		})
+		return provider.Event{Event: "content_block_delta", Data: string(data)}, true
+	default:
+		return provider.Event{}, false
+	}
+}
+
+func buildStreamTerminalEvents(protocol, streamID, upstreamModel, finishReason string, fullBody json.RawMessage, usage domain.Usage) []provider.Event {
+	switch protocol {
+	case "chat":
+		finish := "stop"
+		if finishReason == "length" {
+			finish = "length"
+		} else if finishReason == "tool-calls" || finishReason == "tool_calls" {
+			finish = "tool_calls"
+		}
+		finalChunk, _ := json.Marshal(map[string]any{
+			"id":     streamID,
+			"object": "chat.completion.chunk",
+			"model":  upstreamModel,
+			"choices": []map[string]any{{
+				"index":         0,
+				"delta":         map[string]any{},
+				"finish_reason": finish,
+			}},
+			"usage": map[string]any{
+				"prompt_tokens":     usage.Input,
+				"completion_tokens": usage.Output,
+				"total_tokens":      usage.Input + usage.Output,
+			},
+		})
+		return []provider.Event{
+			{Data: string(finalChunk)},
+			{Data: "[DONE]"},
+		}
+	case "responses":
+		data, _ := json.Marshal(map[string]any{
+			"type":     "response.completed",
+			"response": fullBody,
+		})
+		return []provider.Event{{Event: "response.completed", Data: string(data)}}
+	case "messages":
+		return []provider.Event{{Event: "message_stop", Data: `{"type":"message_stop"}`}}
+	default:
+		return nil
+	}
+}

@@ -28,25 +28,49 @@ type SkillCatalogStore interface {
 	ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, version, hash, resource string) (domain.SkillContent, error)
 }
 
+// DispatchControlPlane provides Go-owned model catalog resolution, credential unsealing,
+// wallet credit freezing, and idempotent settlement to the Agent AI Runtime Gateway.
+type DispatchControlPlane interface {
+	ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error)
+	SettleDispatch(ctx context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error)
+}
+
+// ServerOption configures optional capabilities on BusinessServer.
+type ServerOption func(*BusinessServer)
+
+// WithDispatchControlPlane attaches the Go AI Gateway control plane to AgentBusiness.
+func WithDispatchControlPlane(control DispatchControlPlane) ServerOption {
+	return func(s *BusinessServer) {
+		s.dispatch = control
+	}
+}
+
 // BusinessServer implements glowloom.agent.AgentBusinessServer over gRPC.
 type BusinessServer struct {
 	agentpb.UnimplementedAgentBusinessServer
-	skills SkillCatalogStore
+	skills   SkillCatalogStore
+	dispatch DispatchControlPlane
 }
 
 // NewBusinessServer constructs an AgentBusiness gRPC handler.
-func NewBusinessServer(skills SkillCatalogStore) *BusinessServer {
-	return &BusinessServer{skills: skills}
+func NewBusinessServer(skills SkillCatalogStore, opts ...ServerOption) *BusinessServer {
+	s := &BusinessServer{skills: skills}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
 }
 
 // NewServer constructs an authenticated gRPC server hosting AgentBusiness.
-func NewServer(skills SkillCatalogStore, businessToken string) *gogrpc.Server {
+func NewServer(skills SkillCatalogStore, businessToken string, opts ...ServerOption) *gogrpc.Server {
 	srv := gogrpc.NewServer(
 		gogrpc.MaxRecvMsgSize(maxBusinessGRPCBytes),
 		gogrpc.MaxSendMsgSize(maxBusinessGRPCBytes),
 		gogrpc.UnaryInterceptor(businessAuthInterceptor(businessToken)),
 	)
-	agentpb.RegisterAgentBusinessServer(srv, NewBusinessServer(skills))
+	agentpb.RegisterAgentBusinessServer(srv, NewBusinessServer(skills, opts...))
 	return srv
 }
 
@@ -174,6 +198,22 @@ func (s *BusinessServer) LoadSkillBundle(ctx context.Context, req *agentpb.LoadS
 		Content:      content.Content,
 		Resources:    content.Resources,
 	}, nil
+}
+
+// ResolveDispatchPlan resolves model routes, unseals credentials, and freezes credits in Go.
+func (s *BusinessServer) ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
+	if s.dispatch == nil {
+		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
+	}
+	return s.dispatch.ResolveDispatchPlan(ctx, req)
+}
+
+// SettleDispatch settles or releases frozen credits for an Agent AI Runtime Gateway dispatch.
+func (s *BusinessServer) SettleDispatch(ctx context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error) {
+	if s.dispatch == nil {
+		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
+	}
+	return s.dispatch.SettleDispatch(ctx, req)
 }
 
 func mapDomainError(err error) error {

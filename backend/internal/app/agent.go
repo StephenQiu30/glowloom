@@ -110,7 +110,11 @@ func registerAgentBoundary(router *gin.Engine, protected *gin.RouterGroup, datab
 			}()
 		}
 		if businessLis != nil {
-			grpcSrv := agentgrpc.NewServer(boundary.Store, options.BusinessToken)
+			var grpcOpts []agentgrpc.ServerOption
+			if options.Gateway != nil {
+				grpcOpts = append(grpcOpts, agentgrpc.WithDispatchControlPlane(options.Gateway.DispatchControlPlane()))
+			}
+			grpcSrv := agentgrpc.NewServer(boundary.Store, options.BusinessToken, grpcOpts...)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

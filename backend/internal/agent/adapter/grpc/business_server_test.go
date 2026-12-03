@@ -94,4 +94,109 @@ func TestBusinessServerAuthAndListProjectSkills(t *testing.T) {
 	require.Equal(t, "builtin", resp.GetSkills()[0].GetSourceKind())
 	require.Contains(t, resp.GetSkills()[0].GetBody(), "drama-scene-shots")
 	require.Equal(t, []byte("guide"), resp.GetSkills()[0].GetResources()["references/guide.md"])
+
+	// Dispatch control plane returns Unavailable when not attached.
+	_, err = client.ResolveDispatchPlan(okCtx, &agentpb.ResolveDispatchPlanRequest{
+		ModelKey: "gpt-4o",
+	})
+	require.Equal(t, codes.Unavailable, status.Code(err))
+}
+
+type stubDispatchControl struct {
+	resolveResp *agentpb.ResolveDispatchPlanResponse
+	settleResp  *agentpb.SettleDispatchResponse
+	lastResolve *agentpb.ResolveDispatchPlanRequest
+	lastSettle  *agentpb.SettleDispatchRequest
+}
+
+func (s *stubDispatchControl) ResolveDispatchPlan(_ context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
+	s.lastResolve = req
+	return s.resolveResp, nil
+}
+
+func (s *stubDispatchControl) SettleDispatch(_ context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error) {
+	s.lastSettle = req
+	return s.settleResp, nil
+}
+
+func TestBusinessServerDispatchControlPlane(t *testing.T) {
+	token := strings.Repeat("c", 32)
+	freezeID := uuid.NewString()
+	releaseID := uuid.NewString()
+	dispatchCtrl := &stubDispatchControl{
+		resolveResp: &agentpb.ResolveDispatchPlanResponse{
+			ModelReleaseId: releaseID,
+			FreezeId:       freezeID,
+			DeadlineMs:     120000,
+			Candidates: []*agentpb.GatewayCandidateChannel{{
+				ChannelId:         uuid.NewString(),
+				ProviderId:        uuid.NewString(),
+				Protocol:          "openai-chat",
+				BaseUrl:           "https://api.openai.com/v1",
+				UpstreamModelId:   "gpt-4o",
+				ApiKey:            "sk-test-secret",
+				CredentialVersion: "cred-1:key-1",
+				PricingVersionId:  "route-1:v1",
+				Priority:          1,
+				QuotaGroupId:      "openai-default",
+				MaxConcurrency:    10,
+				RpmLimit:          600,
+				SupportsStreaming: true,
+			}},
+		},
+		settleResp: &agentpb.SettleDispatchResponse{
+			SettlementStatus: "settled",
+			ReceiptId:        freezeID,
+		},
+	}
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srv := agentgrpc.NewServer(&stubSkillCatalog{}, token, agentgrpc.WithDispatchControlPlane(dispatchCtrl))
+	go func() { _ = srv.Serve(lis) }()
+	t.Cleanup(srv.Stop)
+
+	conn, err := gogrpc.NewClient(lis.Addr().String(), gogrpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	client := agentpb.NewAgentBusinessClient(conn)
+	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs(
+		"authorization", "Bearer "+token,
+		"x-agent-audience", "agent-business",
+	))
+
+	plan, err := client.ResolveDispatchPlan(ctx, &agentpb.ResolveDispatchPlanRequest{
+		Identity: &agentpb.Identity{
+			ActorId: uuid.NewString(),
+			OrgId:   uuid.NewString(),
+			ScopeId: uuid.NewString(),
+		},
+		DispatchId:     uuid.NewString(),
+		IdempotencyKey: "idem-test-1",
+		InputHash:      strings.Repeat("a", 64),
+		ModelKey:       "gpt-4o",
+		Capability:     "text",
+	})
+	require.NoError(t, err)
+	require.Equal(t, releaseID, plan.GetModelReleaseId())
+	require.Equal(t, freezeID, plan.GetFreezeId())
+	require.Len(t, plan.GetCandidates(), 1)
+	require.Equal(t, "openai-chat", plan.GetCandidates()[0].GetProtocol())
+	require.Equal(t, "gpt-4o", dispatchCtrl.lastResolve.GetModelKey())
+
+	settled, err := client.SettleDispatch(ctx, &agentpb.SettleDispatchRequest{
+		FreezeId: freezeID,
+		Status:   "succeeded",
+		Usage: &agentpb.GatewayNormalizedUsage{
+			InputTokens:  100,
+			OutputTokens: 50,
+			TotalTokens:  150,
+			Source:       "provider_usage",
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "settled", settled.GetSettlementStatus())
+	require.Equal(t, freezeID, settled.GetReceiptId())
+	require.Equal(t, int64(100), dispatchCtrl.lastSettle.GetUsage().GetInputTokens())
 }

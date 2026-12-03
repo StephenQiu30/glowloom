@@ -361,6 +361,72 @@ describe('AI Runtime Gateway (Design 54)', () => {
       }
     });
 
+    it('skips Go bridge resolve/settle callbacks when Go supplies a preResolvedPlan', async () => {
+      const server = await startMockServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            id: 'chatcmpl-preresolved-1',
+            object: 'chat.completion',
+            created: 1700000000,
+            model: 'test-model',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: 'cutover ok' },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 9, completion_tokens: 4, total_tokens: 13 },
+          }),
+        );
+      });
+
+      const resolveMock = jest.fn(async () => {
+        throw new Error('should not call resolveDispatchPlan');
+      });
+      const settleMock = jest.fn(async () => {
+        throw new Error('should not call settleDispatch');
+      });
+      const bridge: GatewayBusinessBridge = {
+        resolveDispatchPlan: resolveMock,
+        settleDispatch: settleMock,
+      };
+
+      const orchestrator = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        bridge,
+      );
+
+      try {
+        const result = await orchestrator.generateText({
+          identity: {
+            actorId: '00000000-0000-4000-8000-000000000101',
+            orgId: '00000000-0000-4000-8000-000000000102',
+            scopeId: '00000000-0000-4000-8000-000000000103',
+          },
+          requestId: '00000000-0000-4000-8000-000000000209',
+          idempotencyKey: 'idem-preresolved-1',
+          modelKey: 'test-model',
+          messages: [{ role: 'user', content: 'cutover' }],
+          preResolvedPlan: {
+            modelReleaseId: '00000000-0000-4000-8000-000000000099',
+            freezeId: '00000000-0000-4000-8000-000000000088',
+            candidates: [makeCandidate({ baseUrl: server.url })],
+          },
+        });
+        expect(result.text).toBe('cutover ok');
+        expect(resolveMock).not.toHaveBeenCalled();
+        expect(settleMock).not.toHaveBeenCalled();
+      } finally {
+        await server.close();
+      }
+    });
+
     it('streams real-time text_delta and finish frames through Vercel AI SDK streamText', async () => {
       const sseServer = await startMockServer((_req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });

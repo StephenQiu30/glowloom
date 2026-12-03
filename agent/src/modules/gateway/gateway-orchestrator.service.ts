@@ -338,6 +338,7 @@ export class GatewayOrchestratorService {
           usage: normalized,
           rawUsage: rawRecord,
           terminalDispatch: true,
+          skipBridgeSettlement: Boolean(input.preResolvedPlan),
         });
 
         const toolCalls: GatewayToolCallResult[] = (result.toolCalls ?? []).map(
@@ -404,10 +405,20 @@ export class GatewayOrchestratorService {
           usage: this.usageNormalizer.missingUsage(),
           rawUsage: {},
           terminalDispatch: !canSafeRetry,
+          skipBridgeSettlement: Boolean(input.preResolvedPlan),
+          provenPreSendFailure: failure.definitelyPreSend,
         });
 
         if (canSafeRetry) {
           continue;
+        }
+        if (failure.definitelyPreSend) {
+          throw new AgentError(
+            'provider_pre_send_failed',
+            `Upstream pre-send failure (${failure.errorCode})`,
+            503,
+            { cause: error },
+          );
         }
         throw error;
       } finally {
@@ -584,6 +595,7 @@ export class GatewayOrchestratorService {
         usage: normalized,
         rawUsage: rawRecord,
         terminalDispatch: true,
+        skipBridgeSettlement: Boolean(input.preResolvedPlan),
       });
 
       yield {
@@ -628,13 +640,18 @@ export class GatewayOrchestratorService {
         usage: this.usageNormalizer.missingUsage(),
         rawUsage: {},
         terminalDispatch: true,
+        skipBridgeSettlement: Boolean(input.preResolvedPlan),
+        provenPreSendFailure: !emittedAnyChunk && failure.definitelyPreSend,
       });
 
       yield {
         dispatchId: dispatch.id,
         attemptId,
         frameType: 'error',
-        errorCode: failure.errorCode,
+        errorCode:
+          !emittedAnyChunk && failure.definitelyPreSend
+            ? 'provider_pre_send_failed'
+            : failure.errorCode,
         errorMessage: error instanceof Error ? error.message : String(error),
         settlementStatus,
       };
@@ -718,6 +735,7 @@ export class GatewayOrchestratorService {
         usage: normalized,
         rawUsage: rawRecord,
         terminalDispatch: true,
+        skipBridgeSettlement: Boolean(input.preResolvedPlan),
       });
 
       return {
@@ -746,7 +764,17 @@ export class GatewayOrchestratorService {
         usage: this.usageNormalizer.missingUsage(),
         rawUsage: {},
         terminalDispatch: true,
+        skipBridgeSettlement: Boolean(input.preResolvedPlan),
+        provenPreSendFailure: failure.definitelyPreSend,
       });
+      if (failure.definitelyPreSend) {
+        throw new AgentError(
+          'provider_pre_send_failed',
+          `Upstream embedding pre-send failure (${failure.errorCode})`,
+          503,
+          { cause: error },
+        );
+      }
       throw error;
     } finally {
       await lease.release();
@@ -855,6 +883,8 @@ export class GatewayOrchestratorService {
     usage: GatewayNormalizedUsage;
     rawUsage: Record<string, unknown>;
     terminalDispatch: boolean;
+    skipBridgeSettlement?: boolean;
+    provenPreSendFailure?: boolean;
   }): Promise<GatewaySettlementStatus> {
     const needsReconciliation =
       input.attemptStatus === 'unknown' ||
@@ -882,7 +912,11 @@ export class GatewayOrchestratorService {
       });
     }
 
-    if (this.businessBridge && input.terminalDispatch) {
+    if (
+      this.businessBridge &&
+      input.terminalDispatch &&
+      !input.skipBridgeSettlement
+    ) {
       try {
         const settled = await this.businessBridge.settleDispatch({
           identity: input.identity,
@@ -895,7 +929,9 @@ export class GatewayOrchestratorService {
           ...(input.providerRequestId
             ? { providerRequestId: input.providerRequestId }
             : {}),
-          status: input.attemptStatus,
+          status: input.provenPreSendFailure
+            ? 'failed_pre_send'
+            : input.attemptStatus,
           ...(input.finishReason ? { finishReason: input.finishReason } : {}),
           ...(input.errorCode ? { errorCode: input.errorCode } : {}),
           usage: input.usage,
