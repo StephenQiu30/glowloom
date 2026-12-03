@@ -1,10 +1,10 @@
 import type { DomainExpert } from '../skills/domains.js';
+import { createSkillTools, type SkillWorkspace } from '../skills/loader.js';
 import { runAgentLoop, type AgentTool } from '@earendil-works/pi-agent-core';
 import {
   createInitialSystemMessage,
   type Message,
 } from '@earendil-works/pi-ai';
-import { createSkillTools, type Workspace } from '@mastra/core/workspace';
 import { asSchema } from 'ai';
 import { z } from 'zod';
 import {
@@ -22,7 +22,7 @@ interface ScopedPiOptions {
   model: GatewayModel;
   prompts: PromptSnapshot;
   extraInstructions: string | undefined;
-  workspace: Workspace | undefined;
+  workspace: SkillWorkspace | undefined;
   stageOnly: boolean | undefined;
   experts?: readonly DomainExpert[] | undefined;
 }

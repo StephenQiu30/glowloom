@@ -1,8 +1,8 @@
 # Agent 服务 Pi 架构与技术选型设计
 
-先从两组、三个入口确定作品的去向。通用创作包含首页生成区域的 Agent 模式和无限画布 Agent，短剧制作从短剧工作室进入。两组共用同一个主 Agent。以下是 2026-12-02 的目标设计，三个入口的端到端接入待验收。[产品入口的输入与输出](24-产品总览与交付边界设计.md#agent-entry-io) · [入口如何装配运行](#agent-entry-organization) · [生产运行与交付合同](#agent-production-contract)
+先从两组、三个入口确定作品的去向。通用创作包含首页生成区域的 Agent 模式和无限画布 Agent，短剧制作从短剧工作室进入。两组共用同一个主 Agent。以下是 2026-12-03 确认的 **NestJS 11 + Fastify 5 + `ts-proto` 强类型双向 gRPC + Pi + Vercel AI SDK + 官方 MCP SDK + Temporal + Milvus(分层协作)** 全量目标架构（彻底移除 Mastra 运行时与 `capabilities/` 双轨目录，采用零硬编码动态 Skill 与思考链一等公民设计）。[产品入口的输入与输出](24-产品总览与交付边界设计.md#agent-entry-io) · [入口如何装配运行](#agent-entry-organization) · [生产运行与交付合同](#agent-production-contract)
 
-Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus 沿用需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)。通用创作规则见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)，短剧各阶段的产物和接入顺序见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
+Pi、Vercel AI SDK、Temporal、PostgreSQL 和 Milvus 沿用需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)，并由 2026-12-03 架构重设计进一步收敛：移除 Mastra 依赖改用官方 `@modelcontextprotocol/sdk`，服务工程骨架定型为精简现代 NestJS 11 + Fastify 5 + Zod。通用创作规则见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)，短剧各阶段的产物和接入顺序见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
 
 ## 1. 设计目标、约束与对应规格
 
@@ -10,7 +10,7 @@ Pi、Vercel AI SDK、Mastra、Temporal、PostgreSQL 和 Milvus 沿用需求33的
 
 ### 1. 摘要
 
-织光在一个 Node.js 24 + TypeScript 服务内使用 `@earendil-works/pi-agent-core` 执行主 Agent 和专家的工具循环，向 Pi 注入 `streamFn`，将已授权的文本和多模态理解请求交给服务内的 Vercel AI SDK Core 与官方 Provider。Pi 负责角色委派与单次创作执行。需要跨进程恢复、等待批准或回调的任务进入 Temporal，由 Worker 执行相应 Activity。媒体生成沿独立的异步任务合同执行。Go 核验项目授权和业务写入，独占钱包记账。
+织光在一个 **Node.js 24 + TypeScript strict ESM + NestJS 11** 服务内运行混合传输层（Fastify 5 探针 `:4401` + `@nestjs/microservices` 强类型 gRPC `:4402`），使用 `@earendil-works/pi-agent-core` 执行主 Agent 和专家的工具循环，向 Pi 注入 `streamFn`，将已授权的文本、思考链（Reasoning/CoT）和多模态理解请求交给服务内的 Vercel AI SDK Core 与官方 Provider。Agent 直接通过官方 **`@modelcontextprotocol/sdk`** 消费 Go 内部 MCP（含画布操控与项目取证工具）及外部动态注册 MCP；彻底移除 Mastra 运行时与冗余的 `capabilities/` 目录，全面转向「Git 开发真源 → PostgreSQL 运行时统一注册表 → Dev 本地热覆盖」的零硬编码标准 `SKILL.md` 动态加载架构。需要跨进程恢复、等待批准、多阶段画布 DAG、异步媒体回调或大剧本知识解析流水线的任务统一进入 **Temporal**（Workflow 沙箱与 NestJS DI 物理隔离）。Go 守住项目权限、作品写入、知识库权威控制面与钱包记账。
 
 生产运行从两端决定何时结束。前端提交本轮需要的产物和授权目标，Go 按实际作品回执判断交付，Agent 把待补步骤与已完成步骤显示在同一会话。纯问答在原会话交付，画布编辑在目标节点交付，短剧按所选制作阶段交付。“一场三镜”是短剧阶段的无媒体消费样例。切换只影响新请求，已经受理的任务沿原运行、批准和回执核对。
 
@@ -157,14 +157,14 @@ Go 接收作品与资金写入，Canvas/Yjs 计算协作变更，Agent 保存会
 
 | 层 | 选用技术 | 职责与落地边界 |
 | --- | --- | --- |
-| 服务与通信 | Node.js 24、TypeScript strict ESM、Protobuf、`@grpc/grpc-js`、`@grpc/proto-loader`、内部 MCP | Go 通过 `AgentRuntime` 调度并转发 SSE。Agent 通过 `AgentBusiness` 取得运行授权，经 MCP 适配器将受权 Go 工具映射为 Pi 工具。Mastra MCP 负责连接与工具发现。Agent 依据角色、Skill 和项目授权装配调用。协议兼容性与取消通过 PoC 核验。[MCP 客户端](https://github.com/modelcontextprotocol/typescript-sdk#packages) |
-| 模型网关 | Vercel AI SDK Core（`ai`）、项目已有 `@ai-sdk/*` 官方 Provider 与 `wrapLanguageModel` | 所有 Agent 的 LLM 请求归此处。按 Go 发布的模型、协议、线路和授权选择 Provider。Pi 的 `streamFn` 负责消息与事件转换，独立解析节点也调用同一网关。使用自有获准端点，官方 SDK 可在织光服务内运行。 |
-| 多 Agent 与长任务 | `@earendil-works/pi-agent-core`、Temporal 服务与 TypeScript SDK | Producer 和专家以 Pi 执行。短问答可直接完成。带人工审批、供应商回调或需跨进程恢复的流程由 Temporal 推进，Worker 在有界 Activity 中运行专家、调用模型网关和受权业务工具。 |
-| 网关与资金 | Agent AI 运行时网关、Go 模型目录及钱包 | Agent 选路并派发模型和异步媒体任务，归集可信用量、编排结算。Go 发布目录与价格，唯一写钱包。当前供应商派发仍在 Go，已接入的 Agent 视频 Token 预估仅覆盖计量。 |
-| 持久化与记忆 | PostgreSQL 18、受限 `agent` schema、Kysely、`pg`、Zod | 应用库保存原始消息、独立的压缩摘要、显式偏好、资源快照、业务引用与用户进度投影。SSE 按应用库序号续传。Temporal 历史负责长流程重放。两者以稳定运行身份关联。应用表结构归 `backend/db/schema.sql`，Temporal 内部存储独立管理。 |
-| 项目知识与私有画布 | Go 创作与证据域、PostgreSQL + Milvus、Canvas/Yjs、对象存储 | 按权限检索分集事实、来源修订和原文。向量模型经统一网关调用并固定发布版本，基准模型沿用已确认的豆包 embedding。创作落入私有画布，Go 提交画布修订并返回实际节点，媒体字节存对象存储。 |
-| Skill 市场 | 声明式 `SKILL.md`、静态附件、内容摘要、平台工具白名单 | 用户手选或接受推荐。第三方可自助公开发布声明式包。织光独立编写参考 BeefTV 的自有规则、Skill 和验收样例，Go 在实际调用时核验工具权限。 |
-| 质量与观测 | Jest、独立内容评分器、Pino、OpenTelemetry、自托管 Langfuse | 解析评事实及有原文依据的事实 F1，检索评 Recall@6、MRR 及无答案误报，分镜建议由创作者盲评。运行回归检查审批、恢复和画布交付。Langfuse 用于追踪与获准样例分析。[评测设计](50-创作项目知识库设计.md#parse-content-evals) |
+| 服务框架与通信 | **NestJS 11**、Node.js 24、TS strict ESM、**Fastify 5**（`:4401` 探针）、**`@nestjs/microservices` + `ts-proto (nestJs=true)` + `@grpc/grpc-js`**（`:4402`）、**`undici`**（出站 HTTP 统一封装）、**Zod v4** | 禁用 `class-validator`/Swagger/Prisma/`@nestjs/axios`。Go 与 Agent 通过强类型双向 gRPC（`AgentRuntime`、`AiRuntimeGateway`、`AgentBusiness`）通信，淘汰 `payload_json` 弱类型封装与内部业务 HTTP 接口；出站 HTTP 统一经 `OutboundHttpModule` 封装（SSRF 防护、`traceparent` 透传、Zod 校验）。 |
+| MCP 协议与画布操控 | 官方 **`@modelcontextprotocol/sdk`**（`Client` + `StreamableHTTPClientTransport`） | **彻底移除 Mastra**。Agent 直连官方 MCP SDK 消费 Go 内部 MCP（`/internal/agent-mcp`）操纵画布与取证，以及外部受控注册 MCP；支持 `structuredContent`、命名空间隔离（`mcp__<server>__<tool>`）、连接复用与本地只读二次核验。 |
+| 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*` 官方 Provider、`wrapLanguageModel`、**`ReasoningModule`** | 统一所有 LLM / Embedding / 多模态调用与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`）。同轮多步工具调用原样保真 `thinking + providerMetadata(signature)`，流式推送 `assistant.reasoning.delta` 并脱敏落库供折叠回看，跨轮拼装上下文自动剥离旧思考正文，独立计量 `reasoningTokens`。 |
+| 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、**Temporal** 服务与 TypeScript SDK | Producer 与专家以 Pi 执行单轮推理与 `delegate_*` 委派。所有需跨进程恢复、人工审批（HITL）、异步媒体回调、画布 DAG、短剧多阶段编排及大剧本知识解析流水线均由 **Temporal** 推进；`workflows/` 与 NestJS DI 物理沙箱隔离。 |
+| 持久化与记忆 | PostgreSQL 18、受限 `agent` schema、**Kysely**、`pg`、Redis（`ioredis`）、Zod | 彻底移除 `agent.mastra_*` 遗留表，唯一结构真源仍为 `backend/db/schema.sql`（零运行时 DDL）。保存会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱，以及 `context_summaries`（区间摘要）、`user_preferences`（持久偏好）、`context_manifests`（装配审计）。 |
+| 知识库与 Milvus 分层 | **控制面归 Go**（PostgreSQL + `project_evidence` Milvus 2.6.7）；**计算/检索编排面归 Agent**（Temporal 解析 + AI SDK Embedding/Rerank + `ContextModule` Agentic RAG + 可选私有 `MilvusModule`） | 项目事实、权限、撤权与 `project_evidence` 检索守门由 Go 权威持有；Agent 承接异步大剧本解析/语义切分、多轮检索编排与 `[E1]` 证据追踪，并可独立用 `@zilliz/milvus2-sdk-node` 管理非项目权威的 `agent_*` 私有向量集合（Skill 语义路由、跨会话记忆）。 |
+| 零硬编码动态 Skill | 标准 `agentskills.io`（`SKILL.md` + `metadata['glowloom.*']`）、Git 真源（`.agents/skills/`）→ Go PG 唯一运行时目录 → Dev 本地热覆盖 | **彻底删除 `agent/capabilities/`**。生产多副本统一从数据库拉取内置/市场/团队/项目私有不可变版本；本地开发通过 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` 热调试，并提供离线幂等同步命令发布入库。运行时按三阶段渐进加载（索引 → 激活 → 读附件），交付写回按 `glowloom.delivery` 策略注册表分发，零名称硬编码。 |
+| 质量与观测 | Jest、独立内容评分器、`nestjs-pino`、OpenTelemetry、`AsyncLocalStorage`、自托管 Langfuse | `traceparent` 贯穿 gRPC / Temporal / Pi / AI SDK / MCP；架构边界门禁（`tests/architecture/module-boundaries.test.ts`）静态锁定单向依赖、Temporal 沙箱纯洁性与禁裸 `fetch`。 |
 
 Pi 上游另提供面向编码的宿主及标为实验性的 `pi-durable`。`pi-agent-core` 驱动 Agent 循环，适配层可沿用 `pi-ai` 的消息和事件类型。只有 Vercel AI SDK 网关持有本次调用所选的出站模型，Temporal 恢复长任务调度，Go 回执确定已经发生的收费与交付。该取舍保留原会话、作品与资金身份。[Pi Durable 状态](https://github.com/earendil-works/pi/blob/2786a5989ecfff70acacf8151bc232c73cd1b276/packages/durable/README.md#L1-L7)
 
@@ -172,17 +172,14 @@ Pi 上游另提供面向编码的宿主及标为实验性的 `pi-durable`。`pi-
 
 **长任务的执行归属。** 已确定引入 Temporal。跨集批量解析可按集扇出并等待合并，付费制作可跨越用户审批、供应商回调和素材落库。一个 Workflow ID 对应一个业务 Run，由同一份冻结流程图决定下一步。简短对话、已有资料的一次检索可由 Pi 直接完成。目标是缩小故障后的返工范围、恢复等待中的步骤和并行处理独立节点，供应商单次渲染耗时另行计量。
 
-**Mastra 在新服务中的分工**
+**Mastra 退出决议（2026-12-03）。** 经架构收敛评估，NestJS 11 + Pi (`pi-agent-core`) + Vercel AI SDK + Temporal + Kysely + 官方 `@modelcontextprotocol/sdk` 已完整覆盖且强于 Mastra 的全部能力。本次全量重构**彻底移除 Mastra 运行时依赖**（`@mastra/core`、`@mastra/mcp`、`@mastra/pg`、`@mastra/langfuse`）以及 `agent.mastra_*` 数据库遗留表：画布 DAG 与短剧多阶段编排统一迁入原生 Temporal TypeScript Workflow，MCP 消费与画布操控直连官方 `@modelcontextprotocol/sdk`，Skill 不可变工作区由轻量原生实现承接，可观测直接接入 `nestjs-pino` + OpenTelemetry + 官方 `langfuse` SDK。
 
-| 模块 | 在织光的价值、使用边界与退出条件 |
-| --- | --- |
-| Agent / Workflow | Pi 执行新角色循环。现有 Mastra 流程有真实的步骤定义和挂起快照，旧 Run 先由原 Worker 收尾。生产长流程首选原生 Temporal TypeScript SDK。固定模板可用官方实验性 `@mastra/temporal` 做同题验证，复用步骤定义，执行历史仍归 Temporal。适配器与动态画布的具体限制见下文。 |
-| Memory / PG 存储 | 会话由 Agent PostgreSQL 管理。Mastra Observational Memory 作为压缩方法对照，评估关键约束保留、摘要成本、撤权处理和质量。用现有会话合同承接数据。项目证据检索归 Go。 |
-| MCP / Skill | 新服务采用 `@mastra/mcp` 接 Go 内部 MCP。适配层核验工具发现、调用、超时、取消与连接释放，按运行授权向 Pi 暴露工具。Skill 发布、权限、冻结归织光。 |
-| Evals / Studio | 优先复用现有短剧与轨迹 Scorers 作开发、CI 评测，可比较同一份 Pi 产物的错误定位与维护成本。关键事实及有据事实 F1、检索召回和盲评沿独立口径计算。Studio 可用于本地调试，线上画布继续通过公开事件与回执呈现运行。 |
-| 观测 | 仓库有 Mastra Langfuse exporter 的构造函数，需由实际 Trace 验证发出链路。已有 Prompt 注册器直接使用 Langfuse；新路径关联 Pi、网关、Temporal Activity、Go 回执的追踪。在迁移前后验证同一操作能查全且无重复上报，决定旧 exporter 的停用时点。 |
+<a id="agent-reasoning-chain"></a>
 
-**原生 SDK 与 Mastra 步骤定义的 PoC。** 原生路线以一个已部署、可重放的 Workflow 读取冻结的 DAG 摘要和拓扑，执行节点种类由平台预先登记。对照路线仅用锁定版 `@mastra/temporal` 将同一固定模板编译为 Temporal Workflow 与 Activities。官方适配器在构建时解析静态流程链，`resume` 支持按步骤恢复，`stream` 不支持，Studio 没有对应运行历史。现有流程使用 `state/setState`，画布图又由用户运行时提交，需分别评估改写量、审批和 SSE 投影。两路在隔离环境复用同一活动、固定模型结果与幂等用例，各自拥有单一执行历史。记录编译能否通过、编辑后能否运行、重启后的回执、历史重放、运维和依赖成本。当前适配器的实验状态限定其验证范围；插件稳定性和实测功能都满足后，才考虑固定模板的正式接入。[集成兼容表](https://mastra.ai/integrations/deploy/temporal#compatibility) · [模块与来源](../research/01-Agent服务架构与技术选型调研.md#workflow-engine-fit)
+**思考链（Reasoning / Chain of Thought）设计合同。** 思考链作为独立 `ReasoningModule` 贯穿模型网关、Pi 循环、流式事件与存储：
+1. **跨供应商统一策略**：对外统一 `effort: 'none' | 'low' | 'medium' | 'high'` 与 `budgetTokens`，按任务复杂度动态分级（简单问答/路由 `none|low`，跨集审稿/复杂分镜 `medium|high`），底层映射 Anthropic `thinking`、OpenAI `reasoningEffort/reasoningSummary`、Gemini `thinkingConfig` 与 DeepSeek `reasoning_content`。
+2. **同轮保真、跨轮剥离**：同一次 Run 的多步 Tool Calling 期间原样保留 `thinking` 块与 `providerMetadata`（如 `signature`、`thoughtSignature`）回传上游模型；跨用户回合装配下一轮 LLM Context 时自动剥离旧轮思考正文，防止思考 Token 撑爆窗口。
+3. **流式推送与脱敏持久化**：支持增量的线路经 `streamText` 实时发射 `assistant.reasoning.start / delta / end` 事件（经 gRPC `StreamRunEvents` → Go SSE 供前端折叠展示）；脱敏过滤内部指令与失效证据后持久化至 `agent.service_public_messages(kind='reasoning')` 供刷新回看；原始轨迹与拆分后的 `reasoningTokens` 上报 Langfuse 与 Go 计费账本。
 
 **统一入口与数据一致性**
 
@@ -362,17 +359,19 @@ PoC 使用同一批获准作品和固定预算，现有实现的历史输出可�
 
 #### 7.8 Agent 服务目录与运行资源
 
-承接[运行资源需求](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-04)。在现有 Node 服务内按职责替换执行内核，业务数据和服务入口各自独立。
+承接[运行资源需求](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-04)。2026-12-03 确认全面重构为 **NestJS 11 + Fastify 5 + `ts-proto` 强类型双向 gRPC + 官方 MCP SDK + 零硬编码标准 Skill** 目录体系，彻底删除冗余的 `agent/capabilities/` 双轨目录。
 
-| 资源或模块 | Pi 目标职责 |
+| 资源或模块 | NestJS 11 + Pi 目标职责 |
 | --- | --- |
-| `agent/capabilities/<id>/` | 每个领域包用 `domain.json` 声明版本、输入输出、资料范围、工具及专家。直接使用的方法及附件随包发布。 |
-| `agent/src/server.ts`、`config.ts`、`transport/` | 配置校验、依赖装配、gRPC、健康探针和优雅关闭。 |
-| Pi 模型与角色装配 | 把统一网关的 `streamFn` 和角色受权工具装配到 Producer 与专家。Vercel AI SDK 负责受权 Provider。现有 `src/mastra/` 是迁出位置。 |
-| `src/business/`、`src/skills/` | 连接 Go 授权与标准 MCP，映射 Pi 工具及受控业务回执，加载和固定 Skill 资源。 |
-| `src/sessions/`、`src/database/` | Kysely + `pg` 保存会话、资源、结果、回执和用户进度。Temporal Worker 执行版本兼容的 Workflow 与 Activities。 |
-| `src/observability/`、`agent/tests/` | 服务记录 Pino、OTel 和 Langfuse 观测，Jest 与隔离 PostgreSQL 验证宿主、审批和恢复合同。 |
-| 服务仓库外的产品评测资料 | 产品评测方保存作品、输入分发、权限变体、盲评表及计分器。运行镜像只包含服务资源。 |
+| `agent/.agents/skills/<name>/` | **唯一内置 Skill 开发真源**（Git 维护，遵循 `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `references/` + `agents/openai.yaml`）。生产环境经离线幂等命令同步入 Go PostgreSQL（`agent_business.skill_version`）作为多副本一致的运行时目录；本地开发支持 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` 热调试。 |
+| `agent/prompts/` | 角色默认兜底系统指令（Langfuse 不可达时兜底）。 |
+| `src/main.ts`、`app.module.ts`、`common/`、`generated/` | NestJS Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置与校验管道、Service Auth 守卫、Traceparent 拦截器、`ts-proto (nestJs=true)` 生成契约。 |
+| `src/infrastructure/` | `http/`（`undici` 出站封装，全仓禁裸 `fetch`）、`go-business/`（强类型 `AgentBusiness` gRPC 客户端）、`database/`（Kysely + `pg`，零 DDL）、`redis/`、`milvus/`（按需，仅 Agent 私有向量）、`observability/`（`nestjs-pino` + OTel + Langfuse + `AsyncLocalStorage`）。 |
+| `src/modules/transport/`、`session/` | 薄协议控制器与拆解后的用例/仓储（`session`、`run-admission`、`run-executor`、`approval`、`event-stream`、`recovery`），彻底消灭千行上帝类。 |
+| `src/modules/skill/`、`mcp/`、`tool-calling/` | 三层动态 Skill 提供者与三阶段渐进加载；官方 `@modelcontextprotocol/sdk` 消费 Go 内部 MCP（操控画布与取证）及外部受控 MCP；四重授权交集 + 幂等/裁剪/冲突熔断/HITL 门禁工具管线。 |
+| `src/modules/gateway/`、`reasoning/`、`context/`、`pi/`、`delivery/` | Vercel AI SDK 模型/Embedding 网关；思考链策略/保真/脱敏/流式映射；8 层上下文装配、动态预算、区间压缩摘要、`[E1]` 证据追踪与 Agentic RAG；Pi 循环与专家委派；按 `glowloom.delivery` 注册的交付写回策略（零 Skill 名称硬编码）。 |
+| `src/modules/orchestration/temporal/` | `workflows/` 物理沙箱隔离（严禁导入 NestJS 或任何 I/O），负责审批 HITL、画布 DAG、异步媒体回调与大剧本知识解析流水线；`activities/` 通过 NestJS DI 执行有界副作用。 |
+| `agent/tests/` | `architecture/module-boundaries.test.ts` 静态 AST 门禁（单向依赖 + Temporal 沙箱纯洁性 + 禁裸 `fetch` + 禁 Skill 名称硬编码）、单元/集成测试与轨迹评测。 |
 
 Go 管理供应商、凭据、模型目录和计价合同，以 MCP 和 gRPC 提供项目资源。模型可读的附件只来源于运行快照及显式授权的工具结果。[网关职责](#ai-runtime-ownership-review) · [创作项目知识库](50-创作项目知识库设计.md)
 

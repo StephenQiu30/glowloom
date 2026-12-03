@@ -7193,104 +7193,10 @@ CREATE INDEX export_launch_expiry_idx ON mediatool.export_launch(expires_at);
 GRANT SELECT,INSERT,DELETE ON mediatool.export_launch TO glowloom_app;
 
 
--- Agent runtime storage (Mastra static tables + Kysely service control tables).
--- @mastra/pg runs with disableInit: true; all DDL lives exclusively in schema.sql.
+-- Agent runtime storage (NestJS + Pi + Kysely service control & context tables).
+-- Zero runtime DDL; all schema declarations live exclusively in schema.sql.
 CREATE SCHEMA agent;
-
-CREATE TABLE agent.mastra_threads (
-    id text PRIMARY KEY,
-    "resourceId" text NOT NULL,
-    title text NOT NULL,
-    metadata jsonb,
-    "createdAt" timestamp NOT NULL DEFAULT now(),
-    "updatedAt" timestamp NOT NULL DEFAULT now()
-);
-CREATE INDEX mastra_threads_resource_idx ON agent.mastra_threads("resourceId", "updatedAt" DESC);
-
-CREATE TABLE agent.mastra_messages (
-    id text PRIMARY KEY,
-    thread_id text NOT NULL,
-    content text NOT NULL,
-    role text NOT NULL,
-    type text NOT NULL,
-    "createdAt" timestamp NOT NULL DEFAULT now(),
-    "resourceId" text
-);
-CREATE INDEX mastra_messages_thread_idx ON agent.mastra_messages(thread_id, "createdAt" ASC);
-
-CREATE TABLE agent.mastra_resources (
-    id text PRIMARY KEY,
-    "workingMemory" text,
-    metadata jsonb,
-    "createdAt" timestamp NOT NULL DEFAULT now(),
-    "updatedAt" timestamp NOT NULL DEFAULT now()
-);
-
--- Workflow storage exported by the locked @mastra/pg WorkflowsPG adapter.
-CREATE TABLE agent.mastra_workflow_snapshot (
-    workflow_name text NOT NULL,
-    run_id text NOT NULL,
-    "resourceId" text,
-    snapshot jsonb NOT NULL,
-    "createdAt" timestamp NOT NULL DEFAULT now(),
-    "updatedAt" timestamp NOT NULL DEFAULT now(),
-    "createdAtZ" timestamptz DEFAULT now(),
-    "updatedAtZ" timestamptz DEFAULT now(),
-    PRIMARY KEY (workflow_name, run_id)
-);
-CREATE INDEX mastra_workflow_snapshot_resource_idx ON agent.mastra_workflow_snapshot("resourceId", "updatedAt" DESC);
-
-CREATE TABLE agent.mastra_workflow_runs (
-    workflow_name text NOT NULL,
-    run_id text NOT NULL,
-    "resourceId" text,
-    "threadId" text,
-    status text NOT NULL,
-    header jsonb NOT NULL,
-    "lastSeq" integer NOT NULL,
-    "startStateSeq" integer NOT NULL,
-    "stateShared" boolean NOT NULL,
-    "stateSeq" integer NOT NULL,
-    "statePatchCount" integer NOT NULL,
-    "statePatchBytes" integer NOT NULL,
-    "stateBytes" integer,
-    "runToken" text NOT NULL,
-    "createdAt" timestamp NOT NULL,
-    "updatedAt" timestamp NOT NULL,
-    "createdAtZ" timestamptz DEFAULT now(),
-    "updatedAtZ" timestamptz DEFAULT now(),
-    PRIMARY KEY (workflow_name, run_id)
-);
-CREATE INDEX mastra_workflow_runs_status_idx ON agent.mastra_workflow_runs(workflow_name, status, "createdAt" DESC);
-CREATE INDEX mastra_workflow_runs_thread_idx ON agent.mastra_workflow_runs("threadId");
-
-CREATE TABLE agent.mastra_workflow_run_entries (
-    workflow_name text NOT NULL,
-    run_id text NOT NULL,
-    seq integer NOT NULL,
-    kind text NOT NULL,
-    step_id text,
-    payload jsonb,
-    first_seq integer,
-    PRIMARY KEY (workflow_name, run_id, seq)
-);
-CREATE INDEX mastra_workflow_run_entries_step_idx ON agent.mastra_workflow_run_entries(workflow_name, run_id, kind, step_id, seq);
-CREATE INDEX mastra_workflow_run_entries_state_base_idx ON agent.mastra_workflow_run_entries((payload ->> 'workflowName'), (payload ->> 'runId')) WHERE kind = 'state-base';
-
-CREATE TABLE agent.mastra_workflow_run_owners (
-    "runId" text PRIMARY KEY,
-    generation bigint NOT NULL,
-    "ownerId" text NOT NULL,
-    "leaseExpiresAt" bigint,
-    "updatedAt" bigint NOT NULL
-);
-
-REVOKE ALL ON agent.mastra_threads, agent.mastra_messages, agent.mastra_resources, agent.mastra_workflow_snapshot,
-    agent.mastra_workflow_runs, agent.mastra_workflow_run_entries, agent.mastra_workflow_run_owners FROM PUBLIC;
 GRANT USAGE ON SCHEMA agent TO glowloom_agent;
-GRANT SELECT, INSERT, UPDATE, DELETE ON agent.mastra_threads, agent.mastra_messages, agent.mastra_resources,
-    agent.mastra_workflow_snapshot, agent.mastra_workflow_runs, agent.mastra_workflow_run_entries,
-    agent.mastra_workflow_run_owners TO glowloom_agent;
 
 -- Agent service control metadata (managed by Kysely).
 CREATE TABLE agent.service_sessions (
@@ -7388,6 +7294,55 @@ REVOKE ALL ON agent.service_sessions, agent.service_runs, agent.service_run_even
 GRANT SELECT, INSERT, UPDATE ON agent.service_sessions, agent.service_runs, agent.service_control_inbox TO glowloom_agent;
 GRANT SELECT, INSERT ON agent.service_run_events, agent.service_public_messages TO glowloom_agent;
 
+-- Context engineering persistence: interval compaction summaries, explicit preferences, and per-run context manifests.
+CREATE TABLE agent.context_summaries (
+    id uuid PRIMARY KEY,
+    session_id uuid NOT NULL REFERENCES agent.service_sessions(id) ON DELETE CASCADE,
+    actor_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    from_seq bigint NOT NULL CHECK (from_seq > 0),
+    through_seq bigint NOT NULL CHECK (through_seq >= from_seq),
+    input_digest text NOT NULL CHECK (input_digest ~ '^[a-f0-9]{64}$'),
+    summary_json jsonb NOT NULL CHECK (jsonb_typeof(summary_json) = 'object'),
+    evidence_refs jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(evidence_refs) = 'array'),
+    model_key text NOT NULL,
+    prompt_digest text NOT NULL CHECK (prompt_digest ~ '^[a-f0-9]{64}$'),
+    invalidated_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (session_id, from_seq, through_seq, input_digest)
+);
+CREATE INDEX context_summaries_active_idx ON agent.context_summaries(session_id, through_seq DESC) WHERE invalidated_at IS NULL;
+
+CREATE TABLE agent.user_preferences (
+    id uuid PRIMARY KEY,
+    actor_id uuid NOT NULL,
+    org_id uuid NOT NULL,
+    project_id uuid,
+    scope text NOT NULL CHECK (scope IN ('actor', 'project')),
+    pref_key text NOT NULL,
+    pref_value text NOT NULL,
+    source_run_id uuid REFERENCES agent.service_runs(id) ON DELETE SET NULL,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    deleted_at timestamptz,
+    CHECK ((scope = 'actor' AND project_id IS NULL) OR (scope = 'project' AND project_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX user_preferences_active_actor_idx ON agent.user_preferences(actor_id, org_id, pref_key) WHERE scope = 'actor' AND deleted_at IS NULL;
+CREATE UNIQUE INDEX user_preferences_active_project_idx ON agent.user_preferences(actor_id, org_id, project_id, pref_key) WHERE scope = 'project' AND deleted_at IS NULL;
+
+CREATE TABLE agent.context_manifests (
+    run_id uuid PRIMARY KEY REFERENCES agent.service_runs(id) ON DELETE CASCADE,
+    session_id uuid NOT NULL REFERENCES agent.service_sessions(id) ON DELETE CASCADE,
+    model_key text NOT NULL,
+    reasoning_effort text NOT NULL DEFAULT 'none' CHECK (reasoning_effort IN ('none', 'low', 'medium', 'high')),
+    token_budget jsonb NOT NULL CHECK (jsonb_typeof(token_budget) = 'object'),
+    manifest jsonb NOT NULL CHECK (jsonb_typeof(manifest) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+REVOKE ALL ON agent.context_summaries, agent.user_preferences, agent.context_manifests FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON agent.context_summaries, agent.user_preferences TO glowloom_agent;
+GRANT SELECT, INSERT ON agent.context_manifests TO glowloom_agent;
+
 -- Agent business authorization.
 CREATE SCHEMA agent_business;
 CREATE TABLE agent_business.run_authorization (
@@ -7477,7 +7432,13 @@ DO $$ BEGIN
 END $$;
 -- Durable import identity is separate from immutable resource identity.
 ALTER TABLE agent_business.skill_version ADD COLUMN request_id uuid;
+ALTER TABLE agent_business.skill_version ADD COLUMN source_kind text NOT NULL DEFAULT 'private' CHECK (source_kind IN ('builtin', 'marketplace', 'team', 'project', 'private'));
+ALTER TABLE agent_business.skill_version ADD COLUMN project_id uuid;
+ALTER TABLE agent_business.skill_version ADD COLUMN metadata jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(metadata) = 'object');
+ALTER TABLE agent_business.skill_version ADD COLUMN published_at timestamptz;
+ALTER TABLE agent_business.skill_version ADD COLUMN revoked_at timestamptz;
 CREATE UNIQUE INDEX agent_business_skill_import_request ON agent_business.skill_version(owner_actor_id,org_id,scope_id,request_id);
+CREATE INDEX agent_business_skill_catalog_idx ON agent_business.skill_version(source_kind, enabled, name) WHERE revoked_at IS NULL;
 -- Immutable authorized Skill pins are business scope, not Harness execution state.
 ALTER TABLE agent_business.run_authorization ADD COLUMN skill_pins jsonb NOT NULL DEFAULT '[]';
 -- Go freezes the admitted model selection independently of Node's manifest.

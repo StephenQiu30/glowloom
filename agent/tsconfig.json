@@ -8,6 +8,8 @@
     "exactOptionalPropertyTypes": true,
     "noEmitOnError": true,
     "verbatimModuleSyntax": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
     "skipLibCheck": true,
     "types": ["node"],
     "sourceMap": true

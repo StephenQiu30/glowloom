@@ -4,7 +4,7 @@ package glowloom.agent;
 
 option go_package = "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent;agentpb";
 
-// AgentRuntime exposes the independent Mastra Agent runtime to the Go monolith over strongly-typed gRPC.
+// AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC.
 service AgentRuntime {
   rpc CreateSession(CreateSessionRequest) returns (SessionPayloadResponse);
   rpc ListSessions(ListSessionsRequest) returns (SessionPayloadResponse);
@@ -26,13 +26,21 @@ service AgentRuntime {
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
 }
 
-// AgentBusiness exposes Go monolith authorization, budget, usage settlement, and project digest callbacks.
+// AgentBusiness exposes Go monolith authorization, budget, usage settlement,
+// approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 service AgentBusiness {
   rpc AuthorizeRun(AuthorizeRunRequest) returns (AuthorizeRunResponse);
   rpc ReserveBudget(ReserveBudgetRequest) returns (ReserveBudgetResponse);
   rpc ReportUsage(ReportUsageRequest) returns (ReportUsageResponse);
   rpc GetProjectDigest(GetProjectDigestRequest) returns (GetProjectDigestResponse);
   rpc RecordApprovalAudit(RecordApprovalAuditRequest) returns (RecordApprovalAuditResponse);
+  rpc GetRunDecisions(GetRunDecisionsRequest) returns (GetRunDecisionsResponse);
+  rpc IssueExecutionGrant(IssueExecutionGrantRequest) returns (ExecutionGrantResponse);
+  rpc MarkRunQuiesced(MarkRunQuiescedRequest) returns (ExecutionGrantResponse);
+  rpc ExecuteBusinessTool(ExecuteBusinessToolRequest) returns (CallReceiptResponse);
+  rpc GetCallReceipt(GetCallReceiptRequest) returns (CallReceiptResponse);
+  rpc ListProjectSkills(ListProjectSkillsRequest) returns (ListProjectSkillsResponse);
+  rpc LoadSkillBundle(LoadSkillBundleRequest) returns (LoadSkillBundleResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
 }
 
@@ -83,6 +91,12 @@ message BuiltinSkill {
   string version = 6;
   string preview_image = 7;
   string generation_kind = 8;
+  string scope = 9;
+  string delivery_kind = 10;
+  repeated string entries = 11;
+  string role = 12;
+  string reasoning_effort = 13;
+  string source_kind = 14;
 }
 
 message ListBuiltinSkillsResponse {
@@ -218,6 +232,7 @@ message ReportUsageRequest {
   int64 output_tokens = 6;
   int64 cache_read_tokens = 7;
   int64 cache_write_tokens = 8;
+  int64 reasoning_tokens = 9;
 }
 
 message ReportUsageResponse {
@@ -247,6 +262,136 @@ message RecordApprovalAuditRequest {
 
 message RecordApprovalAuditResponse {
   bool recorded = 1;
+}
+
+message GetRunDecisionsRequest {
+  string root_run_id = 1;
+}
+
+message CurrentDecision {
+  string decision_id = 1;
+  string root_run_id = 2;
+  string action = 3;
+  int64 authorization_revision = 4;
+  string proposal_id = 5;
+  string candidate_hash = 6;
+}
+
+message GetRunDecisionsResponse {
+  string root_run_id = 1;
+  string submission_id = 2;
+  int64 authorization_revision = 3;
+  int64 owner_epoch = 4;
+  bool barrier = 5;
+  bool terminal = 6;
+  CurrentDecision current = 7;
+}
+
+message IssueExecutionGrantRequest {
+  string root_run_id = 1;
+  string submission_id = 2;
+  int64 owner_epoch = 3;
+  int64 authorization_revision = 4;
+  string lease_until = 5;
+}
+
+message MarkRunQuiescedRequest {
+  string root_run_id = 1;
+  string receipt_id = 2;
+  string decision_id = 3;
+  int64 authorization_revision = 4;
+  int64 owner_epoch = 5;
+  string continuation_id = 6;
+  string lease_until = 7;
+}
+
+message ExecutionGrantResponse {
+  string root_run_id = 1;
+  string submission_id = 2;
+  string grant_id = 3;
+  int64 authorization_revision = 4;
+  int64 owner_epoch = 5;
+  string expires_at = 6;
+}
+
+message BusinessCallMetadata {
+  string task_id = 1;
+  string checkpoint_id = 2;
+  int64 attempt = 3;
+  string call_id = 4;
+  string contract_version = 5;
+  string input_hash = 6;
+}
+
+message ExecuteBusinessToolRequest {
+  string tool_name = 1;
+  ExecutionGrantResponse grant = 2;
+  BusinessCallMetadata call = 3;
+  bytes input_json = 4;
+  int64 max_micros = 5;
+}
+
+message GetCallReceiptRequest {
+  string root_run_id = 1;
+  string call_id = 2;
+  string submission_id = 3;
+  string task_id = 4;
+  string checkpoint_id = 5;
+  int64 attempt = 6;
+  string contract_version = 7;
+  string input_hash = 8;
+}
+
+message CallReceiptResponse {
+  bool found = 1;
+  string root_run_id = 2;
+  string submission_id = 3;
+  string name = 4;
+  string kind = 5;
+  string status = 6;
+  bytes result_json = 7;
+  BusinessCallMetadata call = 8;
+}
+
+message ListProjectSkillsRequest {
+  Identity identity = 1;
+  string entry = 2;
+}
+
+message ProjectSkillEntry {
+  string skill_id = 1;
+  string name = 2;
+  string title = 3;
+  string description = 4;
+  string version = 5;
+  string resource_hash = 6;
+  string source_kind = 7;
+  bool enabled = 8;
+  bytes metadata_json = 9;
+}
+
+message ListProjectSkillsResponse {
+  repeated ProjectSkillEntry skills = 1;
+}
+
+message LoadSkillBundleRequest {
+  Identity identity = 1;
+  string root_run_id = 2;
+  string submission_id = 3;
+  string lease_until = 4;
+  string skill_id = 5;
+  string version = 6;
+  string resource_hash = 7;
+}
+
+message LoadSkillBundleResponse {
+  string skill_id = 1;
+  string version = 2;
+  string resource_hash = 3;
+  string name = 4;
+  string description = 5;
+  bytes content = 6;
+  map<string, bytes> resources = 7;
 }
 
 message HealthRequest {}

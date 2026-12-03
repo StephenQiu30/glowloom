@@ -40,7 +40,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// AgentRuntime exposes the independent Mastra Agent runtime to the Go monolith over strongly-typed gRPC.
+// AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC.
 type AgentRuntimeClient interface {
 	CreateSession(ctx context.Context, in *CreateSessionRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
 	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*SessionPayloadResponse, error)
@@ -230,7 +230,7 @@ func (c *agentRuntimeClient) CheckHealth(ctx context.Context, in *HealthRequest,
 // All implementations must embed UnimplementedAgentRuntimeServer
 // for forward compatibility.
 //
-// AgentRuntime exposes the independent Mastra Agent runtime to the Go monolith over strongly-typed gRPC.
+// AgentRuntime exposes the NestJS + Pi Agent runtime to the Go monolith over strongly-typed gRPC.
 type AgentRuntimeServer interface {
 	CreateSession(context.Context, *CreateSessionRequest) (*SessionPayloadResponse, error)
 	ListSessions(context.Context, *ListSessionsRequest) (*SessionPayloadResponse, error)
@@ -666,6 +666,13 @@ const (
 	AgentBusiness_ReportUsage_FullMethodName         = "/glowloom.agent.AgentBusiness/ReportUsage"
 	AgentBusiness_GetProjectDigest_FullMethodName    = "/glowloom.agent.AgentBusiness/GetProjectDigest"
 	AgentBusiness_RecordApprovalAudit_FullMethodName = "/glowloom.agent.AgentBusiness/RecordApprovalAudit"
+	AgentBusiness_GetRunDecisions_FullMethodName     = "/glowloom.agent.AgentBusiness/GetRunDecisions"
+	AgentBusiness_IssueExecutionGrant_FullMethodName = "/glowloom.agent.AgentBusiness/IssueExecutionGrant"
+	AgentBusiness_MarkRunQuiesced_FullMethodName     = "/glowloom.agent.AgentBusiness/MarkRunQuiesced"
+	AgentBusiness_ExecuteBusinessTool_FullMethodName = "/glowloom.agent.AgentBusiness/ExecuteBusinessTool"
+	AgentBusiness_GetCallReceipt_FullMethodName      = "/glowloom.agent.AgentBusiness/GetCallReceipt"
+	AgentBusiness_ListProjectSkills_FullMethodName   = "/glowloom.agent.AgentBusiness/ListProjectSkills"
+	AgentBusiness_LoadSkillBundle_FullMethodName     = "/glowloom.agent.AgentBusiness/LoadSkillBundle"
 	AgentBusiness_CheckHealth_FullMethodName         = "/glowloom.agent.AgentBusiness/CheckHealth"
 )
 
@@ -673,13 +680,21 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// AgentBusiness exposes Go monolith authorization, budget, usage settlement, and project digest callbacks.
+// AgentBusiness exposes Go monolith authorization, budget, usage settlement,
+// approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 type AgentBusinessClient interface {
 	AuthorizeRun(ctx context.Context, in *AuthorizeRunRequest, opts ...grpc.CallOption) (*AuthorizeRunResponse, error)
 	ReserveBudget(ctx context.Context, in *ReserveBudgetRequest, opts ...grpc.CallOption) (*ReserveBudgetResponse, error)
 	ReportUsage(ctx context.Context, in *ReportUsageRequest, opts ...grpc.CallOption) (*ReportUsageResponse, error)
 	GetProjectDigest(ctx context.Context, in *GetProjectDigestRequest, opts ...grpc.CallOption) (*GetProjectDigestResponse, error)
 	RecordApprovalAudit(ctx context.Context, in *RecordApprovalAuditRequest, opts ...grpc.CallOption) (*RecordApprovalAuditResponse, error)
+	GetRunDecisions(ctx context.Context, in *GetRunDecisionsRequest, opts ...grpc.CallOption) (*GetRunDecisionsResponse, error)
+	IssueExecutionGrant(ctx context.Context, in *IssueExecutionGrantRequest, opts ...grpc.CallOption) (*ExecutionGrantResponse, error)
+	MarkRunQuiesced(ctx context.Context, in *MarkRunQuiescedRequest, opts ...grpc.CallOption) (*ExecutionGrantResponse, error)
+	ExecuteBusinessTool(ctx context.Context, in *ExecuteBusinessToolRequest, opts ...grpc.CallOption) (*CallReceiptResponse, error)
+	GetCallReceipt(ctx context.Context, in *GetCallReceiptRequest, opts ...grpc.CallOption) (*CallReceiptResponse, error)
+	ListProjectSkills(ctx context.Context, in *ListProjectSkillsRequest, opts ...grpc.CallOption) (*ListProjectSkillsResponse, error)
+	LoadSkillBundle(ctx context.Context, in *LoadSkillBundleRequest, opts ...grpc.CallOption) (*LoadSkillBundleResponse, error)
 	CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 }
 
@@ -741,6 +756,76 @@ func (c *agentBusinessClient) RecordApprovalAudit(ctx context.Context, in *Recor
 	return out, nil
 }
 
+func (c *agentBusinessClient) GetRunDecisions(ctx context.Context, in *GetRunDecisionsRequest, opts ...grpc.CallOption) (*GetRunDecisionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRunDecisionsResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_GetRunDecisions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) IssueExecutionGrant(ctx context.Context, in *IssueExecutionGrantRequest, opts ...grpc.CallOption) (*ExecutionGrantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecutionGrantResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_IssueExecutionGrant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) MarkRunQuiesced(ctx context.Context, in *MarkRunQuiescedRequest, opts ...grpc.CallOption) (*ExecutionGrantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExecutionGrantResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_MarkRunQuiesced_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) ExecuteBusinessTool(ctx context.Context, in *ExecuteBusinessToolRequest, opts ...grpc.CallOption) (*CallReceiptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CallReceiptResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_ExecuteBusinessTool_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) GetCallReceipt(ctx context.Context, in *GetCallReceiptRequest, opts ...grpc.CallOption) (*CallReceiptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CallReceiptResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_GetCallReceipt_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) ListProjectSkills(ctx context.Context, in *ListProjectSkillsRequest, opts ...grpc.CallOption) (*ListProjectSkillsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListProjectSkillsResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_ListProjectSkills_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentBusinessClient) LoadSkillBundle(ctx context.Context, in *LoadSkillBundleRequest, opts ...grpc.CallOption) (*LoadSkillBundleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(LoadSkillBundleResponse)
+	err := c.cc.Invoke(ctx, AgentBusiness_LoadSkillBundle_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *agentBusinessClient) CheckHealth(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
@@ -755,13 +840,21 @@ func (c *agentBusinessClient) CheckHealth(ctx context.Context, in *HealthRequest
 // All implementations must embed UnimplementedAgentBusinessServer
 // for forward compatibility.
 //
-// AgentBusiness exposes Go monolith authorization, budget, usage settlement, and project digest callbacks.
+// AgentBusiness exposes Go monolith authorization, budget, usage settlement,
+// approval/grant receipts, skill catalog, and project digest callbacks over gRPC.
 type AgentBusinessServer interface {
 	AuthorizeRun(context.Context, *AuthorizeRunRequest) (*AuthorizeRunResponse, error)
 	ReserveBudget(context.Context, *ReserveBudgetRequest) (*ReserveBudgetResponse, error)
 	ReportUsage(context.Context, *ReportUsageRequest) (*ReportUsageResponse, error)
 	GetProjectDigest(context.Context, *GetProjectDigestRequest) (*GetProjectDigestResponse, error)
 	RecordApprovalAudit(context.Context, *RecordApprovalAuditRequest) (*RecordApprovalAuditResponse, error)
+	GetRunDecisions(context.Context, *GetRunDecisionsRequest) (*GetRunDecisionsResponse, error)
+	IssueExecutionGrant(context.Context, *IssueExecutionGrantRequest) (*ExecutionGrantResponse, error)
+	MarkRunQuiesced(context.Context, *MarkRunQuiescedRequest) (*ExecutionGrantResponse, error)
+	ExecuteBusinessTool(context.Context, *ExecuteBusinessToolRequest) (*CallReceiptResponse, error)
+	GetCallReceipt(context.Context, *GetCallReceiptRequest) (*CallReceiptResponse, error)
+	ListProjectSkills(context.Context, *ListProjectSkillsRequest) (*ListProjectSkillsResponse, error)
+	LoadSkillBundle(context.Context, *LoadSkillBundleRequest) (*LoadSkillBundleResponse, error)
 	CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error)
 	mustEmbedUnimplementedAgentBusinessServer()
 }
@@ -787,6 +880,27 @@ func (UnimplementedAgentBusinessServer) GetProjectDigest(context.Context, *GetPr
 }
 func (UnimplementedAgentBusinessServer) RecordApprovalAudit(context.Context, *RecordApprovalAuditRequest) (*RecordApprovalAuditResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RecordApprovalAudit not implemented")
+}
+func (UnimplementedAgentBusinessServer) GetRunDecisions(context.Context, *GetRunDecisionsRequest) (*GetRunDecisionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRunDecisions not implemented")
+}
+func (UnimplementedAgentBusinessServer) IssueExecutionGrant(context.Context, *IssueExecutionGrantRequest) (*ExecutionGrantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method IssueExecutionGrant not implemented")
+}
+func (UnimplementedAgentBusinessServer) MarkRunQuiesced(context.Context, *MarkRunQuiescedRequest) (*ExecutionGrantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MarkRunQuiesced not implemented")
+}
+func (UnimplementedAgentBusinessServer) ExecuteBusinessTool(context.Context, *ExecuteBusinessToolRequest) (*CallReceiptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExecuteBusinessTool not implemented")
+}
+func (UnimplementedAgentBusinessServer) GetCallReceipt(context.Context, *GetCallReceiptRequest) (*CallReceiptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetCallReceipt not implemented")
+}
+func (UnimplementedAgentBusinessServer) ListProjectSkills(context.Context, *ListProjectSkillsRequest) (*ListProjectSkillsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListProjectSkills not implemented")
+}
+func (UnimplementedAgentBusinessServer) LoadSkillBundle(context.Context, *LoadSkillBundleRequest) (*LoadSkillBundleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method LoadSkillBundle not implemented")
 }
 func (UnimplementedAgentBusinessServer) CheckHealth(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckHealth not implemented")
@@ -902,6 +1016,132 @@ func _AgentBusiness_RecordApprovalAudit_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentBusiness_GetRunDecisions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRunDecisionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).GetRunDecisions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_GetRunDecisions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).GetRunDecisions(ctx, req.(*GetRunDecisionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_IssueExecutionGrant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IssueExecutionGrantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).IssueExecutionGrant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_IssueExecutionGrant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).IssueExecutionGrant(ctx, req.(*IssueExecutionGrantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_MarkRunQuiesced_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MarkRunQuiescedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).MarkRunQuiesced(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_MarkRunQuiesced_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).MarkRunQuiesced(ctx, req.(*MarkRunQuiescedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_ExecuteBusinessTool_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExecuteBusinessToolRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).ExecuteBusinessTool(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_ExecuteBusinessTool_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).ExecuteBusinessTool(ctx, req.(*ExecuteBusinessToolRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_GetCallReceipt_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCallReceiptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).GetCallReceipt(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_GetCallReceipt_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).GetCallReceipt(ctx, req.(*GetCallReceiptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_ListProjectSkills_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListProjectSkillsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).ListProjectSkills(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_ListProjectSkills_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).ListProjectSkills(ctx, req.(*ListProjectSkillsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentBusiness_LoadSkillBundle_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LoadSkillBundleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentBusinessServer).LoadSkillBundle(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentBusiness_LoadSkillBundle_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentBusinessServer).LoadSkillBundle(ctx, req.(*LoadSkillBundleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AgentBusiness_CheckHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
 	if err := dec(in); err != nil {
@@ -946,6 +1186,34 @@ var AgentBusiness_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RecordApprovalAudit",
 			Handler:    _AgentBusiness_RecordApprovalAudit_Handler,
+		},
+		{
+			MethodName: "GetRunDecisions",
+			Handler:    _AgentBusiness_GetRunDecisions_Handler,
+		},
+		{
+			MethodName: "IssueExecutionGrant",
+			Handler:    _AgentBusiness_IssueExecutionGrant_Handler,
+		},
+		{
+			MethodName: "MarkRunQuiesced",
+			Handler:    _AgentBusiness_MarkRunQuiesced_Handler,
+		},
+		{
+			MethodName: "ExecuteBusinessTool",
+			Handler:    _AgentBusiness_ExecuteBusinessTool_Handler,
+		},
+		{
+			MethodName: "GetCallReceipt",
+			Handler:    _AgentBusiness_GetCallReceipt_Handler,
+		},
+		{
+			MethodName: "ListProjectSkills",
+			Handler:    _AgentBusiness_ListProjectSkills_Handler,
+		},
+		{
+			MethodName: "LoadSkillBundle",
+			Handler:    _AgentBusiness_LoadSkillBundle_Handler,
 		},
 		{
 			MethodName: "CheckHealth",

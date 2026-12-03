@@ -4,6 +4,7 @@ coverage/
 # pnpm owns this file's quoting. Formatting it here is rewritten on the next install.
 pnpm-lock.yaml
 src/database/generated/
+src/generated/
 .vitest/
 
 # Upstream Skill suites retain their source bytes and license notices.

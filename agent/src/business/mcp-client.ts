@@ -1,4 +1,6 @@
-import { MCPClient } from '@mastra/mcp';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { jsonSchema } from 'ai';
 import type { RunIdentityHeaders } from './gateway-provider.js';
 
 export interface BusinessMcpConfig {
@@ -7,10 +9,141 @@ export interface BusinessMcpConfig {
   timeoutMs?: number;
 }
 
+export interface McpExecutableTool {
+  description?: string;
+  inputSchema: ReturnType<typeof jsonSchema>;
+  mcp: {
+    annotations?: Record<string, unknown>;
+    _meta?: Record<string, unknown>;
+  };
+  execute(
+    input: unknown,
+    context?: { toolCallId?: string; abortSignal?: AbortSignal },
+  ): Promise<unknown>;
+}
+
+export interface McpServerTarget {
+  url: URL;
+  requestInit?: RequestInit;
+}
+
+export interface McpClientOptions {
+  id: string;
+  timeout?: number;
+  servers: Record<string, McpServerTarget>;
+}
+
+/**
+ * Official `@modelcontextprotocol/sdk` Streamable HTTP client wrapper.
+ * Supports multi-server namespacing, cursor pagination, structuredContent,
+ * AbortSignal propagation, and clean connection teardown.
+ */
+export class OfficialMcpClient {
+  private readonly connections = new Map<
+    string,
+    { client: Client; transport: StreamableHTTPClientTransport }
+  >();
+  private readonly timeoutMs: number;
+
+  constructor(private readonly options: McpClientOptions) {
+    this.timeoutMs = options.timeout ?? 15_000;
+  }
+
+  private async connectServer(serverId: string, target: McpServerTarget) {
+    const existing = this.connections.get(serverId);
+    if (existing) return existing.client;
+
+    const client = new Client(
+      { name: this.options.id, version: '2.0.0' },
+      { capabilities: {} },
+    );
+    const transport = new StreamableHTTPClientTransport(target.url, {
+      ...(target.requestInit ? { requestInit: target.requestInit } : {}),
+    });
+    await client.connect(transport);
+    this.connections.set(serverId, { client, transport });
+    return client;
+  }
+
+  async listTools(): Promise<Record<string, McpExecutableTool>> {
+    const allTools: Record<string, McpExecutableTool> = Object.create(null);
+
+    await Promise.all(
+      Object.entries(this.options.servers).map(async ([serverId, target]) => {
+        const client = await this.connectServer(serverId, target);
+        let cursor: string | undefined;
+        do {
+          const page = await client.listTools(cursor ? { cursor } : undefined, {
+            timeout: this.timeoutMs,
+          });
+          for (const tool of page.tools) {
+            const key = `${serverId}_${tool.name}`;
+            const rawSchema =
+              tool.inputSchema && typeof tool.inputSchema === 'object'
+                ? tool.inputSchema
+                : { type: 'object', properties: {} };
+            allTools[key] = {
+              ...(tool.description ? { description: tool.description } : {}),
+              inputSchema: jsonSchema(
+                rawSchema as Parameters<typeof jsonSchema>[0],
+              ),
+              mcp: {
+                ...(tool.annotations
+                  ? {
+                      annotations: tool.annotations as unknown as Record<
+                        string,
+                        unknown
+                      >,
+                    }
+                  : {}),
+                ...(tool._meta
+                  ? { _meta: tool._meta as Record<string, unknown> }
+                  : {}),
+              },
+              execute: async (input, context) => {
+                const args =
+                  input && typeof input === 'object' && !Array.isArray(input)
+                    ? (input as Record<string, unknown>)
+                    : {};
+                return client.callTool(
+                  { name: tool.name, arguments: args },
+                  undefined,
+                  {
+                    timeout: this.timeoutMs,
+                    ...(context?.abortSignal
+                      ? { signal: context.abortSignal }
+                      : {}),
+                  },
+                );
+              },
+            };
+          }
+          cursor = page.nextCursor;
+        } while (cursor);
+      }),
+    );
+
+    return allTools;
+  }
+
+  async disconnect(): Promise<void> {
+    const entries = [...this.connections.values()];
+    this.connections.clear();
+    await Promise.allSettled(
+      entries.map(async ({ client, transport }) => {
+        await client.close().catch(() => undefined);
+        await transport.close().catch(() => undefined);
+      }),
+    );
+  }
+}
+
+export type MCPClient = OfficialMcpClient;
+
 export function createBusinessMcpClient(
   config: BusinessMcpConfig,
   identity: RunIdentityHeaders,
-): MCPClient {
+): OfficialMcpClient {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${config.businessToken}`,
     'X-Agent-Audience': 'agent-business',
@@ -26,7 +159,7 @@ export function createBusinessMcpClient(
     headers.traceparent = identity.traceparent;
   }
 
-  return new MCPClient({
+  return new OfficialMcpClient({
     id: `glowloom-business-mcp-${identity.runId ?? identity.projectId}`,
     timeout: config.timeoutMs ?? 15_000,
     servers: {

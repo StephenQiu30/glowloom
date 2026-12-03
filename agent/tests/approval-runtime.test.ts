@@ -350,7 +350,6 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
         ),
       });
       const agentTeam = createAgentTeam({
-        storage: storage.mastraStore,
         gatewayConfig: config,
         skills,
 

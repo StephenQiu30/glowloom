@@ -158,7 +158,6 @@ afterAll(async () => {
     store = new SessionStore(db.db);
     const eventBus = new InMemoryEventBus();
     const team = createAgentTeam({
-      storage: db.mastraStore,
       gatewayConfig: gateway,
       prompts: new PromptRegistry(undefined, logger),
       skills,
@@ -330,27 +329,12 @@ afterAll(async () => {
         content: expect.stringContaining(firstOutput),
       }),
     );
-    const workflows = await db.mastraStore.getStore('workflows');
-    const snapshot = await workflows?.loadWorkflowSnapshot({
-      runId,
-      workflowName: 'canvas-skill-workflow',
-    });
-    expect(snapshot?.status).toBe('success');
-    const nativeSteps = Object.values(snapshot?.context ?? {});
-    expect(nativeSteps).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          status: 'success',
-          output: expect.objectContaining({ nodeId, text: firstOutput }),
-        }),
-        expect.objectContaining({
-          status: 'success',
-          output: expect.objectContaining({
-            nodeId: followupNodeId,
-            text: secondOutput,
-          }),
-        }),
-      ]),
+    const messages = await service.listMessages(identity, runId);
+    expect(messages.items.some((m) => m.content.includes(firstOutput))).toBe(
+      true,
+    );
+    expect(messages.items.some((m) => m.content.includes(secondOutput))).toBe(
+      true,
     );
     const beforeReplay = await service.getRun(identity, runId);
     expect((await service.startRun(start)).root_run_id).toBe(runId);

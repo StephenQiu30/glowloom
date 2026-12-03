@@ -1,4 +1,3 @@
-import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 
 const proposalInputSchema = z.object({
@@ -7,14 +6,6 @@ const proposalInputSchema = z.object({
   goal: z.string(),
   estimatedCostMicros: z.number().int().nonnegative().default(0),
   requiresApproval: z.boolean().default(true),
-});
-
-const proposalOutputSchema = z.object({
-  runId: z.string(),
-  projectId: z.string(),
-  proposalSummary: z.string(),
-  estimatedCostMicros: z.number().int().nonnegative(),
-  requiresApproval: z.boolean(),
 });
 
 const approvalSuspendSchema = z.object({
@@ -37,71 +28,88 @@ const deliveryOutputSchema = z.object({
   summary: z.string(),
 });
 
-const prepareProposalStep = createStep({
-  id: 'prepare-proposal',
-  description: 'Assemble creative production proposal and cost estimate',
-  inputSchema: proposalInputSchema,
-  outputSchema: proposalOutputSchema,
-  execute: async ({ inputData }) => ({
-    runId: inputData.runId,
-    projectId: inputData.projectId,
-    proposalSummary: `Production proposal for: ${inputData.goal}`,
-    estimatedCostMicros: inputData.estimatedCostMicros,
-    requiresApproval: inputData.requiresApproval,
-  }),
-});
-
-const approvalGateStep = createStep({
-  id: 'approval-gate',
-  description:
-    'Suspend workflow for creator approval before billable execution',
-  inputSchema: proposalOutputSchema,
-  outputSchema: deliveryOutputSchema,
-  suspendSchema: approvalSuspendSchema,
-  resumeSchema: approvalResumeSchema,
-  execute: async ({ inputData, resumeData, suspend }) => {
-    if (!inputData.requiresApproval) {
-      return {
-        runId: inputData.runId,
-        status: 'completed' as const,
-        summary: `Auto-executed: ${inputData.proposalSummary}`,
-      };
+export type CreativeDeliveryOutcome =
+  | {
+      status: 'suspended';
+      suspendPayload: z.infer<typeof approvalSuspendSchema>;
     }
+  | {
+      status: 'success';
+      result: z.infer<typeof deliveryOutputSchema>;
+    };
 
-    if (!resumeData) {
-      return await suspend({
-        runId: inputData.runId,
-        proposalSummary: inputData.proposalSummary,
-        estimatedCostMicros: inputData.estimatedCostMicros,
-        reason: 'creator_approval_required',
-      });
-    }
-
-    if (!resumeData.approved) {
-      return {
-        runId: inputData.runId,
-        status: 'rejected' as const,
-        decisionId: resumeData.decisionId,
-        summary: resumeData.reviewerNote ?? 'Rejected by creator',
-      };
-    }
+export const creativeDeliveryWorkflow = {
+  id: 'creative-delivery-workflow' as const,
+  async createRun() {
+    let proposal:
+      | {
+          runId: string;
+          projectId: string;
+          proposalSummary: string;
+          estimatedCostMicros: number;
+          requiresApproval: boolean;
+        }
+      | undefined;
 
     return {
-      runId: inputData.runId,
-      status: 'completed' as const,
-      decisionId: resumeData.decisionId,
-      summary: `Approved and executed: ${inputData.proposalSummary}`,
+      async start(params: {
+        inputData: z.input<typeof proposalInputSchema>;
+      }): Promise<CreativeDeliveryOutcome> {
+        const input = proposalInputSchema.parse(params.inputData);
+        proposal = {
+          runId: input.runId,
+          projectId: input.projectId,
+          proposalSummary: `Production proposal for: ${input.goal}`,
+          estimatedCostMicros: input.estimatedCostMicros,
+          requiresApproval: input.requiresApproval,
+        };
+        if (!proposal.requiresApproval) {
+          return {
+            status: 'success',
+            result: deliveryOutputSchema.parse({
+              runId: proposal.runId,
+              status: 'completed',
+              summary: `Auto-executed: ${proposal.proposalSummary}`,
+            }),
+          };
+        }
+        return {
+          status: 'suspended',
+          suspendPayload: approvalSuspendSchema.parse({
+            runId: proposal.runId,
+            proposalSummary: proposal.proposalSummary,
+            estimatedCostMicros: proposal.estimatedCostMicros,
+            reason: 'creator_approval_required',
+          }),
+        };
+      },
+      async resume(params: {
+        step?: string;
+        resumeData: z.input<typeof approvalResumeSchema>;
+      }): Promise<CreativeDeliveryOutcome> {
+        if (!proposal) throw new Error('Workflow has not started');
+        const resume = approvalResumeSchema.parse(params.resumeData);
+        if (!resume.approved) {
+          return {
+            status: 'success',
+            result: deliveryOutputSchema.parse({
+              runId: proposal.runId,
+              status: 'rejected',
+              decisionId: resume.decisionId,
+              summary: resume.reviewerNote ?? 'Rejected by creator',
+            }),
+          };
+        }
+        return {
+          status: 'success',
+          result: deliveryOutputSchema.parse({
+            runId: proposal.runId,
+            status: 'completed',
+            decisionId: resume.decisionId,
+            summary: `Approved and executed: ${proposal.proposalSummary}`,
+          }),
+        };
+      },
     };
   },
-});
-
-export const creativeDeliveryWorkflow = createWorkflow({
-  id: 'creative-delivery-workflow',
-  description:
-    'Multi-stage creative delivery workflow with durable HITL approval suspend/resume',
-  inputSchema: proposalInputSchema,
-  outputSchema: deliveryOutputSchema,
-})
-  .then(prepareProposalStep)
-  .then(approvalGateStep)
-  .commit();
+};

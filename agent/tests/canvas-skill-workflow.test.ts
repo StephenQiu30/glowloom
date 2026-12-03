@@ -2,8 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { Mastra } from '@mastra/core';
-import { InMemoryStore } from '@mastra/core/storage';
 import { resourceDirectory } from '../src/config.js';
 import {
   canvasStageStepId,
@@ -134,7 +132,6 @@ describe('canvas Skill execution', () => {
         },
       ],
     };
-    const storage = new InMemoryStore();
     const workflow = createCanvasWorkflow(graph, async (node, inputs) => ({
       nodeId: node.id,
       title: node.title,
@@ -142,7 +139,6 @@ describe('canvas Skill execution', () => {
       skillDigest: 'a'.repeat(64),
     }));
     for (const node of graph.nodes) node.task = 'Edited after admission';
-    workflow.__registerMastra(new Mastra({ storage }));
     const runId = randomUUID();
     const run = await workflow.createRun({ runId });
     const result = await run.start({ inputData: { runId } });
@@ -204,7 +200,6 @@ describe('canvas Skill execution', () => {
           ...invalid,
         };
       });
-      workflow.__registerMastra(new Mastra({ storage: new InMemoryStore() }));
       const runId = randomUUID();
       const run = await workflow.createRun({ runId });
       const result = await run.start({ inputData: { runId } });

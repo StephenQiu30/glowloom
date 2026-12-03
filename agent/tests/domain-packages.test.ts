@@ -435,7 +435,6 @@ const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
       const logger = createAgentLogger('error');
       const skills = new SkillRegistry([globalRoot]);
       const team = createAgentTeam({
-        storage: db.mastraStore,
         gatewayConfig: gateway,
         skills,
         pipelines: new PipelineRegistry(),

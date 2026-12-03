@@ -93,7 +93,6 @@ async function start(): Promise<void> {
   dbBundle = createDatabaseBundle(config.dbDsn, config.poolMax);
   eventBus = createEventBus(config.redisUrl, logger);
   const agentTeam = createAgentTeam({
-    storage: dbBundle.mastraStore,
     gatewayConfig: {
       businessOrigin: config.businessOrigin,
       businessToken: config.businessToken,

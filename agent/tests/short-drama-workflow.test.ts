@@ -1,6 +1,4 @@
 import { resourceDirectory } from '../src/config.js';
-import { Mastra } from '@mastra/core';
-import { InMemoryStore } from '@mastra/core/storage';
 import {
   createDynamicPipelineWorkflow,
   PipelineRegistry,
@@ -11,19 +9,19 @@ import { createAgentLogger } from '../src/observability/logger.js';
 
 import { beforeAll, describe, expect, it } from '@jest/globals';
 
-describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegistry', () => {
+describe('Zero-hardcoding Data-Driven Pipeline Engine & Dynamic SkillRegistry', () => {
   const skills = new SkillRegistry([
     resourceDirectory('tests/fixtures/skills'),
   ]);
   const pipelines = new PipelineRegistry([
     resourceDirectory('tests/fixtures/pipelines'),
   ]);
-  let mastra: Mastra;
+  let dynamicPipelineWorkflow: ReturnType<typeof createDynamicPipelineWorkflow>;
 
   beforeAll(async () => {
     await skills.reload();
     await pipelines.reload();
-    const dynamicPipelineWorkflow = createDynamicPipelineWorkflow({
+    dynamicPipelineWorkflow = createDynamicPipelineWorkflow({
       pipelines,
       skills,
       prompts: new PromptRegistry(undefined, createAgentLogger('error')),
@@ -32,15 +30,10 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
         summary: stage.name,
       }),
     });
-    mastra = new Mastra({
-      storage: new InMemoryStore(),
-      workflows: { dynamicPipelineWorkflow },
-    });
   });
 
   it('executes declarative fixture-review-sequence.json across all 6 stages and 3 HITL approval gates', async () => {
-    const workflow = mastra.getWorkflow('dynamicPipelineWorkflow');
-    const run = await workflow.createRun();
+    const run = await dynamicPipelineWorkflow.createRun();
 
     const gate1 = await run.start({
       inputData: {
@@ -106,7 +99,7 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
         {
           id: 'score-bgm',
           name: 'Emotional BGM Scoring',
-          role: 'production',
+          role: 'production' as const,
           skill: 'bgm-emotion-scoring',
           maxReviewRounds: 1,
           approvalGate: {
@@ -118,8 +111,7 @@ describe('Zero-hardcoding Data-Driven Mastra Pipeline Engine & Dynamic SkillRegi
       ],
     };
 
-    const workflow = mastra.getWorkflow('dynamicPipelineWorkflow');
-    const run = await workflow.createRun();
+    const run = await dynamicPipelineWorkflow.createRun();
     let state = await run.start({
       inputData: {
         runId: 'dyn-run-custom-7',

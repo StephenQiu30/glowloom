@@ -19,6 +19,19 @@
 
 ## 3. 分阶段任务、顺序与交付物
 
+<a id="nestjs-v2-full-rebuild"></a>
+
+### T-AGV2-20 NestJS 11 + 官方 MCP + 强类型 gRPC 全量重构执行顺序（2026-12-03 确认）
+
+承接 2026-12-03 确认的全量目标架构（不保留旧 Mastra 与 `capabilities/` 兼容层，同步重构 `runtime.proto`、`schema.sql`、Go 内部接口与前端目录）：
+
+| 阶段 | 核心改动范围 | 退出条件与门禁 |
+| --- | --- | --- |
+| **Phase 1 · 契约、Schema 与 NestJS 骨架** | 清理 `backend/db/schema.sql` 中 `agent.mastra_*` 表，扩展 `agent_business.skill_version` 支持内置/市场/私有统一入库，新增 `agent.context_summaries`、`agent.user_preferences`、`agent.context_manifests`；升级 `runtime.proto` 为强类型双向 gRPC（`AgentRuntime` + `AiRuntimeGateway` + `AgentBusiness`），配置 `ts-proto (nestJs=true)` 生成 TS 契约；搭建 NestJS 11 + Fastify 5 + `nestjs-pino` + Zod + `OutboundHttpModule (undici)` 骨架与 AST 依赖门禁。 | `go test ./tests/db/...` 通过；`protoc` 双向生成 Go & TS 零报错；NestJS Hybrid 启动并通过健康探针与强类型 gRPC 握手测试。 |
+| **Phase 2 · 删除 `capabilities/` 与零硬编码动态 Skill** | 彻底移除 `agent/capabilities/` 与 `DomainRegistry`；将全部业务能力包收敛进标准 `.agents/skills/`（补充 `glowloom.*` frontmatter）；实现 Git 真源 → DB 运行时统一注册表 → Dev 本地热覆盖及离线幂等同步命令；实现 `SkillModule`（三阶段渐进加载）与 `DeliveryModule`（按 `glowloom.delivery` 策略路由，消除全部名称硬编码）。 | 前后端与 Agent 零 `capabilities` 引用；新增标准 Skill 无需改代码即可在目录发现并执行交付。 |
+| **Phase 3 · 拆解上帝类、官方 MCP、思考链与 Context 内核** | 彻底移除 Mastra 依赖，基于官方 `@modelcontextprotocol/sdk` 实现 `McpModule` 操控画布与项目取证；拆解 1,599 行 `service.ts` 与 1,793 行 `store.ts` 至 `session/`、`context/`、`tool-calling/`、`pi/`、`gateway/`、`reasoning/`；打通跨供应商思考链（同轮保真 `signature` + 流式 `assistant.reasoning.delta` + `kind='reasoning'` 脱敏持久化 + 跨轮剥离）与 `AsyncLocalStorage` 全链路 `traceparent`。 | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build` 与 Go `tests/agentboundary` 全部绿灯。 |
+| **Phase 4 · Temporal 统一编排与知识库计算面** | 画布 DAG、短剧多阶段编排与异步大剧本知识解析流水线全部迁入物理沙箱隔离的 `orchestration/temporal/workflows/`；按需接入 Agent 侧私有 `MilvusModule`（Skill 语义路由 / 长期记忆，与 Go `project_evidence` 物理隔离）。 | 隔离 Temporal + PostgreSQL 重放、故障注入、审批恢复与画布 MCP 联验全绿。 |
+
 <a id="agent-entry-validation"></a>
 
 ### T-AGV2-19 先验证三个入口的输入与回执

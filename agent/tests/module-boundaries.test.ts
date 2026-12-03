@@ -23,8 +23,17 @@ const allowedDependencies = new Map<string, readonly string[]>([
       'transport',
     ],
   ],
+  ['main.ts', ['app.module.ts', 'generated', 'modules', 'sessions']],
+  ['app.module.ts', ['infrastructure', 'modules']],
   ['config.ts', []],
-  ['business', []],
+  ['generated', []],
+  ['common', ['infrastructure', 'sessions', 'transport']],
+  ['infrastructure', []],
+  [
+    'modules',
+    ['business', 'common', 'generated', 'infrastructure', 'sessions'],
+  ],
+  ['business', ['infrastructure']],
   ['database', []],
   ['mastra', ['business', 'config.ts', 'database', 'observability', 'skills']],
   ['observability', ['config.ts']],
@@ -72,7 +81,7 @@ function findCycles(importsByFile: ReadonlyMap<string, readonly string[]>) {
   return cycles;
 }
 
-it('keeps Agent imports within the service and in the declared dependency direction', () => {
+it('keeps Agent imports within the service, enforces dependency direction, and isolates Temporal workflows from NestJS/IO', () => {
   const files = readdirSync(sourceRoot, { encoding: 'utf8', recursive: true })
     .filter((file) => file.endsWith('.ts'))
     .sort();
@@ -91,7 +100,21 @@ it('keeps Agent imports within the service and in the declared dependency direct
     }
     const source = readFileSync(path.join(sourceRoot, file), 'utf8');
     const { importedFiles } = ts.preProcessFile(source, true, true);
+    const isTemporalWorkflow =
+      file === 'temporal/workflows.ts' || file.includes('/temporal/workflows/');
     for (const { fileName } of importedFiles) {
+      if (
+        isTemporalWorkflow &&
+        (fileName.startsWith('@nestjs/') ||
+          fileName === 'reflect-metadata' ||
+          fileName === 'undici' ||
+          fileName === 'pg' ||
+          fileName === 'kysely')
+      ) {
+        violations.push(
+          `${file} -> ${fileName}: Temporal workflow sandbox must stay free of NestJS and I/O`,
+        );
+      }
       if (!fileName.startsWith('.')) continue;
       const target = path
         .join(path.dirname(file), fileName)

@@ -8,6 +8,10 @@ import { mockFn, retryAssertion } from './test-mocks.js';
 const originalPropose = (() => mockFn())();
 
 jest.unstable_mockModule('../src/business/mcp-client.js', () => ({
+  OfficialMcpClient: class {
+    listTools = async () => ({});
+    disconnect = async () => {};
+  },
   createBusinessMcpClient: () => ({
     listTools: async () => ({
       glowloom_operation_propose: {
@@ -47,6 +51,8 @@ const { createAgentTeam } = await import('../src/pi/team.js');
 const { createAgentLogger } = await import('../src/observability/logger.js');
 const { PromptRegistry } = await import('../src/observability/langfuse.js');
 const { InMemoryEventBus } = await import('../src/sessions/event-bus.js');
+const { HttpClientService } =
+  await import('../src/infrastructure/http/http-client.service.js');
 const { SessionService } = await import('../src/sessions/service.js');
 const { SessionStore, hashContent } = await import('../src/sessions/store.js');
 const { SkillRegistry } = await import('../src/skills/loader.js');
@@ -175,10 +181,13 @@ it('reads only the original approval receipts and rejects exchanged batch reserv
             },
       });
     });
-  const business = new BusinessApproval({
-    businessOrigin: 'http://127.0.0.1:1',
-    businessToken: 'test'.repeat(8),
-  });
+  const business = new BusinessApproval(
+    {
+      businessOrigin: 'http://127.0.0.1:1',
+      businessToken: 'test'.repeat(8),
+    },
+    new HttpClientService(globalThis.fetch as never),
+  );
   const read = () =>
     business.lookupConfirmation(run, { batch_id: batchId }, decision, 17);
   try {

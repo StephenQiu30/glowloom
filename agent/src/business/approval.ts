@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { HttpClientService } from '../infrastructure/http/http-client.service.js';
+import { UpstreamHttpError } from '../infrastructure/http/http.errors.js';
 import { runIdentifier } from './run-identity.js';
 import type { BusinessMcpConfig } from './mcp-client.js';
 
@@ -191,46 +193,55 @@ export class ApprovalReceiptError extends ApprovalProposalError {}
 export class ApprovalConfirmationDeclined extends Error {}
 
 export class BusinessApproval {
-  constructor(private readonly config: BusinessMcpConfig) {}
+  constructor(
+    private readonly config: BusinessMcpConfig,
+    private readonly httpClient = new HttpClientService(),
+  ) {}
 
   private async request(
     path: string,
     body?: unknown,
     allowMissing = false,
   ): Promise<unknown> {
-    const response = await fetch(
-      this.config.businessOrigin + '/internal/agent-business' + path,
-      {
+    try {
+      return await this.httpClient.requestJson({
         method: body === undefined ? 'GET' : 'POST',
-        redirect: 'error',
+        url: this.config.businessOrigin + '/internal/agent-business' + path,
         headers: {
           Authorization: 'Bearer ' + this.config.businessToken,
           'X-Agent-Audience': 'agent-business',
-          'Content-Type': 'application/json',
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(this.config.timeoutMs ?? 15_000),
-      },
-    );
-    if (allowMissing && response.status === 404) return undefined;
-    if (!response.ok) {
-      const message = 'Go business authority returned HTTP ' + response.status;
-      if (
-        body !== undefined &&
-        response.status === 409 &&
-        (path === '/tools/operation_confirm/execute' ||
-          path === '/tools/operation_batch_confirm/execute')
-      ) {
-        const problem = z
-          .object({ code: z.literal('agent_budget_exceeded') })
-          .safeParse(await response.json().catch(() => null));
-        if (problem.success) throw new ApprovalConfirmationDeclined(message);
+        ...(body === undefined ? {} : { body }),
+        timeoutMs: this.config.timeoutMs ?? 15_000,
+        allowNotFound: allowMissing,
+      });
+    } catch (error: unknown) {
+      if (error instanceof UpstreamHttpError) {
+        const message =
+          'Go business authority returned HTTP ' + error.statusCode;
+        if (
+          body !== undefined &&
+          error.statusCode === 409 &&
+          (path === '/tools/operation_confirm/execute' ||
+            path === '/tools/operation_batch_confirm/execute')
+        ) {
+          let parsedBody: unknown = null;
+          try {
+            parsedBody = JSON.parse(error.bodyText);
+          } catch {
+            parsedBody = null;
+          }
+          const problem = z
+            .object({ code: z.literal('agent_budget_exceeded') })
+            .safeParse(parsedBody);
+          if (problem.success) throw new ApprovalConfirmationDeclined(message);
+        }
+        if ([400, 403, 404, 409, 422].includes(error.statusCode))
+          throw new ApprovalProposalError(message);
+        throw new Error(message);
       }
-      if ([400, 403, 404, 409, 422].includes(response.status))
-        throw new ApprovalProposalError(message);
-      throw new Error(message);
+      throw error;
     }
-    return response.json() as Promise<unknown>;
   }
 
   private async current(runId: string) {

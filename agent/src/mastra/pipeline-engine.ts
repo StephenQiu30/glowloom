@@ -1,7 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 import {
   declarativeSkillSchema,
@@ -69,6 +68,12 @@ export interface StageExecutionResult {
   decisionId?: string | undefined;
   summary: string;
 }
+
+const stageSkillSchema = z.union([
+  pinnedSkillSchema,
+  declarativeSkillSchema.strict(),
+]);
+type PinnedStageSkill = z.infer<typeof stageSkillSchema>;
 
 export type DynamicStageExecutor = (params: {
   runId: string;
@@ -193,11 +198,6 @@ const pipelineResumeSchema = z.object({
   note: z.string().optional(),
 });
 
-const stageSkillSchema = z.union([
-  pinnedSkillSchema,
-  declarativeSkillSchema.strict(),
-]);
-type PinnedStageSkill = z.infer<typeof stageSkillSchema>;
 const pipelineResourcesSchema = z.object({
   pipeline: pipelineDefinitionSchema,
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -213,10 +213,19 @@ const pipelineStateSchema = z.object({
   approvedStageIds: z.record(z.string(), z.string()).default({}),
 });
 
+export type DynamicPipelineOutcome =
+  | {
+      status: 'suspended';
+      suspendPayload: z.infer<typeof pipelineSuspendSchema>;
+    }
+  | {
+      status: 'success';
+      result: z.infer<typeof dynamicPipelineOutputSchema>;
+    };
+
 /**
- * Builds a single, zero-hardcoding Mastra Workflow engine capable of executing any declarative
- * JSON pipeline with arbitrary stages, dynamic SKILL.md injection, bounded reviewer loops,
- * and durable multi-stage HITL suspend/resume gates.
+ * Native data-driven declarative pipeline engine (zero Mastra dependency).
+ * Supports dynamic Skill pinning, bounded reviewer loops, and HITL suspend/resume.
  */
 export function createDynamicPipelineWorkflow(options: {
   pipelines: PipelineRegistry;
@@ -224,165 +233,184 @@ export function createDynamicPipelineWorkflow(options: {
   prompts: PromptRegistry;
   stageExecutor: DynamicStageExecutor;
 }) {
-  const runStagesStep = createStep({
-    id: 'execute-declarative-pipeline',
-    description:
-      'Data-driven stage loop executing any declarative pipeline with dynamic Skill injection and HITL suspend/resume',
-    stateSchema: pipelineStateSchema,
-    inputSchema: dynamicPipelineInputSchema,
-    outputSchema: dynamicPipelineOutputSchema,
-    suspendSchema: pipelineSuspendSchema,
-    resumeSchema: pipelineResumeSchema,
-    execute: async ({ inputData, resumeData, suspend, state, setState }) => {
-      let resources = state?.resources;
-      if (!resources) {
-        if (resumeData)
-          throw new Error('Workflow resource snapshot is missing');
-        const pipeline =
-          inputData.inlinePipeline ??
-          (inputData.pipelineId
-            ? options.pipelines.get(inputData.pipelineId)
-            : undefined);
-        if (!pipeline)
-          throw new Error(
-            `Declarative pipeline not found: ${inputData.pipelineId ?? '(none)'}`,
+  return {
+    id: 'dynamic-pipeline-workflow' as const,
+    async createRun() {
+      let state = pipelineStateSchema.parse({});
+      let currentInput: z.infer<typeof dynamicPipelineInputSchema> | undefined;
+
+      async function advance(
+        inputData: z.infer<typeof dynamicPipelineInputSchema>,
+        resumeData?: z.infer<typeof pipelineResumeSchema>,
+      ): Promise<DynamicPipelineOutcome> {
+        let resources = state.resources;
+        if (!resources) {
+          if (resumeData)
+            throw new Error('Workflow resource snapshot is missing');
+          const pipeline =
+            inputData.inlinePipeline ??
+            (inputData.pipelineId
+              ? options.pipelines.get(inputData.pipelineId)
+              : undefined);
+          if (!pipeline)
+            throw new Error(
+              `Declarative pipeline not found: ${inputData.pipelineId ?? '(none)'}`,
+            );
+          const skills = Object.fromEntries(
+            [...new Set(pipeline.stages.map((stage) => stage.skill))].map(
+              (name) => {
+                const skill = options.skills.get(name);
+                if (!skill) throw new Error(`Unknown Skill: ${name}`);
+                return [name, skill];
+              },
+            ),
           );
-        const skills = Object.fromEntries(
-          [...new Set(pipeline.stages.map((stage) => stage.skill))].map(
-            (name) => {
-              const skill = options.skills.get(name);
-              if (!skill) throw new Error(`Unknown Skill: ${name}`);
-              return [name, skill];
-            },
-          ),
-        );
-        resources = pipelineResourcesSchema.parse({
-          pipeline,
-          digest: createHash('sha256')
-            .update(JSON.stringify(pipeline))
-            .digest('hex'),
-          skills,
-          prompts: await options.prompts.snapshot(),
-        });
-      }
-      const { pipeline, prompts, skills } = resources;
+          resources = pipelineResourcesSchema.parse({
+            pipeline,
+            digest: createHash('sha256')
+              .update(JSON.stringify(pipeline))
+              .digest('hex'),
+            skills,
+            prompts: await options.prompts.snapshot(),
+          });
+        }
+        const { pipeline, prompts, skills } = resources;
+        let stageIndex = state.nextStageIndex;
+        const completedStages: StageExecutionResult[] = [
+          ...state.completedStages,
+        ];
+        const approvals: Record<string, string> = { ...state.approvals };
+        const approvedStageIds: Record<string, string> = {
+          ...state.approvedStageIds,
+        };
 
-      let stageIndex = state?.nextStageIndex ?? 0;
-      const completedStages: StageExecutionResult[] = [
-        ...(state?.completedStages ?? []),
-      ];
-      const approvals: Record<string, string> = { ...(state?.approvals ?? {}) };
-      const approvedStageIds: Record<string, string> = {
-        ...(state?.approvedStageIds ?? {}),
-      };
-      const saveState = () =>
-        setState({
-          resources,
-          nextStageIndex: stageIndex,
-          completedStages,
-          approvals,
-          approvedStageIds,
-        });
-      saveState();
+        const saveState = () => {
+          state = {
+            resources,
+            nextStageIndex: stageIndex,
+            completedStages,
+            approvals,
+            approvedStageIds,
+          };
+        };
+        saveState();
 
-      // Handle incoming resume decision for the currently suspended stage.
-      if (resumeData && stageIndex < pipeline.stages.length) {
-        const currentStage = pipeline.stages[stageIndex]!;
-        if (!resumeData.approved) {
-          return {
+        if (resumeData && stageIndex < pipeline.stages.length) {
+          const currentStage = pipeline.stages[stageIndex]!;
+          if (!resumeData.approved) {
+            return {
+              status: 'success',
+              result: dynamicPipelineOutputSchema.parse({
+                runId: inputData.runId,
+                projectId: inputData.projectId,
+                pipelineId: pipeline.id,
+                status: 'rejected',
+                completedStages,
+                approvals,
+                rejectedAtStage: currentStage.id,
+              }),
+            };
+          }
+          const gateKey =
+            currentStage.approvalGate?.stageKey ?? currentStage.id;
+          approvals[gateKey] = resumeData.decisionId;
+          approvedStageIds[currentStage.id] = resumeData.decisionId;
+          saveState();
+        }
+
+        while (stageIndex < pipeline.stages.length) {
+          const stage = pipeline.stages[stageIndex]!;
+          const decisionId = approvedStageIds[stage.id];
+
+          if (
+            inputData.requireBillableApprovals &&
+            stage.approvalGate?.required &&
+            !decisionId
+          ) {
+            return {
+              status: 'suspended',
+              suspendPayload: pipelineSuspendSchema.parse({
+                runId: inputData.runId,
+                pipelineId: pipeline.id,
+                stageId: stage.id,
+                stageKey: stage.approvalGate.stageKey,
+                stageIndex,
+                summary:
+                  stage.approvalGate.summary ??
+                  `Approval required for stage ${stage.name}`,
+              }),
+            };
+          }
+
+          const skill = skills[stage.skill];
+          if (!skill) throw new Error(`Skill snapshot missing: ${stage.skill}`);
+          const { instructions: skillInstructions, allowedTools } = skill;
+          const result = await options.stageExecutor({
+            runId: inputData.runId,
+            projectId: inputData.projectId,
+            stage,
+            skill,
+            rolePrompt: prompts[promptByRole[stage.role]].text,
+            ...(stage.reviewer
+              ? { reviewerPrompt: prompts[promptByRole[stage.reviewer]].text }
+              : {}),
+            skillInstructions,
+            allowedTools,
+            ...(decisionId ? { decisionId } : {}),
+            previousOutputs: completedStages,
+            context: inputData.context,
+          });
+
+          const boundedRounds = Math.min(
+            result.reviewRounds,
+            stage.maxReviewRounds,
+          );
+          completedStages.push({
+            stageId: stage.id,
+            role: stage.role,
+            skill: stage.skill,
+            skillInstructionsInjected: skillInstructions.length > 0,
+            allowedTools,
+            reviewRounds: boundedRounds,
+            ...(decisionId ? { decisionId } : {}),
+            summary: result.summary,
+          });
+
+          stageIndex += 1;
+          saveState();
+        }
+
+        return {
+          status: 'success',
+          result: dynamicPipelineOutputSchema.parse({
             runId: inputData.runId,
             projectId: inputData.projectId,
             pipelineId: pipeline.id,
-            status: 'rejected' as const,
+            status: 'completed',
             completedStages,
             approvals,
-            rejectedAtStage: currentStage.id,
-          };
-        }
-        const gateKey = currentStage.approvalGate?.stageKey ?? currentStage.id;
-        approvals[gateKey] = resumeData.decisionId;
-        approvedStageIds[currentStage.id] = resumeData.decisionId;
-        saveState();
-      }
-
-      while (stageIndex < pipeline.stages.length) {
-        const stage = pipeline.stages[stageIndex]!;
-        const decisionId = approvedStageIds[stage.id];
-
-        if (
-          inputData.requireBillableApprovals &&
-          stage.approvalGate?.required &&
-          !decisionId
-        ) {
-          return await suspend({
-            runId: inputData.runId,
-            pipelineId: pipeline.id,
-            stageId: stage.id,
-            stageKey: stage.approvalGate.stageKey,
-            stageIndex,
-            summary:
-              stage.approvalGate.summary ??
-              `Approval required for stage ${stage.name}`,
-          });
-        }
-
-        const skill = skills[stage.skill];
-        if (!skill) throw new Error(`Skill snapshot missing: ${stage.skill}`);
-        const { instructions: skillInstructions, allowedTools } = skill;
-        const result = await options.stageExecutor({
-          runId: inputData.runId,
-          projectId: inputData.projectId,
-          stage,
-          skill,
-          rolePrompt: prompts[promptByRole[stage.role]].text,
-          ...(stage.reviewer
-            ? { reviewerPrompt: prompts[promptByRole[stage.reviewer]].text }
-            : {}),
-          skillInstructions,
-          allowedTools,
-          ...(decisionId ? { decisionId } : {}),
-          previousOutputs: completedStages,
-          context: inputData.context,
-        });
-
-        const boundedRounds = Math.min(
-          result.reviewRounds,
-          stage.maxReviewRounds,
-        );
-        completedStages.push({
-          stageId: stage.id,
-          role: stage.role,
-          skill: stage.skill,
-          skillInstructionsInjected: skillInstructions.length > 0,
-          allowedTools,
-          reviewRounds: boundedRounds,
-          ...(decisionId ? { decisionId } : {}),
-          summary: result.summary,
-        });
-
-        stageIndex += 1;
-        saveState();
+          }),
+        };
       }
 
       return {
-        runId: inputData.runId,
-        projectId: inputData.projectId,
-        pipelineId: pipeline.id,
-        status: 'completed' as const,
-        completedStages,
-        approvals,
+        start(params: {
+          inputData: z.input<typeof dynamicPipelineInputSchema>;
+        }) {
+          currentInput = dynamicPipelineInputSchema.parse(params.inputData);
+          return advance(currentInput);
+        },
+        resume(params: {
+          step?: string;
+          resumeData: z.input<typeof pipelineResumeSchema>;
+        }) {
+          if (!currentInput) throw new Error('Workflow has not started');
+          return advance(
+            currentInput,
+            pipelineResumeSchema.parse(params.resumeData),
+          );
+        },
       };
     },
-  });
-
-  return createWorkflow({
-    id: 'dynamic-pipeline-workflow',
-    description:
-      'Zero-hardcoding declarative pipeline runner supporting dynamic skills, bounded reviewer loops, and multi-stage HITL approvals',
-    stateSchema: pipelineStateSchema,
-    inputSchema: dynamicPipelineInputSchema,
-    outputSchema: dynamicPipelineOutputSchema,
-  })
-    .then(runStagesStep)
-    .commit();
+  };
 }

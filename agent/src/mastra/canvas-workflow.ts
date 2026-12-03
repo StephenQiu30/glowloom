@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 import { pinnedSkillSchema } from '../skills/loader.js';
 
@@ -75,7 +74,6 @@ const resultSchema = z.object({
 });
 export type CanvasStageResult = z.infer<typeof resultSchema>;
 const workflowInput = z.object({ runId: z.uuid() });
-const workflowOutput = z.object({ results: z.array(resultSchema) });
 
 export type CanvasStageRunner = (
   stage: CanvasStage,
@@ -83,7 +81,6 @@ export type CanvasStageRunner = (
   signal: AbortSignal,
 ) => Promise<CanvasStageResult>;
 
-// Keep user-defined IDs out of Mastra's object keys and preserve identity on reorder.
 export function canvasStageStepId(nodeId: string): string {
   const digest = createHash('sha256')
     .update(JSON.stringify(nodeId))
@@ -91,56 +88,104 @@ export function canvasStageStepId(nodeId: string): string {
   return `canvas-stage-${digest}`;
 }
 
+export interface CanvasStepSnapshot {
+  status: 'success' | 'failed';
+  output?: CanvasStageResult;
+}
+
+export type CanvasWorkflowRunOutcome =
+  | {
+      status: 'success';
+      result: { results: CanvasStageResult[] };
+      steps: Record<string, CanvasStepSnapshot>;
+    }
+  | {
+      status: 'failed';
+      error: Error;
+      steps: Record<string, CanvasStepSnapshot>;
+    }
+  | {
+      status: 'cancelled';
+      steps: Record<string, CanvasStepSnapshot>;
+    };
+
+/**
+ * Native deterministic topological DAG runner for canvas skill graphs.
+ * Replaces `@mastra/core/workflows` with zero framework overhead.
+ */
 export function createCanvasWorkflow(
   graph: CanvasWorkflow,
   executeStage: CanvasStageRunner,
 ) {
-  const ordered = orderCanvasNodes(canvasWorkflowSchema.parse(graph));
-  const workflow = createWorkflow({
-    id: 'canvas-skill-workflow',
-    inputSchema: workflowInput,
-    outputSchema: workflowOutput,
-  });
-  for (const node of ordered) {
-    const dependencies = node.after.map(canvasStageStepId);
-    workflow.then(
-      createStep({
-        id: canvasStageStepId(node.id),
-        description: node.title,
-        inputSchema: z.unknown(),
-        outputSchema: resultSchema,
-        execute: async ({ getStepResultAsync, abortSignal }) => {
-          abortSignal.throwIfAborted();
-          // Serial execution orders side effects; only declared edges carry content.
-          const inputs = await Promise.all(
-            dependencies.map((id) => getStepResultAsync<CanvasStageResult>(id)),
-          );
-          const result = resultSchema.parse(
-            await executeStage(node, inputs, abortSignal),
-          );
-          if (result.nodeId !== node.id || result.title !== node.title) {
-            throw new Error(`Artifact does not match canvas node: ${node.id}`);
-          }
-          return result;
+  const ordered = structuredClone(
+    orderCanvasNodes(canvasWorkflowSchema.parse(graph)),
+  );
+  const runs = new Map<string, { steps: Record<string, CanvasStepSnapshot> }>();
+  return {
+    id: 'canvas-skill-workflow' as const,
+    async getWorkflowRunById(runId: string) {
+      return runs.get(runId);
+    },
+    async createRun(options?: { runId?: string }) {
+      const controller = new AbortController();
+      return {
+        async cancel(): Promise<void> {
+          controller.abort();
         },
-      }),
-    );
-  }
-
-  return workflow
-    .then(
-      createStep({
-        id: 'collect-results',
-        inputSchema: z.unknown(),
-        outputSchema: workflowOutput,
-        execute: async ({ getStepResultAsync }) => ({
-          results: await Promise.all(
-            ordered.map((node) =>
-              getStepResultAsync<CanvasStageResult>(canvasStageStepId(node.id)),
-            ),
-          ),
-        }),
-      }),
-    )
-    .commit();
+        async start(params: {
+          inputData: { runId: string };
+        }): Promise<CanvasWorkflowRunOutcome> {
+          const { runId } = workflowInput.parse(params.inputData);
+          const steps: Record<string, CanvasStepSnapshot> = Object.create(null);
+          runs.set(options?.runId ?? runId, { steps });
+          const byNodeId = new Map<string, CanvasStageResult>();
+          for (const node of ordered) {
+            if (controller.signal.aborted) {
+              return { status: 'cancelled', steps };
+            }
+            const stepId = canvasStageStepId(node.id);
+            const upstream = node.after.map((depId) => {
+              const res = byNodeId.get(depId);
+              if (!res) {
+                throw new Error(`Missing upstream output for node: ${depId}`);
+              }
+              return res;
+            });
+            try {
+              const raw = await executeStage(node, upstream, controller.signal);
+              if (controller.signal.aborted) {
+                return { status: 'cancelled', steps };
+              }
+              const parsed = resultSchema.parse(raw);
+              if (parsed.nodeId !== node.id || parsed.title !== node.title) {
+                throw new Error(
+                  `Artifact does not match canvas node: ${node.id}`,
+                );
+              }
+              byNodeId.set(node.id, parsed);
+              steps[stepId] = { status: 'success', output: parsed };
+            } catch (error: unknown) {
+              if (controller.signal.aborted) {
+                return { status: 'cancelled', steps };
+              }
+              steps[stepId] = { status: 'failed' };
+              return {
+                status: 'failed',
+                error:
+                  error instanceof Error ? error : new Error(String(error)),
+                steps,
+              };
+            }
+          }
+          return {
+            status: 'success',
+            result: {
+              results: ordered.map((node) => byNodeId.get(node.id)!),
+            },
+            steps,
+          };
+        },
+      };
+    },
+  };
 }

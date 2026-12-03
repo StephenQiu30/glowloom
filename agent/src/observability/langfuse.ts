@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { Langfuse } from 'langfuse';
-import { LangfuseExporter } from '@mastra/langfuse';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 
@@ -166,17 +165,4 @@ export class PromptRegistry {
       return fallback;
     }
   }
-}
-
-export function createLangfuseExporter(
-  config: LangfuseConfig | undefined,
-): LangfuseExporter | undefined {
-  if (!config) {
-    return undefined;
-  }
-  return new LangfuseExporter({
-    publicKey: config.publicKey,
-    secretKey: config.secretKey,
-    baseUrl: config.baseUrl,
-  });
 }

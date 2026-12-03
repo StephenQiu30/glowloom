@@ -118,6 +118,53 @@ export interface RecoveryBackoffTable {
   >;
 }
 
+export interface ContextSummariesTable {
+  id: string;
+  session_id: string;
+  actor_id: string;
+  project_id: string;
+  from_seq: ColumnType<string, string | number | bigint, never>;
+  through_seq: ColumnType<string, string | number | bigint, never>;
+  input_digest: string;
+  summary_json: Record<string, unknown>;
+  evidence_refs: unknown[];
+  model_key: string;
+  prompt_digest: string;
+  invalidated_at: ColumnType<
+    Date | null,
+    Date | string | null | undefined,
+    Date | string | null
+  >;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
+export interface UserPreferencesTable {
+  id: string;
+  actor_id: string;
+  org_id: string;
+  project_id: string | null;
+  scope: 'actor' | 'project';
+  pref_key: string;
+  pref_value: string;
+  source_run_id: string | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  deleted_at: ColumnType<
+    Date | null,
+    Date | string | null | undefined,
+    Date | string | null
+  >;
+}
+
+export interface ContextManifestsTable {
+  run_id: string;
+  session_id: string;
+  model_key: string;
+  reasoning_effort: 'none' | 'low' | 'medium' | 'high';
+  token_budget: Record<string, unknown>;
+  manifest: Record<string, unknown>;
+  created_at: ColumnType<Date, Date | string | undefined, never>;
+}
+
 export interface AgentDatabase {
   'agent.skill_revisions': {
     digest: string;
@@ -129,4 +176,7 @@ export interface AgentDatabase {
   'agent.service_public_messages': ServicePublicMessagesTable;
   'agent.service_control_inbox': ServiceControlInboxTable;
   'agent.recovery_backoff': RecoveryBackoffTable;
+  'agent.context_summaries': ContextSummariesTable;
+  'agent.user_preferences': UserPreferencesTable;
+  'agent.context_manifests': ContextManifestsTable;
 }

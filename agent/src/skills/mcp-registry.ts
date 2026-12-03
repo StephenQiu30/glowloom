@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { MCPClient } from '@mastra/mcp';
 import { z } from 'zod';
+import { OfficialMcpClient, type MCPClient } from '../business/mcp-client.js';
 import { DomainError, domainToolName, type DomainSnapshot } from './domains.js';
 
 const endpoint = z.url().refine((value) => {
@@ -129,7 +129,7 @@ export class McpServiceRegistry {
       services.map(async (service) => {
         const token = service.bearerEnv && process.env[service.bearerEnv];
         if (service.bearerEnv && !token) return;
-        const client = new MCPClient({
+        const client = new OfficialMcpClient({
           id: 'external-' + service.id,
           timeout,
           // An external origin receives only its dedicated credential.

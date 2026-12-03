@@ -1,18 +1,10 @@
-import { Mastra } from '@mastra/core';
-import { InMemoryStore } from '@mastra/core/storage';
 import { creativeDeliveryWorkflow } from '../src/mastra/workflows.js';
 
 import { describe, expect, it } from '@jest/globals';
 
-describe('Mastra creativeDeliveryWorkflow HITL suspend/resume', () => {
-  const mastra = new Mastra({
-    storage: new InMemoryStore(),
-    workflows: { creativeDeliveryWorkflow },
-  });
-
+describe('Native creativeDeliveryWorkflow HITL suspend/resume', () => {
   it('suspends at approval-gate and completes when creator approves', async () => {
-    const workflow = mastra.getWorkflow('creativeDeliveryWorkflow');
-    const run = await workflow.createRun();
+    const run = await creativeDeliveryWorkflow.createRun();
     const initial = await run.start({
       inputData: {
         runId: 'run-hitl-1',
@@ -41,8 +33,7 @@ describe('Mastra creativeDeliveryWorkflow HITL suspend/resume', () => {
   });
 
   it('records rejection cleanly when creator rejects suspended proposal', async () => {
-    const workflow = mastra.getWorkflow('creativeDeliveryWorkflow');
-    const run = await workflow.createRun();
+    const run = await creativeDeliveryWorkflow.createRun();
     const initial = await run.start({
       inputData: {
         runId: 'run-hitl-2',

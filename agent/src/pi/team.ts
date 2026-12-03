@@ -1,5 +1,4 @@
 import type { DomainExpert } from '../skills/domains.js';
-import { Mastra } from '@mastra/core';
 import { createScopedPiProducer, type ScopedPiProducer } from './producer.js';
 import {
   canvasStageStepId,
@@ -7,7 +6,6 @@ import {
   type CanvasStageRunner,
   type CanvasWorkflow,
 } from '../mastra/canvas-workflow.js';
-import type { PostgresStore } from '@mastra/pg';
 import {
   createGatewayModel,
   type CreateGatewayModelOptions,
@@ -18,17 +16,13 @@ import type {
   PromptRegistry,
   PromptSnapshot,
 } from '../observability/langfuse.js';
-import type { SkillRegistry } from '../skills/loader.js';
-import type { Workspace } from '@mastra/core/workspace';
-import {
-  createDynamicPipelineWorkflow,
-  type PipelineRegistry,
-  type DynamicStageExecutor,
+import type { SkillRegistry, SkillWorkspace } from '../skills/loader.js';
+import type {
+  PipelineRegistry,
+  DynamicStageExecutor,
 } from '../mastra/pipeline-engine.js';
-import { creativeDeliveryWorkflow } from '../mastra/workflows.js';
 
 export interface AgentTeamOptions {
-  storage?: PostgresStore;
   gatewayConfig: GatewayProviderConfig;
   prompts: PromptRegistry;
   skills: SkillRegistry;
@@ -50,7 +44,6 @@ export class CanvasNodeExecutionError extends Error {
 }
 
 export interface AgentTeam {
-  mastra: Mastra;
   snapshotPrompts(): Promise<PromptSnapshot>;
   runCanvasWorkflow(
     runId: string,
@@ -63,7 +56,7 @@ export interface AgentTeam {
     prompts: PromptSnapshot,
     modelOptions?: CreateGatewayModelOptions | string,
     extraInstructions?: string,
-    workspace?: Workspace,
+    workspace?: SkillWorkspace,
     stageOnly?: boolean,
     experts?: readonly DomainExpert[],
   ): Promise<ScopedPiProducer>;
@@ -77,32 +70,10 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       modelOptions?: CreateGatewayModelOptions | string,
     ) => createGatewayModel(options.gatewayConfig, identity, modelOptions));
 
-  const dynamicPipelineWorkflow = options.pipelineStageExecutor
-    ? createDynamicPipelineWorkflow({
-        pipelines: options.pipelines,
-        skills: options.skills,
-        prompts: options.prompts,
-        stageExecutor: options.pipelineStageExecutor,
-      })
-    : undefined;
-  const workflows = {
-    creativeDeliveryWorkflow,
-    ...(dynamicPipelineWorkflow ? { dynamicPipelineWorkflow } : {}),
-  };
-
-  const mastra = new Mastra({
-    workflows,
-    ...(options.storage ? { storage: options.storage } : {}),
-  });
-
   return {
-    mastra,
     snapshotPrompts: () => options.prompts.snapshot(),
     async runCanvasWorkflow(runId, graph, execute, signal) {
       const workflow = createCanvasWorkflow(graph, execute);
-      // The closure is scoped to this invocation. The registered workflow
-      // definitions and unrelated agents cannot observe its tools or skills.
-      workflow.__registerMastra(mastra);
       const run = await workflow.createRun({ runId });
       const cancel = () => {
         void run.cancel().catch(() => undefined);
@@ -134,7 +105,7 @@ export function createAgentTeam(options: AgentTeamOptions): AgentTeam {
       prompts: PromptSnapshot,
       modelOptions?: CreateGatewayModelOptions | string,
       extraInstructions?: string,
-      workspace?: Workspace,
+      workspace?: SkillWorkspace,
       stageOnly?: boolean,
       experts?: readonly DomainExpert[],
     ): Promise<ScopedPiProducer> {

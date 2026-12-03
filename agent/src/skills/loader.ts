@@ -2,16 +2,7 @@ import { createHash } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { validateSkillContent } from '@mastra/core/skills';
-import {
-  InMemoryBlobStore,
-  type SkillVersionTree,
-  type StorageBlobEntry,
-} from '@mastra/core/storage';
-import {
-  CompositeVersionedSkillSource,
-  Workspace,
-} from '@mastra/core/workspace';
+import { jsonSchema } from 'ai';
 import { parse, parseDocument } from 'yaml';
 import { resourceDirectory } from '../config.js';
 import { z } from 'zod';
@@ -48,6 +39,92 @@ export const pinnedSkillSchema = declarativeSkillSchema.extend({
   ),
 });
 export type PinnedSkill = z.infer<typeof pinnedSkillSchema>;
+
+export interface SkillSummary {
+  name: string;
+  description: string;
+  instructions: string;
+  files: string[];
+}
+
+export interface SkillWorkspaceHandle {
+  list(): Promise<SkillSummary[]>;
+  getInstructions(skillName: string): Promise<string | undefined>;
+  getAsset(
+    skillName: string,
+    relativePath: string,
+  ): Promise<Buffer | undefined>;
+}
+
+export interface SkillWorkspace {
+  skills: SkillWorkspaceHandle;
+}
+
+function validateSkillContent(input: {
+  content: string;
+  directoryName: string;
+}): { valid: boolean; instructions?: string; errors: string[] } {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/.exec(
+    input.content,
+  );
+  if (!match) {
+    return { valid: false, errors: ['Missing YAML frontmatter'] };
+  }
+  const frontmatterRaw = match[1] ?? '';
+  const body = (match[2] ?? '').trim();
+  let frontmatter: unknown;
+  try {
+    frontmatter = parse(frontmatterRaw);
+  } catch (error: unknown) {
+    return {
+      valid: false,
+      errors: [
+        `Invalid YAML frontmatter: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+  const parsed = z
+    .object({
+      name: z.string().trim().min(1),
+      description: z.string().trim().min(1),
+    })
+    .safeParse(frontmatter);
+  if (!parsed.success) {
+    return {
+      valid: false,
+      errors: ['Frontmatter requires non-empty name and description'],
+    };
+  }
+  if (parsed.data.name !== input.directoryName) {
+    return {
+      valid: false,
+      errors: [
+        `Frontmatter name "${parsed.data.name}" does not match directory "${input.directoryName}"`,
+      ],
+    };
+  }
+  if (!body) {
+    return { valid: false, errors: ['SKILL.md body must not be empty'] };
+  }
+  return { valid: true, instructions: body, errors: [] };
+}
+
+function normalizeRelativeSkillPath(relativePath: string): string | undefined {
+  const cleaned = relativePath.replace(/^\.\/+/, '');
+  if (
+    !cleaned ||
+    cleaned.startsWith('/') ||
+    cleaned.includes('\\') ||
+    cleaned.includes('\0')
+  ) {
+    return undefined;
+  }
+  const parts = cleaned.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..')) {
+    return undefined;
+  }
+  return parts.join('/');
+}
 
 async function readPackage(directory: string) {
   const files = new Map<string, Buffer>();
@@ -128,12 +205,7 @@ export function pinSkill(
   const blobs = new Map<string, PinnedSkill['blobs'][number]>();
   const identities = [];
   for (const file of [...files.keys()].sort()) {
-    if (
-      file.startsWith('/') ||
-      file.includes('\\') ||
-      file.includes('\0') ||
-      file.split('/').some((part) => !part || part === '.' || part === '..')
-    ) {
+    if (!normalizeRelativeSkillPath(file)) {
       throw new Error('Invalid Skill resource path');
     }
     const data = files.get(file);
@@ -176,34 +248,122 @@ export function pinSkill(
 
 export async function skillWorkspace(
   packages: readonly PinnedSkill[],
-): Promise<Workspace> {
-  const names = new Set<string>();
-  const blobs = new InMemoryBlobStore();
-  const entries = [];
+): Promise<SkillWorkspace> {
+  const byName = new Map<string, PinnedSkill>();
+  const blobMaps = new Map<string, Map<string, PinnedSkill['blobs'][number]>>();
   for (const pkg of packages) {
-    if (names.has(pkg.name)) throw new Error(`Duplicate Skill: ${pkg.name}`);
-    names.add(pkg.name);
-    const tree: SkillVersionTree = { entries: Object.create(null) };
-    for (const [name, file] of Object.entries(pkg.tree.entries)) {
-      tree.entries[name] = {
-        blobHash: file.blobHash,
-        size: file.size,
-        ...(file.mimeType === undefined ? {} : { mimeType: file.mimeType }),
-        ...(file.encoding === undefined ? {} : { encoding: file.encoding }),
-      };
-    }
-    await blobs.putMany(
-      pkg.blobs.map((file): StorageBlobEntry => ({
-        ...file,
-        mimeType: file.mimeType ?? '',
-      })),
-    );
-    entries.push({ dirName: pkg.name, tree, versionCreatedAt: new Date(0) });
+    if (byName.has(pkg.name)) throw new Error(`Duplicate Skill: ${pkg.name}`);
+    byName.set(pkg.name, pkg);
+    blobMaps.set(pkg.name, new Map(pkg.blobs.map((blob) => [blob.hash, blob])));
   }
-  return new Workspace({
-    skills: ['/'],
-    skillSource: new CompositeVersionedSkillSource(entries, blobs),
-  });
+
+  return {
+    skills: {
+      async list(): Promise<SkillSummary[]> {
+        return [...byName.values()].map((pkg) => ({
+          name: pkg.name,
+          description: pkg.description,
+          instructions: pkg.instructions,
+          files: Object.keys(pkg.tree.entries).sort(),
+        }));
+      },
+      async getInstructions(skillName: string): Promise<string | undefined> {
+        return byName.get(skillName)?.instructions;
+      },
+      async getAsset(
+        skillName: string,
+        relativePath: string,
+      ): Promise<Buffer | undefined> {
+        const pkg = byName.get(skillName);
+        if (!pkg) return undefined;
+        const safe = normalizeRelativeSkillPath(relativePath);
+        if (!safe) return undefined;
+        const entry = pkg.tree.entries[safe];
+        if (!entry) return undefined;
+        const blob = blobMaps.get(skillName)?.get(entry.blobHash);
+        if (!blob) return undefined;
+        return Buffer.from(
+          blob.content,
+          entry.encoding === 'base64' ? 'base64' : 'utf8',
+        );
+      },
+    },
+  };
+}
+
+const activateInputSchema = z.object({
+  name: z.string().trim().min(1),
+});
+const readSkillFileInputSchema = z.object({
+  skillName: z.string().trim().min(1),
+  path: z.string().trim().min(1),
+});
+
+export function createSkillTools(
+  skills: SkillWorkspaceHandle,
+): Record<string, unknown> {
+  return {
+    skill_activate: {
+      description:
+        'Load the full pinned SKILL.md instructions and file list for an available Skill.',
+      inputSchema: jsonSchema({
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Exact Skill name' },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      }),
+      async execute(input: unknown) {
+        const { name } = activateInputSchema.parse(input);
+        const list = await skills.list();
+        const found = list.find((item) => item.name === name);
+        if (!found) {
+          return { isError: true, error: `Unknown Skill: ${name}` };
+        }
+        return {
+          name: found.name,
+          description: found.description,
+          instructions: found.instructions,
+          files: found.files,
+        };
+      },
+    },
+    skill_read: {
+      description:
+        'Read a pinned UTF-8 reference file or template inside an active Skill package.',
+      inputSchema: jsonSchema({
+        type: 'object',
+        properties: {
+          skillName: { type: 'string', description: 'Exact Skill name' },
+          path: {
+            type: 'string',
+            description: 'Relative path inside the Skill package',
+          },
+        },
+        required: ['skillName', 'path'],
+        additionalProperties: false,
+      }),
+      async execute(input: unknown) {
+        const { skillName, path: relPath } =
+          readSkillFileInputSchema.parse(input);
+        const content = await skills.getAsset(skillName, relPath);
+        if (!content) {
+          return {
+            isError: true,
+            error: `Skill asset not found: ${skillName}/${relPath}`,
+          };
+        }
+        if (!isUtf8(content) || content.includes(0)) {
+          return {
+            isError: true,
+            error: `Binary asset cannot be read as text: ${skillName}/${relPath}`,
+          };
+        }
+        return content.toString('utf8');
+      },
+    },
+  };
 }
 
 export class SkillRegistry {

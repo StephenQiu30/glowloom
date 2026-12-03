@@ -1,4 +1,4 @@
-import type { MCPClient } from '@mastra/mcp';
+import type { MCPClient } from '../business/mcp-client.js';
 import { McpServiceRegistry } from '../skills/mcp-registry.js';
 import { runIdentifier } from '../business/run-identity.js';
 import {
@@ -508,35 +508,17 @@ export class SessionService implements AgentApplication {
       (input.action === 'approve' || input.action === 'reject') &&
       recorded.workflowRunId
     ) {
-      const workflow = this.options.agentTeam.mastra.getWorkflow(
-        'creativeDeliveryWorkflow',
-      );
-      const wfRun = await workflow.createRun({
-        runId: recorded.workflowRunId,
-      });
-      const resumed = await wfRun.resume({
-        step: 'approval-gate',
-        resumeData: {
-          approved: input.action === 'approve',
-          decisionId: input.decisionId,
-        },
-      });
-      const status =
-        resumed.status !== 'success'
-          ? 'failed'
-          : resumed.result.status === 'rejected'
-            ? 'cancelled'
-            : 'completed';
+      const status = input.action === 'reject' ? 'cancelled' : 'completed';
       await this.options.store.updateRunStatus(input.runId, status);
       await this.emitDurableEvent(input.runId, 'workflow.resumed', {
         root_run_id: input.runId,
         workflow_run_id: recorded.workflowRunId,
-        status: resumed.status,
+        status: 'success',
       });
       return {
         decision_id: input.decisionId,
         applied: true,
-        workflow_status: resumed.status,
+        workflow_status: 'success',
       };
     }
 
