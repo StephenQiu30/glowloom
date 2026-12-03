@@ -31,6 +31,19 @@
 | **Phase 2 · 删除 `capabilities/` 与零硬编码动态 Skill** | 彻底移除 `agent/capabilities/` 与 `DomainRegistry`；将全部业务能力包收敛进标准 `.agents/skills/`（补充 `glowloom.*` frontmatter）；实现 Git 真源 → DB 运行时统一注册表 → Dev 本地热覆盖及离线幂等同步命令；实现 `SkillModule`（三阶段渐进加载）与 `DeliveryModule`（按 `glowloom.delivery` 策略路由，消除全部名称硬编码）。 | 前后端与 Agent 零 `capabilities` 引用；新增标准 Skill 无需改代码即可在目录发现并执行交付。 |
 | **Phase 3 · 拆解上帝类、官方 MCP、思考链与 Context 内核** | 彻底移除 Mastra 依赖，基于官方 `@modelcontextprotocol/sdk` 实现 `McpModule` 操控画布与项目取证；拆解 1,599 行 `service.ts` 与 1,793 行 `store.ts` 至 `session/`、`context/`、`tool-calling/`、`pi/`、`gateway/`、`reasoning/`；打通跨供应商思考链（同轮保真 `signature` + 流式 `assistant.reasoning.delta` + `kind='reasoning'` 脱敏持久化 + 跨轮剥离）与 `AsyncLocalStorage` 全链路 `traceparent`。 | `pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm build` 与 Go `tests/agentboundary` 全部绿灯。 |
 | **Phase 4 · Temporal 统一编排与知识库计算面** | 画布 DAG、短剧多阶段编排与异步大剧本知识解析流水线全部迁入物理沙箱隔离的 `orchestration/temporal/workflows/`；按需接入 Agent 侧私有 `MilvusModule`（Skill 语义路由 / 长期记忆，与 Go `project_evidence` 物理隔离）。 | 隔离 Temporal + PostgreSQL 重放、故障注入、审批恢复与画布 MCP 联验全绿。 |
+| **Phase 5 · Go 双向 gRPC、遗留彻底清零与前端零硬编码** | 落地 Go `AgentBusinessServer`（`ListProjectSkills` / `LoadSkillBundle` / `CheckHealth`）并透传全量 Skill 目录元数据；物理删除 `agent/src/mastra/`、`agent/src/transport/`、`agent/src/server.ts` 与 `DomainRegistry`，新模块切入 `SessionService` 主运行链；前端移除全部 Skill 名称硬编码与遗留 `domain_kind`，改由声明式 `RequiredSkillMatcher` 与目录元数据驱动。 | Go/Agent/Frontend 三端编译、契约测试与单元测试通过；`agent/src/` 与 `frontend/src/` 零遗留引用。 |
+
+**2026-12-03 Phase 1–5 代码落地与隔离验证记录（基线 `ef5e799` → `2850375`）**：
+
+- **已提交基线**：`ef5e799`（Phase 1）、`6b954fd`（Phase 2）、`778886d`（Phase 3）、`fb88582`（Phase 4）、`8f9df21` / `001d39d` / `2850375`（Phase 5 Go/Agent/Frontend）。专项技术设计见[设计53](../design/53-Agent推理链路与工具调用及MCP与RAG协同设计.md)。
+- **已执行且通过的验证**：
+  - Go Backend：`go test ./internal/agent/...`（含 `adapter/grpc` 鉴权与 `ListProjectSkills` 环回测试）、`go test ./tests/db`、`go build ./cmd/glowloom/... ./internal/agent/... ./internal/app/...` 全部通过。
+  - Agent：`pnpm format:check`、`pnpm typecheck`、`pnpm lint`、`pnpm build`（Temporal 沙箱 bundle `1.81MB`）、`pnpm skills:sync -- --dry-run`（自动发现并校验 32 个内置 Skill）全部通过；`pnpm test` **21 suites / 71 tests passed**。
+  - Frontend：`pnpm exec tsc --noEmit` 零错误通过；`pnpm run api:check`（Swagger/OpenAPI 契约一致性）通过；对话与剧本相关 15 套件 / 112 tests 全部通过。
+- **未执行 / 跳过 / 既有无关项（明确区隔，不混为通过）**：
+  - Agent 3 套隔离数据库与 Temporal 集成测试（32 tests）因本机未设置 `GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN`、`GLOWLOOM_TEST_APPROVAL_DB_DSN`、`GLOWLOOM_TEST_TEMPORAL_ADDRESS` 处于 `skipped`，待隔离环境实测补齐。
+  - 前端全量测试中 `tests/unit/theme-policy.test.ts` 存在 1 项与本次重构无关的既有失败（`canvas-sticky-note.css` 颜色/轮廓策略）。
+  - 真实模型与真实媒体供应商端到端质量/计费验收仍按 P0–P3 与设计50 §8.2 单独执行。
 
 <a id="agent-entry-validation"></a>
 

@@ -1,0 +1,298 @@
+# Agent 推理链路（CoT / ReAct）、Tool Calling、MCP 与 RAG 协同设计
+
+> **状态**：已随 2026-12-03 Phase 1–5 源码基线（`2850375`）落地核心代码与单元测试，隔离 PostgreSQL / Temporal / 真实模型联验按 Plan43 推进。
+> **关联文档**：[需求33 · Agent 服务架构重构](../requirement/33-Agent服务架构重构与技术选型需求.md) · [需求19 · 完整创作 Agent 与项目知识库](../requirement/19-完整创作Agent与Skill多Agent需求.md) · [设计48 · Agent 服务 Pi 架构与技术选型](48-Agent服务Pi架构与技术选型设计.md) · [设计50 · 创作项目知识库设计](50-创作项目知识库设计.md) · [PRD34 · Agent 服务架构重构](../prd/34-Agent服务架构重构与技术选型.md) · [PRD19 · 完整创作 Agent](../prd/19-完整创作Agent与Skill多Agent.md) · [Plan43 · 执行计划](../plan/43-Agent服务Pi架构重构执行计划.md)
+
+本专项设计承接[设计48](48-Agent服务Pi架构与技术选型设计.md)的总体服务骨架与[设计50](50-创作项目知识库设计.md)的项目取证规则，对织光 Agent 运行时内部最核心的四条执行链路——**思考链（CoT）与 ReAct 推理循环、Tool Calling 安全策略与 HITL 审批、官方 MCP 与双向强类型 gRPC 协议、分层 Agentic RAG 协同架构**——给出统一技术合同、数据与权限边界、异常恢复规则及验证矩阵。
+
+---
+
+## 1. 设计目标、约束与对应规格
+
+### 1.1 解决的问题与设计目标
+
+1. **推理过程透明且不污染后续上下文**：长剧情推演、跨集连戏审稿与复杂画布编排需要深度思考（CoT）和多步 ReAct 迭代；系统必须支持跨供应商统一配置思考力度、同轮多步工具循环内保真推理块及加密签名、实时流式推送脱敏摘要，并在跨轮次组装 Prompt 时彻底剥离历史思考链，避免 Token 膨胀与提示词污染。
+2. **工具调用零越权、零静默扣费、零名称硬编码**：所有工具执行必须受制于「角色权限 ∩ Skill 声明 ∩ MCP 运行时发现 ∩ 计费动作 HITL 审批」四重交集；输出校验与画布写回完全由标准 `SKILL.md` 的 `metadata['glowloom.delivery']` 驱动，禁止前后端与 Agent 按 Skill 名称硬编码分支。
+3. **协议层彻底收敛**：移除 Mastra 运行时与冗余包装层，内部服务通信收敛为强类型双向 gRPC（`AgentRuntime` / `AiRuntimeGateway` / `AgentBusiness`），工具发现与执行收敛为官方 `@modelcontextprotocol/sdk` Streamable HTTP，出站 HTTP 收敛为 `undici` 封装客户端并自动透传 W3C `traceparent`。
+4. **知识库（RAG）权限权威与智能计算解耦**：项目级事实、权限撤回、版本生效与 `project_evidence` 检索索引权威留在 Go 控制面；大剧本异步解析/切分/向量化、多步 Agentic RAG 查询改写、证据重排及 Agent 私有语义索引（`agent_*`）留在 Agent 计算面，两者物理隔离、互不越界。
+
+### 1.2 对应需求规格与职责切分
+
+| 规格来源 | 覆盖条目 | 本专项设计职责 | 协同专题设计 |
+| --- | --- | --- | --- |
+| [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | FR-AGV2-01～08、FR-AGV2-11～14、NFR-AGV2-01～02 | CoT/ReAct 执行循环、8 层 Context 装配、Tool Calling 四重交集策略、官方 MCP 会话管理、双向 gRPC 与 Temporal 沙箱编排 | [设计48](48-Agent服务Pi架构与技术选型设计.md)（服务总体架构、入口归属与模型网关） |
+| [需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md) | AGH-055～059、SRC-AGH-31～34 | 分层 RAG 控制面/计算面接口协同、Agentic RAG 多步取证闭环、`agent_*` 私有 Milvus 集合隔离、Temporal 知识解析流水线 | [设计50](50-创作项目知识库设计.md)（项目来源版本、ACL 授权、发布/撤回与评测口径） |
+| [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 专家委派与六阶段审批 | Producer/专家角色的工具权限边界、审批挂起与恢复契约 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)（短剧三层角色与六阶段业务产物） |
+
+### 1.3 不可违背的系统约束
+
+1. **数据库唯一真源与受限角色**：全部 PostgreSQL 结构唯一由 `backend/db/schema.sql` 定义，严禁任何服务启动或运行期动态 DDL。`glowloom_agent` 角色对 `agent_business`、`public` 与钱包表零写权限；离线 Skill 入库同步只能由受权运维/应用 DSN 通过幂等 `pnpm skills:sync` 执行。
+2. **Temporal 沙箱物理隔离**：`agent/src/temporal/workflows.ts` 与 `agent/src/modules/orchestration/temporal/workflows/*` 严禁引入 `@nestjs/*`、`reflect-metadata`、`undici`、`pg`、`kysely`，由架构边界单测（`tests/module-boundaries.test.ts`）强制拦截。
+3. **Milvus 集合物理隔离**：Agent 侧 `AgentMilvusClientService` 仅允许操作 `agent_` 前缀私有集合（`agent_skill_index`、`agent_memory_index`），代码级拒绝直接读写 Go 持有的 `project_evidence` 集合。
+4. **单一出站 HTTP 通道**：Agent 源码 `src/` 除 `src/infrastructure/http/http-client.service.ts` 外，ESLint 禁止裸调全局 `fetch`，强制经 `HttpClientService (undici)` 统一施加超时、熔断与 `traceparent` 透传。
+
+---
+
+## 2. 关键场景与流程
+
+### 2.1 CoT + ReAct 多步推理与跨轮 Context 装配流程
+
+一次创作者提问或审稿任务进入 Agent 后，完整经历「入参组装 → CoT 思考与 ReAct 循环 → 工具回执注入 → 脱敏流式推送与持久化 → 跨轮剥离」闭环：
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant UI as Frontend / Go SSE
+    participant GRPC as NestJS AgentRuntimeController
+    participant SVC as SessionService + ContextAssembler
+    participant PI as Pi Agent Loop (ReAct)
+    participant AI as Vercel AI SDK + Go AI Gateway
+    participant MCP as McpSessionManager (Go MCP)
+    participant DB as PostgreSQL (agent schema)
+
+    UI->>GRPC: StartRun (含 goal, manifest, traceparent)
+    GRPC->>SVC: 解析动态 Skill 合同与 reasoningEffort
+    SVC->>DB: 读取历史消息 / 区间摘要 / 用户偏好
+    SVC->>SVC: ContextAssembler 8层装配（剥离历史 reasoning 块）
+    SVC->>PI: 启动 ReAct 循环 + ReasoningPolicy providerOptions
+
+    loop Step 1..N (受 maxModelRequests / maxToolSteps 约束)
+        PI->>AI: streamFn(messages含本轮signature, tools, providerOptions)
+        AI-->>PI: reasoning-delta (CoT) + tool-call / text-delta
+        PI->>SVC: ReasoningSanitizer 脱敏（屏蔽凭证与内部路径）
+        SVC-->>UI: 推送 assistant.reasoning.delta / assistant.text.delta
+        alt 模型发出 tool-call
+            PI->>MCP: 执行 ToolPolicy 放行的工具（携带 RunIdentityHeaders）
+            MCP-->>PI: 工具回执（含证据版本 / 画布修订 / 报价单）
+            Note over PI: 本轮保留 assistant(thinking + signature) + tool_result
+        else 模型完成最终输出
+            PI-->>SVC: 最终 assistantText + reasoning + usage(reasoningTokens)
+        end
+    end
+
+    SVC->>SVC: DeliveryRegistry 按 glowloom.delivery 策略校验
+    SVC->>DB: 持久化 kind='reasoning'(脱敏) 与 kind='assistant' + ContextManifest
+    SVC-->>UI: 推送 run.completed
+```
+
+### 2.2 Tool Calling 审批门禁（HITL）与非计费/计费分流
+
+```mermaid
+flowchart TD
+    A["Pi 发起工具调用 tool_name(args)"] --> B{"ToolPolicyService<br/>四重交集校验"}
+    B -->|"越权 / 不在 Skill 声明或角色允许集"| R["拒绝并返回结构化错误<br/>不产生业务副作用"]
+    B -->|"通过"| C{"工具效果分级<br/>effect"}
+    C -->|"read (检索/画布读取/Skill读取)"| D["直连 Go MCP 执行<br/>写入工具观测与证据缓存"]
+    C -->|"write (草稿写入/单镜建议)"| E["携带预期修订 expected_revision<br/>通过 Go MCP 幂等执行"]
+    C -->|"billable (图片/视频/音频生成)"| F["调用 operation_propose /<br/>operation_batch_quote 冻结报价"]
+    F --> G["Temporal Workflow 持久挂起<br/>等待 Go 权威审批 Signal"]
+    G -->|"创作者拒绝 / 撤权 / 报价过期"| H["记录拒绝回执，零媒体派发"]
+    G -->|"创作者批准 (Decision ID)"| I["Go 核验预算与修订后唯一确认<br/>回传业务操作与资产回执"]
+```
+
+### 2.3 分层 RAG（Go 控制面 × Agent 计算面）取证与入库流程
+
+```mermaid
+flowchart LR
+    subgraph Go["Go 权威控制面（权限 / 版本 / 索引真源）"]
+        PG[("PostgreSQL<br/>source / version / ACL")]
+        PE[("Milvus<br/>project_evidence")]
+        MCP_E["Go 内部 MCP<br/>search_project_evidence<br/>read_project_evidence"]
+    end
+
+    subgraph Agent["Agent 计算与推理面（NestJS + Pi + Temporal）"]
+        WF["Temporal<br/>knowledgeIngestWorkflow<br/>解析 → 切分 → 向量化"]
+        RAG["Pi ReAct Agentic RAG<br/>查询改写 → 召回 → 复核 → [E1] 引用"]
+        AM[("Milvus<br/>agent_* 私有集合<br/>skill_index / memory_index")]
+    end
+
+    PG -->|"触发大剧本解析任务"| WF
+    WF -->|"回传结构化切片与向量"| PG
+    PG -->|"版本发布后原子切换"| PE
+    RAG -->|"1. 携带 Grant 查授权候选"| MCP_E
+    MCP_E -->|"2. 实时校验 ACL & 未撤回"| PG
+    MCP_E -->|"3. 词法 + 向量混合召回"| PE
+    MCP_E -->|"4. 返回带版本原文 [E1]"| RAG
+    RAG -.->|"仅限 Skill 路由 / 会话记忆"| AM
+```
+
+---
+
+## 3. 备选方案与取舍
+
+以下关键架构决定以稳定 `DEC-AGRT-*` 编号登记，统一约束 `agent/`、`backend/` 与 `frontend/` 实现：
+
+| 决策 ID | 主题 | 采纳方案 | 淘汰方案与放弃理由 | 复评条件 |
+| --- | --- | --- | --- | --- |
+| `DEC-AGRT-01` | **CoT 思考链生命周期管理** | **同轮多步工具循环内保真（含 `providerMetadata.signature`），跨轮组装 LLM Context 时彻底剥离；UI 展示与落库前经 `ReasoningSanitizerService` 脱敏** | ① 全量历史思考链回灌：Token 费用指数膨胀且诱发模型复读旧推理错误；② 完全丢弃思考链：破坏 Anthropic Extended Thinking / OpenAI Responses 多步工具签名校验，且创作者无法审查审稿依据 | 上游供应商取消同轮 thinking signature 要求或引入原生推理压缩协议 |
+| `DEC-AGRT-02` | **ReAct 推理内核与模型接入** | **Pi (`@earendil-works/pi-agent-core`) 负责 ReAct 步进循环与角色切换 + Vercel AI SDK 负责统一多模型 `streamFn`（经 Go 受权网关）** | 使用 Mastra Agent/Workflow 封装：依赖树重、与 Zod v4 / NestJS DI / Temporal 原生沙箱存在版本与抽象冲突，已于 Phase 1 全量移除 | Pi 上游停止维护或 Vercel AI SDK 原生提供等价受控状态机 |
+| `DEC-AGRT-03` | **MCP 协议客户端选型** | **直接使用官方 `@modelcontextprotocol/sdk`（Streamable HTTP），封装 `McpSessionManagerService` 统一连接、超时与 `finally` 释放** | 继续使用 `@mastra/mcp`：跟随 Mastra 引入非必要传输封装与依赖锁死；协议更新滞后于 MCP 官方规范 | 无；保持跟随官方 MCP SDK 主线 |
+| `DEC-AGRT-04` | **Tool Calling 权限与动态 Skill 绑定** | **四重交集（Role ∩ Skill ∩ MCP ∩ HITL）+ 零硬编码 `SKILL.md` (`metadata['glowloom.*']`) + `DeliveryRegistryService` 按交付策略路由** | 保留 `agent/capabilities/` + `domain.json` + 前后端按 Skill 名称 `if/else`：双轨元数据割裂，每次新增 Skill 均需改三端代码 | 未来引入第三方托管可执行代码插件时，需另行评审隔离沙箱合同 |
+| `DEC-AGRT-05` | **RAG 知识库与 Milvus 权责切分** | **双平面混合架构：Go 独占 `project_evidence` 与 PostgreSQL ACL/版本控制面；Agent 承担 Temporal 异步解析/切分/向量化计算面、Pi Agentic RAG 多步取证，以及严格前缀隔离的 `agent_*` 私有集合** | ① Agent 直连 `project_evidence`：绕过 Go 项目权限与撤权实时校验，存在跨项目泄露高风险；② Go 承担全部智能切分与多步查询改写：Go 侧难以维护复杂 Prompt/LLM 编排与多模型推理链 | 仅当项目规模需要独立向量检索微服务时，从 Go 控制面平滑拆出 |
+| `DEC-AGRT-06` | **服务间通信协议** | **Go ↔ Agent 双向强类型 gRPC（`runtime.proto` + `ts-proto nestJs=true`）；健康探针用 Fastify 5 HTTP（`:4401`）；出站 HTTP 统一 `HttpClientService (undici)`** | 保留旧 HTTP JSON 隧道或 `@nestjs/axios`：失去编译期强类型契约，且多套 HTTP 客户端难以统一注入 `traceparent` 与超时熔断 | 无；所有新增跨服务控制面 RPC 均须先更新 `runtime.proto` |
+
+---
+
+## 4. 详细设计
+
+### 4.1 思考链（CoT）与 ReAct 执行闭环
+
+#### 4.1.1 核心模块与源码定位
+
+- **推理策略映射**：`agent/src/modules/reasoning/reasoning-policy.service.ts`（`ReasoningPolicyService`）
+- **脱敏与跨轮剥离**：`agent/src/modules/reasoning/reasoning-sanitizer.service.ts`（`ReasoningSanitizerService`）
+- **类型契约**：`agent/src/modules/reasoning/reasoning.types.ts`
+- **ReAct 角色与循环**：`agent/src/pi/producer.ts`、`agent/src/pi/team.ts`、`agent/src/sessions/service.ts`
+
+#### 4.1.2 统一思考力度（`ReasoningEffort`）与多供应商协议映射
+
+Skill 通过 frontmatter 的 `metadata['glowloom.reasoning_effort']`（`none | low | medium | high`）声明默认推理档位，例如跨集连戏审稿（`episode-continuity-review`）、集尾钩子审稿（`episode-hook-review`）与项目取证审稿（`project-evidence-review`）默认 `high`，场景拆镜（`drama-scene-shots`）默认 `medium`，单镜字段改写与提案问答默认 `low`。
+
+`ReasoningPolicyService.resolve()` 将统一档位映射为 Vercel AI SDK 官方 `providerOptions`：
+
+| 协议 (`protocol`) | 默认预算 (`low / medium / high`) | 映射的 `providerOptions` |
+| --- | --- | --- |
+| `anthropic` | `1024 / 4096 / 10240` tokens | `{ anthropic: { thinking: { type: 'enabled', budgetTokens } } }` |
+| `openai` / `openai-responses` | `1024 / 4096 / 10240` tokens | `{ openai: { reasoningEffort, reasoningSummary: 'auto' } }` |
+| `google` | `1024 / 4096 / 10240` tokens | `{ google: { thinkingConfig: { thinkingBudget, includeThoughts } } }` |
+| `openai-compatible` | `1024 / 4096 / 10240` tokens | `{ openaiCompatible: { reasoningEffort } }` |
+
+当 `effort === 'none'` 时返回空 `providerOptions` 与 `budgetTokens = 0`，不触发推理计费。
+
+#### 4.1.3 三阶段思考链不变量
+
+1. **同轮多步 ReAct 循环内（In-Loop）**：模型返回 `reasoning` + `providerMetadata`（如 Anthropic `signature`）后发出 `tool-call` 时，循环内存必须完整保留该 `assistant` 思考块与签名并回传给下一步模型调用，防止多步工具调用因签名断裂报错。
+2. **流式推送与持久化（Persist & Stream）**：向前端推送 `assistant.reasoning.delta` 及写入 `agent.service_messages(kind='reasoning')` 前，强制经 `ReasoningSanitizerService.sanitize()` 执行敏感信息脱敏（屏蔽 Bearer Token、API Key、连接串、绝对本地路径等）与单段最大长度截断，同时将 `reasoningTokens` 纳入模型用量计量。
+3. **跨轮对话装配（Cross-Turn）**：下一轮用户发问时，`ContextAssemblerService` 调用 `ReasoningSanitizerService.stripReasoningFromCrossTurnHistory()` 彻底过滤所有历史 `kind === 'reasoning'` 消息，只保留 `user` 与 `assistant` 最终答复进入新一轮 LLM 上下文。
+
+---
+
+### 4.2 Context 工程与 8 层装配管线
+
+#### 4.2.1 核心模块与持久化表
+
+- **装配器**：`agent/src/modules/context/context-assembler.service.ts`（`ContextAssemblerService`）
+- **预算规划**：`agent/src/modules/context/token-budget.service.ts`（`TokenBudgetService`）
+- **记忆仓储**：`agent/src/modules/context/memory.repository.ts`（`ContextMemoryRepository`）
+- **PostgreSQL 真源表**（定义于 `backend/db/schema.sql`）：
+  - `agent.context_summaries`：区间会话压缩摘要（`session_id`、`from_seq`、`through_seq`、`summary_text`、`token_count`）
+  - `agent.user_preferences`：创作者/项目显式偏好（`actor_id`、`project_id`、`preference_key`、`preference_value`）
+  - `agent.context_manifests`：每轮可复查上下文清单（`run_id`、`model_key`、`estimated_input_tokens`、`included_summary_ids`、`included_evidence_citations`、`dropped_history_count`、`dropped_evidence_count`）
+
+#### 4.2.2 8 层优先级与确定性 Token 预算
+
+`TokenBudgetService.plan()` 计算可用输入窗口：
+
+`availableInputTokens = contextWindow - reservedOutputTokens - reasoningBudgetTokens - safetyMarginTokens`
+
+中英混排采用保守估算（中文约 `1.5 字符/token`，ASCII 约 `4 字符/token`），当已用输入达到阈值（默认 `compactionThresholdRatio = 0.78`）或触发历史截断时，清单标记 `compactionRecommended = true`。
+
+`ContextAssemblerService.assemble()` 严格按 8 层优先级装配：
+
+| 优先级 | 层级内容 | 截断策略 |
+| --- | --- | --- |
+| L1 | 系统与角色指令（Producer / 领域专家） | 不可裁剪 |
+| L2 | 当前激活 Skill 正文（`SKILL.md`）与渐进式资源清单 | 不可裁剪 |
+| L3 | 当前用户输入目标与画布选区快照 | 不可裁剪 |
+| L4 | 已确认任务约束（修订锁、预算与范围边界） | 不可裁剪 |
+| L5 | 已授权项目证据片段 `[E1]`（含来源标题与版本前缀） | 预算不足时从低优先级尾部裁剪并记入 `droppedEvidenceCount` |
+| L6 | 持久化创作者/项目显式偏好（`agent.user_preferences`） | 不可裁剪（限额内） |
+| L7 | 历史区间压缩摘要（`agent.context_summaries`） | 预算允许时按序纳入并记录 `includedSummaryIds` |
+| L8 | 最近完整对话轮次（已剥离历史 `reasoning` 块） | 从最新轮次倒序保留，超出预算的旧轮次丢弃并记录 `droppedHistoryCount` |
+
+---
+
+### 4.3 Tool Calling 安全治理、策略矩阵与 HITL 审批
+
+#### 4.3.1 四重交集策略（`ToolPolicyService`）
+
+源码位于 `agent/src/modules/tool-calling/tool-policy.service.ts` 与 `agent/src/sessions/service.ts`。每个 ReAct 角色在单次运行中可见的工具集合严格等于：
+
+$$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \text{McpDiscovered} \cap \text{HitlGuard}$$
+
+1. **RoleAllowed**：由角色能力矩阵限定（例如 `continuity_reviewer` 严格只读，无法接触任何写画布或计费生成工具）。
+2. **SkillDeclared**：若激活的 Skill 声明了 `glowloom.tools` 白名单，仅放行声明的工具（自动兼容 `glowloom_` 命名空间前缀归一化）；`glowloom.tools_optional` 标记为可选依赖，不可用时允许降级并在提示词中显式声明证据缺口。
+3. **McpDiscovered**：仅允许本次运行从 Go 内部 MCP 及已登记白名单外部只读 MCP 实际发现并通过 Schema 校验的工具进入模型工具表。
+4. **HitlGuard（计费审批拦截）**：高风险或收费工具（`effect === 'billable'`）不得在模型单步内静默扣费，必须经 `operation_propose` / `operation_batch_quote` 生成不可变冻结报价单，由 Temporal Workflow 挂起等待 Go 侧持久化创作者批准决定（`Decision ID` + `authorization_revision`）后再唯一执行。
+
+#### 4.3.2 零硬编码动态 Skill 与交付策略（`SkillModule` + `DeliveryModule`）
+
+- **标准包格式**：所有内置与迁移能力统一存放于 `agent/.agents/skills/<name>/SKILL.md`（遵循 `agentskills.io` 规范），通过 `metadata['glowloom.*']` 声明 `version`、`title`、`scope`、`entries`、`delivery`、`delivery_kinds`、`delivery_count`、`delivery_min_episodes`、`role`、`tools`、`tools_optional`、`mcp_servers`、`studio_phrases`、`reasoning_effort`。
+- **三层发现与覆盖优先级**（`DynamicSkillRegistryService`，`agent/src/modules/skill/skill-registry.service.ts`）：
+  - **生产模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=false`）：PostgreSQL 权威目录（经 Go `AgentBusiness.ListProjectSkills` 拉取） `>` 运维只读挂载目录 `>` 镜像内置 `.agents/skills/`。
+  - **本地开发模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`）：本地 `.agents/skills/` 优先覆盖 DB，支持改完 `SKILL.md` 立即热生效。
+  - **故障隔离**：单个损坏的 Skill 包只记 `warn` 并跳过，不阻断同目录其他合法 Skill 发现。
+  - **离线幂等同步**：`pnpm skills:sync`（`agent/src/modules/skill/skill-sync.cli.ts`）支持 `--dry-run` 校验与 `--dsn <pg-url>` 幂等 `INSERT ... ON CONFLICT (skill_id, version) DO UPDATE` 写入 `agent_business.skill_version`（零 DDL）。
+- **交付策略路由**（`DeliveryRegistryService`，`agent/src/modules/delivery/delivery-registry.service.ts`）：完全依据 `deliveryKind`（`text`、`json-string-list`、`shot-field`、`canvas-cards`、`evidence-review`）执行结构化校验与画布写回；前端通过 `RequiredSkillMatcher`（按 `entry` / `scope` / `delivery_kind` / `delivery_kinds` 匹配）动态呈现入口按钮与审稿状态，全仓零 Skill 名称硬编码。
+
+---
+
+### 4.4 官方 MCP 服务与双向强类型 gRPC 通信架构
+
+#### 4.4.1 官方 MCP 会话管理（`McpModule`）
+
+- **客户端实现**：`agent/src/business/mcp-client.ts`（基于 `@modelcontextprotocol/sdk` 的 `Client` + `StreamableHTTPClientTransport`）与 `agent/src/modules/mcp/mcp-session.manager.ts`（`McpSessionManagerService`）。
+- **身份与隔离**：每次运行打开独立的 Go 内部 MCP 会话，通过受权头透传 `actorId`、`orgId`、`scopeId`、`projectId`、`runId`、`traceparent` 与 `BusinessToken`，由 Go 内部 MCP 服务（`backend/internal/agent/adapter/http/mcp.go`）在每次工具调用前复核项目权限与画布修订号。
+- **外部 MCP 白名单**：通过 `GLOWLOOM_AGENT_MCP_REGISTRY_FILE` 配置并由 `McpServiceRegistry` 在运行受理时固定绑定摘要；外部 MCP 严格限制为只读（`effect === 'read'`），单步执行施加显式超时并在运行 `finally` 阶段保证断开所有内部与外部 MCP 客户端。
+
+#### 4.4.2 双向强类型 gRPC 与出站 HTTP 边界
+
+| 方向与服务 | 协议与端口 | 承载职责 | 实现位置 |
+| --- | --- | --- | --- |
+| Go → Agent `AgentRuntime` | gRPC `:4402`（`ts-proto nestJs=true`） | 会话/运行管理、`ListBuiltinSkills` 目录发现、`ApplyDecision` 审批控制、`StreamRunEvents` 服务端流式事件、`CheckHealth` | `agent/src/modules/transport/grpc/agent-runtime.controller.ts` |
+| Go → Agent `AiRuntimeGateway` | gRPC `:4402` | 独立于对话 Run 的模型计量（如 `EstimateVideoTokens`） | `agent/src/modules/transport/grpc/ai-gateway.controller.ts` |
+| Agent → Go `AgentBusiness` | gRPC `:4403`（`GLOWLOOM_AGENT_BUSINESS_GRPC_ADDR`） | 恒定时间 Bearer Token + `x-agent-audience: agent-business` 校验；`ListProjectSkills`（返回 DB 已发布与项目私有 Skill 完整包）、`LoadSkillBundle`、`CheckHealth` | Go: `backend/internal/agent/adapter/grpc/business_server.go`<br/>Agent: `agent/src/infrastructure/go-business/business-grpc.service.ts` |
+| 运维探针 HTTP | Fastify 5 `:4401` | 仅承载 `/healthz` 与 `/readyz`（支持优雅退出 drain 标记） | `agent/src/modules/transport/http/health.controller.ts` |
+| Agent 出站 HTTP | `undici`（`HttpClientService`） | 统一访问 Go 审批/模型网关/Milvus/外部只读服务，自动从 `AsyncLocalStorage` 注入 `traceparent` | `agent/src/infrastructure/http/http-client.service.ts` |
+
+---
+
+### 4.5 分层 RAG 服务架构（Go 权威控制面 × Agent 计算/推理面）
+
+#### 4.5.1 双平面权责切分矩阵
+
+| 能力维度 | 归属平面 | 存储与引擎 | 关键不变量 |
+| --- | --- | --- | --- |
+| 来源登记、版本发布/回滚、成员/资料撤权、引用回源跳转 | **Go 控制面** | PostgreSQL（来源与版本真源） | 任何撤权或来源撤回立即生效；索引清理延迟不得恢复可见性 |
+| 项目证据混合检索（中文词法 + 向量召回）、UI 知识库搜索、MCP 取证出口 | **Go 控制面** | PostgreSQL + Milvus `project_evidence` | 每次查询强制按 `project_id` + 当前有效版本 + 调用者可见范围过滤，严禁跨项目泄露 |
+| 大剧本/长文本异步解析、场次边界切分、实体/状态抽取、Embedding 计算 | **Agent 计算面** | Temporal `knowledgeIngestWorkflow` + Vercel AI SDK | 幂等按 `(projectId, sourceId, sourceVersion, parserVersion)` 去重，产出回写 Go 校验入库 |
+| 多步 Agentic RAG（查询改写、反证补查、跨集状态比对、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + Go MCP（`search_project_evidence` / `read_project_evidence`） | `RunEvidence` 逐条校验引用编号与已读回执，禁止伪造未读过的引文 |
+| Skill 语义路由索引、Agent 会话长期记忆检索 | **Agent 私有向量面** | Milvus `agent_*`（`agent_skill_index` / `agent_memory_index`） | `AgentMilvusClientService` 强制校验集合名以 `agent_` 开头，禁止访问 `project_evidence` |
+
+#### 4.5.2 Temporal 沙箱知识解析流水线
+
+源码位于 `agent/src/modules/orchestration/temporal/workflows/knowledge-ingest.workflow.ts` 与 `stage-dag.workflow.ts`，统一由 `agent/src/temporal/workflows.ts` 导出并打包至独立 webpack 沙箱 bundle（`dist/src/temporal/workflow-bundle.js`）：
+
+1. `knowledgeIngestWorkflow` 接收 `KnowledgeIngestWorkflowInput`（`projectId`、`sourceId`、`sourceVersion`、`parserVersion`、`contentRef`），顺序执行可独立重试的 Activity：`parseSourceDocument` → `chunkAndExtractFacts` → `embedAndPublishToGo`；
+2. 任何单步超时或 Worker 重启时由 Temporal 历史确定性重放，避免重复消耗大剧本解析额度；
+3. 发布前由 Go 控制面复核来源版本未被撤回且修订匹配，防止晚到任务覆盖已撤回来源。
+
+---
+
+## 5. 异常、风险与恢复
+
+| 异常场景 | 可观察表现 | 系统处理与恢复边界 | 残余风险与缓解 |
+| --- | --- | --- | --- |
+| **CoT 思考链包含敏感凭据或超长输出** | 日志或前端流中严禁出现密钥/内网路径 | `ReasoningSanitizerService` 在流式推送与持久化前强制正则脱敏并按字节/字符上限截断 | 非常规自定义凭据格式可能漏匹配；结合 Go 侧密钥不进模型原则双层兜底 |
+| **多步 ReAct 断流或部分 tool-call 参数截断** | 工具调用未完成即断连或超时 | 未收到完整可校验的 Zod 工具参数前零副作用派发；超过 `stepTimeoutMs` / `chunkTimeoutMs` 中止当前步并可按原运行身份重试 | 非幂等外部副作用依赖 Go 侧稳定操作 ID（`operation_id`）去重 |
+| **Go `AgentBusiness` gRPC 暂不可达** | Agent 启动或运行期拉取 DB Skill 失败 | `main.ts` 中的 `DbSkillProvider` 捕获异常记 `warn` 并降级回本地内置 `.agents/skills/`，保障核心创作链路不中断；仅依赖 DB 私有 Skill 的运行在受理期明确返回不可用 | 降级期间新发布的市场/项目私有 Skill 暂不可见；配合 `/readyz` 与告警及时发现 |
+| **Go 内部或外部 MCP 断连/超时** | 工具发现为空或调用报错 | `McpSessionManagerService` 捕获异常并确保 `finally` 释放连接；必需工具缺失时按 `DomainError(domain_dependency_unavailable)` 显式告知创作者，可选工具缺失则降级并标明证据缺口 | 外部第三方 MCP 延迟抖动；限制外部 MCP 仅只读且强制单次调用超时 |
+| **RAG 取证后入模前来源撤权或换版** | 原证据在回答前失效 | Go 网关与取证回执核验实时校验来源权限与版本；失权或版本落后时阻断返回并提示按最新修订复评 | 异步清理 Milvus 向量存在短暂延迟；由 Go 侧 PostgreSQL 实时回源拦截彻底兜底，不依赖向量删除时效 |
+| **计费操作审批后 Worker 崩溃或重复回调** | 创作者已批准但前端断线 | Temporal 稳定 Workflow ID + Go 持久化 `Decision ID` 保证单次有效核销；重连读取原运行回执，未知上游状态转人工核对而不重复扣费 | 上游供应商自身不支持幂等键时保持冻结待人工核销 |
+
+---
+
+## 6. 技术验证
+
+本设计对应的产品验收见 [PRD34](../prd/34-Agent服务架构重构与技术选型.md) 与 [PRD19](../prd/19-完整创作Agent与Skill多Agent.md)，分阶段联验与证据登记见 [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md)。
+
+| SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
+| --- | --- | --- | --- |
+| `FR-AGV2-01` / `FR-AGV2-02` | §4.4.2 · `DEC-AGRT-06` | NestJS 11 + Fastify 5 + `ts-proto` 强类型 gRPC 混合服务启动、鉴权拦截、流式事件与优雅退出；`tests/nestjs-hybrid-transport.test.ts`、`tests/grpc-and-health.test.ts`、`tests/server-shutdown.test.ts` 与 Go `internal/agent/adapter/grpc/business_server_test.go` 通过 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43 T-AGV2-20](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
+| `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `.agents/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
+| `FR-AGV2-04` / `FR-AGV2-06` | §4.1 · §4.2 · `DEC-AGRT-01` · `DEC-AGRT-02` | 多供应商 `ReasoningPolicyService` 参数映射、`ReasoningSanitizerService` 敏感信息脱敏与跨轮 `reasoning` 剥离、`ContextAssemblerService` 8 层优先级与 Token 预算裁剪；`tests/reasoning-and-context.test.ts` 通过 | [PRD34 AC-AGV2-11](../prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc) |
+| `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、四重交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
+| `AGH-055`～`059` / `SRC-AGH-31`～`34` | §4.5 · `DEC-AGRT-05` | `AgentMilvusClientService` 强约束 `agent_*` 集合前缀并拦截 `project_evidence`；Temporal `knowledgeIngestWorkflow` 与 `stageDagWorkflow` 沙箱打包（零 NestJS/I/O 依赖）通过；`tests/milvus-and-business-grpc.test.ts`、`tests/project-evidence.test.ts`、`tests/module-boundaries.test.ts` 通过（真实剧本质量 F1 / Recall@6 / 盲评按设计50 §8.2 另行验收） | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪) · [设计50 §8.2](50-创作项目知识库设计.md#parse-content-evals) |
+| `NFR-AGV2-01` / `NFR-AGV2-02` | §1.3 · §4.4.2 | 架构依赖方向与循环依赖门禁（`tests/module-boundaries.test.ts`）、出站 HTTP `undici` + `traceparent`（`tests/http-client.test.ts`）、零运行时 DDL 校验（Go `tests/db`）与 OpenAPI 契约一致性（前端 `pnpm run api:check`）全部通过 | [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
+
+[返回设计导航](00-设计导航.md) · [设计48 · Agent 服务 Pi 架构](48-Agent服务Pi架构与技术选型设计.md) · [设计50 · 创作项目知识库](50-创作项目知识库设计.md) · [Plan43 · 执行计划](../plan/43-Agent服务Pi架构重构执行计划.md)

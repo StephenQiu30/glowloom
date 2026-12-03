@@ -2,7 +2,7 @@
 
 先从两组、三个入口确定作品的去向。通用创作包含首页生成区域的 Agent 模式和无限画布 Agent，短剧制作从短剧工作室进入。两组共用同一个主 Agent。以下是 2026-12-03 确认的 **NestJS 11 + Fastify 5 + `ts-proto` 强类型双向 gRPC + Pi + Vercel AI SDK + 官方 MCP SDK + Temporal + Milvus(分层协作)** 全量目标架构（彻底移除 Mastra 运行时与 `capabilities/` 双轨目录，采用零硬编码动态 Skill 与思考链一等公民设计）。[产品入口的输入与输出](24-产品总览与交付边界设计.md#agent-entry-io) · [入口如何装配运行](#agent-entry-organization) · [生产运行与交付合同](#agent-production-contract)
 
-Pi、Vercel AI SDK、Temporal、PostgreSQL 和 Milvus 沿用需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)，并由 2026-12-03 架构重设计进一步收敛：移除 Mastra 依赖改用官方 `@modelcontextprotocol/sdk`，服务工程骨架定型为精简现代 NestJS 11 + Fastify 5 + Zod。通用创作规则见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)，短剧各阶段的产物和接入顺序见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
+Pi、Vercel AI SDK、Temporal、PostgreSQL 和 Milvus 沿用需求33的[运行时选择](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-11)与[向量库变更](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-12)，并由 2026-12-03 架构重设计进一步收敛：移除 Mastra 依赖改用官方 `@modelcontextprotocol/sdk`，服务工程骨架定型为精简现代 NestJS 11 + Fastify 5 + Zod。通用创作规则见[设计32](32-完整创作AgentHarness与Skill多Agent架构设计.md)，CoT/ReAct 推理链、Tool Calling 策略、官方 MCP 与分层 RAG 协同详见[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)，短剧各阶段的产物和接入顺序见[设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)。
 
 ## 1. 设计目标、约束与对应规格
 
