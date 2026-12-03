@@ -1,0 +1,227 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from '@jest/globals';
+import { resourceDirectory } from '../src/config.js';
+import { DeliveryRegistryService } from '../src/modules/delivery/delivery-registry.service.js';
+import { DbSkillProvider } from '../src/modules/skill/providers/db-skill.provider.js';
+import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
+import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
+import { buildBuiltinSkillSyncRecords } from '../src/modules/skill/skill-sync.cli.js';
+import type {
+  DynamicSkillPackage,
+  SkillProvider,
+} from '../src/modules/skill/skill.types.js';
+
+describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
+  const parser = new SkillParserService();
+  const builtinDir = resourceDirectory('.agents/skills');
+
+  it('loads all builtin .agents/skills packages including migrated capability skills without capabilities/', async () => {
+    const provider = new FsSkillProvider([builtinDir], 'builtin', parser);
+    const skills = await provider.list();
+    const names = new Set(skills.map((s) => s.name));
+
+    for (const migrated of [
+      'canvas-selection-review',
+      'canvas-shot-field',
+      'drama-scene-assets',
+      'drama-scene-shots',
+      'episode-continuity-review',
+      'episode-hook-review',
+      'material-check',
+      'project-evidence-review',
+      'proposal-questions',
+    ]) {
+      expect(names.has(migrated)).toBe(true);
+    }
+
+    const shots = skills.find((s) => s.name === 'drama-scene-shots')!;
+    expect(shots.runtime.deliveryKind).toBe('canvas-cards');
+    expect(shots.runtime.deliveryCount).toBe(3);
+    expect(shots.runtime.deliveryKinds).toEqual(['shot']);
+
+    const continuity = skills.find(
+      (s) => s.name === 'episode-continuity-review',
+    )!;
+    expect(continuity.runtime.deliveryKind).toBe('evidence-review');
+    expect(continuity.runtime.deliveryMinEpisodes).toBe(2);
+    expect(continuity.runtime.role).toBe('continuity_reviewer');
+    expect(continuity.runtime.reasoningEffort).toBe('high');
+  });
+
+  it('isolates malformed Skill packages without breaking valid Skills in the same directory', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'glowloom-skill-fault-'));
+    try {
+      await mkdir(path.join(root, 'good-skill'), { recursive: true });
+      await writeFile(
+        path.join(root, 'good-skill/SKILL.md'),
+        '---\nname: good-skill\ndescription: Valid skill\n---\nDo good work.\n',
+      );
+      await mkdir(path.join(root, 'broken-skill'), { recursive: true });
+      await writeFile(
+        path.join(root, 'broken-skill/SKILL.md'),
+        'not valid frontmatter at all',
+      );
+
+      const warnings: string[] = [];
+      const provider = new FsSkillProvider([root], 'mounted', parser, {
+        warn: (_obj: unknown, msg?: string) => {
+          warnings.push(String(msg ?? ''));
+        },
+      } as never);
+      const loaded = await provider.list();
+      expect(loaded.map((s) => s.name)).toEqual(['good-skill']);
+      expect(warnings.length).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('applies Git -> DB Runtime Registry -> Dev Local Override precedence and matches studioPhrases', async () => {
+    const localProvider = new FsSkillProvider([builtinDir], 'builtin', parser);
+    const localPackages = await localProvider.list();
+    const baseContinuity = localPackages.find(
+      (s) => s.name === 'episode-continuity-review',
+    )!;
+
+    const dbOverridePkg: DynamicSkillPackage = {
+      ...baseContinuity,
+      sourceKind: 'marketplace',
+      runtime: {
+        ...baseContinuity.runtime,
+        version: '2.0.0',
+        title: 'DB 发布版跨集审稿',
+      },
+    };
+    const dbProvider: SkillProvider = {
+      providerName: 'db',
+      list: async () => [dbOverridePkg],
+    };
+
+    const prodRegistry = new DynamicSkillRegistryService({
+      dbProvider,
+      localProvider,
+      localOverride: false,
+    });
+    const prodMatch = await prodRegistry.matchStudioPhrase(
+      '请帮我做跨集连戏检查',
+      '435dce0c-b3f3-4af8-a668-72c2cd56fc47',
+    );
+    expect(prodMatch.matched?.skill.runtime.version).toBe('2.0.0');
+
+    const devRegistry = new DynamicSkillRegistryService({
+      dbProvider,
+      localProvider,
+      localOverride: true,
+    });
+    const devMatch = await devRegistry.matchStudioPhrase(
+      '请帮我做跨集连戏检查',
+      '435dce0c-b3f3-4af8-a668-72c2cd56fc47',
+    );
+    expect(devMatch.matched?.skill.runtime.version).toBe('1.0.0');
+  });
+
+  it('generates deterministic offline DB sync records from .agents/skills/', async () => {
+    const first = await buildBuiltinSkillSyncRecords(builtinDir);
+    const second = await buildBuiltinSkillSyncRecords(builtinDir);
+    expect(first.length).toBeGreaterThanOrEqual(30);
+    expect(first[0]?.skillId).toBe(second[0]?.skillId);
+    expect(first[0]?.resourceHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(first[0]?.sourceKind).toBe('builtin');
+  });
+
+  it('loads valid remote Skill records via DbSkillProvider and isolates malformed ones', async () => {
+    const warnings: string[] = [];
+    const provider = new DbSkillProvider(
+      async (projectId) => [
+        {
+          name: 'project-custom-review',
+          sourceKind: projectId ? 'project' : 'marketplace',
+          body: [
+            '---',
+            'name: project-custom-review',
+            'description: Remote project custom skill',
+            'metadata:',
+            '  glowloom.version: "1.2.0"',
+            '  glowloom.scope: current-project',
+            '  glowloom.delivery: text',
+            '  glowloom.reasoning_effort: medium',
+            '---',
+            'Review the project scene.',
+          ].join('\n'),
+          resources: {
+            'references/checklist.md':
+              Buffer.from('- check lighting').toString('base64'),
+          },
+        },
+        {
+          name: 'corrupt-remote-skill',
+          sourceKind: 'marketplace',
+          body: 'no frontmatter',
+        },
+      ],
+      parser,
+      {
+        warn: (_obj: unknown, msg?: string) => {
+          warnings.push(String(msg ?? ''));
+        },
+      } as never,
+    );
+
+    const loaded = await provider.list('proj-123');
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.name).toBe('project-custom-review');
+    expect(loaded[0]?.sourceKind).toBe('project');
+    expect(loaded[0]?.runtime.version).toBe('1.2.0');
+    expect(loaded[0]?.runtime.reasoningEffort).toBe('medium');
+    expect(loaded[0]?.tree.entries['references/checklist.md']).toBeDefined();
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('validates outputs purely by deliveryKind strategy without skill-name hardcoding', () => {
+    const delivery = new DeliveryRegistryService();
+    const baseMeta = {
+      version: '1.0.0',
+      scope: 'current-project' as const,
+      entries: [],
+      deliveryKind: 'text' as const,
+      deliveryKinds: [],
+      tools: [],
+      optionalTools: [],
+      mcpServers: [],
+      studioPhrases: [],
+      reasoningEffort: 'low' as const,
+    };
+
+    expect(delivery.validate('有效回复', baseMeta).valid).toBe(true);
+    expect(delivery.validate('   ', baseMeta).valid).toBe(false);
+    expect(
+      delivery.validate('单行新景别：特写', {
+        ...baseMeta,
+        deliveryKind: 'shot-field',
+      }).valid,
+    ).toBe(true);
+    expect(
+      delivery.validate('多行\n非法', {
+        ...baseMeta,
+        deliveryKind: 'shot-field',
+      }).valid,
+    ).toBe(false);
+    expect(
+      delivery.validate(
+        JSON.stringify({
+          findings: [
+            {
+              judgment: 'supported',
+              statement: '第一集与第二集道具一致',
+              citations: ['E1'],
+            },
+          ],
+        }),
+        { ...baseMeta, deliveryKind: 'evidence-review' },
+      ).valid,
+    ).toBe(true);
+  });
+});

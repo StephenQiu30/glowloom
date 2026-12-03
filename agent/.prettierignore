@@ -9,6 +9,4 @@ src/generated/
 
 # Upstream Skill suites retain their source bytes and license notices.
 /skills/
-/capabilities/episode-continuity-review/skills/short-drama-review/
-/capabilities/episode-hook-review/skills/em-episode-hooks/
 /.agents/skills/

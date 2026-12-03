@@ -4,61 +4,64 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resourceDirectory } from '../src/config.js';
-import { DomainRegistry } from '../src/skills/domains.js';
+import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
+import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
 
-describe('short-drama studio discovery', () => {
+describe('short-drama studio dynamic Skill discovery', () => {
+  const parser = new SkillParserService();
+
   it('selects the registered cross-episode reviewer only for a matching request', async () => {
-    const registry = new DomainRegistry();
-    const pid = randomUUID();
-    const selected = await registry.selectForStudio(
-      pid,
-      '请帮我跨集审稿，红伞还在吗？',
-    );
-    expect(selected?.domain.contract.output).toMatchObject({
-      type: 'evidence-review',
-      minEpisodes: 2,
+    const registry = new DynamicSkillRegistryService({
+      localProvider: new FsSkillProvider(
+        [resourceDirectory('.agents/skills')],
+        'builtin',
+        parser,
+      ),
+      localOverride: false,
     });
-    expect(selected?.skills.map((skill) => skill.name)).toContain(
-      'short-drama-review',
+    const pid = randomUUID();
+    const result = await registry.matchStudioPhrase(
+      '请帮我跨集审稿，红伞还在吗？',
+      pid,
     );
-    expect(await registry.selectForStudio(pid, '你好')).toBeUndefined();
+    expect(result.matched?.skill.name).toBe('episode-continuity-review');
+    expect(result.matched?.skill.runtime.deliveryKind).toBe('evidence-review');
+    expect(result.matched?.skill.runtime.deliveryMinEpisodes).toBe(2);
+    expect(await registry.matchStudioPhrase('你好', pid)).toEqual({});
   });
-});
 
-it('limits studio routing by project and requests an explicit catalog choice for equally strong matches', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'studio-phrases-'));
-  const project = randomUUID();
-  try {
-    for (const id of ['episode-hook-review', 'episode-continuity-review']) {
-      const folder = path.join(dir, id);
-      await cp(path.join(resourceDirectory('capabilities'), id), folder, {
-        recursive: true,
+  it('reports ambiguity when two read-only Skills have equally specific matching phrases', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'studio-phrases-'));
+    const project = randomUUID();
+    try {
+      for (const id of ['episode-hook-review', 'episode-continuity-review']) {
+        const folder = path.join(dir, id);
+        await cp(path.join(resourceDirectory('.agents/skills'), id), folder, {
+          recursive: true,
+        });
+        const file = path.join(folder, 'SKILL.md');
+        const raw = await readFile(file, 'utf8');
+        await writeFile(
+          file,
+          raw.replace(
+            /glowloom\.studio_phrases:.*/,
+            'glowloom.studio_phrases: "审查两集"',
+          ),
+        );
+      }
+      const registry = new DynamicSkillRegistryService({
+        localProvider: new FsSkillProvider([dir], 'mounted', parser),
+        localOverride: false,
       });
-      const file = path.join(folder, 'domain.json');
-      const definition = JSON.parse(await readFile(file, 'utf8'));
-      definition.contract.studioPhrases = ['审查两集'];
-      definition.access.projects = [project];
-      await writeFile(file, JSON.stringify(definition));
+      const result = await registry.matchStudioPhrase('审查两集', project);
+      expect(result.matched).toBeUndefined();
+      expect(result.ambiguous?.map((m) => m.skill.name).sort()).toEqual([
+        'episode-continuity-review',
+        'episode-hook-review',
+      ]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-    const registry = new DomainRegistry([dir]);
-    expect(
-      await registry.selectForStudio(randomUUID(), '审查两集'),
-    ).toBeUndefined();
-    await expect(registry.selectForStudio(project, '审查两集')).rejects.toThrow(
-      '请在技能目录中选择',
-    );
-    const [entry] = await registry.catalogEntries(project);
-    if (!entry) throw new Error('Missing catalog entry');
-    expect(
-      (
-        await registry.selectBuiltin(
-          [{ name: entry.name, digest: entry.digest }],
-          project,
-          '审查两集',
-        )
-      )?.domain.contract.id,
-    ).toBe(entry.name);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 });

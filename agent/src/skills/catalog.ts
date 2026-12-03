@@ -22,6 +22,12 @@ export interface BuiltinSkill {
   generation_kind?: 'image' | 'video';
   domain_kind?: string;
   version?: string;
+  scope?: string;
+  delivery_kind?: string;
+  entries?: string[];
+  role?: string;
+  reasoning_effort?: string;
+  source_kind?: string;
 }
 
 export function builtinSkillCatalog(

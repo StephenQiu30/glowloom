@@ -30,7 +30,7 @@ function directoryList(name?: string) {
 }
 
 const envSchema = z.object({
-  GLOWLOOM_AGENT_DOMAINS_DIRS: directoryList('capabilities'),
+  GLOWLOOM_AGENT_DOMAINS_DIRS: directoryList(),
   GLOWLOOM_AGENT_MCP_REGISTRY_FILE: z
     .string()
     .refine(
@@ -39,7 +39,17 @@ const envSchema = z.object({
     )
     .optional(),
   GLOWLOOM_AGENT_SKILLS_DIRS: directoryList('.agents/skills'),
+  GLOWLOOM_SKILL_LOCAL_OVERRIDE: z
+    .enum(['true', 'false', '1', '0'])
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
   GLOWLOOM_AGENT_PIPELINES_DIRS: directoryList(),
+  GLOWLOOM_AGENT_MILVUS_ORIGIN: z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().url().optional(),
+  ),
+  GLOWLOOM_AGENT_MILVUS_TOKEN: z.string().optional(),
   GLOWLOOM_AGENT_HTTP_ADDR: z.string().default('0.0.0.0:4401'),
   GLOWLOOM_AGENT_GRPC_ADDR: z.string().default('0.0.0.0:4402'),
   GLOWLOOM_AGENT_DB_DSN: z.string().min(1, 'GLOWLOOM_AGENT_DB_DSN is required'),
@@ -125,7 +135,12 @@ export interface AgentConfig {
   domainDirectories: string[];
   mcpRegistryFile?: string;
   skillDirectories: string[];
+  skillLocalOverride: boolean;
   pipelineDirectories: string[];
+  milvus?: {
+    origin: string;
+    token?: string;
+  };
   httpHost: string;
   httpPort: number;
   grpcAddr: string;
@@ -186,7 +201,18 @@ export function loadConfig(env: NodeJS.ProcessEnv): AgentConfig {
       ? { mcpRegistryFile: parsed.GLOWLOOM_AGENT_MCP_REGISTRY_FILE }
       : {}),
     skillDirectories: parsed.GLOWLOOM_AGENT_SKILLS_DIRS,
+    skillLocalOverride: parsed.GLOWLOOM_SKILL_LOCAL_OVERRIDE,
     pipelineDirectories: parsed.GLOWLOOM_AGENT_PIPELINES_DIRS,
+    ...(parsed.GLOWLOOM_AGENT_MILVUS_ORIGIN
+      ? {
+          milvus: {
+            origin: parsed.GLOWLOOM_AGENT_MILVUS_ORIGIN.replace(/\/+$/, ''),
+            ...(parsed.GLOWLOOM_AGENT_MILVUS_TOKEN
+              ? { token: parsed.GLOWLOOM_AGENT_MILVUS_TOKEN }
+              : {}),
+          },
+        }
+      : {}),
     httpHost,
     httpPort,
     grpcAddr: parsed.GLOWLOOM_AGENT_GRPC_ADDR,

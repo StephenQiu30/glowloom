@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { InMemoryEventBus } from '../src/sessions/event-bus.js';
-import { DomainRegistry } from '../src/skills/domains.js';
+import { resourceDirectory } from '../src/config.js';
+import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
+import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
+import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
 import type {
   AgentApplication,
   RunEvent,
@@ -97,7 +100,27 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       return true;
     },
     async listBuiltinSkills(projectId) {
-      return new DomainRegistry().catalogEntries(projectId);
+      const registry = new DynamicSkillRegistryService({
+        localProvider: new FsSkillProvider(
+          [resourceDirectory('.agents/skills')],
+          'builtin',
+          new SkillParserService(),
+        ),
+        localOverride: false,
+      });
+      const entries = await registry.catalog(
+        projectId ? { projectId } : undefined,
+      );
+      return entries.map((e) => ({
+        name: e.name,
+        title: e.title,
+        description: e.description,
+        digest: e.digest,
+        version: e.version,
+        ...(e.role ? { domain_kind: 'expert' } : {}),
+        ...(e.previewImage ? { preview_image: e.previewImage } : {}),
+        ...(e.generationKind ? { generation_kind: e.generationKind } : {}),
+      }));
     },
     async createSession(input): Promise<SessionView> {
       return {
@@ -299,7 +322,15 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
           version: '1.0.0',
         }),
       );
-      const skill = (await new DomainRegistry().catalogEntries()).find(
+      const skillRegistry = new DynamicSkillRegistryService({
+        localProvider: new FsSkillProvider(
+          [resourceDirectory('.agents/skills')],
+          'builtin',
+          new SkillParserService(),
+        ),
+        localOverride: false,
+      });
+      const skill = (await skillRegistry.catalog()).find(
         ({ name }) => name === 'proposal-questions',
       );
       expect(skill).toBeDefined();

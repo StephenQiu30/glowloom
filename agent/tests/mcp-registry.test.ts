@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { McpServiceRegistry } from '../src/skills/mcp-registry.js';
 import { allowsRole } from '../src/pi/producer.js';
-import { DomainRegistry, domainTools } from '../src/skills/domains.js';
+import { domainTools, type DomainSnapshot } from '../src/skills/domains.js';
 
 it('loads two project-approved MCP services with the same tool name, intersects live schemas and denies revoked bindings', async () => {
   const project = randomUUID();
@@ -92,14 +92,31 @@ it('loads two project-approved MCP services with the same tool name, intersects 
       optional: false,
       inputSchema: schema,
     }));
-    const base = (
-      await new DomainRegistry().select(
-        { id: 'material-check', version: '1.0.0' },
-        project,
-        '核查术语',
-      )
-    ).domain;
-    const contract = { ...base.contract, tools: dependencies };
+    const contract: DomainSnapshot['contract'] = {
+      id: 'material-check',
+      title: '素材说明核查',
+      version: '1.0.0',
+      source: 'Glowloom',
+      appliesTo: '核查术语',
+      excludes: '修改作品',
+      input: { type: 'text', description: '术语问题' },
+      output: { type: 'text', description: '核查结论' },
+      scope: 'current-project',
+      skills: [],
+      experts: [
+        {
+          id: 'material_reviewer',
+          role: 'continuity_reviewer',
+          instructions: '独立核查术语',
+        },
+      ],
+      tools: dependencies,
+    };
+    const base: DomainSnapshot = {
+      contract,
+      digest: 'a'.repeat(64),
+      allowPartial: false,
+    };
     await writeFile(file, JSON.stringify({ servers: [] }));
     await expect(registry.pin(contract, project, false)).rejects.toThrow();
     await writeFile(file, JSON.stringify({ servers }));

@@ -3,7 +3,6 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { asSchema } from 'ai';
-import { resourceDirectory } from '../config.js';
 import { isBillableTool } from '../business/canvas-bridge.js';
 import { draftCardKind, parseDraftResult } from './draft-result.js';
 import { SkillRegistry } from './loader.js';
@@ -304,11 +303,7 @@ function matchesCatalogPin(request: unknown, id: string, digest: string) {
 }
 
 export class DomainRegistry {
-  constructor(
-    private readonly roots: readonly string[] = [
-      resourceDirectory('capabilities'),
-    ],
-  ) {}
+  constructor(private readonly roots: readonly string[] = []) {}
 
   private async definitions() {
     const definitions = new Map<

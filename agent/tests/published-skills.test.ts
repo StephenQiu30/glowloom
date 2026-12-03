@@ -50,6 +50,7 @@ it('includes both complete published suites with their notices, resources and no
   const entries = await new SkillRegistry([root]).discover();
   const suites = new Map<string, number>();
   for (const method of entries) {
+    if (!method.tree.entries['SOURCE.md']) continue;
     const source = await readFile(
       path.join(root, method.name, 'SOURCE.md'),
       'utf8',

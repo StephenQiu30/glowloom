@@ -8,8 +8,9 @@
   },
   "scripts": {
     "proto:generate": "protoc -I ../backend/api/proto --plugin=./node_modules/.bin/protoc-gen-ts_proto --ts_proto_out=src/generated/proto --ts_proto_opt=nestJs=true,addGrpcMetadata=true,esModuleInterop=true,importSuffix=.js,useOptionals=messages,snakeToCamel=false ../backend/api/proto/glowloom/agent/runtime.proto",
-    "dev": "pnpm run build && sh -c 'node_modules/.bin/tsc --watch -p tsconfig.build.json & compiler=$!; trap \"kill $compiler 2>/dev/null || true\" EXIT; node --watch --enable-source-maps dist/src/server.js'",
-    "start": "node --enable-source-maps dist/src/server.js",
+    "dev": "pnpm run build && sh -c 'node_modules/.bin/tsc --watch -p tsconfig.build.json & compiler=$!; trap \"kill $compiler 2>/dev/null || true\" EXIT; node --watch --enable-source-maps dist/src/main.js'",
+    "start": "node --enable-source-maps dist/src/main.js",
+    "skills:sync": "node dist/src/modules/skill/skill-sync.cli.js",
     "typecheck": "tsc --noEmit",
     "build": "node --input-type=module -e 'import { rmSync } from \"node:fs\"; rmSync(\"dist/src\", { recursive: true, force: true })' && tsc -p tsconfig.build.json && node dist/src/temporal/bundle.js",
     "lint": "eslint .",
