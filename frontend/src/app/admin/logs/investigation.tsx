@@ -1,3 +1,4 @@
+import { DataTable } from "@/components/layout/data-table";
 import { useState } from "react";
 import { changeLogInvestigation, readLogCenter } from "@/api/logCenter";
 import { Button } from "@/components/ui/button";
@@ -6,14 +7,10 @@ import dynamic from "next/dynamic";
 import { ReadState, Loading } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { ListPagination } from "@/components/layout/list-pagination";
+import { useCursorPage } from "@/components/layout/use-cursor-page";
+import { useListPage } from "@/components/layout/use-list-page";
+import { PAGE_SIZE_OPTIONS } from "@/lib/pagination";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { toast } from "@/components/feedback/notification";
 import { displayStage, outcomes, states, sources, formatTime } from "./labels";
@@ -63,29 +60,11 @@ export function IssueInvestigations({
       {tabs.map(({ id, label, issues: visible }) => (
         <TabsContent key={id} value={id} className="min-w-0">
           {visible.length ? (
-            <div className="insights-table">
-              <Table aria-label={label + "问题"}>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>问题 / 来源</TableHead>
-                    <TableHead className="insights-secondary-col">
-                      发生时段
-                    </TableHead>
-                    <TableHead>调查状态</TableHead>
-                    <TableHead className="text-right">操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {visible.map((issue) => (
-                    <InvestigationRow
-                      key={issue.fingerprint}
-                      issue={issue}
-                      {...actions}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <InvestigationTable
+              label={label + "问题"}
+              issues={visible}
+              {...actions}
+            />
           ) : (
             <ContentState
               title={issues.length ? "此状态暂无问题" : emptyText}
@@ -104,15 +83,133 @@ const nextState: Record<string, [string, string]> = {
   verifying: ["resolved", "验证恢复"],
 };
 
-function InvestigationRow({
+function InvestigationTable({
+  label,
+  issues,
+  open,
+  inspect,
+  refresh,
+}: InvestigationActions & { label: string; issues: API.CenterIssue[] }) {
+  const page = useListPage(issues);
+  return (
+    <div className="grid min-w-0 gap-3">
+      <DataTable
+        label={label}
+        data={page.rows}
+        getRowId={(issue) => issue.fingerprint}
+        columns={[
+          {
+            id: "problem",
+            header: "问题 / 来源",
+            meta: { cellClassName: "whitespace-normal" },
+            cell: ({ row: { original: issue } }) => (
+              <InvestigationSummary
+                issue={issue}
+                open={open}
+                inspect={inspect}
+              />
+            ),
+          },
+          {
+            id: "period",
+            header: "发生时段",
+            meta: {
+              hideOnMobile: true,
+            },
+            cell: ({ row: { original: issue } }) => (
+              <div className="grid gap-1 text-xs text-muted-foreground">
+                <time dateTime={issue.first_at}>
+                  {formatTime(issue.first_at)}
+                </time>
+                {issue.last_at !== issue.first_at && (
+                  <time dateTime={issue.last_at}>
+                    {formatTime(issue.last_at)}
+                  </time>
+                )}
+              </div>
+            ),
+          },
+          {
+            id: "status",
+            header: "调查状态",
+            cell: ({ row: { original: issue } }) => (
+              <>
+                <Badge variant="outline">{states[issue.state]}</Badge>
+                {issue.owner_id && (
+                  <small className="mt-1 block max-w-48 wrap-anywhere whitespace-normal">
+                    负责人 {issue.owner_id}
+                  </small>
+                )}
+              </>
+            ),
+          },
+          {
+            id: "actions",
+            header: "操作",
+            meta: { align: "right" },
+            cell: ({ row: { original: issue } }) => (
+              <InvestigationActionsCell issue={issue} refresh={refresh} />
+            ),
+          },
+        ]}
+      />
+      {issues.length > PAGE_SIZE_OPTIONS[0] && (
+        <ListPagination label={label + "分页"} {...page.pagination} />
+      )}
+    </div>
+  );
+}
+
+function InvestigationSummary({
   issue,
   inspect,
   open,
+}: Pick<InvestigationActions, "open" | "inspect"> & {
+  issue: API.CenterIssue;
+}) {
+  const { sample, comparison } = issue;
+  return (
+    <div className="grid gap-1">
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto justify-self-start px-0 text-left whitespace-normal"
+        onClick={() => open(issue.fingerprint)}
+      >
+        {displayStage(issue.operation)} · {outcomes[issue.outcome]}
+      </Button>
+      <span className="text-xs text-muted-foreground">
+        {sources[issue.service] ?? issue.service} · {issue.events} 条异常 ·{" "}
+        {issue.tasks} 个任务 · {issue.attempts} 次尝试
+      </span>
+      {(sample || comparison) && (
+        <div className="flex flex-wrap gap-1">
+          {sample && (
+            <Button size="sm" variant="ghost" onClick={() => inspect(sample)}>
+              异常样本
+            </Button>
+          )}
+          {comparison && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => inspect(comparison)}
+            >
+              同操作成功样本
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InvestigationActionsCell({
+  issue,
   refresh,
-}: InvestigationActions & { issue: API.CenterIssue }) {
+}: Pick<InvestigationActions, "refresh"> & { issue: API.CenterIssue }) {
   const [busy, setBusy] = useState(false);
   const next = nextState[issue.state];
-  const { sample, comparison } = issue;
   async function change(state: string) {
     setBusy(true);
     try {
@@ -134,82 +231,28 @@ function InvestigationRow({
     }
   }
   return (
-    <TableRow>
-      <TableCell>
-        <div className="grid gap-1">
-          <Button
-            variant="link"
-            size="sm"
-            className="h-auto justify-self-start px-0 text-left whitespace-normal"
-            onClick={() => open(issue.fingerprint)}
-          >
-            {displayStage(issue.operation)} · {outcomes[issue.outcome]}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            {sources[issue.service] ?? issue.service} · {issue.events} 条异常 ·{" "}
-            {issue.tasks} 个任务 · {issue.attempts} 次尝试
-          </span>
-          {(sample || comparison) && (
-            <div className="flex flex-wrap gap-1">
-              {sample && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => inspect(sample)}
-                >
-                  异常样本
-                </Button>
-              )}
-              {comparison && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => inspect(comparison)}
-                >
-                  同操作成功样本
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </TableCell>
-      <TableCell className="insights-secondary-col">
-        <div className="grid gap-1 text-xs text-muted-foreground tabular-nums">
-          <time dateTime={issue.first_at}>{formatTime(issue.first_at)}</time>
-          <time dateTime={issue.last_at}>{formatTime(issue.last_at)}</time>
-        </div>
-      </TableCell>
-      <TableCell>
-        <Badge variant="outline">{states[issue.state]}</Badge>
-        {issue.owner_id && (
-          <small className="mt-1 block">负责人 {issue.owner_id}</small>
-        )}
-      </TableCell>
-      <TableCell className="text-right">
-        <div className="flex flex-wrap justify-end gap-1">
-          {issue.state === "verifying" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => change("investigating")}
-            >
-              继续调查
-            </Button>
-          )}
-          {next && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => change(next[0])}
-            >
-              {next[1]}
-            </Button>
-          )}
-        </div>
-      </TableCell>
-    </TableRow>
+    <div className="flex flex-wrap justify-end gap-1">
+      {issue.state === "verifying" && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => change("investigating")}
+        >
+          继续调查
+        </Button>
+      )}
+      {next && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => change(next[0])}
+        >
+          {next[1]}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -224,21 +267,13 @@ export function SampleComparison({
   issue: Pick<API.CenterIssue, "sample" | "comparison">;
   onForbidden: () => void;
 }) {
-  const ids = [issue.sample!, issue.comparison!];
-  const read = useInsightRead(
-    JSON.stringify([query, ...ids]),
-    (signal) =>
-      Promise.all(
-        ids.map((lookup) => readLogCenter({ ...query, lookup }, { signal })),
-      ),
-    0,
-    onForbidden,
-  );
-  if (read.error) return <ReadState error={read.error} retry={read.refresh} />;
-  if (!read.data) return <Loading />;
   const samples = [
-    { id: "sample", label: slow ? "慢样本" : "异常样本" },
-    { id: "comparison", label: slow ? "阈值内成功样本" : "同操作成功样本" },
+    { id: "sample", label: slow ? "慢样本" : "异常样本", lookup: issue.sample },
+    {
+      id: "comparison",
+      label: slow ? "阈值内成功样本" : "同操作成功样本",
+      lookup: issue.comparison,
+    },
   ];
   return (
     <Tabs defaultValue="sample" className="min-w-0">
@@ -249,56 +284,98 @@ export function SampleComparison({
           </TabsTrigger>
         ))}
       </TabsList>
-      {read.data.map((page, index) => {
-        const { id, label } = samples[index];
-        const events = page.events.toReversed();
-        const timed = events.filter((event) => event.duration_ms != null);
-        return (
-          <TabsContent key={id} value={id} className="grid min-w-0 gap-3">
-            {timed.length > 0 && (
-              <ReportBars
-                config={durationSeries}
-                horizontal
-                rows={timed.map((event) => ({
-                  key: String(event.seq),
-                  label: displayStage(event.operation),
-                  current: event.duration_ms,
-                }))}
-              />
-            )}
-            {events.length ? (
-              <div className="insights-table">
-                <Table aria-label={label + "事件"}>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>操作</TableHead>
-                      <TableHead>结果</TableHead>
-                      <TableHead className="text-right">耗时</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {events.map((event) => (
-                      <TableRow key={event.seq}>
-                        <TableCell>{displayStage(event.operation)}</TableCell>
-                        <TableCell>
-                          {outcomes[event.outcome] ?? event.outcome}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {event.duration_ms != null
-                            ? event.duration_ms + " ms"
-                            : "—"}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <ContentState title="暂无可见样本事件" />
-            )}
-          </TabsContent>
-        );
-      })}
+      {samples.map(({ id, label, lookup }) => (
+        <TabsContent key={id} value={id} className="grid min-w-0 gap-3">
+          {lookup && (
+            <SampleEvents
+              key={JSON.stringify([query, lookup])}
+              label={label}
+              query={query}
+              lookup={lookup}
+              onForbidden={onForbidden}
+            />
+          )}
+        </TabsContent>
+      ))}
     </Tabs>
+  );
+}
+
+function SampleEvents({
+  label,
+  query,
+  lookup,
+  onForbidden,
+}: {
+  label: string;
+  query: Record<string, string>;
+  lookup: string;
+  onForbidden: () => void;
+}) {
+  const { cursor, current, changePage } = useCursorPage();
+  const read = useInsightRead(
+    JSON.stringify([query, lookup, cursor]),
+    (signal) => readLogCenter({ ...query, lookup, cursor }, { signal }),
+    0,
+    onForbidden,
+  );
+  if (read.error) return <ReadState error={read.error} retry={read.refresh} />;
+  if (!read.data) return <Loading variant="table" />;
+  const { events, cursor: next, anchor } = read.data;
+  const items = events.toReversed();
+  const timed = items.filter((event) => event.duration_ms != null);
+  return (
+    <>
+      {timed.length > 0 && (
+        <ReportBars
+          config={durationSeries}
+          horizontal
+          rows={timed.map((event) => ({
+            key: String(event.seq),
+            label: displayStage(event.operation),
+            current: event.duration_ms,
+          }))}
+        />
+      )}
+      <DataTable
+        label={label + "事件"}
+        data={items}
+        getRowId={(event) => String(event.seq)}
+        emptyTitle="暂无可见样本事件"
+        columns={[
+          {
+            id: "operation",
+            header: "操作",
+            cell: ({ row }) => displayStage(row.original.operation),
+          },
+          {
+            id: "outcome",
+            header: "结果",
+            cell: ({ row }) =>
+              outcomes[row.original.outcome] ?? row.original.outcome,
+          },
+          {
+            id: "duration",
+            header: "耗时",
+            meta: { align: "right" },
+            cell: ({ row }) =>
+              row.original.duration_ms == null
+                ? "—"
+                : row.original.duration_ms + " ms",
+          },
+        ]}
+      />
+      {(current > 1 || next) && (
+        <ListPagination
+          label={label + "分页"}
+          mode="cursor"
+          current={current}
+          pageSize={50}
+          itemCount={items.length}
+          hasNextPage={Boolean(next)}
+          onPageChange={(page) => changePage(page, next, anchor)}
+        />
+      )}
+    </>
   );
 }

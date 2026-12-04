@@ -1,4 +1,8 @@
 "use client";
+import {
+  DataTable,
+  type DataTableColumn,
+} from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import dynamic from "next/dynamic";
@@ -22,7 +26,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
 import { Input } from "@/components/ui/input";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 import { listPlatformNotifications } from "@/api/notifications";
 import { useSession } from "@/components/auth/session";
@@ -30,14 +34,6 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import {
   Sheet,
   SheetHeader,
@@ -113,6 +109,34 @@ export function AnnouncementList() {
     JSON.stringify([actor.id, keyword, filters, Boolean(page.error)]),
     "通知",
     (row) => row.draft.title || row.id,
+  );
+  const actionColumn = useMemo<DataTableColumn<(typeof items)[number]>>(
+    () => ({
+      id: "actions",
+      header: "操作",
+      meta: {
+        align: "right",
+      },
+      cell: ({ row: { original: item } }) => (
+        <div className="flex justify-end gap-1">
+          <IconAction
+            label={`编辑 ${item.draft.title}`}
+            icon={Pencil}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              editTrigger.current = event.currentTarget;
+              setEditing({ actorID: actor.id, item });
+            }}
+          />
+          <IconAction
+            label={`查看 ${item.draft.title}`}
+            href={`/admin/notifications/${item.id}`}
+            icon={Eye}
+          />
+        </div>
+      ),
+    }),
+    [actor.id],
   );
   return (
     <PageLayout screen="platform/notifications" hideSearch>
@@ -214,71 +238,66 @@ export function AnnouncementList() {
         ) : !items.length ? (
           <ContentState title="没有符合条件的通知" />
         ) : (
-          <>
-            <Table aria-label="通知列表">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-10">{checks.selectAll}</TableHead>
-                  <TableHead>标题</TableHead>
-                  <TableHead className="hidden md:table-cell">
-                    展示位置
-                  </TableHead>
-                  <TableHead className="hidden md:table-cell">
-                    接收范围
-                  </TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead className="hidden md:table-cell">
-                    生效时间
-                  </TableHead>
-                  <TableHead className="text-right">操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{checks.selectRow(item)}</TableCell>
-                    <TableCell className="max-w-48 truncate md:max-w-80">
-                      {item.draft.title}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      {optionLabel(positionOptions, item.draft.placement)}
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      {optionLabel(audienceOptions, item.draft.audience)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">
-                        {announcementStatus(item.status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      {item.draft.starts_at
-                        ? notificationDate(item.draft.starts_at)
-                        : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex justify-end gap-1">
-                        <IconAction
-                          label={`编辑 ${item.draft.title}`}
-                          icon={Pencil}
-                          aria-haspopup="dialog"
-                          onClick={(event) => {
-                            editTrigger.current = event.currentTarget;
-                            setEditing({ actorID: actor.id, item });
-                          }}
-                        />
-                        <IconAction
-                          label={`查看 ${item.draft.title}`}
-                          href={`/admin/notifications/${item.id}`}
-                          icon={Eye}
-                        />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </>
+          <DataTable
+            label="通知列表"
+            data={items}
+            getRowId={(item) => String(item.id)}
+            columns={[
+              {
+                id: "selection",
+                header: () => checks.selectAll,
+                meta: { headClassName: "w-10" },
+                cell: ({ row: { original: item } }) => checks.selectRow(item),
+              },
+              {
+                id: "title",
+                header: "标题",
+                meta: { cellClassName: "max-w-48 truncate md:max-w-80" },
+                cell: ({ row: { original: item } }) => item.draft.title,
+              },
+              {
+                id: "placement",
+                header: "展示位置",
+                meta: {
+                  hideOnMobile: true,
+                },
+                cell: ({ row: { original: item } }) =>
+                  optionLabel(positionOptions, item.draft.placement),
+              },
+              {
+                id: "audience",
+                header: "接收范围",
+                meta: {
+                  hideOnMobile: true,
+                },
+                cell: ({ row: { original: item } }) =>
+                  optionLabel(audienceOptions, item.draft.audience),
+              },
+              {
+                id: "status",
+                header: "状态",
+                cell: ({ row: { original: item } }) => (
+                  <>
+                    <Badge variant="secondary">
+                      {announcementStatus(item.status)}
+                    </Badge>
+                  </>
+                ),
+              },
+              {
+                id: "starts",
+                header: "生效时间",
+                meta: {
+                  hideOnMobile: true,
+                },
+                cell: ({ row: { original: item } }) =>
+                  item.draft.starts_at
+                    ? notificationDate(item.draft.starts_at)
+                    : "—",
+              },
+              actionColumn,
+            ]}
+          />
         )}
         <ListPagination
           mode="cursor"

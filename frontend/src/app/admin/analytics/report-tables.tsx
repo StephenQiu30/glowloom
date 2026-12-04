@@ -3,19 +3,9 @@ import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/layout/list-pagination";
-import {
-  DEFAULT_PAGE_SIZE,
-  paginationRange,
-  type PageSize,
-} from "@/lib/pagination";
-import {
-  Table as DataTable,
-  TableHead,
-  TableBody,
-  TableHeader,
-  TableCell,
-  TableRow,
-} from "@/components/ui/table";
+import { PAGE_SIZE_OPTIONS } from "@/lib/pagination";
+import { DataTable } from "@/components/layout/data-table";
+import { useListPage } from "@/components/layout/use-list-page";
 import {
   Popover,
   PopoverContent,
@@ -36,7 +26,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import {
   Collapsible,
   CollapsibleTrigger,
@@ -120,48 +109,34 @@ function change(a: number, b: number) {
   const n = a - b;
   return (n > 0 ? "+" : "") + fmt(n);
 }
-export function Table({
+export function ReportTable({
   heads,
   rows,
   empty = "所选范围内暂无记录",
+  paginated = false,
 }: {
   heads: string[];
   rows: ReactNode[][];
   empty?: string;
+  paginated?: boolean;
 }) {
+  const label = heads.join("、");
+  const data = rows.map((cells, id) => ({ id, cells }));
+  const page = useListPage(data);
   return (
-    <div
-      className="dc-scroll"
-      tabIndex={0}
-      role="region"
-      aria-label={heads.join("、")}
-    >
-      <DataTable>
-        <TableHeader>
-          <TableRow>
-            {heads.map((h) => (
-              <TableHead key={h} scope="col">
-                {h}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row, i) => (
-            <TableRow key={i}>
-              {row.map((cell, j) => (
-                <TableCell key={j}>{cell}</TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </DataTable>
-      {!rows.length && (
-        <Empty className="py-6">
-          <EmptyHeader>
-            <EmptyTitle>{empty}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
+    <div className="dc-scroll grid gap-3">
+      <DataTable<(typeof data)[number]>
+        label={label}
+        data={paginated ? data : page.rows}
+        emptyTitle={empty}
+        columns={heads.map((head, index) => ({
+          id: String(index),
+          header: head,
+          cell: ({ row }) => row.original.cells[index],
+        }))}
+      />
+      {!paginated && rows.length > PAGE_SIZE_OPTIONS[0] && (
+        <ListPagination label={label + "分页"} {...page.pagination} />
       )}
     </div>
   );
@@ -339,7 +314,7 @@ export function Trend({
       showDetails={showDetails}
       hasDetails={points.length > 0}
       details={
-        <Table
+        <ReportTable
           heads={["日期", "本期", "上期"]}
           rows={points.map((x) => [
             x.day,
@@ -434,7 +409,7 @@ export function Groups({
       showDetails={showDetails}
       hasDetails={groups.length > 0}
       details={
-        <Table
+        <ReportTable
           heads={[
             labels[r.criteria?.dimension ?? "model"] ?? "维度",
             "本期",
@@ -493,7 +468,7 @@ export function Growth({ r, href }: { r: Report; href: Href }) {
         percent
       />
       {(r.cohorts ?? []).length > 0 && (
-        <Table
+        <ReportTable
           heads={["首创周", "已成熟", "D7 回访", "留存率", "待成熟"]}
           rows={(r.cohorts ?? []).map((c) => [
             c.week,
@@ -554,7 +529,7 @@ export function Funnel({ r, href }: { r: Report; href: Href }) {
         }}
       />
       {(r.funnel ?? []).length > 0 && (
-        <Table
+        <ReportTable
           heads={[
             "阶段",
             "进入",
@@ -626,7 +601,7 @@ export function Adoption({ r, href }: { r: Report; href: Href }) {
       />
       {((r.adoption?.eligible ?? 0) > 0 ||
         (r.prior_adoption?.eligible ?? 0) > 0) && (
-        <Table
+        <ReportTable
           heads={["周期", "已走完观察窗", "已采用", "采用率", "仍在观察"]}
           rows={[
             [r.adoption, "current"],
@@ -674,7 +649,7 @@ export function Outcomes({ r, href }: { r: Report; href: Href }) {
       showDetails
       hasDetails={entries.length > 0}
       details={
-        <Table
+        <ReportTable
           heads={["受理批次的状态", "本期", "上期"]}
           rows={entries.map(([k, x]) => [
             <Link
@@ -716,7 +691,7 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
       showDetails
       hasDetails={models.length > 0}
       details={
-        <Table
+        <ReportTable
           heads={[
             "模型",
             "受理任务",
@@ -768,7 +743,7 @@ export function Finance({ r }: { r: Report; href?: Href }) {
   return (
     <>
       <Panel title="单位成功产出采购成本">
-        <Table
+        <ReportTable
           heads={[
             "原币",
             "已核对采购",
@@ -796,8 +771,6 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   const [domain, setDomain] = useState("all");
   const [owner, setOwner] = useState("all");
   const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
 
   const catalogItems = r.catalog ?? [];
   const domains = Array.from(
@@ -828,6 +801,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
     }
     return true;
   });
+  const { rows: visibleDefs, pagination, resetPage } = useListPage(defs);
 
   const hasFilters =
     search !== "" || domain !== "all" || owner !== "all" || status !== "all";
@@ -836,12 +810,8 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
     setDomain("all");
     setOwner("all");
     setStatus("all");
-    setPage(1);
+    resetPage();
   };
-
-  const { page: safePage } = paginationRange(defs.length, page, pageSize);
-  const sliceStart = (safePage - 1) * pageSize;
-  const visibleDefs = defs.slice(sliceStart, sliceStart + pageSize);
 
   return (
     <Panel title="数据目录">
@@ -867,7 +837,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               value={search}
               onChange={(e) => {
                 setSearch(e.currentTarget.value);
-                setPage(1);
+                resetPage();
               }}
               placeholder="搜索对象、域或来源，如 ai.request"
             />
@@ -875,7 +845,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               value={domain}
               onValueChange={(value) => {
                 setDomain(value);
-                setPage(1);
+                resetPage();
               }}
             >
               <SelectTrigger
@@ -899,7 +869,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               value={owner}
               onValueChange={(value) => {
                 setOwner(value);
-                setPage(1);
+                resetPage();
               }}
             >
               <SelectTrigger
@@ -923,7 +893,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               value={status}
               onValueChange={(value) => {
                 setStatus(value);
-                setPage(1);
+                resetPage();
               }}
             >
               <SelectTrigger
@@ -982,7 +952,8 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               </form>
             )}
           </div>
-          <Table
+          <ReportTable
+            paginated
             heads={[
               "业务域",
               "对象",
@@ -1068,21 +1039,11 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
             ])}
           />
           <div className="mt-4">
-            <ListPagination
-              label="业务对象目录"
-              total={defs.length}
-              current={safePage}
-              pageSize={pageSize}
-              onPageChange={setPage}
-              onPageSizeChange={(nextSize) => {
-                setPageSize(nextSize);
-                setPage(1);
-              }}
-            />
+            <ListPagination label="业务对象目录" {...pagination} />
           </div>
         </TabsContent>
         <TabsContent value="metrics">
-          <Table
+          <ReportTable
             heads={["指标", "统计口径", "分组与频率"]}
             rows={Object.entries({
               creators: "对受理创作、已确认编辑或实际采用的用户去重",
@@ -1289,7 +1250,8 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
         )}
       </div>
 
-      <Table
+      <ReportTable
+        paginated
         heads={["时间", "对象", "业务编号", "状态", "详细"]}
         rows={filteredRows.map((x) => [
           new Date(x.at ?? "").toLocaleString("zh-CN", {
@@ -1373,18 +1335,13 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
           </SheetContent>
         </Sheet>
       )}
-      <div className="dc-switch">
-        {(r.page ?? 0) > 0 && (
-          <Link href={href({ page: (r.page ?? 0) - 1 })}>上一页</Link>
-        )}
-        <span>
-          第 {(r.page ?? 0) + 1} 页 / 共{" "}
-          {Math.max(1, Math.ceil((r.total ?? 0) / 50))} 页
-        </span>
-        {((r.page ?? 0) + 1) * 50 < (r.total ?? 0) && (
-          <Link href={href({ page: (r.page ?? 0) + 1 })}>下一页</Link>
-        )}
-      </div>
+      <ListPagination
+        label="凭据分页"
+        current={(r.page ?? 0) + 1}
+        total={r.total ?? 0}
+        pageSize={50}
+        getPageHref={(page) => href({ page: page - 1, record: undefined })}
+      />
     </Panel>
   );
 }

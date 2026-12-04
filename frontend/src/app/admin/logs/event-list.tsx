@@ -1,4 +1,8 @@
-import { Fragment, useRef, useState } from "react";
+import {
+  DataTable,
+  type DataTableColumn,
+} from "@/components/layout/data-table";
+import { useMemo, Fragment, useRef, useState } from "react";
 import { Eye } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,14 +14,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { displayStage, sources, outcomes, formatTime } from "./labels";
 
 function Signal({ outcome }: { outcome: string }) {
@@ -45,29 +41,45 @@ export function EventList({
   const focus = useRef<HTMLButtonElement>(null);
   const items = timeline ? events.toReversed() : events;
   const detail = events.find((event) => event.seq === selected);
+  const actionColumn = useMemo<DataTableColumn<API.CenterEvent>>(
+    () => ({
+      id: "actions",
+      header: "操作",
+      meta: { align: "right" },
+      cell: ({ row: { original: event } }) => (
+        <IconAction
+          icon={Eye}
+          label={`查看日志事件 ${event.seq}`}
+          onClick={(e) => {
+            focus.current = e.currentTarget;
+            setSelected(event.seq);
+          }}
+        />
+      ),
+    }),
+    [],
+  );
   return (
     <div className="insights-table">
-      <Table aria-label={timeline ? "关联事件" : "日志事件"}>
-        <TableHeader>
-          <TableRow>
-            <TableHead>时间</TableHead>
-            <TableHead>来源 / 操作</TableHead>
-            <TableHead>结果</TableHead>
-            <TableHead className="insights-secondary-col text-right">
-              耗时
-            </TableHead>
-            <TableHead className="text-right">操作</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {items.map((event) => (
-            <TableRow key={event.seq}>
-              <TableCell>
-                <time dateTime={event.occurred_at} className="tabular-nums">
-                  {formatTime(event.occurred_at)}
-                </time>
-              </TableCell>
-              <TableCell>
+      <DataTable
+        label={timeline ? "关联事件" : "日志事件"}
+        data={items}
+        getRowId={(event) => String(event.seq)}
+        columns={[
+          {
+            id: "time",
+            header: "时间",
+            cell: ({ row: { original: event } }) => (
+              <time dateTime={event.occurred_at} className="tabular-nums">
+                {formatTime(event.occurred_at)}
+              </time>
+            ),
+          },
+          {
+            id: "source",
+            header: "来源 / 操作",
+            cell: ({ row: { original: event } }) => (
+              <>
                 <div>
                   {displayStage(event.operation)}
                   {event.attempt_number != null &&
@@ -77,27 +89,29 @@ export function EventList({
                   {sources[event.service] ?? event.service}
                   {event.location && " · " + event.location}
                 </small>
-              </TableCell>
-              <TableCell>
-                <Signal outcome={event.outcome} />
-              </TableCell>
-              <TableCell className="insights-secondary-col text-right tabular-nums">
-                {event.duration_ms != null ? event.duration_ms + " ms" : "—"}
-              </TableCell>
-              <TableCell className="text-right">
-                <IconAction
-                  icon={Eye}
-                  label={`查看日志事件 ${event.seq}`}
-                  onClick={(e) => {
-                    focus.current = e.currentTarget;
-                    setSelected(event.seq);
-                  }}
-                />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              </>
+            ),
+          },
+          {
+            id: "outcome",
+            header: "结果",
+            cell: ({ row: { original: event } }) => (
+              <Signal outcome={event.outcome} />
+            ),
+          },
+          {
+            id: "duration",
+            header: "耗时",
+            meta: {
+              hideOnMobile: true,
+              align: "right",
+            },
+            cell: ({ row: { original: event } }) =>
+              event.duration_ms != null ? event.duration_ms + " ms" : "—",
+          },
+          actionColumn,
+        ]}
+      />
       <Sheet
         open={Boolean(detail)}
         onOpenChange={(open) => !open && setSelected(null)}

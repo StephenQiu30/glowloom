@@ -121,9 +121,10 @@ function AuthorizedProjectMedia({
 
 function PreviewSkeleton() {
   return (
-    <Skeleton className="size-full" role="status">
+    <div className="size-full" role="status">
+      <Skeleton className="size-full" aria-hidden="true" />
       <span className="sr-only">正在读取预览…</span>
-    </Skeleton>
+    </div>
   );
 }
 

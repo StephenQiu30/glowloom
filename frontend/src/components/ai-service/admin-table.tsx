@@ -27,7 +27,7 @@ import { Copy, Trash2 } from "lucide-react";
 import { toast } from "@/components/feedback/notification";
 import { DataTable } from "@/components/layout/data-table";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
+import { useListPage } from "@/components/layout/use-list-page";
 import { AiServiceAction } from "./admin-action";
 import { Toolbar } from "@/components/ui/toolbar";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -97,28 +97,19 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
   const [deleting, setDeleting] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState("");
-  const [current, setCurrent] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const { rows: visible, pagination, resetPage } = useListPage(matching);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [filterKey, setFilterKey] = useState(externalFilterKey);
   const filterChanged = filterKey !== externalFilterKey;
   if (filterChanged) {
     setFilterKey(externalFilterKey);
-    setCurrent(1);
+    resetPage();
     setSelectedIds(new Set());
   }
   const selected = rows.filter((row) => selectedIds.has(row.id));
   if (!filterChanged && selected.length !== selectedIds.size) {
     setSelectedIds(new Set(selected.map((row) => row.id)));
   }
-  const { page, start, end } = paginationRange(
-    matching.length,
-    current,
-    pageSize,
-  );
-  if (!filterChanged && page !== current) setCurrent(page);
-  const visible = matching.slice(Math.max(0, start - 1), end);
-
   function updateSelection(update: SetStateAction<Row[]>) {
     setSelectedIds((previous) => {
       const pageSelection = visible.filter((row) => previous.has(row.id));
@@ -211,7 +202,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
             fields={fields}
             onApply={(next) => {
               setFilter(next);
-              setCurrent(1);
+              resetPage();
               setSelectedIds(new Set());
             }}
           />
@@ -308,17 +299,7 @@ export function AiServiceTable<Row extends AiServiceTableRow>({
           </AlertDialogContent>
         </AlertDialog>
       )}
-      <ListPagination
-        label={`${label}分页`}
-        total={matching.length}
-        current={page}
-        pageSize={pageSize}
-        onPageChange={setCurrent}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setCurrent(1);
-        }}
-      />
+      <ListPagination label={label + "分页"} {...pagination} />
     </ItemGroup>
   );
 }

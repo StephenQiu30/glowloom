@@ -1,4 +1,5 @@
 "use client";
+import { DataTable } from "@/components/layout/data-table";
 
 import { useState } from "react";
 import useSWR from "swr";
@@ -17,16 +18,9 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@/components/ui/native-select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Loading, Panel, ReadState } from "@/components/insights/shared";
 import { ListPagination } from "@/components/layout/list-pagination";
+import { useCursorPage } from "@/components/layout/use-cursor-page";
 import { ContentState } from "@/components/layout/content-state";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { RequestError, getSessionGeneration } from "@/lib/request";
@@ -66,9 +60,8 @@ export function CreditMovementList({
   | { personalAccount: true; scopeID: string }
   | { personalAccount?: false; scopeID?: string }
 )) {
-  const [cursors, setCursors] = useState([""]);
-  const current = cursors.length,
-    cursor = cursors[current - 1];
+  const { cursor, current, changePage, reset } = useCursorPage();
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const { data, error, mutate } = useSWR(
     [
       "credit-movements",
@@ -80,6 +73,7 @@ export function CreditMovementList({
       days,
       kind,
       cursor,
+      pageSize,
     ],
     () => {
       const query = {
@@ -87,7 +81,7 @@ export function CreditMovementList({
         as_of: asOf,
         kind: kind || undefined,
         cursor: cursor || undefined,
-        limit: DEFAULT_PAGE_SIZE,
+        limit: pageSize,
       };
       return personalAccount
         ? listAdminCreditAccountMovements({ ...query, scope_id: scopeID })
@@ -122,78 +116,95 @@ export function CreditMovementList({
       ) : data.items.length === 0 ? (
         <ContentState title="所选时段暂无匹配流水" className="min-h-32" />
       ) : (
-        <>
-          <Table aria-label="积分流水" className="mt-3">
-            <TableHeader>
-              <TableRow>
-                {["北京时间", "受款空间", "流转阶段", "积分", "原始凭据"].map(
-                  (c) => (
-                    <TableHead key={c}>{c}</TableHead>
-                  ),
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.items.map((row) => (
-                <TableRow key={(row.lot_id ? "lot" : "gateway") + row.id}>
-                  <TableCell className="whitespace-nowrap">
-                    {dateFormat.format(new Date(row.created_at))}
-                  </TableCell>
-                  <TableCell>{row.recipient}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">
-                      {stages[row.kind as keyof typeof stages] ?? row.kind}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="tabular-nums">{row.amount}</TableCell>
-                  <TableCell>
-                    <Collapsible>
-                      <CollapsibleTrigger asChild>
-                        <Button size="sm" variant="link">
-                          {row.order_id
-                            ? "发放单"
-                            : row.request_id
-                              ? "任务"
-                              : row.lot_id
-                                ? "购买批次"
-                                : "入账记录"}
-                        </Button>
-                      </CollapsibleTrigger>
-                      <CollapsibleContent>
-                        <dl className="grid gap-1 py-2 text-xs">
-                          <dt>流水号</dt>
-                          <dd>{row.id}</dd>
-                          {(row.order_id || row.request_id || row.lot_id) && (
-                            <>
-                              <dt>关联编号</dt>
-                              <dd>
-                                {row.order_id ?? row.request_id ?? row.lot_id}
-                              </dd>
-                            </>
-                          )}
-                          <dt>空间编号</dt>
-                          <dd>{row.scope_id}</dd>
-                        </dl>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </>
+        <DataTable
+          label="积分流水"
+          data={data.items}
+          getRowId={(row) => String((row.lot_id ? "lot" : "gateway") + row.id)}
+          columns={[
+            {
+              id: "time",
+              header: "北京时间",
+              meta: { cellClassName: "whitespace-nowrap" },
+              cell: ({ row: { original: row } }) =>
+                dateFormat.format(new Date(row.created_at)),
+            },
+            {
+              id: "recipient",
+              header: "受款空间",
+              cell: ({ row: { original: row } }) => row.recipient,
+            },
+            {
+              id: "stage",
+              header: "流转阶段",
+              cell: ({ row: { original: row } }) => (
+                <>
+                  <Badge variant="secondary">
+                    {stages[row.kind as keyof typeof stages] ?? row.kind}
+                  </Badge>
+                </>
+              ),
+            },
+            {
+              id: "amount",
+              header: "积分",
+              meta: {
+                headClassName: "text-right",
+                cellClassName: "tabular-nums",
+              },
+              cell: ({ row: { original: row } }) => row.amount,
+            },
+            {
+              id: "evidence",
+              header: "原始凭据",
+              cell: ({ row: { original: row } }) => (
+                <>
+                  <Collapsible>
+                    <CollapsibleTrigger asChild>
+                      <Button size="sm" variant="link">
+                        {row.order_id
+                          ? "发放单"
+                          : row.request_id
+                            ? "任务"
+                            : row.lot_id
+                              ? "购买批次"
+                              : "入账记录"}
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <dl className="grid gap-1 py-2 text-xs">
+                        <dt>流水号</dt>
+                        <dd>{row.id}</dd>
+                        {(row.order_id || row.request_id || row.lot_id) && (
+                          <>
+                            <dt>关联编号</dt>
+                            <dd>
+                              {row.order_id ?? row.request_id ?? row.lot_id}
+                            </dd>
+                          </>
+                        )}
+                        <dt>空间编号</dt>
+                        <dd>{row.scope_id}</dd>
+                      </dl>
+                    </CollapsibleContent>
+                  </Collapsible>
+                </>
+              ),
+            },
+          ]}
+        />
       )}
       {data && !error && (
         <ListPagination
           mode="cursor"
           label="积分流水分页"
           current={current}
-          pageSize={DEFAULT_PAGE_SIZE}
+          pageSize={pageSize}
           itemCount={data.items.length}
           hasNextPage={Boolean(data.next)}
-          onPageChange={(n) => {
-            if (n < current) setCursors((c) => c.slice(0, -1));
-            else if (data.next) setCursors((c) => [...c, data.next!]);
+          onPageChange={(page) => changePage(page, data.next)}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            reset();
           }}
         />
       )}

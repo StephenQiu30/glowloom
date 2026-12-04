@@ -1,4 +1,5 @@
 "use client";
+import { ListPagination } from "@/components/layout/list-pagination";
 import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
@@ -613,42 +614,32 @@ function Workspace({
                           {coverageMessage ?? "没有匹配的可见事件。"}
                         </p>
                       )}
-                      <div className="lc-actions">
-                        {pages.length > 0 && (
-                          <Button
-                            variant="outline"
-                            onClick={() => {
-                              setQ(pages[pages.length - 1]);
-                              setPages((v) => v.slice(0, -1));
-                            }}
-                          >
-                            上一页
-                          </Button>
-                        )}
-                        {data.cursor && (
-                          <Button
-                            variant="outline"
-                            onClick={() => {
-                              setFollow(false);
-                              setPages((v) => [
-                                ...v,
-                                {
-                                  ...queryAt(q, data),
-                                  ...(data.anchor
-                                    ? { cursor: data.anchor }
-                                    : {}),
-                                },
-                              ]);
-                              setQ({
-                                ...queryAt(q, data),
-                                cursor: data.cursor!,
-                              });
-                            }}
-                          >
-                            更早事件
-                          </Button>
-                        )}
-                      </div>
+                      <ListPagination
+                        label="日志事件分页"
+                        mode="cursor"
+                        current={pages.length + 1}
+                        pageSize={50}
+                        itemCount={events.length}
+                        pending={read.pending}
+                        disabled={follow}
+                        hasNextPage={Boolean(data.cursor)}
+                        onPageChange={(page) => {
+                          if (page <= pages.length) {
+                            setQ(pages[pages.length - 1]);
+                            setPages((previous) => previous.slice(0, -1));
+                            return;
+                          }
+                          if (!data.cursor) return;
+                          setPages((previous) => [
+                            ...previous,
+                            {
+                              ...queryAt(q, data),
+                              ...(data.anchor ? { cursor: data.anchor } : {}),
+                            },
+                          ]);
+                          setQ({ ...queryAt(q, data), cursor: data.cursor });
+                        }}
+                      />
                     </TabsContent>
                     <TabsContent value="sources" className="grid min-w-0 gap-4">
                       {coverage.length > 0 && (

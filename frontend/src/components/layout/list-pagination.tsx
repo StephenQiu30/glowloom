@@ -11,26 +11,37 @@ import {
 } from "@/components/ui/pagination";
 import { paginationRange, type PageSize } from "@/lib/pagination";
 
-type NumberedProps = {
+type PaginationNavigation =
+  | { onPageChange: (page: number) => void; getPageHref?: never }
+  | { getPageHref: (page: number) => string; onPageChange?: never };
+
+type PaginationProps = {
   label: string;
-  total: number;
   current: number;
   pageSize: number;
   disabled?: boolean;
   pending?: boolean;
   compact?: boolean;
-  onPageChange: (page: number) => void;
   onPageSizeChange?: (size: PageSize) => void;
 };
 
-type CursorProps = Omit<NumberedProps, "total"> & {
-  mode: "cursor";
-  itemCount?: number;
-  hasNextPage: boolean;
-};
+type NumberedProps = PaginationProps & PaginationNavigation & { total: number };
+type CursorProps = PaginationProps &
+  PaginationNavigation & {
+    mode: "cursor";
+    itemCount?: number;
+    hasNextPage: boolean;
+  };
 
 export function ListPagination(props: NumberedProps | CursorProps) {
-  const { label, pageSize, compact, onPageChange, onPageSizeChange } = props;
+  const {
+    label,
+    pageSize,
+    compact,
+    onPageChange,
+    onPageSizeChange,
+    getPageHref,
+  } = props;
   const disabled = props.disabled || props.pending;
   const cursor = "mode" in props;
   const range = cursor
@@ -39,6 +50,8 @@ export function ListPagination(props: NumberedProps | CursorProps) {
   const page = range?.page ?? props.current;
   const canNext = cursor ? props.hasNextPage : page < (range?.pages ?? 1);
   if (compact && page <= 1 && !canNext) return null;
+  const previousDisabled = disabled || page <= 1;
+  const nextDisabled = disabled || !canNext;
 
   let summary: string | undefined;
   if (props.pending) summary = "正在加载";
@@ -80,8 +93,9 @@ export function ListPagination(props: NumberedProps | CursorProps) {
               label="上一页"
               variant="outline"
               icon={ChevronLeft}
-              disabled={disabled || page <= 1}
-              onClick={() => onPageChange(page - 1)}
+              disabled={previousDisabled}
+              href={previousDisabled ? undefined : getPageHref?.(page - 1)}
+              onClick={onPageChange && (() => onPageChange(page - 1))}
             />
           </PaginationItem>
           <PaginationItem
@@ -99,8 +113,9 @@ export function ListPagination(props: NumberedProps | CursorProps) {
               label="下一页"
               variant="outline"
               icon={ChevronRight}
-              disabled={disabled || !canNext}
-              onClick={() => onPageChange(page + 1)}
+              disabled={nextDisabled}
+              href={nextDisabled ? undefined : getPageHref?.(page + 1)}
+              onClick={onPageChange && (() => onPageChange(page + 1))}
             />
           </PaginationItem>
         </PaginationContent>

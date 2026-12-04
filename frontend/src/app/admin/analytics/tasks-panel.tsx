@@ -15,7 +15,7 @@ import {
   Outcomes,
   Overview,
   Performance,
-  Table,
+  ReportTable,
   Trend,
   fmt,
   type Href,
@@ -61,7 +61,7 @@ function OutputAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
       <Panel title="有效产出趋势">
         <div className="grid min-w-0 gap-3">
           <OutputTrendChart points={stats.output_trend ?? []} />
-          <Table
+          <ReportTable
             heads={["日期", "图片", "视频", "文本", "音频"]}
             rows={(stats.output_trend ?? []).map((day) => [
               day.day,
@@ -103,7 +103,7 @@ function SkillAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
             }),
           )}
         />
-        <Table
+        <ReportTable
           heads={["Skill", "本期调用", "上期调用"]}
           rows={skills.map(({ key, current, previous }) => [
             key,

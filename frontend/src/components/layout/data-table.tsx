@@ -9,6 +9,7 @@ import {
   type RowData,
 } from "@tanstack/react-table";
 import type { Dispatch, SetStateAction } from "react";
+import { cn } from "cn";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ContentState } from "@/components/layout/content-state";
@@ -22,20 +23,27 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-// The API owns pagination and filtering; only render the returned page.
+// Only render the current page supplied by the caller.
 const features = tableFeatures({
   columnVisibilityFeature,
   rowSelectionFeature,
 });
+type ColumnLayout = {
+  align?: "right";
+  hideOnMobile?: boolean;
+  headClassName?: string;
+  cellClassName?: string;
+};
 export type DataTableColumn<TData extends RowData> = ColumnDef<
   typeof features,
   TData
->;
+> & { meta?: ColumnLayout };
 
-type Props<TData extends { id?: string | number }> = {
+type Props<TData extends RowData> = {
   columns: DataTableColumn<TData>[];
   data: TData[];
   label: string;
+  getRowId?: (row: TData) => string;
   loading?: boolean;
   columnVisibility?: Record<string, boolean>;
   emptyTitle?: string;
@@ -49,10 +57,20 @@ type Props<TData extends { id?: string | number }> = {
   };
 };
 
-export function DataTable<TData extends { id?: string | number }>({
+function columnClass(meta: unknown, part: "head" | "cell") {
+  const layout = meta as ColumnLayout | undefined;
+  return cn(
+    layout?.align === "right" && "text-right",
+    layout?.hideOnMobile && "hidden md:table-cell",
+    part === "head" ? layout?.headClassName : layout?.cellClassName,
+  );
+}
+
+export function DataTable<TData extends RowData>({
   columns,
   data,
   label,
+  getRowId = (row) => String((row as { id: string | number }).id),
   loading = false,
   columnVisibility,
   emptyTitle = "暂无记录",
@@ -102,7 +120,7 @@ export function DataTable<TData extends { id?: string | number }>({
     features,
     data,
     columns: tableColumns,
-    getRowId: (row) => String(row.id),
+    getRowId,
     enableRowSelection:
       Boolean(selection) &&
       !selectionDisabled &&
@@ -110,34 +128,38 @@ export function DataTable<TData extends { id?: string | number }>({
     state: {
       columnVisibility,
       rowSelection: Object.fromEntries(
-        selection?.selected.map((row) => [String(row.id), true]) ?? [],
+        selection?.selected.map((row) => [getRowId(row), true]) ?? [],
       ),
     },
     onRowSelectionChange: (updater) =>
       selection?.onChange((previous) => {
         const previousState = Object.fromEntries(
-          previous.map((row) => [String(row.id), true as const]),
+          previous.map((row) => [getRowId(row), true as const]),
         );
         const nextState =
           typeof updater === "function" ? updater(previousState) : updater;
-        const snapshots = new Map(previous.map((row) => [String(row.id), row]));
+        const snapshots = new Map(previous.map((row) => [getRowId(row), row]));
         // Keep the revision captured when selected, even after a background read.
         return data
-          .filter((row) => nextState[String(row.id)])
-          .map((row) => snapshots.get(String(row.id)) ?? row);
+          .filter((row) => nextState[getRowId(row)])
+          .map((row) => snapshots.get(getRowId(row)) ?? row);
       }),
   });
 
   const rows = table.getRowModel().rows;
 
   return (
-    <div className="min-w-0" aria-busy={loading}>
+    <div data-slot="data-table" className="min-w-0" aria-busy={loading}>
       <Table aria-label={label}>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
-                <TableHead key={header.id} scope="col">
+                <TableHead
+                  key={header.id}
+                  scope="col"
+                  className={columnClass(header.column.columnDef.meta, "head")}
+                >
                   {header.isPlaceholder ? null : (
                     <table.FlexRender header={header} />
                   )}
@@ -150,7 +172,10 @@ export function DataTable<TData extends { id?: string | number }>({
           {loading ? (
             <TableRow>
               {table.getVisibleLeafColumns().map((column) => (
-                <TableCell key={column.id}>
+                <TableCell
+                  key={column.id}
+                  className={columnClass(column.columnDef.meta, "cell")}
+                >
                   <Skeleton className="h-4 w-full" />
                 </TableCell>
               ))}
@@ -162,7 +187,10 @@ export function DataTable<TData extends { id?: string | number }>({
                 data-state={row.getIsSelected() ? "selected" : undefined}
               >
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell
+                    key={cell.id}
+                    className={columnClass(cell.column.columnDef.meta, "cell")}
+                  >
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}

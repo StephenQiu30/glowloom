@@ -1,4 +1,8 @@
 "use client";
+import {
+  DataTable,
+  type DataTableColumn,
+} from "@/components/layout/data-table";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
@@ -8,19 +12,11 @@ import { Input } from "@/components/ui/input";
 import { Eye, RefreshCw, Search } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import { getPlatformSecurityEvents } from "@/api/identity";
 import { SessionGate } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from "@/components/ui/table";
 import {
   Sheet,
   SheetHeader,
@@ -60,22 +56,19 @@ function SafeDiff({ value }: { value: API.SecurityEventView["safe_diff"] }) {
       typeof v === "string",
   );
   return fields.length ? (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>字段</TableHead>
-          <TableHead>安全摘要</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {fields.map(([key, v]) => (
-          <TableRow key={key}>
-            <TableCell>{key}</TableCell>
-            <TableCell className="insights-code">{String(v)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <DataTable
+      label="安全变更摘要"
+      data={fields.map(([id, summary]) => ({ id, summary: String(summary) }))}
+      columns={[
+        { id: "field", header: "字段", cell: ({ row }) => row.original.id },
+        {
+          id: "summary",
+          header: "安全摘要",
+          meta: { cellClassName: "insights-code whitespace-normal" },
+          cell: ({ row }) => row.original.summary,
+        },
+      ]}
+    />
   ) : (
     <p className="insights-note">暂无变更摘要</p>
   );
@@ -117,6 +110,26 @@ function Events() {
     setCursors([""]);
     setQuery(value);
   }
+  const actionColumn = useMemo<DataTableColumn<API.SecurityEventView>>(
+    () => ({
+      id: "actions",
+      header: "操作",
+      meta: {
+        align: "right",
+      },
+      cell: ({ row: { original: item } }) => (
+        <IconAction
+          icon={Eye}
+          label={`查看审计 ${item.id}`}
+          onClick={(e) => {
+            focus.current = e.currentTarget;
+            setSelected(item);
+          }}
+        />
+      ),
+    }),
+    [],
+  );
   return (
     <section aria-label="审计日志" className="grid min-w-0 gap-4">
       <PageActionToolbar label="审计工具栏">
@@ -177,34 +190,35 @@ function Events() {
           <div className="min-w-0 shrink-0">
             {d.items.length ? (
               <div className="insights-table">
-                <Table aria-label="安全事件">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">{checks.selectAll}</TableHead>
-                      <TableHead>时间</TableHead>
-                      <TableHead>操作 / 结果</TableHead>
-                      <TableHead className="insights-secondary-col">
-                        操作者
-                      </TableHead>
-                      <TableHead className="insights-secondary-col">
-                        目标用户
-                      </TableHead>
-                      <TableHead className="text-right">操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {d.items.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell>{checks.selectRow(item)}</TableCell>
-                        <TableCell>
-                          <time
-                            dateTime={item.created_at}
-                            className="wrap-normal tabular-nums"
-                          >
-                            {timestamp(item.created_at)}
-                          </time>
-                        </TableCell>
-                        <TableCell>
+                <DataTable
+                  label="安全事件"
+                  data={d.items}
+                  getRowId={(item) => String(item.id)}
+                  columns={[
+                    {
+                      id: "selection",
+                      header: () => checks.selectAll,
+                      meta: { headClassName: "w-10" },
+                      cell: ({ row: { original: item } }) =>
+                        checks.selectRow(item),
+                    },
+                    {
+                      id: "time",
+                      header: "时间",
+                      cell: ({ row: { original: item } }) => (
+                        <time
+                          dateTime={item.created_at}
+                          className="wrap-normal tabular-nums"
+                        >
+                          {timestamp(item.created_at)}
+                        </time>
+                      ),
+                    },
+                    {
+                      id: "action",
+                      header: "操作 / 结果",
+                      cell: ({ row: { original: item } }) => (
+                        <>
                           <div className="wrap-normal" title={item.action}>
                             {item.action === "session.refreshed"
                               ? "会话续期"
@@ -213,31 +227,38 @@ function Events() {
                           <Badge variant="outline">
                             {statusName[item.result] ?? item.result}
                           </Badge>
-                        </TableCell>
-                        <TableCell className="insights-secondary-col insights-code">
-                          <span title={item.actor_id}>
-                            {compactID(item.actor_id)}
-                          </span>
-                        </TableCell>
-                        <TableCell className="insights-secondary-col insights-code">
-                          <span title={item.target_user_id}>
-                            {compactID(item.target_user_id)}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <IconAction
-                            icon={Eye}
-                            label={`查看审计 ${item.id}`}
-                            onClick={(e) => {
-                              focus.current = e.currentTarget;
-                              setSelected(item);
-                            }}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    {
+                      id: "actor",
+                      header: "操作者",
+                      meta: {
+                        hideOnMobile: true,
+                        cellClassName: "insights-code",
+                      },
+                      cell: ({ row: { original: item } }) => (
+                        <span title={item.actor_id}>
+                          {compactID(item.actor_id)}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "target",
+                      header: "目标用户",
+                      meta: {
+                        hideOnMobile: true,
+                        cellClassName: "insights-code",
+                      },
+                      cell: ({ row: { original: item } }) => (
+                        <span title={item.target_user_id}>
+                          {compactID(item.target_user_id)}
+                        </span>
+                      ),
+                    },
+                    actionColumn,
+                  ]}
+                />
               </div>
             ) : (
               <ContentState

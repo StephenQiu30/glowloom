@@ -1,4 +1,9 @@
 "use client";
+import { DataTable } from "@/components/layout/data-table";
+import { ListPagination } from "@/components/layout/list-pagination";
+import { useCursorPage } from "@/components/layout/use-cursor-page";
+import { useListPage } from "@/components/layout/use-list-page";
+import { PAGE_SIZE_OPTIONS } from "@/lib/pagination";
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -41,14 +46,6 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RequestError, getSessionGeneration } from "@/lib/request";
@@ -257,6 +254,7 @@ function EndpointRanking({
 }: {
   endpoints: API.CenterCallEndpointStat[];
 }) {
+  const page = useListPage(endpoints);
   return endpoints.length === 0 ? (
     <Empty className="py-10">
       <EmptyHeader>
@@ -264,63 +262,96 @@ function EndpointRanking({
       </EmptyHeader>
     </Empty>
   ) : (
-    <div className="dc-scroll">
-      <Table aria-label="接口调用排行">
-        <TableHeader>
-          <TableRow>
-            <TableHead>服务</TableHead>
-            <TableHead>操作类型</TableHead>
-            <TableHead>路由 / 位置</TableHead>
-            <TableHead>调用量</TableHead>
-            <TableHead>成功率</TableHead>
-            <TableHead>失败 / 超时</TableHead>
-            <TableHead>均耗时</TableHead>
-            <TableHead>P95 耗时</TableHead>
-            <TableHead>最近活跃</TableHead>
-            <TableHead>操作</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {endpoints.map((ep, idx) => (
-            <TableRow
-              key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
-            >
-              <TableCell>
-                <Badge variant="outline">
-                  {sources[ep.service] ?? ep.service}
+    <div className="dc-scroll grid gap-3">
+      <DataTable
+        label="接口调用排行"
+        data={page.rows}
+        getRowId={(ep) =>
+          String(JSON.stringify([ep.service, ep.operation, ep.location]))
+        }
+        columns={[
+          {
+            id: "service",
+            header: "服务",
+            cell: ({ row: { original: ep } }) => (
+              <Badge variant="outline">
+                {sources[ep.service] ?? ep.service}
+              </Badge>
+            ),
+          },
+          {
+            id: "operation",
+            header: "操作类型",
+            cell: ({ row: { original: ep } }) => displayStage(ep.operation),
+          },
+          {
+            id: "route",
+            header: "路由 / 位置",
+            meta: { cellClassName: "max-w-xs font-mono text-xs break-all" },
+            cell: ({ row: { original: ep } }) => ep.location || "—",
+          },
+          {
+            id: "calls",
+            header: "调用量",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) =>
+              ep.calls.toLocaleString("zh-CN"),
+          },
+          {
+            id: "success",
+            header: "成功率",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) =>
+              formatRate(ep.ok_calls, ep.calls),
+          },
+          {
+            id: "failures",
+            header: "失败 / 超时",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) =>
+              ep.error_calls + ep.timeout_calls > 0 ? (
+                <Badge variant="destructive">
+                  {ep.error_calls} / {ep.timeout_calls}
                 </Badge>
-              </TableCell>
-              <TableCell>{displayStage(ep.operation)}</TableCell>
-              <TableCell className="max-w-xs font-mono text-xs break-all">
-                {ep.location || "—"}
-              </TableCell>
-              <TableCell>{ep.calls.toLocaleString("zh-CN")}</TableCell>
-              <TableCell>{formatRate(ep.ok_calls, ep.calls)}</TableCell>
-              <TableCell>
-                {ep.error_calls + ep.timeout_calls > 0 ? (
-                  <Badge variant="destructive">
-                    {ep.error_calls} / {ep.timeout_calls}
-                  </Badge>
-                ) : (
-                  "0 / 0"
-                )}
-              </TableCell>
-              <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
-              <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
-              <TableCell className="text-xs text-muted-foreground">
-                {formatTime(ep.last_seen_at)}
-              </TableCell>
-              <TableCell>
-                <Link
-                  href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
-                >
-                  查现场
-                </Link>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+              ) : (
+                "0 / 0"
+              ),
+          },
+          {
+            id: "average",
+            header: "均耗时",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) => formatMs(ep.avg_duration_ms),
+          },
+          {
+            id: "p95",
+            header: "P95 耗时",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) => formatMs(ep.p95_duration_ms),
+          },
+          {
+            id: "last",
+            header: "最近活跃",
+            meta: { cellClassName: "text-xs text-muted-foreground" },
+            cell: ({ row: { original: ep } }) => formatTime(ep.last_seen_at),
+          },
+          {
+            id: "actions",
+            header: "操作",
+            meta: { align: "right" },
+            cell: ({ row: { original: ep } }) => (
+              <Link
+                href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
+              >
+                查现场
+              </Link>
+            ),
+          },
+        ]}
+      />
+      {endpoints.length > PAGE_SIZE_OPTIONS[0] && (
+        <ListPagination label="接口排行分页" {...page.pagination} />
+      )}
     </div>
   );
 }
@@ -334,8 +365,7 @@ function RequestHistory({
   actorID: string;
   active: boolean;
 }) {
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
+  const { cursor, current, changePage } = useCursorPage();
   const { data, error, isLoading, mutate } = useSWR(
     active
       ? [
@@ -347,7 +377,7 @@ function RequestHistory({
         ]
       : null,
     () => readLogCenter({ ...query, cursor }),
-    { shouldRetryOnError: false },
+    { shouldRetryOnError: false, keepPreviousData: true },
   );
   const coverage =
     data?.sources.filter(
@@ -357,7 +387,7 @@ function RequestHistory({
     coverage.length > 0 &&
     coverage.every((source) => source.status === "disabled");
   return (
-    <>
+    <div className="grid min-w-0 gap-3">
       {disabled && (
         <p
           role="status"
@@ -385,80 +415,85 @@ function RequestHistory({
           </EmptyHeader>
         </Empty>
       ) : (
-        <Table aria-label="请求流水" className="min-w-[46rem] tabular-nums">
-          <TableHeader>
-            <TableRow className="bg-muted/50">
-              {[
-                "时间",
-                "服务",
-                "路由 / 操作",
-                "状态码",
-                "结果",
-                "耗时",
-                "请求 ID",
-              ].map((title) => (
-                <TableHead key={title}>{title}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data.events.map((event) => (
-              <TableRow key={event.seq}>
-                <TableCell className="text-muted-foreground">
-                  {formatTime(event.occurred_at)}
-                </TableCell>
-                <TableCell>{sources[event.service] ?? event.service}</TableCell>
-                <TableCell className="max-w-xs break-all whitespace-normal">
-                  {event.location || displayStage(event.operation)}
-                </TableCell>
-                <TableCell>{event.status_code ?? "—"}</TableCell>
-                <TableCell>
-                  <Badge
-                    variant={
-                      event.outcome === "error" || event.outcome === "timeout"
-                        ? "destructive"
-                        : "secondary"
-                    }
-                  >
-                    {outcomes[event.outcome] ?? event.outcome}
-                  </Badge>
-                </TableCell>
-                <TableCell>{formatMs(event.duration_ms)}</TableCell>
-                <TableCell className="font-mono text-xs">
-                  {event.request_id || "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <DataTable
+          label="请求流水"
+          data={data.events}
+          getRowId={(event) => String(event.seq)}
+          columns={[
+            {
+              id: "time",
+              header: "时间",
+              meta: { cellClassName: "text-muted-foreground" },
+              cell: ({ row: { original: event } }) =>
+                formatTime(event.occurred_at),
+            },
+            {
+              id: "service",
+              header: "服务",
+              cell: ({ row: { original: event } }) =>
+                sources[event.service] ?? event.service,
+            },
+            {
+              id: "route",
+              header: "路由 / 操作",
+              meta: { cellClassName: "max-w-xs break-all whitespace-normal" },
+              cell: ({ row: { original: event } }) =>
+                event.location || displayStage(event.operation),
+            },
+            {
+              id: "status",
+              header: "状态码",
+              meta: {
+                align: "right",
+              },
+              cell: ({ row: { original: event } }) => event.status_code ?? "—",
+            },
+            {
+              id: "outcome",
+              header: "结果",
+              cell: ({ row: { original: event } }) => (
+                <Badge
+                  variant={
+                    event.outcome === "error" || event.outcome === "timeout"
+                      ? "destructive"
+                      : "secondary"
+                  }
+                >
+                  {outcomes[event.outcome] ?? event.outcome}
+                </Badge>
+              ),
+            },
+            {
+              id: "duration",
+              header: "耗时",
+              meta: {
+                align: "right",
+              },
+              cell: ({ row: { original: event } }) =>
+                formatMs(event.duration_ms),
+            },
+            {
+              id: "request",
+              header: "请求 ID",
+              meta: { cellClassName: "font-mono text-xs" },
+              cell: ({ row: { original: event } }) => event.request_id || "—",
+            },
+          ]}
+        />
       )}
-      {(cursors.length > 0 || data?.cursor) && (
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t pt-3">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!cursors.length}
-            onClick={() => setCursors((prev) => prev.slice(0, -1))}
-          >
-            上一页
-          </Button>
-          <span role="status" className="text-sm text-muted-foreground">
-            第 {cursors.length + 1} 页
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!data?.cursor}
-            onClick={() => {
-              const next = data?.cursor;
-              if (next) setCursors((prev) => [...prev, next]);
-            }}
-          >
-            下一页
-          </Button>
-        </div>
+      {data && !error && (
+        <ListPagination
+          label="请求流水分页"
+          mode="cursor"
+          current={current}
+          pageSize={50}
+          itemCount={data.events.length}
+          hasNextPage={Boolean(data.cursor)}
+          pending={isLoading}
+          onPageChange={(page) => changePage(page, data.cursor, data.anchor)}
+        />
       )}
-    </>
+    </div>
   );
 }
 
@@ -809,6 +844,7 @@ export function ApiCallsAnalyticsPanel({
                 active={tableView === "history"}
                 key={JSON.stringify([
                   actorID,
+                  getSessionGeneration(),
                   data.from,
                   data.to,
                   service,

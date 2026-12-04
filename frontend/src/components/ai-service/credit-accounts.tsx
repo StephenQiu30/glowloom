@@ -1,4 +1,5 @@
 "use client";
+import { DataTable } from "@/components/layout/data-table";
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
@@ -23,14 +24,6 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { getSessionGeneration, RequestError } from "@/lib/request";
@@ -143,27 +136,17 @@ export function CreditAccounts({
                   className="min-h-32"
                 />
               ) : (
-                <Table aria-label="用户积分账户">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead scope="col">用户</TableHead>
-                      <TableHead scope="col">状态</TableHead>
-                      <TableHead scope="col" className="text-right">
-                        可用积分
-                      </TableHead>
-                      <TableHead scope="col" className="text-right">
-                        预占积分
-                      </TableHead>
-                      <TableHead scope="col" className="text-right">
-                        近 {days} 天实际消耗
-                      </TableHead>
-                      <TableHead scope="col">操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {data.items.map((account) => (
-                      <TableRow key={account.user_id}>
-                        <TableCell className="py-3 whitespace-normal">
+                <DataTable
+                  label="用户积分账户"
+                  data={data.items}
+                  getRowId={(account) => String(account.user_id)}
+                  columns={[
+                    {
+                      id: "user",
+                      header: "用户",
+                      meta: { cellClassName: "py-3 whitespace-normal" },
+                      cell: ({ row: { original: account } }) => (
+                        <>
                           <div className="font-medium wrap-anywhere">
                             {account.label}
                           </div>
@@ -172,45 +155,76 @@ export function CreditAccounts({
                               {account.login}
                             </div>
                           )}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">
-                            {account.deleted
-                              ? "已注销"
-                              : account.status === "disabled"
-                                ? "已停用"
-                                : account.scope_id
-                                  ? "启用"
-                                  : "未开通"}
-                          </Badge>
-                        </TableCell>
-                        {[account.available, account.held, account.spent].map(
-                          (value, index) => (
-                            <TableCell
-                              key={index}
-                              className="text-right tabular-nums"
-                            >
-                              {formatCredits(
-                                account.scope_id ? value : undefined,
-                              )}
-                            </TableCell>
-                          ),
-                        )}
-                        <TableCell>
-                          {account.scope_id && (
-                            <CreditAccountDetails
-                              actorID={actorID}
-                              account={account}
-                              scopeID={account.scope_id}
-                              days={days}
-                              asOf={data.as_of}
-                            />
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    {
+                      id: "status",
+                      header: "状态",
+                      cell: ({ row: { original: account } }) => (
+                        <Badge variant="outline">
+                          {account.deleted
+                            ? "已注销"
+                            : account.status === "disabled"
+                              ? "已停用"
+                              : account.scope_id
+                                ? "启用"
+                                : "未开通"}
+                        </Badge>
+                      ),
+                    },
+                    {
+                      id: "available",
+                      header: "可用积分",
+                      meta: {
+                        align: "right",
+                      },
+                      cell: ({ row: { original: account } }) =>
+                        formatCredits(
+                          account.scope_id ? account.available : undefined,
+                        ),
+                    },
+                    {
+                      id: "held",
+                      header: "预占积分",
+                      meta: {
+                        align: "right",
+                      },
+                      cell: ({ row: { original: account } }) =>
+                        formatCredits(
+                          account.scope_id ? account.held : undefined,
+                        ),
+                    },
+                    {
+                      id: "spent",
+                      header: () => <>近 {days} 天实际消耗</>,
+                      meta: {
+                        align: "right",
+                      },
+                      cell: ({ row: { original: account } }) =>
+                        formatCredits(
+                          account.scope_id ? account.spent : undefined,
+                        ),
+                    },
+                    {
+                      id: "actions",
+                      header: "操作",
+                      meta: {
+                        align: "right",
+                      },
+                      cell: ({ row: { original: account } }) =>
+                        account.scope_id && (
+                          <CreditAccountDetails
+                            actorID={actorID}
+                            account={account}
+                            scopeID={account.scope_id}
+                            days={days}
+                            asOf={data.as_of}
+                          />
+                        ),
+                    },
+                  ]}
+                />
               )}
               <ListPagination
                 label="用户积分账户分页"

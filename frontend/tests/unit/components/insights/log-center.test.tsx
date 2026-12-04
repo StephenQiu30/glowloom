@@ -121,3 +121,64 @@ it("uses the existing claim command and shows the refreshed row in its new statu
   choose("已恢复");
   expect(screen.getByText("此状态暂无问题")).toBeTruthy();
 });
+
+it("paginates the selected investigation tab without re-reading events", async () => {
+  readLogs.mockResolvedValue({
+    ...page,
+    issues: [
+      ...Array.from({ length: 22 }, (_, i) => ({
+        ...issue,
+        fingerprint: `unclaimed-${i}`,
+      })),
+      { ...issue, fingerprint: "working", state: "investigating" },
+    ],
+  });
+  render(<LogCenter initial={{}} />);
+  const waiting = await screen.findByRole("table", { name: "待认领问题" });
+  const pagination = screen.getByRole("navigation", { name: "待认领问题分页" });
+  expect(
+    within(waiting).getAllByRole("button", { name: "认领调查" }),
+  ).toHaveLength(20);
+  fireEvent.click(within(pagination).getByRole("button", { name: "下一页" }));
+  expect(
+    within(waiting).getAllByRole("button", { name: "认领调查" }),
+  ).toHaveLength(2);
+  choose("处理中");
+  expect(screen.getByRole("table", { name: "处理中问题" })).toBeTruthy();
+  expect(readLogs).toHaveBeenCalledTimes(1);
+});
+
+it("uses the same event snapshot when paging back to the first page", async () => {
+  const event: API.CenterEvent = {
+    seq: 100,
+    occurred_at: now,
+    service: "backend",
+    operation: "http.request",
+    outcome: "ok",
+  };
+  readLogs
+    .mockResolvedValueOnce({
+      ...page,
+      events: [event],
+      cursor: "older",
+      anchor: "first",
+    })
+    .mockResolvedValueOnce({ ...page, events: [{ ...event, seq: 99 }] })
+    .mockResolvedValue({
+      ...page,
+      events: [event],
+      cursor: "older",
+      anchor: "first",
+    });
+  render(<LogCenter initial={{}} initialTab="events" />);
+  await screen.findByRole("button", { name: "查看日志事件 100" });
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByRole("button", { name: "查看日志事件 99" });
+  fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+  await screen.findByRole("button", { name: "查看日志事件 100" });
+  expect(readLogs.mock.calls.map(([params]) => params)).toEqual([
+    {},
+    { environment: "local", from: now, to: now, cursor: "older" },
+    { environment: "local", from: now, to: now, cursor: "first" },
+  ]);
+});

@@ -1,28 +1,12 @@
-.dc-switch {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-block: 0.5rem;
-}
-
-.dc-switch a[aria-current="true"] {
-  font-weight: 600;
-}
-
 .dc-scroll {
   min-width: 0;
-  overflow-x: auto;
-  font-variant-numeric: tabular-nums;
 }
 
 .dc-scroll :is(a, code) {
   overflow-wrap: anywhere;
 }
 
-.dc-scroll a,
-.dc-switch a {
+.dc-scroll [data-slot="table"] a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

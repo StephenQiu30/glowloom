@@ -91,16 +91,16 @@
   }
 }
 
-.admin-workspace [data-slot="table-container"] {
+[data-slot="data-table"] [data-slot="table-container"] {
   border-radius: var(--radius-lg);
 }
-.admin-workspace [data-slot="table-header"] {
+[data-slot="data-table"] [data-slot="table-header"] {
   background: var(--muted);
 }
-.admin-workspace [data-slot="table-head"] {
+[data-slot="data-table"] [data-slot="table-head"] {
   color: var(--muted-foreground);
   font-weight: 500;
 }
-.admin-workspace [data-slot="table-cell"] {
+[data-slot="data-table"] [data-slot="table-cell"] {
   font-variant-numeric: tabular-nums;
 }

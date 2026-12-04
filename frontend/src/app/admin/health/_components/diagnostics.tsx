@@ -1,4 +1,8 @@
 "use client";
+import {
+  DataTable,
+  type DataTableColumn,
+} from "@/components/layout/data-table";
 import dynamic from "next/dynamic";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
@@ -7,7 +11,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { Eye, RefreshCw } from "lucide-react";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { useState, useRef } from "react";
+import { useMemo, useState, useRef } from "react";
 import {
   getDiagnosticLog,
   getDiagnosticsOverview,
@@ -20,14 +24,6 @@ import { Badge } from "@/components/ui/badge";
 import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 
-import {
-  Table,
-  TableHeader,
-  TableHead,
-  TableBody,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
 import {
   Sheet,
   SheetHeader,
@@ -262,6 +258,26 @@ function Logs({
     "日志",
     (row) => row.request_id,
   );
+  const actionColumn = useMemo<DataTableColumn<API.DiagnosticRecord>>(
+    () => ({
+      id: "actions",
+      header: "操作",
+      meta: {
+        align: "right",
+      },
+      cell: ({ row: { original: item } }) => (
+        <IconAction
+          icon={Eye}
+          label={`查看日志 ${item.request_id}`}
+          onClick={(e) => {
+            focus.current = e.currentTarget;
+            setSelection({ id: item.id, revision });
+          }}
+        />
+      ),
+    }),
+    [revision],
+  );
   return (
     <>
       {read.error ? (
@@ -284,26 +300,23 @@ function Logs({
           <div className="min-w-0 shrink-0">
             {d.items.length ? (
               <div className="insights-table">
-                <Table aria-label="诊断日志">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-10">{checks.selectAll}</TableHead>
-                      <TableHead>时间 / 级别</TableHead>
-                      <TableHead>请求 / 状态</TableHead>
-                      <TableHead className="insights-secondary-col">
-                        耗时
-                      </TableHead>
-                      <TableHead className="insights-secondary-col">
-                        请求 ID
-                      </TableHead>
-                      <TableHead className="text-right">操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {d.items.map((item) => (
-                      <TableRow key={item.id}>
-                        <TableCell>{checks.selectRow(item)}</TableCell>
-                        <TableCell>
+                <DataTable
+                  label="诊断日志"
+                  data={d.items}
+                  getRowId={(item) => String(item.id)}
+                  columns={[
+                    {
+                      id: "selection",
+                      header: () => checks.selectAll,
+                      meta: { headClassName: "w-10" },
+                      cell: ({ row: { original: item } }) =>
+                        checks.selectRow(item),
+                    },
+                    {
+                      id: "time",
+                      header: "时间 / 级别",
+                      cell: ({ row: { original: item } }) => (
+                        <>
                           <time
                             dateTime={item.timestamp}
                             className="block wrap-normal tabular-nums"
@@ -313,35 +326,45 @@ function Logs({
                           <Badge variant="outline">
                             {statusName[item.level] ?? item.level}
                           </Badge>
-                        </TableCell>
-                        <TableCell>
+                        </>
+                      ),
+                    },
+                    {
+                      id: "request",
+                      header: "请求 / 状态",
+                      cell: ({ row: { original: item } }) => (
+                        <>
                           <div className="insights-code">
                             {item.method} {item.route}
                           </div>
                           <span>
                             {item.status} · {item.service}
                           </span>
-                        </TableCell>
-                        <TableCell className="insights-secondary-col">
-                          {numberValue(item.elapsed_ms)} ms
-                        </TableCell>
-                        <TableCell className="insights-secondary-col insights-code">
-                          {item.request_id}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <IconAction
-                            icon={Eye}
-                            label={`查看日志 ${item.request_id}`}
-                            onClick={(e) => {
-                              focus.current = e.currentTarget;
-                              setSelected(item.id);
-                            }}
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                        </>
+                      ),
+                    },
+                    {
+                      id: "duration",
+                      header: "耗时",
+                      meta: {
+                        hideOnMobile: true,
+                      },
+                      cell: ({ row: { original: item } }) => (
+                        <>{numberValue(item.elapsed_ms)} ms</>
+                      ),
+                    },
+                    {
+                      id: "identifier",
+                      header: "请求 ID",
+                      meta: {
+                        hideOnMobile: true,
+                        cellClassName: "insights-code",
+                      },
+                      cell: ({ row: { original: item } }) => item.request_id,
+                    },
+                    actionColumn,
+                  ]}
+                />
               </div>
             ) : (
               <ContentState
