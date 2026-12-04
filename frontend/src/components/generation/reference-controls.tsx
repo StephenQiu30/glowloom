@@ -113,6 +113,7 @@ import { validateUpload } from "@/components/media/library";
 import { ReferenceSearch } from "./reference-search";
 import { ReferenceMentionMenu } from "./reference-mention-menu";
 import { ReferenceStack } from "./reference-stack";
+import { ReferenceRoleSlot } from "./reference-role-slot";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 import { ComposerSession } from "./composer-session";
 import {
@@ -198,6 +199,7 @@ export function ReferenceControls({
   canvasLayout = false,
   inline = false,
   home = false,
+  frameSlots,
   assistant = false,
   allowDocuments = assistant,
   canvasMentions,
@@ -217,6 +219,7 @@ export function ReferenceControls({
   canvasLayout?: boolean;
   inline?: boolean;
   home?: boolean;
+  frameSlots?: ("first_frame" | "last_frame")[];
   assistant?: boolean;
   allowDocuments?: boolean;
   canvasMentions?: CanvasMentionContext;
@@ -246,6 +249,7 @@ export function ReferenceControls({
   const [picker, setPicker] = useState<{
       kind: MediaKind;
       replace?: string;
+      role?: string;
       inline?: boolean;
     } | null>(null),
     [menuOpen, setMenu] = useState(false),
@@ -1613,6 +1617,19 @@ export function ReferenceControls({
                 aria-hidden={(home && !assistant) || undefined}
                 inert={(home && !assistant) || undefined}
               >
+                {frameSlots
+                  ?.filter(
+                    (role) =>
+                      !draft.references.some((ref) => ref.role === role),
+                  )
+                  .map((role) => (
+                    <ReferenceRoleSlot
+                      key={role}
+                      role={role}
+                      disabled={disabled}
+                      onClick={() => setPicker({ kind: "image", role })}
+                    />
+                  ))}
                 {(draft.mode === "avatar" || draft.mode === "motion") &&
                   (
                     [
@@ -1620,24 +1637,24 @@ export function ReferenceControls({
                       draft.mode === "avatar" ? "audio" : "video",
                     ] as const
                   ).map((kind) => {
-                    const inputRole = roleForKind(kind);
+                    const inputRole =
+                      kind === "image"
+                        ? "character_image"
+                        : kind === "audio"
+                          ? "driving_audio"
+                          : "driving_video";
                     if (draft.references.some((ref) => ref.role === inputRole))
                       return null;
                     return (
-                      <Button
+                      <ReferenceRoleSlot
                         key={kind}
-                        type="button"
-                        variant="outline"
-                        className="h-16 min-w-28 shrink-0 flex-col gap-1"
+                        role={inputRole}
                         disabled={disabled}
                         onClick={() => {
                           if (!projectID) onChooseProject?.();
-                          else setPicker({ kind });
+                          else setPicker({ kind, role: inputRole });
                         }}
-                      >
-                        <Plus />
-                        {referenceRoleLabel(inputRole)}
-                      </Button>
+                      />
                     );
                   })}
                 {draft.references.map((ref) => {
@@ -1787,58 +1804,60 @@ export function ReferenceControls({
                       onAdd={addCanvasSource}
                     />
                   ))}
-                <Popover
-                  open={addOpen}
-                  onOpenChange={(open) => {
-                    setAddOpen(open);
-                    setSourceKind(null);
-                    setSourceQuery("");
-                  }}
-                >
-                  {home && !assistant ? (
-                    <PopoverAnchor virtualRef={stackAnchor} />
-                  ) : null}
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant={assistant ? "ghost" : "secondary"}
-                      size={assistant ? "icon-sm" : "default"}
-                      data-variant={assistant ? undefined : "reference"}
-                      data-size={assistant ? undefined : "reference"}
-                      disabled={disabled}
-                      aria-label={
-                        assistant ? "从本地、画布或资产库添加" : "添加参考"
-                      }
-                    >
-                      <Plus />
-                      {assistant && draft.references.length > 0 ? (
-                        <span className="canvas-assistant-reference-count">
-                          {draft.references.length}
-                        </span>
-                      ) : null}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    data-canvas-no-zoom={assistant || undefined}
-                    data-canvas-shortcuts-ignore={assistant || undefined}
-                    side="top"
-                    align="start"
-                    collisionPadding={16}
-                    sideOffset={8}
-                    className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-32px)] overflow-hidden p-0"
-                    aria-label="添加参考素材"
-                    onClick={(event) => event.stopPropagation()}
-                    onCloseAutoFocus={(event) => {
-                      if (home && !assistant) {
-                        event.preventDefault();
-                        referenceStackAdd.current?.focus();
-                      } else if (menu || session.editor.isFocused)
-                        event.preventDefault();
+                {!frameSlots?.length && (
+                  <Popover
+                    open={addOpen}
+                    onOpenChange={(open) => {
+                      setAddOpen(open);
+                      setSourceKind(null);
+                      setSourceQuery("");
                     }}
                   >
-                    {compactMenu(false)}
-                  </PopoverContent>
-                </Popover>
+                    {home && !assistant ? (
+                      <PopoverAnchor virtualRef={stackAnchor} />
+                    ) : null}
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={assistant ? "ghost" : "secondary"}
+                        size={assistant ? "icon-sm" : "default"}
+                        data-variant={assistant ? undefined : "reference"}
+                        data-size={assistant ? undefined : "reference"}
+                        disabled={disabled}
+                        aria-label={
+                          assistant ? "从本地、画布或资产库添加" : "添加参考"
+                        }
+                      >
+                        <Plus />
+                        {assistant && draft.references.length > 0 ? (
+                          <span className="canvas-assistant-reference-count">
+                            {draft.references.length}
+                          </span>
+                        ) : null}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      data-canvas-no-zoom={assistant || undefined}
+                      data-canvas-shortcuts-ignore={assistant || undefined}
+                      side="top"
+                      align="start"
+                      collisionPadding={16}
+                      sideOffset={8}
+                      className="max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-32px)] overflow-hidden p-0"
+                      aria-label="添加参考素材"
+                      onClick={(event) => event.stopPropagation()}
+                      onCloseAutoFocus={(event) => {
+                        if (home && !assistant) {
+                          event.preventDefault();
+                          referenceStackAdd.current?.focus();
+                        } else if (menu || session.editor.isFocused)
+                          event.preventDefault();
+                      }}
+                    >
+                      {compactMenu(false)}
+                    </PopoverContent>
+                  </Popover>
+                )}
               </ReferenceRow>
             </>
           ) : (
@@ -2075,13 +2094,28 @@ export function ReferenceControls({
             <ProjectMediaPicker
               projectID={projectID}
               kind={picker.kind}
+              restrictKind={!!picker.role}
               allowDocuments={allowDocuments}
               onClose={() => setPicker(null)}
               onSelect={(asset) => {
                 try {
+                  if (picker.role && asset.kind !== picker.kind)
+                    throw new Error(
+                      `请为${referenceRoleLabel(picker.role)}选择匹配的素材。`,
+                    );
+                  if (
+                    picker.role &&
+                    session
+                      .snapshot()
+                      .draft.references.some((ref) => ref.role === picker.role)
+                  )
+                    throw new Error(
+                      `${referenceRoleLabel(picker.role)}已有素材，请在参考详情中替换。`,
+                    );
                   const binding = mediaBinding(
                     asset,
-                    compact ? roleForKind(asset.kind ?? "image") : role,
+                    picker.role ??
+                      (compact ? roleForKind(asset.kind ?? "image") : role),
                   );
                   if (picker.replace) {
                     const original = draft.references.find(

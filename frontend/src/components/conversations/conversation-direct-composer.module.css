@@ -1,0 +1,28 @@
+.surface {
+  min-width: 0;
+}
+.surface :global(.creation-primary-tools) {
+  display: contents;
+}
+.surface:is([data-creation-type="avatar"], [data-creation-type="motion"])
+  :global(.creation-reference-tools),
+.surface [data-frame-input] :global(.creation-reference-tools) {
+  display: flex;
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  gap: 8px;
+}
+.surface[data-creation-type="motion"] :global(.creation-ready-prompt) {
+  display: none;
+}
+@media (max-width: 767px) {
+  .surface[data-creation-type="avatar"] :global(.creation-editor-body),
+  .surface[data-creation-type="avatar"] :global(.creation-ready-body) {
+    flex-wrap: wrap;
+  }
+  .surface[data-creation-type="avatar"] :global(.creation-ready-prompt),
+  .surface[data-creation-type="avatar"] :global(.home-prompt) {
+    flex-basis: 100%;
+  }
+}

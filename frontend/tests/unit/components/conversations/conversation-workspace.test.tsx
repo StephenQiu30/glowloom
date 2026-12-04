@@ -140,6 +140,9 @@ it("selects the exact enabled skill version without changing the draft or sendin
   expect(
     screen.getByRole("heading", { name: "你好，想创作什么？" }),
   ).toBeTruthy();
+  expect(screen.getAllByText("热门技能")).toHaveLength(1);
+  expect(screen.getAllByText("创作灵感")).toHaveLength(2);
+  expect(screen.queryByRole("group", { name: "推荐技能" })).toBeNull();
   expect(screen.queryByText("停用技能")).toBeNull();
   expect(screen.queryByText("未绑定技能")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
@@ -204,6 +207,7 @@ it("首页 Agent 只显示当前项目可用的版本化技能，点击只选择
 it("shows the available starters without a project and fills a real prompt without selecting a skill or sending", () => {
   const c = setup();
   render(<ConversationWorkspace {...props} enabled={false} />);
+  expect(screen.getAllByText("创作灵感")).toHaveLength(3);
   expect(screen.getByText("创作输入")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: /试一试/ })).toHaveLength(3);
   fireEvent.click(screen.getByRole("button", { name: "试一试：系列套图生成" }));
@@ -249,4 +253,49 @@ it("画布欢迎入口使用项目热加载的技能版本", () => {
   );
   expect(c.changeDraft).not.toHaveBeenCalled();
   expect(c.send).not.toHaveBeenCalled();
+});
+
+it("从推荐卡查看技能详情时保留草稿，试一试才会应用", async () => {
+  const c = setup({ skills: [featured] });
+  render(<ConversationWorkspace {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "查看系列套图生成详情" }));
+  const detail = await screen.findByRole("dialog", { name: featured.name });
+  expect(detail.textContent).toContain(featured.description);
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+});
+
+it("图片示例可翻页，选择示例只写入当前模式，其他模式有各自的欢迎区", () => {
+  const c = setup();
+  const apply = jest.fn();
+  const direct = {
+    ...props,
+    alternateComposer: <div>直接创作输入</div>,
+    onApplyDirectExample: apply,
+  };
+  const view = render(
+    <ConversationWorkspace {...direct} creationType="image" />,
+  );
+  expect(
+    screen
+      .getByRole("button", { name: "上一组图片示例" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "下一组图片示例" }));
+  fireEvent.click(screen.getByRole("button", { name: "试一试：柑橘静物" }));
+  expect(apply).toHaveBeenCalledWith(expect.stringContaining("夏日午后"));
+  expect(c.changeDraft).not.toHaveBeenCalled();
+  expect(c.changeSettings).not.toHaveBeenCalled();
+  expect(c.send).not.toHaveBeenCalled();
+  view.rerender(<ConversationWorkspace {...direct} creationType="video" />);
+  expect(screen.queryByRole("group", { name: "图片示例翻页" })).toBeNull();
+  expect(screen.getAllByText("视频示例")).toHaveLength(3);
+  for (const mode of ["music", "audio", "avatar", "motion"] as const) {
+    view.rerender(<ConversationWorkspace {...direct} creationType={mode} />);
+    expect(
+      screen.getByRole("heading", { name: "你好，想创作什么？" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "创作示例" })).toBeNull();
+  }
 });

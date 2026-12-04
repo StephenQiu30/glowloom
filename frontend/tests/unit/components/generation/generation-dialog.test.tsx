@@ -2256,3 +2256,100 @@ it.each(["provider_empty_text", "provider_output_refused"])(
     expect(screen.queryByRole("button", { name: "采用结果到画布" })).toBeNull();
   },
 );
+
+it("对话视频在当前模型的全能参考与首帧间切换，只显示发布的帧角色", async () => {
+  const modes = ["text2video", "image2video", "omni_reference"];
+  api.models.mockResolvedValue({
+    items: [
+      {
+        id,
+        available: true,
+        display_name: "视频模型",
+        capability: "video.generate",
+        mode_availability: modes.map((mode) => ({ mode, available: true })),
+        input_roles: ["prompt", "reference_image", "first_frame"],
+        current_version: {
+          id: version,
+          modes,
+          param_schema: [],
+          limits: {
+            max_outputs: 1,
+            roles: {
+              first_frame: {
+                types: ["image"],
+                for_modes: ["image2video"],
+                min_count: 1,
+                max_count: 1,
+              },
+              reference_image: {
+                types: ["image"],
+                for_modes: ["omni_reference"],
+                max_count: 4,
+              },
+            },
+          },
+        },
+      },
+    ],
+  });
+  render(
+    <RichGeneration
+      projectID={project.id}
+      seed={{ project, capability: "video", creationType: "video", prompt: "" }}
+      presentation="conversation"
+    />,
+  );
+  const trigger = await screen.findByRole("combobox", { name: "视频参考模式" });
+  expect(trigger.textContent).toContain("全能参考");
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "首帧" }));
+  expect(await screen.findByRole("button", { name: "首帧" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "尾帧" })).toBeNull();
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.quote).not.toHaveBeenCalled();
+  expect(api.confirm).not.toHaveBeenCalled();
+});
+
+it("对话图片仅按已发布模型字段展示背景，各参数独立保留", async () => {
+  api.models.mockResolvedValue({
+    items: [
+      {
+        id,
+        available: true,
+        display_name: "图片模型",
+        capability: "image.generate",
+        mode_availability: [{ mode: "text2image", available: true }],
+        current_version: {
+          id: version,
+          modes: ["text2image"],
+          limits: { max_outputs: 2 },
+          param_schema: [
+            {
+              field: "background",
+              label: "背景选项",
+              type: "string",
+              component: "select",
+              enum: ["transparent", "opaque"],
+              default: "opaque",
+            },
+          ],
+        },
+      },
+    ],
+  });
+  render(
+    <RichGeneration
+      projectID={project.id}
+      seed={{ project, capability: "image", creationType: "image", prompt: "" }}
+      presentation="conversation"
+    />,
+  );
+  const trigger = await screen.findByRole("button", { name: "图片背景" });
+  fireEvent.click(trigger);
+  const field = await screen.findByRole("combobox", { name: "背景选项" });
+  expect(field.textContent).toContain("不透明");
+  fireEvent.keyDown(field, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "透明" }));
+  await waitFor(() => expect(field.textContent).toContain("透明"));
+  expect(api.quote).not.toHaveBeenCalled();
+});

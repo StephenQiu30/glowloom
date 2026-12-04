@@ -231,10 +231,12 @@ export function ProjectMediaPicker({
   onSelect,
   onClose,
   kind = "image",
+  restrictKind = false,
   allowDocuments = false,
 }: {
   projectID: string;
   kind?: string;
+  restrictKind?: boolean;
   allowDocuments?: boolean;
   onSelect: (asset: API.AssetSummary) => void;
   onClose: () => void;
@@ -243,6 +245,7 @@ export function ProjectMediaPicker({
     <AssetDialog
       projectID={projectID}
       initialKind={kind}
+      allowedKinds={restrictKind ? [kind] : undefined}
       reference
       allowDocumentSelection={allowDocuments}
       onClose={onClose}

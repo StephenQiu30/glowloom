@@ -92,7 +92,7 @@ export function ConversationThread({
     <MessageScrollerProvider autoScroll defaultScrollPosition="end">
       <MessageScroller className="flex-1">
         <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
-          <MessageScrollerContent className="mx-auto w-full max-w-[1014px] gap-6 pt-4 pb-8">
+          <MessageScrollerContent className="mx-auto w-full max-w-[var(--conversation-column,1014px)] gap-6 pt-4 pb-8">
             {c.hasOlderRuns ? (
               <MessageScrollerItem messageId="load-older">
                 <Button variant="ghost" onClick={() => void c.loadOlderRuns()}>

@@ -58,7 +58,8 @@ export function creationComposer(
   const draft = structuredClone(value);
   if (type === "music") {
     draft.mode =
-      draft.params.music_mode === "instrumental"
+      draft.params.music_mode === "instrumental" ||
+      (!draft.params.music_mode && draft.mode === "music_instrumental")
         ? "music_instrumental"
         : "music_song";
     delete draft.params.music_mode;

@@ -1,0 +1,36 @@
+.page :global(.creation-composer[data-slot="input-group"]) {
+  min-height: 156px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  background: linear-gradient(
+    180deg,
+    var(--card),
+    color-mix(in srgb, var(--card), var(--foreground) 4%)
+  );
+  /* Only the unavailable control dims, including when the empty draft disables Send. */
+  opacity: 1;
+}
+.page :global(.composer-toolbar) {
+  margin-top: 0;
+  column-gap: 4px;
+}
+.page [data-creation-mode="agent"] {
+  color: var(--brand-mark);
+}
+.page
+  :global(.composer-toolbar-actions)
+  button[data-variant="default"][data-size="toolbar-icon"] {
+  border-radius: 50%;
+}
+.page :global(.reference-stack-empty) {
+  border-style: solid;
+  border-color: var(--border);
+  border-radius: 2px;
+}
+@media (max-width: 767px) {
+  .page :global(.creation-composer[data-slot="input-group"]) {
+    min-height: 148px;
+    padding: 12px;
+  }
+}

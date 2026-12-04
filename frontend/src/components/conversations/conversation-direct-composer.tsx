@@ -1,8 +1,14 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import dynamic from "next/dynamic";
-import { ArrowUp, Plus, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowUp, Box, ChevronDown, SlidersHorizontal } from "lucide-react";
 import {
   creationCapability,
   creationComposer,
@@ -12,7 +18,15 @@ import {
 import { CreationTypeFields } from "@/components/generation/creation-type-fields";
 import { CreationEntryPrompt } from "@/components/generation/creation-entry-prompt";
 import { ReferenceStack } from "@/components/generation/reference-stack";
-import { ModelPicker } from "@/components/generation/model-picker";
+import type { ComposerSession } from "@/components/generation/composer-session";
+import { ReferenceRoleSlot } from "@/components/generation/reference-role-slot";
+import {
+  ComposerToolbar,
+  ComposerToolbarButton,
+  ComposerToolbarActions,
+  ComposerToolbarPopover,
+} from "@/components/generation/composer-toolbar";
+import styles from "./conversation-direct-composer.module.css";
 import {
   emptyPromptDraft,
   type PromptDraft,
@@ -40,6 +54,7 @@ export function ConversationDirectComposer({
   onChooseProject,
   typeControl,
   projectSetting,
+  onApplyExampleReady,
 }: {
   type: Exclude<CreationType, "agent">;
   contextKey: string;
@@ -53,6 +68,7 @@ export function ConversationDirectComposer({
   onChooseProject: () => void;
   typeControl: ReactNode;
   projectSetting?: ReactNode;
+  onApplyExampleReady?: (apply: ((prompt: string) => void) | null) => void;
 }) {
   const [empty] = useState(() => {
     const value = emptyPromptDraft();
@@ -63,151 +79,207 @@ export function ConversationDirectComposer({
   const [initialComposer] = useState(() =>
     creationComposer(type, draft ?? empty),
   );
+  const [editorSession, setEditorSession] = useState<ComposerSession | null>(
+    null,
+  );
+  const locked = useRef(false);
+  const handleLock = useCallback(
+    (value: boolean) => {
+      locked.current = value;
+      onLock(value);
+    },
+    [onLock],
+  );
+  useEffect(() => {
+    if (!editorSession || (type !== "image" && type !== "video")) return;
+    onApplyExampleReady?.((prompt) => {
+      const editor = editorSession.editor;
+      if (
+        !prompt.trim() ||
+        locked.current ||
+        editor.isDestroyed ||
+        !editor.isEditable ||
+        editorSession.composing ||
+        editorSession.pendingTarget
+      )
+        return;
+      const present = editorSession
+        .snapshot()
+        .draft.document.content.some(
+          (paragraph) =>
+            paragraph.content
+              ?.map((node) => (node.type === "text" ? node.text : "\n"))
+              .join("") === prompt,
+        );
+      const chain = editor.chain().focus("end", { scrollIntoView: false });
+      if (!present) {
+        const text = { type: "text", text: prompt };
+        chain.insertContent(
+          editor.isEmpty ? text : { type: "paragraph", content: [text] },
+        );
+      }
+      chain.run();
+    });
+    return () => onApplyExampleReady?.(null);
+  }, [editorSession, type, onApplyExampleReady]);
   const value = draft ?? empty;
   const mode = creationTypes.find((item) => item.id === type)!;
   if (project) {
     return (
-      <RichGeneration
-        projectID={project.id}
-        seed={{
-          project,
-          capability: creationCapability(type),
-          creationType: type,
-          prompt: "",
-          composer: initialComposer,
-        }}
-        draftID={initialDraftID}
-        presentation="home"
-        headerActions={typeControl}
-        projectControl={projectSetting}
-        onLock={onLock}
-        onDraftReady={onDraftReady}
-        onCloseGuard={onCloseGuard}
-      />
+      <div className={styles.surface} data-creation-type={type}>
+        <RichGeneration
+          projectID={project.id}
+          seed={{
+            project,
+            capability: creationCapability(type),
+            creationType: type,
+            prompt: "",
+            composer: initialComposer,
+          }}
+          draftID={initialDraftID}
+          presentation="conversation"
+          headerActions={typeControl}
+          projectControl={projectSetting}
+          onLock={handleLock}
+          onComposerSession={setEditorSession}
+          onDraftReady={onDraftReady}
+          onCloseGuard={onCloseGuard}
+        />
+      </div>
     );
   }
   const acceptsReferences =
     type === "image" ||
     type === "video" ||
     (type === "audio" && value.mode === "omni_audio");
+  const paired = type === "avatar" || type === "motion";
   const hasText = value.document.content.some((p) =>
     p.content?.some((node) => node.type === "text" && node.text.trim()),
   );
   return (
-    <InputGroup
-      data-variant="composer"
-      className="creation-input-surface creation-composer"
-    >
-      <div className="creation-editor-body">
-        {acceptsReferences && (
-          <InputGroupAddon
-            align="inline-start"
-            className="creation-reference-tools"
-          >
-            <ReferenceStack
-              entries={[]}
-              addLabel={type === "video" ? "参考内容" : "上传参考"}
-              onAdd={onChooseProject}
-              onSelect={() => {}}
-              onRemove={() => {}}
-            />
-          </InputGroupAddon>
-        )}
-        {(type === "avatar" || type === "motion") && (
-          <InputGroupAddon
-            align="inline-start"
-            className="creation-reference-tools"
-          >
-            <Button type="button" variant="outline" onClick={onChooseProject}>
-              <Plus data-icon="inline-start" />
-              角色
-            </Button>
-            {type === "motion" && (
-              <Button type="button" variant="outline" onClick={onChooseProject}>
-                <Sparkles data-icon="inline-start" />
-                动作
-              </Button>
-            )}
-          </InputGroupAddon>
-        )}
-        {type === "motion" ? (
-          <p className="text-sm text-muted-foreground">
-            添加角色和动作后即可生成。
-          </p>
-        ) : (
-          <CreationEntryPrompt
-            label="提示词"
-            draft={value}
-            contextKey={contextKey}
-            placeholder={
-              type === "avatar"
-                ? "说话内容"
-                : type === "audio" && value.mode === "omni_audio"
+    <div className={styles.surface} data-creation-type={type}>
+      <InputGroup
+        data-variant="composer"
+        className="creation-input-surface creation-composer"
+      >
+        <div className="creation-editor-body">
+          {acceptsReferences && (
+            <InputGroupAddon
+              align="inline-start"
+              className="creation-reference-tools"
+            >
+              <ReferenceStack
+                entries={[]}
+                addLabel={type === "video" ? "参考内容" : "上传参考"}
+                onAdd={onChooseProject}
+                onSelect={() => {}}
+                onRemove={() => {}}
+              />
+            </InputGroupAddon>
+          )}
+          {paired && (
+            <InputGroupAddon
+              align="inline-start"
+              className="creation-reference-tools"
+            >
+              <ReferenceRoleSlot
+                role="character_image"
+                onClick={onChooseProject}
+              />
+              <ReferenceRoleSlot
+                role={type === "avatar" ? "driving_audio" : "driving_video"}
+                onClick={onChooseProject}
+              />
+            </InputGroupAddon>
+          )}
+          {type !== "motion" && (
+            <CreationEntryPrompt
+              label="提示词"
+              onReady={setEditorSession}
+              draft={value}
+              contextKey={contextKey}
+              placeholder={
+                type === "audio" && value.mode === "omni_audio"
                   ? "输入台词并描述声音，或上传参考音频。"
                   : mode.placeholder
-            }
-            onChange={onChange}
-            onSubmit={() => {
-              if (hasText) onChooseProject();
-            }}
-          />
-        )}
-      </div>
-      {(type === "music" || type === "audio") && (
-        <CreationTypeFields
-          type={type}
-          draft={value}
-          onChange={onChange}
-          onUnavailable={onChooseProject}
-        />
-      )}
-      <InputGroupAddon align="block-end" className="creation-tools">
-        <div className="creation-primary-tools">
-          {typeControl}
-          <ModelPicker
-            models={[]}
-            value={null}
-            disabled={false}
-            onSelect={() => {}}
-            onChooseProject={onChooseProject}
-          />
+              }
+              onChange={onChange}
+              onSubmit={() => {
+                if (hasText) onChooseProject();
+              }}
+            />
+          )}
         </div>
-        {(type === "image" || type === "video") && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-size="toolbar"
-            onClick={onChooseProject}
-          >
-            <SlidersHorizontal data-icon="inline-start" />
-            生成参数
-          </Button>
-        )}
-        {type === "avatar" && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            data-size="toolbar"
-            onClick={onChooseProject}
-          >
-            上传音频
-          </Button>
-        )}
-        {projectSetting}
-        <Button
-          type="button"
-          size="icon"
-          data-size="toolbar-icon"
-          className="creation-submit ml-auto rounded-full"
-          disabled={!hasText}
-          aria-label="生成"
-          onClick={onChooseProject}
-        >
-          <ArrowUp />
-        </Button>
-      </InputGroupAddon>
-    </InputGroup>
+        <ComposerToolbar aria-label="生成工具" className="creation-tools">
+          <div className="creation-primary-tools">
+            {typeControl}
+            <ComposerToolbarButton
+              aria-label="生成模型"
+              onClick={onChooseProject}
+            >
+              <Box aria-hidden="true" /> 选择模型{" "}
+              <ChevronDown aria-hidden="true" />
+            </ComposerToolbarButton>
+          </div>
+          {(type === "music" || type === "audio") && (
+            <ComposerToolbarPopover
+              label={type === "music" ? "音乐设置" : "配音设置"}
+              value={
+                type === "music"
+                  ? value.params.music_mode === "instrumental"
+                    ? "纯音乐"
+                    : "歌曲"
+                  : value.mode === "omni_audio"
+                    ? "全能配音"
+                    : "文本朗读"
+              }
+            >
+              <CreationTypeFields
+                type={type}
+                draft={value}
+                onChange={onChange}
+                onUnavailable={onChooseProject}
+              />
+            </ComposerToolbarPopover>
+          )}
+          {(type === "image" || type === "video") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-size="toolbar"
+              onClick={onChooseProject}
+            >
+              <SlidersHorizontal data-icon="inline-start" />
+              生成参数
+            </Button>
+          )}
+          {(type === "audio" || type === "avatar") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-size="toolbar"
+              onClick={onChooseProject}
+            >
+              {type === "audio" ? "音色库" : "文本驱动"}
+            </Button>
+          )}
+          {projectSetting}
+          <ComposerToolbarActions>
+            <ComposerToolbarButton
+              variant="default"
+              size="icon"
+              className="rounded-full"
+              disabled={!hasText}
+              aria-label="生成"
+              onClick={onChooseProject}
+            >
+              <ArrowUp />
+            </ComposerToolbarButton>
+          </ComposerToolbarActions>
+        </ComposerToolbar>
+      </InputGroup>
+    </div>
   );
 }

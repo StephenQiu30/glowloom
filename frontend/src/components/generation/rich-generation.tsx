@@ -75,12 +75,13 @@ import {
 } from "./model-availability";
 import { ModelPicker } from "./model-picker";
 import { GenerationParameters } from "./generation-parameters";
+import { GenerationModeSelect } from "./generation-mode-select";
 import { GenerationToolbarParameters } from "./generation-toolbar-parameters";
 import {
   ComposerToolbar,
   ComposerToolbarActions,
   ComposerToolbarButton,
-  ComposerSelectTrigger,
+  ComposerToolbarPopover,
 } from "./composer-toolbar";
 import { ComposerLight } from "./composer-light";
 import { AvatarTextDrive } from "./avatar-text-drive";
@@ -136,7 +137,7 @@ type Props = {
   referenceSources?: CanvasReferenceSource[];
   subjectSources?: CanvasSubjectReferenceSource[];
   draftID?: string;
-  presentation?: "canvas" | "home" | "assistant";
+  presentation?: "canvas" | "home" | "assistant" | "conversation";
   onComposerSession?: (session: ComposerSession | null) => void;
   onSkillShortcut?: () => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
@@ -241,6 +242,10 @@ export function RichGeneration(props: Props) {
         ]);
         if (!active || !inModelContext()) return;
         if (!identity.actor?.id) throw new RequestError("session_invalid");
+        const availableModels = modelsForCreation(
+          catalog.models,
+          props.seed.creationType,
+        );
         let snapshot: SavedDraft;
         if (props.canvas) {
           if (props.presentation === "canvas" && !props.canvas.readOnly)
@@ -314,6 +319,16 @@ export function RichGeneration(props: Props) {
                 throw new RequestError("invalid_receipt");
               add(mediaBinding(preview.asset, ref.role ?? "reference_image"));
             }
+            if (props.presentation === "conversation")
+              draft = defaultGenerationDraft(
+                draft,
+                draft.mode
+                  ? availableModels.filter((entry) =>
+                      modelAvailableForMode(entry, draft.mode),
+                    )
+                  : availableModels,
+                props.seed.creationType === "video",
+              );
             bootDraft.current = structuredClone(draft);
           }
           snapshot = requireSaved(
@@ -340,10 +355,6 @@ export function RichGeneration(props: Props) {
         );
         if (!Number.isSafeInteger(current.epoch))
           throw new RequestError("invalid_receipt");
-        const availableModels = modelsForCreation(
-          catalog.models,
-          props.seed.creationType,
-        );
         if (active && inModelContext()) {
           props.onDraftReady?.(snapshot.draft_id);
           setReady({
@@ -367,6 +378,38 @@ export function RichGeneration(props: Props) {
     // Initial seed and owner are immutable for this mounted workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.projectID, opened, retry, bootKey]);
+  if (!ready && props.presentation === "conversation")
+    return (
+      <InputGroup
+        data-variant="composer"
+        className="creation-input-surface creation-composer"
+      >
+        <div className="creation-editor-body items-center" role="status">
+          {error ? (
+            <span className="text-sm text-muted-foreground">{error}</span>
+          ) : (
+            <>
+              <Skeleton className="h-12 w-full" />
+              <span className="sr-only">正在加载编辑器</span>
+            </>
+          )}
+        </div>
+        <ComposerToolbar className="creation-tools" aria-label="生成工具">
+          {props.headerActions}
+          {error && (
+            <ComposerToolbarButton
+              onClick={() => {
+                setError("");
+                setRetry((n) => n + 1);
+              }}
+            >
+              <RefreshCw aria-hidden="true" />
+              重试
+            </ComposerToolbarButton>
+          )}
+        </ComposerToolbar>
+      </InputGroup>
+    );
   if (!ready && error && props.presentation)
     return (
       <FeedbackToast
@@ -473,10 +516,11 @@ function EditorWorkspace({
   const formFieldId = useId();
   const [voiceLibraryOpen, setVoiceLibraryOpen] = useState(false);
   const voiceLibraryButton = useRef<HTMLButtonElement>(null);
+  const inConversation = presentation === "conversation";
+  const entryLayout = presentation === "home" || inConversation;
   const compact =
-    presentation === "canvas" ||
-    presentation === "home" ||
-    presentation === "assistant";
+    presentation === "canvas" || entryLayout || presentation === "assistant";
+  const directVideo = inConversation && seed.creationType === "video";
   const directCanvasSubmission = presentation === "canvas" && !reviewQuote;
   const [quoteReviewOpen, setQuoteReviewOpen] = useState(
     presentation !== "assistant",
@@ -498,8 +542,9 @@ function EditorWorkspace({
           (item) => item.current_version?.id === value.modelVersion,
         ),
         previous,
+        directVideo,
       ),
-    [],
+    [directVideo],
   );
   const [modelError, setModelError] = useState(initialModelError);
   const [modelRetryAttempt, setModelRetryAttempt] = useState(0);
@@ -973,8 +1018,7 @@ function EditorWorkspace({
       );
       return;
     }
-    if ((presentation === "canvas" || presentation === "home") && !canQuote)
-      return;
+    if ((presentation === "canvas" || entryLayout) && !canQuote) return;
     if (compact) setQuoteReviewOpen(!directCanvasSubmission);
     await run(() => prepareQuote(directCanvasSubmission));
   }
@@ -1328,6 +1372,14 @@ function EditorWorkspace({
     seed.capability === "audio" && draft.mode !== "omni_audio";
   const motionInput = seed.creationType === "motion";
   const creativeType = seed.creationType ?? seed.capability;
+  const pairedReferences =
+    inConversation && (creativeType === "avatar" || creativeType === "motion");
+  const frameSlots =
+    directVideo && draft.mode === "image2video" && model
+      ? (["first_frame", "last_frame"] as const).filter((role) =>
+          model.input_roles?.includes(role),
+        )
+      : undefined;
   const directSkillKind =
     !canvas &&
     presentation !== "assistant" &&
@@ -1352,13 +1404,13 @@ function EditorWorkspace({
         inputGroup={compact}
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
-          presentation === "home"
+          entryLayout
             ? "max-h-[22.5rem] min-h-[4.75rem] overflow-y-auto"
             : compact
               ? "min-h-16"
               : "min-h-24",
           presentation !== "canvas" &&
-            presentation !== "home" &&
+            !entryLayout &&
             "max-h-80 overflow-y-auto",
         )}
         placeholder={
@@ -1377,7 +1429,7 @@ function EditorWorkspace({
                     ? "描述任务，@ 引用素材"
                     : presentation === "canvas" && seed.capability === "text"
                       ? "描述你想写什么。可关联画布上的文字、图像、视频或音频作为参考。"
-                      : presentation === "home" || presentation === "canvas"
+                      : entryLayout || presentation === "canvas"
                         ? creationTypes.find(
                             (item) =>
                               item.id ===
@@ -1440,6 +1492,8 @@ function EditorWorkspace({
     if (!session || frozen) throw new Error("请先完成当前提交。");
     const mode = selection.kind === "system" ? "text2audio" : "omni_audio";
     const before = session.snapshot().draft;
+    if (inConversation && mode === "text2audio" && before.references.length)
+      throw new Error("使用文本朗读音色前，请先移除全能配音参考。");
     if (!before.modelVersion && before.mode !== mode) {
       // Choosing an input mode is valid before any supplier model is available.
       // The server still requires a verified release before quoting generation.
@@ -1490,8 +1544,9 @@ function EditorWorkspace({
     seed.creationType === "audio" ? (
       <>
         <Button
-          variant="outline"
+          variant={inConversation ? "ghost" : "outline"}
           size="sm"
+          data-size={inConversation ? "toolbar" : undefined}
           disabled={frozen}
           onClick={() => setVoiceLibraryOpen(true)}
           ref={voiceLibraryButton}
@@ -1529,7 +1584,8 @@ function EditorWorkspace({
         authorized={sourceReady}
         compact={compact}
         canvasLayout={presentation === "canvas"}
-        home={presentation === "home"}
+        home={entryLayout && !pairedReferences && !frameSlots?.length}
+        frameSlots={frameSlots}
         assistant={presentation === "assistant"}
         canvasSources={canvas?.referenceSources ?? referenceSources}
         canvasSubjectSources={canvas?.subjectSources ?? subjectSources}
@@ -1566,8 +1622,14 @@ function EditorWorkspace({
       })()
     : [];
   const durationField =
-    compact && seed.capability === "video"
+    compact &&
+    (seed.capability === "video" ||
+      (inConversation && creativeType === "music"))
       ? parameterFields.find((f) => f.field === "duration_ms")
+      : undefined;
+  const backgroundField =
+    inConversation && creativeType === "image"
+      ? parameterFields.find((field) => field.field === "background")
       : undefined;
   const parameterControls = model ? (
     <>
@@ -1575,7 +1637,8 @@ function EditorWorkspace({
         fields={parameterFields.filter(
           (f) =>
             (!collaborativeNegativeField || f.field !== "negative_prompt") &&
-            (!durationField || f.field !== durationField.field),
+            f !== durationField &&
+            f !== backgroundField,
         )}
         includeOutputCount={!compact}
         params={draft.params}
@@ -1794,7 +1857,7 @@ function EditorWorkspace({
     </Button>
   ) : (
     <ModelPicker
-      mode={draft.mode}
+      mode={directVideo ? undefined : draft.mode}
       models={models}
       value={draft.modelVersion}
       disabled={frozen || !session}
@@ -1808,24 +1871,112 @@ function EditorWorkspace({
                 modelVersion: target.current_version.id,
               },
               target,
+              directVideo,
             ) ?? "",
           );
       }}
     />
   );
 
+  const audioVariants =
+    creativeType === "music"
+      ? inConversation
+        ? ["music_song", "music_instrumental"]
+        : model
+          ? availableModelModes(model)
+          : undefined
+      : inConversation && creativeType === "audio"
+        ? ["omni_audio", "text2audio"]
+        : undefined;
+  const audioModeControl = audioVariants && (
+    <GenerationModeSelect
+      label={creativeType === "music" ? "音乐模式" : "音频模式"}
+      value={draft.mode ?? audioVariants[0]}
+      options={audioVariants.map((mode) => ({
+        mode,
+        disabled:
+          (mode === "text2audio" && draft.references.length > 0) ||
+          (!!draft.modelVersion &&
+            !models.some((entry) => modelAvailableForMode(entry, mode))),
+      }))}
+      disabled={!session || frozen || pending || !!pendingMode}
+      onChange={(mode) => {
+        if (!session) return;
+        const next =
+          model && modelAvailableForMode(model, mode)
+            ? model
+            : models.find((entry) => modelAvailableForMode(entry, mode));
+        if (next?.current_version?.id)
+          void selectMode(next.current_version.id, mode);
+        else if (!draft.modelVersion)
+          session.adoptDraft({ ...session.snapshot().draft, mode });
+      }}
+    />
+  );
+  const videoModes = directVideo ? availableModelModes(model) : [];
+  const referenceVariant = videoModes.includes("omni_reference")
+    ? "omni_reference"
+    : "text2video";
+  const frameModeAvailable =
+    videoModes.includes("image2video") &&
+    model?.input_roles?.includes("first_frame");
+  const videoReferenceControl =
+    frameModeAvailable && model ? (
+      <GenerationModeSelect
+        label="视频参考模式"
+        value={draft.mode === "image2video" ? "image2video" : referenceVariant}
+        options={[
+          ...(videoModes.includes(referenceVariant)
+            ? [
+                {
+                  mode: referenceVariant,
+                  disabled: draft.references.some(
+                    (ref) =>
+                      ref.role === "first_frame" || ref.role === "last_frame",
+                  ),
+                },
+              ]
+            : []),
+          {
+            mode: "image2video",
+            label: model.input_roles?.includes("last_frame")
+              ? "首尾帧"
+              : "首帧",
+            disabled: draft.references.some(
+              (ref) => ref.role !== "first_frame" && ref.role !== "last_frame",
+            ),
+          },
+        ]}
+        disabled={!session || frozen || pending || !!pendingMode}
+        onChange={(mode) => {
+          if (model.current_version?.id)
+            void selectMode(model.current_version.id, mode);
+        }}
+      />
+    ) : null;
   const toolbarParameters = (
     <GenerationToolbarParameters
       enabled={!!model}
       disabled={!session || frozen}
       params={draft.params}
       maxOutputs={Number(model?.current_version?.limits?.max_outputs ?? 1)}
-      outputUnit={
-        presentation === "home" && seed.capability === "image"
-          ? "张"
-          : undefined
-      }
+      outputUnit={entryLayout && seed.capability === "image" ? "张" : undefined}
       duration={durationField}
+      durationLabel={creativeType === "music" ? "音乐时长" : "视频时长"}
+      showParameters={
+        !inConversation ||
+        ["image", "video"].includes(creativeType) ||
+        parameterFields.some(
+          (field) =>
+            field.field !== "output_count" &&
+            field.field !== durationField?.field,
+        )
+      }
+      showQuantity={
+        !inConversation ||
+        ["image", "video"].includes(creativeType) ||
+        Number(model?.current_version?.limits?.max_outputs) > 1
+      }
       onChange={(params) => session?.updateParams(params)}
     >
       {parameterControls}
@@ -1859,6 +2010,7 @@ function EditorWorkspace({
       role="region"
       aria-label={editorLabel}
       data-presentation={presentation}
+      data-creation-type={creativeType}
       className={cn(
         "mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4",
         compact && "gap-2",
@@ -1886,7 +2038,7 @@ function EditorWorkspace({
           }}
         />
       )}
-      {presentation === "home" && result}
+      {entryLayout && result}
       {canvasToolbar}
       {!compact && (
         <div className="flex flex-wrap items-center gap-2">
@@ -1895,7 +2047,7 @@ function EditorWorkspace({
           </span>
           <Button
             variant="outline"
-            disabled={pending || (presentation === "home" && frozen)}
+            disabled={pending || (entryLayout && frozen)}
             onClick={() =>
               void run(async () => {
                 await flush();
@@ -2079,8 +2231,9 @@ function EditorWorkspace({
       ) : compact ? (
         <InputGroup
           data-variant="composer"
+          data-frame-input={frameSlots?.length ? true : undefined}
           className={
-            presentation === "home"
+            entryLayout
               ? "creation-input-surface creation-composer creation-composer-ready"
               : "flex-col items-stretch gap-1"
           }
@@ -2098,26 +2251,26 @@ function EditorWorkspace({
           )}
           <div
             className={cn(
-              presentation === "home" ? "creation-ready-body" : "min-w-0",
+              entryLayout ? "creation-ready-body" : "min-w-0",
               presentation === "canvas" && "flex min-h-0 flex-1 flex-col",
             )}
           >
             <InputGroupAddon
               align="block-start"
               className={
-                presentation === "home"
+                entryLayout
                   ? "creation-reference-tools"
                   : "items-start px-4 pt-4"
               }
             >
               {referenceControls}
-              {voiceControls}
-              {presentation !== "home" && headerActions}
+              {!inConversation && voiceControls}
+              {!entryLayout && headerActions}
             </InputGroupAddon>
             <div
               data-slot="input-group-control"
               className={cn(
-                presentation === "home"
+                entryLayout
                   ? "creation-ready-prompt"
                   : "min-h-20 w-full flex-1 px-4 py-2 [&_.tiptap]:min-h-16 [&_.tiptap]:outline-none",
                 presentation === "canvas" &&
@@ -2130,72 +2283,54 @@ function EditorWorkspace({
           <ComposerToolbar
             aria-label="生成工具"
             className={
-              presentation === "home"
-                ? "creation-tools"
-                : "flex-wrap gap-1 px-3 pt-1 pb-3"
+              entryLayout ? "creation-tools" : "flex-wrap gap-1 px-3 pt-1 pb-3"
             }
           >
-            <div
-              className={
-                presentation === "home" ? "creation-option-tools" : "contents"
-              }
-            >
+            <div className={entryLayout ? "creation-option-tools" : "contents"}>
               <div
-                className={
-                  presentation === "home"
-                    ? "creation-primary-tools"
-                    : "contents"
-                }
+                className={entryLayout ? "creation-primary-tools" : "contents"}
               >
-                {presentation === "home" && headerActions}
+                {entryLayout && headerActions}
                 {modelControl}
               </div>
+              {videoReferenceControl}
+              {inConversation && voiceControls}
               {toolbarParameters}
-              {seed.creationType === "music" && model ? (
-                <Select
-                  value={draft.mode ?? "music_song"}
-                  disabled={frozen || !session}
-                  onValueChange={(mode) =>
-                    selectMode(draft.modelVersion!, mode)
-                  }
+              {backgroundField && (
+                <ComposerToolbarPopover
+                  label="图片背景"
+                  value="背景"
+                  disabled={!session || frozen}
+                  width="compact"
                 >
-                  <ComposerSelectTrigger
-                    aria-label="音乐模式"
-                    className="w-auto"
-                  >
-                    <SelectValue />
-                  </ComposerSelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
-                    <SelectGroup>
-                      {availableModelModes(model).map((mode) => (
-                        <SelectItem key={mode} value={mode}>
-                          {creationModeLabel(mode)}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              ) : seed.creationType === "music" ? (
-                <span className="px-2 text-xs text-muted-foreground">
-                  {creationModeLabel(draft.mode ?? "music_song")}
-                </span>
-              ) : seed.creationType === "audio" ? (
-                <span className="px-2 text-xs text-muted-foreground">
-                  {creationModeLabel(draft.mode ?? "text2audio")}
-                </span>
-              ) : (
-                presentation !== "home" &&
-                draft.mode && (
-                  <Badge variant="secondary">
-                    {creationModeLabel(draft.mode)}
-                  </Badge>
-                )
+                  <GenerationParameters
+                    fields={[backgroundField]}
+                    params={draft.params}
+                    disabled={frozen}
+                    compact
+                    includeOutputCount={false}
+                    maxOutputs={1}
+                    onChange={(params) => session?.updateParams(params)}
+                  />
+                </ComposerToolbarPopover>
               )}
+              {audioModeControl ??
+                (seed.creationType === "music" ? (
+                  <span className="px-2 text-xs text-muted-foreground">
+                    {creationModeLabel(draft.mode ?? "music_song")}
+                  </span>
+                ) : seed.creationType === "audio" ? (
+                  <span className="px-2 text-xs text-muted-foreground">
+                    {creationModeLabel(draft.mode ?? "text2audio")}
+                  </span>
+                ) : (
+                  !entryLayout &&
+                  draft.mode && (
+                    <Badge variant="secondary">
+                      {creationModeLabel(draft.mode)}
+                    </Badge>
+                  )
+                ))}
               {!textOnlyAudio &&
                 !["avatar", "motion"].includes(seed.creationType ?? "") && (
                   <ComposerToolbarButton
@@ -2213,7 +2348,7 @@ function EditorWorkspace({
                     <AtSign />
                   </ComposerToolbarButton>
                 )}
-              {presentation === "home" && projectControl}
+              {entryLayout && projectControl}
             </div>
             <ComposerToolbarActions>
               {creditDisplay}
@@ -2244,15 +2379,14 @@ function EditorWorkspace({
                   title={
                     directCanvasSubmission
                       ? "生成"
-                      : presentation === "home" && !canQuote
+                      : entryLayout && !canQuote
                         ? (issues[0] ?? "请等待素材及费用可用")
                         : "检查费用并继续"
                   }
                   disabled={
                     pending ||
                     confirmUnknown ||
-                    ((presentation === "canvas" || presentation === "home") &&
-                      !canQuote)
+                    ((presentation === "canvas" || entryLayout) && !canQuote)
                   }
                   onClick={() => void getQuote()}
                 >
@@ -2613,7 +2747,7 @@ function EditorWorkspace({
           </Button>
         </div>
       )}
-      {presentation !== "home" && result}
+      {!entryLayout && result}
     </div>
   );
 }

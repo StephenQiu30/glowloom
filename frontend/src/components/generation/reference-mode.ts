@@ -6,6 +6,7 @@ import type { PromptDraft } from "./prompt-document";
 export function referenceMode(
   draft: PromptDraft,
   model: API.ModelResponse | undefined,
+  directVideo = false,
 ): string | null {
   if (
     !model?.current_version ||
@@ -61,10 +62,27 @@ export function referenceMode(
       "avatar",
       "motion",
       "omni_audio",
+      "text2audio",
     ].includes(draft.mode) &&
     modes.includes(draft.mode)
   )
     return draft.mode;
+  if (directVideo) {
+    if (
+      modes.includes("image2video") &&
+      (draft.mode === "image2video" || modes.length === 1) &&
+      draft.references.every(
+        ({ role }) =>
+          (role === "first_frame" || role === "last_frame") &&
+          model.input_roles?.includes(role),
+      )
+    )
+      return "image2video";
+    if (!draft.references.length && eligible.includes("text2video"))
+      return "text2video";
+    if (draft.mode === "omni_reference" && modes.includes("omni_reference"))
+      return "omni_reference";
+  }
   if (eligible.includes("omni_reference")) return "omni_reference";
   return (
     eligible[0] ??
@@ -79,8 +97,9 @@ export function referenceGeneration(
   draft: PromptDraft,
   model: API.ModelResponse | undefined,
   previous?: Pick<PromptDraft, "modelVersion" | "mode">,
+  directVideo = false,
 ): Pick<PromptDraft, "mode" | "params"> {
-  const mode = referenceMode(draft, model);
+  const mode = referenceMode(draft, model, directVideo);
   if (
     !model?.current_version ||
     model.current_version.id !== draft.modelVersion ||
@@ -130,13 +149,19 @@ export function referenceGeneration(
 export function defaultGenerationDraft(
   draft: PromptDraft,
   models: API.ModelResponse[],
+  directVideo = false,
 ): PromptDraft {
   if (draft.modelVersion) return draft;
   for (const model of models) {
     const version = model.current_version?.id;
     if (!version || !modelAvailableForMode(model)) continue;
     const candidate = { ...draft, modelVersion: version };
-    const generation = referenceGeneration(candidate, model);
+    const generation = referenceGeneration(
+      candidate,
+      model,
+      undefined,
+      directVideo,
+    );
     if (generation.mode) return { ...candidate, ...generation };
   }
   return draft;

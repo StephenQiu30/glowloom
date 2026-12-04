@@ -18,6 +18,9 @@ export function GenerationToolbarParameters({
   maxOutputs,
   outputUnit = "个",
   duration,
+  durationLabel = "视频时长",
+  showParameters = true,
+  showQuantity = true,
   children,
   onChange,
 }: {
@@ -27,6 +30,9 @@ export function GenerationToolbarParameters({
   maxOutputs: number;
   outputUnit?: "个" | "张";
   duration?: ParamField;
+  durationLabel?: string;
+  showParameters?: boolean;
+  showQuantity?: boolean;
   children?: ReactNode;
   onChange: (params: PromptDraft["params"]) => void;
 }) {
@@ -36,20 +42,22 @@ export function GenerationToolbarParameters({
   const durationValue = params.duration_ms ?? duration?.default;
   return (
     <>
-      <ComposerToolbarPopover
-        label="生成参数"
-        value={summary || "参数"}
-        disabled={disabled}
-      >
-        {enabled ? (
-          children
-        ) : (
-          <p className="text-muted-foreground">
-            请先选择可用模型，再配置生成参数。
-          </p>
-        )}
-      </ComposerToolbarPopover>
-      {enabled && (
+      {showParameters && (
+        <ComposerToolbarPopover
+          label="生成参数"
+          value={summary || "参数"}
+          disabled={disabled}
+        >
+          {enabled ? (
+            children
+          ) : (
+            <p className="text-muted-foreground">
+              请先选择可用模型，再配置生成参数。
+            </p>
+          )}
+        </ComposerToolbarPopover>
+      )}
+      {enabled && showQuantity && (
         <ComposerToolbarPopover
           label="生成数量"
           value={`${params.output_count ?? 1}${outputUnit}`}
@@ -81,7 +89,7 @@ export function GenerationToolbarParameters({
       )}
       {enabled && duration && (
         <ComposerToolbarPopover
-          label="视频时长"
+          label={durationLabel}
           value={
             typeof durationValue === "number"
               ? `${durationValue / 1000}s`

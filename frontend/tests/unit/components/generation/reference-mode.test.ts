@@ -256,3 +256,54 @@ it("已保存模型即使暂不可用也不自动替换，空目录不虚构默�
     defaultGenerationDraft(draft, [{ ...model, current_version: undefined }]),
   ).toBe(draft);
 });
+
+it("对话中可先选择首尾帧再添加图片，无参考的全能输入使用已发布的文生视频契约", () => {
+  const modes = ["text2video", "image2video", "omni_reference"];
+  const video = {
+    available: true,
+    mode_availability: modes.map((mode) => ({ mode, available: true })),
+    input_roles: ["first_frame", "reference_image"],
+    current_version: {
+      id: "v",
+      modes,
+      limits: {
+        roles: {
+          first_frame: {
+            types: ["image"],
+            for_modes: ["image2video"],
+            min_count: 1,
+          },
+          reference_image: {
+            types: ["image"],
+            for_modes: ["omni_reference"],
+            min_count: 0,
+          },
+        },
+      },
+    },
+  };
+  const draft = { ...emptyPromptDraft(), modelVersion: "v" };
+  expect(referenceMode({ ...draft, mode: "image2video" }, video, true)).toBe(
+    "image2video",
+  );
+  expect(referenceMode({ ...draft, mode: "omni_reference" }, video, true)).toBe(
+    "text2video",
+  );
+  expect(
+    referenceMode(
+      { ...draft, references: [{ ...binding, role: "reference_image" }] },
+      video,
+      true,
+    ),
+  ).toBe("omni_reference");
+  expect(
+    referenceMode(
+      { ...draft, mode: "image2video" },
+      {
+        ...video,
+        mode_availability: [{ mode: "text2video", available: true }],
+      },
+      true,
+    ),
+  ).toBe("text2video");
+});

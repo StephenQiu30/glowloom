@@ -122,3 +122,18 @@ it("纯音乐模式不会被无素材模式推断重置为歌曲", () => {
     }),
   ).toBe("music_instrumental");
 });
+
+it("保留已选音频模式，多模式模型的目录顺序不会将朗读切回全能配音", () => {
+  const modes = ["omni_audio", "text2audio"];
+  const model = {
+    available: true,
+    mode_availability: modes.map((mode) => ({ mode, available: true })),
+    current_version: { id: "speech", modes },
+  };
+  expect(
+    referenceMode(
+      { ...emptyPromptDraft(), mode: "text2audio", modelVersion: "speech" },
+      model,
+    ),
+  ).toBe("text2audio");
+});

@@ -1,6 +1,6 @@
 "use client";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Folder, History, SquarePen } from "lucide-react";
@@ -26,6 +26,8 @@ import type { PromptDraft } from "@/components/generation/prompt-document";
 import { ConversationDirectComposer } from "./conversation-direct-composer";
 import { useConversationScope } from "./use-conversation-scope";
 import { ConversationWorkspace } from "./conversation-workspace";
+import styles from "./conversation-page.module.css";
+
 type PageProps = {
   projectID?: string;
   sessionID?: string;
@@ -86,6 +88,15 @@ function ScopedConversationPage({
   const [directLocked, setDirectLocked] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState("");
+  const [applyExample, setApplyExample] = useState<
+    ((prompt: string) => void) | null
+  >(null);
+  const onApplyExampleReady = useCallback(
+    (apply: ((prompt: string) => void) | null) => {
+      setApplyExample(() => apply);
+    },
+    [],
+  );
   const switchFlight = useRef(false);
   const guard = useRef<(() => Promise<boolean>) | null>(null);
   const [drafts, setDrafts] = useState(() => new Map<string, PromptDraft>());
@@ -130,7 +141,9 @@ function ScopedConversationPage({
   );
   return (
     <div
+      data-conversation-page
       className={cn(
+        styles.page,
         "flex h-full min-h-[22rem] min-w-0 flex-col px-3 pt-2 pb-3 md:px-6 md:pt-3 md:pb-6",
       )}
     >
@@ -217,6 +230,10 @@ function ScopedConversationPage({
         independent={!projectID}
         headerActions={typeControl}
         onLock={setAgentLocked}
+        creationType={type}
+        onApplyDirectExample={
+          directLocked || switching ? undefined : (applyExample ?? undefined)
+        }
         alternateComposer={
           type === "agent" ? undefined : (
             <ConversationDirectComposer
@@ -229,6 +246,7 @@ function ScopedConversationPage({
               onChange={(draft) => {
                 setDrafts((current) => new Map(current).set(modeKey, draft));
               }}
+              onApplyExampleReady={onApplyExampleReady}
               onDraftReady={(id) => {
                 setDraftIDs((current) =>
                   current.get(modeKey) === id

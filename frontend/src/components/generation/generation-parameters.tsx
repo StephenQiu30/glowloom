@@ -19,6 +19,12 @@ import {
 import type { ParamField } from "./contracts";
 import type { PromptDraft } from "./prompt-document";
 
+const backgroundLabels: Record<string, string> = {
+  auto: "自动",
+  opaque: "不透明",
+  transparent: "透明",
+};
+
 export function outputCountLimit(maxOutputs: number) {
   return Number.isFinite(maxOutputs)
     ? Math.max(1, Math.min(8, Math.floor(maxOutputs)))
@@ -187,7 +193,9 @@ export function GenerationParameters({
                               ? value === "lyrics"
                                 ? "歌词"
                                 : "描述"
-                              : value}
+                              : field.field === "background"
+                                ? (backgroundLabels[String(value)] ?? value)
+                                : value}
                         </SelectItem>
                       ))}
                     </SelectGroup>

@@ -14,6 +14,7 @@ import {
   type DraftTextReference,
   paragraphTextReference,
 } from "./conversation-composer";
+import type { CreationType } from "@/components/generation/creation-types";
 import { ConversationWelcome } from "./conversation-welcome";
 import {
   draftText,
@@ -58,6 +59,8 @@ export function ConversationWorkspace({
   projectControl,
   projectSetting,
   alternateComposer,
+  creationType = "agent",
+  onApplyDirectExample,
   onLock,
   onUseReply,
   onOpenEpisode,
@@ -81,6 +84,8 @@ export function ConversationWorkspace({
   projectControl?: ReactNode;
   projectSetting?: ReactNode;
   alternateComposer?: ReactNode;
+  creationType?: CreationType;
+  onApplyDirectExample?: (prompt: string) => void;
   onLock?: (locked: boolean) => void;
   onUseReply?: (text: string) => void;
   onOpenEpisode?: (id: string) => void;
@@ -255,6 +260,7 @@ export function ConversationWorkspace({
       data-conversation-welcome={welcome || undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-col",
+        !embedded && !panel && "[--conversation-column:50rem]",
         embedded ? hasMessages && "h-[min(80dvh,900px)]" : "flex-1",
       )}
     >
@@ -376,13 +382,22 @@ export function ConversationWorkspace({
         />
       ) : welcome ? (
         <ConversationWelcome
+          key={creationType}
+          mode={creationType}
           skills={
             authorized && !c.skillsLoading && !alternateComposer ? c.skills : []
           }
-          showStarters={!alternateComposer}
           selected={c.settings.skills}
-          disabled={c.active || c.phase !== "idle"}
+          disabled={
+            creationType === "agent"
+              ? c.active || c.phase !== "idle"
+              : !onApplyDirectExample
+          }
           onSelect={(prompt, skill) => {
+            if (creationType !== "agent") {
+              onApplyDirectExample?.(prompt);
+              return;
+            }
             if (skill) {
               if (
                 !c.settings.skills.some((pin) => isSameSkillVersion(pin, skill))
@@ -458,7 +473,7 @@ export function ConversationWorkspace({
       c.error ||
       c.connection !== "connected" ||
       c.unresolved.length > 0 ? (
-        <div className="mx-auto mb-3 w-full max-w-[880px] empty:hidden">
+        <div className="mx-auto mb-3 w-full max-w-[var(--conversation-column,880px)] empty:hidden">
           <FeedbackNotice
             key={`${identity}/${c.phase === "unknown" ? "unknown" : c.error || c.connection}`}
             message={
@@ -504,7 +519,7 @@ export function ConversationWorkspace({
         className={cn(
           "mx-auto w-full shrink-0",
           alternateComposer && "conversation-direct-surface",
-          welcome ? "max-w-[880px]" : "max-w-[1014px]",
+          "max-w-[var(--conversation-column,1014px)]",
         )}
       >
         {c.modelCatalogError && !alternateComposer && (
@@ -570,6 +585,7 @@ export function ConversationWorkspace({
                 )
               }
               welcome={welcome}
+              standalone={!panel && !embedded}
               compactEntry={compactEntry}
               panel={panel}
               homeGeneration={homeGeneration || (!panel && !embedded)}

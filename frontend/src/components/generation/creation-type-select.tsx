@@ -47,6 +47,7 @@ export function CreationTypeSelect({
     >
       <ComposerSelectTrigger
         aria-label="创作类型"
+        data-creation-mode={value}
         className="w-auto shrink-0 max-md:min-h-11"
       >
         <Icon aria-hidden="true" />

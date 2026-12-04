@@ -1,42 +1,93 @@
 .content {
-  gap: clamp(1.25rem, 3.5dvh, 2.25rem);
-  padding-block: 1.5rem 1rem;
-}
-
-.withStarters {
-  padding-block-start: clamp(2.5rem, 13dvh, 7rem);
+  container-type: inline-size;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: clamp(1.25rem, 4.5dvh, 2.5rem);
+  width: 100%;
+  max-width: var(--conversation-column);
+  margin: auto;
+  padding-block: 1.5rem;
 }
 
 .starters {
-  gap: 0.875rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.gallery {
+  position: relative;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+@container (min-width: 46rem) {
+  .pagination {
+    position: absolute;
+    inset: 50% -1rem auto;
+    transform: translateY(-50%);
+    z-index: 30;
+    justify-content: space-between;
+    margin: 0;
+    pointer-events: none;
+  }
+
+  .pagination > button {
+    pointer-events: auto;
+  }
 }
 
 .cover {
-  aspect-ratio: 16 / 10;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1.38;
 }
 
-.details {
-  grid-template-columns: minmax(0, 1fr) auto;
+.caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  gap: 0.25rem;
+  padding: 2.5rem 0.75rem 0.75rem;
 }
 
-.action {
-  align-self: center;
+.caption::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: var(--cover-overlay);
+  backdrop-filter: blur(16px);
+  mask-image: linear-gradient(transparent, var(--color-black) 75%);
 }
 
-@media (max-width: 767px) {
-  .withStarters {
-    padding-block-start: 1.5rem;
+.caption > * {
+  position: relative;
+}
+
+@media (max-width: 639px) {
+  .content {
+    gap: 1.25rem;
+    padding-block: 1rem;
+  }
+}
+
+@container (max-width: 43rem) {
+  .starters {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(78%, 16.5rem);
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
   }
 
-  .cover {
-    aspect-ratio: 3 / 2;
-  }
-
-  .details > [data-slot="card-description"] {
-    grid-column: 1 / -1;
-  }
-
-  .details > .action {
-    grid-row: 1;
+  .starters > li {
+    scroll-snap-align: start;
   }
 }

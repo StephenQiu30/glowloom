@@ -97,6 +97,7 @@ export function ConversationComposer({
   panel = false,
   initialSkillsOpen = false,
   homeGeneration = false,
+  standalone = false,
   showIdleLight = false,
   textReference,
 }: {
@@ -114,6 +115,7 @@ export function ConversationComposer({
   panel?: boolean | "canvas";
   initialSkillsOpen?: boolean;
   homeGeneration?: boolean;
+  standalone?: boolean;
   showIdleLight?: boolean;
   textReference?: DraftTextReference;
 }) {
@@ -290,6 +292,7 @@ export function ConversationComposer({
         ? !c.canSend
         : !hasInput;
   const inlineReferences = Boolean(compactEntry || textReference);
+  const shortAgentHint = homeGeneration && !standalone;
   const modelPicker = (
     <ModelPicker
       compact
@@ -469,7 +472,7 @@ export function ConversationComposer({
                     ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                     : compactEntry
                       ? "输入想法、剧本或上传参考"
-                      : homeGeneration
+                      : shortAgentHint
                         ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                         : "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
             }
@@ -478,7 +481,7 @@ export function ConversationComposer({
               compactEntry !== "landing" &&
               !panel ? undefined : (
                 <>
-                  {homeGeneration
+                  {shortAgentHint
                     ? "输入想法、剧本或参考，用 "
                     : "输入想法、剧本或上传参考，支持 "}
                   <Button
@@ -490,7 +493,7 @@ export function ConversationComposer({
                   >
                     /
                   </Button>{" "}
-                  {homeGeneration ? "选技能， " : "使用技能， "}
+                  {shortAgentHint ? "选技能， " : "使用技能， "}
                   <Button
                     type="button"
                     variant="ghost"
@@ -507,7 +510,7 @@ export function ConversationComposer({
                   </Button>{" "}
                   {panel === "canvas"
                     ? "引用画布节点、主体或素材"
-                    : homeGeneration
+                    : shortAgentHint
                       ? "引用素材"
                       : "添加主体，和 Agent 一起创作"}
                 </>
@@ -655,7 +658,7 @@ export function ConversationComposer({
             >
               <WandSparkles aria-hidden="true" />
               <span className={panel ? "sr-only" : "max-sm:sr-only"}>
-                技能与专家
+                {standalone ? "技能" : "技能与专家"}
                 {c.settings.skills.length ? ` ${c.settings.skills.length}` : ""}
               </span>
             </ComposerToolbarButton>
