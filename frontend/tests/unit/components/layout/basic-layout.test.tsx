@@ -898,6 +898,13 @@ it("普通页面与资产复用同一账号组，切换路由保留积分弹层�
   ).toBeNull();
   fireEvent.click(within(group).getByRole("button", { name: "积分余额" }));
   expect(await screen.findByText("积分服务暂未开放")).toBeTruthy();
+  const wallet = screen.getByRole("dialog", { name: "积分余额" });
+  expect(within(wallet).getAllByRole("link")).toHaveLength(1);
+  expect(
+    within(wallet)
+      .getByRole("link", { name: "积分与账单" })
+      .getAttribute("href"),
+  ).toBe("/billing");
   for (const page of [
     "assets",
     "subjects",

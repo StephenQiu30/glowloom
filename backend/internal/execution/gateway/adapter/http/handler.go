@@ -54,6 +54,7 @@ func New(db *gorm.DB, auth pg.Authority, transport application.Provider, sealer 
 	}
 	return h
 }
+
 // WithHeatmapCache enables Redis caching and invalidation for credit activity heatmaps.
 func (h *Handler) WithHeatmapCache(cache *gwredis.HeatmapCache) *Handler {
 	if h != nil {
@@ -96,6 +97,8 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.POST("/ai/admin/onboarding/:id/rollback", h.rollbackOnboarding)
 	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
 	session.GET("/ai/admin/credits/flow", h.creditFlow)
+	session.GET("/ai/admin/credits/accounts", h.creditAccounts)
+	session.GET("/ai/admin/credits/accounts/movements", h.creditAccountMovements)
 	session.GET("/ai/admin/credits/heatmap", h.creditHeatmap)
 	session.GET("/ai/admin/credits/movements", h.creditMovements)
 	session.GET("/ai/admin/credits/orders", h.creditOrders)

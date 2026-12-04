@@ -94,7 +94,7 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Principal, year int) (billing.PersonalCreditActivity, error) {
 	out := billing.PersonalCreditActivity{Days: []billing.CreditDay{}}
 	var (
-		scopeID uuid.UUID
+		scopeID   uuid.UUID
 		fromCache bool
 	)
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

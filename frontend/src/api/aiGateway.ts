@@ -94,6 +94,39 @@ export async function withdrawAiCreditGrant(
   );
 }
 
+/** 平台账务按用户查看积分账户 GET /api/ai/admin/credits/accounts */
+export async function listAdminCreditAccounts(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAdminCreditAccountsParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditAccountPage>("/api/ai/admin/credits/accounts", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 查询指定个人账户的积分流水 GET /api/ai/admin/credits/accounts/movements */
+export async function listAdminCreditAccountMovements(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAdminCreditAccountMovementsParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditMovementPage>(
+    "/api/ai/admin/credits/accounts/movements",
+    {
+      method: "GET",
+      params: {
+        ...params,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 平台积分余额与流转趋势 GET /api/ai/admin/credits/flow */
 export async function getAdminCreditFlow(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

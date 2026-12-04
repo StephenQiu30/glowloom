@@ -28,14 +28,14 @@ type HeatmapInvalidator interface {
 
 // Store never delegates model consumption to legacy operation or billing tables.
 type Store struct {
-	onboarding        uuid.UUID
-	prepareOnboarding onboardingAdmission
-	workerPermit      WorkerPermit
-	runLimit          RunLimit
-	grant             uuid.UUID
-	db                *gorm.DB
-	actor             identity.Principal
-	authorize         Authority
+	onboarding         uuid.UUID
+	prepareOnboarding  onboardingAdmission
+	workerPermit       WorkerPermit
+	runLimit           RunLimit
+	grant              uuid.UUID
+	db                 *gorm.DB
+	actor              identity.Principal
+	authorize          Authority
 	heatmapInvalidator HeatmapInvalidator
 }
 

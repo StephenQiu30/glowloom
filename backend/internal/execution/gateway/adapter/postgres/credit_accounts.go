@@ -1,0 +1,82 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+)
+
+// CreditAccount records the owner's personal balance and actual usage.
+type CreditAccount struct {
+	UserID    uuid.UUID  `json:"user_id" binding:"required"`
+	ScopeID   *uuid.UUID `json:"scope_id,omitempty"`
+	Label     string     `json:"label" binding:"required"`
+	Login     string     `json:"login" binding:"required"`
+	Status    string     `json:"status" binding:"required"`
+	Deleted   bool       `json:"deleted" binding:"required"`
+	Available string     `json:"available" binding:"required"`
+	Held      string     `json:"held" binding:"required"`
+	Spent     string     `json:"spent" binding:"required"`
+}
+
+// CreditAccountPage combines a page of authorized users with its ledger cutoff.
+type CreditAccountPage struct {
+	Items        []CreditAccount `json:"items" binding:"required"`
+	Total        int64           `json:"total" binding:"required"`
+	AsOf         time.Time       `json:"as_of" binding:"required"`
+	PlatformWide bool            `json:"platform_wide" binding:"required"`
+}
+
+// CreditAccountFilter selects the user search, usage window, and page.
+type CreditAccountFilter struct {
+	Search            string
+	Days, Page, Limit int
+}
+
+// CreditAccounts lists all users' personal accounts for platform administrators.
+// Pagination runs before aggregating usage so only the displayed users' ledgers are read.
+func (s *Store) CreditAccounts(ctx context.Context, filter CreditAccountFilter) (CreditAccountPage, error) {
+	out := CreditAccountPage{Items: []CreditAccount{}}
+	search := strings.TrimSpace(filter.Search)
+	if !validFlowDays(filter.Days) || filter.Page < 1 || filter.Page > 1000000 ||
+		filter.Limit < 1 || filter.Limit > 100 || utf8.RuneCountInString(search) > 100 {
+		return out, domain.ErrInvalid
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+			return err
+		}
+		if err := tx.Raw("SELECT transaction_timestamp()").Row().Scan(&out.AsOf); err != nil {
+			return err
+		}
+		out.PlatformWide = true
+		const users = ` FROM identity."user" u
+			LEFT JOIN workspace.creation_scope s ON s.owner_user_id=u.id AND s.kind='personal'
+			WHERE strpos(lower(concat_ws(' ',u.id,u.display_name,u.login_name)),lower(?))>0`
+		if err := tx.Raw(`SELECT count(*)`+users, search).Row().Scan(&out.Total); err != nil {
+			return err
+		}
+		return tx.Raw(`WITH page AS (
+			SELECT u.id AS user_id,s.id AS scope_id,u.display_name AS label,u.login_name AS login,
+				u.status,u.is_delete AS deleted,u.create_time`+users+`
+			ORDER BY u.create_time DESC,u.id DESC LIMIT ? OFFSET ?)
+			SELECT p.user_id,p.scope_id,p.label,p.login,p.status,p.deleted,
+				coalesce(a.available,0)::text AS available,coalesce(a.held,0)::text AS held,
+				coalesce(usage.spent,0)::text AS spent
+			FROM page p LEFT JOIN ai.account a ON a.scope_id=p.scope_id
+			LEFT JOIN LATERAL (
+				SELECT sum(e.spent_delta) AS spent FROM ai.money_event e
+				WHERE e.scope_id=p.scope_id AND e.kind='settle'
+					AND e.created_at BETWEEN `+flowStart+` AND transaction_timestamp()
+			) usage ON true ORDER BY p.create_time DESC,p.user_id DESC`,
+			search, filter.Limit, (filter.Page-1)*filter.Limit, out.AsOf, filter.Days).Scan(&out.Items).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	return out, err
+}

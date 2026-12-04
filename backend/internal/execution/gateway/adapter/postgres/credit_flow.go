@@ -67,6 +67,8 @@ const flowStart = `(date_trunc('day',coalesce(?::timestamptz,transaction_timesta
 
 func validFlowDays(days int) bool { return days == 7 || days == 30 || days == 90 }
 
+const creditFinanceScopes = `SELECT scope_id FROM data_center.permissions(?) WHERE finance AND organization_id IS NULL AND project_id IS NULL`
+
 // AuthorizeAdmin verifies the operator holds an active platform-admin session.
 func (s *Store) AuthorizeAdmin(ctx context.Context) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -80,8 +82,7 @@ func (s *Store) creditFinanceAccess(ctx context.Context, tx *gorm.DB, scope *uui
 		return false, err
 	}
 	var finance bool
-	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM data_center.permissions(?) WHERE finance AND organization_id IS NULL
-     AND project_id IS NULL AND (scope_id IS NULL OR scope_id=?))`, s.actor.ID, scope).Scan(&finance).Error
+	err := tx.Raw(`SELECT EXISTS(`+creditFinanceScopes+` AND (scope_id IS NULL OR scope_id=?))`, s.actor.ID, scope).Scan(&finance).Error
 	return finance, err
 }
 
@@ -142,8 +143,20 @@ func (s *Store) CreditFlow(ctx context.Context, days int, scope *uuid.UUID) (Cre
 	return out, err
 }
 
-// CreditMovements returns authorized ledger entries in reverse posting order.
+// CreditMovements returns ledger entries visible under data-center finance grants.
 func (s *Store) CreditMovements(ctx context.Context, f MovementFilter) (CreditMovementPage, error) {
+	return s.creditMovements(ctx, f, false)
+}
+
+// CreditAccountMovements returns the ledger for a single personal account to a platform administrator.
+func (s *Store) CreditAccountMovements(ctx context.Context, f MovementFilter) (CreditMovementPage, error) {
+	if f.Scope == nil || *f.Scope == uuid.Nil {
+		return CreditMovementPage{}, domain.ErrInvalid
+	}
+	return s.creditMovements(ctx, f, true)
+}
+
+func (s *Store) creditMovements(ctx context.Context, f MovementFilter, personalAccount bool) (CreditMovementPage, error) {
 	out := CreditMovementPage{Items: []CreditMovement{}}
 	switch f.Kind {
 	case "", "promotional", "other", "freeze", "settle", "release", "purchase":
@@ -171,12 +184,18 @@ func (s *Store) CreditMovements(ctx context.Context, f MovementFilter) (CreditMo
 		purchase = parts[1] == "p"
 	}
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		finance, err := s.creditFinanceAccess(ctx, tx, f.Scope)
-		if err != nil {
-			return err
-		}
-		if !finance {
-			return domain.ErrForbidden
+		if personalAccount {
+			if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+				return err
+			}
+		} else {
+			finance, err := s.creditFinanceAccess(ctx, tx, f.Scope)
+			if err != nil {
+				return err
+			}
+			if !finance {
+				return domain.ErrForbidden
+			}
 		}
 		q := `WITH movements AS (
 			SELECT e.id,e.scope_id,e.created_at,e.request_id,g.order_id,NULL::uuid AS lot_id,
@@ -197,6 +216,9 @@ func (s *Store) CreditMovements(ctx context.Context, f MovementFilter) (CreditMo
 		if f.Scope != nil {
 			q += " AND m.scope_id=?"
 			args = append(args, *f.Scope)
+		}
+		if personalAccount {
+			q += " AND s.kind='personal'"
 		}
 		if f.Kind != "" {
 			q += " AND m.kind=?"

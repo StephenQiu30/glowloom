@@ -635,6 +635,11 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
             ) : activeView === "overview" ? (
               <div className="grid min-w-0 gap-4">
                 <Overview r={r} href={href} />
+                <ApiCallsAnalyticsPanel
+                  actorID={actorID}
+                  compact
+                  openApiHref={href({}, "api")}
+                />
                 {!r.suppressed && (
                   <div className="grid min-w-0 gap-4 xl:grid-cols-2">
                     <Trend r={r} href={href} />
@@ -642,11 +647,6 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
                   </div>
                 )}
                 {!r.suppressed && <Growth r={r} href={href} />}
-                <ApiCallsAnalyticsPanel
-                  actorID={actorID}
-                  compact
-                  openApiHref={href({}, "api")}
-                />
               </div>
             ) : (
               <Overview r={r} href={href} />

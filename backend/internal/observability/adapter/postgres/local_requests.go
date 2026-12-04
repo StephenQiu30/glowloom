@@ -16,10 +16,12 @@ type LocalRequests struct {
 	queue chan domain.DiagnosticRecord
 }
 
+// NewLocalRequests creates the bounded queue used by the local request collector.
 func NewLocalRequests(store *Collector) *LocalRequests {
 	return &LocalRequests{store: store, queue: make(chan domain.DiagnosticRecord, 1024)}
 }
 
+// Append queues a completion when capacity is available.
 func (r *LocalRequests) Append(record domain.DiagnosticRecord) {
 	select {
 	case r.queue <- record:
@@ -27,6 +29,7 @@ func (r *LocalRequests) Append(record domain.DiagnosticRecord) {
 	}
 }
 
+// Run persists queued completions until ctx is canceled.
 func (r *LocalRequests) Run(ctx context.Context, logger *zap.Logger) {
 	instance, release := uuid.New(), domain.BuildRevision()
 	for ctx.Err() == nil {

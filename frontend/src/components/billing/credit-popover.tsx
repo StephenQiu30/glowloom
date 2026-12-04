@@ -103,6 +103,22 @@ export function CreditPopover({
   );
   const Icon = navigation || canvasScopeID ? Sparkle : Coins;
   const available = wallet?.enabled ? wallet.general_credits : undefined;
+  const billingLink = (previewOnly = false) => (
+    <div className="flex justify-end border-t pt-3">
+      <Button asChild variant="secondary" size="sm">
+        <Link
+          href={billingSections.overview.href}
+          tabIndex={previewOnly ? -1 : undefined}
+          onClick={() => {
+            setOpen(false);
+            setPreview(false);
+          }}
+        >
+          积分与账单 <ArrowRight data-icon="inline-end" />
+        </Link>
+      </Button>
+    </div>
+  );
   return (
     <HoverCard
       openDelay={250}
@@ -144,7 +160,7 @@ export function CreditPopover({
           align="end"
           sideOffset={8}
           collisionPadding={16}
-          className="w-72 max-w-[calc(100vw-32px)] p-4"
+          className="grid w-72 max-w-[calc(100vw-32px)] gap-3 p-4"
           aria-hidden="true"
         >
           <CreditWalletSummary
@@ -152,6 +168,7 @@ export function CreditPopover({
             isLoading={isLoading}
             error={error}
           />
+          {canNavigate && billingLink(true)}
         </HoverCardContent>
         <PopoverContent
           align="end"
@@ -176,30 +193,10 @@ export function CreditPopover({
               <RefreshCw data-icon="inline-start" /> 重新加载
             </Button>
           )}
-          <Separator />
           {canNavigate ? (
-            <div className="flex flex-wrap gap-2">
-              <Button asChild variant="secondary" size="sm">
-                <Link
-                  href={billingSections.overview.href}
-                  onClick={() => setOpen(false)}
-                >
-                  积分总览 <ArrowRight data-icon="inline-end" />
-                </Link>
-              </Button>
-              {wallet?.history_available && (
-                <Button asChild variant="ghost" size="sm">
-                  <Link
-                    href={billingSections.transactions.href}
-                    onClick={() => setOpen(false)}
-                  >
-                    积分流水
-                  </Link>
-                </Button>
-              )}
-            </div>
+            billingLink()
           ) : (
-            <p className="text-xs text-muted-foreground">
+            <p className="border-t pt-3 text-xs text-muted-foreground">
               画布同步完成后可前往账单。
             </p>
           )}

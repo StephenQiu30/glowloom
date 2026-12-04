@@ -29,7 +29,8 @@ type miniRESP struct {
 
 func startMiniRESP(t *testing.T) *miniRESP {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var listener net.ListenConfig
+	ln, err := listener.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := &miniRESP{ln: ln, kv: make(map[string]string), done: make(chan struct{})}
 	go srv.serve()
@@ -53,7 +54,7 @@ func (s *miniRESP) serve() {
 }
 
 func (s *miniRESP) handle(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 	for {

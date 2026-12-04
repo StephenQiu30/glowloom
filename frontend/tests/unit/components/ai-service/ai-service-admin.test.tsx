@@ -192,10 +192,23 @@ function serveOnboardingConfiguration(configuration: {
   );
 }
 
-const grantFlow = {
+const creditAccounts = {
   as_of: "2026-12-04T02:00:00Z",
-  finance: false,
-  days: [{ day: "2026-12-04", promotional: "0" }],
+  platform_wide: true,
+  total: 1,
+  items: [
+    {
+      user_id: credential,
+      scope_id: supplier,
+      label: "测试用户",
+      login: "credit-test",
+      status: "active",
+      deleted: false,
+      available: "1000",
+      held: "20",
+      spent: "10",
+    },
+  ],
 };
 beforeEach(() => {
   jest.clearAllMocks();
@@ -400,8 +413,8 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
     ],
   };
   send.mockImplementation(async (url: string) =>
-    url.endsWith("/flow")
-      ? grantFlow
+    url.endsWith("/accounts")
+      ? creditAccounts
       : url.endsWith("/orders")
         ? { items: [], total: 0, states: [] }
         : configuration,
@@ -494,12 +507,18 @@ it("groups channels by supplier and keeps reconciliation in platform billing", a
   }
 
   entry.rerender(<AiServiceAdmin entry="billing" />);
-  expect(await screen.findByRole("heading", { name: "发放趋势" })).toBeTruthy();
+  const wallets = await screen.findByRole("table", { name: "用户积分账户" });
+  expect(within(wallets).getByText("1,000")).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "积分分析" }).getAttribute("href"),
+  ).toBe("/admin/analytics?view=credits");
+  expect(screen.queryByRole("heading", { name: "发放趋势" })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "赠送单" }), {
     button: 0,
     ctrlKey: false,
   });
   expect(await screen.findByRole("table", { name: "积分赠送单" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "赠送单状态" })).toBeNull();
   expect(screen.queryByRole("navigation", { name: "AI 服务管理" })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("tab", { name: "对账" }), {
     button: 0,
@@ -860,7 +879,7 @@ it("submits a promotional grant with an automatically generated reference and im
   send.mockImplementation(async (path: string) => {
     if (path.endsWith("/preview")) return { key: credential };
     if (path.endsWith("/recipients")) return recipients;
-    if (path.endsWith("/flow")) return grantFlow;
+    if (path.endsWith("/accounts")) return creditAccounts;
     if (path.endsWith("/issue"))
       return {
         id: verificationID,
@@ -904,6 +923,68 @@ it("submits a promotional grant with an automatically generated reference and im
   expect(await screen.findByText("测试收款人 已到账 100 积分")).toBeTruthy();
 });
 
+it("从用户积分账户回查同一时段和截止时间的个人流水", async () => {
+  send.mockImplementation(async (path: string) => {
+    if (path.endsWith("/accounts")) return creditAccounts;
+    if (path.endsWith("/movements")) return { items: [] };
+    throw new Error(path);
+  });
+  render(<AiServiceAdmin entry="billing" />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "查看 测试用户 的积分流水" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "测试用户的积分流水" }),
+  ).toBeTruthy();
+  expect(await screen.findByText("所选时段暂无匹配流水")).toBeTruthy();
+  expect(send).toHaveBeenCalledWith(
+    "/api/ai/admin/credits/accounts/movements",
+    expect.objectContaining({
+      params: expect.objectContaining({
+        scope_id: supplier,
+        days: 30,
+        as_of: creditAccounts.as_of,
+      }),
+    }),
+  );
+});
+
+it("从账务工具栏应用用户和时段筛选，并在管理权限失效后隐藏筛选", async () => {
+  send.mockResolvedValue(creditAccounts);
+  render(<AiServiceAdmin entry="billing" />);
+  await screen.findByRole("table", { name: "用户积分账户" });
+  const toolbar = screen.getByRole("group", { name: "积分管理操作" });
+  fireEvent.click(
+    within(toolbar).getByRole("button", { name: "筛选用户积分" }),
+  );
+  const filter = screen.getByRole("dialog", { name: "筛选用户积分" });
+  fireEvent.change(
+    within(filter).getByRole("textbox", { name: "搜索用户积分账户" }),
+    { target: { value: " 测试用户 " } },
+  );
+  fireEvent.click(within(filter).getByRole("radio", { name: "近 7 天" }));
+  fireEvent.click(within(filter).getByRole("button", { name: "查询" }));
+  await screen.findByRole("columnheader", { name: "近 7 天实际消耗" });
+  expect(screen.queryByRole("dialog", { name: "筛选用户积分" })).toBeNull();
+  expect(send).toHaveBeenLastCalledWith(
+    "/api/ai/admin/credits/accounts",
+    expect.objectContaining({
+      params: expect.objectContaining({ q: "测试用户", days: 7, page: 1 }),
+    }),
+  );
+
+  send.mockRejectedValue(new RequestError("permission_error", 403));
+  fireEvent.click(within(toolbar).getByRole("button", { name: "刷新账务" }));
+  await screen.findByText("无权读取此范围");
+  expect(
+    within(toolbar).queryByRole("button", { name: "筛选用户积分" }),
+  ).toBeNull();
+  expect(
+    within(toolbar).getByRole("button", { name: "赠送积分" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("table", { name: "用户积分账户" })).toBeNull();
+});
+
 it("recovers a lost receipt after another issue and requires explicit confirmation to repeat it", async () => {
   const issues: string[] = [];
   const previous = {
@@ -918,7 +999,7 @@ it("recovers a lost receipt after another issue and requires explicit confirmati
     async (path: string, options: { data?: API.CreditGrantInput }) => {
       if (path.endsWith("/recipients"))
         return [{ scope_id: supplier, label: "收款甲", kind: "personal" }];
-      if (path.endsWith("/flow")) return grantFlow;
+      if (path.endsWith("/accounts")) return creditAccounts;
       const reason = options.data?.reason;
       if (path.endsWith("/preview"))
         return reason === "A" && issues.includes("A")

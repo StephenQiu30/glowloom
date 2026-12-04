@@ -29,6 +29,9 @@ jest.doMock("@/components/insights/report-charts", () => ({
 jest.doMock("@/components/ai-service/credit-flow", () => ({
   CreditFlow: () => <div data-testid="credit-flow-stub">积分流转面板</div>,
 }));
+jest.doMock("@/components/ai-service/credit-flow-chart", () => ({
+  CreditOrderChart: () => <div role="img" aria-label="赠送单状态图" />,
+}));
 
 const { Adoption, Catalog, Finance, Funnel, Growth } =
   require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
@@ -166,8 +169,10 @@ it("积分分析工具正确计算全年充值与消耗日历网格", () => {
   expect(calendar.days[59]?.purchased).toBe(BigInt(50));
 });
 
-it("积分分析面板仅保留单一全平台充值与消耗日历和流水", async () => {
+it("积分分析集中展示充值与消耗日历、流转分析和赠送单图表", async () => {
   mockedFunction(request).mockImplementation(async (url) => {
+    if (url === "/api/ai/admin/credits/orders")
+      return { items: [], states: [{ state: "issued", count: 3 }], total: 3 };
     if (url === "/api/ai/admin/credits/heatmap") {
       return {
         finance: false,
@@ -211,6 +216,7 @@ it("积分分析面板仅保留单一全平台充值与消耗日历和流水", a
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
+  expect(await screen.findByRole("img", { name: "赠送单状态图" })).toBeTruthy();
 
   const { fireEvent } = await import("@testing-library/react");
   expect(screen.getByRole("tab", { name: "消耗" })).toBeTruthy();
@@ -364,10 +370,9 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   await screen.findByText("调用量与异常时间趋势");
   expect(screen.getByText("120")).toBeTruthy();
   expect(screen.getByText("95.0%")).toBeTruthy();
-  const ranking = screen.getByRole("button", { name: "查看接口汇总（1 项）" });
-  expect(screen.queryByText("GET /api/projects")).toBeNull();
-  (await import("@testing-library/react")).fireEvent.click(ranking);
-  expect(screen.getByText("GET /api/projects")).toBeTruthy();
+  const ranking = screen.getByRole("table", { name: "接口调用排行" });
+  expect(within(ranking).getByText("GET /api/projects")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "响应耗时趋势" })).toBeTruthy();
 
   const history = await screen.findByRole("table", { name: "请求流水" });
   expect(within(history).getByText("POST /api/tasks")).toBeTruthy();

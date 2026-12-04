@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { toast } from "@/components/feedback/notification";
-import { CreditFlow } from "./credit-flow";
+import { CreditAccounts } from "./credit-accounts";
 import { CreditGrants } from "./credit-grants";
 import { CreditsForm, ReconciliationForm } from "./admin-forms";
 import { AiServiceTable } from "./admin-table";
@@ -38,11 +38,11 @@ import { getSessionGeneration, RequestError } from "@/lib/request";
 import type { RunMutation } from "./admin-fields";
 import { Loading, ReadState } from "@/components/insights/shared";
 
-const tabs = { flow: "积分流转", orders: "赠送单", reconcile: "对账" };
+const tabs = { accounts: "用户积分", orders: "赠送单", reconcile: "对账" };
 type Action = "fund" | "reconcile";
 export function CreditManagement({ actorID }: { actorID: string }) {
   const [accessLost, setAccessLost] = useState(false);
-  const [tab, setTab] = useState<keyof typeof tabs>("flow");
+  const [tab, setTab] = useState<keyof typeof tabs>("accounts");
   const [receipt, setReceipt] = useState<API.CreditGrantOrder>();
   const [revision, refresh] = useState(0);
   const [action, setAction] = useState<Action>();
@@ -111,6 +111,31 @@ export function CreditManagement({ actorID }: { actorID: string }) {
     if (ok) close();
     return ok;
   };
+  const billingActions = (
+    <>
+      <AiServiceAction
+        label="刷新账务"
+        icon={RefreshCw}
+        disabled={busy}
+        onClick={refreshBilling}
+      />
+      {tab === "reconcile" ? (
+        <AiServiceAction
+          label="手动对账"
+          icon={ClipboardCheck}
+          disabled={busy || accessLost || !!error || !data}
+          onClick={() => open("reconcile")}
+        />
+      ) : (
+        <AiServiceAction
+          label="赠送积分"
+          icon={Coins}
+          disabled={busy || accessLost}
+          onClick={() => open("fund")}
+        />
+      )}
+    </>
+  );
   return (
     <TooltipProvider>
       <Tabs
@@ -130,29 +155,11 @@ export function CreditManagement({ actorID }: { actorID: string }) {
             ))}
           </TabsList>
         </HeaderNavigation>
-        <PageActionToolbar label="积分管理操作">
-          <AiServiceAction
-            label="刷新账务"
-            icon={RefreshCw}
-            disabled={busy}
-            onClick={refreshBilling}
-          />
-          {tab === "reconcile" ? (
-            <AiServiceAction
-              label="手动对账"
-              icon={ClipboardCheck}
-              disabled={busy || accessLost || !!error || !data}
-              onClick={() => open("reconcile")}
-            />
-          ) : (
-            <AiServiceAction
-              label="赠送积分"
-              icon={Coins}
-              disabled={busy || accessLost}
-              onClick={() => open("fund")}
-            />
-          )}
-        </PageActionToolbar>
+        {(tab !== "accounts" || accessLost) && (
+          <PageActionToolbar label="积分管理操作">
+            {billingActions}
+          </PageActionToolbar>
+        )}
         {receipt && (
           <Alert role="status">
             <AlertTitle>
@@ -168,11 +175,11 @@ export function CreditManagement({ actorID }: { actorID: string }) {
           <ReadState error="forbidden" retry={refreshBilling} />
         ) : (
           <>
-            <TabsContent value="flow">
-              <CreditFlow
-                onError={checkAccess}
+            <TabsContent value="accounts">
+              <CreditAccounts
                 actorID={actorID}
                 revision={revision}
+                actions={billingActions}
               />
             </TabsContent>
             <TabsContent value="orders" className="grid gap-4">

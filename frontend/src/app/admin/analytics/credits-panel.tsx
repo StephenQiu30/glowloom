@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
 import { ArrowRight, RefreshCw } from "lucide-react";
-import { getAdminCreditHeatmap } from "@/api/aiGateway";
+import { getAdminCreditHeatmap, listAdminCreditOrders } from "@/api/aiGateway";
+import { creditOrderStates } from "@/components/ai-service/credit-order-states";
 import { CreditRecipientPicker } from "@/components/ai-service/credit-recipient-picker";
 import {
   CreditActivityCalendar,
@@ -36,6 +37,46 @@ const CreditFlow = dynamic(
     })),
   { loading: () => <Skeleton className="h-72" /> },
 );
+
+const OrderChart = dynamic(
+  () =>
+    import("@/components/ai-service/credit-flow-chart").then(
+      (m) => m.CreditOrderChart,
+    ),
+  { loading: () => <Skeleton className="h-56" /> },
+);
+
+function CreditOrderAnalysis({ actorID }: { actorID: string }) {
+  const { data, error, mutate } = useSWR(
+    ["platform-credit-order-states", actorID, getSessionGeneration()],
+    () => listAdminCreditOrders({ page: 1, limit: 1 }),
+    { shouldRetryOnError: false },
+  );
+  return (
+    <Panel title="赠送单状态" description="按平台全部赠送单统计。">
+      {error ? (
+        <ContentState
+          state="error"
+          title="赠送单统计暂时无法读取"
+          actions={
+            <Button variant="outline" size="sm" onClick={() => void mutate()}>
+              重试
+            </Button>
+          }
+        />
+      ) : !data ? (
+        <Skeleton className="h-56" />
+      ) : (
+        <OrderChart
+          states={Object.entries(creditOrderStates).map(([key, label]) => ({
+            label,
+            count: data.states.find((group) => group.state === key)?.count ?? 0,
+          }))}
+        />
+      )}
+    </Panel>
+  );
+}
 
 const DAY_MS = 86_400_000;
 
@@ -322,12 +363,8 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
         </div>
       </Panel>
 
-      <CreditFlow
-        actorID={actorID}
-        revision={0}
-        hideHeatmapLink
-        onError={() => {}}
-      />
+      <CreditFlow actorID={actorID} revision={0} onError={() => {}} />
+      <CreditOrderAnalysis actorID={actorID} />
     </div>
   );
 }

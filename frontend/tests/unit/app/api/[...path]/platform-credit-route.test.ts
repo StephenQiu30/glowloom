@@ -174,25 +174,47 @@ it("钱包分页和赠送单撤回可从正式页面代理访问", async () => {
   expect(decision.status).toBe(200);
 });
 
-it("积分流水分页沿用总览截止点与范围", async () => {
-  const fetcher = mockFn(async () => new Response("{}", { status: 200 }));
+it.each(["ai/admin/credits/movements", "ai/admin/credits/accounts/movements"])(
+  "积分流水分页沿用总览截止点与范围 (%s)",
+  async (path) => {
+    const fetcher = mockFn(async () => new Response("{}", { status: 200 }));
+    stubGlobal("fetch", fetcher);
+    const search = new URLSearchParams({
+      as_of: "2026-12-04T03:14:00Z",
+      days: "30",
+      scope_id: scope,
+      kind: "purchase",
+      cursor: "2026-12-03T00:00:00Z|p|" + command,
+      limit: "20",
+    });
+    const response = await GET(
+      new Request(`http://localhost/api/${path}?${search}`),
+      context(path),
+    );
+    expect(response.status).toBe(200);
+    const [upstream] = fetcher.mock.calls[0] as unknown as [URL];
+    expect(Object.fromEntries(upstream.searchParams)).toEqual(
+      Object.fromEntries(search),
+    );
+  },
+);
+
+it("平台用户积分账户透传分页筛选和后端权限拒绝", async () => {
+  const fetcher = mockFn(
+    async () => new Response('{"code":"forbidden"}', { status: 403 }),
+  );
   stubGlobal("fetch", fetcher);
-  const path = "ai/admin/credits/movements";
-  const search = new URLSearchParams({
-    as_of: "2026-12-04T03:14:00Z",
-    days: "30",
-    scope_id: scope,
-    kind: "purchase",
-    cursor: "2026-12-03T00:00:00Z|p|" + command,
-    limit: "20",
-  });
+  const path = "ai/admin/credits/accounts";
   const response = await GET(
-    new Request(`http://localhost/api/${path}?${search}`),
+    new Request(`http://localhost/api/${path}?days=7&q=alice&page=2&limit=20`),
     context(path),
   );
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(403);
   const [upstream] = fetcher.mock.calls[0] as unknown as [URL];
-  expect(Object.fromEntries(upstream.searchParams)).toEqual(
-    Object.fromEntries(search),
-  );
+  expect(Object.fromEntries(upstream.searchParams)).toEqual({
+    days: "7",
+    q: "alice",
+    page: "2",
+    limit: "20",
+  });
 });

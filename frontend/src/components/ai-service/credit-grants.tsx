@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import { ClipboardCheck, Copy } from "lucide-react";
 import {
@@ -19,7 +18,7 @@ import { DataTable } from "@/components/layout/data-table";
 import { SelectionBar } from "@/components/governance/admin-layout";
 import { toast } from "@/components/feedback/notification";
 import { ListPagination } from "@/components/layout/list-pagination";
-import { Loading, ReadState, Panel } from "@/components/insights/shared";
+import { Loading, ReadState } from "@/components/insights/shared";
 import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
 import { RequestError, getSessionGeneration } from "@/lib/request";
 import { Button } from "@/components/ui/button";
@@ -35,16 +34,7 @@ import {
 import { AiServiceAction } from "./admin-action";
 import type { RunMutation } from "./admin-fields";
 
-const OrderChart = dynamic(() =>
-  import("./credit-flow-chart").then((m) => m.CreditOrderChart),
-);
-
-const orderStates = {
-  pending: "待发放",
-  issued: "已入账",
-  rejected: "已拒绝",
-  withdrawn: "已撤回",
-} satisfies Record<API.CreditGrantOrder["state"], string>;
+import { creditOrderStates } from "./credit-order-states";
 
 export function CreditGrants({
   actorID,
@@ -123,17 +113,6 @@ export function CreditGrants({
 
   return (
     <>
-      {data && !error && (
-        <Panel title="赠送单状态" description="按当前搜索范围统计全部发放单。">
-          <OrderChart
-            states={Object.entries(orderStates).map(([key, label]) => ({
-              label,
-              count:
-                data.states.find((group) => group.state === key)?.count ?? 0,
-            }))}
-          />
-        </Panel>
-      )}
       <form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
@@ -163,7 +142,7 @@ export function CreditGrants({
           }}
         >
           <NativeSelectOption value="">全部状态</NativeSelectOption>
-          {Object.entries(orderStates).map(([k, label]) => (
+          {Object.entries(creditOrderStates).map(([k, label]) => (
             <NativeSelectOption value={k} key={k}>
               {label}
             </NativeSelectOption>
@@ -228,7 +207,7 @@ export function CreditGrants({
                 header: "状态",
                 cell: ({ row }) => (
                   <Badge variant="secondary">
-                    {orderStates[row.original.state]}
+                    {creditOrderStates[row.original.state]}
                   </Badge>
                 ),
               },
@@ -288,7 +267,7 @@ export function CreditGrants({
                 {pending ? "处理积分赠送单" : "积分赠送单"}
               </DialogTitle>
               <DialogDescription>
-                {orderStates[order.state]} · {order.credits} 通用积分
+                {creditOrderStates[order.state]} · {order.credits} 通用积分
               </DialogDescription>
             </DialogHeader>
             <dl className="grid gap-3 text-sm [&_dd]:break-all [&_dt]:text-muted-foreground">

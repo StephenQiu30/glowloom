@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"time"
@@ -43,6 +44,32 @@ func (h *Handler) creditFlow(c *gin.Context) {
 		return
 	}
 	out, err := h.store(identityhttp.Principal(c)).CreditFlow(c.Request.Context(), days, scope)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// @Summary 平台账务按用户查看积分账户
+// @ID listAdminCreditAccounts
+// @Tags ai-gateway
+// @Produce json
+// @Param days query int false "近 7、30 或 90 个北京时间自然日"
+// @Param q query string false "用户名、邮箱或用户编号"
+// @Param page query int false "页码"
+// @Param limit query int false "每页数量"
+// @Success 200 {object} pg.CreditAccountPage
+// @Router /api/ai/admin/credits/accounts [get]
+func (h *Handler) creditAccounts(c *gin.Context) {
+	days, daysErr := strconv.Atoi(c.DefaultQuery("days", "30"))
+	page, pageErr := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, limitErr := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if daysErr != nil || pageErr != nil || limitErr != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).CreditAccounts(c.Request.Context(), pg.CreditAccountFilter{Search: c.Query("q"), Days: days, Page: page, Limit: limit})
 	if err != nil {
 		problem(c, err)
 		return
@@ -112,6 +139,26 @@ func (h *Handler) creditHeatmap(c *gin.Context) {
 // @Success 200 {object} pg.CreditMovementPage
 // @Router /api/ai/admin/credits/movements [get]
 func (h *Handler) creditMovements(c *gin.Context) {
+	readCreditMovements(c, h.store(identityhttp.Principal(c)).CreditMovements)
+}
+
+// @Summary 查询指定个人账户的积分流水
+// @ID listAdminCreditAccountMovements
+// @Tags ai-gateway
+// @Produce json
+// @Param scope_id query string true "个人空间编号"
+// @Param days query int false "近 7、30 或 90 个北京时间自然日"
+// @Param kind query string false "流转阶段"
+// @Param limit query int false "每页记录数"
+// @Param as_of query string false "汇总截止时间，用于固定分页窗口"
+// @Param cursor query string false "下一页游标"
+// @Success 200 {object} pg.CreditMovementPage
+// @Router /api/ai/admin/credits/accounts/movements [get]
+func (h *Handler) creditAccountMovements(c *gin.Context) {
+	readCreditMovements(c, h.store(identityhttp.Principal(c)).CreditAccountMovements)
+}
+
+func readCreditMovements(c *gin.Context, list func(context.Context, pg.MovementFilter) (pg.CreditMovementPage, error)) {
 	days, scope, err := creditPeriod(c)
 	limit, e := strconv.Atoi(c.DefaultQuery("limit", "20"))
 	if err != nil || e != nil {
@@ -126,7 +173,7 @@ func (h *Handler) creditMovements(c *gin.Context) {
 			return
 		}
 	}
-	out, err := h.store(identityhttp.Principal(c)).CreditMovements(c.Request.Context(), pg.MovementFilter{AsOf: asOf, Days: days, Scope: scope, Limit: limit, Kind: c.Query("kind"), Cursor: c.Query("cursor")})
+	out, err := list(c.Request.Context(), pg.MovementFilter{AsOf: asOf, Days: days, Scope: scope, Limit: limit, Kind: c.Query("kind"), Cursor: c.Query("cursor")})
 	if err != nil {
 		problem(c, err)
 		return

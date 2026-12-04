@@ -1155,12 +1155,17 @@ async function forward(request: Request, resource: string, requestID?: string) {
       query: ["days", "scope_id"],
     },
     {
+      pattern: "ai/admin/credits/accounts",
+      methods: ["GET"],
+      query: ["days", "q", "page", "limit"],
+    },
+    {
       pattern: "ai/admin/credits/heatmap",
       methods: ["GET"],
       query: ["year", "scope_id"],
     },
     {
-      pattern: "ai/admin/credits/movements",
+      pattern: "ai/admin/credits/(accounts/)?movements",
       methods: ["GET"],
       query: ["days", "scope_id", "as_of", "kind", "cursor", "limit"],
     },

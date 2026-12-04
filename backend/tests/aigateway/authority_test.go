@@ -31,6 +31,16 @@ func TestProductionSessionScopeAndPlatformRevocationBeforeMoney(t *testing.T) {
 	_, err := store.Wallet(t.Context(), a.ScopeID)
 	require.NoError(t, err)
 	require.NoError(t, store.Grant(t.Context(), a.ScopeID, "production-session", 10))
+	accountFilter := pg.CreditAccountFilter{Search: a.ID.String(), Days: 7, Page: 1, Limit: 20}
+	accounts, err := store.CreditAccounts(t.Context(), accountFilter)
+	require.NoError(t, err)
+	require.True(t, accounts.PlatformWide)
+	require.Len(t, accounts.Items, 1)
+	require.Equal(t, a.ID, accounts.Items[0].UserID)
+	movementFilter := pg.MovementFilter{Days: 7, Scope: &a.ScopeID, Limit: 20}
+	movements, err := store.CreditAccountMovements(t.Context(), movementFilter)
+	require.NoError(t, err)
+	require.NotEmpty(t, movements.Items)
 	_, _, _, outsider := fixture(t)
 	other := outsider.ScopeID
 	_, err = store.Wallet(t.Context(), other)
@@ -46,6 +56,10 @@ func TestProductionSessionScopeAndPlatformRevocationBeforeMoney(t *testing.T) {
 	require.NoError(t, db.Exec(`UPDATE identity.user_session SET revoked_at=NULL WHERE id=?`, a.SessionID).Error)
 	require.NoError(t, db.Exec(`UPDATE identity."user" SET platform_epoch=platform_epoch+1 WHERE id=?`, a.ID).Error)
 	require.Error(t, store.PublishModel(t.Context(), nativeModel("chat")))
+	_, err = store.CreditAccounts(t.Context(), accountFilter)
+	require.ErrorIs(t, err, domain.ErrForbidden)
+	_, err = store.CreditAccountMovements(t.Context(), movementFilter)
+	require.ErrorIs(t, err, domain.ErrForbidden)
 }
 
 func TestBusinessDatabaseRoleCanRunOneAuthorizedMoneyLifecycle(t *testing.T) {

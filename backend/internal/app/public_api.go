@@ -327,14 +327,15 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	operationhttp.NewHistoryPublicationHandler(operationapp.NewHistoryPublisher(rebuiltHistory), operationapp.NewPublishedWorkQuery(rebuiltHistory, operationwire.PublicationMedia(subjectObjects.Routed))).Register(protected, api)
 	var diagnosticsWG sync.WaitGroup
 	if len(lifetime) > 0 {
-		if stream != nil {
+		switch {
+		case stream != nil:
 			started = true
 			diagnosticsWG.Go(func() { defer stream.Close(); stream.Run(socketLifetime, logger) })
 			diagnosticsWG.Go(func() { collector.RunFacts(socketLifetime) })
-		} else if localRequests != nil {
+		case localRequests != nil:
 			diagnosticsWG.Go(func() { localRequests.Run(socketLifetime, logger) })
 			diagnosticsWG.Go(func() { collector.RunFacts(socketLifetime) })
-		} else {
+		default:
 			diagnosticsWG.Go(func() { collector.RunRetention(socketLifetime) })
 		}
 		if cfg.MetricsToken != "" {

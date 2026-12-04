@@ -1234,6 +1234,25 @@ declare namespace API {
     unknown_operations: number;
   };
 
+  type CreditAccount = {
+    available: string;
+    deleted: boolean;
+    held: string;
+    label: string;
+    login: string;
+    scope_id?: string;
+    spent: string;
+    status: string;
+    user_id: string;
+  };
+
+  type CreditAccountPage = {
+    as_of: string;
+    items: CreditAccount[];
+    platform_wide: boolean;
+    total: number;
+  };
+
   type CreditDay = {
     credits: string;
     day: string;
@@ -3650,6 +3669,32 @@ declare namespace API {
   type LibraryScope = {
     kind?: LibraryKind;
     project_id?: string | null;
+  };
+
+  type listAdminCreditAccountMovementsParams = {
+    /** 个人空间编号 */
+    scope_id: string;
+    /** 近 7、30 或 90 个北京时间自然日 */
+    days?: number;
+    /** 流转阶段 */
+    kind?: string;
+    /** 每页记录数 */
+    limit?: number;
+    /** 汇总截止时间，用于固定分页窗口 */
+    as_of?: string;
+    /** 下一页游标 */
+    cursor?: string;
+  };
+
+  type listAdminCreditAccountsParams = {
+    /** 近 7、30 或 90 个北京时间自然日 */
+    days?: number;
+    /** 用户名、邮箱或用户编号 */
+    q?: string;
+    /** 页码 */
+    page?: number;
+    /** 每页数量 */
+    limit?: number;
   };
 
   type listAdminCreditMovementsParams = {

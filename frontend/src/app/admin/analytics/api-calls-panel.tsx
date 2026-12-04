@@ -16,11 +16,6 @@ import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -50,7 +45,15 @@ import {
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RequestError, getSessionGeneration } from "@/lib/request";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 const ReportBars = dynamic(
   () =>
@@ -64,6 +67,12 @@ const timelineConfig = {
   ok: { label: "成功", color: "var(--chart-2)" },
   error: { label: "失败", color: "var(--destructive)" },
   timeout: { label: "超时", color: "var(--chart-4)" },
+  other: { label: "其他结果", color: "var(--chart-3)" },
+} satisfies ChartConfig;
+
+const latencyConfig = {
+  p95: { label: "P95 耗时", color: "var(--chart-1)" },
+  avg: { label: "平均耗时", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
 const statusSeries = {
@@ -110,24 +119,24 @@ function CallTimelineChart({
   timeline: API.CenterCallBucket[];
   intervalSeconds: number;
 }) {
-  if (!timeline.length) {
-    return (
-      <Empty className="py-10">
-        <EmptyHeader>
-          <EmptyTitle>所选时段暂无接口或服务调用记录</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   const rows = timeline.map((b) => ({
     start: b.start,
     label: bucketLabel(b.start, intervalSeconds),
     ok: b.ok,
     error: b.error,
     timeout: b.timeout,
+    other: Math.max(0, b.total - b.ok - b.error - b.timeout),
     avg: b.avg_duration_ms,
     p95: b.p95_duration_ms,
   }));
+  if (!rows.length) {
+    return (
+      <ContentState
+        title="所选时段暂无接口或服务调用记录"
+        className="min-h-24"
+      />
+    );
+  }
 
   return (
     <ChartContainer config={timelineConfig} className="aspect-auto h-64 w-full">
@@ -176,10 +185,62 @@ function CallTimelineChart({
           dataKey="timeout"
           stackId="calls"
           fill="var(--color-timeout)"
+          isAnimationActive={false}
+        />
+        <Bar
+          dataKey="other"
+          stackId="calls"
+          fill="var(--color-other)"
           radius={[2, 2, 0, 0]}
           isAnimationActive={false}
         />
       </BarChart>
+    </ChartContainer>
+  );
+}
+
+function CallLatencyChart({
+  timeline,
+  intervalSeconds,
+}: {
+  timeline: API.CenterCallBucket[];
+  intervalSeconds: number;
+}) {
+  const rows = timeline.map((bucket) => ({
+    label: bucketLabel(bucket.start, intervalSeconds),
+    avg: bucket.avg_duration_ms,
+    p95: bucket.p95_duration_ms,
+  }));
+  if (!rows.some(({ avg, p95 }) => avg != null || p95 != null)) {
+    return <ContentState title="所选时段暂无耗时样本" className="min-h-24" />;
+  }
+
+  return (
+    <ChartContainer config={latencyConfig} className="aspect-auto h-64 w-full">
+      <LineChart data={rows} accessibilityLayer margin={{ right: 8 }}>
+        <CartesianGrid vertical={false} />
+        <XAxis
+          dataKey="label"
+          tickLine={false}
+          axisLine={false}
+          minTickGap={24}
+        />
+        <YAxis width={56} tickLine={false} axisLine={false} unit=" ms" />
+        <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Line
+          dataKey="p95"
+          stroke="var(--color-p95)"
+          isAnimationActive={false}
+          dot={rows.length <= 12}
+        />
+        <Line
+          dataKey="avg"
+          stroke="var(--color-avg)"
+          isAnimationActive={false}
+          dot={rows.length <= 12}
+        />
+      </LineChart>
     </ChartContainer>
   );
 }
@@ -605,12 +666,20 @@ export function ApiCallsAnalyticsPanel({
         />
       </div>
 
-      <Panel title="调用量与异常时间趋势">
-        <CallTimelineChart
-          timeline={timeline}
-          intervalSeconds={data.interval_seconds}
-        />
-      </Panel>
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <Panel title="调用量与异常时间趋势">
+          <CallTimelineChart
+            timeline={timeline}
+            intervalSeconds={data.interval_seconds}
+          />
+        </Panel>
+        <Panel title="响应耗时趋势">
+          <CallLatencyChart
+            timeline={timeline}
+            intervalSeconds={data.interval_seconds}
+          />
+        </Panel>
+      </div>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <Panel title="各服务调用分布">
@@ -625,6 +694,86 @@ export function ApiCallsAnalyticsPanel({
           <ReportBars horizontal config={statusSeries} rows={statusBuckets} />
         </Panel>
       </div>
+
+      <Panel
+        title="接口排行"
+        description="按调用量排列，汇总每个接口的成功率、异常和响应耗时。"
+        actions={
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/admin/logs">
+              日志与诊断
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+        }
+      >
+        {endpoints.length === 0 ? (
+          <Empty className="py-10">
+            <EmptyHeader>
+              <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <div className="dc-scroll">
+            <Table aria-label="接口调用排行">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>服务</TableHead>
+                  <TableHead>操作类型</TableHead>
+                  <TableHead>路由 / 位置</TableHead>
+                  <TableHead>调用量</TableHead>
+                  <TableHead>成功率</TableHead>
+                  <TableHead>失败 / 超时</TableHead>
+                  <TableHead>均耗时</TableHead>
+                  <TableHead>P95 耗时</TableHead>
+                  <TableHead>最近活跃</TableHead>
+                  <TableHead>操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {endpoints.map((ep, idx) => (
+                  <TableRow
+                    key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
+                  >
+                    <TableCell>
+                      <Badge variant="outline">
+                        {sources[ep.service] ?? ep.service}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{displayStage(ep.operation)}</TableCell>
+                    <TableCell className="max-w-xs font-mono text-xs break-all">
+                      {ep.location || "—"}
+                    </TableCell>
+                    <TableCell>{ep.calls.toLocaleString("zh-CN")}</TableCell>
+                    <TableCell>{formatRate(ep.ok_calls, ep.calls)}</TableCell>
+                    <TableCell>
+                      {ep.error_calls + ep.timeout_calls > 0 ? (
+                        <Badge variant="destructive">
+                          {ep.error_calls} / {ep.timeout_calls}
+                        </Badge>
+                      ) : (
+                        "0 / 0"
+                      )}
+                    </TableCell>
+                    <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
+                    <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatTime(ep.last_seen_at)}
+                    </TableCell>
+                    <TableCell>
+                      <Link
+                        href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
+                      >
+                        查现场
+                      </Link>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </Panel>
 
       <RequestHistory
         key={JSON.stringify([
@@ -644,99 +793,6 @@ export function ApiCallsAnalyticsPanel({
           outcome: outcome || undefined,
         }}
       />
-
-      <Panel
-        title="接口排行"
-        description="按接口汇总调用量、异常和耗时；逐笔记录见上方请求流水。"
-        actions={
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/admin/logs">
-              日志与诊断
-              <ArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        }
-      >
-        <Collapsible>
-          <CollapsibleTrigger asChild>
-            <Button variant="outline" size="sm">
-              查看接口汇总（{endpoints.length} 项）
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-3">
-            {endpoints.length === 0 ? (
-              <Empty className="py-10">
-                <EmptyHeader>
-                  <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <div className="dc-scroll">
-                <Table aria-label="接口调用排行">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>服务</TableHead>
-                      <TableHead>操作类型</TableHead>
-                      <TableHead>路由 / 位置</TableHead>
-                      <TableHead>调用量</TableHead>
-                      <TableHead>成功率</TableHead>
-                      <TableHead>失败 / 超时</TableHead>
-                      <TableHead>均耗时</TableHead>
-                      <TableHead>P95 耗时</TableHead>
-                      <TableHead>最近活跃</TableHead>
-                      <TableHead>操作</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {endpoints.map((ep, idx) => (
-                      <TableRow
-                        key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
-                      >
-                        <TableCell>
-                          <Badge variant="outline">
-                            {sources[ep.service] ?? ep.service}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{displayStage(ep.operation)}</TableCell>
-                        <TableCell className="max-w-xs font-mono text-xs break-all">
-                          {ep.location || "—"}
-                        </TableCell>
-                        <TableCell>
-                          {ep.calls.toLocaleString("zh-CN")}
-                        </TableCell>
-                        <TableCell>
-                          {formatRate(ep.ok_calls, ep.calls)}
-                        </TableCell>
-                        <TableCell>
-                          {ep.error_calls + ep.timeout_calls > 0 ? (
-                            <Badge variant="destructive">
-                              {ep.error_calls} / {ep.timeout_calls}
-                            </Badge>
-                          ) : (
-                            "0 / 0"
-                          )}
-                        </TableCell>
-                        <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
-                        <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
-                        <TableCell className="text-xs text-muted-foreground">
-                          {formatTime(ep.last_seen_at)}
-                        </TableCell>
-                        <TableCell>
-                          <Link
-                            href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
-                          >
-                            查现场
-                          </Link>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CollapsibleContent>
-        </Collapsible>
-      </Panel>
     </div>
   );
 }
