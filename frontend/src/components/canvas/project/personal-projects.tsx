@@ -437,12 +437,7 @@ export function PersonalProjects({
                   <SelectTrigger className="w-30 shrink-0" aria-label="排序">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
+                  <SelectContent>
                     <SelectGroup>
                       <SelectItem value="updated">最近更新</SelectItem>
                       <SelectItem value="oldest">最早更新</SelectItem>

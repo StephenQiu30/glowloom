@@ -171,10 +171,6 @@ function FilterSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
           data-canvas-no-zoom
           onMouseDown={(e) => e.stopPropagation()}
         >

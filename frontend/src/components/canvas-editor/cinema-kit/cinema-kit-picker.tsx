@@ -143,36 +143,29 @@ export function CinemaKitPicker({
                   setEditing((p) => ({ ...p, name: e.target.value }))
                 }
               />
-              <div
-                role="radiogroup"
+              <ToggleGroup
+                type="single"
+                value={harmony}
                 aria-label="取色方式"
                 className="cinema-harmony"
+                onValueChange={(mode) => {
+                  if (!mode) return;
+                  setHarmony(mode);
+                  if (mode !== "自定义取色")
+                    setEditing((p) => ({
+                      ...p,
+                      colors: paletteHarmony(color, mode, p.colors.length),
+                    }));
+                }}
               >
                 {["自定义取色", "临近色取色", "互补色", "三等分取色"].map(
                   (mode) => (
-                    <Button
-                      role="radio"
-                      aria-checked={harmony === mode}
-                      variant={harmony === mode ? "secondary" : "ghost"}
-                      key={mode}
-                      onClick={() => {
-                        setHarmony(mode);
-                        if (mode !== "自定义取色")
-                          setEditing((p) => ({
-                            ...p,
-                            colors: paletteHarmony(
-                              color,
-                              mode,
-                              p.colors.length,
-                            ),
-                          }));
-                      }}
-                    >
+                    <ToggleGroupItem key={mode} value={mode}>
                       {mode}
-                    </Button>
+                    </ToggleGroupItem>
                   ),
                 )}
-              </div>
+              </ToggleGroup>
               <Button
                 variant="ghost"
                 className="cinema-color-wheel"

@@ -1,0 +1,160 @@
+.personal-space-layout {
+  display: grid;
+  width: min(100%, 80rem);
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  align-items: start;
+  margin-inline: auto;
+  padding-block-end: var(--layout-content-y);
+  gap: clamp(1.5rem, 4cqi, 4rem);
+}
+.personal-profile,
+.profile-main,
+.credit-activity {
+  display: grid;
+  min-width: 0;
+}
+.personal-profile {
+  gap: calc(3 * var(--spacing));
+}
+.personal-profile-identity {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+.personal-profile-copy,
+.personal-profile-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.personal-profile-copy h2,
+.credit-heading h2 {
+  font-size: var(--ui-text-section);
+  font-weight: 600;
+}
+.personal-profile-details,
+.credit-heading p,
+.calendar-foot,
+.calendar-months {
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-caption);
+}
+.personal-profile-copy h2 + p {
+  margin-block-start: var(--spacing);
+}
+.profile-main {
+  gap: calc(var(--spacing) * 8);
+}
+.personal-content {
+  gap: var(--layout-gap);
+  min-width: 0;
+}
+.personal-content > [data-slot="tabs-content"] > [data-slot="empty"] {
+  min-height: 13rem;
+}
+.credit-activity {
+  gap: calc(var(--spacing) * 4);
+}
+.credit-heading,
+.calendar-foot,
+.calendar-foot span {
+  display: flex;
+  align-items: center;
+}
+.credit-heading,
+.calendar-foot {
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.credit-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0;
+  padding: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+}
+.credit-metrics > div {
+  padding-inline: clamp(0.65rem, 2cqi, 1.5rem);
+}
+.credit-metrics > div + div {
+  border-inline-start: 1px solid var(--border);
+}
+.credit-metrics dt,
+.credit-metrics small {
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-caption);
+  font-weight: 400;
+}
+.credit-metrics dd {
+  margin-top: var(--spacing);
+  font-size: var(--ui-text-section);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.calendar-plot {
+  --cell: clamp(10px, 1.25cqi, 16px);
+  width: max-content;
+}
+.calendar-days,
+.calendar-months {
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), var(--cell));
+  gap: 3px;
+}
+.calendar-months {
+  margin-bottom: 0.5rem;
+  white-space: nowrap;
+}
+.calendar-days {
+  grid-template-rows: repeat(7, var(--cell));
+  grid-auto-flow: column;
+}
+.calendar-days button,
+.calendar-foot i {
+  background: var(--muted);
+  border-radius: 3px;
+}
+.credit-activity [data-level="1"] {
+  background: color-mix(in srgb, var(--chart-2) 25%, var(--background));
+}
+.credit-activity [data-level="2"] {
+  background: color-mix(in srgb, var(--chart-2) 50%, var(--background));
+}
+.credit-activity [data-level="3"] {
+  background: color-mix(in srgb, var(--chart-2) 75%, var(--background));
+}
+.credit-activity [data-level="4"] {
+  background: var(--chart-2);
+}
+.calendar-days button:hover {
+  border-color: var(--ring);
+}
+.calendar-foot span {
+  gap: 3px;
+}
+.calendar-foot i {
+  inline-size: 10px;
+  block-size: 10px;
+}
+@container product-content (width < 800px) {
+  .personal-space-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .personal-space-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .calendar-plot {
+    --cell: 24px;
+  }
+}

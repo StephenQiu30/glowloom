@@ -57,6 +57,12 @@ jest.doMock("@/components/insights/creation-chart", () => ({
   default: () => <p>动态趋势图</p>,
 }));
 
+jest.doMock("@/components/insights/report-charts", () => ({
+  ReportBars: ({ rows }: { rows: { label: string }[] }) => (
+    <div role="img" aria-label={rows.map((row) => row.label).join("、")} />
+  ),
+}));
+
 const { Analytics } =
   require("@/components/insights/analytics") as typeof import("@/components/insights/analytics");
 const { Diagnostics } =
@@ -197,6 +203,9 @@ it("切换模型、来源、状态和日期时共享一张表，保留趋势及�
     expect(screen.getAllByRole("table")).toHaveLength(1);
     const table = screen.getByRole("table", { name: dimension + "分布" });
     expect(within(table).getByRole("cell", { name: entry })).toBeTruthy();
+    if (dimension !== "日期") {
+      expect(await screen.findByRole("img", { name: entry })).toBeTruthy();
+    }
   }
   expect(screen.getByRole("columnheader", { name: "已完成" })).toBeTruthy();
   expect(mocks.creation).toHaveBeenCalledTimes(1);

@@ -131,3 +131,16 @@ func (t *selfProfileTx) SavePreferences(u domain.User, expected int64, now time.
 func appendSelfEvent(tx *gorm.DB, user uuid.UUID, action string, now time.Time) error {
 	return tx.Exec(`INSERT INTO identity.security_event(id,actor_id,target_user_id,scope_kind,action,result,created_at) VALUES(?,?,?,'self',?,'success',?)`, uuid.New(), user, user, action, now).Error
 }
+
+// SharedProfile selects the current public fields without loading private account data.
+func (s *SelfProfileStore) SharedProfile(ctx context.Context, id uuid.UUID) (application.ShareProfileFields, error) {
+	var profile application.ShareProfileFields
+	result := s.db.WithContext(ctx).Raw(`SELECT display_name, bio, avatar_asset_id FROM identity."user" WHERE id = ? AND status = ? AND NOT is_delete`, id, domain.StatusActive).Scan(&profile)
+	if result.Error != nil {
+		return profile, result.Error
+	}
+	if result.RowsAffected != 1 {
+		return profile, domain.ErrUserNotFound
+	}
+	return profile, nil
+}

@@ -171,12 +171,7 @@ export function DirectorPathEditor({
               <SelectTrigger aria-label="运镜方式">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
+              <SelectContent>
                 <SelectGroup>
                   <SelectItem value="preset">预设运镜</SelectItem>
                   <SelectItem value="fixed-target">
@@ -216,12 +211,7 @@ export function DirectorPathEditor({
             <SelectTrigger aria-label="运镜预设">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
-            >
+            <SelectContent>
               <SelectGroup>
                 {CAMERA_MOTIONS.map(([value, label]) => (
                   <SelectItem key={value} value={value}>

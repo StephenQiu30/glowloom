@@ -28,13 +28,14 @@ type WalletReadLimiter interface {
 
 // WalletHandler serves account balances and ledger pages.
 type WalletHandler struct {
-	read    WalletReader
-	limiter WalletReadLimiter
+	activity func(context.Context, identityapp.Principal, int) (application.PersonalCreditActivity, error)
+	read     WalletReader
+	limiter  WalletReadLimiter
 }
 
 // NewWalletHandler injects the transaction-scoped reader.
-func NewWalletHandler(read WalletReader, limiters ...WalletReadLimiter) *WalletHandler {
-	handler := &WalletHandler{read: read}
+func NewWalletHandler(read WalletReader, activity func(context.Context, identityapp.Principal, int) (application.PersonalCreditActivity, error), limiters ...WalletReadLimiter) *WalletHandler {
+	handler := &WalletHandler{read: read, activity: activity}
 	if len(limiters) > 0 {
 		handler.limiter = limiters[0]
 	}
@@ -42,7 +43,10 @@ func NewWalletHandler(read WalletReader, limiters ...WalletReadLimiter) *WalletH
 }
 
 // Register mounts the read endpoint after creation-scope authorization.
-func (h *WalletHandler) Register(group *gin.RouterGroup) { group.GET("/billing/wallet", h.Read) }
+func (h *WalletHandler) Register(group *gin.RouterGroup) {
+	group.GET("/billing/wallet", h.Read)
+	group.GET("/billing/personal-activity", h.PersonalActivity)
+}
 
 // Read serves the authorized scope's wallet.
 // @Summary 创作空间积分钱包
@@ -68,13 +72,46 @@ func (h *WalletHandler) Read(c *gin.Context) {
 		}
 		cursor = &id
 	}
+	if !h.allowRead(c) {
+		return
+	}
+	result, err := h.read(c.Request.Context(), identityhttp.Principal(c), cursor, limit)
+	writeWalletResult(c, result, err)
+}
+
+// PersonalActivity reads only the authenticated owner's calendar.
+// @Summary 个人空间积分消耗日历
+// @ID getPersonalCreditActivity
+// @Tags billing
+// @Produce json
+// @Param year query int false "北京时间的自然年，默认本年"
+// @Success 200 {object} application.PersonalCreditActivity
+// @Router /api/billing/personal-activity [get]
+func (h *WalletHandler) PersonalActivity(c *gin.Context) {
+	year := 0
+	if raw, exists := c.GetQuery("year"); exists {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 9999 {
+			httpapi.WriteProblem(c, 422, "invalid_request", nil)
+			return
+		}
+		year = value
+	}
+	if !h.allowRead(c) {
+		return
+	}
+	result, err := h.activity(c.Request.Context(), identityhttp.Principal(c), year)
+	writeWalletResult(c, result, err)
+}
+
+func (h *WalletHandler) allowRead(c *gin.Context) bool {
 	actor := identityhttp.Principal(c)
 	if h.limiter != nil {
 		wait, err := h.limiter.AllowWalletRead(c.Request.Context(), actor.ID.String(), actor.ScopeID, c.ClientIP(), time.Now().UTC())
 		if err != nil {
 			httpapi.LogDependencyError(c, err)
 			httpapi.WriteProblem(c, http.StatusServiceUnavailable, "dependency_unavailable", nil)
-			return
+			return false
 		}
 		if wait > 0 {
 			seconds := int(math.Ceil(wait.Seconds()))
@@ -83,10 +120,13 @@ func (h *WalletHandler) Read(c *gin.Context) {
 			}
 			c.Header("Retry-After", strconv.Itoa(seconds))
 			httpapi.WriteProblem(c, http.StatusTooManyRequests, "credit_rate_limited", nil)
-			return
+			return false
 		}
 	}
-	result, err := h.read(c.Request.Context(), actor, cursor, limit)
+	return true
+}
+
+func writeWalletResult(c *gin.Context, result any, err error) {
 	switch {
 	case errors.Is(err, identityapp.ErrForbidden):
 		httpapi.WriteProblem(c, 404, "not_found", nil)

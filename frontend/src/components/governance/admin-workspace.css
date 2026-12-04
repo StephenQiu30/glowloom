@@ -6,6 +6,9 @@
   flex-direction: column;
   padding: calc(var(--spacing) * 2) var(--layout-content-x)
     var(--layout-content-y);
+  width: 100%;
+  max-width: 92rem;
+  margin-inline: auto;
   font-size: var(--ui-text-body);
   line-height: var(--ui-leading-body);
 }
@@ -87,4 +90,18 @@
     height: var(--ui-control-size-touch);
     transform: translate(-50%, -50%);
   }
+}
+
+.admin-workspace [data-slot="table-container"] {
+  border-radius: var(--radius-lg);
+}
+.admin-workspace [data-slot="table-header"] {
+  background: var(--muted);
+}
+.admin-workspace [data-slot="table-head"] {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.admin-workspace [data-slot="table-cell"] {
+  font-variant-numeric: tabular-nums;
 }

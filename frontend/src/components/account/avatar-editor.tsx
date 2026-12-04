@@ -19,7 +19,7 @@ export function BoundAvatar({
   load: (signal: AbortSignal) => Promise<Preview>;
   assetID?: string;
   label?: string;
-  size?: "compact" | "default" | "toolbar" | "menu";
+  size?: "compact" | "default" | "toolbar" | "menu" | "profile";
 }) {
   const [preview, setPreview] = useState<{
     assetID: string;
@@ -109,6 +109,7 @@ export function BoundAvatar({
             default: "size-14",
             toolbar: "size-6",
             menu: "size-9",
+            profile: "size-18",
           }[size]
         }
       >

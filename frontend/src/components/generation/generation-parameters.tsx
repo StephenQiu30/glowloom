@@ -120,12 +120,7 @@ export function GenerationParameters({
                   >
                     <SelectValue placeholder="尚未配置音色" />
                   </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
+                  <SelectContent>
                     <SelectGroup>
                       {typeof field.default === "string" && field.default && (
                         <SelectItem value={field.default}>默认音色</SelectItem>
@@ -178,12 +173,7 @@ export function GenerationParameters({
                   >
                     <SelectValue placeholder={"请选择"} />
                   </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
+                  <SelectContent>
                     <SelectGroup>
                       {field.enum.map((value) => (
                         <SelectItem key={String(value)} value={String(value)}>
@@ -289,12 +279,7 @@ export function GenerationParameters({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
+              <SelectContent>
                 <SelectGroup>
                   {Array.from({ length: count }, (_, index) => index + 1).map(
                     (value) => (

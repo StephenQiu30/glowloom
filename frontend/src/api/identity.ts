@@ -268,6 +268,14 @@ export async function updateMyPreferences(
   });
 }
 
+/** Get my profile share link GET /api/me/profile-share */
+export async function getMyProfileShareLink(options?: RequestOptions) {
+  return request<API.ProfileShareLink>("/api/me/profile-share", {
+    method: "GET",
+    ...(options || {}),
+  });
+}
+
 /** 此处后端没有提供注释 POST /api/me/reauthentication */
 export async function reauthenticate(
   body: API.ReauthenticationRequest,
@@ -1072,6 +1080,20 @@ export async function deleteSession(
   const { id: param0, ...queryParams } = params;
   return request<any>(`/api/sessions/${param0}`, {
     method: "DELETE",
+    params: { ...queryParams },
+    ...(options || {}),
+  });
+}
+
+/** Read a shared profile GET /api/shared-profiles/${param0} */
+export async function getSharedProfile(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getSharedProfileParams,
+  options?: RequestOptions,
+) {
+  const { token: param0, ...queryParams } = params;
+  return request<API.PublicProfile>(`/api/shared-profiles/${param0}`, {
+    method: "GET",
     params: { ...queryParams },
     ...(options || {}),
   });

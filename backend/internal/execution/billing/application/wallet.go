@@ -50,3 +50,16 @@ type WalletDemand struct {
 	CommercialPriceReady bool
 	ReusedResult         bool
 }
+
+// PersonalCreditActivity is a calendar-year projection of the owner's settled spend in Shanghai time.
+type PersonalCreditActivity struct {
+	Year      int         `json:"year" binding:"required"`
+	FirstYear int         `json:"first_year" binding:"required"`
+	Today     string      `json:"today" binding:"required"`
+	Days      []CreditDay `json:"days" binding:"required"`
+}
+
+type CreditDay struct {
+	Day     string `json:"day" binding:"required"`
+	Credits string `json:"credits" binding:"required"`
+}

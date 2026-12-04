@@ -118,12 +118,7 @@ export function ProjectPicker({
           >
             <SelectValue placeholder={loading ? "正在读取项目…" : "选择项目"} />
           </SelectTrigger>
-          <SelectContent
-            position="popper"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-          >
+          <SelectContent>
             <SelectGroup>
               {value && !items.some((p) => p.id === value.id) && (
                 <SelectItem value={value.id}>{value.name}</SelectItem>

@@ -405,13 +405,13 @@ it("批量选择不进入画布，确认后调用已有归档接口", async () =
 });
 it("已归档与回收站按真实状态查询", async () => {
   page();
-  fireEvent.click(screen.getByRole("button", { name: "已归档" }));
+  fireEvent.click(screen.getByRole("radio", { name: "已归档" }));
   await waitFor(() =>
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({
       status: "archived",
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "回收站" }));
+  fireEvent.click(screen.getByRole("radio", { name: "回收站" }));
   await waitFor(() =>
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({ deleted: true }),
   );
@@ -433,7 +433,7 @@ it("从默认画布切到回收站再恢复，结果入口返回active筛选", a
   api.restore.mockResolvedValue({ ...project, revision: 3 });
   const view = page();
   await screen.findByText("真实项目");
-  fireEvent.click(screen.getByRole("button", { name: "回收站" }));
+  fireEvent.click(screen.getByRole("radio", { name: "回收站" }));
   await waitFor(() =>
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({ deleted: true }),
   );
@@ -456,7 +456,7 @@ it("从默认画布切到回收站再恢复，结果入口返回active筛选", a
     expect(api.list.mock.calls.at(-1)?.[0]).toMatchObject({ status: "active" }),
   );
   expect(
-    screen.getByRole("button", { name: /^画布$/ }).getAttribute("aria-pressed"),
+    screen.getByRole("radio", { name: /^画布$/ }).getAttribute("aria-checked"),
   ).toBe("true");
 });
 
@@ -652,7 +652,7 @@ it("提交画布搜索写入URL且切换回收站保留搜索词", async () => {
   await waitFor(() => {
     expect(new URLSearchParams(navigation.search).get("q")).toBe("原画布 & A");
   });
-  fireEvent.click(screen.getByRole("button", { name: "回收站" }));
+  fireEvent.click(screen.getByRole("radio", { name: "回收站" }));
   await waitFor(() =>
     expect(api.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ q: "原画布 & A", deleted: true }),

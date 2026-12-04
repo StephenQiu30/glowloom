@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { FeedbackToast } from "@/components/feedback/feedback-toast";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +20,9 @@ import {
   type ConfirmAction,
 } from "@/components/governance/confirmation";
 import { Button } from "@/components/ui/button";
+const ReportBars = dynamic(() =>
+  import("@/components/insights/report-charts").then((m) => m.ReportBars),
+);
 const states: Record<string, string> = {
   pending: "排队中",
   running: "生成中",
@@ -263,6 +267,52 @@ export function DirectoryTools({
           <p className="text-sm">
             统计时间：{new Date(statistics.as_of).toLocaleString()}
           </p>
+          <ReportBars
+            horizontal
+            rows={
+              "total_users" in statistics
+                ? [
+                    {
+                      key: "active",
+                      label: "启用",
+                      current: statistics.account_states.active,
+                    },
+                    {
+                      key: "disabled",
+                      label: "禁用",
+                      current: statistics.account_states.disabled,
+                    },
+                    {
+                      key: "deleted",
+                      label: "已注销",
+                      current: statistics.account_states.deleted,
+                    },
+                  ]
+                : [
+                    {
+                      key: "active",
+                      label: "有效成员",
+                      current: statistics.member_states.active,
+                    },
+                    {
+                      key: "suspended",
+                      label: "暂停成员",
+                      current: statistics.member_states.suspended,
+                    },
+                    {
+                      key: "removed",
+                      label: "已移除",
+                      current: statistics.member_states.removed,
+                    },
+                  ]
+            }
+            config={{
+              current: {
+                label: teamID ? "成员关系数" : "账号数",
+                color: "var(--chart-2)",
+              },
+            }}
+          />
           {"total_users" in statistics ? (
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {[

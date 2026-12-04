@@ -43,6 +43,8 @@ const identityRoutes: {
     methods: ["GET"],
     query: [],
   },
+  { pattern: "me/profile-share", methods: ["GET"], query: [] },
+  { pattern: "shared-profiles/[A-Za-z0-9_-]{64}", methods: ["GET"], query: [] },
   { pattern: "announcements/public", methods: ["GET"], query: [] },
   {
     pattern: "notifications",
@@ -648,6 +650,7 @@ const editorCatalogRoutes: typeof identityRoutes = [
     query: [],
   },
   { pattern: `projects/${identityUUID}/budget`, methods: ["GET"], query: [] },
+  { pattern: "billing/personal-activity", methods: ["GET"], query: ["year"] },
   { pattern: "billing/wallet", methods: ["GET"], query: ["cursor", "limit"] },
   { pattern: "admin/model-price-preview", methods: ["POST"], query: [] },
   {

@@ -8,8 +8,12 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	scopewire "github.com/StephenQiu30/glowloom-server/backend/internal/app/scope"
+	pgworkspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
+	workspace "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/application"
 	billing "github.com/StephenQiu30/glowloom-server/backend/internal/execution/billing/application"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
 
@@ -82,6 +86,46 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 			out.Entries = append(out.Entries, billing.WalletEntry{ID: e.ID, Kind: e.Kind, Credits: strconv.FormatInt(amount, 10), Source: e.Origin, Capability: e.Capability, ModelKey: e.ModelKey, OperationID: e.RequestID, CreatedAt: e.CreatedAt})
 		}
 		return nil
+	})
+	return out, err
+}
+
+// PersonalCreditActivity always resolves the actor's personal payer, including when viewing a team.
+func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Principal, year int) (billing.PersonalCreditActivity, error) {
+	out := billing.PersonalCreditActivity{Days: []billing.CreditDay{}}
+	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		store := pgworkspace.NewScopeStore(tx, func(t *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(t) })
+		id, err := store.PersonalScopeID(ctx, actor.ID)
+		if err != nil {
+			return err
+		}
+		scope, err := scopewire.ProvideRequestScopeAccess(tx).Resolve(ctx, actor, id, false)
+		if err != nil {
+			return err
+		}
+		if scope.Kind != "personal" || scope.OwnerUserID == nil || *scope.OwnerUserID != actor.ID {
+			return identity.ErrForbidden
+		}
+		var calendar struct {
+			Today           string
+			Year, FirstYear int
+		}
+		if err := tx.Raw(`SELECT to_char(local_today,'YYYY-MM-DD') AS today,
+			extract(year from local_today)::int AS year,
+			extract(year from s.create_time AT TIME ZONE 'Asia/Shanghai')::int AS first_year
+			FROM workspace.creation_scope s CROSS JOIN (SELECT transaction_timestamp() AT TIME ZONE 'Asia/Shanghai' AS local_today) clock
+			WHERE s.id=?`, id).Scan(&calendar).Error; err != nil {
+			return err
+		}
+		out.Today, out.FirstYear, out.Year = calendar.Today, calendar.FirstYear, calendar.Year
+		if year != 0 {
+			out.Year = year
+		}
+		return tx.Raw(`SELECT to_char(created_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day, sum(spent_delta)::text AS credits
+			FROM ai.money_event WHERE scope_id=? AND kind='settle' AND spent_delta>0
+			AND created_at >= make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai')
+			AND created_at < make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai') AND created_at <= transaction_timestamp()
+			GROUP BY 1 ORDER BY 1`, id, out.Year, out.Year+1).Scan(&out.Days).Error
 	})
 	return out, err
 }

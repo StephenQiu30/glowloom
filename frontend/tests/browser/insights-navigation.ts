@@ -1,6 +1,7 @@
 const pages: Record<string, string> = {
   diagnostics: "/admin/health",
   audit: "/admin/audit",
+  logs: "/admin/logs",
   creation: "/analytics",
   business: "/admin/analytics",
 };

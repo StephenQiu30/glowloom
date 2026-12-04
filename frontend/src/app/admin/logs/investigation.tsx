@@ -2,10 +2,18 @@ import { useState } from "react";
 import { changeLogInvestigation, readLogCenter } from "@/api/logCenter";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import dynamic from "next/dynamic";
 import { Panel, ReadState, Loading } from "@/components/insights/shared";
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { toast } from "@/components/feedback/notification";
 import { displayStage, outcomes, states, sources, formatTime } from "./labels";
+const ReportBars = dynamic(() =>
+  import("@/components/insights/report-charts").then((m) => m.ReportBars),
+);
+const durationSeries = {
+  current: { label: "耗时（毫秒）", color: "var(--chart-2)" },
+};
+
 export function Investigation({
   issue,
   inspect,
@@ -146,6 +154,20 @@ export function SampleComparison({
           }
           description={ids[index]}
         >
+          {page.events.some((e) => e.duration_ms != null) && (
+            <ReportBars
+              config={durationSeries}
+              horizontal
+              rows={page.events
+                .toReversed()
+                .filter((e) => e.duration_ms != null)
+                .map((e) => ({
+                  key: String(e.seq),
+                  label: displayStage(e.operation),
+                  current: e.duration_ms,
+                }))}
+            />
+          )}
           <ol>
             {page.events.toReversed().map((e) => (
               <li key={e.seq}>

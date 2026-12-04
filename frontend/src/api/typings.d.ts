@@ -671,6 +671,18 @@ declare namespace API {
     total: number;
   };
 
+  type CenterAnalysis = {
+    buckets: CenterBucket[];
+    interval_seconds: number;
+  };
+
+  type CenterBucket = {
+    events: number;
+    outcome: string;
+    service: string;
+    start: string;
+  };
+
   type CenterCommand = {
     group: string;
     revision?: number;
@@ -715,6 +727,7 @@ declare namespace API {
 
   type CenterPage = {
     alerts?: CenterAlert[];
+    analysis?: CenterAnalysis;
     anchor?: string;
     cursor?: string;
     environment: string;
@@ -1155,6 +1168,11 @@ declare namespace API {
     timezone: string;
     to: string;
     unknown_operations: number;
+  };
+
+  type CreditDay = {
+    credits: string;
+    day: string;
   };
 
   type CreditGrantInput = {
@@ -2749,6 +2767,11 @@ declare namespace API {
     project_id: string;
   };
 
+  type getPersonalCreditActivityParams = {
+    /** 北京时间的自然年，默认本年 */
+    year?: number;
+  };
+
   type getPlatformNotificationAuditParams = {
     /** Announcement UUID */
     id: string;
@@ -2904,6 +2927,11 @@ declare namespace API {
   type getScriptWorkspaceParams = {
     /** 项目UUID */
     pid: string;
+  };
+
+  type getSharedProfileParams = {
+    /** Share token */
+    token: string;
   };
 
   type getStyleLibraryItemParams = {
@@ -4601,6 +4629,13 @@ declare namespace API {
     write?: boolean;
   };
 
+  type PersonalCreditActivity = {
+    days: CreditDay[];
+    first_year: number;
+    today: string;
+    year: number;
+  };
+
   type PersonalHistoryCommand = {
     action?: string;
     favorited?: boolean;
@@ -4999,6 +5034,10 @@ declare namespace API {
     reset_display_name?: boolean;
   };
 
+  type ProfileShareLink = {
+    url: string;
+  };
+
   type ProfileUpdateRequest = {
     avatar_asset_id?: string | null;
     bio?: string;
@@ -5387,6 +5426,12 @@ declare namespace API {
     part_index: number;
     run_id: string;
     sequence: string;
+  };
+
+  type PublicProfile = {
+    avatar_url?: string;
+    bio?: string;
+    display_name: string;
   };
 
   type publishAiModelSaleParams = {

@@ -176,8 +176,22 @@ type CenterSlowPair struct {
 	Operation  string `json:"operation" binding:"required"`
 }
 
+// CenterBucket counts matching events within one fixed time bucket.
+type CenterBucket struct {
+	Start   time.Time `json:"start" binding:"required"`
+	Service string    `json:"service" binding:"required"`
+	Outcome string    `json:"outcome" binding:"required"`
+	Events  int64     `json:"events" binding:"required"`
+}
+
+type CenterAnalysis struct {
+	IntervalSeconds int            `json:"interval_seconds" binding:"required"`
+	Buckets         []CenterBucket `json:"buckets" binding:"required"`
+}
+
 // CenterPage binds investigation views to a fixed query interval.
 type CenterPage struct {
+	Analysis     *CenterAnalysis `json:"analysis,omitempty"`
 	Slow         *CenterSlowPair `json:"slow,omitempty"`
 	History      []CenterAction  `json:"history,omitempty"`
 	Anchor       string          `json:"anchor,omitempty"`

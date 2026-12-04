@@ -107,12 +107,7 @@ function Parameter({
       <SelectTrigger aria-label={label} className="w-auto">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent
-        position="popper"
-        align="start"
-        sideOffset={4}
-        collisionPadding={8}
-      >
+      <SelectContent>
         <SelectGroup>
           {values.map((value) => (
             <SelectItem key={value} value={value}>

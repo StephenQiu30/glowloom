@@ -166,12 +166,7 @@ export function PublicAssetBrowser({
           <SelectTrigger className="w-auto" aria-label="公共素材类型">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent
-            position="popper"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-          >
+          <SelectContent>
             <SelectGroup>
               {!kinds ? <SelectItem value="all">全部类型</SelectItem> : null}
               {!kinds || kinds.includes("image") ? (

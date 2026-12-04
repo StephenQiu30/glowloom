@@ -384,12 +384,7 @@ function UserAdministration() {
                       >
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent
-                        position="popper"
-                        align="start"
-                        sideOffset={4}
-                        collisionPadding={8}
-                      >
+                      <SelectContent>
                         <SelectGroup>
                           <SelectItem value="all">全部状态</SelectItem>
                           <SelectItem value="active">启用</SelectItem>
@@ -411,12 +406,7 @@ function UserAdministration() {
                       >
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent
-                        position="popper"
-                        align="start"
-                        sideOffset={4}
-                        collisionPadding={8}
-                      >
+                      <SelectContent>
                         <SelectGroup>
                           <SelectItem value="all">全部角色</SelectItem>
                           <SelectItem value="creator">创作者</SelectItem>
@@ -490,12 +480,7 @@ function UserAdministration() {
                         >
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent
-                          position="popper"
-                          align="start"
-                          sideOffset={4}
-                          collisionPadding={8}
-                        >
+                        <SelectContent>
                           <SelectGroup>
                             <SelectItem value="all">全部验证状态</SelectItem>
                             <SelectItem value="true">邮箱已验证</SelectItem>
@@ -545,12 +530,7 @@ function UserAdministration() {
                         >
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent
-                          position="popper"
-                          align="start"
-                          sideOffset={4}
-                          collisionPadding={8}
-                        >
+                        <SelectContent>
                           <SelectGroup>
                             <SelectItem value="created_desc">
                               最新注册优先

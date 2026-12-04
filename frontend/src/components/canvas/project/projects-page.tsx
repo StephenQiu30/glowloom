@@ -169,12 +169,7 @@ function ProjectLibrary() {
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
-            >
+            <SelectContent>
               <SelectGroup>
                 <SelectItem value="updated">最近更新</SelectItem>
                 <SelectItem value="name">按名称排序</SelectItem>

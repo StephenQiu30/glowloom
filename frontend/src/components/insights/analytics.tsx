@@ -46,6 +46,12 @@ import { useInsightRead } from "@/components/insights/use-insight-read";
 const CreationChart = lazy(
   () => import("@/components/insights/creation-chart"),
 );
+const ReportBars = lazy(() =>
+  import("./report-charts").then(({ ReportBars }) => ({ default: ReportBars })),
+);
+const operationSeries = {
+  current: { label: "任务数", color: "var(--chart-2)" },
+};
 const breakdowns = {
   models: "模型",
   entries: "来源",
@@ -94,6 +100,29 @@ function Breakdown({ data }: { data: API.Creation }) {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
+        {!daily && rows.length > 0 && (
+          <figure>
+            {rows.length > 8 && (
+              <figcaption className="text-xs text-muted-foreground">
+                任务数最多的八项
+              </figcaption>
+            )}
+            <Suspense fallback={<Skeleton className="h-52" />}>
+              <ReportBars
+                horizontal
+                config={operationSeries}
+                rows={rows
+                  .map((row, index) => ({
+                    key: String(index),
+                    label: row.name,
+                    current: row.count,
+                  }))
+                  .sort((a, b) => b.current - a.current)
+                  .slice(0, 8)}
+              />
+            </Suspense>
+          </figure>
+        )}
         {rows.length ? (
           <Table aria-label={breakdowns[group] + "分布"}>
             <TableHeader>

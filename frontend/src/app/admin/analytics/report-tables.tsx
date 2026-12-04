@@ -46,10 +46,14 @@ import { Input } from "@/components/ui/input";
 import { Panel } from "@/components/insights/shared";
 
 const ReportBars = dynamic(() =>
-  import("./report-charts").then((module) => module.ReportBars),
+  import("@/components/insights/report-charts").then(
+    (module) => module.ReportBars,
+  ),
 );
 const TrendChart = dynamic(() =>
-  import("./report-charts").then((module) => module.TrendChart),
+  import("@/components/insights/report-charts").then(
+    (module) => module.TrendChart,
+  ),
 );
 
 export type Report = API.DataCenterReport;
@@ -650,38 +654,51 @@ export function Outcomes({ r, href }: { r: Report; href: Href }) {
 }
 export function Performance({ r, href }: { r: Report; href: Href }) {
   return (
-    <Panel title="模型执行表现">
-      <Table
-        heads={[
-          "模型",
-          "受理任务",
-          "尝试次数",
-          "重试任务",
-          "延迟样本",
-          "本期 P95",
-          "上期 P95",
-        ]}
-        rows={(r.models ?? []).map((m) => [
-          <Link
-            key="model"
-            href={href({
-              metric: "tasks",
-              dimension: "model",
-              group: m.key,
-              drill: 1,
-              page: 0,
-            })}
-          >
-            {m.label || m.key}
-          </Link>,
-          fmt(m.tasks),
-          fmt(m.attempts),
-          fmt(m.retried),
-          fmt(m.timed),
-          m.p95 == null ? "—" : fmt(m.p95) + " ms",
-          m.previous_p95 == null ? "—" : fmt(m.previous_p95) + " ms",
-        ])}
+    <Panel title="模型执行表现" description="本期与上期 P95 延迟（毫秒）">
+      <ReportBars
+        horizontal
+        rows={(r.models ?? [])
+          .filter((m) => m.key && (m.p95 != null || m.previous_p95 != null))
+          .map((m) => ({
+            key: m.key!,
+            label: m.label || m.key!,
+            current: m.p95,
+            previous: m.previous_p95,
+          }))}
       />
+      <DataDisclosure>
+        <Table
+          heads={[
+            "模型",
+            "受理任务",
+            "尝试次数",
+            "重试任务",
+            "延迟样本",
+            "本期 P95",
+            "上期 P95",
+          ]}
+          rows={(r.models ?? []).map((m) => [
+            <Link
+              key="model"
+              href={href({
+                metric: "tasks",
+                dimension: "model",
+                group: m.key,
+                drill: 1,
+                page: 0,
+              })}
+            >
+              {m.label || m.key}
+            </Link>,
+            fmt(m.tasks),
+            fmt(m.attempts),
+            fmt(m.retried),
+            fmt(m.timed),
+            m.p95 == null ? "—" : fmt(m.p95) + " ms",
+            m.previous_p95 == null ? "—" : fmt(m.previous_p95) + " ms",
+          ])}
+        />
+      </DataDisclosure>
     </Panel>
   );
 }
@@ -1130,6 +1147,48 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
           <Link href={href({ page: (r.page ?? 0) + 1 })}>下一页</Link>
         )}
       </div>
+    </Panel>
+  );
+}
+
+export function Operations({ r, href }: { r: Report; href: Href }) {
+  const definitions = (r.catalog ?? []).filter((d) =>
+    ["通知与治理", "创作与执行", "用户与组织", "项目与画布"].includes(
+      d.domain ?? "",
+    ),
+  );
+  return (
+    <Panel title="运营与治理" description="所选时段内各业务对象的凭据数量">
+      <ReportBars
+        horizontal
+        rows={definitions.map((d) => ({
+          key: d.kind ?? "",
+          label: d.name ?? d.kind ?? "",
+          current: d.count ?? 0,
+        }))}
+        config={{ current: { label: "本期凭据", color: "var(--chart-2)" } }}
+      />
+      <DataDisclosure>
+        <Table
+          heads={["业务对象", "本期凭据", "明细"]}
+          rows={definitions.map((d) => [
+            d.name,
+            d.count,
+            <Link
+              key="records"
+              href={href({
+                metric: d.kind,
+                drill: 1,
+                page: 0,
+                group: undefined,
+                day: undefined,
+              })}
+            >
+              查看明细
+            </Link>,
+          ])}
+        />
+      </DataDisclosure>
     </Panel>
   );
 }

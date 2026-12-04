@@ -103,6 +103,7 @@
   /* REQ-JC-007: measured canvas surfaces, independent of ordinary page surfaces. */
   --canvas-ui-font:
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+  --canvas-note-foreground: rgb(0 0 0 / 80%);
   --canvas-reference-background: #0d0d0d;
   --canvas-reference-toolbar: #202022;
   --canvas-reference-text-start: #222222;

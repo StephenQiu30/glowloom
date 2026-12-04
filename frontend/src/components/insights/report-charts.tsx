@@ -12,6 +12,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  LabelList,
   Bar,
   BarChart,
   XAxis,
@@ -30,6 +31,7 @@ export function ReportBars({
   config = comparison,
   percent = false,
   horizontal = false,
+  labelValues = false,
   onPick,
 }: {
   rows: {
@@ -37,13 +39,20 @@ export function ReportBars({
     label: string;
     current?: number | null;
     previous?: number | null;
+    fill?: string;
   }[];
   config?: ChartConfig;
   percent?: boolean;
   horizontal?: boolean;
+  labelValues?: boolean;
   onPick?: (key: string) => void;
 }) {
-  if (!rows.some((row) => row.current != null || row.previous != null)) {
+  const hasValues = rows.some(
+    (row) => row.current != null || row.previous != null,
+  );
+  const zeroAxis =
+    labelValues && rows.every((row) => !row.current && !row.previous);
+  if (!hasValues && !labelValues) {
     return (
       <Empty className="py-10">
         <EmptyHeader>
@@ -55,12 +64,18 @@ export function ReportBars({
   const formatLabel = (v: unknown) =>
     rows.find((r) => r.key === v)?.label ?? String(v);
   return (
-    <ChartContainer config={config} className="aspect-auto h-56 w-full">
+    <ChartContainer
+      config={config}
+      className="aspect-auto h-56 w-full"
+      style={
+        horizontal ? { height: Math.max(180, rows.length * 32) } : undefined
+      }
+    >
       <BarChart
         data={rows}
         layout={horizontal ? "vertical" : "horizontal"}
         accessibilityLayer
-        margin={{ left: 0, right: 12 }}
+        margin={{ left: 0, right: labelValues ? 44 : 12 }}
         onClick={(state) => {
           if (typeof state.activeLabel === "string")
             onPick?.(state.activeLabel);
@@ -72,7 +87,8 @@ export function ReportBars({
             <XAxis
               type="number"
               tick={axisTick}
-              domain={percent ? [0, 100] : [0, "auto"]}
+              domain={percent ? [0, 100] : [0, zeroAxis ? 1 : "auto"]}
+              ticks={zeroAxis ? [0] : undefined}
               unit={percent ? "%" : undefined}
               tickLine={false}
               axisLine={false}
@@ -80,6 +96,7 @@ export function ReportBars({
             />
             <YAxis
               type="category"
+              interval={labelValues ? 0 : undefined}
               dataKey="key"
               tick={axisTick}
               tickFormatter={(v) => {
@@ -129,9 +146,21 @@ export function ReportBars({
             dataKey={key}
             fill={"var(--color-" + key + ")"}
             radius={3}
-            maxBarSize={26}
+            maxBarSize={labelValues ? 9 : 26}
+            background={
+              labelValues ? { fill: "var(--muted)", radius: 4 } : undefined
+            }
             isAnimationActive={false}
-          />
+          >
+            {labelValues && (
+              <LabelList
+                dataKey={key}
+                position={horizontal ? "right" : "top"}
+                fill="var(--muted-foreground)"
+                fontSize={11}
+              />
+            )}
+          </Bar>
         ))}
       </BarChart>
     </ChartContainer>

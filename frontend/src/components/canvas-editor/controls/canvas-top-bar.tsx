@@ -34,7 +34,6 @@ import {
   Search,
   UserRound,
   Forward,
-  Copy,
   Download,
   Plus,
   Trash2,
@@ -57,8 +56,7 @@ import {
   InformationDialog,
 } from "./canvas-node-summary.tsx";
 import type { CanvasNodeData } from "../types/canvas.ts";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ShareLinkField } from "@/components/share-link-field";
 import { isProjectID } from "@/components/projects/project";
 import type { CanvasMoreControl } from "./canvas-toolbar.tsx";
 import {
@@ -517,29 +515,8 @@ export function CanvasTopBar({
 function CanvasShareLink({ path }: { path: string }) {
   const url = new URL(path, window.location.origin).href;
   return (
-    <div className="mx-4 mt-3 flex h-10 min-w-0 items-center gap-2 rounded-lg border bg-background/40 ps-3 pe-0.5">
-      <Input
-        aria-label="画布分享链接"
-        readOnly
-        value={url}
-        className="min-w-0 flex-1 truncate border-0 bg-transparent px-0 text-[13px] shadow-none focus-visible:ring-0 dark:bg-transparent"
-        onFocus={(e) => e.currentTarget.select()}
-      />
-      <Button
-        variant="secondary"
-        className="h-9 w-[100px] shrink-0 rounded-md px-2"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            toast.success("画布链接已复制");
-          } catch {
-            toast.error("复制失败，请选中链接手动复制");
-          }
-        }}
-      >
-        <Copy />
-        复制链接
-      </Button>
+    <div className="mx-4 mt-3">
+      <ShareLinkField url={url} label="画布分享链接" />
     </div>
   );
 }

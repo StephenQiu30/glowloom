@@ -2,7 +2,7 @@
   max-width: 92rem;
   margin-inline: auto;
   width: 100%;
-  padding: clamp(1rem, 2.5vw, 2rem);
+
   display: grid;
   gap: 1rem;
   min-width: 0;
@@ -103,9 +103,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) {
-  .lc-workspace {
-    padding: 0.75rem;
-  }
   .lc-events .lc-event-trigger {
     grid-template-columns: 1fr auto;
   }
@@ -139,4 +136,24 @@
 }
 .lc-compare [data-slot="card-description"] {
   overflow-wrap: anywhere;
+}
+
+.lc-analysis {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--layout-gap);
+}
+.lc-analysis > * {
+  min-width: 0;
+}
+.lc-coverage {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(7rem, 1fr);
+  align-items: center;
+  gap: var(--layout-gap);
+}
+@container product-content (max-width: 48rem) {
+  .lc-analysis {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

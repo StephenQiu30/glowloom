@@ -162,12 +162,7 @@ export function SetupSelectField({
         >
           <SelectValue placeholder={placeholder}>{displayValue}</SelectValue>
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <SelectContent>
           <SelectGroup>
             {options.map(([value, title, detail]) => (
               <SelectItem

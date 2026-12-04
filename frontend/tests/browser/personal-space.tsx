@@ -2,10 +2,10 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "next-themes";
-import {
-  SessionProvider,
-  SessionGate,
-} from "../../src/components/auth/session";
+import { SessionProvider } from "../../src/components/auth/session";
+import { BasicLayout } from "../../src/components/layout/basic-layout";
+import { SpaceProvider } from "../../src/components/spaces/space-context";
+import { TooltipProvider } from "../../src/components/ui/tooltip";
 import { PersonalSpace } from "../../src/app/account/_components/personal-space";
 import { installDevelopmentTransport } from "../../src/lib/development-transport";
 import { RequestError } from "../../src/lib/request";
@@ -38,7 +38,36 @@ installDevelopmentTransport({
   request: async (url, options) => {
     if (scenario === "loading")
       await new Promise((resolve) => setTimeout(resolve, 1200));
+    if (url === "/api/billing/personal-activity") {
+      const year = Number(options.params?.year ?? 2026);
+      return {
+        today: "2026-12-04",
+        first_year: 2025,
+        year,
+        days:
+          year === 2025
+            ? [{ day: "2025-12-31", credits: "7" }]
+            : [
+                { day: "2026-11-30", credits: "12" },
+                { day: "2026-12-02", credits: "25" },
+              ],
+      };
+    }
+    if (url === "/api/me/profile-share")
+      return { url: new URL("/p/" + "A".repeat(64), location.origin).href };
     if (url === "/api/session") return { ...session, actor };
+    if (url === "/api/me/spaces")
+      return {
+        items: [
+          {
+            id: "33333333-3333-4333-8333-333333333333",
+            kind: "personal",
+            name: "个人空间",
+            role: "owner",
+            writable: true,
+          },
+        ],
+      };
     if (url === "/api/me/preferences")
       return {
         revision: "1",
@@ -101,11 +130,15 @@ installDevelopmentTransport({
 });
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" defaultTheme="dark">
-    <SessionProvider>
-      <SessionGate>
-        <PersonalSpace />
-      </SessionGate>
-    </SessionProvider>
+    <TooltipProvider>
+      <SessionProvider>
+        <SpaceProvider>
+          <BasicLayout screen="account">
+            <PersonalSpace />
+          </BasicLayout>
+        </SpaceProvider>
+      </SessionProvider>
+    </TooltipProvider>
     <Toaster />
   </ThemeProvider>,
 );

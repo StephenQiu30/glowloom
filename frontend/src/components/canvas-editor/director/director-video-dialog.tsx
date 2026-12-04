@@ -68,12 +68,7 @@ function Choice({
         <SelectTrigger aria-label={label}>
           <SelectValue />
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <SelectContent>
           <SelectGroup>
             {items.map(([id, name]) => (
               <SelectItem key={id} value={id}>

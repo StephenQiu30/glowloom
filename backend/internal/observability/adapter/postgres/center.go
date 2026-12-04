@@ -195,6 +195,23 @@ func (s *Center) Read(ctx context.Context, p identity.Principal, f domain.Center
 			tasks := visible().Where(match, args...).Where("e.task_id IS NOT NULL AND e.occurred_at>=? AND e.occurred_at<?", f.From, f.To).Select("e.task_id")
 			q = q.Where("("+match+" OR e.task_id IN (?))", append(args, tasks)...)
 		}
+		if !export && a.Role != "support" {
+			interval := 3600
+			switch span := f.To.Sub(f.From); {
+			case span <= 2*time.Hour:
+				interval = 300
+			case span > 48*time.Hour:
+				interval = 21600
+			}
+			out.Analysis = &domain.CenterAnalysis{IntervalSeconds: interval, Buckets: []domain.CenterBucket{}}
+			// Fork the filtered snapshot before the pagination predicate and row limit.
+			counts := q.Session(&gorm.Session{}).Select(
+				"date_bin(make_interval(secs => ?), e.occurred_at, ?::timestamptz) AS start, e.service, e.outcome, count(*) AS events",
+				interval, f.From).Group("1,2,3").Order("1,2,3")
+			if err := counts.Scan(&out.Analysis.Buckets).Error; err != nil {
+				return err
+			}
+		}
 		if b.Seq != 0 {
 			q = q.Where("(e.occurred_at,e.seq)<(?,?)", b.Time, b.Seq)
 		}

@@ -660,12 +660,7 @@ function TimelineExportSession({
                 <SelectTrigger id={`${fieldID}-destination`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {!localDeliveryOnly && (
                       <SelectItem value="canvas">添加到画布</SelectItem>
@@ -684,12 +679,7 @@ function TimelineExportSession({
                 <SelectTrigger id={`${fieldID}-resolution`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {[
                       [480, "480P"],

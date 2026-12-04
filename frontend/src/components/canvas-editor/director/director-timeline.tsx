@@ -371,12 +371,7 @@ export function DirectorTimeline({
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
+              <SelectContent>
                 <SelectGroup>
                   {[
                     ["linear", "线性"],

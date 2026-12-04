@@ -54,13 +54,19 @@ export function ProductNavigation({
         <ProductHeader
           {...header}
           floating={(header.floating ?? overlayHeader) && !header.isMobile}
-          inlineNavigation={[
-            "billing",
-            "conversations",
-            "ai-tools",
-            "subjects",
-            "analytics",
-          ].includes(screen)}
+          inlineNavigation={
+            Boolean(adminSection) ||
+            [
+              "account",
+              "assets",
+              "explore",
+              "billing",
+              "conversations",
+              "ai-tools",
+              "subjects",
+              "analytics",
+            ].includes(screen)
+          }
           showSearch={
             !hideSearch &&
             !overlayHeader &&

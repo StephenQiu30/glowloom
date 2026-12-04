@@ -316,12 +316,7 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
         <SelectTrigger className="max-w-48 truncate" aria-label="当前创作空间">
           <SelectValue placeholder="正在读取空间" />
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <SelectContent>
           <SelectGroup>
             {spaces.map((s) => (
               <SelectItem key={s.id} value={s.id}>

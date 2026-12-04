@@ -204,7 +204,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	workspaceStore := workspacewire.ProvideWorkspaceLifecycleStore(database)
 	protected.Use(workspacehttp.RequireCreationScope(scopewire.ProvideRequestScopeAccess(database)))
 	protected.Use(workspacehttp.RequireProjectAccess(workspaceStore))
-	billinghttp.NewWalletHandler(gatewayRuntime.Wallet, creditLimiter).Register(protected)
+	billinghttp.NewWalletHandler(gatewayRuntime.Wallet, gatewayRuntime.PersonalCreditActivity, creditLimiter).Register(protected)
 	workspacehttp.NewHandler(workspaceapp.NewListProjectsQuery(workspaceStore), workspaceapp.NewCreateProjectCommand(workspaceStore, time.Now), workspaceapp.NewListStylePresetsQuery(workspaceStore)).Register(protected)
 	workspacehttp.NewStyleLibraryHandler(workspaceapp.NewStyleLibrary(workspacewire.ProvideStyleLibraryStore(database))).Register(protected)
 	workspacehttp.RegisterIndependentCreation(protected, workspaceStore.EnsureIndependentCreation)

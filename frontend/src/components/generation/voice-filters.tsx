@@ -56,12 +56,7 @@ export function VoiceFilters({
             <SelectTrigger id={`${id}-${key}`} className="w-full">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
-            >
+            <SelectContent>
               <SelectGroup>
                 {filter && (
                   <SelectItem value="all" className="max-sm:min-h-11">

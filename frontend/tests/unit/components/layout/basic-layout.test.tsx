@@ -916,6 +916,26 @@ it("普通页面与资产复用同一账号组，切换路由保留积分弹层�
   }
 });
 
+it.each(["platform/logs", "platform/analytics", "health", "account"] as const)(
+  "%s 的页面导航与账号共用同一行顶栏",
+  async (page) => {
+    render(
+      <BasicLayout screen={page}>
+        <PageToolbar inHeader>
+          <nav aria-label="当前页面视图" />
+        </PageToolbar>
+      </BasicLayout>,
+    );
+    const nav = await screen.findByRole("navigation", { name: "当前页面视图" });
+    const account = await screen.findByRole("button", { name: "账号菜单" });
+    const header = account.closest(".product-header");
+    expect(header?.hasAttribute("data-inline-navigation")).toBe(true);
+    expect(
+      header?.querySelector(".product-header-toolbar")?.contains(nav),
+    ).toBe(true);
+  },
+);
+
 it("资产使用replace-base动作槽时始终复用公共账号", async () => {
   const view = render(
     <BasicLayout screen="assets">

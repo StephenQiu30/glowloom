@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -75,7 +76,7 @@ func TestLogCenterWorkflow(t *testing.T) {
 	}
 	f.Lookup = op.String()
 	safe := read(support, f)
-	if len(safe.Events) != 1 || safe.Events[0].AttemptID != "" {
+	if safe.Analysis != nil || len(safe.Events) != 1 || safe.Events[0].AttemptID != "" {
 		t.Fatalf("support projection %+v", safe.Events)
 	}
 	if _, e := service.Read(ctx, support, f, true); !errors.Is(e, identity.ErrForbidden) {
@@ -173,6 +174,16 @@ func TestLogCenterSnapshotAndAlert(t *testing.T) {
 	if e != nil || len(page.Events) != 50 || len(page.Alerts) != 1 || page.Alerts[0].Failed != 15 || page.Alerts[0].Total != 55 {
 		t.Fatalf("alert/page %v %+v", e, page.Alerts)
 	}
+	var total, failures int64
+	for _, bucket := range page.Analysis.Buckets {
+		total += bucket.Events
+		if bucket.Outcome == "error" {
+			failures += bucket.Events
+		}
+	}
+	if total != 55 || failures != 15 {
+		t.Fatalf("full-window events %d, failures %d", total, failures)
+	}
 	if page.Alerts[0].Fingerprint != page.Issues[0].Fingerprint {
 		t.Fatal("alert deep link mismatch")
 	}
@@ -181,6 +192,9 @@ func TestLogCenterSnapshotAndAlert(t *testing.T) {
 	next, e := service.Read(ctx, admin, f, false)
 	if e != nil || len(next.Events) != 5 || next.Cursor != "" {
 		t.Fatalf("cursor %v %d", e, len(next.Events))
+	}
+	if !reflect.DeepEqual(next.Analysis, page.Analysis) {
+		t.Fatal("paging changed analysis")
 	}
 	f.Service = "backend"
 	if _, e := service.Read(ctx, admin, f, false); !errors.Is(e, domain.ErrInvalidFilter) {

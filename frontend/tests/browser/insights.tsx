@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/feedback/toaster";
 import { installDevelopmentTransport } from "@/lib/development-transport";
 import { RequestError } from "@/lib/request";
+import { LogCenter } from "@/app/admin/logs/log-center";
 import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
 import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
 import { Analytics } from "@/components/insights/analytics";
@@ -75,6 +76,7 @@ installDevelopmentTransport({
     if (
       url.includes("diagnostics") ||
       url.includes("audit-events") ||
+      url.includes("log-center") ||
       url.includes("analytics")
     ) {
       calls++;
@@ -87,6 +89,84 @@ installDevelopmentTransport({
         });
       if (role !== "admin" && !url.endsWith("/creation"))
         throw new RequestError("forbidden", 403, { fixture: true });
+    }
+    if (url === "/api/platform/log-center") {
+      const end = new Date(now);
+      const start = new Date(+end - 24 * 3600000);
+      const empty = state === "empty";
+      const services = ["web", "backend", "worker"];
+      const buckets = empty
+        ? []
+        : [
+            {
+              start: start.toISOString(),
+              service: "backend",
+              outcome: "ok",
+              events: 40,
+            },
+            {
+              start: new Date(+start + 4 * 3600000).toISOString(),
+              service: "web",
+              outcome: "warn",
+              events: 2,
+            },
+            {
+              start: new Date(+start + 8 * 3600000).toISOString(),
+              service: "worker",
+              outcome: "timeout",
+              events: 3,
+            },
+          ].filter(
+            (b) =>
+              (!options.params?.service ||
+                options.params.service === b.service) &&
+              (!options.params?.outcome ||
+                options.params.outcome === b.outcome),
+          );
+      return {
+        role: "platform",
+        environment: "fixture",
+        from: start.toISOString(),
+        to: now,
+        retained_from: from,
+        events: buckets
+          .flatMap((b) =>
+            Array.from({ length: b.events }, (_, i) => ({
+              seq: services.indexOf(b.service) * 100 + i,
+              service: b.service,
+              operation:
+                b.service === "worker" ? "queue.claimed" : "http.request",
+              outcome: b.outcome,
+              occurred_at: new Date(
+                Date.parse(b.start) + i * 1000,
+              ).toISOString(),
+            })),
+          )
+          .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at)),
+        issues: buckets
+          .filter((b) => b.outcome === "timeout")
+          .map((b) => ({
+            fingerprint: "e".repeat(32),
+            service: b.service,
+            operation: "queue.claimed",
+            outcome: b.outcome,
+            tasks: 0,
+            attempts: 0,
+            events: b.events,
+            first_at: b.start,
+            last_at: new Date(
+              Date.parse(b.start) + (b.events - 1) * 1000,
+            ).toISOString(),
+            state: "new",
+            revision: 0,
+          })),
+        sources: services.map((service) => ({
+          service,
+          status: empty ? "disabled" : "healthy",
+          drops: 0,
+        })),
+        analysis: { interval_seconds: 3600, buckets },
+      } satisfies API.CenterPage;
     }
     if (url === "/api/platform/diagnostics/overview") return source.overview;
     if (url === "/api/platform/diagnostics/logs")
@@ -174,20 +254,24 @@ if (page === "business")
     }
   }).observe(document.body, { subtree: true, childList: true });
 const screen =
-  page === "audit"
-    ? "audit"
-    : page === "creation" || page === "business"
-      ? role === "admin"
-        ? "platform/analytics"
-        : "analytics"
-      : "health";
+  page === "logs"
+    ? "platform/logs"
+    : page === "audit"
+      ? "audit"
+      : page === "creation" || page === "business"
+        ? role === "admin"
+          ? "platform/analytics"
+          : "analytics"
+        : "health";
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" defaultTheme="dark">
     <TooltipProvider>
       <SessionProvider>
         <SpaceProvider>
           <BasicLayout screen={screen}>
-            {page === "audit" ? (
+            {page === "logs" ? (
+              <LogCenter initial={{}} />
+            ) : page === "audit" ? (
               <AuditEvents />
             ) : screen === "analytics" || screen === "platform/analytics" ? (
               <Analytics management={screen === "platform/analytics"} />

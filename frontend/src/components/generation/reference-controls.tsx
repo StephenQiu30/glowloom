@@ -962,12 +962,7 @@ export function ReferenceControls({
           >
             <SelectValue />
           </SelectTrigger>
-          <SelectContent
-            position="popper"
-            align="start"
-            sideOffset={4}
-            collisionPadding={8}
-          >
+          <SelectContent>
             <SelectGroup>
               {roles.map((r) => (
                 <SelectItem key={r} value={r}>
@@ -1077,12 +1072,7 @@ export function ReferenceControls({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
+              <SelectContent>
                 <SelectGroup>
                   {roles.map((r) => (
                     <SelectItem key={r} value={r}>

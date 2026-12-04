@@ -280,12 +280,7 @@ export function ProjectCanvasDialog({
                         }
                       />
                     </SelectTrigger>
-                    <SelectContent
-                      position="popper"
-                      align="start"
-                      sideOffset={4}
-                      collisionPadding={8}
-                    >
+                    <SelectContent>
                       <SelectGroup>
                         {available.data?.records.map((item) => (
                           <SelectItem

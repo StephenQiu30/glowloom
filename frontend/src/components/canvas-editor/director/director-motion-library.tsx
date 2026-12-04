@@ -431,12 +431,7 @@ export function DirectorMotionLibrary(props: DirectorMotionLibraryProps) {
             <SelectTrigger aria-label="文件内动作">
               <SelectValue placeholder="选择动作" />
             </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
-            >
+            <SelectContent>
               <SelectGroup>
                 {names.map((name) => (
                   <SelectItem key={name} value={name}>

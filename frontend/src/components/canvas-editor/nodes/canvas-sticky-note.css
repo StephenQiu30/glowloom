@@ -5,7 +5,8 @@
   overflow: visible;
 }
 [data-node-type="sticky_note"][data-node-selected="true"] > .canvas-node-body {
-  outline: 2px solid var(--canvas-node-selection-stroke);
+  outline: var(--canvas-node-indicator-width) solid
+    var(--canvas-node-selection-stroke);
 }
 .canvas-note-paper[data-slot="card"] {
   position: relative;
@@ -15,7 +16,7 @@
   overflow: visible;
   gap: 0;
   padding: 0;
-  color: rgb(0 0 0 / 80%);
+  color: var(--canvas-note-foreground);
   background: var(--sticky-paper);
   border-radius: 0;
   box-shadow: none;

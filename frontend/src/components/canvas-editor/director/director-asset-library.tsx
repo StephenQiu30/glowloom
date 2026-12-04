@@ -218,12 +218,7 @@ function AssetLibrary(props: DirectorAssetLibraryProps) {
             <SelectTrigger aria-label="简模分类">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent
-              position="popper"
-              align="start"
-              sideOffset={4}
-              collisionPadding={8}
-            >
+            <SelectContent>
               <SelectGroup>
                 <SelectItem value="all">全部分类</SelectItem>
                 {DIRECTOR_MODEL_CATEGORIES.map(([id, label]) => (

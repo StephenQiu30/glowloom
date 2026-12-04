@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
@@ -71,14 +72,34 @@ func RegisterSelf(database *gorm.DB, auth *identityapp.Auth, cfg config.Config, 
 	governance := identityapp.NewGovernance(governanceStore, protector, now)
 	invitations := http.NewInvitationHandler(governance)
 	invitations.RegisterPublic(public, cfg.PublicOrigin)
+	profileStore := pgidentity.NewSelfProfileStore(database, func(tx *gorm.DB) identityapp.AvatarAccess { return pgmedia.NewAvatarAccess(tx) })
+	routedObjects := mediaobjects.NewRoutedReadObjects(registry)
+	shareAvatar := func(ctx context.Context, owner, asset uuid.UUID) (string, error) {
+		ref, err := pgmedia.NewAvatarAccess(database).ReadOwnedAvatar(ctx, owner, asset)
+		if err != nil {
+			return "", err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		grant, err := routedObjects.PresignGet(ctx, ref, cfg.ObjectStorage.Access.PreviewTTL)
+		if err != nil {
+			return "", err
+		}
+		if grant.URL == "" || !grant.ExpiresAt.After(now()) {
+			return "", identityapp.ErrAvatarUnavailable
+		}
+		return grant.URL, nil
+	}
+	share := http.NewProfileShareHandler(identityapp.NewProfileShares(protector, profileStore.SharedProfile, shareAvatar), cfg.PublicOrigin)
+	public.GET("/shared-profiles/:token", share.Read)
 	return handler, func(group *gin.RouterGroup) {
+		group.GET("/me/profile-share", share.Link)
 		group.Use(http.WithLegacyGovernanceErrors(mapCreationGovernanceError))
-		http.NewSelfProfileHandler(identityapp.NewSelfProfile(pgidentity.NewSelfProfileStore(database, func(tx *gorm.DB) identityapp.AvatarAccess { return pgmedia.NewAvatarAccess(tx) }), now)).Register(group)
+		http.NewSelfProfileHandler(identityapp.NewSelfProfile(profileStore, now)).Register(group)
 		http.NewEmailChangeHandler(identityapp.NewEmailChange(auth, pgidentity.NewEmailChangeStore(database), now), strings.HasPrefix(cfg.PublicOrigin, "https://")).Register(group)
 		http.NewPlatformPasswordResetHandler(identityapp.NewPlatformPasswordReset(governanceStore, auth, now)).Register(group)
 		resolveMediaActor := func(c *gin.Context) (mediaapp.Actor, error) { return mediawire.Actor(http.Principal(c)), nil }
 		avatars := pgmedia.NewAvatarStore(database, mediawire.NewAvatarActorAccess, mediawire.NewStorageCleanupRoutes)
-		routedObjects := mediaobjects.NewRoutedReadObjects(registry)
 		avatarService := mediaapp.NewRoutedAvatarService(avatars, routedObjects, now)
 		avatarQuery := mediaapp.NewRoutedAvatarQuery(avatars, routedObjects, now, cfg.ObjectStorage.Access.PreviewTTL)
 		mediahttp.NewAvatarHandler(avatarService, avatarQuery, resolveMediaActor).Register(group)

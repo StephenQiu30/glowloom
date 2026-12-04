@@ -181,12 +181,7 @@ export function ReferenceSearch({
         <SelectTrigger aria-label="引用检索类型" className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <SelectContent>
           <SelectGroup>
             {Object.entries(kinds).map(([value, label]) => (
               <SelectItem key={value} value={value}>

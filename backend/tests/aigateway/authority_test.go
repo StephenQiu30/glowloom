@@ -77,6 +77,26 @@ func TestBusinessDatabaseRoleCanRunOneAuthorizedMoneyLifecycle(t *testing.T) {
 		require.EqualValues(t, 1, settled.Charged)
 		return nil
 	}))
+	runtime := &aigateway.Runtime{DB: db}
+	activity, err := runtime.PersonalCreditActivity(t.Context(), a, 0)
+	require.NoError(t, err)
+	require.Len(t, activity.Days, 1)
+	require.Equal(t, activity.Today, activity.Days[0].Day)
+	require.Equal(t, "1", activity.Days[0].Credits)
+	for _, event := range []struct {
+		key, at string
+		spent   int
+	}{{"before-midnight", "2024-02-28 15:59:59+00", 4}, {"midnight", "2024-02-28 16:00:00+00", 7}} {
+		require.NoError(t, db.Exec(`INSERT INTO ai.money_event(id,scope_id,actor_id,request_id,event_key,kind,available_delta,held_delta,spent_delta,source_hash,created_at)
+			SELECT ?,scope_id,actor_id,request_id,?,'settle',0,?,?,source_hash,? FROM ai.money_event WHERE scope_id=? AND kind='settle' LIMIT 1`, uuid.New(), event.key, -event.spent, event.spent, event.at, a.ScopeID).Error)
+	}
+	history, err := runtime.PersonalCreditActivity(t.Context(), a, 2024)
+	require.NoError(t, err)
+	require.Len(t, history.Days, 2)
+	require.Equal(t, "2024-02-28", history.Days[0].Day)
+	require.Equal(t, "4", history.Days[0].Credits)
+	require.Equal(t, "2024-02-29", history.Days[1].Day)
+	require.Equal(t, "7", history.Days[1].Credits)
 }
 
 func TestTeamLedgerHistoryRequiresCurrentTeamAdministration(t *testing.T) {
@@ -138,6 +158,9 @@ func TestTeamLedgerHistoryRequiresCurrentTeamAdministration(t *testing.T) {
 	require.Equal(t, "98", wallet.GeneralCredits)
 	require.Equal(t, "team", wallet.Payer)
 	require.Equal(t, "2", wallet.RedeemedToday)
+	activity, err := runtime.PersonalCreditActivity(t.Context(), a, 0)
+	require.NoError(t, err)
+	require.Empty(t, activity.Days, "team spending must not enter the personal calendar")
 	adminWallet, err := runtime.Wallet(t.Context(), a, nil, 20)
 	require.NoError(t, err)
 	require.True(t, adminWallet.HistoryAvailable)

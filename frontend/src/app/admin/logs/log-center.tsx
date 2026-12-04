@@ -5,10 +5,10 @@ import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useState } from "react";
 import { Search, Link2, Download, RefreshCw } from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
+import dynamic from "next/dynamic";
 import { EventList } from "./event-list";
 import { Investigation, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
-import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,6 +28,14 @@ import {
 import { useInsightRead } from "@/components/insights/use-insight-read";
 import { displayStage, formatTime, outcomes, sources, states } from "./labels";
 import "./log-center.css";
+
+const LogAnalysis = dynamic(() =>
+  import("./log-analysis").then((m) => m.LogAnalysis),
+);
+
+const CollectionCoverage = dynamic(() =>
+  import("./log-analysis").then((m) => m.CollectionCoverage),
+);
 
 type Q = Record<string, string>;
 const fields = [
@@ -128,6 +136,13 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
     if (!data) return;
     open({ ...queryAt({}, data), lookup: id });
   }
+  function showEvents(field: "service" | "outcome", value: string) {
+    if (!data) return;
+    const query = queryAt(q, data);
+    delete query.cursor;
+    open({ ...query, [field]: value });
+    setTab("events");
+  }
   function share() {
     if (!data) return;
     const fixed = queryAt(q, data);
@@ -184,8 +199,7 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
-        <AdminHeaderTitle title="日志服务中心" />
-        <h1 className="sr-only">日志服务中心</h1>
+        <h1 className="text-lg font-semibold">日志服务中心</h1>
         <PageActionToolbar label="日志服务工具栏">
           <PageToolPanel label="日志定位" icon={Search}>
             {(close) => (
@@ -361,7 +375,17 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                       )}
                     </TabsList>
                   </HeaderNavigation>
-                  <TabsContent value="issues">
+                  <TabsContent value="issues" className="flex flex-col gap-4">
+                    {data.analysis && (
+                      <LogAnalysis
+                        page={data}
+                        analysis={data.analysis}
+                        coverage={coverage}
+                        outcomeFilter={q.outcome}
+                        onEvents={showEvents}
+                        onCoverage={() => setTab("sources")}
+                      />
+                    )}
                     {data.slow &&
                       (data.slow.comparison ? (
                         <SampleComparison
@@ -456,6 +480,16 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                     )}
                   </TabsContent>
                   <TabsContent value="events">
+                    {data.role === "auditor" && data.analysis && (
+                      <LogAnalysis
+                        page={data}
+                        analysis={data.analysis}
+                        coverage={coverage}
+                        outcomeFilter={q.outcome}
+                        onEvents={showEvents}
+                        onCoverage={() => setTab("sources")}
+                      />
+                    )}
                     <PageActionToolbar label="实时日志操作">
                       {data.role !== "support" && (
                         <Button
@@ -544,12 +578,15 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
                       )}
                     </div>
                   </TabsContent>
-                  <TabsContent value="sources">
+                  <TabsContent value="sources" className="grid min-w-0 gap-4">
+                    {coverage.length > 0 && (
+                      <CollectionCoverage coverage={coverage} />
+                    )}
                     <p className="lc-meta">
                       最近 7 天可查。Web
                       和后端请求在持久确认前使用有界缓冲，进程中断可能留下缺口。业务回执可在保留期内重放。
                     </p>
-                    {data.sources.map((src) => (
+                    {coverage.map((src) => (
                       <div className="lc-source" key={src.service}>
                         <strong>{sources[src.service]}</strong>
                         <Badge variant="outline">{states[src.status]}</Badge>

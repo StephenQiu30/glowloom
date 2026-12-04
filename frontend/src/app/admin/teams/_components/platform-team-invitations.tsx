@@ -75,12 +75,7 @@ export function PlatformTeamInvitations({
         <SelectTrigger aria-label="平台团队邀请状态" className="max-w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-        >
+        <SelectContent>
           <SelectGroup>
             <SelectItem value="all">全部邀请状态</SelectItem>
             {["pending", "accepted", "declined", "revoked", "expired"].map(

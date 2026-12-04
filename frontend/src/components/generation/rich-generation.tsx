@@ -2428,12 +2428,7 @@ function EditorWorkspace({
                 >
                   <SelectValue placeholder={"请选择模型"} />
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {models
                       .filter((m) => modelAvailableForMode(m, draft.mode))
@@ -2475,12 +2470,7 @@ function EditorWorkspace({
                     {draft.mode ? creationModeLabel(draft.mode) : undefined}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {availableModelModes(model).map((m) => (
                       <SelectItem key={m} value={m}>

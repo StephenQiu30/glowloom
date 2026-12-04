@@ -18,6 +18,7 @@ import {
   DropdownMenuItem,
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Button } from "@/components/ui/button";
 import { ListPagination } from "@/components/layout/list-pagination";
 import type { PageSize } from "@/lib/pagination";
@@ -233,24 +234,24 @@ export function ProjectList({
           </>
         ) : (
           <>
-            {(
-              [
-                ["active", "画布"],
-                ["archived", "已归档"],
-                ["deleted", "回收站"],
-              ] as const
-            ).map(([value, label]) => (
-              <Button
-                key={value}
-                variant={filter === value ? "secondary" : "ghost"}
-                size="sm"
-                data-size="toolbar"
-                aria-pressed={filter === value}
-                onClick={() => onFilterChange?.(value)}
-              >
-                {label}
-              </Button>
-            ))}
+            <ToggleGroup
+              type="single"
+              size="sm"
+              aria-label="画布状态"
+              value={filter}
+              onValueChange={(value) => {
+                if (
+                  value === "active" ||
+                  value === "archived" ||
+                  value === "deleted"
+                )
+                  onFilterChange?.(value);
+              }}
+            >
+              <ToggleGroupItem value="active">画布</ToggleGroupItem>
+              <ToggleGroupItem value="archived">已归档</ToggleGroupItem>
+              <ToggleGroupItem value="deleted">回收站</ToggleGroupItem>
+            </ToggleGroup>
             <Select
               value={sort}
               onValueChange={(value) =>
@@ -264,12 +265,7 @@ export function ProjectList({
               >
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent
-                position="popper"
-                align="start"
-                sideOffset={4}
-                collisionPadding={8}
-              >
+              <SelectContent>
                 <SelectGroup>
                   <SelectItem value="recent_content">最近修改</SelectItem>
                   <SelectItem value="metadata">项目更新</SelectItem>

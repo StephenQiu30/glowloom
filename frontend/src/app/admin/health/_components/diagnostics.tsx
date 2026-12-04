@@ -1,4 +1,5 @@
 "use client";
+import dynamic from "next/dynamic";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { SelectionToolbar } from "@/components/governance/admin-layout";
 import { usePageSelection } from "@/components/governance/use-page-selection";
@@ -55,6 +56,9 @@ import {
   timestamp,
   statusName,
 } from "@/components/insights/contracts";
+const ReportBars = dynamic(() =>
+  import("@/components/insights/report-charts").then((m) => m.ReportBars),
+);
 const fields: FilterField[] = [
   ...dateFields,
   {
@@ -117,6 +121,14 @@ function Overview({
             />
           </div>
           <Panel title="后端 HTTP 请求结果">
+            <ReportBars
+              rows={[
+                { key: "4xx", label: "HTTP 4xx", current: d.client_errors },
+                { key: "5xx", label: "HTTP 5xx", current: d.server_errors },
+              ]}
+              config={{ current: { label: "请求数", color: "var(--chart-2)" } }}
+            />
+
             <dl className="grid grid-cols-2 gap-4">
               <dt>HTTP 5xx</dt>
               <dd>{numberValue(d.server_errors)}</dd>

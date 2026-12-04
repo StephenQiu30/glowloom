@@ -34,13 +34,7 @@ export function NotificationSelect({
         <SelectTrigger id={id} className="w-full">
           <SelectValue placeholder={placeholder} />
         </SelectTrigger>
-        <SelectContent
-          position="popper"
-          align="start"
-          sideOffset={4}
-          collisionPadding={8}
-          className="max-md:[&_[data-slot=select-item]]:min-h-11"
-        >
+        <SelectContent className="max-md:[&_[data-slot=select-item]]:min-h-11">
           <SelectGroup>
             {options.map(([key, name]) => (
               <SelectItem key={key} value={key}>

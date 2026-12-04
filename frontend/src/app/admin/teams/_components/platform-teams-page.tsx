@@ -468,12 +468,7 @@ function TeamAdministration() {
                     >
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent
-                      position="popper"
-                      align="start"
-                      sideOffset={4}
-                      collisionPadding={8}
-                    >
+                    <SelectContent>
                       <SelectGroup>
                         <SelectItem value="all">全部状态</SelectItem>
                         {Object.entries(statusLabels).map(([k, v]) => (
@@ -560,12 +555,7 @@ function TeamAdministration() {
                         >
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent
-                          position="popper"
-                          align="start"
-                          sideOffset={4}
-                          collisionPadding={8}
-                        >
+                        <SelectContent>
                           <SelectGroup>
                             <SelectItem value="all">全部治理状态</SelectItem>
                             <SelectItem value="true">待接管</SelectItem>
@@ -870,12 +860,7 @@ function TeamAdministration() {
                       >
                         <SelectValue />
                       </SelectTrigger>
-                      <SelectContent
-                        position="popper"
-                        align="start"
-                        sideOffset={4}
-                        collisionPadding={8}
-                      >
+                      <SelectContent>
                         <SelectGroup>
                           <SelectItem value="member">普通成员</SelectItem>
                           <SelectItem value="team_admin">团队管理员</SelectItem>

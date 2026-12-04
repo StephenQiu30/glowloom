@@ -2,7 +2,6 @@
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useState } from "react";
-import Link from "next/link";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -45,11 +44,7 @@ import {
   downloadDataCenterExport,
 } from "@/api/dataCenter";
 import { useInsightRead } from "@/components/insights/use-insight-read";
-import {
-  Loading,
-  Panel,
-  useInsightIdentity,
-} from "@/components/insights/shared";
+import { Loading, useInsightIdentity } from "@/components/insights/shared";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
@@ -66,9 +61,9 @@ import {
   Performance,
   Adoption,
   Outcomes,
+  Operations,
   Catalog,
   Receipts,
-  Table,
   labels,
   type Report,
   type Href,
@@ -424,37 +419,6 @@ function Snapshot({ report }: { report: Report }) {
         </dl>
       </PopoverContent>
     </Popover>
-  );
-}
-function Operations({ r, href }: { r: Report; href: Href }) {
-  return (
-    <Panel title="运营与治理">
-      <Table
-        heads={["业务对象", "本期凭据", "明细"]}
-        rows={(r.catalog ?? [])
-          .filter((d) =>
-            ["通知与治理", "创作与执行", "用户与组织", "项目与画布"].includes(
-              d.domain ?? "",
-            ),
-          )
-          .map((d) => [
-            d.name,
-            d.count,
-            <Link
-              key="records"
-              href={href({
-                metric: d.kind,
-                drill: 1,
-                page: 0,
-                group: undefined,
-                day: undefined,
-              })}
-            >
-              查看明细
-            </Link>,
-          ])}
-      />
-    </Panel>
   );
 }
 export function DataCenter({

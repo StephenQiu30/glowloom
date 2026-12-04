@@ -2301,6 +2301,7 @@ it("对话视频在当前模型的全能参考与首帧间切换，只显示发�
   );
   const trigger = await screen.findByRole("combobox", { name: "视频参考模式" });
   expect(trigger.textContent).toContain("全能参考");
+  await waitFor(() => expect(trigger.hasAttribute("disabled")).toBe(false));
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: "首帧" }));
   expect(await screen.findByRole("button", { name: "首帧" })).toBeTruthy();

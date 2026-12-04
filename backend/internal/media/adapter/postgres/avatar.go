@@ -98,10 +98,19 @@ func (s *AvatarAccess) Validate(ctx context.Context, actor, id uuid.UUID) error 
 	return err
 }
 
+// ReadOwnedAvatar restricts a shared profile preview to the normalized asset of its owner.
+func (s *AvatarAccess) ReadOwnedAvatar(ctx context.Context, owner, id uuid.UUID) (domain.ObjectRef, error) {
+	tx := s.db.WithContext(ctx)
+	return avatarObjectRef(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id = ?", owner))
+}
+
 // ReadBoundAvatar returns a normalized avatar location selected by an authorized binding.
 func (s *AvatarAccess) ReadBoundAvatar(ctx context.Context, id uuid.UUID) (domain.ObjectRef, error) {
 	tx := s.db.WithContext(ctx)
-	row, err := readEligibleAvatar(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id IS NOT NULL"))
+	return avatarObjectRef(tx, eligibleAvatarQuery(tx, id).Where("personal_actor_id IS NOT NULL"))
+}
+func avatarObjectRef(tx, query *gorm.DB) (domain.ObjectRef, error) {
+	row, err := readEligibleAvatar(tx, query)
 	if err != nil {
 		return domain.ObjectRef{}, err
 	}

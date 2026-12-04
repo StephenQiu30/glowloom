@@ -108,12 +108,7 @@ export function CanvasConnectionDialog({
                 <SelectTrigger aria-label="输入用途">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {validOptions.map(([value, label]) => (
                       <SelectItem key={value} value={value}>
@@ -130,12 +125,7 @@ export function CanvasConnectionDialog({
                 <SelectTrigger aria-label="使用内容">
                   <SelectValue placeholder="选择内容" />
                 </SelectTrigger>
-                <SelectContent
-                  position="popper"
-                  align="start"
-                  sideOffset={4}
-                  collisionPadding={8}
-                >
+                <SelectContent>
                   <SelectGroup>
                     {manualText && (
                       <SelectItem value="text">当前节点内容</SelectItem>
@@ -167,12 +157,7 @@ export function CanvasConnectionDialog({
                   <SelectTrigger aria-label="结果范围">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent
-                    position="popper"
-                    align="start"
-                    sideOffset={4}
-                    collisionPadding={8}
-                  >
+                  <SelectContent>
                     <SelectGroup>
                       <SelectItem value="ITEM">指定结果</SelectItem>
                       <SelectItem value="ALL">全部结果</SelectItem>

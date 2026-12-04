@@ -499,12 +499,7 @@ export function UnifiedSubjectEditor({
                     >
                       <SelectValue placeholder="选择类型" />
                     </SelectTrigger>
-                    <SelectContent
-                      position="popper"
-                      align="start"
-                      sideOffset={4}
-                      collisionPadding={8}
-                    >
+                    <SelectContent>
                       <SelectGroup>
                         <SelectItem value="unset">选择类型</SelectItem>
                         {subjectTypes.map((type) => (
