@@ -16,6 +16,8 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func TestStorageWorkReadinessRequiresExplicitRouteAndReadPrivilege(t *testing.T) {
@@ -82,7 +84,7 @@ func storageSchemaFixture(t *testing.T) *gorm.DB {
 	t.Cleanup(func() { _ = conn.Close() })
 	tx := conn.DB.Begin()
 	t.Cleanup(func() { _ = tx.Rollback().Error })
-	schema, err := os.ReadFile(filepath.Join("..", "..", "db", "schema.sql"))
+	schema, err := schemafixture.Read(filepath.Join("..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

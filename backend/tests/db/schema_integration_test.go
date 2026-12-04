@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 // The supplied database must be empty. Every probe rolls back its own changes.
@@ -30,7 +31,7 @@ func TestSchemaInitializesEmptyDatabaseAndRejectsReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := os.ReadFile(filepath.Join("..", "..", "db", "schema.sql"))
+	schema, err := schemafixture.Read(filepath.Join("..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

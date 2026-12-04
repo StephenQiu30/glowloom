@@ -2,14 +2,15 @@ package db_test
 
 import (
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func TestSchemaDoesNotScheduleRetiredRuntimeDDL(t *testing.T) {
-	schema, err := os.ReadFile(filepath.Join("..", "..", "db", "schema.sql"))
+	schema, err := schemafixture.Read(filepath.Join("..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,13 +19,20 @@ func TestSchemaDoesNotScheduleRetiredRuntimeDDL(t *testing.T) {
 	}
 }
 
-func TestBackendSQLHasCanonicalSchemaAndPresetData(t *testing.T) {
+func TestBackendSQLHasCanonicalSchemaModulesAndPresetData(t *testing.T) {
 	backend := filepath.Join("..", "..")
 	allowed := map[string]bool{
 		filepath.Join(backend, "db", "schema.sql"): false,
 		filepath.Join(backend, "db", "data.sql"):   false,
 	}
-	err := filepath.WalkDir(backend, func(path string, entry fs.DirEntry, err error) error {
+	modules, err := schemafixture.Modules(filepath.Join(backend, "db", "schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, module := range modules {
+		allowed[filepath.Join(backend, "db", module)] = false
+	}
+	err = filepath.WalkDir(backend, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -32,7 +40,7 @@ func TestBackendSQLHasCanonicalSchemaAndPresetData(t *testing.T) {
 			return nil
 		}
 		if _, ok := allowed[path]; !ok {
-			t.Errorf("unexpected SQL file %s; expected schema.sql or data.sql", path)
+			t.Errorf("unexpected SQL file %s; expected schema.sql, a declared schema module, or data.sql", path)
 		} else {
 			allowed[path] = entry.Type().IsRegular()
 		}

@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 // Source checks never execute DDL or depend on an existing business database.
@@ -168,7 +169,7 @@ func TestSessionRevocationRuntimePrivileges(t *testing.T) {
 
 func sessionRevocationSchema(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile("../../db/schema.sql")
+	data, err := schemafixture.Read("../../db/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

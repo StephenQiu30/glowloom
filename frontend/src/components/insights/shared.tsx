@@ -107,15 +107,52 @@ export function Notice({
     </Alert>
   );
 }
-export function Loading() {
+export function Loading({
+  variant = "dashboard",
+}: {
+  variant?: "dashboard" | "table";
+}) {
   return (
-    <div aria-label="正在读取" aria-busy="true" className="flex flex-col gap-5">
-      <div className="insights-metrics">
-        {[0, 1, 2, 3].map((n) => (
-          <Skeleton key={n} className="h-32" />
-        ))}
-      </div>
-      <Skeleton className="h-72" />
+    <div role="status" className="grid min-w-0 gap-4">
+      <span className="sr-only">正在读取</span>
+      {variant === "table" ? (
+        <div aria-hidden="true" className="divide-y rounded-lg border">
+          <Skeleton className="h-8 rounded-b-none" />
+          {Array.from({ length: 5 }, (_, n) => (
+            <div
+              key={n}
+              className="grid grid-cols-[1fr_2fr_1fr] items-center gap-4 px-3 py-3"
+            >
+              <Skeleton className="h-3 w-3/4" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="ml-auto h-3 w-1/2" />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            {[0, 1, 2, 3].map((n) => (
+              <Card key={n} size="sm">
+                <CardHeader>
+                  <Skeleton className="h-3 w-20 max-w-full" />
+                </CardHeader>
+                <CardContent>
+                  <Skeleton className="h-7 w-14 max-w-full" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+          <Card>
+            <CardHeader>
+              <Skeleton className="h-4 w-28" />
+            </CardHeader>
+            <CardContent>
+              <Skeleton className="h-52" />
+            </CardContent>
+          </Card>
+        </>
+      )}
     </div>
   );
 }

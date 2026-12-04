@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useState } from "react";
@@ -37,7 +38,11 @@ import {
   downloadDataCenterExport,
 } from "@/api/dataCenter";
 import { useInsightRead } from "@/components/insights/use-insight-read";
-import { Loading, useInsightIdentity } from "@/components/insights/shared";
+import {
+  Loading,
+  Panel,
+  useInsightIdentity,
+} from "@/components/insights/shared";
 import { HeaderLinks } from "@/components/layout/header-navigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { Button } from "@/components/ui/button";
@@ -57,7 +62,7 @@ import {
 } from "./report-tables";
 import { CreditsAnalyticsPanel } from "./credits-panel";
 import { ApiCallsAnalyticsPanel } from "./api-calls-panel";
-import { TasksAnalyticsPanel } from "./tasks-panel";
+import { OutputMetrics, TasksAnalyticsPanel } from "./tasks-panel";
 import { useOptionalSession } from "@/components/auth/session";
 import "./data-center.css";
 
@@ -537,7 +542,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
   );
   return (
     <PageLayout screen="platform/analytics" hideSearch>
-      <div className="flex min-w-0 flex-col gap-4">
+      <div className="dc-analysis-content flex min-w-0 flex-col gap-4">
         <HeaderLinks
           label="数据分析中心视图"
           active={activeView}
@@ -592,7 +597,9 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
         ) : activeView === "api" ? (
           <ApiCallsAnalyticsPanel actorID={actorID} />
         ) : read.pending ? (
-          <Loading />
+          <Loading
+            variant={activeView === "catalog" || drill ? "table" : "dashboard"}
+          />
         ) : !r ? (
           <Alert variant="destructive">
             <AlertTitle>{read.data?.error || "未能读取数据。"}</AlertTitle>
@@ -631,9 +638,21 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
             ) : activeView === "catalog" ? (
               <Catalog r={r} href={href} />
             ) : activeView === "tasks" ? (
-              <TasksAnalyticsPanel actorID={actorID} report={r} href={href} />
+              <TasksAnalyticsPanel report={r} href={href} />
             ) : activeView === "overview" ? (
               <div className="grid min-w-0 gap-4">
+                {r.execution && (
+                  <Panel
+                    title="有效创作产出"
+                    actions={
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={href({}, "tasks")}>任务执行</Link>
+                      </Button>
+                    }
+                  >
+                    <OutputMetrics stats={r.execution} />
+                  </Panel>
+                )}
                 <Overview r={r} href={href} />
                 <ApiCallsAnalyticsPanel
                   actorID={actorID}

@@ -27,6 +27,12 @@ export const originName: Record<string, string> = {
   batch: "批量",
   system: "系统",
 };
+export const outputKindName: Record<string, string> = {
+  image: "图片",
+  video: "视频",
+  text: "文本",
+  audio: "音频",
+};
 export const statusName: Record<string, string> = {
   succeeded: "成功",
   completed: "完成",

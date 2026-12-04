@@ -31,3 +31,7 @@
   display: block;
   color: var(--muted-foreground);
 }
+
+.dc-analysis-content [data-slot="card"] {
+  box-shadow: none;
+}

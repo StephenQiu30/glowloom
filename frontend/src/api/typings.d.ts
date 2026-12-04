@@ -1490,6 +1490,14 @@ declare namespace API {
     time_field?: string;
   };
 
+  type DataCenterExecutionStats = {
+    output_trend?: DataCenterOutputDay[];
+    outputs?: DataCenterBreakdown[];
+    skill_calls?: DataCenterBreakdown[];
+    skill_total?: DataCenterPair;
+    skill_trend?: DataCenterBucket[];
+  };
+
   type DataCenterExportFile = {
     count?: number;
     csv?: string;
@@ -1535,6 +1543,14 @@ declare namespace API {
     verified?: number;
   };
 
+  type DataCenterOutputDay = {
+    audio?: number;
+    day?: string;
+    image?: number;
+    text?: number;
+    video?: number;
+  };
+
   type DataCenterPair = {
     current?: number;
     current_base?: number;
@@ -1565,6 +1581,7 @@ declare namespace API {
     costs?: DataCenterMoney[];
     criteria?: DataCenterCriteria;
     environment?: string;
+    execution?: DataCenterExecutionStats;
     funnel?: DataCenterStep[];
     generation?: number;
     groups?: DataCenterBreakdown[];

@@ -226,8 +226,27 @@ type Adoption struct {
 	Adopted   int `json:"adopted"`
 	Observing int `json:"observing"`
 } // @name DataCenterAdoption
+// OutputDay counts verified creations in a report bucket by media type.
+type OutputDay struct {
+	Day   string `json:"day"`
+	Image int    `json:"image"`
+	Video int    `json:"video"`
+	Text  int    `json:"text"`
+	Audio int    `json:"audio"`
+} // @name DataCenterOutputDay
+
+// ExecutionStats measures delivered creations and observed Skill use in the same snapshot.
+type ExecutionStats struct {
+	Outputs     []Breakdown `json:"outputs"`
+	OutputTrend []OutputDay `json:"output_trend"`
+	SkillCalls  []Breakdown `json:"skill_calls"`
+	SkillTotal  Pair        `json:"skill_total"`
+	SkillTrend  []Bucket    `json:"skill_trend"`
+} // @name DataCenterExecutionStats
+
 // Report is a permission-scoped read of one immutable publication.
 type Report struct {
+	Execution     *ExecutionStats `json:"execution,omitempty"`
 	Adoption      Adoption        `json:"adoption"`
 	PriorAdoption Adoption        `json:"prior_adoption"`
 	Outcomes      map[string]Pair `json:"outcomes,omitempty"`

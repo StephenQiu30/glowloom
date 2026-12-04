@@ -1,15 +1,16 @@
 package db_test
 
 import (
-	"os"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 // This static review gate never executes DDL against the connected business DB.
 func TestSessionV2RepositorySchema(t *testing.T) {
-	data, err := os.ReadFile("../../db/schema.sql")
+	data, err := schemafixture.Read("../../db/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -521,3 +521,11 @@ export async function setAgentSkillEnabled(
     },
   );
 }
+
+/** 列出已发布的公开技能 GET /api/skills/catalog */
+export async function listExploreSkills(options?: RequestOptions) {
+  return request<API.SkillVersion[]>("/api/skills/catalog", {
+    method: "GET",
+    ...(options || {}),
+  });
+}

@@ -177,7 +177,7 @@ func (s *Store) AdmitRun(ctx context.Context, in domain.Admission) error {
 		}
 		for _, pin := range in.SkillPins {
 			var count int64
-			if err := tx.Raw(`SELECT count(*) FROM agent_business.skill_version WHERE skill_id=? AND version=? AND resource_hash=? AND owner_actor_id=? AND org_id=? AND scope_id=? AND enabled`, pin.SkillID, pin.Version, pin.ResourceHash, in.Scope.ActorID, in.Scope.OrgID, in.Scope.ScopeID).Scan(&count).Error; err != nil {
+			if err := privateSkillVersions(tx, in.Scope.ActorID, in.Scope.OrgID, in.Scope.ScopeID).Where("skill_id = ? AND version = ? AND resource_hash = ? AND enabled", pin.SkillID, pin.Version, pin.ResourceHash).Count(&count).Error; err != nil {
 				return err
 			}
 			if count != 1 {

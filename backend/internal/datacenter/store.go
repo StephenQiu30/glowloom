@@ -79,7 +79,9 @@ func (s Store) access(tx *gorm.DB, actor identity.Principal, f Criteria) (Author
 		return Authority{}, e
 	}
 	var grants []Authority
-	if e := tx.Raw("SELECT organization_id::text AS organization,scope_id::text AS scope,project_id::text AS project,details,finance,exportable FROM data_center.permissions(?) ORDER BY scope_id NULLS FIRST,project_id NULLS FIRST", actor.ID).Scan(&grants).Error; e != nil {
+	if e := tx.Table("data_center.permissions(?)", actor.ID).
+		Select("organization_id::text AS organization, scope_id::text AS scope, project_id::text AS project, details, finance, exportable").
+		Order("scope_id NULLS FIRST, project_id NULLS FIRST").Find(&grants).Error; e != nil {
 		return Authority{}, e
 	}
 	a := Authority{Organization: f.Organization, Scope: f.Scope, Project: f.Project, Details: admin}
@@ -194,7 +196,7 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 	}
 	out = Report{ServerTime: s.Clock(), Generation: pub.ID, Version: pub.MetricVersion, AsOf: pub.AsOf, Environment: s.Environment, Criteria: f, Authority: a, PriorFrom: p.previous, PriorTo: p.priorEnd, Page: page}
 	base := func() *gorm.DB {
-		b := tx.Table("data_center.fact").Where("since<=? AND (until IS NULL OR until>?)", pub.ID, pub.ID)
+		b := tx.Table("data_center.fact").Where("since<=? AND (until IS NULL OR until>?) AND kind<>'execution_coverage'", pub.ID, pub.ID)
 		if a.Organization != "" {
 			b = b.Where("organization_id=?", a.Organization)
 		}
@@ -258,6 +260,16 @@ func (s Store) read(tx *gorm.DB, actor identity.Principal, q url.Values, full bo
 	}
 	summarize(&out, p, facts, first, full)
 	if a.Details {
+		var marker struct{ Key string }
+		result := tx.Table("data_center.fact").Select("key").
+			Where("kind = ? AND key = ? AND since <= ? AND (until IS NULL OR until > ?)", "execution_coverage", "v1", pub.ID, pub.ID).
+			Limit(1).Find(&marker)
+		if result.Error != nil {
+			return out, result.Error
+		}
+		if result.RowsAffected == 0 {
+			out.Execution = nil
+		}
 		var history []struct {
 			Kind     string
 			Earliest time.Time

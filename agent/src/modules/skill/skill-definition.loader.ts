@@ -301,6 +301,7 @@ const readSkillFileInputSchema = z.object({
 
 export function createSkillTools(
   skills: SkillWorkspaceHandle,
+  onActivated?: (name: string) => Promise<void>,
 ): Record<string, unknown> {
   return {
     skill_activate: {
@@ -321,6 +322,7 @@ export function createSkillTools(
         if (!found) {
           return { isError: true, error: `Unknown Skill: ${name}` };
         }
+        await onActivated?.(found.name);
         return {
           name: found.name,
           description: found.description,

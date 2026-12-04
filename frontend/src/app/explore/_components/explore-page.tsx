@@ -16,6 +16,7 @@ import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { exploreCategories, featuredCategory } from "./explore-categories";
 import styles from "./explore.module.css";
+import { ExploreSkillCatalog } from "./skill-catalog";
 import { ReferenceCover } from "@/components/inspiration/reference-cover";
 import { OverflowNavigation } from "@/components/layout/overflow-navigation";
 
@@ -49,7 +50,7 @@ export function ExplorePage({
     featuredCategory;
   const scene = category.scenes.find((item) => item.id === selection.scene);
   const isFeatured = category.id === featuredCategory.id;
-  const sceneLabel = category.kind === "skill" ? "技能分类" : "作品场景";
+  const sceneLabel = "作品场景";
   const examples = isFeatured
     ? getExploreReferenceExamples()
     : scene
@@ -60,24 +61,27 @@ export function ExplorePage({
     : category.scenes
         .map(({ id }) => getExploreReferenceExamples(id)[0])
         .find(Boolean);
-  const content = examples.length ? (
-    <ExploreReferenceExamples items={examples} />
-  ) : (
-    <ContentState
-      title={`${category.kind === "skill" ? "技能" : category.kind === "activity" ? "活动" : "作品"}尚未开放`}
-      actions={
-        <Button
-          variant="secondary"
-          onClick={() => {
-            showSelection({ category: featuredCategory.id, scene: "" });
-            featuredTab.current?.focus();
-          }}
-        >
-          浏览精选
-        </Button>
-      }
-    />
-  );
+  const content =
+    category.kind === "skill" ? (
+      <ExploreSkillCatalog />
+    ) : examples.length ? (
+      <ExploreReferenceExamples items={examples} />
+    ) : (
+      <ContentState
+        title={`${category.kind === "activity" ? "活动" : "作品"}尚未开放`}
+        actions={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              showSelection({ category: featuredCategory.id, scene: "" });
+              featuredTab.current?.focus();
+            }}
+          >
+            浏览精选
+          </Button>
+        }
+      />
+    );
 
   return (
     <PageLayout

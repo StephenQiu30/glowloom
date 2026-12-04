@@ -3,16 +3,25 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path"
 	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	skill "github.com/StephenQiu30/glowloom-server/backend/internal/skill/domain"
 )
+
+const skillVersionTable = "agent_business.skill_version"
+const privateSkillProjection = "skill_id, name, version, description, resource_hash, enabled"
+
+func privateSkillVersions(db *gorm.DB, actorID, orgID, scopeID uuid.UUID) *gorm.DB {
+	return db.Table(skillVersionTable).Where("owner_actor_id = ? AND org_id = ? AND scope_id = ?", actorID, orgID, scopeID)
+}
 
 func validResource(p string) bool {
 	return p != "" && p != "." && !strings.ContainsAny(p, "\\\x00") && !strings.HasPrefix(p, "/") && path.Clean(p) == p && p != ".." && !strings.HasPrefix(p, "../")
@@ -55,7 +64,7 @@ func (s *Store) InstallSkill(ctx context.Context, actor identity.Principal, pid 
 		}
 		if in.SkillID != nil {
 			var count int64
-			if err := tx.Raw(`SELECT count(*) FROM agent_business.skill_version WHERE skill_id=? AND owner_actor_id=? AND org_id=? AND scope_id=?`, id, actor.ID, actor.OrgID, actor.ScopeID).Scan(&count).Error; err != nil {
+			if err := privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Where("skill_id = ?", id).Count(&count).Error; err != nil {
 				return err
 			}
 			if count == 0 {
@@ -74,7 +83,7 @@ func (s *Store) InstallSkill(ctx context.Context, actor identity.Principal, pid 
 			ResourceHash, Version string
 			Enabled               bool
 		}
-		q := tx.Raw(`SELECT skill_id,resource_hash,version,enabled FROM agent_business.skill_version WHERE owner_actor_id=? AND org_id=? AND scope_id=? AND request_id=?`, actor.ID, actor.OrgID, actor.ScopeID, in.RequestID).Scan(&row)
+		q := privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Select("skill_id, resource_hash, version, enabled").Where("request_id = ?", in.RequestID).Find(&row)
 		if q.Error != nil {
 			return q.Error
 		}
@@ -94,7 +103,7 @@ func (s *Store) ListSkills(ctx context.Context, actor identity.Principal, pid uu
 		if err := s.request(tx, actor, pid, false); err != nil {
 			return err
 		}
-		return tx.Raw(`SELECT skill_id,name,version,description,resource_hash,enabled FROM agent_business.skill_version WHERE owner_actor_id=? AND org_id=? AND scope_id=? ORDER BY name,version,skill_id LIMIT 200`, actor.ID, actor.OrgID, actor.ScopeID).Scan(&out).Error
+		return privateSkillVersions(tx, actor.ID, actor.OrgID, actor.ScopeID).Select(privateSkillProjection).Order("name, version, skill_id").Limit(200).Find(&out).Error
 	})
 	return out, err
 }
@@ -112,7 +121,7 @@ func (s *Store) DiscoverSkills(ctx context.Context, g domain.Grant) ([]domain.Sk
 			return err
 		}
 		scope := trusted.Scope
-		return tx.Raw(`SELECT skill_id,name,version,description,resource_hash,enabled FROM agent_business.skill_version WHERE owner_actor_id=? AND org_id=? AND scope_id=? AND enabled ORDER BY name,version,skill_id LIMIT 200`, scope.ActorID, scope.OrgID, scope.ScopeID).Scan(&out).Error
+		return privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).Select(privateSkillProjection).Where("enabled").Order("name, version, skill_id").Limit(200).Find(&out).Error
 	})
 	return out, err
 }
@@ -168,12 +177,15 @@ func (s *Store) ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, ver
 			Resources                                      []byte
 			Enabled                                        bool
 		}
-		q := tx.Raw(`SELECT * FROM agent_business.skill_version WHERE skill_id=? AND version=? AND owner_actor_id=? AND org_id=? AND scope_id=? AND enabled FOR SHARE`, id, version, scope.ActorID, scope.OrgID, scope.ScopeID).Scan(&row)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected != 1 {
+		err = privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).
+			Select(privateSkillProjection+", body, resources").
+			Where("skill_id = ? AND version = ? AND enabled", id, version).
+			Clauses(clause.Locking{Strength: "SHARE"}).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.ErrNotFound
+		}
+		if err != nil {
+			return err
 		}
 		if row.ResourceHash != hash {
 			return domain.ErrConflict
@@ -204,19 +216,22 @@ func (s *Store) ReadSkill(ctx context.Context, g domain.Grant, id uuid.UUID, ver
 func validatePins(tx *gorm.DB, scope domain.Scope, pins []domain.SkillPin) error {
 	for _, pin := range pins {
 		var row struct{ SkillID uuid.UUID }
-		q := tx.Raw(`SELECT skill_id FROM agent_business.skill_version WHERE skill_id=? AND version=? AND resource_hash=? AND owner_actor_id=? AND org_id=? AND scope_id=? AND enabled FOR SHARE`, pin.SkillID, pin.Version, pin.ResourceHash, scope.ActorID, scope.OrgID, scope.ScopeID).Scan(&row)
-		if q.Error != nil {
-			return q.Error
-		}
-		if q.RowsAffected != 1 {
+		err := privateSkillVersions(tx, scope.ActorID, scope.OrgID, scope.ScopeID).
+			Select("skill_id").
+			Where("skill_id = ? AND version = ? AND resource_hash = ? AND enabled", pin.SkillID, pin.Version, pin.ResourceHash).
+			Clauses(clause.Locking{Strength: "SHARE"}).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return domain.ErrBlocked
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// ListPublishedCatalogSkills returns enabled, non-revoked builtin, marketplace,
-// and project-scoped Skill versions with full body/resources for AgentBusiness gRPC discovery.
+// ListPublishedCatalogSkills returns the current published version of each available Skill.
+// Full package contents are reserved for the authenticated AgentBusiness service.
 func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.UUID, entry string) ([]domain.PublishedSkillRecord, error) {
 	type rawRow struct {
 		SkillID      uuid.UUID
@@ -230,51 +245,30 @@ func (s *Store) ListPublishedCatalogSkills(ctx context.Context, projectID uuid.U
 		Resources    []byte
 		Metadata     []byte
 	}
-	var rows []rawRow
-	var err error
+	db := s.db.WithContext(ctx)
+	public := db.Session(&gorm.Session{NewDB: true}).
+		Where("source_kind IN ? AND project_id IS NULL", []string{"builtin", "marketplace"})
 	if projectID != uuid.Nil {
-		err = s.db.WithContext(ctx).Raw(`
-			SELECT skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata
-			FROM agent_business.skill_version
-			WHERE enabled = true
-			  AND revoked_at IS NULL
-			  AND (source_kind IN ('builtin', 'marketplace') OR project_id = ?)
-			ORDER BY name, version DESC, skill_id
-			LIMIT 200
-		`, projectID).Scan(&rows).Error
-	} else {
-		err = s.db.WithContext(ctx).Raw(`
-			SELECT skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata
-			FROM agent_business.skill_version
-			WHERE enabled = true
-			  AND revoked_at IS NULL
-			  AND source_kind IN ('builtin', 'marketplace')
-			ORDER BY name, version DESC, skill_id
-			LIMIT 200
-		`).Scan(&rows).Error
+		public = public.Or("source_kind = ? AND project_id = ?", "project", projectID)
 	}
-	if err != nil {
+	query := db.Table(skillVersionTable).
+		Select("DISTINCT ON (name) skill_id, name, version, description, resource_hash, source_kind, enabled, body, resources, metadata").
+		Where("enabled AND published_at IS NOT NULL AND revoked_at IS NULL").
+		Where(public)
+	if entry != "" {
+		entries, err := json.Marshal([]string{entry})
+		if err != nil {
+			return nil, err
+		}
+		query = query.Where("(metadata->'entries' IS NULL OR metadata->'entries' = '[]'::jsonb OR metadata->'entries' @> ?::jsonb)", string(entries))
+	}
+	var rows []rawRow
+	if err := query.Order("name, (source_kind = 'project') DESC, published_at DESC, version DESC, skill_id").
+		Limit(200).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]domain.PublishedSkillRecord, 0, len(rows))
 	for _, row := range rows {
-		if entry != "" && len(row.Metadata) > 0 {
-			var meta struct {
-				Entries []string `json:"entries"`
-			}
-			if json.Unmarshal(row.Metadata, &meta) == nil && len(meta.Entries) > 0 {
-				matched := false
-				for _, e := range meta.Entries {
-					if e == entry {
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					continue
-				}
-			}
-		}
 		var resources map[string][]byte
 		if len(row.Resources) > 0 {
 			_ = json.Unmarshal(row.Resources, &resources)
@@ -303,7 +297,7 @@ func ValidatePinnedSkills(tx *gorm.DB, run uuid.UUID, scope domain.Scope) error 
 		return err
 	}
 	var row struct{ SkillPins []byte }
-	q := tx.Raw(`SELECT skill_pins FROM agent_business.run_authorization WHERE root_run_id=? AND scope=?::jsonb`, run, string(raw)).Scan(&row)
+	q := tx.Table("agent_business.run_authorization").Select("skill_pins").Where("root_run_id = ? AND scope = ?::jsonb", run, string(raw)).Find(&row)
 	if q.Error != nil {
 		return q.Error
 	}

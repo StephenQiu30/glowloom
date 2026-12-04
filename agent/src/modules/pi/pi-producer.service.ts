@@ -37,6 +37,7 @@ interface GenerateOptions {
   abortSignal: AbortSignal;
   modelSettings?: Record<string, unknown>;
   toolsets?: Record<string, Record<string, unknown>>;
+  onSkillActivated?: (name: string) => Promise<void>;
 }
 
 export interface ScopedPiProducer {
@@ -168,7 +169,9 @@ export function createScopedPiProducer(
       );
       const resources =
         workspaceSkills && skillList.length
-          ? await piTools(createSkillTools(workspaceSkills))
+          ? await piTools(
+              createSkillTools(workspaceSkills, options.onSkillActivated),
+            )
           : [];
       async function toolsForRole(role: AgentRole) {
         const scoped = Object.fromEntries(

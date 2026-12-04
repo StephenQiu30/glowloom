@@ -145,12 +145,14 @@ export function CreditActivityCalendar({
   days,
   mode,
   ariaLabel = "每日积分活动",
+  formatValue = (value) => value.toLocaleString("zh-CN"),
   formatTooltip,
 }: {
   year: number;
   days: CreditCalendarPoint[];
   mode: CreditCalendarMode;
   ariaLabel?: string;
+  formatValue?: (value: bigint) => string;
   formatTooltip?: (ctx: {
     mode: CreditCalendarMode;
     day: CreditCalendarPoint;
@@ -261,18 +263,18 @@ export function CreditActivityCalendar({
     if (mode === "weekly") {
       return {
         title: `${formatCalendarDayShort(m.weekStart)}–${formatCalendarDayShort(m.weekEnd)}`,
-        detail: `本周 ${m.displayValue.toLocaleString("zh-CN")} 积分`,
+        detail: `本周 ${formatValue(m.displayValue)} 积分`,
       };
     }
     if (mode === "cumulative") {
       return {
         title: `截至 ${formatCalendarDayShort(point.day)}`,
-        detail: `累计 ${m.displayValue.toLocaleString("zh-CN")} 积分`,
+        detail: `累计 ${formatValue(m.displayValue)} 积分`,
       };
     }
     return {
       title: formatCalendarDayShort(point.day),
-      detail: `${m.displayValue.toLocaleString("zh-CN")} 积分`,
+      detail: `${formatValue(m.displayValue)} 积分`,
     };
   })();
 
@@ -340,7 +342,7 @@ export function CreditActivityCalendar({
               const m = cellMetrics(i);
               const ariaText =
                 d.label ??
-                `${formatCalendarDayShort(d.day)} · ${m.displayValue.toLocaleString("zh-CN")} 积分`;
+                `${formatCalendarDayShort(d.day)} · ${formatValue(m.displayValue)} 积分`;
               return (
                 <Button
                   key={d.day}

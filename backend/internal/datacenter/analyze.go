@@ -364,6 +364,7 @@ func summarize(report *Report, p period, facts []Fact, first map[string]time.Tim
 
 	if report.Authority.Details {
 		report.Models = modelPerformance(facts, p)
+		report.Execution = executionStats(facts, f, p)
 	}
 	if !report.Authority.Details {
 		report.PriorLedger = nil

@@ -19,6 +19,7 @@ import {
   YAxis,
 } from "recharts";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { outputKindName } from "./contracts";
 
 const comparison = {
   current: { label: "本期", color: "var(--chart-2)" },
@@ -174,7 +175,7 @@ export function TrendChart({
 }: {
   points: { day?: string; current: number | null; previous: number | null }[];
   isRate: boolean;
-  onPick: (day: string) => void;
+  onPick?: (day: string) => void;
 }) {
   return (
     <>
@@ -185,7 +186,7 @@ export function TrendChart({
             accessibilityLayer
             onClick={(state) => {
               if (typeof state.activeLabel === "string")
-                onPick(state.activeLabel);
+                onPick?.(state.activeLabel);
             }}
           >
             <CartesianGrid vertical={false} />
@@ -234,5 +235,53 @@ export function TrendChart({
         </Empty>
       )}
     </>
+  );
+}
+
+const outputSeries = {
+  image: { label: outputKindName.image, color: "var(--chart-1)" },
+  video: { label: outputKindName.video, color: "var(--chart-2)" },
+  text: { label: outputKindName.text, color: "var(--chart-3)" },
+  audio: { label: outputKindName.audio, color: "var(--chart-4)" },
+} satisfies ChartConfig;
+
+export function OutputTrendChart({
+  points,
+}: {
+  points: API.DataCenterOutputDay[];
+}) {
+  return (
+    <ChartContainer config={outputSeries} className="aspect-auto h-60 w-full">
+      <LineChart accessibilityLayer data={points}>
+        <CartesianGrid vertical={false} />
+        <XAxis
+          dataKey="day"
+          tick={axisTick}
+          tickFormatter={(day) => String(day).slice(5)}
+          tickLine={false}
+          axisLine={false}
+          minTickGap={30}
+        />
+        <YAxis
+          tick={axisTick}
+          width={44}
+          allowDecimals={false}
+          domain={[0, (max: number) => Math.max(1, max)]}
+        />
+        <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        {Object.keys(outputSeries).map((kind) => (
+          <Line
+            key={kind}
+            dataKey={kind}
+            type="linear"
+            stroke={`var(--color-${kind})`}
+            strokeWidth={2}
+            dot={points.length <= 10}
+            isAnimationActive={false}
+          />
+        ))}
+      </LineChart>
+    </ChartContainer>
   );
 }

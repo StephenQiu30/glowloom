@@ -25,6 +25,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func packageLocationDB(t *testing.T) (*gorm.DB, *gorm.DB) {
@@ -59,7 +60,7 @@ func packageLocationDB(t *testing.T) (*gorm.DB, *gorm.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = owner.Close() })
-	raw, err := os.ReadFile(filepath.Join("..", "..", "db", "schema.sql"))
+	raw, err := schemafixture.Read(filepath.Join("..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

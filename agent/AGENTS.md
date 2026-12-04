@@ -29,7 +29,7 @@
    - 制作人与专家用 `@earendil-works/pi-agent-core` 执行推理与工具循环，通过 `PiStreamAdapterService` 接入服务内 Vercel AI SDK Core（`ai` + `@ai-sdk/*`）。
    - `ReasoningModule` 统一跨供应商思考链策略（`effort` / `budgetTokens`），在同轮多步 Tool Calling 中原样保真 `thinking` 与 `providerMetadata`（如 `signature`），流式推送 `assistant.reasoning.delta` 供前端折叠展示，脱敏后持久化至 `service_public_messages(kind='reasoning')` 供刷新回看，但在下一轮拼装 LLM Context 时自动剥离旧轮思考正文；原始轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 账本。
 4. **数据库（Prisma 7）、Context 与知识库分工**：
-   - 复用 PostgreSQL 独立 `agent` schema 与受限 `glowloom_agent` 角色；`backend/db/schema.sql` 是唯一表结构真源，严禁 `prisma migrate`、`prisma db push` 或任何运行时 DDL。统一采用 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`）** 访问控制表、`context_*` 记忆表与 `gateway_dispatches` / `gateway_attempts` 网关表；`agent/prisma/schema.prisma` 严格镜像 `agent` schema，PG 专有锁与原子冲突原语在 Repository 内部以参数化 `$queryRaw` + Zod 校验封装，严禁在 Prisma 事务内持锁等待上游网络 I/O。
+   - 复用 PostgreSQL 独立 `agent` schema 与受限 `glowloom_agent` 角色；`backend/db/schema.sql` 是模块化表结构的唯一空库加载入口，严禁 `prisma migrate`、`prisma db push` 或任何运行时 DDL。统一采用 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`）** 访问控制表、`context_*` 记忆表与 `gateway_dispatches` / `gateway_attempts` 网关表；`agent/prisma/schema.prisma` 严格镜像 `agent` schema，PG 专有锁与原子冲突原语在 Repository 内部以参数化 `$queryRaw` + Zod 校验封装，严禁在 Prisma 事务内持锁等待上游网络 I/O。
    - **知识库分层协作**：项目权威知识与 `project_evidence` Milvus 集合归 Go 控制面独占守门（保证 ACL 与撤权即时生效）；Agent 侧承接 Temporal 异步大剧本解析/切分流水线、Embedding/Rerank 网关与 `ContextModule` Agentic RAG 编排，并仅在 Agent 侧 `MilvusModule` 管理非项目权威的私有向量集合（如 Skill 语义路由、跨会话记忆）。
 5. **零硬编码动态 Skill 生命周期**：
    - 彻底废除 `agent/capabilities/`。所有标准 Skill 遵循 `agentskills.io` 规范（`SKILL.md` + `metadata['glowloom.*']` + `references/` + `agents/openai.yaml`）。

@@ -169,34 +169,28 @@ export async function bootstrapAgentProcess(
         config.businessGrpcAddr,
         config.businessToken,
       );
+      const catalogClient = businessGrpc;
       dbProvider = new DbSkillProvider(
-        async (projectId) => {
-          try {
-            return await businessGrpc!.listProjectSkills(projectId);
-          } catch (error: unknown) {
-            logger.warn(
-              { err: error instanceof Error ? error.message : String(error) },
-              'AgentBusiness gRPC Skill discovery failed; falling back to local builtin catalog',
-            );
-            return [];
-          }
-        },
+        (projectId) => catalogClient.listProjectSkills(projectId),
         skillParser,
         logger,
       );
     }
 
     const dynamicSkills = new DynamicSkillRegistryService({
-      localProvider: new FsSkillProvider(
-        config.skillDirectories,
-        'builtin',
-        skillParser,
-        logger,
-      ),
+      ...(!dbProvider || config.skillLocalOverride
+        ? {
+            localProvider: new FsSkillProvider(
+              config.skillDirectories,
+              'builtin',
+              skillParser,
+              logger,
+            ),
+          }
+        : {}),
       ...(dbProvider ? { dbProvider } : {}),
       localOverride: config.skillLocalOverride,
     });
-    const discoveredSkills = await dynamicSkills.discover();
 
     const pipelines = new PipelineRegistry(config.pipelineDirectories);
     await pipelines.reload(skills);
@@ -386,7 +380,6 @@ export async function bootstrapAgentProcess(
         http: hybridServer.httpAddress,
         grpc: hybridServer.grpcAddress,
         businessGrpcEnabled: Boolean(businessGrpc),
-        skills: discoveredSkills.map((s) => s.name),
         skillLocalOverride: config.skillLocalOverride,
         pipelines: pipelines.list().map((p) => p.id),
         langfuseEnabled: Boolean(config.langfuse),

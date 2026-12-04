@@ -319,6 +319,33 @@ describe('Pi creative runtime with the Vercel gateway', () => {
     expect(requests[1]?.messages.at(-1)?.content).toContain('FIXTURE-CHECK');
   });
 
+  it('emits a receipt only after the runtime activates a Skill from its pinned workspace', async () => {
+    const skill = (
+      await new SkillRegistry([
+        resourceDirectory('tests/fixtures/skills'),
+      ]).discover()
+    ).find(({ name }) => name === 'fixture-review')!;
+    const stage = createScopedPiProducer({
+      model: model(),
+      prompts,
+      stageOnly: true,
+      extraInstructions: undefined,
+      workspace: await skillWorkspace([skill]),
+    });
+    const onSkillActivated = mockFn(async () => {});
+    gateway((_body, turn) => {
+      if (turn === 1)
+        return { name: 'skill_activate', args: { name: 'not-pinned' } };
+      if (turn === 2)
+        return { name: 'skill_activate', args: { name: skill.name } };
+      return '完成';
+    });
+    await expect(
+      stage.generate('核查', { ...defaultOptions, onSkillActivated }),
+    ).resolves.toEqual({ text: '完成' });
+    expect(onSkillActivated.mock.calls).toEqual([[skill.name]]);
+  });
+
   it.each([
     ['completed', 'ready', '已归档，待审片'],
     ['unknown', 'pending', '原任务待核对'],

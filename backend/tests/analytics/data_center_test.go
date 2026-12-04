@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,104 @@ import (
 	dc "github.com/StephenQiu30/glowloom-server/backend/internal/datacenter"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 )
+
+func TestDataCenterCountsDeliveredOutputsAndActualSkillReceipts(t *testing.T) {
+	tx := analyticsTransaction(t)
+	now := time.Now().UTC()
+	day := now.Truncate(24*time.Hour).AddDate(0, 0, -1)
+	at := day.Add(3 * time.Hour)
+	a := seedActor(t, tx, now, uuid.New())
+	p := seedProject(t, tx, a, a.ScopeID)
+	peer := seedActor(t, tx, now, uuid.New())
+	peerProject := seedProject(t, tx, peer, peer.ScopeID)
+	run(t, tx, `INSERT INTO media.storage_profile(id,provider,endpoint,signing_endpoint,region,bucket,addressing_style,resource_identity)
+	 VALUES('analytics','cos','http://127.0.0.1:19000','http://127.0.0.1:19000','test','fixture','path',repeat('f',64))`)
+	for _, fixture := range []struct {
+		actor   identity.Principal
+		project uuid.UUID
+	}{{a, p}, {peer, peerProject}} {
+		for _, kind := range []string{"image", "video", "audio"} {
+			op := seedOperation(t, tx, at, fixture.actor, fixture.project, "completed")
+			run(t, tx, `UPDATE operation.operation SET capability=? WHERE id=?`, kind+".generate", op)
+			loc, asset := uuid.New(), uuid.New()
+			key := "analytics/" + asset.String()
+			run(t, tx, `INSERT INTO media.object_location(id,profile_id,bucket,object_key,state) VALUES(?,'analytics','fixture',?,'accepted')`, loc, key)
+			run(t, tx, `INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,mime_type,byte_size,moderation_status,source_operation_id,provider_key,model_key,region,create_time)
+			 VALUES(?,?,?,'generated','ready',?,?,'application/octet-stream',16,'passed',?,'fixture','fixture','domestic',?)`, asset, fixture.project, kind, key, loc, op, at)
+			run(t, tx, `INSERT INTO operation.operation_output(id,project_id,operation_id,seq_no,kind,media_asset_id,moderation_status,create_time)
+			 SELECT gen_random_uuid(),?,?,seq,'media',?,'passed',? FROM generate_series(1,2) seq`, fixture.project, op, asset, at)
+		}
+	}
+	model, request, location, asset := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	key := "analytics/" + asset.String()
+	run(t, tx, `INSERT INTO ai.model(id,name,document) VALUES(?,'fixture video','{"capability":"video.generate"}')`, model)
+	run(t, tx, `INSERT INTO ai.request(id,scope_id,project_id,actor_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state,created_at)
+	 VALUES(?,?,?,?,'canvas',?,repeat('0',64),?,'{}',false,?,'settled',?)`, request, a.ScopeID, p, a.ID, request.String(), model, now, at)
+	run(t, tx, `INSERT INTO media.object_location(id,profile_id,bucket,object_key,state) VALUES(?,'analytics','fixture',?,'accepted')`, location, key)
+	run(t, tx, `INSERT INTO media.media_asset(id,project_id,kind,origin,status,object_key,object_location_id,mime_type,byte_size,moderation_status,source_ai_request_id,provider_key,model_key,region,create_time)
+	 VALUES(?,?,'video','generated','ready',?,?,'video/mp4',16,'skipped',?,'fixture','fixture','domestic',?)`, asset, p, key, location, request, at)
+	run(t, tx, `INSERT INTO ai.output(request_id,asset_id,receipt_sha256,sha256,manifest_sha256,manifest,kind,state,summary,updated_at)
+	 VALUES(?,?,repeat('1',64),repeat('2',64),repeat('3',64),'{}','video','ready','{}',?)`, request, asset, at)
+	invalid := uuid.New()
+	run(t, tx, `INSERT INTO ai.request(id,scope_id,project_id,actor_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state,created_at)
+	 VALUES(?,?,?,?,'canvas',?,repeat('0',64),?,'{}',false,?,'settled',?)`, invalid, a.ScopeID, p, a.ID, invalid.String(), model, now, at)
+	run(t, tx, `INSERT INTO ai.output(request_id,asset_id,receipt_sha256,sha256,manifest_sha256,manifest,kind,state,summary,updated_at)
+	 VALUES(?,?,repeat('4',64),repeat('5',64),repeat('6',64),'{}','video','ready','{}',?)`, invalid, uuid.New(), at)
+	textOp := seedOperation(t, tx, at, a, p, "completed")
+	run(t, tx, `UPDATE operation.operation SET capability='text.generate' WHERE id=?`, textOp)
+	run(t, tx, `INSERT INTO operation.operation_output(id,project_id,operation_id,seq_no,kind,json_payload,moderation_status,create_time) VALUES
+	 (gen_random_uuid(),?,?,1,'json','{"text":"创作正文"}','passed',?), (gen_random_uuid(),?,?,2,'json','{"text":" "}','passed',?),
+	 (gen_random_uuid(),?,?,3,'json','{"text":"未通过审核"}','rejected',?)`, p, textOp, at, p, textOp, at, p, textOp, at)
+
+	session, observed, pinnedOnly := uuid.New(), uuid.New(), uuid.New()
+	digest := strings.Repeat("a", 64)
+	run(t, tx, `INSERT INTO agent.skill_revisions(digest,bundle) VALUES(?,'{"name":"storyboard"}')`, digest)
+	run(t, tx, `INSERT INTO agent.service_sessions(id,actor_id,org_id,scope_id,project_id,title,request_id,content_hash) VALUES(?,?,?,?,?,'fixture',?,'fixture')`, session, a.ID, a.OrgID, a.ScopeID, p, uuid.New())
+	for i, id := range []uuid.UUID{observed, pinnedOnly} {
+		run(t, tx, `INSERT INTO agent.service_runs(id,session_id,request_id,content_hash,goal,manifest,skill_revisions,prompt_revisions,submission_id,accepted_revision,status,created_at,completed_at)
+		 VALUES(?,?,?,'fixture','fixture','{}',jsonb_build_array(?::text),'{}',?,?,'completed',?,?)`, id, session, uuid.New(), digest, uuid.New(), i+1, at, at)
+	}
+	for i, event := range []string{"skill.activated", "skill.applied", "skill.applied", "workflow.node.completed", "workflow.node.completed"} {
+		run(t, tx, `INSERT INTO agent.service_run_events(run_id,seq,event_type,payload,created_at)
+		 VALUES(?,?,?,jsonb_build_object('skill_digest',?::text,'node_id','shot-1'),?)`, observed, i+1, event, digest, at)
+	}
+	run(t, tx, `INSERT INTO agent.service_public_messages(run_id,seq,message_id,kind,content,created_at) VALUES
+	 (?,1,gen_random_uuid(),'assistant','已交付正文',?), (?,1,gen_random_uuid(),'assistant','状态通知',?)`, observed, at, pinnedOnly, at)
+	run(t, tx, `INSERT INTO agent.service_run_events(run_id,seq,event_type,payload,created_at) VALUES
+	 (?,6,'run.completed','{}',?), (?,1,'run.completed','{"canvas_draft":{}}',?)`, observed, at, pinnedOnly, at)
+	run(t, tx, `INSERT INTO data_center.grant_scope(actor_id,scope_id,details) VALUES(?,?,true)`, a.ID, a.ScopeID)
+	var previousGeneration int64
+	if err := tx.Raw(`INSERT INTO data_center.publication(as_of,metric_version)
+	 VALUES(?,?) RETURNING id`, now.Add(-2*time.Minute), dc.Version).Scan(&previousGeneration).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := dc.Publish(t.Context(), tx); err != nil {
+		t.Fatal(err)
+	}
+	store := dc.Store{DB: tx, Environment: "local", Clock: time.Now}
+	q := url.Values{"zone": {"UTC"}, "from": {day.Format("2006-01-02")}, "to": {day.Format("2006-01-02")}}
+	report, err := store.Report(t.Context(), a, q)
+	if err != nil || report.Execution == nil {
+		t.Fatalf("scoped execution report: %v %+v", err, report.Execution)
+	}
+	s := report.Execution
+	if len(s.OutputTrend) != 1 || s.OutputTrend[0] != (dc.OutputDay{Day: day.Format("2006-01-02"), Image: 1, Video: 2, Audio: 1, Text: 2}) {
+		t.Fatalf("verified creations: %+v", s.OutputTrend)
+	}
+	if s.SkillTotal.Current != 3 || len(s.SkillCalls) != 1 || s.SkillCalls[0].Key != "storyboard" || s.SkillTrend[0].Current != 3 {
+		t.Fatalf("observed Skill calls: %+v", s)
+	}
+	q.Set("generation", strconv.FormatInt(previousGeneration, 10))
+	previous, err := store.Report(t.Context(), a, q)
+	if err != nil || previous.Execution != nil {
+		t.Fatalf("uncovered snapshot reported zeroes as data: %v %+v", err, previous.Execution)
+	}
+	run(t, tx, `UPDATE data_center.grant_scope SET details=false WHERE actor_id=?`, a.ID)
+	restricted, err := store.Report(t.Context(), a, nil)
+	if err != nil || !restricted.Suppressed || restricted.Execution != nil {
+		t.Fatalf("restricted report leaked execution details: %v %+v", err, restricted.Execution)
+	}
+}
 
 func TestDataCenterPublicationDrillExportAndRevocation(t *testing.T) {
 	tx := analyticsTransaction(t)

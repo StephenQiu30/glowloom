@@ -57,6 +57,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Panel } from "@/components/insights/shared";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const ReportBars = dynamic(() =>
   import("@/components/insights/report-charts").then(
@@ -245,13 +246,25 @@ function DisclosurePanel({
   hasDetails,
   details,
   children,
+  showDetails = false,
 }: {
   title: string;
   description?: ReactNode;
   hasDetails: boolean;
   details: ReactNode;
   children: ReactNode;
+  showDetails?: boolean;
 }) {
+  if (showDetails) {
+    return (
+      <Panel title={title} description={description}>
+        <div className="flex min-w-0 flex-col gap-3">
+          {children}
+          {hasDetails ? details : null}
+        </div>
+      </Panel>
+    );
+  }
   return (
     <Collapsible asChild>
       <Card className="min-w-0">
@@ -287,7 +300,15 @@ const percentValue = (value?: number, base?: number) => {
   return ratio == null ? null : Number(ratio.toFixed(1));
 };
 
-export function Trend({ r, href }: { r: Report; href: Href }) {
+export function Trend({
+  r,
+  href,
+  showDetails,
+}: {
+  r: Report;
+  href: Href;
+  showDetails?: boolean;
+}) {
   const router = useRouter();
   const metric = r.criteria?.metric || "failure";
   const isRate = metric === "failure";
@@ -315,6 +336,7 @@ export function Trend({ r, href }: { r: Report; href: Href }) {
   return (
     <DisclosurePanel
       title={`${title}趋势`}
+      showDetails={showDetails}
       hasDetails={points.length > 0}
       details={
         <Table
@@ -348,7 +370,15 @@ export function Trend({ r, href }: { r: Report; href: Href }) {
   );
 }
 
-export function Groups({ r, href }: { r: Report; href: Href }) {
+export function Groups({
+  r,
+  href,
+  showDetails,
+}: {
+  r: Report;
+  href: Href;
+  showDetails?: boolean;
+}) {
   const router = useRouter();
   const isRate = (r.criteria?.metric || "failure") === "failure";
   const savedOrder = useSearchParams().get("sort");
@@ -401,6 +431,7 @@ export function Groups({ r, href }: { r: Report; href: Href }) {
   return (
     <DisclosurePanel
       title="变化拆解"
+      showDetails={showDetails}
       hasDetails={groups.length > 0}
       details={
         <Table
@@ -640,6 +671,7 @@ export function Outcomes({ r, href }: { r: Report; href: Href }) {
   return (
     <DisclosurePanel
       title="任务状态"
+      showDetails
       hasDetails={entries.length > 0}
       details={
         <Table
@@ -681,6 +713,7 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
     <DisclosurePanel
       title="模型执行表现"
       description="本期与上期 P95 延迟（毫秒）"
+      showDetails
       hasDetails={models.length > 0}
       details={
         <Table
@@ -763,7 +796,6 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   const [domain, setDomain] = useState("all");
   const [owner, setOwner] = useState("all");
   const [status, setStatus] = useState("all");
-  const [showDefinitions, setShowDefinitions] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
 
@@ -812,152 +844,244 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   const visibleDefs = defs.slice(sliceStart, sliceStart + pageSize);
 
   return (
-    <Panel
-      title="业务对象目录"
-      actions={
-        <Button
-          variant={showDefinitions ? "secondary" : "outline"}
-          size="sm"
-          type="button"
-          aria-expanded={showDefinitions}
-          onClick={() => setShowDefinitions((prev) => !prev)}
+    <Panel title="数据目录">
+      <Tabs defaultValue="sources">
+        <TabsList
+          variant="line"
+          aria-label="目录内容"
+          className="[&>[data-slot=tabs-trigger]]:flex-none"
         >
-          指标定义与授权
-        </Button>
-      }
-    >
-      <Collapsible open={showDefinitions} onOpenChange={setShowDefinitions}>
-        <div
-          role="search"
-          aria-label="业务对象目录筛选"
-          className="admin-toolbar mb-4"
-        >
-          <Input
-            id="catalog-search"
-            aria-label="搜索对象、指标或来源"
-            className="w-full sm:w-56"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.currentTarget.value);
-              setPage(1);
-            }}
-            placeholder="搜索对象、域或来源，如 ai.request"
-          />
-          <Select
-            value={domain}
-            onValueChange={(value) => {
-              setDomain(value);
-              setPage(1);
-            }}
+          <TabsTrigger value="sources">业务对象</TabsTrigger>
+          <TabsTrigger value="metrics">指标口径</TabsTrigger>
+        </TabsList>
+        <TabsContent value="sources">
+          <div
+            role="search"
+            aria-label="业务对象目录筛选"
+            className="admin-toolbar mb-4"
           >
-            <SelectTrigger
-              aria-label="按业务域筛选"
-              className="max-w-full min-w-32"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部业务域</SelectItem>
-                {domains.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Select
-            value={owner}
-            onValueChange={(value) => {
-              setOwner(value);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger
-              aria-label="按责任方筛选"
-              className="max-w-full min-w-28"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部责任方</SelectItem>
-                {owners.map((item) => (
-                  <SelectItem key={item} value={item}>
-                    {item}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <Select
-            value={status}
-            onValueChange={(value) => {
-              setStatus(value);
-              setPage(1);
-            }}
-          >
-            <SelectTrigger
-              aria-label="按接入与记录筛选"
-              className="max-w-full min-w-28"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="all">全部状态</SelectItem>
-                <SelectItem value="active">有本期记录</SelectItem>
-                <SelectItem value="zero">本期 0 条</SelectItem>
-                <SelectItem value="unavailable">未接入</SelectItem>
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <IconAction
-            variant="outline"
-            icon={FunnelX}
-            label="重置筛选"
-            disabled={!hasFilters}
-            onClick={resetFilters}
-          />
-          {r.authority?.details && (
-            <form
-              className="flex flex-wrap items-center gap-2 sm:ml-auto"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const value = new FormData(e.currentTarget).get("id");
-                if (value)
-                  router.push(
-                    href({
-                      metric: "all",
-                      lookup: String(value).trim(),
-                      period: "current",
-                      record: undefined,
-                      drill: 1,
-                      page: 0,
-                      day: undefined,
-                      group: undefined,
-                    }),
-                  );
+            <Input
+              id="catalog-search"
+              aria-label="搜索对象、指标或来源"
+              className="w-full sm:w-56"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.currentTarget.value);
+                setPage(1);
+              }}
+              placeholder="搜索对象、域或来源，如 ai.request"
+            />
+            <Select
+              value={domain}
+              onValueChange={(value) => {
+                setDomain(value);
+                setPage(1);
               }}
             >
-              <Input
-                name="id"
-                aria-label="按完整业务编号定位"
-                className="w-44 max-w-full"
-                placeholder="按业务编号定位"
-                required
-              />
-              <Button type="submit" variant="outline">
-                定位
-              </Button>
-            </form>
-          )}
-        </div>
-        <CollapsibleContent
-          forceMount
-          className="mb-4 data-[state=closed]:hidden"
-        >
+              <SelectTrigger
+                aria-label="按业务域筛选"
+                className="max-w-full min-w-32"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">全部业务域</SelectItem>
+                  {domains.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Select
+              value={owner}
+              onValueChange={(value) => {
+                setOwner(value);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger
+                aria-label="按责任方筛选"
+                className="max-w-full min-w-28"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">全部责任方</SelectItem>
+                  {owners.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <Select
+              value={status}
+              onValueChange={(value) => {
+                setStatus(value);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger
+                aria-label="按接入与记录筛选"
+                className="max-w-full min-w-28"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">全部状态</SelectItem>
+                  <SelectItem value="active">有本期记录</SelectItem>
+                  <SelectItem value="zero">本期 0 条</SelectItem>
+                  <SelectItem value="unavailable">未接入</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <IconAction
+              variant="outline"
+              icon={FunnelX}
+              label="重置筛选"
+              disabled={!hasFilters}
+              onClick={resetFilters}
+            />
+            {r.authority?.details && (
+              <form
+                className="flex flex-wrap items-center gap-2 sm:ml-auto"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const value = new FormData(e.currentTarget).get("id");
+                  if (value)
+                    router.push(
+                      href({
+                        metric: "all",
+                        lookup: String(value).trim(),
+                        period: "current",
+                        record: undefined,
+                        drill: 1,
+                        page: 0,
+                        day: undefined,
+                        group: undefined,
+                      }),
+                    );
+                }}
+              >
+                <Input
+                  name="id"
+                  aria-label="按完整业务编号定位"
+                  className="w-44 max-w-full"
+                  placeholder="按业务编号定位"
+                  required
+                />
+                <Button type="submit" variant="outline">
+                  定位
+                </Button>
+              </form>
+            )}
+          </div>
+          <Table
+            heads={[
+              "业务域",
+              "对象",
+              "数据来源",
+              "责任方",
+              "本期记录",
+              "口径",
+              "详细",
+            ]}
+            rows={visibleDefs.map((d) => [
+              d.domain || "—",
+              d.name,
+              <code key="source">{d.source}</code>,
+              d.owner,
+              d.available ? (
+                r.suppressed ? (
+                  <Badge key="restricted" variant="secondary">
+                    受限
+                  </Badge>
+                ) : (
+                  fmt(d.count ?? 0)
+                )
+              ) : (
+                <Badge key="unavailable" variant="outline">
+                  未接入
+                </Badge>
+              ),
+              <Popover key="definition">
+                <PopoverTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={"查看" + (d.name ?? "对象") + "口径"}
+                  >
+                    查看
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="flex w-72 flex-col gap-2">
+                  <p className="font-medium">{d.name}</p>
+                  <p className="text-sm text-muted-foreground">{d.rule}</p>
+                  <dl className="flex flex-col gap-1 text-sm">
+                    <div>
+                      <dt className="inline text-muted-foreground">主键 </dt>
+                      <dd className="inline">{d.key_field}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline text-muted-foreground">
+                        时间依据{" "}
+                      </dt>
+                      <dd className="inline">{d.time_field}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline text-muted-foreground">
+                        可用起点{" "}
+                      </dt>
+                      <dd className="inline">
+                        {d.history_from?.slice(0, 10) ?? "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="inline text-muted-foreground">授权 </dt>
+                      <dd className="inline">{d.finance ? "财务" : "业务"}</dd>
+                    </div>
+                  </dl>
+                </PopoverContent>
+              </Popover>,
+              d.available && r.authority?.details ? (
+                <Link
+                  href={href({
+                    metric: d.kind,
+                    day: undefined,
+                    group: undefined,
+                    lookup: undefined,
+                    drill: 1,
+                    page: 0,
+                  })}
+                >
+                  详细
+                </Link>
+              ) : (
+                "—"
+              ),
+            ])}
+          />
+          <div className="mt-4">
+            <ListPagination
+              label="业务对象目录"
+              total={defs.length}
+              current={safePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
+          </div>
+        </TabsContent>
+        <TabsContent value="metrics">
           <Table
             heads={["指标", "统计口径", "分组与频率"]}
             rows={Object.entries({
@@ -968,125 +1092,28 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
               outputs: "审核可用的生成产物、就绪媒体及已保存画布版本",
               adopted: "剧本采用、作品发布、生成素材引用",
               tasks: "按受理任务标识计数",
-            })
-              .filter(([k, rule]) => (labels[k] + rule).includes(search))
-              .map(([k, rule]) => [
-                r.authority?.details ? (
-                  <Link
-                    href={href({
-                      metric: k,
-                      drill: 1,
-                      group: undefined,
-                      day: undefined,
-                      page: 0,
-                    })}
-                  >
-                    {labels[k]}
-                  </Link>
-                ) : (
-                  labels[k]
-                ),
-                rule,
-                "按当前授权范围，每分钟发布",
-              ])}
+            }).map(([k, rule]) => [
+              r.authority?.details ? (
+                <Link
+                  href={href({
+                    metric: k,
+                    drill: 1,
+                    group: undefined,
+                    day: undefined,
+                    page: 0,
+                  })}
+                >
+                  {labels[k]}
+                </Link>
+              ) : (
+                labels[k]
+              ),
+              rule,
+              "按当前授权范围，每分钟发布",
+            ])}
           />
-        </CollapsibleContent>
-      </Collapsible>
-
-      <Table
-        heads={[
-          "业务域",
-          "对象",
-          "数据来源",
-          "责任方",
-          "本期记录",
-          "口径",
-          "详细",
-        ]}
-        rows={visibleDefs.map((d) => [
-          d.domain || "—",
-          d.name,
-          <code key="source">{d.source}</code>,
-          d.owner,
-          d.available ? (
-            r.suppressed ? (
-              <Badge key="restricted" variant="secondary">
-                受限
-              </Badge>
-            ) : (
-              fmt(d.count ?? 0)
-            )
-          ) : (
-            <Badge key="unavailable" variant="outline">
-              未接入
-            </Badge>
-          ),
-          <Popover key="definition">
-            <PopoverTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label={"查看" + (d.name ?? "对象") + "口径"}
-              >
-                查看
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="flex w-72 flex-col gap-2">
-              <p className="font-medium">{d.name}</p>
-              <p className="text-sm text-muted-foreground">{d.rule}</p>
-              <dl className="flex flex-col gap-1 text-sm">
-                <div>
-                  <dt className="inline text-muted-foreground">主键 </dt>
-                  <dd className="inline">{d.key_field}</dd>
-                </div>
-                <div>
-                  <dt className="inline text-muted-foreground">时间依据 </dt>
-                  <dd className="inline">{d.time_field}</dd>
-                </div>
-                <div>
-                  <dt className="inline text-muted-foreground">可用起点 </dt>
-                  <dd className="inline">
-                    {d.history_from?.slice(0, 10) ?? "—"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="inline text-muted-foreground">授权 </dt>
-                  <dd className="inline">{d.finance ? "财务" : "业务"}</dd>
-                </div>
-              </dl>
-            </PopoverContent>
-          </Popover>,
-          d.available && r.authority?.details ? (
-            <Link
-              href={href({
-                metric: d.kind,
-                day: undefined,
-                group: undefined,
-                lookup: undefined,
-                drill: 1,
-                page: 0,
-              })}
-            >
-              详细
-            </Link>
-          ) : (
-            "—"
-          ),
-        ])}
-      />
-      <div className="mt-4">
-        <ListPagination
-          label="业务对象目录"
-          total={defs.length}
-          current={safePage}
-          pageSize={pageSize}
-          onPageChange={setPage}
-          onPageSizeChange={(nextSize) => {
-            setPageSize(nextSize);
-            setPage(1);
-          }}
-        />
-      </div>
+        </TabsContent>
+      </Tabs>
     </Panel>
   );
 }

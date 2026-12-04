@@ -452,7 +452,7 @@ export class SessionService implements AgentApplication {
                 .optional()
                 .parse(input.manifest.skill_names);
           const [all, privateSkills] = await Promise.all([
-            this.options.skills.discover(),
+            this.dynamicSkills.discover(input.identity.projectId),
             loadPrivateSkills(
               this.options.mcpConfig,
               {
@@ -1499,79 +1499,105 @@ export class SessionService implements AgentApplication {
           );
         }
       }
-      const generateText = async (goal: string) =>
-        (
-          await (
-            await this.options.agentTeam.createScopedProducer(
-              identity,
-              prompts,
-              modelOptions,
-              draftTarget
-                ? [skillInstructions, draftInstructions(draftKinds)]
-                    .filter(Boolean)
-                    .join('\n\n')
-                : domain
-                  ? [
-                      skillInstructions,
-                      domain.contract.output.type === 'evidence-review'
-                        ? evidenceReviewInstructions
-                        : undefined,
-                      `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
-                      missing.length
-                        ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join('\n\n')
-                  : skillInstructions,
-              workspace,
-              false,
-              domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
-            )
-          ).generate(goal, {
-            ...(currentCanvasId ? { currentCanvasId } : {}),
-            maxSteps: 8,
-            history: domain
-              ? []
-              : this.contextAssembler.assemble({
-                  runId,
-                  modelKey: modelKey ?? 'default',
-                  budget: {
-                    contextWindow: 128_000,
-                    reservedOutputTokens: 8_192,
-                    reasoningBudgetTokens: this.reasoningPolicy.resolve({
-                      protocol: modelProtocol ?? 'openai-compatible',
-                      effort: 'low',
-                    }).budgetTokens,
-                  },
-                  systemInstructions: skillInstructions ?? '',
-                  currentGoal: goal,
-                  recentHistory: (
-                    await this.options.store.conversationHistory(runId)
-                  ).map((turn) => ({
-                    role: turn.role,
-                    kind: turn.role,
-                    content: turn.content,
-                  })),
-                }).history,
-            abortSignal: controller.signal,
-            modelSettings: {
-              timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
-              ...this.reasoningPolicy.resolve({
-                protocol: modelProtocol ?? 'openai-compatible',
-                effort:
-                  domain?.contract.output.type === 'evidence-review'
-                    ? 'high'
-                    : domain?.contract.output.type === 'canvas-cards'
-                      ? 'medium'
-                      : 'low',
-              }).providerOptions,
-            } as Record<string, unknown>,
-            toolsets: {
-              glowloom: modelTools,
-            },
-          })
-        ).text ?? '';
+      const recordSkill = async (
+        event: 'skill.applied' | 'skill.activated',
+        digest: string,
+      ) => {
+        try {
+          await this.emitDurableEvent(runId, event, { skill_digest: digest });
+        } catch {
+          this.options.logger.warn(
+            { runId, event },
+            'Skill usage receipt could not be published',
+          );
+        }
+      };
+      const onSkillActivated = async (name: string) => {
+        const skill = packages.find((item) => item.name === name);
+        if (skill) await recordSkill('skill.activated', skill.digest);
+      };
+      let recordedAppliedSkills = false;
+      const generateText = async (goal: string) => {
+        const producer = await this.options.agentTeam.createScopedProducer(
+          identity,
+          prompts,
+          modelOptions,
+          draftTarget
+            ? [skillInstructions, draftInstructions(draftKinds)]
+                .filter(Boolean)
+                .join('\n\n')
+            : domain
+              ? [
+                  skillInstructions,
+                  domain.contract.output.type === 'evidence-review'
+                    ? evidenceReviewInstructions
+                    : undefined,
+                  `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
+                  missing.length
+                    ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join('\n\n')
+              : skillInstructions,
+          workspace,
+          false,
+          domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
+        );
+        if (explicitlySelected && !recordedAppliedSkills) {
+          recordedAppliedSkills = true;
+          for (const skill of packages)
+            await recordSkill('skill.applied', skill.digest);
+        }
+        return (
+          (
+            await producer.generate(goal, {
+              onSkillActivated,
+              ...(currentCanvasId ? { currentCanvasId } : {}),
+              maxSteps: 8,
+              history: domain
+                ? []
+                : this.contextAssembler.assemble({
+                    runId,
+                    modelKey: modelKey ?? 'default',
+                    budget: {
+                      contextWindow: 128_000,
+                      reservedOutputTokens: 8_192,
+                      reasoningBudgetTokens: this.reasoningPolicy.resolve({
+                        protocol: modelProtocol ?? 'openai-compatible',
+                        effort: 'low',
+                      }).budgetTokens,
+                    },
+                    systemInstructions: skillInstructions ?? '',
+                    currentGoal: goal,
+                    recentHistory: (
+                      await this.options.store.conversationHistory(runId)
+                    ).map((turn) => ({
+                      role: turn.role,
+                      kind: turn.role,
+                      content: turn.content,
+                    })),
+                  }).history,
+              abortSignal: controller.signal,
+              modelSettings: {
+                timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },
+                ...this.reasoningPolicy.resolve({
+                  protocol: modelProtocol ?? 'openai-compatible',
+                  effort:
+                    domain?.contract.output.type === 'evidence-review'
+                      ? 'high'
+                      : domain?.contract.output.type === 'canvas-cards'
+                        ? 'medium'
+                        : 'low',
+                }).providerOptions,
+              } as Record<string, unknown>,
+              toolsets: {
+                glowloom: modelTools,
+              },
+            })
+          ).text ?? ''
+        );
+      };
       if (input.manifest.script_episode !== undefined) {
         const supportsShotCards =
           domain?.contract.output.type === 'canvas-cards' &&
@@ -1649,6 +1675,7 @@ export class SessionService implements AgentApplication {
                 }),
                 {
                   maxSteps: 8,
+                  onSkillActivated,
                   abortSignal: AbortSignal.any([controller.signal, signal]),
                   modelSettings: {
                     timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },

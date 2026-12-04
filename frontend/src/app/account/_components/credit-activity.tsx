@@ -47,14 +47,14 @@ function PersonalActivityCard({
 
   return (
     <Panel
-      title="积分活动"
+      title="个人积分消耗"
       actions={
         <CreditModeToggle
           mode={mode}
           onChange={onMode}
           extra={
             <NativeSelect
-              aria-label="积分活动年份"
+              aria-label="个人积分消耗年份"
               size="sm"
               value={year}
               onChange={(e) => onYear(Number(e.target.value))}

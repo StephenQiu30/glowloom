@@ -317,8 +317,11 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       await expect(
         request(metadata, { project_id: 'invalid' }),
       ).rejects.toMatchObject({ code: grpc.status.INVALID_ARGUMENT });
-      await expect(request(metadata)).resolves.not.toContainEqual(
-        expect.objectContaining({ name: 'material-check' }),
+      await expect(request(metadata)).resolves.toContainEqual(
+        expect.objectContaining({
+          name: 'material-check',
+          scope: 'current-project',
+        }),
       );
       await expect(
         request(metadata, {

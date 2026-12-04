@@ -67,7 +67,11 @@ func (c *RuntimeClient) ListBuiltinSkills(ctx context.Context, projectID uuid.UU
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), &agentpb.ListBuiltinSkillsRequest{ProjectId: projectID.String()})
+	request := &agentpb.ListBuiltinSkillsRequest{}
+	if projectID != uuid.Nil {
+		request.ProjectId = projectID.String()
+	}
+	response, err := agentpb.NewAgentRuntimeClient(conn).ListBuiltinSkills(c.grpc.outgoingContext(ctx), request)
 	if err != nil {
 		return nil, err
 	}

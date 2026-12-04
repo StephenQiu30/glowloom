@@ -79,8 +79,27 @@ function CreditOrderAnalysis({ actorID }: { actorID: string }) {
 }
 
 const DAY_MS = 86_400_000;
+const PURCHASED_PRECISION = 5;
+const PURCHASED_SCALE = BigInt(10) ** BigInt(PURCHASED_PRECISION);
 
-export type PlatformCreditMetric = "spent" | "recharge";
+function purchasedCreditUnits(value: string) {
+  const [whole, fraction = ""] = value.split(".");
+  return (
+    BigInt(whole) * PURCHASED_SCALE +
+    BigInt(fraction.padEnd(PURCHASED_PRECISION, "0"))
+  );
+}
+
+function formatPurchasedCredits(value: bigint) {
+  const whole = (value / PURCHASED_SCALE).toLocaleString("zh-CN");
+  const fraction = (value % PURCHASED_SCALE)
+    .toString()
+    .padStart(PURCHASED_PRECISION, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+export type PlatformCreditMetric = "spent" | "recharge" | "granted";
 
 export type PlatformCreditDay = {
   day: string;
@@ -88,7 +107,7 @@ export type PlatformCreditDay = {
   frozen: bigint;
   released: bigint;
   granted: bigint;
-  purchased: bigint;
+  purchasedUnits: bigint;
   events: number;
   week: number;
 };
@@ -120,7 +139,7 @@ export function buildPlatformCreditCalendar(report: API.CreditHeatmapReport) {
         frozen: BigInt(row?.frozen ?? "0"),
         released: BigInt(row?.released ?? "0"),
         granted: BigInt(row?.granted ?? "0"),
-        purchased: BigInt(Math.round(Number(row?.purchased ?? "0"))),
+        purchasedUnits: purchasedCreditUnits(row?.purchased ?? "0"),
         events: row?.events ?? 0,
         week,
       };
@@ -266,15 +285,18 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
   if (!data) return toolbar;
 
   const { days } = buildPlatformCreditCalendar(data);
-  const points = days.map((d) => {
-    const inflow = d.purchased + d.granted;
-    return {
-      day: d.day,
-      value: metric === "spent" ? d.spent : inflow,
-      secondaryValue: metric === "spent" ? inflow : d.spent,
-      week: d.week,
-    };
-  });
+  const metricLabel = { spent: "消耗", recharge: "充值", granted: "发放" }[
+    metric
+  ];
+  const formatCreditValue =
+    metric === "recharge"
+      ? formatPurchasedCredits
+      : (value: bigint) => value.toLocaleString("zh-CN");
+  const points = days.map((d) => ({
+    day: d.day,
+    value: metric === "recharge" ? d.purchasedUnits : d[metric],
+    week: d.week,
+  }));
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -283,7 +305,9 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
       <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Metric
           label={`${data.year} 年充值`}
-          value={Number(data.total_purchased).toLocaleString("zh-CN")}
+          value={formatPurchasedCredits(
+            purchasedCreditUnits(data.total_purchased),
+          )}
           hint={scope?.label || "全平台累计购入"}
         />
         <Metric
@@ -312,12 +336,14 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
             <Tabs
               value={metric}
               onValueChange={(v) => {
-                if (v === "spent" || v === "recharge") setMetric(v);
+                if (v === "spent" || v === "recharge" || v === "granted")
+                  setMetric(v);
               }}
             >
               <TabsList aria-label="选择积分统计口径">
                 <TabsTrigger value="spent">消耗</TabsTrigger>
                 <TabsTrigger value="recharge">充值</TabsTrigger>
+                <TabsTrigger value="granted">发放</TabsTrigger>
               </TabsList>
             </Tabs>
             <Button asChild variant="ghost" size="sm">
@@ -331,32 +357,31 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
             year={data.year}
             days={points}
             mode={mode}
+            formatValue={formatCreditValue}
             ariaLabel="全平台每日积分充值与消耗分布"
             formatTooltip={({
               mode: currentMode,
               day,
               value,
-              secondaryValue,
               weekStart,
               weekEnd,
             }) => {
-              const spentVal = metric === "spent" ? value : secondaryValue;
-              const inflowVal = metric === "spent" ? secondaryValue : value;
+              const detail = `${metricLabel} ${formatCreditValue(value)} 积分`;
               if (currentMode === "weekly") {
                 return {
                   title: `${formatCalendarDayShort(weekStart)}–${formatCalendarDayShort(weekEnd)}`,
-                  detail: `本周消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                  detail: `本周${detail}`,
                 };
               }
               if (currentMode === "cumulative") {
                 return {
                   title: `截至 ${formatCalendarDayShort(day.day)}`,
-                  detail: `累计消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                  detail: `累计${detail}`,
                 };
               }
               return {
                 title: formatCalendarDayShort(day.day),
-                detail: `消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                detail,
               };
             }}
           />

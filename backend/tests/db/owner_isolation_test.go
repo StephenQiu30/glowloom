@@ -14,10 +14,11 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func TestOwnerIsolationCanonicalContract(t *testing.T) {
-	content, err := os.ReadFile(filepath.Join("..", "..", "db", "schema.sql"))
+	content, err := schemafixture.Read(filepath.Join("..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

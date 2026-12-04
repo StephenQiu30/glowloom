@@ -377,7 +377,7 @@ function RequestHistory({
           }
         />
       ) : isLoading ? (
-        <Loading />
+        <Loading variant="table" />
       ) : !data?.events.length ? (
         <Empty>
           <EmptyHeader>
@@ -725,9 +725,9 @@ export function ApiCallsAnalyticsPanel({
           hint={`正常 ${summary.ok_calls.toLocaleString("zh-CN")} 次`}
         />
         <Metric
-          label="异常 / 超时"
+          label="失败与超时"
           value={faultCount.toLocaleString("zh-CN")}
-          hint={`失败 ${summary.error_calls} · 超时 ${summary.timeout_calls} · 警告 ${summary.warn_calls}`}
+          hint={`失败 ${summary.error_calls} · 超时 ${summary.timeout_calls}`}
         />
         <Metric
           label="平均响应耗时"
@@ -772,12 +772,16 @@ export function ApiCallsAnalyticsPanel({
 
       <Tabs value={tableView} onValueChange={setTableView}>
         <Card>
-          <CardHeader className="items-center">
-            <TabsList variant="line" aria-label="接口调用数据">
+          <CardHeader className="items-center max-sm:grid-cols-1!">
+            <TabsList
+              variant="line"
+              aria-label="接口调用数据"
+              className="[&>[data-slot=tabs-trigger]]:flex-none"
+            >
               <TabsTrigger value="ranking">接口排行</TabsTrigger>
               <TabsTrigger value="history">请求流水</TabsTrigger>
             </TabsList>
-            <CardAction className="self-center">
+            <CardAction className="self-center max-sm:col-start-1 max-sm:row-start-2 max-sm:justify-self-start">
               <Button asChild variant="ghost" size="sm">
                 <Link
                   href={

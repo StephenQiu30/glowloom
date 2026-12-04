@@ -23,6 +23,8 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 // This fresh legacy-shaped SQL fixture intentionally permits metadata IDs to
@@ -98,7 +100,7 @@ func sourceCataloguePostgres(t *testing.T) *gorm.DB {
 	if err := db.Exec(ddl).Error; err != nil {
 		t.Fatal(err)
 	}
-	schema, err := os.ReadFile("../../db/schema.sql")
+	schema, err := schemafixture.Read("../../db/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -111,7 +112,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 
 		if err := tx.Raw(`WITH paid AS (
 			SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
-				trim_scale(sum(e.amount_micros)/?::numeric) AS purchased
+				trim_scale(sum(e.amount_micros)*(1::numeric/?::numeric)) AS purchased
 			FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
 			WHERE e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?)
 			AND e.created_at >= ? AND e.created_at < ? GROUP BY 1
@@ -181,14 +182,8 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 		}
 		out.TotalSpent = totalSpent.String()
 		out.TotalGranted = totalGranted.String()
-		if totalPurchased.Sign() > 0 {
-			if totalPurchased.IsInt() {
-				out.TotalPurchased = totalPurchased.Num().String()
-			} else {
-				f, _ := totalPurchased.Float64()
-				out.TotalPurchased = big.NewFloat(f).Text('f', 2)
-			}
-		}
+		// The paid ledger stores integer micros and each credit has five decimal places of precision.
+		out.TotalPurchased = strings.TrimRight(strings.TrimRight(totalPurchased.FloatString(5), "0"), ".")
 		if peakSpent.Sign() < 0 {
 			out.PeakDay = ""
 			out.PeakDaySpent = "0"

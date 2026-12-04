@@ -75,7 +75,7 @@ export async function buildBuiltinSkillSyncRecords(
 }
 
 /**
- * Idempotently upserts builtin Skill versions into `agent_business.skill_version`
+ * Idempotently publishes immutable builtin Skill versions into `agent_business.skill_version`
  * using an authorized app/operator DSN (zero DDL, parameterized SQL).
  */
 export async function syncBuiltinSkillsToDatabase(
@@ -89,7 +89,7 @@ export async function syncBuiltinSkillsToDatabase(
     try {
       await client.query('BEGIN');
       for (const record of records) {
-        await client.query(
+        const result = await client.query(
           `INSERT INTO agent_business.skill_version (
             skill_id, version, resource_hash,
             owner_actor_id, org_id, scope_id,
@@ -102,16 +102,10 @@ export async function syncBuiltinSkillsToDatabase(
             true, 'builtin', $9::jsonb, clock_timestamp(), NULL
           )
           ON CONFLICT (skill_id, version) DO UPDATE SET
-            resource_hash = EXCLUDED.resource_hash,
-            name = EXCLUDED.name,
-            description = EXCLUDED.description,
-            body = EXCLUDED.body,
-            resources = EXCLUDED.resources,
-            metadata = EXCLUDED.metadata,
-            source_kind = 'builtin',
-            enabled = true,
-            revoked_at = NULL,
-            published_at = COALESCE(agent_business.skill_version.published_at, clock_timestamp())`,
+            published_at = COALESCE(agent_business.skill_version.published_at, clock_timestamp())
+          WHERE agent_business.skill_version.source_kind = 'builtin'
+            AND agent_business.skill_version.resource_hash = EXCLUDED.resource_hash
+          RETURNING skill_id`,
           [
             record.skillId,
             record.version,
@@ -124,6 +118,11 @@ export async function syncBuiltinSkillsToDatabase(
             JSON.stringify(record.metadata),
           ],
         );
+        if (result.rowCount !== 1) {
+          throw new Error(
+            `Skill ${record.name}@${record.version} already exists with different content; publish a new version`,
+          );
+        }
       }
       await client.query('COMMIT');
     } catch (error) {

@@ -28,7 +28,7 @@ func (h *BusinessHandler) registerSkills(g *gin.RouterGroup) {
 	g.POST("/skills/:id/load", h.loadSkill)
 }
 
-// SkillManagementHandler manages private immutable package versions.
+// SkillManagementHandler serves published catalogs and private immutable packages.
 type SkillManagementHandler struct {
 	store    SkillStore
 	builtins func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)
@@ -45,6 +45,39 @@ func RegisterSkillManagement(g *gin.RouterGroup, store SkillStore, builtins func
 	g.GET("/projects/:pid/agent/skills", h.List)
 	g.POST("/projects/:pid/agent/skills", h.Install)
 	g.POST("/projects/:pid/agent/skills/:id/versions/:version/enabled", h.SetEnabled)
+}
+
+// RegisterSkillCatalog exposes the Agent's published catalog without a project context.
+func RegisterSkillCatalog(g *gin.RouterGroup, catalog func(context.Context, uuid.UUID) ([]domain.SkillVersion, error)) {
+	h := &SkillManagementHandler{builtins: catalog}
+	g.GET("/skills/catalog", h.Catalog)
+}
+
+// Catalog lists only public Skill metadata; package contents remain inside Agent.
+// @Summary 列出已发布的公开技能
+// @ID listExploreSkills
+// @Tags Agent
+// @Produce json
+// @Success 200 {array} domain.SkillVersion
+// @Failure 503 {object} map[string]interface{}
+// @Router /api/skills/catalog [get]
+func (h *SkillManagementHandler) Catalog(c *gin.Context) {
+	if h.builtins == nil {
+		send(c, nil, domain.ErrUnavailable)
+		return
+	}
+	skills, err := h.builtins(c.Request.Context(), uuid.Nil)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	public := make([]domain.SkillVersion, 0, len(skills))
+	for _, skill := range skills {
+		if skill.Enabled && (skill.SourceKind == "builtin" || skill.SourceKind == "marketplace") {
+			public = append(public, skill)
+		}
+	}
+	send(c, public, nil)
 }
 
 // List reads selectable builtin and installed Skill versions after project authorization.

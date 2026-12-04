@@ -26,9 +26,9 @@
 
 ## 数据库与数据规范
 
-1. `backend/db/schema.sql` 是仓库唯一的 PostgreSQL 结构规范性文件（Single Source of Truth），`backend/db/data.sql` 是唯一的公共预设/种子数据文件。
+1. `backend/db/schema.sql` 是 PostgreSQL 空库初始化的唯一入口，通过有序清单加载 `backend/db/schema/` 下的模块定义，`backend/db/data.sql` 是唯一的公共预设/种子数据文件。
 2. 严禁在仓库内创建 `migrations/` 目录或增量 SQL 迁移脚本，严禁在应用服务中引入自动迁移框架或在服务启动/运行时执行任何动态 DDL 操作。服务启动绝不承担数据库结构变更职责，杜绝新服务冷启动或多实例并发启动时产生竞态、锁超时与数据/结构不一致。
-3. 任何表结构、字段、索引或约束的调整，必须直接在 `backend/db/schema.sql` 的完整声明中维护，并通过 `backend/tests/db/schema_source_test.go` 门禁测试，确保仓库内不存在除 `schema.sql` 与 `data.sql` 以外的任何 SQL 文件。
+3. 任何表结构、字段、索引或约束的调整，必须直接在对应 schema 模块的完整声明中维护，并通过 `backend/tests/db/schema_source_test.go` 门禁测试，确保仓库内不存在除 `schema.sql`、已登记的 schema 模块与 `data.sql` 以外的任何 SQL 文件。
 4. 新环境与 CI 部署统一且仅通过 `backend/db/schema.sql` 一次性完成空库初始化，再按需导入 `backend/db/data.sql`；已有存量业务库的升级必须由管理员/DBA 在部署前基于线上实际结构与最新 `schema.sql` 的比对结果（diff）执行受控离线事务变更，核验一致后再启动新版本服务，严禁对已有业务库直接重放空库 SQL。
 
 ## Go 工程规范
@@ -57,7 +57,7 @@
 
 独立 Node 24 TypeScript 服务遵循 [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html)。进程入口负责配置、监听和优雅关闭，入站协议集中在 `transport/` 边界，业务逻辑按职责组织为普通 TypeScript 模块。各服务的依赖边界与门禁分别见 [Agent 规范](agent/AGENTS.md)、[Canvas 规范](canvas/AGENTS.md) 和 [Workspace 规范](workspace/AGENTS.md)。
 
-`agent/` 服务通过受限 PostgreSQL 角色访问运行存储，使用 `Kysely` 和 `pg`。结构仍唯一由 `backend/db/schema.sql` 维护并按数据库规范离线初始化或变更，严禁运行时动态 DDL 或自动迁移。`canvas/` 与 `workspace/` 保持无数据库访问的职责边界。
+`agent/` 服务通过受限 PostgreSQL 角色访问运行存储，使用 `Kysely` 和 `pg`。结构仍由 `backend/db/schema.sql` 加载的模块统一维护并按数据库规范离线初始化或变更，严禁运行时动态 DDL 或自动迁移。`canvas/` 与 `workspace/` 保持无数据库访问的职责边界。
 
 ## 验证与 Git
 

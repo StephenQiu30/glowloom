@@ -59,7 +59,7 @@ flowchart LR
 | Agent 与执行         | 独立 `agent/` 服务以 Prisma 7（`agent` schema）保存会话、运行、记忆与网关派发轨迹，通过 Vercel AI SDK 执行模型选路与流式推理。Go 校验授权、业务工具、模型目录与唯一钱包写入 | [Agent 架构](./content/design/48-Agent服务Pi架构与技术选型设计.md) · [AI 运行时网关与 Prisma](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md) · [短剧编排](./content/design/49-AI短剧制作三层Agent与六阶段Workflow设计.md) · [模型号池与采购对账](./content/design/40-模型号池与路由设计.md#procurement-metering) |
 | Workspace 与项目知识 | Workspace 发布 Git 工程文档；登录后的项目知识由 Go 受权读取，项目证据由来源业务维护                                                                                         | [Workspace 设计](./content/design/45-Workspace官方Fumadocs设计.md) · [创作项目知识库](./content/design/50-创作项目知识库设计.md)                                                                                                                                                                                                  |
 
-PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/schema.sql` 是结构定义，Agent 通过受限数据库角色访问框架记忆与服务级运行状态。对象存储保存媒体字节，数据库登记关联及访问状态。部署和离线结构变更按[工程规范](./PROJECT.md#3-数据与契约)执行。
+PostgreSQL 保存业务记录、版本、回执和持久任务。`backend/db/schema.sql` 按依赖顺序加载数据库结构模块，Agent 通过受限数据库角色访问框架记忆与服务级运行状态。对象存储保存媒体字节，数据库登记关联及访问状态。部署和离线结构变更按[工程规范](./PROJECT.md#3-数据与契约)执行。
 
 ## 5. 关键链路
 

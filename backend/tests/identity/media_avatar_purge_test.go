@@ -3,7 +3,6 @@ package identity_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +15,8 @@ import (
 	pgmedia "github.com/StephenQiu30/glowloom-server/backend/internal/media/adapter/postgres"
 	mediaapp "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
+
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 type avatarReferenceTestOwners struct{ tx *gorm.DB }
@@ -39,7 +40,7 @@ func TestMediaPurgeProtectsRetainedAvatars(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !exists {
-		b, err := os.ReadFile("../../db/schema.sql")
+		b, err := schemafixture.Read("../../db/schema.sql")
 		if err != nil {
 			t.Fatal(err)
 		}

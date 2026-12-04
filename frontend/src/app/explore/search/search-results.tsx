@@ -10,6 +10,7 @@ import { TabsTrigger, TabsContent, Tabs, TabsList } from "@/components/ui/tabs";
 
 import { ExploreSearch } from "@/components/layout/explore-search";
 import exploreStyles from "../_components/explore.module.css";
+import { ExploreSkillCatalog } from "../_components/skill-catalog";
 import styles from "./search-results.module.css";
 const types = [
   { id: "inspiration", label: "灵感" },
@@ -63,13 +64,17 @@ export function ExploreSearchResults({
         </TabsList>
         {types.map((item) => (
           <TabsContent key={item.id} value={item.id}>
-            <ContentState
-              title={
-                query.trim()
-                  ? `${item.label}搜索尚未开放`
-                  : "输入关键词开始搜索"
-              }
-            />
+            {item.id === "skill" && type === "skill" ? (
+              <ExploreSkillCatalog query={query} />
+            ) : item.id !== "skill" ? (
+              <ContentState
+                title={
+                  query.trim()
+                    ? `${item.label}搜索尚未开放`
+                    : "输入关键词开始搜索"
+                }
+              />
+            ) : null}
           </TabsContent>
         ))}
       </Tabs>

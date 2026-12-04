@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,10 +18,11 @@ import (
 
 	pgidentity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func TestDirectoryExportCanonicalSchemaAndGrantParity(t *testing.T) {
-	schema, err := os.ReadFile("../../db/schema.sql")
+	schema, err := schemafixture.Read("../../db/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

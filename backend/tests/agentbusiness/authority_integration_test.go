@@ -32,7 +32,7 @@ func (access) AuthorizeRequest(context.Context, identity.Principal, uuid.UUID, b
 	return nil
 }
 func (access) AuthorizeWorker(context.Context, identity.Principal, uuid.UUID) error { return nil }
-func fixture(t *testing.T, budgets ...int64) (*pg.Store, domain.Admission, domain.Grant) {
+func agentBusinessDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	dsn := os.Getenv("GLOWLOOM_TEST_AGENT_BUSINESS_DB_DSN")
 	if dsn == "" {
@@ -51,6 +51,12 @@ func fixture(t *testing.T, budgets ...int64) (*pg.Store, domain.Admission, domai
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	return db
+}
+
+func fixture(t *testing.T, budgets ...int64) (*pg.Store, domain.Admission, domain.Grant) {
+	t.Helper()
+	db := agentBusinessDB(t)
 	reset.Do(func() {
 		if err := db.Exec(`TRUNCATE agent_business.run_authorization CASCADE`).Error; err != nil {
 			t.Fatal(err)
@@ -73,7 +79,7 @@ func fixture(t *testing.T, budgets ...int64) (*pg.Store, domain.Admission, domai
 			}
 		}
 	})
-	if err = s.AdmitRun(t.Context(), a); err != nil {
+	if err := s.AdmitRun(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	g, err := s.RegisterGrant(t.Context(), domain.GrantRequest{RootRunID: a.RootRunID, SubmissionID: a.SubmissionID, OwnerEpoch: 1, LeaseUntil: time.Now().Add(time.Minute), AuthorizationRevision: 1})

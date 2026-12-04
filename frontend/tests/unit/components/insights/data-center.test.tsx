@@ -25,6 +25,7 @@ jest.doMock("@/components/insights/report-charts", () => ({
     <div role="img" aria-label={rows.map((r) => r.label).join("、")} />
   ),
   TrendChart: () => <div role="img" aria-label="趋势图" />,
+  OutputTrendChart: () => <div role="img" aria-label="有效产出折线图" />,
 }));
 
 jest.doMock("@/components/ai-service/credit-flow", () => ({
@@ -40,6 +41,8 @@ const { CreditsAnalyticsPanel, buildPlatformCreditCalendar } =
   require("@/app/admin/analytics/credits-panel") as typeof import("@/app/admin/analytics/credits-panel");
 const { ApiCallsAnalyticsPanel } =
   require("@/app/admin/analytics/api-calls-panel") as typeof import("@/app/admin/analytics/api-calls-panel");
+const { TasksAnalyticsPanel } =
+  require("@/app/admin/analytics/tasks-panel") as typeof import("@/app/admin/analytics/tasks-panel");
 const { request, RequestError } =
   require("@/lib/request") as typeof import("@/lib/request");
 
@@ -129,6 +132,68 @@ it("采购按原币分列，缺少授权时不渲染财务数据", () => {
   expect(screen.queryByText("USD")).toBeNull();
 });
 
+it("任务执行默认展示有效产出，Skill 使用单表查询，撤销财务权限后返回产出", async () => {
+  const report: API.DataCenterReport = {
+    authority: { finance: true },
+    execution: {
+      outputs: [{ key: "image", current: 7, previous: 0 }],
+      output_trend: [
+        { day: "2026-12-01", image: 7, video: 0, text: 0, audio: 0 },
+      ],
+      skill_calls: [{ key: "storyboard", current: 3, previous: 1 }],
+      skill_total: { current: 3, previous: 1 },
+    },
+    outcomes: { success: { current: 8, previous: 2 } },
+    models: [{ key: "model-a", label: "示例模型" }],
+    costs: [{ currency: "USD", micros: "3000000", verified: 1, outputs: 2 }],
+  };
+  const view = render(<TasksAnalyticsPanel report={report} href={href} />);
+  const tabs = screen.getByRole("tablist", { name: "任务执行分析" });
+  const select = (name: string) => {
+    fireEvent.mouseDown(within(tabs).getByRole("tab", { name }), { button: 0 });
+    expect(
+      within(tabs).getByRole("tab", { name, selected: true }),
+    ).toBeTruthy();
+  };
+
+  expect(
+    within(tabs).getByRole("tab", { name: "创作产出", selected: true }),
+  ).toBeTruthy();
+  expect(
+    await screen.findByRole("img", { name: "有效产出折线图" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "视频" })).toBeTruthy();
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  select("Skill 调用");
+  expect(screen.getByRole("cell", { name: "storyboard" })).toBeTruthy();
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(await screen.findByRole("img", { name: "趋势图" })).toBeTruthy();
+  select("任务状态");
+  expect(
+    screen.getByRole("columnheader", { name: "受理批次的状态" }),
+  ).toBeTruthy();
+  select("模型表现");
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(
+    screen.getByRole("link", { name: "示例模型" }).getAttribute("href"),
+  ).toContain("group=model-a");
+  select("采购成本");
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.getByRole("cell", { name: "USD" })).toBeTruthy();
+
+  view.rerender(
+    <TasksAnalyticsPanel
+      report={{ ...report, authority: { finance: false } }}
+      href={href}
+    />,
+  );
+  expect(within(tabs).queryByRole("tab", { name: "采购成本" })).toBeNull();
+  expect(screen.queryByRole("cell", { name: "USD" })).toBeNull();
+  expect(
+    within(tabs).getByRole("tab", { name: "创作产出", selected: true }),
+  ).toBeTruthy();
+});
+
 it("积分分析工具正确计算全年充值与消耗日历网格", () => {
   const calendar = buildPlatformCreditCalendar({
     finance: true,
@@ -138,7 +203,7 @@ it("积分分析工具正确计算全年充值与消耗日历网格", () => {
     first_year: 2025,
     total_spent: "150",
     total_granted: "200",
-    total_purchased: "50",
+    total_purchased: "9007199254740993.12345",
     peak_day: "2026-03-02",
     peak_day_spent: "100",
     active_days: 2,
@@ -150,7 +215,7 @@ it("积分分析工具正确计算全年充值与消耗日历网格", () => {
         frozen: "0",
         released: "0",
         granted: "200",
-        purchased: "50",
+        purchased: "9007199254740993.12345",
         events: 2,
       },
       {
@@ -167,7 +232,9 @@ it("积分分析工具正确计算全年充值与消耗日历网格", () => {
   });
   expect(calendar.days.length).toBe(64);
   expect(calendar.peak).toBe(BigInt(100));
-  expect(calendar.days[59]?.purchased).toBe(BigInt(50));
+  expect(calendar.days[59]?.purchasedUnits).toBe(
+    BigInt("900719925474099312345"),
+  );
 });
 
 it("积分分析集中展示充值与消耗日历、流转分析和赠送单图表", async () => {
@@ -267,6 +334,15 @@ it("业务对象目录分列展示业务域与对象，支持详细链接和默�
   fireEvent.click(screen.getByRole("button", { name: "下一页" }));
   expect(screen.getByText("对象名称 21")).toBeTruthy();
   expect(screen.queryByText("对象名称 20")).toBeNull();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "指标口径" }), {
+    button: 0,
+  });
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.getByRole("columnheader", { name: "统计口径" })).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "业务对象" }), {
+    button: 0,
+  });
+  expect(screen.getByText("对象名称 21")).toBeTruthy();
 
   const pageSizeSelect = screen.getByRole("combobox", {
     name: "业务对象目录每页数量",

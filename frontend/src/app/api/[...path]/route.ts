@@ -46,6 +46,7 @@ const identityRoutes: {
   { pattern: "me/profile-share", methods: ["GET"], query: [] },
   { pattern: "shared-profiles/[A-Za-z0-9_-]{64}", methods: ["GET"], query: [] },
   { pattern: "announcements/public", methods: ["GET"], query: [] },
+  { pattern: "skills/catalog", methods: ["GET"], query: [] },
   {
     pattern: "notifications",
     methods: ["GET"],

@@ -64,7 +64,11 @@ export class DynamicSkillRegistryService {
 
     return packages
       .filter((pkg) => {
-        if (!filter?.projectId && pkg.runtime.scope !== 'submitted-text') {
+        if (
+          !pkg.catalogTitle ||
+          (!filter?.projectId &&
+            !['builtin', 'marketplace'].includes(pkg.sourceKind))
+        ) {
           return false;
         }
         if (

@@ -42,7 +42,7 @@ type AgentBoundaryOptions struct {
 
 // registerAgentBoundary installs the routes and returns the control delivery loop
 // when the Agent runtime is configured. The API role owns the loop's lifetime.
-func registerAgentBoundary(ctx context.Context, router *gin.Engine, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) (func(context.Context), error) {
+func registerAgentBoundary(ctx context.Context, router *gin.Engine, api, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) (func(context.Context), error) {
 	configured := options.Origin != "" || options.ServiceToken != "" || options.BusinessToken != ""
 	if configured && (options.Origin == "" || len(options.ServiceToken) < 32 || len(options.BusinessToken) < 32 || options.ServiceToken == options.BusinessToken) {
 		return nil, fmt.Errorf("agent boundary requires origin and independent direction credentials")
@@ -85,6 +85,7 @@ func registerAgentBoundary(ctx context.Context, router *gin.Engine, protected *g
 		builtinSkills = runtime.ListBuiltinSkills
 	}
 	agenthttp.RegisterSkillManagement(protected, boundary.Store, builtinSkills)
+	agenthttp.RegisterSkillCatalog(api, builtinSkills)
 	var businessLis net.Listener
 	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
 		var err error

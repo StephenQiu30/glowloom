@@ -180,6 +180,13 @@ func TestCreditFlowSeparatesBalancesReceiptsAndReleasedHold(t *testing.T) {
 	require.Equal(t, "1", heatmap.PeakDaySpent)
 	require.NotEmpty(t, heatmap.HourlyMatrix)
 	require.Equal(t, "1", heatmap.HourlyMatrix[0].Spent)
+	precisionLot := uuid.New()
+	require.NoError(t, db.Exec("INSERT INTO billing.wallet_lot(id,scope_id,source_kind,source_id,issued_micros,available_micros,reason) VALUES(?,?,'paid',?,1,1,'充值精度测试')", precisionLot, actor.ScopeID, uuid.New()).Error)
+	require.NoError(t, db.Exec("INSERT INTO billing.wallet_entry(id,scope_id,lot_id,kind,amount_micros,created_at) VALUES(?,?,?,'issue',1,transaction_timestamp())", uuid.New(), actor.ScopeID, precisionLot).Error)
+	heatmap, err = store.CreditHeatmap(ctx, 0, &actor.ScopeID)
+	require.NoError(t, err)
+	require.Equal(t, "1.25001", heatmap.TotalPurchased)
+	require.Equal(t, "1.25001", heatmap.Days[len(heatmap.Days)-1].Purchased)
 	_, err = store.CreditHeatmap(ctx, 1999, &actor.ScopeID)
 	require.ErrorIs(t, err, domain.ErrInvalid)
 

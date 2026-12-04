@@ -7,12 +7,16 @@ import {
 } from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
+import { SWRConfig } from "swr";
 
 import { mockFn } from "../../../../test-mocks";
 
 jest.doMock("next/navigation", () => ({
   useRouter: () => ({ push: mockFn() }),
 }));
+
+const listExploreSkills = jest.fn<() => Promise<API.SkillVersion[]>>();
+jest.doMock("@/api/agent", () => ({ listExploreSkills }));
 
 const { ExplorePage } =
   require("@/app/explore/_components/explore-page") as typeof import("@/app/explore/_components/explore-page");
@@ -82,18 +86,47 @@ it("retains the current scene on reselection but resets after a category change"
   ).toBe("true");
 });
 
-it("separates skill categories and removes work controls from activities", () => {
-  render(<ExplorePage />);
+it("shows published skills with data-driven filters and keeps activity controls separate", async () => {
+  listExploreSkills.mockResolvedValue([
+    {
+      skill_id: "reference-images",
+      name: "角色参考图",
+      description: "生成角色设定图",
+      version: "1.0.0",
+      enabled: true,
+      generation_kind: "image",
+    },
+    {
+      skill_id: "dialog-review",
+      name: "对白审阅",
+      description: "检查对白",
+      version: "1.0.0",
+      enabled: true,
+      delivery_kind: "text",
+    },
+  ]);
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ExplorePage />
+    </SWRConfig>,
+  );
+  expect(listExploreSkills).not.toHaveBeenCalled();
   selectTab("技能");
+  const filters = within(
+    await screen.findByRole("tablist", { name: "技能分类" }),
+  );
+  expect(filters.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "全部技能",
+    "图片",
+    "文本",
+  ]);
   expect(
-    within(screen.getByRole("tablist", { name: "技能分类" })).getAllByRole(
-      "tab",
-    ),
-  ).toHaveLength(12);
-  expect(
-    screen.getByRole("tab", { name: "热门推荐" }).getAttribute("aria-selected"),
-  ).toBe("true");
-  expect(screen.getByText("技能尚未开放")).toBeTruthy();
+    filters.getByRole("tab", { name: "全部技能", selected: true }),
+  ).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "对白审阅" })).toBeTruthy();
+  selectTab("图片");
+  expect(screen.getByRole("heading", { name: "角色参考图" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "对白审阅" })).toBeNull();
   selectTab("活动");
   expect(screen.queryByRole("tablist", { name: "作品场景" })).toBeNull();
   expect(screen.queryByRole("button", { name: "发布短片" })).toBeNull();

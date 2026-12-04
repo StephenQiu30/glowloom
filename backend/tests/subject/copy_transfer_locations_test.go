@@ -29,6 +29,7 @@ import (
 	mediadomain "github.com/StephenQiu30/glowloom-server/backend/internal/media/domain"
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/objectstorage"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/storagefixture"
 )
 
@@ -56,7 +57,7 @@ func copyStorageDatabase(t *testing.T) (*gorm.DB, *gorm.DB) {
 	}
 	owner := open(u.String())
 	_, file, _, _ := runtime.Caller(0)
-	schema, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "db", "schema.sql"))
+	schema, err := schemafixture.Read(filepath.Join(filepath.Dir(file), "..", "..", "db", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}
