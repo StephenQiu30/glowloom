@@ -302,12 +302,6 @@ export function ApiCallsAnalyticsPanel({
           icon={RefreshCw}
           onClick={() => setRefreshTick((n) => n + 1)}
         />
-        <Button asChild variant="outline" size="sm">
-          <Link href="/admin/logs">
-            日志与诊断
-            <ArrowRight data-icon="inline-end" />
-          </Link>
-        </Button>
       </ButtonGroup>
     </PageActionToolbar>
   ) : null;
@@ -484,7 +478,17 @@ export function ApiCallsAnalyticsPanel({
         </Panel>
       </div>
 
-      <Panel title="高频接口与操作排行">
+      <Panel
+        title="高频接口与操作排行"
+        actions={
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/admin/logs">
+              日志与诊断
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+        }
+      >
         {endpoints.length === 0 ? (
           <Empty className="py-10">
             <EmptyHeader>

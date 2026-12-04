@@ -26,7 +26,7 @@ import {
   NativeSelectOption,
 } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getSessionGeneration, RequestError } from "@/lib/request";
 
 const CreditFlow = dynamic(
@@ -179,12 +179,6 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
           icon={RefreshCw}
           onClick={() => void mutate()}
         />
-        <Button asChild variant="outline" size="sm">
-          <Link href="/admin/billing">
-            平台账务
-            <ArrowRight data-icon="inline-end" />
-          </Link>
-        </Button>
       </ButtonGroup>
     </PageActionToolbar>
   );
@@ -270,60 +264,62 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
 
       <Panel
         title="全平台积分充值与消耗"
-        actions={
-          <CreditModeToggle
-            mode={mode}
-            onChange={setMode}
-            extra={
-              <ToggleGroup
-                type="single"
-                size="sm"
-                aria-label="选择积分统计口径"
-                value={metric}
-                onValueChange={(v) => {
-                  if (v === "spent" || v === "recharge") setMetric(v);
-                }}
-              >
-                <ToggleGroupItem value="spent">消耗</ToggleGroupItem>
-                <ToggleGroupItem value="recharge">充值</ToggleGroupItem>
-              </ToggleGroup>
-            }
-          />
-        }
+        actions={<CreditModeToggle mode={mode} onChange={setMode} />}
       >
-        <CreditActivityCalendar
-          year={data.year}
-          days={points}
-          mode={mode}
-          ariaLabel="全平台每日积分充值与消耗分布"
-          formatTooltip={({
-            mode: currentMode,
-            day,
-            value,
-            secondaryValue,
-            weekStart,
-            weekEnd,
-          }) => {
-            const spentVal = metric === "spent" ? value : secondaryValue;
-            const inflowVal = metric === "spent" ? secondaryValue : value;
-            if (currentMode === "weekly") {
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Tabs
+              value={metric}
+              onValueChange={(v) => {
+                if (v === "spent" || v === "recharge") setMetric(v);
+              }}
+            >
+              <TabsList aria-label="选择积分统计口径">
+                <TabsTrigger value="spent">消耗</TabsTrigger>
+                <TabsTrigger value="recharge">充值</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/admin/billing">
+                平台账务
+                <ArrowRight data-icon="inline-end" />
+              </Link>
+            </Button>
+          </div>
+          <CreditActivityCalendar
+            year={data.year}
+            days={points}
+            mode={mode}
+            ariaLabel="全平台每日积分充值与消耗分布"
+            formatTooltip={({
+              mode: currentMode,
+              day,
+              value,
+              secondaryValue,
+              weekStart,
+              weekEnd,
+            }) => {
+              const spentVal = metric === "spent" ? value : secondaryValue;
+              const inflowVal = metric === "spent" ? secondaryValue : value;
+              if (currentMode === "weekly") {
+                return {
+                  title: `${formatCalendarDayShort(weekStart)}–${formatCalendarDayShort(weekEnd)}`,
+                  detail: `本周消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                };
+              }
+              if (currentMode === "cumulative") {
+                return {
+                  title: `截至 ${formatCalendarDayShort(day.day)}`,
+                  detail: `累计消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                };
+              }
               return {
-                title: `${formatCalendarDayShort(weekStart)}–${formatCalendarDayShort(weekEnd)}`,
-                detail: `本周消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+                title: formatCalendarDayShort(day.day),
+                detail: `消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
               };
-            }
-            if (currentMode === "cumulative") {
-              return {
-                title: `截至 ${formatCalendarDayShort(day.day)}`,
-                detail: `累计消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
-              };
-            }
-            return {
-              title: formatCalendarDayShort(day.day),
-              detail: `消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
-            };
-          }}
-        />
+            }}
+          />
+        </div>
       </Panel>
 
       <CreditFlow

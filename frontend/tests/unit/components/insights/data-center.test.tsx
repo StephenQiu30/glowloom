@@ -9,6 +9,11 @@ import {
 import { SWRConfig } from "swr";
 import { mockFn, mockedFunction, resetTestMocks } from "../../../test-mocks";
 
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ push: mockFn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 jest.doMock("@/lib/request", () => ({
   ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
   request: mockFn(),
@@ -25,7 +30,7 @@ jest.doMock("@/components/ai-service/credit-flow", () => ({
   CreditFlow: () => <div data-testid="credit-flow-stub">积分流转面板</div>,
 }));
 
-const { Adoption, Finance, Funnel, Growth } =
+const { Adoption, Catalog, Finance, Funnel, Growth } =
   require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
 const { CreditsAnalyticsPanel, buildPlatformCreditCalendar } =
   require("@/app/admin/analytics/credits-panel") as typeof import("@/app/admin/analytics/credits-panel");
@@ -208,6 +213,8 @@ it("积分分析面板仅保留单一全平台充值与消耗日历和流水", a
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
 
   const { fireEvent } = await import("@testing-library/react");
+  expect(screen.getByRole("tab", { name: "消耗" })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "充值" })).toBeTruthy();
   fireEvent.click(screen.getByRole("radio", { name: "每周" }));
   expect(
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
@@ -216,6 +223,51 @@ it("积分分析面板仅保留单一全平台充值与消耗日历和流水", a
   expect(
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
+  const rechargeTab = screen.getByRole("tab", { name: "充值" });
+  fireEvent.mouseDown(rechargeTab);
+  fireEvent.click(rechargeTab);
+  expect(
+    screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
+  ).toBeTruthy();
+});
+
+it("业务对象目录分列展示业务域与对象，支持详细链接和默认20条分页", async () => {
+  const { fireEvent } = await import("@testing-library/react");
+  const catalog = Array.from({ length: 25 }, (_, i) => ({
+    kind: `obj_${i + 1}`,
+    domain: `业务域 ${i + 1}`,
+    name: `对象名称 ${i + 1}`,
+    source: `table_${i + 1}`,
+    owner: "平台",
+    count: i + 1,
+    rule: "规则说明",
+    key_field: "id",
+    time_field: "created_at",
+    history_from: "2026-01-01",
+    available: true,
+    finance: false,
+  }));
+  render(<Catalog r={{ authority: { details: true }, catalog }} href={href} />);
+  expect(screen.getByRole("columnheader", { name: "业务域" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "对象" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "详细" })).toBeTruthy();
+  expect(screen.getByText("业务域 1")).toBeTruthy();
+  expect(screen.getByText("对象名称 20")).toBeTruthy();
+  expect(screen.queryByText("对象名称 21")).toBeNull();
+  expect(screen.getAllByRole("link", { name: "详细" })).toHaveLength(20);
+  expect(screen.getByText("第 1 / 2 页")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  expect(screen.getByText("对象名称 21")).toBeTruthy();
+  expect(screen.queryByText("对象名称 20")).toBeNull();
+
+  const pageSizeSelect = screen.getByRole("combobox", {
+    name: "业务对象目录每页数量",
+  });
+  fireEvent.click(pageSizeSelect);
+  fireEvent.click(screen.getByRole("option", { name: "50 条" }));
+  expect(screen.getByText("对象名称 1")).toBeTruthy();
+  expect(screen.getByText("对象名称 25")).toBeTruthy();
 });
 
 it("接口调用分析面板展示指标、排行榜并优雅处理无权限状态", async () => {

@@ -8,11 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { IconAction } from "@/components/ui/icon-action";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -30,7 +25,6 @@ import {
 } from "@/components/ui/collapsible";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  Database,
   Download,
   Link2,
   MoreHorizontal,
@@ -389,48 +383,6 @@ function Filters({
   );
 }
 
-function Snapshot({ report }: { report: Report }) {
-  const timestamp = (value?: string) =>
-    value
-      ? new Date(value).toLocaleString("zh-CN", {
-          timeZone: report.criteria?.zone,
-        })
-      : "—";
-  const period = [report.criteria?.from, report.criteria?.to].filter(Boolean);
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <IconAction label="数据快照" icon={Database} variant="outline" />
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-auto max-w-80">
-        <dl className="flex flex-col gap-2 text-sm">
-          <div>
-            <dt className="text-muted-foreground">当前区间</dt>
-            <dd>{period.join(" – ") || "—"}</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">对照区间</dt>
-            <dd>
-              {timestamp(report.prior_from)} – {timestamp(report.prior_to)}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">数据截止</dt>
-            <dd>
-              {timestamp(report.as_of)} · {report.criteria?.zone}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground">版本</dt>
-            <dd>
-              {report.version} / {report.generation}
-            </dd>
-          </div>
-        </dl>
-      </PopoverContent>
-    </Popover>
-  );
-}
 export function DataCenter({
   view,
 }: {
@@ -575,36 +527,33 @@ export function DataCenter({
         disabled={read.pending}
       />
       {r && (
-        <>
-          <Snapshot report={r} />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconAction
-                variant="outline"
-                label="更多数据操作"
-                icon={MoreHorizontal}
-                disabled={!!action}
-              />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuGroup>
-                <DropdownMenuItem onSelect={() => void save("fixed")}>
-                  <Link2 />
-                  分享固定快照
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <IconAction
+              variant="outline"
+              label="更多数据操作"
+              icon={MoreHorizontal}
+              disabled={!!action}
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={() => void save("fixed")}>
+                <Link2 />
+                分享固定快照
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void save("rolling")}>
+                保存滚动视图
+              </DropdownMenuItem>
+              {r.authority?.exportable && r.authority?.details && (
+                <DropdownMenuItem onSelect={() => void save("export")}>
+                  <Download />
+                  导出当前明细
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void save("rolling")}>
-                  保存滚动视图
-                </DropdownMenuItem>
-                {r.authority?.exportable && r.authority?.details && (
-                  <DropdownMenuItem onSelect={() => void save("export")}>
-                    <Download />
-                    导出当前明细
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
+              )}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </ButtonGroup>
   );

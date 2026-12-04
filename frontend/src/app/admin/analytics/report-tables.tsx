@@ -1,10 +1,13 @@
 "use client";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
-import { Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { ListPagination } from "@/components/layout/list-pagination";
+import {
+  DEFAULT_PAGE_SIZE,
+  paginationRange,
+  type PageSize,
+} from "@/lib/pagination";
 import {
   Table as DataTable,
   TableHead,
@@ -806,71 +809,81 @@ export function Finance({ r, href }: { r: Report; href: Href }) {
 export function Catalog({ r, href }: { r: Report; href: Href }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(DEFAULT_PAGE_SIZE);
   const defs = (r.catalog ?? []).filter((d) =>
     [d.name, d.kind, d.domain, d.source, d.rule, d.key_field]
       .join(" ")
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
+  const { page: safePage } = paginationRange(defs.length, page, pageSize);
+  const sliceStart = (safePage - 1) * pageSize;
+  const visibleDefs = defs.slice(sliceStart, sliceStart + pageSize);
   return (
     <Panel title="业务对象目录">
-      <PageActionToolbar label="数据目录工具栏">
-        <PageToolPanel label="目录搜索" icon={Search}>
-          <FieldGroup className="my-2 max-w-md">
-            <Field>
-              <FieldLabel htmlFor="catalog-search" className="sr-only">
-                搜索对象、指标或来源
-              </FieldLabel>
-              <Input
-                id="catalog-search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="例如：采购、任务、ai.request"
-              />
-            </Field>
-          </FieldGroup>
-          {r.authority?.details && (
-            <form
-              className="dc-inline"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const value = new FormData(e.currentTarget).get("id");
-                if (value)
-                  router.push(
-                    href({
-                      metric: "all",
-                      lookup: String(value).trim(),
-                      period: "current",
-                      record: undefined,
-                      drill: 1,
-                      page: 0,
-                      day: undefined,
-                      group: undefined,
-                    }),
-                  );
-              }}
-            >
-              <ButtonGroup className="max-w-full" aria-label="业务编号定位">
-                <Input
-                  name="id"
-                  aria-label="按完整业务编号定位"
-                  placeholder="任务、项目或凭据编号"
-                  required
-                />
-                <Button variant="outline">定位</Button>
-              </ButtonGroup>
-            </form>
-          )}
-        </PageToolPanel>
-      </PageActionToolbar>
-
       <Collapsible>
-        <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" type="button">
-            指标定义与授权
-          </Button>
-        </CollapsibleTrigger>
-        <CollapsibleContent forceMount className="data-[state=closed]:hidden">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <FieldGroup className="w-64 max-w-full">
+              <Field>
+                <FieldLabel htmlFor="catalog-search" className="sr-only">
+                  搜索对象、指标或来源
+                </FieldLabel>
+                <Input
+                  id="catalog-search"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.currentTarget.value);
+                    setPage(1);
+                  }}
+                  placeholder="搜索对象、域或来源，如：ai.request"
+                />
+              </Field>
+            </FieldGroup>
+            {r.authority?.details && (
+              <form
+                className="dc-inline"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const value = new FormData(e.currentTarget).get("id");
+                  if (value)
+                    router.push(
+                      href({
+                        metric: "all",
+                        lookup: String(value).trim(),
+                        period: "current",
+                        record: undefined,
+                        drill: 1,
+                        page: 0,
+                        day: undefined,
+                        group: undefined,
+                      }),
+                    );
+                }}
+              >
+                <ButtonGroup className="max-w-full" aria-label="业务编号定位">
+                  <Input
+                    name="id"
+                    aria-label="按完整业务编号定位"
+                    placeholder="按业务编号定位"
+                    required
+                  />
+                  <Button variant="outline">定位</Button>
+                </ButtonGroup>
+              </form>
+            )}
+          </div>
+          <CollapsibleTrigger asChild>
+            <Button variant="outline" size="sm" type="button">
+              指标定义与授权
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent
+          forceMount
+          className="mb-4 data-[state=closed]:hidden"
+        >
           <Table
             heads={["指标", "统计口径", "分组与频率"]}
             rows={Object.entries({
@@ -908,18 +921,17 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
 
       <Table
         heads={[
-          "业务域 / 对象",
+          "业务域",
+          "对象",
           "数据来源",
           "责任方",
           "本期记录",
           "口径",
-          "凭据",
+          "详细",
         ]}
-        rows={defs.map((d) => [
-          <>
-            <small>{d.domain}</small>
-            {d.name}
-          </>,
+        rows={visibleDefs.map((d) => [
+          d.domain || "—",
+          d.name,
           <code key="source">{d.source}</code>,
           d.owner,
           d.available ? (
@@ -981,13 +993,26 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
                 page: 0,
               })}
             >
-              查看凭据
+              详细
             </Link>
           ) : (
             "—"
           ),
         ])}
       />
+      <div className="mt-4">
+        <ListPagination
+          label="业务对象目录"
+          total={defs.length}
+          current={safePage}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
+      </div>
     </Panel>
   );
 }
@@ -1026,42 +1051,9 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
           labels[r.criteria?.metric ?? "failure"] ??
           name(r.criteria?.metric))
       }
-    >
-      <PageActionToolbar label="凭据工具栏">
-        <PageToolPanel label="查找业务编号" icon={Search}>
-          {(close) => (
-            <form
-              className="dc-inline"
-              action={href({})}
-              onSubmit={(e) => {
-                e.preventDefault();
-                router.push(
-                  href({
-                    lookup: lookup.trim(),
-                    drill: 1,
-                    page: 0,
-                    day: undefined,
-                    group: undefined,
-                    record: undefined,
-                  }),
-                );
-                close();
-              }}
-            >
-              <ButtonGroup className="max-w-full" aria-label="业务编号查询">
-                <Input
-                  aria-label="查找业务编号"
-                  value={lookup}
-                  onChange={(e) => setLookup(e.target.value)}
-                  placeholder="任务、项目或凭据编号"
-                />
-                <Button variant="outline">查找</Button>
-              </ButtonGroup>
-            </form>
-          )}
-        </PageToolPanel>
+      actions={
         <ButtonGroup aria-label="明细操作" className="max-w-full">
-          <Button variant="outline" asChild>
+          <Button variant="outline" size="sm" asChild>
             <Link
               href={href({ period: "current", page: 0, record: undefined })}
               aria-current={
@@ -1072,7 +1064,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
             </Link>
           </Button>
           {!/^(d7-|stage-|loss-)/.test(r.criteria?.metric ?? "") && (
-            <Button variant="outline" asChild>
+            <Button variant="outline" size="sm" asChild>
               <Link
                 href={href({ period: "previous", page: 0, record: undefined })}
                 aria-current={
@@ -1083,7 +1075,7 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
               </Link>
             </Button>
           )}
-          <Button variant="outline" asChild>
+          <Button variant="outline" size="sm" asChild>
             <Link
               href={href({
                 drill: undefined,
@@ -1098,10 +1090,38 @@ export function Receipts({ r, href }: { r: Report; href: Href }) {
             </Link>
           </Button>
         </ButtonGroup>
-      </PageActionToolbar>
+      }
+    >
+      <form
+        className="mb-4 flex max-w-md items-center gap-2"
+        action={href({})}
+        onSubmit={(e) => {
+          e.preventDefault();
+          router.push(
+            href({
+              lookup: lookup.trim(),
+              drill: 1,
+              page: 0,
+              day: undefined,
+              group: undefined,
+              record: undefined,
+            }),
+          );
+        }}
+      >
+        <ButtonGroup className="w-full" aria-label="业务编号查询">
+          <Input
+            aria-label="查找业务编号"
+            value={lookup}
+            onChange={(e) => setLookup(e.target.value)}
+            placeholder="任务、项目或凭据编号"
+          />
+          <Button variant="outline">查找</Button>
+        </ButtonGroup>
+      </form>
 
       <Table
-        heads={["时间", "对象", "业务编号", "状态", "凭据"]}
+        heads={["时间", "对象", "业务编号", "状态", "详细"]}
         rows={(r.rows ?? []).map((x) => [
           new Date(x.at ?? "").toLocaleString("zh-CN", {
             timeZone: r.criteria?.zone,
