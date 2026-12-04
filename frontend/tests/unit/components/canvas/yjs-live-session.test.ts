@@ -4690,10 +4690,14 @@ it("applies contiguous deltas with authoritative metadata and reconnects on a ga
   );
   const remote = new Y.Doc();
   Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
-  const before = readCanvasDocument(remote);
+  const before = readCanvasDocument<ServiceGraph>(remote);
   const after = structuredClone(before);
   const removed = state.document.nodes![1].id!;
-  after.graph.nodes = after.graph.nodes.filter((node) => node.id !== removed);
+  const removedIndex = after.graph.nodes.findIndex(
+    (node) => node.id === removed,
+  );
+  expect(removedIndex).toBeGreaterThanOrEqual(0);
+  after.graph.nodes.splice(removedIndex, 1);
   after.graph.nodes[0].position.x = 175;
   const vector = Y.encodeStateVector(remote);
   applyCanvasChanges(remote, before, after);

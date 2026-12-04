@@ -23,6 +23,9 @@ type commandStore struct {
 func (s *commandStore) ReadYjsHead(context.Context, identity.Principal, uuid.UUID) (canvas.YjsHead, error) {
 	return canvas.YjsHead{Epoch: s.base.Epoch, CommitSeq: s.base.CommitSeq, Revision: s.base.Document.Revision, Writable: s.base.Document.Permissions.Write}, nil
 }
+func (s *commandStore) ReadYjsDeltas(context.Context, identity.Principal, uuid.UUID, uuid.UUID, canvas.Revision, canvas.Revision, canvas.YjsHead) ([]canvas.YjsDelta, error) {
+	return nil, errors.New("unexpected incremental read in command test")
+}
 func (s *commandStore) LoadYjs(context.Context, identity.Principal, uuid.UUID) (canvas.YjsState, error) {
 	return s.base, nil
 }
