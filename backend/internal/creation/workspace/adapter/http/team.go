@@ -20,7 +20,8 @@ import (
 
 // SpacePageView returns the available creation scopes.
 type SpacePageView struct {
-	Items []SpaceView `json:"items" binding:"required"`
+	TeamCreationEnabled bool        `json:"team_creation_enabled" binding:"required"`
+	Items               []SpaceView `json:"items" binding:"required"`
 }
 
 // TeamMemberPageView returns a bounded, authorized member directory.
@@ -186,11 +187,11 @@ func (h *TeamHandler) spaces(c *gin.Context) {
 		teamProblem(c, err)
 		return
 	}
-	items := make([]SpaceView, 0, len(values))
-	for _, v := range values {
+	items := make([]SpaceView, 0, len(values.Items))
+	for _, v := range values.Items {
 		items = append(items, SpaceView{v.ID, v.Kind, v.TeamID, v.Name, v.Role, v.Writable})
 	}
-	c.JSON(200, SpacePageView{Items: items})
+	c.JSON(200, SpacePageView{Items: items, TeamCreationEnabled: values.TeamCreationEnabled})
 }
 
 // @Summary createTeam

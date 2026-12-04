@@ -48,6 +48,7 @@ import {
 
 export const SpaceContext = createContext<{
   spaces: API.SpaceView[];
+  teamCreationEnabled?: boolean;
   selected: API.SpaceView | null;
   pending: boolean;
   error: string;
@@ -72,6 +73,7 @@ export function SpaceProvider({
 }) {
   const session = useOptionalSession();
   const [spaces, setSpaces] = useState<API.SpaceView[]>([]);
+  const [teamCreationEnabled, setTeamCreationEnabled] = useState<boolean>();
   const [selected, setSelected] = useState<API.SpaceView | null>(null);
   const [selectedActor, setSelectedActor] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -162,6 +164,7 @@ export function SpaceProvider({
       setCreationScope(next.id);
       remembered = { actor: session.actor.id, id: next.id };
       setSpaces(result.items);
+      setTeamCreationEnabled(result.team_creation_enabled);
       setSelected(next);
       setSelectedActor(session.actor.id);
     } catch (e) {
@@ -201,6 +204,8 @@ export function SpaceProvider({
   return (
     <SpaceContext.Provider
       value={{
+        teamCreationEnabled:
+          selectedActor === session?.actor.id ? teamCreationEnabled : undefined,
         spaces: selectedActor === session?.actor.id ? spaces : [],
         selected: selectedActor === session?.actor.id ? selected : null,
         pending,

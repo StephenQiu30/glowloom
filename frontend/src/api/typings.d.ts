@@ -6639,6 +6639,7 @@ declare namespace API {
 
   type SpacePageView = {
     items: SpaceView[];
+    team_creation_enabled: boolean;
   };
 
   type SpaceView = {

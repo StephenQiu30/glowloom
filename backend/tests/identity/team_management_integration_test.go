@@ -30,6 +30,12 @@ func TestTeamCreationAndMemberProjection(t *testing.T) {
 	})
 	teams := workspace.NewTeams(store, func() time.Time { return now })
 	key := uuid.New()
+	if err := tx.Exec(`UPDATE identity.platform_settings SET team_creation_enabled=false WHERE singleton`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if directory, err := teams.Spaces(t.Context(), admin); err != nil || directory.TeamCreationEnabled {
+		t.Fatalf("closed policy not reflected in directory: %v", err)
+	}
 	if _, err := teams.Create(t.Context(), admin, key, "Creative team"); !errors.Is(err, workspace.ErrTeamCreationClosed) {
 		t.Fatalf("closed team creation accepted: %v", err)
 	}
@@ -41,10 +47,10 @@ func TestTeamCreationAndMemberProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	spaces, err := teams.Spaces(t.Context(), admin)
-	if err != nil || len(spaces) != 2 {
+	if err != nil || !spaces.TeamCreationEnabled || len(spaces.Items) != 2 {
 		t.Fatal("personal and team spaces not available", err)
 	}
-	for _, space := range spaces {
+	for _, space := range spaces.Items {
 		if !space.Writable {
 			t.Fatal("active creator space unexpectedly read-only")
 		}

@@ -1,0 +1,119 @@
+"use client";
+
+import { useEffect, useRef, useState, type RefObject } from "react";
+import dynamic from "next/dynamic";
+import { X } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { CreateTeamForm } from "./create-team-form";
+import { TeamDirectory } from "./team-directory";
+import styles from "./team-controls.module.css";
+import { cn } from "cn";
+
+const TeamDetails = dynamic(
+  () => import("./team-details").then((m) => m.TeamDetails),
+  {
+    loading: () => <DialogTitle>正在读取团队</DialogTitle>,
+  },
+);
+export type TeamDialogView = "list" | "create" | { teamID: string };
+
+export function TeamWorkspaceDialog({
+  view,
+  cancelToList = false,
+  onNavigateAway,
+  onClose,
+  returnFocusRef,
+  onViewChange,
+}: {
+  view: TeamDialogView;
+  cancelToList?: boolean;
+  onNavigateAway?: () => void;
+  onViewChange: (view: TeamDialogView) => void;
+  onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}) {
+  const createTrigger = useRef<HTMLButtonElement>(null);
+  const [pending, setPending] = useState(false);
+  const [fromDirectory, setFromDirectory] = useState(cancelToList);
+  const content = useRef<HTMLDivElement>(null);
+  const back = () => onViewChange("list");
+  function close() {
+    if (pending) return;
+    if (view === "create" && fromDirectory) back();
+    else onClose();
+  }
+  useEffect(() => {
+    if (view === "list" && fromDirectory) createTrigger.current?.focus();
+    else if (view !== "create") content.current?.focus();
+    content.current?.scrollTo?.(0, 0);
+  }, [view, fromDirectory]);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent
+        ref={content}
+        aria-describedby={undefined}
+        showCloseButton={false}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          const input =
+            content.current?.querySelector<HTMLInputElement>("input:enabled");
+          if (view === "create" && input) input.focus();
+          else content.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          if (returnFocusRef?.current?.isConnected) {
+            event.preventDefault();
+            returnFocusRef.current.focus();
+          }
+        }}
+        className={cn(
+          styles.controls,
+          "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain sm:p-6",
+          view === "create"
+            ? "sm:max-w-[30rem]"
+            : view === "list"
+              ? "sm:max-w-lg"
+              : "sm:max-w-3xl",
+        )}
+      >
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="关闭"
+          className="absolute top-2 right-2 max-md:size-11"
+          disabled={pending}
+          onClick={close}
+        >
+          <X aria-hidden />
+        </Button>
+        {view === "create" ? (
+          <CreateTeamForm
+            pending={pending}
+            setPending={setPending}
+            onCancel={close}
+            onCreated={(teamID) => onViewChange({ teamID })}
+          />
+        ) : view === "list" ? (
+          <TeamDirectory
+            createTrigger={createTrigger}
+            onNavigateAway={onNavigateAway}
+            onCreate={() => {
+              setFromDirectory(true);
+              onViewChange("create");
+            }}
+            onSelect={(teamID) => onViewChange({ teamID })}
+          />
+        ) : (
+          <TeamDetails key={view.teamID} id={view.teamID} onBack={back} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

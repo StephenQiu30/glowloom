@@ -1368,7 +1368,7 @@ CREATE TABLE identity.mail_delivery (
 CREATE TABLE identity.platform_settings (
     singleton boolean DEFAULT true NOT NULL,
     registration_enabled boolean DEFAULT false NOT NULL,
-    team_creation_enabled boolean DEFAULT false NOT NULL,
+    team_creation_enabled boolean DEFAULT true NOT NULL,
     revision bigint DEFAULT 1 NOT NULL,
     updated_by uuid,
     update_time timestamp with time zone DEFAULT now() NOT NULL,

@@ -17,6 +17,10 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import {
+  TeamWorkspaceDialog,
+  type TeamDialogView,
+} from "@/components/teams/team-workspace-dialog";
 import { BoundAvatar } from "./avatar-editor";
 import { getMyAvatar } from "@/api/media";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -59,12 +63,14 @@ function AccountDestination({
   disabled,
   className = itemClassName,
   label,
+  onNavigate,
   children,
 }: {
   href: string;
   disabled: boolean;
   className?: string;
   label?: string;
+  onNavigate?: (event: { preventDefault: () => void }) => void;
   children: ReactNode;
 }) {
   return disabled ? (
@@ -73,7 +79,7 @@ function AccountDestination({
     </DropdownMenuItem>
   ) : (
     <DropdownMenuItem asChild className={className}>
-      <Link href={href} aria-label={label}>
+      <Link href={href} aria-label={label} onNavigate={onNavigate}>
         {children}
       </Link>
     </DropdownMenuItem>
@@ -83,14 +89,28 @@ function AccountDestination({
 function MenuLinks({
   links,
   disabled,
+  onTeams,
 }: {
+  onTeams?: () => void;
   links: readonly MenuLink[];
   disabled: boolean;
 }) {
   return (
     <DropdownMenuGroup>
       {links.map(({ label, href, icon: Icon }) => (
-        <AccountDestination key={href} href={href} disabled={disabled}>
+        <AccountDestination
+          key={href}
+          href={href}
+          disabled={disabled}
+          onNavigate={
+            href === "/teams" && onTeams
+              ? (e) => {
+                  e.preventDefault();
+                  onTeams();
+                }
+              : undefined
+          }
+        >
           <Icon aria-hidden="true" className="text-muted-foreground" />
           {label}
         </AccountDestination>
@@ -117,6 +137,13 @@ export function AccountMenu({
   utilityItems?: ReactNode;
 }) {
   const isMobile = useIsMobile();
+  const [teamView, setTeamView] = useState<TeamDialogView | null>(null);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+  const openingTeams = useRef(false);
+  const openTeams = () => {
+    openingTeams.current = true;
+    setTeamView("list");
+  };
   const inlineSections = compact ?? isMobile;
   const themeSelection = useThemeMenuSelection();
   const themeLabel =
@@ -193,160 +220,186 @@ export function AccountMenu({
   const isAdmin = isPlatformAdmin(actor.platform_role);
 
   return (
-    <DropdownMenu onOpenChange={() => setSection(null)}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant={variant}
-          size={variant === "outline" ? "icon-lg" : "icon"}
-          data-size={variant === "outline" ? undefined : "toolbar-icon"}
-          className={variant === "outline" ? "max-md:size-11" : "rounded-md"}
-          aria-label="账号菜单"
-          data-notification-trigger={compact && utilityItems ? "" : undefined}
-          disabled={disabled}
-          title={name}
+    <>
+      <DropdownMenu onOpenChange={() => setSection(null)}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={accountTrigger}
+            variant={variant}
+            size={variant === "outline" ? "icon-lg" : "icon"}
+            data-size={variant === "outline" ? undefined : "toolbar-icon"}
+            className={variant === "outline" ? "max-md:size-11" : "rounded-md"}
+            aria-label="账号菜单"
+            data-notification-trigger={compact && utilityItems ? "" : undefined}
+            disabled={disabled}
+            title={name}
+          >
+            <BoundAvatar
+              size="toolbar"
+              assetID={actor.avatar_asset_id}
+              label={name}
+              load={(signal) => getMyAvatar({ signal })}
+            />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          onCloseAutoFocus={(event) => {
+            if (openingTeams.current) {
+              event.preventDefault();
+              openingTeams.current = false;
+            }
+          }}
+          onKeyDown={(event) => {
+            if (inlineSections && section && event.key === "ArrowLeft") {
+              event.preventDefault();
+              leaveSection();
+            }
+          }}
+          align="end"
+          sideOffset={8}
+          collisionPadding={16}
+          className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1"
         >
-          <BoundAvatar
-            size="toolbar"
-            assetID={actor.avatar_asset_id}
-            label={name}
-            load={(signal) => getMyAvatar({ signal })}
-          />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        onKeyDown={(event) => {
-          if (inlineSections && section && event.key === "ArrowLeft") {
-            event.preventDefault();
-            leaveSection();
-          }
-        }}
-        align="end"
-        sideOffset={8}
-        collisionPadding={16}
-        className="w-72 max-w-[calc(100vw-2rem)] rounded-xl p-1"
-      >
-        {inlineSections && section ? (
-          <>
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                ref={backButton}
-                aria-label="返回"
-                className={itemClassName}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  leaveSection();
-                }}
-              >
-                <ChevronLeft aria-hidden="true" />
-                {section}
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            {section === "账号设置" ? (
-              <MenuLinks links={accountLinks} disabled={navigationDisabled} />
-            ) : null}
-            {section === "平台管理" && isAdmin ? (
-              <MenuLinks
-                links={adminDestinations}
-                disabled={navigationDisabled}
-              />
-            ) : null}
-            {section === "外观" ? (
-              <div className="account-menu-theme">
-                <ThemeMenuItems selection={themeSelection} />
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className="sr-only">
-                当前账号
-              </DropdownMenuLabel>
-              <AccountDestination
-                href="/account"
-                disabled={navigationDisabled}
-                label="个人空间"
-                className="min-h-16 gap-3 rounded-lg px-3 py-2.5"
-              >
-                <BoundAvatar
-                  size="menu"
-                  assetID={actor.avatar_asset_id}
-                  label={name}
-                  load={(signal) => getMyAvatar({ signal })}
-                />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-medium" title={name}>
-                    {name}
-                  </span>
-                  <span
-                    className="truncate text-xs text-muted-foreground"
-                    title={accountName || undefined}
-                  >
-                    {accountName || "账号信息暂不可用"}
-                  </span>
-                </span>
-                <ChevronRight aria-hidden="true" data-icon="inline-end" />
-              </AccountDestination>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup className="flex flex-col gap-1">
-              {utilityItems}
-              <AccountDestination href="/billing" disabled={navigationDisabled}>
-                <Coins aria-hidden="true" />
-                积分与账单
-              </AccountDestination>
-              <AccountDestination
-                href="/analytics"
-                disabled={navigationDisabled}
-              >
-                <LayoutGrid aria-hidden="true" />
-                我的分析
-              </AccountDestination>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup className="flex flex-col gap-1">
-              {submenu(
-                "账号设置",
-                <Settings aria-hidden="true" />,
+          {inlineSections && section ? (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  ref={backButton}
+                  aria-label="返回"
+                  className={itemClassName}
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    leaveSection();
+                  }}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                  {section}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              {section === "账号设置" ? (
                 <MenuLinks
+                  onTeams={openTeams}
                   links={accountLinks}
                   disabled={navigationDisabled}
-                />,
-              )}
-              {submenu(
-                "外观",
-                <Monitor aria-hidden="true" />,
+                />
+              ) : null}
+              {section === "平台管理" && isAdmin ? (
+                <MenuLinks
+                  links={adminDestinations}
+                  disabled={navigationDisabled}
+                />
+              ) : null}
+              {section === "外观" ? (
                 <div className="account-menu-theme">
                   <ThemeMenuItems selection={themeSelection} />
-                </div>,
-              )}
-              {isAdmin
-                ? submenu(
-                    "平台管理",
-                    <Shield aria-hidden="true" />,
-                    <MenuLinks
-                      links={adminDestinations}
-                      disabled={navigationDisabled}
-                    />,
-                  )
-                : null}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={navigationDisabled}
-                onSelect={onLogout}
-                className={itemClassName}
-              >
-                <LogOut aria-hidden="true" />
-                退出登录
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className="sr-only">
+                  当前账号
+                </DropdownMenuLabel>
+                <AccountDestination
+                  href="/account"
+                  disabled={navigationDisabled}
+                  label="个人空间"
+                  className="min-h-16 gap-3 rounded-lg px-3 py-2.5"
+                >
+                  <BoundAvatar
+                    size="menu"
+                    assetID={actor.avatar_asset_id}
+                    label={name}
+                    load={(signal) => getMyAvatar({ signal })}
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate font-medium" title={name}>
+                      {name}
+                    </span>
+                    <span
+                      className="truncate text-xs text-muted-foreground"
+                      title={accountName || undefined}
+                    >
+                      {accountName || "账号信息暂不可用"}
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" data-icon="inline-end" />
+                </AccountDestination>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup className="flex flex-col gap-1">
+                {utilityItems}
+                <AccountDestination
+                  href="/billing"
+                  disabled={navigationDisabled}
+                >
+                  <Coins aria-hidden="true" />
+                  积分与账单
+                </AccountDestination>
+                <AccountDestination
+                  href="/analytics"
+                  disabled={navigationDisabled}
+                >
+                  <LayoutGrid aria-hidden="true" />
+                  我的分析
+                </AccountDestination>
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup className="flex flex-col gap-1">
+                {submenu(
+                  "账号设置",
+                  <Settings aria-hidden="true" />,
+                  <MenuLinks
+                    onTeams={openTeams}
+                    links={accountLinks}
+                    disabled={navigationDisabled}
+                  />,
+                )}
+                {submenu(
+                  "外观",
+                  <Monitor aria-hidden="true" />,
+                  <div className="account-menu-theme">
+                    <ThemeMenuItems selection={themeSelection} />
+                  </div>,
+                )}
+                {isAdmin
+                  ? submenu(
+                      "平台管理",
+                      <Shield aria-hidden="true" />,
+                      <MenuLinks
+                        links={adminDestinations}
+                        disabled={navigationDisabled}
+                      />,
+                    )
+                  : null}
+              </DropdownMenuGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={navigationDisabled}
+                  onSelect={onLogout}
+                  className={itemClassName}
+                >
+                  <LogOut aria-hidden="true" />
+                  退出登录
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {teamView && (
+        <TeamWorkspaceDialog
+          view={teamView}
+          onViewChange={setTeamView}
+          onNavigateAway={() => setTeamView(null)}
+          returnFocusRef={accountTrigger}
+          onClose={() => setTeamView(null)}
+        />
+      )}
+    </>
   );
 }

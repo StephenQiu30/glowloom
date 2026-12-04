@@ -16,8 +16,12 @@
 
 .initial {
   border-radius: inherit;
-  background: linear-gradient(120deg, #ad85fa, #795bfa);
-  color: white;
+  background: linear-gradient(
+    120deg,
+    var(--color-violet-400),
+    var(--color-violet-500)
+  );
+  color: var(--color-white);
   font-weight: 500;
   font-size: var(--ui-text-title);
 }

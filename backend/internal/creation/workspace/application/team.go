@@ -114,10 +114,23 @@ type Space struct {
 	Writable         bool
 }
 
-// Spaces returns only current personal ownership and active team memberships.
-func (s *Teams) Spaces(ctx context.Context, actor identity.Principal) ([]Space, error) {
-	var result []Space
-	err := s.store.TeamTransaction(ctx, actor, s.now, func(tx TeamTx) error { var err error; result, err = tx.Spaces(); return err })
+// SpaceDirectory includes the platform creation policy alongside the actor's scopes.
+type SpaceDirectory struct {
+	Items               []Space
+	TeamCreationEnabled bool
+}
+
+// Spaces reads scopes and the creation policy in the same transaction.
+func (s *Teams) Spaces(ctx context.Context, actor identity.Principal) (SpaceDirectory, error) {
+	var result SpaceDirectory
+	err := s.store.TeamTransaction(ctx, actor, s.now, func(tx TeamTx) error {
+		items, err := tx.Spaces()
+		if err != nil {
+			return err
+		}
+		result = SpaceDirectory{Items: items, TeamCreationEnabled: tx.CreationEnabled()}
+		return nil
+	})
 	return result, err
 }
 

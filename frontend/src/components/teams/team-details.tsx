@@ -1,7 +1,11 @@
 "use client";
 import { cn } from "cn";
 import styles from "@/components/teams/team-controls.module.css";
-import { PageHeader } from "@/components/layout/page-header";
+import {
+  DialogTitle,
+  DialogHeader,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import {
   Card,
   CardContent,
@@ -12,12 +16,12 @@ import {
 } from "@/components/ui/card";
 import { ContentState } from "@/components/layout/content-state";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
+
 import { ChevronLeft, UserPlus } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { teamRoleLabel, teamStatusLabel } from "@/components/teams/team-labels";
-import { useRouter } from "next/navigation";
+
 import { getTeam, renameTeam, leaveTeam, teamAvatar } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
 import { MemberDirectory } from "@/components/teams/member-directory";
@@ -31,8 +35,13 @@ import { useSpace } from "@/components/spaces/space-context";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-export function TeamPage({ id }: { id: string }) {
-  const router = useRouter();
+export function TeamDetails({
+  id,
+  onBack,
+}: {
+  id: string;
+  onBack: () => void;
+}) {
   const [tab, setTab] = useState("members");
   const focusInvite = useRef(false);
   const inviteInput = useCallback((input: HTMLInputElement | null) => {
@@ -74,30 +83,28 @@ export function TeamPage({ id }: { id: string }) {
   const activeTab = tab === "invitations" && !showGovernance ? "members" : tab;
   return (
     <div className="grid w-full max-w-[60rem] min-w-0 gap-(--layout-gap)">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <PageHeader
-          className="min-w-0 flex-1"
-          title={team?.name ?? "团队管理"}
-          description={
-            team
-              ? [
-                  teamRoleLabel(team.role),
-                  `${team.member_count} 位成员`,
-                  ...(team.status !== "active"
-                    ? [teamStatusLabel(team.status)]
-                    : []),
-                  ...(team.governance_blocked ? ["管理操作已冻结"] : []),
-                ].join(" · ")
-              : undefined
-          }
-        >
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/teams">
-              <ChevronLeft data-icon="inline-start" />
-              我的团队
-            </Link>
+      <div className="flex flex-wrap items-end justify-between gap-3 pr-9">
+        <DialogHeader className="min-w-0 flex-1">
+          <Button variant="ghost" size="sm" className="w-fit" onClick={onBack}>
+            <ChevronLeft data-icon="inline-start" />
+            我的团队
           </Button>
-        </PageHeader>
+          <DialogTitle className="break-words" tabIndex={-1}>
+            {team?.name ?? "团队管理"}
+          </DialogTitle>
+          {team && (
+            <DialogDescription>
+              {[
+                teamRoleLabel(team.role),
+                `${team.member_count} 位成员`,
+                ...(team.status !== "active"
+                  ? [teamStatusLabel(team.status)]
+                  : []),
+                ...(team.governance_blocked ? ["管理操作已冻结"] : []),
+              ].join(" · ")}
+            </DialogDescription>
+          )}
+        </DialogHeader>
         {activeTab === "members" &&
           showGovernance &&
           manage &&
@@ -348,7 +355,7 @@ export function TeamPage({ id }: { id: string }) {
                         );
                         if (!signal.aborted) {
                           await space.refresh();
-                          router.replace("/teams");
+                          onBack();
                         }
                       },
                     })

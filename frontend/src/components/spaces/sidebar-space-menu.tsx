@@ -1,11 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
+
 import { ArrowRightLeft, Sparkle } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { teamRoleLabel } from "@/components/teams/team-labels";
-import { CreateTeamDialog } from "@/components/teams/create-team-dialog";
+import {
+  TeamWorkspaceDialog,
+  type TeamDialogView,
+} from "@/components/teams/team-workspace-dialog";
 import { SpaceAvatar } from "./space-avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,8 +53,8 @@ function SpaceOption({
 export function SidebarSpaceMenu() {
   const session = useOptionalSession();
   const { spaces, selected, pending, select } = useSpace();
-  const { open, isMobile, setOpenMobile } = useSidebar();
-  const [creating, setCreating] = useState(false);
+  const { open, isMobile } = useSidebar();
+  const [view, setView] = useState<TeamDialogView | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
   if (!session) return null;
@@ -136,17 +139,22 @@ export function SidebarSpaceMenu() {
           </DropdownMenuRadioGroup>
           <DropdownMenuGroup>
             {teams.length > 0 && (
-              <DropdownMenuItem asChild>
-                <Link href="/teams" onNavigate={() => setOpenMobile(false)}>
-                  管理团队
-                </Link>
+              <DropdownMenuItem
+                onSelect={() => {
+                  openingDialog.current = true;
+                  setView(
+                    selected?.team_id ? { teamID: selected.team_id } : "list",
+                  );
+                }}
+              >
+                管理团队
               </DropdownMenuItem>
             )}
             <DropdownMenuItem
               className={styles.create}
               onSelect={() => {
                 openingDialog.current = true;
-                setCreating(true);
+                setView("create");
               }}
             >
               创建团队 <Sparkle aria-hidden="true" className={styles.sparkle} />
@@ -154,12 +162,15 @@ export function SidebarSpaceMenu() {
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <CreateTeamDialog
-        open={creating}
-        onOpenChange={setCreating}
-        returnFocusRef={trigger}
-        onCreated={() => setOpenMobile(false)}
-      />
+      {view && (
+        <TeamWorkspaceDialog
+          view={view}
+          onViewChange={setView}
+          onNavigateAway={() => setView(null)}
+          onClose={() => setView(null)}
+          returnFocusRef={trigger}
+        />
+      )}
     </SidebarMenuItem>
   );
 }

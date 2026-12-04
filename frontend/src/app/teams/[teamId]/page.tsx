@@ -1,5 +1,5 @@
 import { PageLayout } from "@/components/layout/page-layout";
-import { TeamPage } from "./_components/team-page";
+import { TeamsPage } from "../_components/teams-page";
 export const metadata = { title: "团队管理" };
 export default async function Page({
   params,
@@ -9,7 +9,7 @@ export default async function Page({
   const { teamId } = await params;
   return (
     <PageLayout screen="teams">
-      <TeamPage key={teamId} id={teamId} />
+      <TeamsPage key={teamId} teamID={teamId} />
     </PageLayout>
   );
 }
