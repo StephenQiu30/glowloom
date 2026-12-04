@@ -41,6 +41,9 @@ const outputType = z.union([
   }),
 ]);
 const effect = z.enum(['read', 'write', 'billable']);
+export const domainToolInputSchema = z
+  .record(z.string(), z.json())
+  .and(z.object({ type: z.literal('object') }));
 const dependency = z.strictObject({
   server: z
     .string()
@@ -49,9 +52,7 @@ const dependency = z.strictObject({
   name,
   effect,
   optional: z.boolean(),
-  inputSchema: z
-    .record(z.string(), z.json())
-    .and(z.object({ type: z.literal('object') })),
+  inputSchema: domainToolInputSchema,
 });
 export function domainToolName(tool: z.infer<typeof dependency>): string {
   return tool.server && tool.server !== 'glowloom'
@@ -134,7 +135,7 @@ const contractSchema = z
     'Submitted-text domains only receive the current input',
   );
 
-const selection = z.strictObject({
+export const domainSelectionSchema = z.strictObject({
   id: name,
   version,
   allow_partial: z.boolean().default(false),
@@ -265,7 +266,7 @@ export function checkDomainSelection(
       'Domain packages require one explicit selection',
     );
   if (previous && request !== undefined) {
-    const parsed = selection.safeParse(request);
+    const parsed = domainSelectionSchema.safeParse(request);
     if (
       !parsed.success ||
       parsed.data.id !== previous.contract.id ||

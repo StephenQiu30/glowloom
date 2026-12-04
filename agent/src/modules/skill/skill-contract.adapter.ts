@@ -66,7 +66,8 @@ export function dynamicSkillToDomainSnapshot(
       name: toolName,
       effect: 'read' as const,
       optional: optionalTools.has(toolName),
-      inputSchema: { type: 'object' as const },
+      // Until Go advertises a schema, the declaration accepts no input.
+      inputSchema: { type: 'object' as const, not: {} },
     }),
   );
 

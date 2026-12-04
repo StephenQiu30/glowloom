@@ -30,6 +30,8 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
   checkDomainSelection,
+  domainSelectionSchema,
+  domainToolInputSchema,
   domainToolName,
   studioContext,
   DomainError,
@@ -178,9 +180,7 @@ export class SessionService implements AgentApplication {
     | undefined
   > {
     if (manifest.domain_package !== undefined) {
-      const ref = z
-        .object({ id: z.string().min(1), version: z.string().min(1) })
-        .safeParse(manifest.domain_package);
+      const ref = domainSelectionSchema.safeParse(manifest.domain_package);
       if (!ref.success) {
         throw new DomainError(
           'domain_contract_mismatch',
@@ -198,7 +198,10 @@ export class SessionService implements AgentApplication {
           `Unknown Skill version: ${ref.data.id}@${ref.data.version}`,
         );
       }
-      const domain = dynamicSkillToDomainSnapshot(found);
+      const domain = {
+        ...dynamicSkillToDomainSnapshot(found),
+        allowPartial: ref.data.allow_partial,
+      };
       validateDomainValue(goal, domain.contract.input);
       return { domain, skills: [found] };
     }
@@ -223,7 +226,10 @@ export class SessionService implements AgentApplication {
               'Selected Skill changed or is unavailable',
             );
           }
-          const domain = dynamicSkillToDomainSnapshot(found);
+          const domain = {
+            ...dynamicSkillToDomainSnapshot(found),
+            catalogDigest: found.digest,
+          };
           validateDomainValue(goal, domain.contract.input);
           return { domain, skills: [found] };
         }
@@ -246,6 +252,43 @@ export class SessionService implements AgentApplication {
     }
 
     return undefined;
+  }
+
+  private async pinBusinessToolSchemas(
+    domain: DomainSnapshot,
+    input: StartRunInput,
+    runId: string,
+  ) {
+    if (!domain.contract.tools.length) return;
+    const identity = {
+      actorId: input.identity.actorId,
+      orgId: input.identity.orgId ?? input.identity.actorId,
+      scopeId: input.identity.scopeId ?? input.identity.projectId,
+      projectId: input.identity.projectId,
+      runId,
+    };
+    const session = await this.mcpSessionManager
+      .openGoSession(this.options.mcpConfig, identity)
+      .catch((error: unknown) => {
+        if (
+          domain.allowPartial &&
+          domain.contract.tools.every((tool) => tool.optional)
+        )
+          return undefined;
+        throw error;
+      });
+    try {
+      for (const tool of domain.contract.tools) {
+        const advertised = session?.tools['glowloom_' + tool.name];
+        if (advertised) {
+          tool.inputSchema = domainToolInputSchema.parse(
+            await advertised.inputSchema.jsonSchema,
+          );
+        }
+      }
+    } finally {
+      await session?.close();
+    }
   }
 
   private async reauthorizeDynamicSkill(
@@ -381,6 +424,11 @@ export class SessionService implements AgentApplication {
           );
           if (selectedDomain) {
             checkDomainSelection(input.manifest, selectedDomain.domain);
+            await this.pinBusinessToolSchemas(
+              selectedDomain.domain,
+              input,
+              runId,
+            );
             const mcpBindings = await this.mcpServices.pin(
               selectedDomain.domain.contract,
               input.identity.projectId,

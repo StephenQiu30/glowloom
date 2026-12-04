@@ -163,6 +163,9 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 			switch route.Method + " " + route.Path {
 			case "GET /api/ai/v1/models", "POST /api/ai/v1/chat/completions", "POST /api/ai/v1/responses", "POST /api/ai/v1/messages":
 				wantStatus, wantCode = http.StatusUnauthorized, "integration_grant_invalid"
+			case "GET /api/shared-profiles/:token":
+				path = "/api/shared-profiles/invalid-token"
+				wantStatus, wantCode = http.StatusNotFound, "not_found"
 			case "GET /api/media-export-launch":
 				// Native editors use an expiring capability instead of session
 				// cookies. A missing capability must disclose no export data.

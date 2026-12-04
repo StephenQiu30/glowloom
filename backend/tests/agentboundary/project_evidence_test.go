@@ -35,7 +35,7 @@ func TestProjectEvidenceReview(t *testing.T) {
 	}
 	var calls atomic.Int32
 	var refs []evidence.Item
-	const delegate = "delegate_evidence_reviewer"
+	const delegate = "delegate_project_evidence_review_expert"
 	boundary := agentwire.NewBoundary(agentfixture.BusinessDatabase(t, env.adminURL), func(_ context.Context, _ domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		var input modelInput
 		if err := json.Unmarshal(raw, &input); err != nil {

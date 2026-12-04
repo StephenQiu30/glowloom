@@ -194,6 +194,23 @@ async function insertMessage(
   };
 }
 
+// Only fresh runs need remote resource discovery. Release the session lock for
+// I/O and repeat the admission checks before committing the pinned resources.
+async function admitWithResources<T, R>(
+  db: PrismaClient,
+  prepare: () => Promise<T>,
+  admit: (trx: Prisma.TransactionClient, resources?: T) => Promise<R | null>,
+): Promise<R> {
+  const attempt = (resources?: T) =>
+    db.$transaction((trx) => admit(trx, resources), { timeout: 15000 });
+  const existing = await attempt();
+  if (existing !== null) return existing;
+  const accepted = await attempt(await prepare());
+  if (accepted === null)
+    throw new Error('Run resources missing after preparation');
+  return accepted;
+}
+
 export class SessionStore {
   constructor(
     private readonly db: PrismaClient,
@@ -381,8 +398,15 @@ export class SessionStore {
     const orgId = input.identity.orgId ?? input.identity.actorId;
     const scopeId = input.identity.scopeId ?? input.identity.projectId;
 
-    return this.db.$transaction(
-      async (trx) => {
+    const runId = runIdentifier(
+      input.sessionId,
+      `run:${input.requestId.toLowerCase()}`,
+    );
+    const submissionId = runIdentifier(runId, 'submission:initial');
+    return admitWithResources(
+      this.db,
+      () => prepareResources(runId, submissionId),
+      async (trx, resources) => {
         const lockedSessions = await trx.$queryRaw<
           Array<{
             id: string;
@@ -509,11 +533,6 @@ export class SessionStore {
         }
 
         const nextRev = currentRev + 1;
-        const runId = runIdentifier(
-          input.sessionId,
-          `run:${input.requestId.toLowerCase()}`,
-        );
-        const submissionId = runIdentifier(runId, 'submission:initial');
         const workflowRunId = requiresApproval
           ? temporalWorkflowId(runId)
           : null;
@@ -584,7 +603,7 @@ export class SessionStore {
             original.promptRevisions,
           );
         } else {
-          const resources = await prepareResources(runId, submissionId);
+          if (!resources) return null;
           const { skills, prompts } = resources;
           domain = resources.domain;
           if (domain) {
@@ -677,7 +696,6 @@ export class SessionStore {
           deduplicated: false,
         };
       },
-      { timeout: 15000 },
     );
   }
 

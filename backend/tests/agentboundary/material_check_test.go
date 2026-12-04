@@ -47,7 +47,7 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 
 	// Only the model is scripted. Its response must obtain the random canvas name
 	// from the expert tool message, then pass that evidence back through delegation.
-	const delegate, read = "delegate_material_reviewer", "glowloom_canvas_get"
+	const delegate, read = "delegate_material_check_expert", "glowloom_canvas_get"
 	var calls atomic.Int32
 	boundary := agentwire.NewBoundary(db, func(_ context.Context, scope domain.Scope, _ uuid.UUID, raw json.RawMessage, _ int64) (domain.CallResult, error) {
 		if scope.CanvasID == nil || *scope.CanvasID != before.ID {
@@ -59,7 +59,9 @@ func testMaterialExpert(t *testing.T, fromCatalog bool) {
 		}
 		var names []string
 		for _, tool := range input.Tools {
-			names = append(names, tool.Name)
+			if tool.Name != "skill_read" && tool.Name != "skill_activate" {
+				names = append(names, tool.Name)
+			}
 		}
 		producer := slices.Contains(names, delegate)
 		var toolText, visibleCanvas string

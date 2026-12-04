@@ -60,13 +60,14 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	episodes := adoptedStudioEpisodes(t, env, actor, project)
 	const first = "episode-continuity-review"
 	const second = "episode-hook-review"
-	source := filepath.Join(env.dir, "capabilities")
-	isolated := t.TempDir()
+	source := filepath.Join(env.dir, ".agents", "skills")
+	isolated, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(isolated, ".agents", "skills"), 0700))
 	publish := func(id string) {
-		staged := filepath.Join(isolated, "capabilities", ".incoming")
+		staged := filepath.Join(isolated, ".agents", "skills", ".incoming")
 		require.NoError(t, os.CopyFS(staged, os.DirFS(filepath.Join(source, id))))
-		require.NoError(t, os.Rename(staged, filepath.Join(isolated, "capabilities", id)))
+		require.NoError(t, os.Rename(staged, filepath.Join(isolated, ".agents", "skills", id)))
 	}
 	require.NoError(t, os.CopyFS(filepath.Join(isolated, "dist"), os.DirFS(filepath.Dir(filepath.Dir(env.entrypoint)))))
 	require.NoError(t, os.Symlink(filepath.Join(env.dir, "node_modules"), filepath.Join(isolated, "node_modules")))
@@ -74,17 +75,16 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	manifest, err := os.ReadFile(filepath.Join(env.dir, "package.json"))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(isolated, "package.json"), manifest, 0600))
-	require.NoError(t, os.Mkdir(filepath.Join(isolated, "capabilities"), 0700))
 	publish(first)
 	env.dir = isolated
-	env.entrypoint = filepath.Join(isolated, "dist", "src", "server.js")
+	env.entrypoint = filepath.Join(isolated, "dist", "src", filepath.Base(env.entrypoint))
 
 	// The deterministic provider can use only tools present in the actual request.
 	// It learns the version pins, source labels and package text from tool results.
 	type reviewCase struct{ id, skill, expert, goal, marker, judgment, statement string }
 	cases := []reviewCase{
-		{first, "short-drama-review", "episode_continuity_reviewer", "请跨集审稿，检查两集的箱子。", "短剧审查", "contradicted", "前一集是红箱，后一集是银箱。"},
-		{second, "em-episode-hooks", "episode_hook_reviewer", "请核对集尾钩子，下一集有没有兑现？", "艾玛短剧", "supported", "前一集发现未来的信，下一集宣读来信。"},
+		{first, first, "episode_continuity_review_expert", "请跨集审稿，检查两集的箱子。", "跨集审稿", "contradicted", "前一集是红箱，后一集是银箱。"},
+		{second, second, "episode_hook_review_expert", "请核对集尾钩子，下一集有没有兑现？", "集尾钩子", "supported", "前一集发现未来的信，下一集宣读来信。"},
 	}
 	var modelMu sync.Mutex
 	var step int
@@ -264,9 +264,7 @@ func TestStudioSkillHotRegistration(t *testing.T) {
 	for i, kind := range []string{"image", "video"} {
 		id := "short-drama-" + kind + "-prompts"
 		require.NotContains(t, catalog(), id)
-		staged := filepath.Join(isolated, ".agents", "skills", ".incoming")
-		require.NoError(t, os.CopyFS(staged, os.DirFS(filepath.Join(source, "..", ".agents", "skills", id))))
-		require.NoError(t, os.Rename(staged, filepath.Join(isolated, ".agents", "skills", id)))
+		publish(id)
 		var rows []domain.SkillVersion
 		decode(t, requestJSON(t, public.Client(), http.MethodGet, base+"/skills", nil, nil, 200), &rows)
 		var selected domain.SkillVersion
