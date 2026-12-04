@@ -236,39 +236,6 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
           );
         })}
       </div>
-      {r.authority?.finance && !r.suppressed && (
-        <Panel title="积分消费">
-          <Link
-            href={href({
-              metric: "credits",
-              dimension: "ledger",
-              group: "settle",
-              drill: 1,
-            })}
-          >
-            网关本期已结算 {r.ledger?.["credit/settle"] ?? "0"} 积分 · 上期{" "}
-            {r.prior_ledger?.["credit/settle"] ?? "0"} 积分
-          </Link>
-          <p>
-            <Link
-              href={href({
-                metric: "wallet",
-                group: undefined,
-                dimension: "scope",
-                drill: 1,
-                page: 0,
-              })}
-            >
-              钱包本期已兑现{" "}
-              {Object.entries(r.ledger ?? {})
-                .filter(([k]) => k.startsWith("credit_micro/"))
-                .reduce((sum, [, v]) => sum + BigInt(String(v)), BigInt(0))
-                .toString()}{" "}
-              微积分
-            </Link>
-          </p>
-        </Panel>
-      )}
     </>
   );
 }
@@ -763,7 +730,7 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
     </DisclosurePanel>
   );
 }
-export function Finance({ r, href }: { r: Report; href: Href }) {
+export function Finance({ r }: { r: Report; href?: Href }) {
   if (!r.authority?.finance) return null;
   return (
     <>
@@ -784,31 +751,6 @@ export function Finance({ r, href }: { r: Report; href: Href }) {
             c.pending,
             c.outputs,
             c.pending ? "待核对" : exactCost(c.micros, c.outputs ?? 0),
-          ])}
-        />
-      </Panel>
-      <Panel title="积分账务">
-        <Table
-          heads={["单位 / 业务动作", "净额（所列单位）", "凭据"]}
-          rows={Object.entries(r.ledger ?? {}).map(([k, v]) => [
-            k,
-            String(v),
-            <Link
-              key="ledger"
-              href={href({
-                group: k.split("/").slice(1).join("/"),
-                dimension: "ledger",
-                metric: k.startsWith("cash/")
-                  ? "cash"
-                  : k.startsWith("credit_micro/")
-                    ? "wallet"
-                    : "credits",
-                drill: 1,
-                page: 0,
-              })}
-            >
-              查看流水
-            </Link>,
           ])}
         />
       </Panel>
