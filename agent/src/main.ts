@@ -13,7 +13,10 @@ import { BusinessApproval } from './infrastructure/go-business/approval.client.j
 import { loadConfig } from './config/agent.config.js';
 import { createDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
 import { protobufPackage } from './generated/proto/glowloom/agent/runtime.js';
-import { BusinessGrpcClient } from './infrastructure/go-business/business-grpc.service.js';
+import {
+  BusinessGrpcClient,
+  maxGrpcMessageBytes,
+} from './infrastructure/go-business/business-grpc.service.js';
 import type { PrismaModuleOptions } from './infrastructure/prisma/prisma.module.js';
 import type { GatewayModuleOptions } from './modules/gateway/gateway.module.js';
 import type {
@@ -37,8 +40,6 @@ import { SessionStore } from './modules/session/session.repository.js';
 import type { AgentApplication } from './modules/session/session.types.js';
 import { SkillRegistry } from './modules/skill/skill-definition.loader.js';
 import { connectTemporalRuns } from './modules/orchestration/temporal/temporal-worker.runtime.js';
-
-const maxGrpcMessageBytes = 8 * 1024 * 1024;
 
 export function resolveRuntimeProtoPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));

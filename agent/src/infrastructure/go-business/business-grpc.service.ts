@@ -11,6 +11,8 @@ import type {
 } from '../../generated/proto/glowloom/agent/runtime.js';
 import { getTraceContext } from '../observability/trace-context.store.js';
 
+export const maxGrpcMessageBytes = 8 * 1024 * 1024;
+
 export interface BusinessGrpcSkillRecord {
   name: string;
   sourceKind:
@@ -133,6 +135,7 @@ export class BusinessGrpcClient {
           AgentBusiness: new (
             address: string,
             credentials: grpc.ChannelCredentials,
+            options: grpc.ChannelOptions,
           ) => RawBusinessClient;
         };
       };
@@ -140,6 +143,10 @@ export class BusinessGrpcClient {
     this.client = new loaded.glowloom.agent.AgentBusiness(
       target,
       grpc.credentials.createInsecure(),
+      {
+        'grpc.max_receive_message_length': maxGrpcMessageBytes,
+        'grpc.max_send_message_length': maxGrpcMessageBytes,
+      },
     );
   }
 
