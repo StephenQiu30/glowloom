@@ -57,7 +57,7 @@ export async function buildBuiltinSkillSyncRecords(
         resources[relPath] =
           entry.encoding === 'base64'
             ? blob.content
-            : Buffer.from(blob.content, 'base64').toString('base64');
+            : Buffer.from(blob.content, 'utf8').toString('base64');
       }
     }
     return {

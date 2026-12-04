@@ -130,6 +130,15 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     expect(first[0]?.skillId).toBe(second[0]?.skillId);
     expect(first[0]?.resourceHash).toMatch(/^[a-f0-9]{64}$/);
     expect(first[0]?.sourceKind).toBe('builtin');
+    const reloaded = await new DbSkillProvider(
+      async () => first,
+      parser,
+    ).list();
+    expect(
+      new Map(reloaded.map((skill) => [skill.name, skill.digest])),
+    ).toEqual(
+      new Map(first.map((record) => [record.name, record.resourceHash])),
+    );
   });
 
   it('loads valid remote Skill records via DbSkillProvider and isolates malformed ones', async () => {
