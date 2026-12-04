@@ -211,6 +211,10 @@ func fixtureCall(ctx context.Context, action string, input, output any) error {
 		if json.Unmarshal(data, &failure) == nil && failure.Definitive {
 			return &application.YjsRejection{Code: failure.FixtureError}
 		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
+			return fmt.Errorf("yjs fixture %s: %w: %s", action, err, exitErr.Stderr)
+		}
 		return fmt.Errorf("yjs fixture %s: %w: %s", action, err, data)
 	}
 	return json.Unmarshal(data, output)
