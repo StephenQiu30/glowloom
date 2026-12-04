@@ -146,7 +146,7 @@ func boundaryEnvironment(t *testing.T) nodeEnvironment {
 		if output, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("compile current Node production entry: %v\n%s", err, output)
 		}
-		entrypoint = filepath.Join(agentDir, "dist", "src", "server.js")
+		entrypoint = filepath.Join(agentDir, "dist", "src", "main.js")
 	}
 	if info, err := os.Stat(entrypoint); !filepath.IsAbs(entrypoint) || err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("production Agent entrypoint must be an absolute, built file: %q (%v)", entrypoint, err)

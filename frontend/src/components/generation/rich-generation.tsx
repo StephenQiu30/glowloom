@@ -85,6 +85,9 @@ import {
 import { ComposerLight } from "./composer-light";
 import { AvatarTextDrive } from "./avatar-text-drive";
 import type { VoiceSelection } from "./voice-library-api";
+const PromptSkillDialog = dynamic(() =>
+  import("./prompt-skill-dialog").then((module) => module.PromptSkillDialog),
+);
 const VoiceLibrary = dynamic(() =>
   import("./voice-library").then((m) => m.VoiceLibrary),
 );
@@ -135,6 +138,7 @@ type Props = {
   draftID?: string;
   presentation?: "canvas" | "home" | "assistant";
   onComposerSession?: (session: ComposerSession | null) => void;
+  onSkillShortcut?: () => void;
   onOperationReady?: (operationID: string, draftID: string) => void;
   onDraftReady?: (draftID: string) => void;
   canvasToolbar?: ReactNode;
@@ -443,6 +447,7 @@ function EditorWorkspace({
   presentation,
   onComposerSession,
   onOperationReady,
+  onSkillShortcut,
   headerActions,
   canvasToolbar,
   projectControl,
@@ -561,6 +566,7 @@ function EditorWorkspace({
       modelRequest.current = null;
     }
   }
+  const [skillSource, setSkillSource] = useState<PromptDraft | null>(null);
   const [replicaId] = useState(() => crypto.randomUUID()),
     [session, setSession] = useState<ComposerSession | null>(null),
     [draft, setDraft] = useState(initialDraft),
@@ -1321,6 +1327,17 @@ function EditorWorkspace({
   const textOnlyAudio =
     seed.capability === "audio" && draft.mode !== "omni_audio";
   const motionInput = seed.creationType === "motion";
+  const creativeType = seed.creationType ?? seed.capability;
+  const directSkillKind =
+    !canvas &&
+    presentation !== "assistant" &&
+    (creativeType === "image" || creativeType === "video")
+      ? creativeType
+      : undefined;
+  const requestDirectSkill = () => {
+    if (session && !session.composing && !frozen && !pending)
+      setSkillSource(session.snapshot().draft);
+  };
   const promptControl = (
     <div
       hidden={motionInput}
@@ -1328,6 +1345,10 @@ function EditorWorkspace({
       className={motionInput ? "hidden" : "contents"}
     >
       <PromptEditor
+        onSkillShortcut={
+          onSkillShortcut ??
+          (directSkillKind && !pending ? requestDirectSkill : undefined)
+        }
         inputGroup={compact}
         editable={!suspended && (!frozen || session?.composing === true)}
         className={cn(
@@ -1843,6 +1864,28 @@ function EditorWorkspace({
         compact && "gap-2",
       )}
     >
+      {directSkillKind && skillSource && (
+        <PromptSkillDialog
+          ownerKey={contextKey}
+          projectID={projectID}
+          kind={directSkillKind}
+          source={skillSource}
+          writable={!frozen && !pending}
+          onClose={() => setSkillSource(null)}
+          onApply={(next) => {
+            if (
+              !session ||
+              frozen ||
+              pending ||
+              canonical(session.snapshot().draft) !== canonical(skillSource)
+            )
+              throw new Error("草稿已变化，请重新打开技能并核对提示词。");
+            if (!session.adoptDraft(next))
+              throw new Error("提示词未能写入当前草稿。");
+            setSkillSource(null);
+          }}
+        />
+      )}
       {presentation === "home" && result}
       {canvasToolbar}
       {!compact && (

@@ -14,6 +14,7 @@ import {
   emptyPromptDraft,
   type PromptDraft,
 } from "@/components/generation/prompt-document";
+import type { MediaPreferences } from "./conversation-media-preferences";
 import { draftText } from "./conversation-state";
 export interface ConversationSkillPin {
   skill_id: string;
@@ -25,6 +26,7 @@ export interface ConversationSkillPin {
 export interface ConversationSettings {
   modelKey?: string;
   budget: string;
+  mediaPreferences?: MediaPreferences;
   skills: ConversationSkillPin[];
 }
 interface ConversationContextValue {

@@ -123,6 +123,7 @@ export async function readCanvasSelection(
   runId: string,
   raw: unknown,
   signal: AbortSignal,
+  purpose: 'selection' | 'references' = 'selection',
 ) {
   const pin = canvasSelection.parse(raw);
   const tool = draftTool.parse(
@@ -130,7 +131,12 @@ export async function readCanvasSelection(
   );
   const response = envelope.parse(
     await tool.execute(pin, {
-      toolCallId: runIdentifier(runId, 'canvas:read-selection'),
+      toolCallId: runIdentifier(
+        runId,
+        purpose === 'selection'
+          ? 'canvas:read-selection'
+          : 'canvas:read-references',
+      ),
       abortSignal: signal,
     }),
   );
@@ -142,6 +148,17 @@ export async function readCanvasSelection(
         title: z.string(),
         kind: z.string(),
         content_version: z.string(),
+        media_asset_id: z.uuid().optional(),
+        files: z
+          .array(
+            z.object({
+              fileId: z.uuid(),
+              version: z.string(),
+              purpose: z.string(),
+            }),
+          )
+          .max(64)
+          .optional(),
         shot_id: z.uuid().optional(),
         fields: z
           .object({
@@ -163,6 +180,8 @@ export async function readCanvasSelection(
     result.selection.canvas_id !== pin.canvas_id ||
     result.selection.revision !== pin.revision ||
     result.selection.commit_seq !== pin.commit_seq ||
+    result.selection.node_ids.length !== pin.node_ids.length ||
+    result.selection.node_ids.some((id, i) => id !== pin.node_ids[i]) ||
     result.nodes.length !== pin.node_ids.length ||
     result.nodes.some((n, i) => n.node_id !== pin.node_ids[i])
   )

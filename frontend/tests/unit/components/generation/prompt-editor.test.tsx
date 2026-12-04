@@ -118,3 +118,41 @@ it("同实例更新保存回调时使用新回调，不重建正文", async () =
   expect(JSON.stringify(newSave.mock.calls[0][0])).toContain("保存最新正文");
   expect(onReady).toHaveBeenCalledTimes(1);
 });
+
+it("在中文或空格后的光标处打开技能，保留已有文本和路径中的斜杠", async () => {
+  const onReady = jest.fn<(s: ComposerSession) => void>();
+  const onSkillShortcut = mockFn();
+  render(
+    <PromptEditor
+      contextKey="project/agent"
+      replicaId="slash"
+      draft={emptyPromptDraft()}
+      onReady={onReady}
+      onSkillShortcut={onSkillShortcut}
+    />,
+  );
+  await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+  const { editor } = onReady.mock.calls[0][0];
+  const press = (init: KeyboardEventInit = {}) => {
+    editor.view.dom.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "/",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      }),
+    );
+  };
+  editor.commands.insertContent("请写分镜");
+  press({ isComposing: true });
+  expect(onSkillShortcut).not.toHaveBeenCalled();
+  press();
+  expect(onSkillShortcut).toHaveBeenCalledTimes(1);
+  expect(editor.getText()).toBe("请写分镜");
+  editor.commands.insertContent(" https://example.com");
+  press();
+  expect(onSkillShortcut).toHaveBeenCalledTimes(1);
+  editor.commands.insertContent(" ");
+  press();
+  expect(onSkillShortcut).toHaveBeenCalledTimes(2);
+});

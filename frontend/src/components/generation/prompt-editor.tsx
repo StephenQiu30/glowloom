@@ -3,9 +3,9 @@
 import type { Transaction } from "@tiptap/pm/state";
 
 import { useEffect, type ReactNode } from "react";
-import { EditorContent } from "@tiptap/react";
+import type { EditorView } from "@tiptap/pm/view";
 import { cn } from "cn";
-import { useEditorSurface } from "./editor-surface";
+import { EditorSurface, useEditorSurface } from "./editor-surface";
 import {
   ComposerSession,
   composerEditorOptions,
@@ -19,6 +19,7 @@ import {
 export function PromptEditor({
   onReady,
   onDispose,
+  onSkillShortcut,
   onRequestSave,
   onRequestSubmit,
   onChange,
@@ -33,6 +34,7 @@ export function PromptEditor({
   onReady: (session: ComposerSession) => void;
   onChange?: (snapshot: ComposerSnapshot, transaction?: Transaction) => void;
   onDispose?: () => void;
+  onSkillShortcut?: () => void;
   onRequestSave?: (snapshot: ComposerSnapshot) => void;
   onRequestSubmit?: () => void;
   placeholder?: string;
@@ -43,15 +45,45 @@ export function PromptEditor({
   label?: string;
 }) {
   const editorOptions = composerEditorOptions(options);
+  function requestSkill(view: EditorView) {
+    if (!onSkillShortcut || !view.editable || view.composing) return false;
+    const { empty, $from } = view.state.selection;
+    if (!empty) return false;
+    const previous = $from.parent.textBetween(
+      Math.max(0, $from.parentOffset - 1),
+      $from.parentOffset,
+      "",
+      " ",
+    );
+    if (previous && !/[\s\p{Script=Han}，。！？、；：]/u.test(previous))
+      return false;
+    onSkillShortcut();
+    return true;
+  }
   const editor = useEditorSurface(
+    "prompt",
     {
       ...editorOptions,
+      editorProps: {
+        ...editorOptions.editorProps,
+        handleKeyDown: (view, event) =>
+          event.key === "/" &&
+          !event.isComposing &&
+          event.keyCode !== 229 &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          requestSkill(view),
+        handleTextInput: (view, _from, _to, text) =>
+          text === "/" && requestSkill(view),
+      },
       onCreate: ({ editor }) => onReady(new ComposerSession(editor)),
       onDestroy: () => onDispose?.(),
     },
     [options.contextKey, options.replicaId],
     {
       "aria-label": label,
+      ...(onSkillShortcut ? { "aria-keyshortcuts": "/" } : {}),
       ...(placeholder === undefined
         ? {}
         : { "data-placeholder": placeholder, "aria-placeholder": placeholder }),
@@ -80,12 +112,11 @@ export function PromptEditor({
     };
   }, [editor, onRequestSave, onRequestSubmit, onChange]);
 
-  if (!placeholderContent)
-    return <EditorContent editor={editor} className="w-full min-w-0 flex-1" />;
   return (
-    <div className="prompt-with-hint relative w-full min-w-0 flex-1">
-      <EditorContent editor={editor} />
-      <div className="prompt-inline-hint">{placeholderContent}</div>
-    </div>
+    <EditorSurface
+      editor={editor}
+      className="w-full min-w-0 flex-1"
+      placeholderContent={placeholderContent}
+    />
   );
 }

@@ -612,9 +612,10 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		return
 	}
 	var selection struct {
-		ModelKey  string          `json:"model_key"`
-		Params    json.RawMessage `json:"params"`
-		MaxTokens int             `json:"max_tokens"`
+		ModelKey         string          `json:"model_key"`
+		Params           json.RawMessage `json:"params"`
+		MaxTokens        int             `json:"max_tokens"`
+		MediaPreferences json.RawMessage `json:"media_preferences"`
 	}
 	if json.Unmarshal(in.Manifest, &selection) != nil || strings.TrimSpace(selection.ModelKey) == "" {
 		send(c, nil, domain.ErrInvalid)
@@ -638,6 +639,14 @@ func (h *PublicHandler) Start(c *gin.Context) {
 	if h.inputs == nil {
 		send(c, nil, domain.ErrUnavailable)
 		return
+	}
+	preferences, err := domain.DecodeMediaPreferences(selection.MediaPreferences)
+	if err != nil {
+		send(c, nil, err)
+		return
+	}
+	if preferences != nil {
+		manifest["media_preferences"] = preferences
 	}
 	frozen, model, err := h.inputs.Prepare(c.Request.Context(), identityhttp.Principal(c), scope.ProjectID, sid, in.Input, in.QuotedFrom, selection.ModelKey)
 	if err != nil {
@@ -672,11 +681,12 @@ func (h *PublicHandler) Start(c *gin.Context) {
 		return
 	}
 	modelSelection, marshalErr := json.Marshal(struct {
-		ModelKey  string          `json:"model_key"`
-		Params    json.RawMessage `json:"params"`
-		MaxTokens int             `json:"max_tokens"`
-		ReleaseID uuid.UUID       `json:"release_id"`
-	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID})
+		ModelKey         string                   `json:"model_key"`
+		Params           json.RawMessage          `json:"params"`
+		MaxTokens        int                      `json:"max_tokens"`
+		ReleaseID        uuid.UUID                `json:"release_id"`
+		MediaPreferences *domain.MediaPreferences `json:"media_preferences,omitempty"`
+	}{selection.ModelKey, selection.Params, selection.MaxTokens, model.ReleaseID, preferences})
 	if marshalErr != nil {
 		send(c, nil, domain.ErrInvalid)
 		return

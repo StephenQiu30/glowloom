@@ -1,5 +1,9 @@
 "use client";
 
+import {
+  EditorSurface,
+  useEditorSurface,
+} from "@/components/generation/editor-surface";
 import { Toolbar } from "@/components/ui/toolbar";
 import { Node, Extension, type Editor } from "@tiptap/core";
 import Mention, { type MentionOptions } from "@tiptap/extension-mention";
@@ -9,10 +13,8 @@ import { history } from "@tiptap/pm/history";
 import { DOMParser as ProseMirrorDOMParser } from "@tiptap/pm/model";
 import type { NodeTextBinding } from "@glowloom/canvas/model";
 import {
-  EditorContent,
   NodeViewWrapper,
   ReactNodeViewRenderer,
-  useEditor,
   useEditorState,
   type NodeViewProps,
 } from "@tiptap/react";
@@ -53,7 +55,6 @@ import {
   useCallback,
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -539,27 +540,15 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
     ],
   );
 
-  const editor = useEditor(
+  const editor = useEditorSurface(
+    props.documentMode ? "document" : "prompt",
     {
       extensions,
       content: props.collaboration?.fragment
         ? undefined
         : documentForText(props.value, props.document, props.references),
-      immediatelyRender: false,
-      shouldRerenderOnTransaction: false,
-      editable: !props.disabled,
       autofocus: props.autoFocus ? "end" : false,
       editorProps: {
-        attributes: {
-          id: props.id ?? "",
-          class: "rich-text-surface thin-scrollbar",
-          role: "textbox",
-          "aria-multiline": "true",
-          "aria-label": props["aria-label"] ?? props.placeholder ?? "文字内容",
-          "aria-invalid": String(Boolean(props["aria-invalid"])),
-          "aria-required": String(Boolean(props.required)),
-          "aria-disabled": String(Boolean(props.disabled)),
-        },
         handleKeyDown: (view, event) => {
           if (view.composing || isImeComposing(event) || menuRef.current)
             return false;
@@ -625,6 +614,17 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
       },
     },
     [props.collaboration?.fragment],
+    {
+      id: props.id ?? "",
+      class: "rich-text-surface thin-scrollbar",
+      role: "textbox",
+      "aria-multiline": "true",
+      "aria-label": props["aria-label"] ?? props.placeholder ?? "文字内容",
+      "aria-invalid": String(Boolean(props["aria-invalid"])),
+      "aria-required": String(Boolean(props.required)),
+      "aria-disabled": String(Boolean(props.disabled)),
+    },
+    !props.disabled,
   );
 
   useLayoutEffect(() => {
@@ -646,11 +646,6 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
       unregister?.();
     };
   }, [editor, props.collaboration]);
-
-  useEffect(() => {
-    if (!editor) return;
-    editor.setEditable(!props.disabled, false);
-  }, [editor, props.disabled]);
 
   useLayoutEffect(() => {
     if (!editor || editor.view.composing || props.collaboration?.fragment)
@@ -692,7 +687,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
 
   const content = editor ? (
     <ReferenceContext value={props.references ?? emptyReferences}>
-      <EditorContent editor={editor} className="rich-text-content" />
+      <EditorSurface editor={editor} className="rich-text-content" />
     </ReferenceContext>
   ) : null;
   const toolbar =
@@ -716,6 +711,7 @@ export function RichTextEditor({ rootRef, ...props }: RichTextInputProps) {
           data-canvas-no-zoom
           data-canvas-shortcuts-ignore
           data-document-mode={Boolean(props.documentMode)}
+          data-text-style={props.style?.fontSize !== undefined || undefined}
           onInputCapture={() =>
             props.collaboration?.protectDraft?.(
               readEditorDraft(editor, props.collaboration),

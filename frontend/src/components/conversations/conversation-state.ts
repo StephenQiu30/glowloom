@@ -25,6 +25,7 @@ function nonBlank(value: unknown): value is string {
 const batchParameterLabels = [
   ["aspect_ratio", "画幅", ""],
   ["resolution", "分辨率", ""],
+  ["quality", "画质", ""],
   ["size", "尺寸", ""],
   ["width", "宽", " 像素"],
   ["height", "高", " 像素"],
@@ -246,7 +247,13 @@ export function draftText(draft: PromptDraft) {
     .map((p) =>
       (p.content ?? [])
         .map((n) =>
-          n.type === "text" ? n.text : n.type === "hardBreak" ? "\n" : "",
+          n.type === "text"
+            ? n.text
+            : n.type === "canvasNode"
+              ? `@${n.attrs.title}`
+              : n.type === "hardBreak"
+                ? "\n"
+                : "",
         )
         .join(""),
     )

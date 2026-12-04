@@ -149,3 +149,69 @@ it("searches available skill descriptions and keeps a selected version while fil
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(value.send).not.toHaveBeenCalled();
 });
+
+it("键盘跳过停用技能，并选取光标指向的目录版本", () => {
+  const value = controller();
+  const first = {
+    skill_id: "project-storyboard",
+    name: "分镜一版",
+    version: "1",
+    resource_hash: "a",
+    enabled: true,
+  };
+  const second = {
+    ...first,
+    name: "分镜二版",
+    version: "2",
+    resource_hash: "b",
+  };
+  value.skills = [
+    first,
+    { ...first, skill_id: "disabled", name: "暂停服务", enabled: false },
+    second,
+  ];
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="test"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "选择技能或专家" }));
+  const search = screen.getByRole("searchbox", { name: "搜索技能或专家" });
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(value.changeSettings).toHaveBeenCalledWith({
+    ...value.settings,
+    skills: [
+      {
+        skill_id: second.skill_id,
+        version: second.version,
+        resource_hash: "b",
+      },
+    ],
+  });
+  expect(value.send).not.toHaveBeenCalled();
+});
+
+it("distinguishes a failed skill catalog from empty results and retries in place", () => {
+  const value = controller();
+  value.skillCatalogError = true;
+  render(
+    <ConversationComposer
+      conversation={value}
+      contextKey="catalog"
+      projectID="project"
+      authorized
+      onChooseProject={() => {}}
+      initialSkillsOpen
+    />,
+  );
+  expect(screen.getByText("无法读取技能目录")).toBeTruthy();
+  expect(screen.queryByText("暂无可用技能")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(value.refreshSkillCatalog).toHaveBeenCalled();
+  expect(value.send).not.toHaveBeenCalled();
+});

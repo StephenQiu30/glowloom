@@ -812,6 +812,9 @@ export function StudioComposer({
             }}
           >
             <StudioPrompt
+              onSkillShortcut={
+                creative ? () => setSkillMenuOpen(true) : undefined
+              }
               onEditorChange={(session) => {
                 editor.current = session;
               }}

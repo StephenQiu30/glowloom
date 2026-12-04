@@ -29,10 +29,9 @@ import (
 )
 
 func TestPublicBuiltinSkillUsesPrivateCanvasAndPinnedRuntime(t *testing.T) {
-	// The three legacy draft types are optional extensions. Supply small test-only
-	// packages so this check remains independent of the shipped domain catalog.
+	// The storyboard skill ships with the Agent. Supply the two optional legacy packages.
 	skillDir := t.TempDir()
-	for _, name := range []string{"episode-script-analysis", "chapter-asset-extraction", "short-drama-storyboard"} {
+	for _, name := range []string{"episode-script-analysis", "chapter-asset-extraction"} {
 		directory := filepath.Join(skillDir, name)
 		require.NoError(t, os.Mkdir(directory, 0700))
 		body := fmt.Sprintf("---\nname: %s\ndescription: Boundary fixture for editable canvas drafts.\ncatalog-title: %s\nallowed-tools: script_workspace\n---\n关键事实带有出处。请按用户要求准备画布草稿。\n", name, name)

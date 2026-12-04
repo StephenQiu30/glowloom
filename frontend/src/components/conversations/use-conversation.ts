@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -65,6 +66,9 @@ import {
   sameControlIntent,
   type ControlCommand,
 } from "./conversation-control";
+import { prepareCanvasMentions } from "./canvas-mentions";
+import type { CanvasMentionContext } from "@/components/generation/reference-source";
+
 export type ScriptExcerpt = {
   episode_id?: string;
   continuity?: string;
@@ -75,6 +79,7 @@ export type ScriptExcerpt = {
   start: number;
   end: number;
 };
+
 export type CanvasSelection = {
   canvas_id: string;
   revision: string;
@@ -130,6 +135,7 @@ export interface ConversationOptions {
   scriptEpisode?: { episode_id: string; continuity: string };
   scriptExcerpt?: ScriptExcerpt;
   canvasSelection?: CanvasSelection;
+  canvasMentions?: CanvasMentionContext;
   shotField?: "framing" | "dialogue";
   sessionID?: string;
   enabled: boolean;
@@ -165,6 +171,7 @@ interface View {
   modelCatalogError: string;
   skills: API.SkillVersion[];
   skillsLoading: boolean;
+  skillCatalogError: boolean;
   activeRunID: string | null;
   control: API.ControlStatus | null;
   controlFeedback: ControlFeedback | null;
@@ -205,6 +212,7 @@ function initialView(identity: string, sessionID?: string): View {
     modelCatalogError: "",
     skills: [],
     skillsLoading: true,
+    skillCatalogError: false,
     activeRunID: null,
     control: null,
     controlFeedback: null,
@@ -273,6 +281,7 @@ export function useConversation({
   scriptEpisode,
   scriptExcerpt,
   canvasSelection,
+  canvasMentions,
   shotField,
   sessionID,
   enabled,
@@ -317,30 +326,71 @@ export function useConversation({
   const storedSettings =
     settingsRecord.identity === identity
       ? settingsRecord.settings
-      : defaultSettings();
-  const availableSkills = generationKind
-    ? state.skills.filter(
-        (skill) => skill.enabled && skill.generation_kind === generationKind,
-      )
-    : state.skills;
+      : (memory?.readSettings(projectID) ?? defaultSettings());
+  const selectedNodes = canvasSelection?.node_ids.length ?? 0;
+  const skillEntry = selectedNodes
+    ? "canvas"
+    : studioContext
+      ? "short-drama"
+      : canvasID
+        ? "canvas"
+        : "chat";
+  const availableSkills = state.skills.filter((skill) => {
+    if (skill.entries?.length && !skill.entries.includes(skillEntry))
+      return false;
+    if (selectedNodes) {
+      return (
+        skill.scope === "canvas-selection" &&
+        (shotField
+          ? selectedNodes === 1 && skill.delivery_kind === "shot-field"
+          : skill.delivery_kind !== "shot-field")
+      );
+    }
+    if (
+      skill.scope === "canvas-selection" ||
+      (independent && skill.scope === "current-project")
+    )
+      return false;
+    return (
+      !generationKind ||
+      (skill.enabled && skill.generation_kind === generationKind)
+    );
+  });
   const requiredPin = requiredPackage
-    ? state.skills
+    ? availableSkills
         .filter(isVersionedSkill)
         .find((skill) => matchesRequiredSkill(skill, requiredPackage))
     : undefined;
-  const settings = requiredPackage
-    ? { ...storedSettings, skills: requiredPin ? [requiredPin] : [] }
-    : generationKind
-      ? {
-          ...storedSettings,
-          skills: storedSettings.skills.filter((pin) =>
-            availableSkills.some(
-              (skill) =>
-                isVersionedSkill(skill) && isSameSkillVersion(pin, skill),
-            ),
-          ),
-        }
-      : storedSettings;
+  // Do not silently drop a stale pin and run the request with different instructions.
+  // A known pin from another entry remains in project memory but is inactive here.
+  const selectedSkills = storedSettings.skills.filter((pin) => {
+    const item = state.skills.find(
+      (s) => isVersionedSkill(s) && isSameSkillVersion(pin, s),
+    );
+    return !item || availableSkills.includes(item);
+  });
+  const settings = {
+    ...storedSettings,
+    skills: requiredPackage
+      ? requiredPin
+        ? [requiredPin]
+        : []
+      : selectedSkills,
+  };
+  const needsSkill =
+    !!requiredPackage ||
+    !!generationKind ||
+    !!selectedNodes ||
+    settings.skills.length > 0;
+  const staleSkill = settings.skills.some(
+    (pin) =>
+      !availableSkills.some(
+        (skill) =>
+          skill.enabled &&
+          isVersionedSkill(skill) &&
+          isSameSkillVersion(pin, skill),
+      ),
+  );
   const [quote, setQuote] = useState<{
     identity: string;
     ref: API.QuoteRef;
@@ -375,30 +425,57 @@ export function useConversation({
     state.historyStatus !== "ready" ||
     state.modelCatalogLoading ||
     !!state.modelCatalogError ||
-    state.skillsLoading ||
+    (needsSkill && state.skillsLoading) ||
     state.checkingSubmission ||
     state.phase !== "idle" ||
     state.unresolved.length > 0 ||
     (!!state.sessionID && !state.session);
   const canStartSubmission = authorized && !submissionBusy && !active;
-  const allowed =
-    generationKind && !settings.skills.length
-      ? { allowed: false, reason: "请选择适用于当前节点的技能。" }
-      : requiredPackage && !requiredPin
-        ? {
-            allowed: false,
-            reason: state.skillsLoading
-              ? "正在读取制作能力"
-              : "此项目无法使用所选制作能力，请重新读取。",
-          }
-        : canSubmitConversation({
-            draft,
-            planningModel: model,
-            authorized,
-            budget: settings.budget,
-            busy: submissionBusy,
-            active,
-          });
+  const activeCanvasMentions =
+    canvasMentions?.canvasID ===
+    (state.session ? state.session.canvas_id : canvasID)
+      ? canvasMentions
+      : undefined;
+  const mentioned = useMemo(
+    () => prepareCanvasMentions(draft, activeCanvasMentions),
+    [draft, activeCanvasMentions],
+  );
+  function checkSubmission() {
+    if (mentioned.error) return { allowed: false, reason: mentioned.error };
+    if (needsSkill && state.skillCatalogError)
+      return {
+        allowed: false,
+        reason: "无法读取技能目录，请重试或移除已选技能。",
+      };
+    if (!state.skillsLoading && staleSkill)
+      return {
+        allowed: false,
+        reason: "所选技能版本已不可用，请移除或重新选择。",
+      };
+    if (requiredPackage && !requiredPin)
+      return {
+        allowed: false,
+        reason: state.skillsLoading
+          ? "正在读取制作能力"
+          : "此项目无法使用所选制作能力，请重新读取。",
+      };
+    if (!settings.skills.length && (selectedNodes || generationKind))
+      return {
+        allowed: false,
+        reason: selectedNodes
+          ? "请选择适用于当前画布选区的技能。"
+          : "请选择适用于当前创作类型的技能。",
+      };
+    return canSubmitConversation({
+      draft,
+      planningModel: model,
+      authorized,
+      budget: settings.budget,
+      busy: submissionBusy,
+      active,
+    });
+  }
+  const allowed = checkSubmission();
   const current = () =>
     activeIdentity.current === identity && !signal.current?.aborted;
   const patch = useCallback(
@@ -505,9 +582,10 @@ export function useConversation({
     memory?.saveDraft(draftKey, value);
   }
   function changeSettings(value: ConversationSettings) {
-    const next = requiredPackage
-      ? { ...value, skills: storedSettings.skills }
-      : value;
+    const next =
+      requiredPackage || value.skills === settings.skills
+        ? { ...value, skills: storedSettings.skills }
+        : value;
     setSettingsRecord({ identity, settings: next });
     memory?.saveSettings(projectID, next);
   }
@@ -765,18 +843,28 @@ export function useConversation({
     const controller = new AbortController();
     const { isCurrent: inContext } = captureRequestContext();
     const isCurrent = () => !controller.signal.aborted && inContext();
-    patch((old) => ({ ...old, skillsLoading: true }));
+    patch((old) => ({ ...old, skillsLoading: true, skillCatalogError: false }));
     void listAgentSkills(
       { pid: projectID },
       { signal: controller.signal },
     ).then(
       (skills) => {
         if (isCurrent())
-          patch((old) => ({ ...old, skills, skillsLoading: false }));
+          patch((old) => ({
+            ...old,
+            skills: Array.isArray(skills) ? skills : [],
+            skillsLoading: false,
+            skillCatalogError: !Array.isArray(skills),
+          }));
       },
       () => {
         if (isCurrent())
-          patch((old) => ({ ...old, skills: [], skillsLoading: false }));
+          patch((old) => ({
+            ...old,
+            skills: [],
+            skillsLoading: false,
+            skillCatalogError: true,
+          }));
       },
     );
     return () => controller.abort();
@@ -1004,7 +1092,7 @@ export function useConversation({
           ...(goalContract
             ? { goal_contract: structuredClone(goalContract) }
             : {}),
-          input: frozen,
+          input: structuredClone(mentioned.input),
           expected_execution_revision:
             activeRun?.snapshot.state.execution_revision ??
             state.session?.execution_revision ??
@@ -1012,6 +1100,7 @@ export function useConversation({
           budget_micros: budgetMicros(settings.budget)!,
           manifest: {
             model_key: model.key,
+            media_preferences: structuredClone(settings.mediaPreferences ?? {}),
             max_micros: budgetMicros(settings.budget)!,
             params: {},
             ...skillManifest(settings.skills),
@@ -1020,6 +1109,7 @@ export function useConversation({
               ? { project_evidence: citationPin(evidenceSource) }
               : {}),
             ...(shotField ? { shot_field: shotField } : {}),
+            ...(mentioned.pin ? { canvas_references: mentioned.pin } : {}),
             ...(canvasSelection
               ? { canvas_selection: structuredClone(canvasSelection) }
               : {}),
@@ -1576,6 +1666,7 @@ export function useConversation({
         : []
       : availableSkills,
     skillsLoading: state.skillsLoading,
+    skillCatalogError: state.skillCatalogError,
     session: state.session,
     sessionID: state.sessionID,
     summaries: state.summaries,
@@ -1596,6 +1687,8 @@ export function useConversation({
     unresolved: state.unresolved,
     denied: state.denied,
     canStartSubmission,
+    canvasMentions: activeCanvasMentions,
+    canvasMentionError: mentioned.error,
     canSend: allowed.allowed,
     sendReason: allowed.reason,
     hasOlderRuns: !!state.olderRuns,

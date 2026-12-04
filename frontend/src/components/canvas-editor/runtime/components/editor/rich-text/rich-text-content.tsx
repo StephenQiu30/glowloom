@@ -9,6 +9,7 @@ import type {
   RichTextReference,
 } from "../types/rich-text.ts";
 import { cn } from "cn";
+import "@/components/generation/editor-surface.css";
 
 /** Inactive canvas nodes render JSON without mounting an editor instance. */
 export function RichTextContent({

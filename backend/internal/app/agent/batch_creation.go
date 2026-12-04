@@ -15,7 +15,6 @@ import (
 	app "github.com/StephenQiu30/glowloom-server/backend/internal/agent/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/aigateway"
-	operationhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/adapter/http"
 )
 
 const (
@@ -34,6 +33,7 @@ type batchQuoteInput struct {
 type batchParams struct {
 	Size            string `json:"size,omitempty"`
 	Resolution      string `json:"resolution,omitempty"`
+	Quality         string `json:"quality,omitempty"`
 	AspectRatio     string `json:"aspect_ratio,omitempty"`
 	DurationSeconds int64  `json:"duration_seconds,omitempty"`
 	DurationMS      int64  `json:"duration_ms,omitempty"`
@@ -44,7 +44,7 @@ type batchParams struct {
 
 var displayGeometry = regexp.MustCompile(`^[\p{L}0-9][\p{L}0-9. ×*:_-]{0,31}$`)
 
-func displayBatchParams(raw []byte, maxTokens int64) (*batchParams, error) {
+func displayBatchParams(raw []byte, maxTokens int64, mediaPreferences bool) (*batchParams, error) {
 	var fields map[string]json.RawMessage
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &fields); err != nil {
@@ -78,6 +78,11 @@ func displayBatchParams(raw []byte, maxTokens int64) (*batchParams, error) {
 		Width:           integer("width"),
 		Height:          integer("height"),
 		MaxTokens:       maxTokens,
+	}
+	// Earlier proposals keep their original public projection during confirmation.
+	if mediaPreferences {
+		params.Resolution = label("resolution", "output_resolution")
+		params.Quality = label("quality")
 	}
 	if params == (batchParams{}) {
 		return nil, nil
@@ -113,13 +118,9 @@ func (b *Boundary) quoteBatch(ctx context.Context, tx *gorm.DB, s domain.Scope, 
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
-	items := make([]operationhttp.QuoteItemRequest, 0, len(input.Items))
-	for _, i := range input.Items {
-		item, err := i.gatewayItem(s)
-		if err != nil {
-			return domain.CallResult{}, err
-		}
-		items = append(items, item)
+	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, input.Items)
+	if err != nil {
+		return domain.CallResult{}, err
 	}
 	creation, err := b.gatewayCreation(tx, in.Grant.RootRunID)
 	if err != nil {
@@ -141,21 +142,23 @@ func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, i
 		return out, domain.ErrInvalid
 	}
 	var rows []struct {
-		Item        batchItem `gorm:"embedded"`
-		Count       int
-		Available   bool
-		MediaParams []byte
-		MaxTokens   int64
+		Item             batchItem `gorm:"embedded"`
+		Count            int
+		Available        bool
+		MediaParams      []byte
+		MaxTokens        int64
+		MediaPreferences bool
 	}
 	err := tx.WithContext(ctx).Raw(`SELECT c.id AS operation_id, q.contract->'Model'->>'name' AS model_key,
 		b.response->'items'->((i.ord-1)::int)->>'mode' AS mode, c.presentation->>'final_prompt' AS final_prompt,
 		(c.presentation->>'QuoteMicros')::bigint AS quote_micros,(q.contract->'Model'->>'id')::uuid AS price_version,
 		q.input_hash,(c.source->>'canvas_id')::uuid AS canvas_id,(c.source->>'node_id')::uuid AS node_id,q.expires_at,
-		q.contract#>'{Raw,params}' AS media_params,
+		q.contract#>'{Raw,params}' AS media_params, jsonb_exists(auth.model_selection,'media_preferences') AS media_preferences,
 		COALESCE(q.contract#>>'{Raw,max_tokens}',q.contract#>>'{Raw,max_completion_tokens}',q.contract#>>'{Raw,max_output_tokens}','0')::bigint AS max_tokens,
 		jsonb_array_length(b.quotes) AS count,(c.state='quoted' AND q.expires_at>clock_timestamp()) AS available
 		FROM ai.batch b CROSS JOIN LATERAL jsonb_array_elements_text(b.quotes) WITH ORDINALITY AS i(id,ord)
 		JOIN ai.creation c ON c.id=i.id::uuid JOIN ai.quote q ON q.id=c.id
+		JOIN agent_business.run_authorization auth ON auth.root_run_id=(q.contract->>'Run')::uuid
 		WHERE b.id=? AND b.scope_id=? AND b.project_id=? AND b.actor_id=?
 		AND (c.scope_id,c.project_id,c.actor_id)=(b.scope_id,b.project_id,b.actor_id)
 		AND q.contract->>'Run'=? AND q.contract->>'Origin'=?
@@ -184,7 +187,7 @@ func readBatchCandidate(ctx context.Context, tx *gorm.DB, s domain.Scope, run, i
 		if item.CanvasID == nil {
 			item.CanvasID = s.CanvasID
 		}
-		item.Params, err = displayBatchParams(row.MediaParams, row.MaxTokens)
+		item.Params, err = displayBatchParams(row.MediaParams, row.MaxTokens, row.MediaPreferences)
 		if err != nil {
 			return out, err
 		}

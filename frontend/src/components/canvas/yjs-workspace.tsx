@@ -17,9 +17,14 @@ import { previewCanvasAudioConnection } from "@/components/canvas-editor/lib/can
 import { useCanvasAudioModelCatalog } from "./hooks/use-canvas-audio-model-catalog";
 import { useCanvasAudioSubjectCapabilities } from "./hooks/use-canvas-audio-subject-capabilities";
 import { canvasAudioCatalogAcceptsSubjects } from "@/components/canvas-editor/lib/canvas-audio-connection-capability.ts";
+import {
+  canvasNodeName,
+  canvasNodeTypeLabel,
+} from "@/components/canvas-editor/search/canvas-node-search-state";
 import type { CanvasNodeData } from "@/components/canvas-editor/types/canvas.ts";
 import type { CanvasClipboard } from "@/components/canvas-editor/lib/canvas-clipboard.ts";
 import { createCanvasNode } from "@/components/canvas-editor/lib/canvas-node-factory.ts";
+import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import type { CanvasSelection } from "@/components/conversations/use-conversation";
 import { CanvasYjsLiveSession } from "./yjs-live-session";
 import { CanvasGenerationPanel } from "@/components/canvas-editor/nodes/canvas-generation-panel.tsx";
@@ -189,6 +194,7 @@ const CanvasConversationPanel = dynamic(
 type ProjectCanvasOptions = {
   dramaView?: "canvas" | "edit";
   onOpenProjectAgent?: (selection?: CanvasSelection) => void;
+  onCanvasMentionsChange?: (context: CanvasMentionContext | undefined) => void;
   onBusyChange?: (busy: boolean) => void;
 };
 
@@ -236,6 +242,7 @@ function CollaborativeEditor({
   sourceConversationHref,
   dramaView,
   onOpenProjectAgent,
+  onCanvasMentionsChange,
   onBusyChange,
 }: ProjectCanvasOptions & {
   sourceConversationHref?: string;
@@ -339,7 +346,7 @@ function CollaborativeEditor({
       import("@/components/conversations/use-conversation").CanvasSelection
     >();
   function openConversation(nodeIDs: string[] = []) {
-    const revision = client.getSnapshot().dto?.revision;
+    const revision = client.contentRevision;
     const selected =
       nodeIDs.length && revision
         ? {
@@ -440,6 +447,27 @@ function CollaborativeEditor({
     () => new Map(graph?.nodes.map((node) => [node.id, node])),
     [graph?.nodes],
   );
+  const revision = client.contentRevision ?? "";
+  const commitSeq = client.commitSeq;
+  const synced =
+    view.connected && !view.dirty && !view.migration && !view.recovery.length;
+  const mentionNodes = useMemo(
+    () =>
+      graph?.nodes.map((node) => ({
+        id: node.id,
+        kind: canvasNodeTypeLabel(node.type, node),
+        title: canvasNodeName(node),
+      })) ?? [],
+    [graph?.nodes],
+  );
+  const canvasMentions = useMemo(
+    () => ({ canvasID, revision, commitSeq, synced, nodes: mentionNodes }),
+    [canvasID, revision, commitSeq, synced, mentionNodes],
+  );
+  useEffect(() => {
+    onCanvasMentionsChange?.(canvasMentions);
+    return () => onCanvasMentionsChange?.(undefined);
+  }, [canvasMentions, onCanvasMentionsChange]);
   const [timelineID, setTimelineID] = useState(initialNodeID);
   useEffect(() => {
     onBusyChange?.(view.unsafeToLeave);
@@ -765,6 +793,7 @@ function CollaborativeEditor({
           <CanvasConversationPanel
             sourceConversationHref={sourceConversationHref}
             selection={selection}
+            canvasMentions={canvasMentions}
             selectedNodeTitle={
               selection?.node_ids.length === 1
                 ? nodesByID.get(selection.node_ids[0])?.title

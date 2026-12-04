@@ -1,6 +1,14 @@
 import type { MediaKind } from "./prompt-document";
 
 /** Canvas geometry stays with its owner; only non-secret source identities cross this boundary. */
+export type CanvasMentionSource = { id: string; title: string; kind?: string };
+export type CanvasMentionContext = {
+  canvasID: string;
+  revision: string;
+  commitSeq: string;
+  synced: boolean;
+  nodes: readonly CanvasMentionSource[];
+};
 export type CanvasReferenceSource = {
   nodeID: string;
   title: string;

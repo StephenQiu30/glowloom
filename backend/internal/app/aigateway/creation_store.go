@@ -173,6 +173,9 @@ func (c Creation) Quote(ctx context.Context, a identity.Principal, p uuid.UUID, 
 		if err != nil {
 			return err
 		}
+		if in.ExpectedModelVersion != uuid.Nil && model.ID != in.ExpectedModelVersion {
+			return domain.ErrUnavailable
+		}
 		call, err := c.prepare(ctx, model, a, p, "creation/"+key, raw)
 		if err != nil {
 			return err

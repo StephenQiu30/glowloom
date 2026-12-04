@@ -60,6 +60,7 @@ import { useRequestContextOwner } from "@/hooks/use-request-context-owner";
 import { useSubjectPage } from "@/components/subjects/use-subject-page";
 import {
   referenceRoleLabel,
+  type CanvasMentionContext,
   type CanvasLinkedReferenceSource,
   type CanvasReferenceSource,
   type CanvasSubjectReferenceSource,
@@ -199,6 +200,7 @@ export function ReferenceControls({
   home = false,
   assistant = false,
   allowDocuments = assistant,
+  canvasMentions,
   canvasSources,
   canvasSubjectSources,
   incomingSources,
@@ -217,6 +219,7 @@ export function ReferenceControls({
   home?: boolean;
   assistant?: boolean;
   allowDocuments?: boolean;
+  canvasMentions?: CanvasMentionContext;
   canvasSources?: CanvasReferenceSource[];
   canvasSubjectSources?: CanvasSubjectReferenceSource[];
   incomingSources?: CanvasLinkedReferenceSource[];
@@ -1515,11 +1518,23 @@ export function ReferenceControls({
             {incomingSources?.length
               ? `已连接 ${incomingSources.length} 项 · `
               : ""}
-            本次参考 {draft.references.length} 项 · 正文提及{" "}
+            本次参考{" "}
+            {draft.references.length +
+              new Set(
+                draft.document.content.flatMap(
+                  (p) =>
+                    p.content?.flatMap((n) =>
+                      n.type === "canvasNode" ? [n.attrs.nodeID] : [],
+                    ) ?? [],
+                ),
+              ).size}{" "}
+            项 · 正文提及{" "}
             {draft.document.content.reduce(
               (count, p) =>
                 count +
-                (p.content?.filter((n) => n.type === "reference").length ?? 0),
+                (p.content?.filter(
+                  (n) => n.type === "reference" || n.type === "canvasNode",
+                ).length ?? 0),
               0,
             )}{" "}
             处
@@ -1855,6 +1870,26 @@ export function ReferenceControls({
                   scopeID={scopeID}
                   session={session}
                   draft={draft}
+                  canvasNodes={canvasMentions?.nodes}
+                  onCanvasNode={
+                    canvasMentions && authorized && mention
+                      ? (node) => {
+                          const inserted = session.editor
+                            .chain()
+                            .focus()
+                            .insertContentAt(mention.range, {
+                              type: "canvasNode",
+                              attrs: {
+                                canvasID: canvasMentions.canvasID,
+                                nodeID: node.id,
+                                title: node.title,
+                              },
+                            })
+                            .run();
+                          if (inserted) setMenu(false);
+                        }
+                      : undefined
+                  }
                   canvas={incomingSources !== undefined}
                   projectID={authorized ? projectID : undefined}
                   onMotion={

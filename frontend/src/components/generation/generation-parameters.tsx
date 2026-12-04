@@ -25,7 +25,7 @@ export function outputCountLimit(maxOutputs: number) {
     : 1;
 }
 
-function RatioShape({ value }: { value: string | number }) {
+export function RatioShape({ value }: { value: string | number }) {
   const match = String(value).match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
   if (!match) return null;
   const width = Number(match[1]),

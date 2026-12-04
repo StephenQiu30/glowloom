@@ -11,11 +11,13 @@ export function StudioPrompt({
   disabled = false,
   onEditorChange,
   onTextChange,
+  onSkillShortcut,
 }: {
   label: string;
   placeholder: string;
   disabled?: boolean;
   onEditorChange: (session: ComposerSession | null) => void;
+  onSkillShortcut?: () => void;
   onTextChange?: (text: string) => void;
 }) {
   const id = useId();
@@ -31,6 +33,7 @@ export function StudioPrompt({
         editable={!disabled}
         className="inline-prompt-editor h-full"
         placeholder={placeholder}
+        onSkillShortcut={onSkillShortcut}
         onReady={onEditorChange}
         onDispose={() => onEditorChange(null)}
         onChange={

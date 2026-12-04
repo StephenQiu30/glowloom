@@ -67,9 +67,11 @@ func (h *SkillManagementHandler) List(c *gin.Context) {
 	}
 	if h.builtins != nil {
 		builtins, err := h.builtins(c.Request.Context(), pid)
-		if err == nil {
-			out = append(builtins, out...)
+		if err != nil {
+			send(c, nil, err)
+			return
 		}
+		out = append(builtins, out...)
 	}
 	send(c, out, nil)
 }

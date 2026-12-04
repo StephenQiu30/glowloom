@@ -1,0 +1,126 @@
+@layer components {
+  [data-creation-editor] {
+    border: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
+    color: inherit;
+    font-size: var(--ui-text-prompt);
+    line-height: var(--ui-leading-prompt);
+  }
+
+  [data-creation-editor],
+  .rich-text-readonly {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  [data-creation-editor]::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  [data-creation-editor]::-webkit-scrollbar-thumb {
+    border-radius: 2px;
+    background: var(--creation-track);
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) p {
+    margin-block: 0 0.5em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) :is(h1, h2, h3) {
+    font-weight: 600;
+    line-height: 1.4;
+    margin-block: 0.75em 0.5em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) h1 {
+    font-size: 1.5em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) h2 {
+    font-size: 1.25em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) h3 {
+    font-size: 1.1em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) :is(ul, ol) {
+    padding-left: 1.5em;
+    margin-block: 0.5em;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) ul {
+    list-style: disc;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) ol {
+    list-style: decimal;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) li p {
+    margin: 0;
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) blockquote {
+    border-left: 3px solid var(--border);
+    padding-left: 0.75em;
+    color: var(--muted-foreground);
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) pre {
+    overflow-x: auto;
+    border-radius: var(--radius);
+    background: var(--muted);
+    padding: 0.75rem;
+    font-family: var(--font-geist-mono);
+  }
+  :is([data-creation-editor="document"], .rich-text-readonly) a {
+    color: var(--ring);
+    text-decoration: underline;
+  }
+}
+
+[data-creation-editor][data-placeholder]:not([data-placeholder-custom]):has(
+    > p:only-child > br:only-child
+  )::before,
+[data-creation-editor][data-placeholder]:not([data-placeholder-custom]):has(
+    > p:only-child:empty
+  )::before,
+[data-creation-editor] p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--muted-foreground);
+  pointer-events: none;
+  float: left;
+  height: 0;
+}
+.prompt-inline-hint {
+  display: none;
+  position: absolute;
+  inset: 0 4px auto 0;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  font-size: var(--ui-text-prompt);
+  line-height: var(--ui-leading-prompt);
+}
+.prompt-with-hint:has(
+    .prompt-editor > p:only-child > br:only-child,
+    .prompt-editor > p:only-child:empty
+  )
+  .prompt-inline-hint {
+  display: block;
+}
+.prompt-inline-hint button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-inline: 2px;
+  vertical-align: middle;
+  border-radius: 6px;
+  border: 1px solid var(--creation-border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  pointer-events: auto;
+  font-size: var(--ui-text-caption);
+  font-weight: 500;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.prompt-inline-hint button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}

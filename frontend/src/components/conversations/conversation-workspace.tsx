@@ -23,6 +23,7 @@ import {
 } from "./conversation-state";
 import { cn } from "cn";
 import { ConversationThread } from "./conversation-thread";
+import { ConversationMediaSettings } from "./conversation-media-settings";
 import { useConversation, type ConversationOptions } from "./use-conversation";
 import dynamic from "next/dynamic";
 import type { ProjectSource } from "./project-citation";
@@ -279,6 +280,15 @@ export function ConversationWorkspace({
               }
             />
           </Field>
+          <ConversationMediaSettings
+            projectID={options.projectID}
+            authorized={authorized}
+            disabled={c.phase !== "idle"}
+            value={c.settings.mediaPreferences ?? {}}
+            onChange={(mediaPreferences) =>
+              c.changeSettings({ ...c.settings, mediaPreferences })
+            }
+          />
           <Field>
             <FieldLabel htmlFor="project-assistant-budget">
               本轮预算上限（元）

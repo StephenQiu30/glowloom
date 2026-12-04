@@ -76,7 +76,7 @@ jobs:
       GLOWLOOM_TEST_AI_REBUILD_DSN: postgres://postgres@127.0.0.1:5432/glowloom_ai_rebuild_test?sslmode=disable
       GLOWLOOM_TEST_MODEL_GATEWAY_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_gateway_test?sslmode=disable
       GLOWLOOM_AGENT_TEST_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_boundary_test?sslmode=disable
-      GLOWLOOM_TEST_AGENT_ENTRYPOINT: ${{ github.workspace }}/agent/dist/src/server.js
+      GLOWLOOM_TEST_AGENT_ENTRYPOINT: ${{ github.workspace }}/agent/dist/src/main.js
       GLOWLOOM_TEST_SCHEMA_DB_DSN: postgres://postgres@127.0.0.1:5432/schema_probe?sslmode=disable
       GLOWLOOM_TEST_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable
       GLOWLOOM_TEST_WRITE_FENCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable

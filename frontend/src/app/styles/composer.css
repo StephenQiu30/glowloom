@@ -19,26 +19,6 @@
   width: 48px;
   height: 48px;
 }
-/* Prompt surfaces stay borderless in every state; controls retain local focus. */
-.prompt-editor {
-  border: 0;
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-  color: var(--foreground);
-  font-size: var(--ui-text-prompt);
-  line-height: var(--ui-leading-prompt);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.prompt-editor::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
-}
-.prompt-editor::-webkit-scrollbar-thumb {
-  border-radius: 2px;
-  background: var(--creation-track);
-}
 [data-prompt-reference].ProseMirror-selectednode {
   outline: 1.5px solid var(--ring);
   background: var(--accent);
@@ -226,58 +206,6 @@
 /* Shared homepage prompt behavior. Layout is owned by the creation stage above. */
 .creation-tabs {
   min-width: 0;
-}
-.prompt-editor[data-placeholder]:not([data-placeholder-custom]):has(
-    > p:only-child > br:only-child
-  )::before,
-.prompt-editor[data-placeholder]:not([data-placeholder-custom]):has(
-    > p:only-child:empty
-  )::before {
-  content: attr(data-placeholder);
-  color: var(--muted-foreground);
-  pointer-events: none;
-  float: left;
-  height: 0;
-}
-.prompt-inline-hint {
-  display: none;
-  position: absolute;
-  inset: 0 4px auto 0;
-  color: var(--muted-foreground);
-  pointer-events: none;
-  font-size: var(--ui-text-prompt);
-  line-height: var(--ui-leading-prompt);
-}
-.prompt-with-hint:has(
-    .prompt-editor > p:only-child > br:only-child,
-    .prompt-editor > p:only-child:empty
-  )
-  .prompt-inline-hint {
-  display: block;
-}
-.prompt-inline-hint button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-inline: 2px;
-  vertical-align: middle;
-  border-radius: 6px;
-  border: 1px solid var(--creation-border);
-  background: var(--muted);
-  color: var(--muted-foreground);
-  pointer-events: auto;
-  font-size: var(--ui-text-caption);
-  font-weight: 500;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease;
-}
-.prompt-inline-hint button:hover {
-  background: var(--accent);
-  color: var(--foreground);
 }
 .creation-credit-hint {
   margin-left: auto;
@@ -484,6 +412,9 @@
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
   padding: 16px;
+}
+.composer-popover[data-composer-popover="media-preferences"] {
+  width: 38rem;
 }
 .composer-popover[data-composer-popover="compact"] {
   width: 288px;

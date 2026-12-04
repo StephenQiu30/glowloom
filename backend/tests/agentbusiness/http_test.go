@@ -326,7 +326,9 @@ func TestPublicGoalAdmissionPersistsBeforeLostForwardAndOverridesManifest(t *tes
 	router := gin.New()
 	protected := router.Group("/api", func(c *gin.Context) { c.Set("principal", app.Principal(a.Scope)) })
 	agenthttp.NewPublicHandler(s, projectAccess{}, runtime).WithConversationInputs(goalInputFreezer{uuid.New()}).Register(protected)
-	input := map[string]any{"request_id": request, "expected_execution_revision": 0, "input": map[string]any{"prompt": "one shot"}, "manifest": map[string]any{"model_key": "isolated", "goal_contract": map[string]any{"kind": "chat"}}, "budget_micros": 100, "goal_contract": map[string]any{"kind": "production"}}
+	// A previously selected media model may be offline while text planning remains available.
+	mediaPrefs := map[string]any{"video": map[string]any{"model_key": "offline-video", "release_id": uuid.NewString(), "params": map[string]string{"aspect_ratio": "9:16"}}}
+	input := map[string]any{"request_id": request, "expected_execution_revision": 0, "input": map[string]any{"prompt": "one shot"}, "manifest": map[string]any{"model_key": "isolated", "media_preferences": mediaPrefs, "goal_contract": map[string]any{"kind": "chat"}}, "budget_micros": 100, "goal_contract": map[string]any{"kind": "production"}}
 	call := func() *httptest.ResponseRecorder {
 		raw, err := json.Marshal(input)
 		if err != nil {
@@ -350,6 +352,13 @@ func TestPublicGoalAdmissionPersistsBeforeLostForwardAndOverridesManifest(t *tes
 	}
 	if len(runtime.creates) != 2 || runtime.creates[0].ContentHash != runtime.creates[1].ContentHash {
 		t.Fatal("lost forward changed admitted execution input")
+	}
+	var selection struct {
+		MediaPreferences json.RawMessage `json:"media_preferences"`
+		ModelKey         string          `json:"model_key"`
+	}
+	if err := json.Unmarshal(admitted.ModelSelection, &selection); err != nil || selection.ModelKey != "isolated" || domain.Hash(selection.MediaPreferences) != domain.ContentHash(mediaPrefs) || domain.ContentHash(runtime.creates[0].Manifest["media_preferences"]) != domain.ContentHash(mediaPrefs) {
+		t.Fatalf("media preferences were not preserved separately from planner: %s", admitted.ModelSelection)
 	}
 	raw, _ := json.Marshal(runtime.creates[0].Manifest["goal_contract"])
 	if domain.Hash(raw) != domain.ContentHash(admitted.GoalContract) {

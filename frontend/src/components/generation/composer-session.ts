@@ -373,6 +373,26 @@ export function inComposition(
 }
 
 /** Only text, paragraphs, hard breaks and opaque reference IDs. Never parse reference IDs from HTML. */
+const referenceChipClass =
+  "inline-flex h-[22px] items-center gap-1 rounded-md border border-border/75 bg-accent/75 px-1.5 mx-0.5 align-middle text-[13px] font-medium leading-none text-foreground select-none transition-colors";
+const canvasNodeToken = Node.create({
+  name: "canvasNode",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes: () => ({
+    canvasID: { default: null, rendered: false },
+    nodeID: { default: null, rendered: false },
+    title: { default: "", rendered: false },
+  }),
+  parseHTML: () => [],
+  renderHTML: ({ node }) => [
+    "span",
+    { "data-prompt-reference": "", class: referenceChipClass },
+    `@${node.attrs.title}`,
+  ],
+  renderText: ({ node }) => `@${node.attrs.title}`,
+});
 function referenceToken(
   initialLabels: LabelState,
   pending?: (id: string) => boolean,
@@ -417,8 +437,7 @@ function referenceToken(
         const dom = document.createElement("span");
         dom.setAttribute("data-prompt-reference", "");
         dom.contentEditable = "false";
-        dom.className =
-          "inline-flex h-[22px] items-center gap-1 rounded-md border border-border/75 bg-accent/75 px-1.5 mx-0.5 align-middle text-[13px] font-medium leading-none text-foreground select-none transition-colors";
+        dom.className = referenceChipClass;
         const update = (
           current: PMNode,
           currentDecorations: readonly PMDecoration[],
@@ -447,8 +466,7 @@ function referenceToken(
         {
           "data-prompt-reference": "",
           contenteditable: "false",
-          class:
-            "inline-flex h-[22px] items-center gap-1 rounded-md border border-border/75 bg-accent/75 px-1.5 mx-0.5 align-middle text-[13px] font-medium leading-none text-foreground select-none transition-colors",
+          class: referenceChipClass,
         },
         display(
           node.attrs.referenceId,
@@ -484,6 +502,7 @@ function collaborationOptions(
   )?.options.collaboration as ComposerCollaboration | undefined;
 }
 export type ComposerOptions = {
+  canvasNodeMentions?: boolean;
   collaboration?: ComposerCollaboration;
   contextKey: string;
   replicaId: string;
@@ -767,6 +786,7 @@ export function composerEditorOptions(
       Paragraph,
       Text,
       HardBreak,
+      ...(options.canvasNodeMentions ? [canvasNodeToken] : []),
       referenceToken(labelState, options.collaboration?.pendingReference),
       sessionExtension,
       referenceSuggestions(),

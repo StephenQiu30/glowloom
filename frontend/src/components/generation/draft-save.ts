@@ -1,3 +1,4 @@
+import { generationDocument } from "./prompt-document";
 import {
   RequestError,
   getSessionGeneration,
@@ -616,6 +617,7 @@ export const branchJournal = new Proxy(pageBranchJournal, {
 export function draftRequest(draft: PromptDraft): API.PromptDraft {
   return {
     ...draft,
+    document: generationDocument(draft.document),
     mode: draft.mode ?? undefined,
     modelVersion: draft.modelVersion ?? undefined,
   };

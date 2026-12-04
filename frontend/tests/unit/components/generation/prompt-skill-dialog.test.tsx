@@ -19,8 +19,8 @@ jest.doMock("@/components/conversations/conversation-workspace", () => ({
     </button>
   ),
 }));
-const { CanvasPromptSkillDialog } =
-  require("@/components/canvas-editor/nodes/canvas-prompt-skill-dialog") as typeof import("@/components/canvas-editor/nodes/canvas-prompt-skill-dialog");
+const { PromptSkillDialog } =
+  require("@/components/generation/prompt-skill-dialog") as typeof import("@/components/generation/prompt-skill-dialog");
 afterEach(cleanup);
 
 it("采用回复只替换文字，并保留素材绑定、模型和节点参数", () => {
@@ -47,7 +47,7 @@ it("采用回复只替换文字，并保留素材绑定、模型和节点参数"
   ];
   const onApply = jest.fn();
   render(
-    <CanvasPromptSkillDialog
+    <PromptSkillDialog
       ownerKey="actor/scope"
       projectID="project"
       canvasID="canvas"

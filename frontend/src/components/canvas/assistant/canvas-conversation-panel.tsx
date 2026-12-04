@@ -39,6 +39,7 @@ export function CanvasConversationPanel({
   initialSession,
   selection,
   selectedNodeTitle,
+  canvasMentions,
   onClearSelection,
   sourceConversationHref,
   scopeID,
@@ -54,6 +55,7 @@ export function CanvasConversationPanel({
   initialSession?: string;
   selection?: import("@/components/conversations/use-conversation").CanvasSelection;
   selectedNodeTitle?: string;
+  canvasMentions?: import("@/components/generation/reference-source").CanvasMentionContext;
   onClearSelection?: () => void;
   sourceConversationHref?: string;
   writable: boolean;
@@ -356,6 +358,7 @@ export function CanvasConversationPanel({
                     : undefined
               }
               canvasSelection={selection}
+              canvasMentions={canvasMentions}
               shotField={field}
               writable={writable}
               panel="canvas"

@@ -6,6 +6,7 @@ import {
 import { modelsForCreation } from "@/components/generation/creation-contract";
 import {
   emptyPromptDraft,
+  generationDocument,
   type MediaKind,
   type PromptDraft,
 } from "@/components/generation/prompt-document";
@@ -222,6 +223,7 @@ export function canvasAudioComposerForPersistence(
     throw new Error("音频生成草稿缺少有效模型或模式");
   return {
     ...structuredClone(draft),
+    document: generationDocument(draft.document),
     modelVersion: draft.modelVersion,
     mode: draft.mode,
   };

@@ -71,6 +71,8 @@ type QuoteMediaInput struct {
 // QuoteItemRequest accepts current generation intent and optional canvas source.
 // Model and price versions are frozen by Go; unknown JSON fields are rejected.
 type QuoteItemRequest struct {
+	// ExpectedModelVersion binds an internal project catalog selection to the quoted model.
+	ExpectedModelVersion    uuid.UUID                  `json:"-"`
 	InputSource             *promptdomain.InputSource  `json:"input_source,omitempty"`
 	ExpectedSubmissionEpoch *int64                     `json:"expected_submission_epoch,omitempty"`
 	ModelKey                string                     `json:"model_key"`

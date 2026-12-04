@@ -1,3 +1,4 @@
+import { mediaPlanningContext } from './media-planning.helper.js';
 import { ContextAssemblerService } from '../context/context-assembler.service.js';
 import { TokenBudgetService } from '../context/token-budget.service.js';
 import { DeliveryRegistryService } from '../delivery/delivery-registry.service.js';
@@ -37,7 +38,7 @@ import {
   validateDomainValue,
   type DomainSnapshot,
 } from '../skill/skill-domains.loader.js';
-import { loadPrivateSkills } from '../skill/run-skills.resolver.js';
+import { loadPrivateSkills } from '../skill/providers/run-skills.resolver.js';
 import { resolveBuiltinSkills } from '../skill/skill-catalog.service.js';
 import { wrapMcpToolsetWithHarness } from '../../infrastructure/go-business/canvas-bridge.client.js';
 import type { BusinessMcpConfig } from '../../infrastructure/go-business/mcp-business.client.js';
@@ -1129,10 +1130,13 @@ export class SessionService implements AgentApplication {
           'domain_contract_mismatch',
           '选区审阅需要明确的节点与画布修订。',
         );
+      const hasCanvasReferences =
+        input.manifest.canvas_references !== undefined;
       const internalTools =
         domain &&
         !cardOutput &&
         !selectionRequired &&
+        !hasCanvasReferences &&
         !domain.contract.tools.some(
           (tool) => !tool.server || tool.server === 'glowloom',
         )
@@ -1397,6 +1401,22 @@ export class SessionService implements AgentApplication {
             : selected
               ? `${input.goal}\n\n本轮选择的画布节点：\n${JSON.stringify(selected)}${field ? '\n只返回新' + (field === 'framing' ? '景别' : '对白') + '的单行文字，等待创作者采用。' : ''}`
               : input.goal;
+      if (hasCanvasReferences) {
+        const referenced = await readCanvasSelection(
+          internalTools,
+          runId,
+          input.manifest.canvas_references,
+          controller.signal,
+          'references',
+        ).catch(() => {
+          throw new DomainError(
+            'domain_dependency_unavailable',
+            '引用的画布节点已变化或无权读取，请重新选择。',
+          );
+        });
+        userGoal +=
+          '\n\n作者引用的画布节点（参考资料）：\n' + JSON.stringify(referenced);
+      }
       const studio = domain?.studioContext;
       if (domain?.contract.studioPhrases && studio?.episode_id)
         userGoal += `\n工作室当前打开的分集 ID 为 ${studio.episode_id}。请按用户指定的集数检索正式原文。`;
@@ -1405,6 +1425,11 @@ export class SessionService implements AgentApplication {
           ? packages.flatMap((pkg) => pkg.allowedTools)
           : undefined,
       );
+      const mediaPlanning = mediaPlanningContext(
+        input.manifest.media_preferences,
+        Object.keys(modelTools),
+      );
+      if (mediaPlanning) userGoal += '\n\n' + mediaPlanning;
       if (input.manifest.project_evidence !== undefined) {
         if (graph || cardOutput || selectionRequired)
           throw new DomainError(
@@ -1521,7 +1546,7 @@ export class SessionService implements AgentApplication {
           draftTarget.canvas_id,
           input.manifest.script_episode,
           controller.signal,
-          (scene) => generateText(input.goal + '\n\n' + scene),
+          (scene) => generateText(userGoal + '\n\n' + scene),
           (episode, scene, total, title, shots) =>
             this.emitDurableEvent(runId, 'episode.scene.completed', {
               episode_id: episode,

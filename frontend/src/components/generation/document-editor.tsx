@@ -7,7 +7,7 @@ import type { ComposerCollaboration } from "./composer-session";
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { EditorContent, useEditorState } from "@tiptap/react";
+import { useEditorState } from "@tiptap/react";
 import { Extension, generateHTML, type Editor } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
@@ -38,7 +38,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useEditorSurface } from "./editor-surface";
+import { EditorSurface, useEditorSurface } from "./editor-surface";
 import "./document-editor.css";
 
 const starterOptions = {
@@ -105,6 +105,7 @@ export function DocumentEditor({
     composing = useRef(false);
   const surface = useRef<HTMLDivElement>(null);
   const editor = useEditorSurface(
+    "document",
     {
       extensions: [
         documentKit.configure({ undoRedo: collaboration ? false : undefined }),
@@ -307,7 +308,7 @@ export function DocumentEditor({
           <X />
         </Button>
       )}
-      <EditorContent editor={editor} className="rich-document-content" />
+      <EditorSurface editor={editor} className="rich-document-content" />
       {error && <FieldError>{error}</FieldError>}
     </div>
   );

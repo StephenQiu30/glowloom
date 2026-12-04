@@ -2619,6 +2619,9 @@ export class CanvasYjsLiveSession {
     await this.session.applyRecovery(sourceId, fields);
     this.schedule();
   }
+  get contentRevision() {
+    return this.session?.confirmed.contentRevision;
+  }
   get commitSeq() {
     return this.session?.confirmed.commitSeq ?? "0";
   }

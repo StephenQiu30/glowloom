@@ -19,6 +19,7 @@ import {
   List,
   LayoutDashboard,
 } from "lucide-react";
+import type { CanvasMentionContext } from "@/components/generation/reference-source";
 import { useConversationContext } from "@/components/conversations/conversation-context";
 import { DramaWorkspaceLayout } from "./drama-workspace-layout";
 import { DramaAssistantToolbar } from "./drama-assistant-toolbar";
@@ -216,6 +217,7 @@ function ProjectWorkspace({
   );
   const assistantOpen = assistantOverride ?? !isMobile;
   const [canvasSelection, setCanvasSelection] = useState<CanvasSelection>();
+  const [canvasMentions, setCanvasMentions] = useState<CanvasMentionContext>();
   const [canvasBusy, setCanvasBusy] = useState(false);
   const [assetTab, setAssetTab] = useState<ProductionAssetTab>("media");
   const [openedEpisode, setOpenedEpisode] = useState(initialEpisode);
@@ -613,6 +615,11 @@ function ProjectWorkspace({
                 onSessionTitleChange={setConversationTitle}
                 panelEmptyMessage="和短剧助手聊聊创作想法"
                 canvasSelection={canvasSelection}
+                canvasMentions={
+                  canvasMode && canvasMentions?.canvasID === mainCanvasID
+                    ? canvasMentions
+                    : undefined
+                }
                 useReplyLabel="带入剧本草稿"
                 ownerKey={owner}
                 projectID={projectID}
@@ -688,6 +695,7 @@ function ProjectWorkspace({
           initialNodeID={nodeID}
           dramaView={canvasMode}
           onBusyChange={setCanvasBusy}
+          onCanvasMentionsChange={setCanvasMentions}
           onOpenProjectAgent={(selection) => {
             setCanvasSelection(selection);
             setAssistantOpen(true);

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
   ChevronRight,
+  Layers,
   ImageIcon,
   UserRound,
   Video,
@@ -36,7 +37,10 @@ import {
   type PromptDraft,
   type ReferenceBinding,
 } from "./prompt-document";
-import type { CanvasReferenceSource } from "./reference-source";
+import type {
+  CanvasMentionSource,
+  CanvasReferenceSource,
+} from "./reference-source";
 import { ReferenceThumbnail } from "./reference-thumbnail";
 
 const categories = [
@@ -50,6 +54,8 @@ type Category = (typeof categories)[number]["kind"];
 /** Both columns belong to the caret's popover; the editor keeps typing focus. */
 export function ReferenceMentionMenu({
   session,
+  canvasNodes,
+  onCanvasNode,
   draft,
   sources = [],
   canvas = false,
@@ -68,6 +74,8 @@ export function ReferenceMentionMenu({
   onCreateSubject,
   onBrowseSubjects,
 }: {
+  canvasNodes?: readonly CanvasMentionSource[];
+  onCanvasNode?: (node: CanvasMentionSource) => void;
   session: ComposerSession;
   draft: PromptDraft;
   sources?: CanvasReferenceSource[];
@@ -171,6 +179,35 @@ export function ReferenceMentionMenu({
   );
   const quickHeading = "输入“@”引用素材";
   const rowClass = "min-h-11";
+  function canvasNodeRows() {
+    if (!canvasNodes || !onCanvasNode) return null;
+    const matching = canvasNodes.filter(
+      (node) => matches(node.title) || (!!node.kind && matches(node.kind)),
+    );
+    if (query && !matching.length) return null;
+    return (
+      <CommandGroup heading="当前画布节点">
+        {matching.map((node) => (
+          <CommandItem
+            key={node.id}
+            value={node.id}
+            className={rowClass}
+            disabled={disabled || busy}
+            onSelect={() => onCanvasNode(node)}
+          >
+            <Layers />
+            <span className="truncate">{node.title}</span>
+            {node.kind && <CommandShortcut>{node.kind}</CommandShortcut>}
+          </CommandItem>
+        ))}
+        {!canvasNodes.length && (
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            当前画布暂无节点
+          </div>
+        )}
+      </CommandGroup>
+    );
+  }
   function subjectRows(manage = false) {
     return (
       <>
@@ -344,6 +381,7 @@ export function ReferenceMentionMenu({
               </EmptyDescription>
             </Empty>
           </CommandEmpty>
+          {!kind && canvasNodeRows()}
           <CommandGroup
             heading={kind === "subject" && canvas ? "主体库" : undefined}
           >
@@ -374,6 +412,7 @@ export function ReferenceMentionMenu({
         aria-label="引用类型"
         className="max-h-[min(28rem,var(--radix-popover-content-available-height))]"
       >
+        {canvasNodeRows()}
         {canvas ? (
           <>
             <CommandGroup

@@ -41,8 +41,10 @@ import {
 } from "@/components/generation/composer-toolbar";
 import {
   ConversationSkillPicker,
+  skillOptionKey,
   type CatalogSkill,
 } from "./conversation-skill-picker";
+import { ConversationMediaSettings } from "./conversation-media-settings";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { ComposerLight } from "@/components/generation/composer-light";
@@ -121,7 +123,7 @@ export function ConversationComposer({
   const anchor = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState("");
   const [previewSide, setPreviewSide] = useState<"left" | "right">();
-  const skillsFromEditor = useRef(false);
+  const skillCommandStart = useRef<number | null>(null);
   const [inlineSearch, setInlineSearch] = useState(false);
   const skillQuery = skillSearch.trim().toLowerCase();
   const skills = c.skills.filter(isVersionedSkill);
@@ -129,11 +131,17 @@ export function ConversationComposer({
     (skill) =>
       !skillQuery ||
       skill.name?.toLowerCase().includes(skillQuery) ||
+      skill.builtin_name?.toLowerCase().includes(skillQuery) ||
       skill.description?.toLowerCase().includes(skillQuery),
   );
+  const selectableSkills = matchingSkills.filter(
+    (skill) =>
+      skill.enabled ||
+      c.settings.skills.some((pin) => isSameSkillVersion(pin, skill)),
+  );
   const activeSkill =
-    matchingSkills.find((skill) => skill.skill_id === highlight) ??
-    matchingSkills[0];
+    selectableSkills.find((skill) => skillOptionKey(skill) === highlight) ??
+    selectableSkills[0];
   const [replicaID] = useState(() => crypto.randomUUID());
   const { editorDraft, textReferences } = useMemo(() => {
     const textReferences: {
@@ -190,7 +198,7 @@ export function ConversationComposer({
     submitting = c.phase === "submitting";
   const hasInput = !!draftText(c.draft).trim() || c.draft.references.length > 0;
   function resetSkillMenu() {
-    skillsFromEditor.current = false;
+    skillCommandStart.current = null;
     setInlineSearch(false);
     setSkillSearch("");
     setHighlight("");
@@ -198,10 +206,10 @@ export function ConversationComposer({
   }
   function openSkillShortcut() {
     if (!session || session.editor.isDestroyed) return;
-    const { $from, empty } = session.editor.state.selection;
-    if (empty && !$from.parent.content.size) {
+    const { empty, from } = session.editor.state.selection;
+    if (empty) {
+      skillCommandStart.current = from;
       session.editor.chain().focus().insertContent("/").run();
-      skillsFromEditor.current = true;
       setInlineSearch(true);
     }
     setSkillSearch("");
@@ -214,13 +222,14 @@ export function ConversationComposer({
       isSameSkillVersion(pin, skill),
     );
     if (c.skillsLoading || (!skill.enabled && !selected)) return;
-    if (skillsFromEditor.current && session) {
-      const { $from } = session.editor.state.selection;
-      if ($from.parent.textContent.startsWith("/"))
-        session.editor.commands.deleteRange({
-          from: $from.start(),
-          to: $from.pos,
-        });
+    if (skillCommandStart.current !== null && session) {
+      const from = skillCommandStart.current;
+      const to = session.editor.state.selection.from;
+      if (
+        to >= from &&
+        session.editor.state.doc.textBetween(from, to) === "/" + skillSearch
+      )
+        session.editor.commands.deleteRange({ from, to });
     }
     c.changeSettings({
       ...c.settings,
@@ -239,6 +248,8 @@ export function ConversationComposer({
       return;
     if (!["ArrowDown", "ArrowUp", "Enter", "Escape"].includes(event.key))
       return;
+    if (event.key === "Enter" && event.target instanceof HTMLButtonElement)
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (event.key === "Escape") return resetSkillMenu();
@@ -246,10 +257,14 @@ export function ConversationComposer({
     if (event.key === "Enter") return selectMethod(activeSkill);
     const offset = event.key === "ArrowDown" ? 1 : -1;
     setHighlight(
-      matchingSkills[
-        (matchingSkills.indexOf(activeSkill) + offset + matchingSkills.length) %
-          matchingSkills.length
-      ].skill_id,
+      skillOptionKey(
+        selectableSkills[
+          (selectableSkills.indexOf(activeSkill) +
+            offset +
+            selectableSkills.length) %
+            selectableSkills.length
+        ],
+      ),
     );
   }
   function mention() {
@@ -278,7 +293,7 @@ export function ConversationComposer({
   const modelPicker = (
     <ModelPicker
       compact
-      label={textReference && !compactEntry ? "创意模型" : "对话模型"}
+      label="对话模型"
       triggerClassName={compactEntry ? "conversation-model-trigger" : undefined}
       unavailableLabel={
         c.modelCatalogLoading
@@ -310,6 +325,7 @@ export function ConversationComposer({
       draft={c.draft}
       projectID={projectID}
       model={c.model}
+      canvasMentions={c.canvasMentions}
       compact
       home
       inline={inlineReferences}
@@ -436,29 +452,11 @@ export function ConversationComposer({
               ? "max-h-60 min-h-12"
               : "max-h-[22.5rem] min-h-(--creation-prompt-min-height)",
           )}
-          onKeyDownCapture={(event) => {
-            if (skillsOpen) {
-              navigateSkills(event);
-              return;
-            }
-            const selection = session?.editor.state.selection;
-            if (
-              event.key === "/" &&
-              !event.defaultPrevented &&
-              !event.nativeEvent.isComposing &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.altKey &&
-              selection?.empty &&
-              selection.$from.parent.content.size === 0
-            ) {
-              event.preventDefault();
-              openSkillShortcut();
-            }
-          }}
+          onKeyDownCapture={navigateSkills}
         >
           <PromptEditor
             label="对话创作输入"
+            canvasNodeMentions={!!c.canvasMentions}
             contextKey={contextKey}
             replicaId={replicaID}
             draft={initial}
@@ -466,7 +464,7 @@ export function ConversationComposer({
               textReference
                 ? "输入想法，或用 @ 引用素材"
                 : panel === "canvas"
-                  ? "输入想法、剧本或上传参考，支持 / 使用技能，@ 添加主体，和 Agent 一起创作"
+                  ? "输入想法、剧本或参考，用 / 选技能，@ 引用画布节点、主体或素材"
                   : panel
                     ? "输入想法、剧本或参考，用 / 选技能，@ 引用素材"
                     : compactEntry
@@ -497,33 +495,46 @@ export function ConversationComposer({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="添加主体快捷入口"
+                    aria-label={
+                      c.canvasMentions
+                        ? "引用画布节点、主体或素材"
+                        : "添加主体快捷入口"
+                    }
                     disabled={!session}
                     onClick={mention}
                   >
                     @
                   </Button>{" "}
-                  {homeGeneration ? "引用素材" : "添加主体，和 Agent 一起创作"}
+                  {panel === "canvas"
+                    ? "引用画布节点、主体或素材"
+                    : homeGeneration
+                      ? "引用素材"
+                      : "添加主体，和 Agent 一起创作"}
                 </>
               )
             }
             className={cn(
-              "prompt-editor",
               textReference
                 ? "min-h-12"
                 : "min-h-(--creation-prompt-min-height)",
             )}
             inputGroup
+            onSkillShortcut={openSkillShortcut}
             onReady={setSession}
             onChange={(snapshot, transaction) => {
-              if (skillsFromEditor.current && transaction) {
+              if (skillCommandStart.current !== null && transaction) {
                 const { $from, empty } = transaction.selection;
-                const prefix = $from.parent.textBetween(0, $from.parentOffset);
-                if (
-                  empty &&
-                  prefix.startsWith("/") &&
-                  $from.parentOffset === $from.parent.content.size
-                )
+                const start = skillCommandStart.current;
+                const prefix =
+                  empty && start >= $from.start() && start < $from.pos
+                    ? transaction.doc.textBetween(
+                        start,
+                        $from.pos,
+                        "\n",
+                        "\ufffc",
+                      )
+                    : "";
+                if (/^\/[^\s/\ufffc]*$/u.test(prefix))
                   setSkillSearch(prefix.slice(1));
                 else resetSkillMenu();
               }
@@ -590,12 +601,21 @@ export function ConversationComposer({
             </ComposerToolbarButton>
           </PopoverTrigger>
           <ComposerPopoverContent
-            width="compact"
+            width="media-preferences"
             side="top"
             align="start"
             className="gap-3"
           >
             <PopoverTitle>创作设置</PopoverTitle>
+            <ConversationMediaSettings
+              projectID={projectID}
+              authorized={authorized && !c.denied}
+              disabled={c.phase !== "idle"}
+              value={c.settings.mediaPreferences ?? {}}
+              onChange={(mediaPreferences) =>
+                c.changeSettings({ ...c.settings, mediaPreferences })
+              }
+            />
             {projectSetting}
             <Field>
               <FieldLabel htmlFor={budgetID}>本轮预算上限（元）</FieldLabel>
@@ -612,7 +632,7 @@ export function ConversationComposer({
               />
             </Field>
             <p className="text-xs leading-5 text-muted-foreground">
-              对话模型用于理解需求。图片、视频等生成模型与参数会在具体方案中确认；实际费用按任务回执显示。
+              生成方案会列出模型、参数和预计费用，实际费用以任务回执为准。
             </p>
           </ComposerPopoverContent>
         </Popover>
@@ -657,7 +677,7 @@ export function ConversationComposer({
                       ? "right"
                       : undefined),
               );
-              if (skillsFromEditor.current) event.preventDefault();
+              if (skillCommandStart.current !== null) event.preventDefault();
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
@@ -666,7 +686,7 @@ export function ConversationComposer({
             }}
             onInteractOutside={(event) => {
               if (
-                skillsFromEditor.current &&
+                skillCommandStart.current !== null &&
                 session?.editor.view.dom.contains(event.target as Node)
               )
                 event.preventDefault();
@@ -677,9 +697,11 @@ export function ConversationComposer({
               skills={matchingSkills}
               selected={c.settings.skills}
               active={activeSkill}
-              onHighlight={(skill) => setHighlight(skill.skill_id)}
+              onHighlight={(skill) => setHighlight(skillOptionKey(skill))}
               onSelect={selectMethod}
               loading={c.skillsLoading}
+              error={c.skillCatalogError}
+              onRetry={c.refreshSkillCatalog}
               search={skillSearch}
               onSearch={setSkillSearch}
               showSearch={!inlineSearch}
@@ -692,7 +714,11 @@ export function ConversationComposer({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="添加主体或素材引用"
+            aria-label={
+              c.canvasMentions
+                ? "引用画布节点、主体或素材"
+                : "添加主体或素材引用"
+            }
             disabled={!session}
             onClick={mention}
           >
@@ -737,7 +763,15 @@ export function ConversationComposer({
           </ComposerToolbarButton>
         </ComposerToolbarActions>
       </ComposerToolbar>
-      <p id={hintID} className="sr-only">
+      <p
+        id={hintID}
+        role={c.canvasMentionError ? "status" : undefined}
+        className={
+          c.canvasMentionError
+            ? "mt-1 text-xs text-muted-foreground"
+            : "sr-only"
+        }
+      >
         {c.sendReason ?? "发送当前需求"}
       </p>
     </InputGroup>

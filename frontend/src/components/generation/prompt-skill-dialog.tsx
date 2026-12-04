@@ -14,7 +14,7 @@ import {
   type PromptDraft,
 } from "@/components/generation/prompt-document";
 
-export function CanvasPromptSkillDialog({
+export function PromptSkillDialog({
   ownerKey,
   projectID,
   canvasID,
@@ -26,7 +26,7 @@ export function CanvasPromptSkillDialog({
 }: {
   ownerKey: string;
   projectID: string;
-  canvasID: string;
+  canvasID?: string;
   kind: "image" | "video";
   source: PromptDraft;
   writable: boolean;
@@ -49,7 +49,7 @@ export function CanvasPromptSkillDialog({
           content: [
             {
               type: "text",
-              text: `请根据我的创作要求，为当前${media}节点写一段可直接生成的提示词，只返回提示词正文。`,
+              text: `请根据我的创作要求，为当前${media}创作写一段可直接生成的提示词，只返回提示词正文。`,
             },
           ],
         },
@@ -65,11 +65,12 @@ export function CanvasPromptSkillDialog({
     >
       <DialogContent
         className="flex h-[min(85dvh,46rem)] flex-col sm:max-w-2xl"
+        onOpenAutoFocus={(event) => event.preventDefault()}
         data-canvas-shortcuts-ignore
       >
         <DialogTitle>{media}创作技能</DialogTitle>
         <DialogDescription>
-          选择方法，补充创作要求。采用回复后可在节点中确认生成。
+          选择技能并补充要求，可将回复用作提示词。
         </DialogDescription>
         {error && (
           <p role="alert" className="text-sm text-destructive">
@@ -85,6 +86,7 @@ export function CanvasPromptSkillDialog({
               enabled
               writable={writable}
               generationKind={kind}
+              initialSkillsOpen={!sessionID}
               initialDraft={request}
               panel
               compactEntry
@@ -128,7 +130,7 @@ export function CanvasPromptSkillDialog({
                   setError(
                     cause instanceof Error
                       ? cause.message
-                      : "提示词未能写入当前节点。",
+                      : "提示词未能写入当前草稿。",
                   );
                 }
               }}

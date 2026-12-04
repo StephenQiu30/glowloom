@@ -8,6 +8,10 @@ export type LabelKind = MediaKind | "subject";
 export type PromptInline =
   | { type: "text"; text: string }
   | { type: "hardBreak" }
+  | {
+      type: "canvasNode";
+      attrs: { canvasID: string; nodeID: string; title: string };
+    }
   | { type: "reference"; attrs: { referenceId: string } };
 export type PromptDocument = {
   type: "doc";
@@ -243,6 +247,16 @@ export function validatePromptDraft(
       if (inline.type === "text") {
         keys(inline, ["type", "text"]);
         requireValue(typeof inline.text === "string" && inline.text.length > 0);
+      } else if (inline.type === "canvasNode") {
+        keys(inline, ["type", "attrs"]);
+        record(inline.attrs);
+        keys(inline.attrs, ["canvasID", "nodeID", "title"]);
+        id(inline.attrs.canvasID);
+        id(inline.attrs.nodeID);
+        requireValue(
+          typeof inline.attrs.title === "string" &&
+            inline.attrs.title.length > 0,
+        );
       } else if (inline.type === "reference") {
         keys(inline, ["type", "attrs"]);
         record(inline.attrs);
@@ -261,6 +275,22 @@ export function labelKind(binding: ReferenceBinding): LabelKind {
     binding.source.kind === "canvas_subject"
     ? "subject"
     : binding.mediaKind;
+}
+/** Generation drafts cross the Go prompt boundary without conversation-only atoms. */
+export function generationDocument(document: PromptDocument): API.Document {
+  return {
+    type: "doc",
+    content: document.content.map(({ type, content }) => ({
+      type,
+      ...(content && {
+        content: content.map((node) => {
+          if (node.type === "canvasNode")
+            throw new Error("canvas_reference_requires_conversation");
+          return node;
+        }),
+      }),
+    })),
+  };
 }
 export function referenceLabel(labels: LabelState, referenceId: string) {
   const allocation = labels.allocations[referenceId];

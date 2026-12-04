@@ -36,8 +36,10 @@ import { canvasInputPort } from "../constants/canvas-input-ports.ts";
 import { canvasEdgeReferenceFiles } from "../lib/canvas-resource-references.ts";
 import { canonical } from "@/components/generation/draft-save";
 
-const CanvasPromptSkillDialog = dynamic(() =>
-  import("./canvas-prompt-skill-dialog").then((m) => m.CanvasPromptSkillDialog),
+const PromptSkillDialog = dynamic(() =>
+  import("@/components/generation/prompt-skill-dialog").then(
+    (m) => m.PromptSkillDialog,
+  ),
 );
 const CanvasCinemaKitBar = dynamic(
   () =>
@@ -309,6 +311,22 @@ export function CanvasGenerationPanel({
         throw new Error("节点结果再次变化，请核对保存结果");
     });
   };
+  const skillKind =
+    capability === "image" || capability === "video" ? capability : undefined;
+  const skillsAvailable = Boolean(
+    skillKind && ownerKey && view.writable && !view.migration,
+  );
+  function openSkills() {
+    const epoch = client.getDocumentEpoch();
+    if (!skillKind || !epoch || !editor.current || editor.current.composing)
+      return;
+    setSkillTarget({
+      nodeID,
+      epoch,
+      kind: skillKind,
+      draft: editor.current.snapshot().draft,
+    });
+  }
   return (
     <div
       ref={panel}
@@ -356,35 +374,23 @@ export function CanvasGenerationPanel({
           source: { canvas_id: canvasID, node_id: nodeID },
         }}
         presentation="canvas"
+        onSkillShortcut={skillsAvailable ? openSkills : undefined}
         headerActions={
           <>
-            {(capability === "image" || capability === "video") &&
-              ownerKey &&
-              view.writable &&
-              !view.migration && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={
-                    capability === "image" ? "使用生图技能" : "使用视频技能"
-                  }
-                  title="使用创作技能"
-                  onClick={() => {
-                    const epoch = client.getDocumentEpoch();
-                    if (!epoch || !editor.current || editor.current.composing)
-                      return;
-                    setSkillTarget({
-                      nodeID,
-                      epoch,
-                      kind: capability,
-                      draft: structuredClone(editor.current.snapshot().draft),
-                    });
-                  }}
-                >
-                  <WandSparkles />
-                </Button>
-              )}
+            {skillsAvailable && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={
+                  capability === "image" ? "使用生图技能" : "使用视频技能"
+                }
+                title="使用创作技能"
+                onClick={openSkills}
+              >
+                <WandSparkles />
+              </Button>
+            )}
             <Button
               ref={expandButton}
               type="button"
@@ -488,7 +494,7 @@ export function CanvasGenerationPanel({
         ownerKey &&
         skillTarget.nodeID === nodeID &&
         skillTarget.kind === capability && (
-          <CanvasPromptSkillDialog
+          <PromptSkillDialog
             ownerKey={ownerKey}
             projectID={projectID}
             canvasID={canvasID}

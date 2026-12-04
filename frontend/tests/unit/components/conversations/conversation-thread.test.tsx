@@ -310,6 +310,7 @@ it("distinguishes identical prompts and models by the frozen public generation s
       duration_seconds: 5,
       aspect_ratio: "16:9",
       resolution: "720p",
+      quality: "high",
       internal_key: "PRIVATE-DATA",
     },
   });
@@ -336,6 +337,7 @@ it("distinguishes identical prompts and models by the frozen public generation s
   expect(a!.textContent).toContain("时长 5 秒");
   expect(a!.textContent).toContain("画幅 16:9");
   expect(a!.textContent).toContain("分辨率 720p");
+  expect(a!.textContent).toContain("画质 high");
   expect(b!.textContent).toContain("时长 8500 毫秒");
   expect(b!.textContent).toContain("画幅 9:16");
   expect(b!.textContent).toContain("分辨率 1080p");

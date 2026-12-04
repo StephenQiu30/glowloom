@@ -1,3 +1,4 @@
+import { draftRequest } from "@/components/generation/draft-save";
 import type { RecoveryRecord } from "@glowloom/canvas/session";
 import type { ServiceGraph } from "@glowloom/canvas/service-document";
 import { Editor } from "@tiptap/core";
@@ -2640,11 +2641,7 @@ it("connection admission refuses pending composer uploads and full projection fa
     config: {
       ...pending.nodes[0].serviceData?.config,
       draft: {
-        composer: {
-          ...composer,
-          mode: composer.mode ?? undefined,
-          modelVersion: composer.modelVersion ?? undefined,
-        },
+        composer: draftRequest(composer),
       },
     },
   };

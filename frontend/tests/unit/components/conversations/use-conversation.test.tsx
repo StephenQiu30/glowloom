@@ -1,4 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { ConversationOptions } from "@/components/conversations/use-conversation";
 
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 
@@ -306,13 +307,47 @@ it("submits a frozen full draft once on double click and clears only after admis
   await act(async () => {
     await Promise.all([result.current.send(), result.current.send()]);
   });
-  expect(calls.start.mock.calls[0]![1].manifest.studio_context).toBeUndefined();
+  const manifest = calls.start.mock.calls[0]![1].manifest;
+  expect(manifest.studio_context).toBeUndefined();
+  expect(manifest.media_preferences).toEqual({});
+  expect(calls.models.mock.calls.map(([query]) => query.capability)).toEqual([
+    "text.generate",
+  ]);
   expect(calls.create).toHaveBeenCalledTimes(1);
   expect(calls.start).toHaveBeenCalledTimes(1);
   expect(calls.start.mock.calls[0]![1].input.document).toEqual(
     draft().document,
   );
   expect(result.current.draft.document.content[0]?.content ?? []).toEqual([]);
+});
+it("freezes media preferences independently from the planning model", async () => {
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "actor/space",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  const preferences = {
+    image: {
+      model_key: "illustration",
+      release_id: sid,
+      params: { aspect_ratio: "4:3" },
+    },
+  };
+  act(() =>
+    result.current.changeSettings({
+      ...result.current.settings,
+      mediaPreferences: preferences,
+    }),
+  );
+  await act(() => result.current.send());
+  const manifest = calls.start.mock.calls[0]![1].manifest;
+  expect(manifest.model_key).toBe("planner");
+  expect(manifest.media_preferences).toEqual(preferences);
+  expect(manifest.media_preferences).not.toBe(preferences);
 });
 it("finds the original accepted run after a lost response without starting another run", async () => {
   calls.start.mockRejectedValueOnce(new RequestError("network_error"));
@@ -1515,3 +1550,122 @@ it.each(["image", "video"] as const)(
     ]);
   },
 );
+
+it("filters the project catalog by entry, selected canvas nodes and independent workspace", async () => {
+  const common = {
+    skill_id: "common",
+    version: "1",
+    resource_hash: "digest",
+    enabled: true,
+  };
+  const catalog = [
+    { ...common, name: "普通" },
+    {
+      ...common,
+      name: "项目",
+      scope: "current-project",
+      entries: ["chat", "canvas"],
+    },
+    {
+      ...common,
+      name: "短剧",
+      scope: "submitted-text",
+      entries: ["short-drama"],
+    },
+    {
+      ...common,
+      name: "选区",
+      scope: "canvas-selection",
+      entries: ["canvas"],
+      delivery_kind: "text",
+    },
+    {
+      ...common,
+      name: "镜头字段",
+      scope: "canvas-selection",
+      entries: ["canvas"],
+      delivery_kind: "shot-field",
+    },
+  ];
+  calls.skills.mockResolvedValue(catalog);
+  const initialProps: Partial<ConversationOptions> = { independent: true };
+  const { result, rerender } = renderHook(
+    (context: Partial<ConversationOptions>) =>
+      useConversation({
+        ownerKey: "owner",
+        projectID: pid,
+        enabled: true,
+        initialDraft: draft(),
+        ...context,
+      }),
+    { initialProps },
+  );
+  await waitFor(() =>
+    expect(result.current.skills.map((s) => s.name)).toEqual(["普通"]),
+  );
+  rerender({ independent: false });
+  await waitFor(() =>
+    expect(result.current.skills.map((s) => s.name)).toEqual(["普通", "项目"]),
+  );
+  rerender({ studioContext: {} });
+  await waitFor(() =>
+    expect(result.current.skills.map((s) => s.name)).toEqual(["普通", "短剧"]),
+  );
+  rerender({
+    canvasID: sid,
+    canvasSelection: {
+      canvas_id: sid,
+      revision: "1",
+      commit_seq: "1",
+      node_ids: [rid],
+    },
+  });
+  await waitFor(() =>
+    expect(result.current.skills.map((s) => s.name)).toEqual(["选区"]),
+  );
+  rerender({
+    canvasID: sid,
+    canvasSelection: {
+      canvas_id: sid,
+      revision: "1",
+      commit_seq: "1",
+      node_ids: [rid],
+    },
+    shotField: "framing",
+  });
+  await waitFor(() =>
+    expect(result.current.skills.map((s) => s.name)).toEqual(["镜头字段"]),
+  );
+});
+it("sends plain text during a pending or failed skill catalog but retains pinned versions for retry", async () => {
+  const pending = Promise.withResolvers<API.SkillVersion[]>();
+  calls.skills.mockReturnValueOnce(pending.promise);
+  const { result } = renderHook(() =>
+    useConversation({
+      ownerKey: "owner",
+      projectID: pid,
+      enabled: true,
+      initialDraft: draft(),
+    }),
+  );
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.skillsLoading).toBe(true);
+  await act(async () => pending.reject(new Error("catalog offline")));
+  expect(result.current.skillCatalogError).toBe(true);
+  expect(result.current.canSend).toBe(true);
+  const pin = { skill_id: "installed", version: "1", resource_hash: "hash" };
+  act(() =>
+    result.current.changeSettings({
+      ...result.current.settings,
+      skills: [pin],
+    }),
+  );
+  expect(result.current.canSend).toBe(false);
+  expect(result.current.settings.skills).toEqual([pin]);
+  calls.skills.mockResolvedValue([
+    { ...pin, enabled: true, name: "已安装技能" },
+  ]);
+  act(() => result.current.refreshSkillCatalog());
+  await waitFor(() => expect(result.current.canSend).toBe(true));
+  expect(result.current.skillCatalogError).toBe(false);
+});

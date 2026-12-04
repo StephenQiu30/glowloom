@@ -55,7 +55,7 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err := decode(in.Input, &input); err != nil {
 		return domain.CallResult{}, err
 	}
-	item, err := input.gatewayItem(s)
+	items, err := gatewayItems(ctx, tx, s, in.Grant.RootRunID, []quoteInput{input})
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -63,7 +63,7 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	if err != nil {
 		return domain.CallResult{}, err
 	}
-	quote, err := creation.Quote(ctx, app.Principal(s), s.ProjectID, key.String(), item)
+	quote, err := creation.Quote(ctx, app.Principal(s), s.ProjectID, key.String(), items[0])
 	if err != nil {
 		return domain.CallResult{}, err
 	}
@@ -74,11 +74,61 @@ func (b *Boundary) gatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope
 	raw, _ := json.Marshal(map[string]any{"operation_id": quote.OperationID, "quote_micros": quote.QuoteMicros, "quote_detail": quote.QuoteDetail, "expires_at": quote.ExpiresAt, "price_version": version, "model_version": version, "source": input.Source})
 	return domain.CallResult{Status: domain.CallStatusCompleted, Result: raw}, nil
 }
-func (input quoteInput) gatewayItem(s domain.Scope) (operationhttp.QuoteItemRequest, error) {
-	if input.Source != nil && s.CanvasID != nil && input.Source.CanvasID != *s.CanvasID {
-		return operationhttp.QuoteItemRequest{}, domain.ErrNotFound
+
+// gatewayItems applies the admitted conversation settings to single and batch quotes
+// in the same transaction as their MCP receipt. The model cannot replace these pins.
+func gatewayItems(ctx context.Context, tx *gorm.DB, scope domain.Scope, run uuid.UUID, inputs []quoteInput) ([]operationhttp.QuoteItemRequest, error) {
+	var raw []byte
+	if err := tx.WithContext(ctx).Raw("SELECT model_selection->'media_preferences' FROM agent_business.run_authorization WHERE root_run_id=?", run).Row().Scan(&raw); err != nil {
+		return nil, err
 	}
-	return operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, Source: input.Source, ForceRegenerate: true}, nil
+	prefs, err := domain.DecodeMediaPreferences(raw)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]operationhttp.QuoteItemRequest, 0, len(inputs))
+	for _, input := range inputs {
+		item, err := input.gatewayItem(ctx, tx, scope, prefs)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (input quoteInput) gatewayItem(ctx context.Context, tx *gorm.DB, s domain.Scope, prefs *domain.MediaPreferences) (operationhttp.QuoteItemRequest, error) {
+	var item operationhttp.QuoteItemRequest
+	if input.Source != nil && s.CanvasID != nil && input.Source.CanvasID != *s.CanvasID {
+		return item, domain.ErrNotFound
+	}
+	item = operationhttp.QuoteItemRequest{ModelKey: input.ModelKey, Capability: input.Capability, Mode: input.Mode, Prompt: input.Prompt, Params: input.Params, OutputCount: input.OutputCount, Source: input.Source, ForceRegenerate: true}
+	if prefs == nil {
+		return item, nil
+	}
+	var preference domain.MediaPreference
+	switch item.Capability {
+	case "image.generate":
+		preference = prefs.Image
+	case "video.generate":
+		preference = prefs.Video
+	case "":
+		if item.Mode == "text_to_text" {
+			item.Capability = "text.generate"
+			return item, nil
+		}
+		return item, domain.ErrInvalid
+	default:
+		return item, nil
+	}
+	model, err := app.ResolveMediaPreference(ctx, aigateway.Catalog{DB: tx, Worker: true}, app.Principal(s), s.ProjectID, item.Capability, item.Mode, item.ModelKey, preference)
+	if err != nil {
+		return item, err
+	}
+	item.ModelKey = model.Key
+	item.ExpectedModelVersion = model.CurrentVersion.ID
+	item.Params, err = preference.ApplyParams(item.Params)
+	return item, err
 }
 
 func newGatewayQuote(ctx context.Context, tx *gorm.DB, s domain.Scope, run, id uuid.UUID) (operation.CreateFreeQuoteResult, uuid.UUID, error) {
