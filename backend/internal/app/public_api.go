@@ -128,6 +128,11 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	mode := cfg.DiagnosticMode()
 	recorders := []obshttp.Recorder{diagnostics}
 	monitor := obshttp.NewMonitor()
+	var localRequests *obspg.LocalRequests
+	if mode == "local" && len(lifetime) > 0 {
+		localRequests = obspg.NewLocalRequests(collector)
+		recorders = append(recorders, localRequests)
+	}
 	var stream *obskafka.Requests
 	started := false
 	if mode == "kafka" && len(lifetime) > 0 {
@@ -325,6 +330,9 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 		if stream != nil {
 			started = true
 			diagnosticsWG.Go(func() { defer stream.Close(); stream.Run(socketLifetime, logger) })
+			diagnosticsWG.Go(func() { collector.RunFacts(socketLifetime) })
+		} else if localRequests != nil {
+			diagnosticsWG.Go(func() { localRequests.Run(socketLifetime, logger) })
 			diagnosticsWG.Go(func() { collector.RunFacts(socketLifetime) })
 		} else {
 			diagnosticsWG.Go(func() { collector.RunRetention(socketLifetime) })

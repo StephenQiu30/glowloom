@@ -340,6 +340,22 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
     ],
     status_codes: [{ bucket: "2xx", outcome: "ok", calls: 88 }],
   });
+  mockedFunction(request).mockResolvedValueOnce({
+    sources: [{ service: "backend", status: "disabled" }],
+    events: [
+      {
+        seq: 1,
+        occurred_at: "2026-12-04T14:50:00Z",
+        service: "backend",
+        operation: "http.request",
+        location: "POST /api/tasks",
+        outcome: "ok",
+        status_code: 201,
+        duration_ms: 28,
+        request_id: "request-1",
+      },
+    ],
+  });
   const view = render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <ApiCallsAnalyticsPanel actorID="actor-1" />
@@ -348,7 +364,15 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   await screen.findByText("调用量与异常时间趋势");
   expect(screen.getByText("120")).toBeTruthy();
   expect(screen.getByText("95.0%")).toBeTruthy();
+  const ranking = screen.getByRole("button", { name: "查看接口汇总（1 项）" });
+  expect(screen.queryByText("GET /api/projects")).toBeNull();
+  (await import("@testing-library/react")).fireEvent.click(ranking);
   expect(screen.getByText("GET /api/projects")).toBeTruthy();
+
+  const history = await screen.findByRole("table", { name: "请求流水" });
+  expect(within(history).getByText("POST /api/tasks")).toBeTruthy();
+  expect(within(history).getByText("request-1")).toBeTruthy();
+  expect(screen.getByText(/当前环境未开启持久化日志采集/)).toBeTruthy();
 
   mockedFunction(request).mockRejectedValueOnce(
     new RequestError("forbidden", 403),

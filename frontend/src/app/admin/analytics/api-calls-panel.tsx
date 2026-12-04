@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
 import { ArrowRight, RefreshCw } from "lucide-react";
-import { getLogCenterAnalytics } from "@/api/logCenter";
+import { getLogCenterAnalytics, readLogCenter } from "@/api/logCenter";
 import {
   displayStage,
   formatTime,
@@ -16,6 +16,11 @@ import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -176,6 +181,149 @@ function CallTimelineChart({
         />
       </BarChart>
     </ChartContainer>
+  );
+}
+
+function RequestHistory({
+  query,
+  actorID,
+}: {
+  query: API.readLogCenterParams;
+  actorID: string;
+}) {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const cursor = cursors.at(-1);
+  const { data, error, isLoading, mutate } = useSWR(
+    [
+      "analytics-request-history",
+      actorID,
+      getSessionGeneration(),
+      query,
+      cursor,
+    ],
+    () => readLogCenter({ ...query, cursor }),
+    { shouldRetryOnError: false },
+  );
+  const coverage =
+    data?.sources.filter(
+      (source) => !query.service || source.service === query.service,
+    ) ?? [];
+  const disabled =
+    coverage.length > 0 &&
+    coverage.every((source) => source.status === "disabled");
+  return (
+    <Panel
+      title="请求流水"
+      description="逐条查看所选范围内的调用记录"
+      actions={
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/admin/logs?tab=sources">
+            采集覆盖 <ArrowRight data-icon="inline-end" />
+          </Link>
+        </Button>
+      }
+    >
+      {disabled && (
+        <p
+          role="status"
+          className="mb-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+        >
+          当前环境未开启持久化日志采集，不会新增流水；历史记录仍可查询。
+        </p>
+      )}
+      {error ? (
+        <ContentState
+          state="error"
+          title="无法读取请求流水"
+          actions={
+            <Button variant="outline" size="sm" onClick={() => void mutate()}>
+              重试
+            </Button>
+          }
+        />
+      ) : isLoading ? (
+        <Loading />
+      ) : !data?.events.length ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>所选范围内暂无流水</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <Table aria-label="请求流水" className="min-w-[46rem] tabular-nums">
+          <TableHeader>
+            <TableRow className="bg-muted/50">
+              {[
+                "时间",
+                "服务",
+                "路由 / 操作",
+                "状态码",
+                "结果",
+                "耗时",
+                "请求 ID",
+              ].map((title) => (
+                <TableHead key={title}>{title}</TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.events.map((event) => (
+              <TableRow key={event.seq}>
+                <TableCell className="text-muted-foreground">
+                  {formatTime(event.occurred_at)}
+                </TableCell>
+                <TableCell>{sources[event.service] ?? event.service}</TableCell>
+                <TableCell className="max-w-xs break-all whitespace-normal">
+                  {event.location || displayStage(event.operation)}
+                </TableCell>
+                <TableCell>{event.status_code ?? "—"}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      event.outcome === "error" || event.outcome === "timeout"
+                        ? "destructive"
+                        : "secondary"
+                    }
+                  >
+                    {outcomes[event.outcome] ?? event.outcome}
+                  </Badge>
+                </TableCell>
+                <TableCell>{formatMs(event.duration_ms)}</TableCell>
+                <TableCell className="font-mono text-xs">
+                  {event.request_id || "—"}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {(cursors.length > 0 || data?.cursor) && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!cursors.length}
+            onClick={() => setCursors((prev) => prev.slice(0, -1))}
+          >
+            上一页
+          </Button>
+          <span role="status" className="text-sm text-muted-foreground">
+            第 {cursors.length + 1} 页
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!data?.cursor}
+            onClick={() => {
+              const next = data?.cursor;
+              if (next) setCursors((prev) => [...prev, next]);
+            }}
+          >
+            下一页
+          </Button>
+        </div>
+      )}
+    </Panel>
   );
 }
 
@@ -478,8 +626,28 @@ export function ApiCallsAnalyticsPanel({
         </Panel>
       </div>
 
+      <RequestHistory
+        key={JSON.stringify([
+          actorID,
+          data.from,
+          data.to,
+          service,
+          outcome,
+          refreshTick,
+        ])}
+        actorID={actorID}
+        query={{
+          environment: data.environment,
+          from: data.from,
+          to: data.to,
+          service: service || undefined,
+          outcome: outcome || undefined,
+        }}
+      />
+
       <Panel
-        title="高频接口与操作排行"
+        title="接口排行"
+        description="按接口汇总调用量、异常和耗时；逐笔记录见上方请求流水。"
         actions={
           <Button asChild variant="ghost" size="sm">
             <Link href="/admin/logs">
@@ -489,72 +657,85 @@ export function ApiCallsAnalyticsPanel({
           </Button>
         }
       >
-        {endpoints.length === 0 ? (
-          <Empty className="py-10">
-            <EmptyHeader>
-              <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <div className="dc-scroll">
-            <Table aria-label="接口调用排行">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>服务</TableHead>
-                  <TableHead>操作类型</TableHead>
-                  <TableHead>路由 / 位置</TableHead>
-                  <TableHead>调用量</TableHead>
-                  <TableHead>成功率</TableHead>
-                  <TableHead>失败 / 超时</TableHead>
-                  <TableHead>均耗时</TableHead>
-                  <TableHead>P95 耗时</TableHead>
-                  <TableHead>最近活跃</TableHead>
-                  <TableHead>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {endpoints.map((ep, idx) => (
-                  <TableRow
-                    key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
-                  >
-                    <TableCell>
-                      <Badge variant="outline">
-                        {sources[ep.service] ?? ep.service}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{displayStage(ep.operation)}</TableCell>
-                    <TableCell className="max-w-xs font-mono text-xs break-all">
-                      {ep.location || "—"}
-                    </TableCell>
-                    <TableCell>{ep.calls.toLocaleString("zh-CN")}</TableCell>
-                    <TableCell>{formatRate(ep.ok_calls, ep.calls)}</TableCell>
-                    <TableCell>
-                      {ep.error_calls + ep.timeout_calls > 0 ? (
-                        <Badge variant="destructive">
-                          {ep.error_calls} / {ep.timeout_calls}
-                        </Badge>
-                      ) : (
-                        "0 / 0"
-                      )}
-                    </TableCell>
-                    <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
-                    <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {formatTime(ep.last_seen_at)}
-                    </TableCell>
-                    <TableCell>
-                      <Link
-                        href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
+        <Collapsible>
+          <CollapsibleTrigger asChild>
+            <Button variant="outline" size="sm">
+              查看接口汇总（{endpoints.length} 项）
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-3">
+            {endpoints.length === 0 ? (
+              <Empty className="py-10">
+                <EmptyHeader>
+                  <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="dc-scroll">
+                <Table aria-label="接口调用排行">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>服务</TableHead>
+                      <TableHead>操作类型</TableHead>
+                      <TableHead>路由 / 位置</TableHead>
+                      <TableHead>调用量</TableHead>
+                      <TableHead>成功率</TableHead>
+                      <TableHead>失败 / 超时</TableHead>
+                      <TableHead>均耗时</TableHead>
+                      <TableHead>P95 耗时</TableHead>
+                      <TableHead>最近活跃</TableHead>
+                      <TableHead>操作</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {endpoints.map((ep, idx) => (
+                      <TableRow
+                        key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
                       >
-                        查现场
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
+                        <TableCell>
+                          <Badge variant="outline">
+                            {sources[ep.service] ?? ep.service}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{displayStage(ep.operation)}</TableCell>
+                        <TableCell className="max-w-xs font-mono text-xs break-all">
+                          {ep.location || "—"}
+                        </TableCell>
+                        <TableCell>
+                          {ep.calls.toLocaleString("zh-CN")}
+                        </TableCell>
+                        <TableCell>
+                          {formatRate(ep.ok_calls, ep.calls)}
+                        </TableCell>
+                        <TableCell>
+                          {ep.error_calls + ep.timeout_calls > 0 ? (
+                            <Badge variant="destructive">
+                              {ep.error_calls} / {ep.timeout_calls}
+                            </Badge>
+                          ) : (
+                            "0 / 0"
+                          )}
+                        </TableCell>
+                        <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
+                        <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {formatTime(ep.last_seen_at)}
+                        </TableCell>
+                        <TableCell>
+                          <Link
+                            href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
+                          >
+                            查现场
+                          </Link>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
       </Panel>
     </div>
   );

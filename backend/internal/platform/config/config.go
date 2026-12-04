@@ -220,12 +220,19 @@ func (c Config) DiagnosticMode() string {
 	if c.LogIngestToken != "" {
 		return "kafka"
 	}
+	if c.Env == "local" {
+		return "local"
+	}
 	return "off"
 }
 
 func (c Config) validate() error {
 	switch c.DiagnosticMode() {
 	case "off":
+	case "local":
+		if c.Env != "local" {
+			return fmt.Errorf("%w: local diagnostics require the local environment", ErrInvalid)
+		}
 	case "kafka":
 		if c.LogIngestToken == "" || c.KafkaBrokers == "" {
 			return fmt.Errorf("%w: Kafka diagnostics require brokers and a log ingest token", ErrInvalid)

@@ -212,6 +212,7 @@ export function createAvatarStore(
     });
 
     const run = (async () => {
+      let retriedTransientFailure = false;
       for (let attempt = 0; attempt <= MAX_SCOPE_RETRIES; attempt++) {
         const loader = loaders.get(key);
         if (!loader || controller.signal.aborted) return;
@@ -245,7 +246,20 @@ export function createAvatarStore(
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
             continue;
           }
-          if (err instanceof RequestError && err.status === 404) {
+          const transient =
+            err instanceof TypeError ||
+            (err instanceof RequestError &&
+              (err.status === 0 || err.status >= 500));
+          if (!scopeInterrupted && transient && !retriedTransientFailure) {
+            retriedTransientFailure = true;
+            await new Promise<void>((resolve) => setTimeout(resolve, 250));
+            attempt--;
+            continue;
+          }
+          if (
+            scopeInterrupted ||
+            (err instanceof RequestError && err.status === 404)
+          ) {
             setEntry(key, {
               key,
               assetID,
