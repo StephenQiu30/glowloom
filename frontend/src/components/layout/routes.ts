@@ -43,13 +43,6 @@ export const screens = [
     adminSection: "teams",
   },
   {
-    id: "platform/settings",
-    name: "平台设置",
-    node: "4108:128289",
-    group: "管理",
-    adminSection: "settings",
-  },
-  {
     id: "platform/billing",
     name: "平台账务",
     group: "管理",
@@ -87,7 +80,7 @@ export const screens = [
   },
   {
     id: "platform/logs",
-    name: "日志服务中心",
+    name: "日志与诊断",
     group: "管理",
     adminSection: "log-center",
   },

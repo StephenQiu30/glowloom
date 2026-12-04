@@ -72,7 +72,6 @@ it("展示当前账号摘要和真实入口，普通创作者不见管理入口"
   expect(screen.queryByRole("menuitem", { name: "用户管理" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "AI 服务" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "平台团队" })).toBeNull();
-  expect(screen.queryByRole("menuitem", { name: "平台设置" })).toBeNull();
   expect(onLogout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("menuitem", { name: "退出登录" }));
   expect(onLogout).toHaveBeenCalledTimes(1);
@@ -95,11 +94,9 @@ it("仅向平台管理员提供管理入口", async () => {
     ["平台团队", "/admin/teams"],
     ["AI 服务", "/admin/models"],
     ["平台账务", "/admin/billing"],
-    ["平台设置", "/admin/settings"],
     ["通知管理", "/admin/notifications"],
     ["数据管理中心", "/admin/analytics"],
-    ["日志服务中心", "/admin/logs"],
-    ["运行诊断", "/admin/health"],
+    ["日志与诊断", "/admin/logs"],
     ["审计日志", "/admin/audit"],
   ]);
 });

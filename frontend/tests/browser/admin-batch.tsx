@@ -161,13 +161,7 @@ axios.defaults.adapter = async (config) => {
       model.revision++;
       data = model;
     } else data = { model };
-  } else if (path === "/api/platform/settings")
-    data = {
-      revision: "1",
-      registration_enabled: true,
-      team_creation_enabled: false,
-    };
-  else if (!path.includes("reauth"))
+  } else if (!path.includes("reauth"))
     throw new Error(`Unmocked fixture request: ${method} ${path}`);
   if (key && method !== "get") {
     receipts.set(key, data);
@@ -189,17 +183,12 @@ axios.defaults.adapter = async (config) => {
     config,
   };
 };
-const [
-  { UserDirectory },
-  { AiServiceAdmin },
-  { PlatformSettingsPage },
-  { setCSRFToken },
-] = await Promise.all([
-  import("../../src/app/admin/users/_components/users-page"),
-  import("../../src/components/ai-service/ai-service-admin"),
-  import("../../src/app/admin/settings/_components/platform-settings-page"),
-  import("../../src/lib/request"),
-]);
+const [{ UserDirectory }, { AiServiceAdmin }, { setCSRFToken }] =
+  await Promise.all([
+    import("../../src/app/admin/users/_components/users-page"),
+    import("../../src/components/ai-service/ai-service-admin"),
+    import("../../src/lib/request"),
+  ]);
 setCSRFToken("fixture-only");
 const screen = new URLSearchParams(location.search).get("screen") ?? "users";
 createRoot(document.getElementById("root")!).render(
@@ -215,10 +204,8 @@ createRoot(document.getElementById("root")!).render(
         <UserDirectory />
       ) : screen === "providers" ? (
         <AiServiceAdmin entry="providers" />
-      ) : screen === "models" ? (
-        <AiServiceAdmin />
       ) : (
-        <PlatformSettingsPage />
+        <AiServiceAdmin />
       )}
     </main>
     <Toaster />

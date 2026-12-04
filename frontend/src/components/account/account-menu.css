@@ -8,10 +8,11 @@
 }
 .account-menu-theme [data-slot="dropdown-menu-radio-item"] {
   min-height: var(--ui-control-size-large);
-  padding-left: 8px;
-}
-.account-menu-theme [data-slot="dropdown-menu-radio-item"] > svg {
-  display: none;
+  gap: 8px;
+  border-radius: var(--radius-lg);
+  padding-inline: 10px 32px;
+  font-size: var(--ui-text-control);
+  line-height: var(--ui-leading-control);
 }
 
 @media (max-width: 767px) {

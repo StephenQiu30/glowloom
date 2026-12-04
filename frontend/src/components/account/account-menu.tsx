@@ -12,8 +12,10 @@ import {
   LogOut,
   MailPlus,
   Monitor,
+  Moon,
   Settings,
   Shield,
+  Sun,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -359,7 +361,13 @@ export function AccountMenu({
                 )}
                 {submenu(
                   "外观",
-                  <Monitor aria-hidden="true" />,
+                  themeSelection.theme === "light" ? (
+                    <Sun aria-hidden="true" />
+                  ) : themeSelection.theme === "dark" ? (
+                    <Moon aria-hidden="true" />
+                  ) : (
+                    <Monitor aria-hidden="true" />
+                  ),
                   <div className="account-menu-theme">
                     <ThemeMenuItems selection={themeSelection} />
                   </div>,

@@ -389,15 +389,30 @@ function Logs({
     </>
   );
 }
-function DiagnosticsContent() {
+export function DiagnosticsPanel({
+  showHeaderNavigation = false,
+}: {
+  showHeaderNavigation?: boolean;
+}) {
   const [query, setQuery] = useState<Record<string, string>>({});
   const [tab, setTab] = useState("overview");
   const [revision, setRevision] = useState(0);
+  const controls = (
+    <>
+      <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
+      <SelectionToolbar>
+        <IconAction
+          label="刷新"
+          icon={RefreshCw}
+          onClick={() => setRevision((n) => n + 1)}
+        />
+      </SelectionToolbar>
+    </>
+  );
   return (
-    <PageLayout screen="health" hideSearch>
-      <section className="admin-page">
-        <h1 className="sr-only">运行诊断</h1>
-        <Tabs value={tab} onValueChange={setTab} className="admin-page">
+    <Tabs value={tab} onValueChange={setTab} className="admin-page">
+      {showHeaderNavigation ? (
+        <>
           <HeaderNavigation label="运行诊断视图" active={tab}>
             <TabsList aria-label="运行诊断视图">
               <TabsTrigger value="overview">概览</TabsTrigger>
@@ -405,30 +420,37 @@ function DiagnosticsContent() {
             </TabsList>
           </HeaderNavigation>
           <PageActionToolbar label="运行诊断工具栏">
-            <TableFilters fields={fields} maxDays={7} onApply={setQuery} />
-            <SelectionToolbar>
-              <IconAction
-                label="刷新"
-                icon={RefreshCw}
-                onClick={() => setRevision((n) => n + 1)}
-              />
-            </SelectionToolbar>
+            {controls}
           </PageActionToolbar>
-          <TabsContent value="overview">
-            <div className="flex flex-col gap-5">
-              <Overview query={query} revision={revision} />
-            </div>
-          </TabsContent>
-          <TabsContent value="logs">
-            <div className="flex flex-col gap-5">
-              <Logs
-                key={JSON.stringify(query)}
-                query={query}
-                revision={revision}
-              />
-            </div>
-          </TabsContent>
-        </Tabs>
+        </>
+      ) : (
+        <div role="group" aria-label="运行诊断工具栏" className="admin-toolbar">
+          <TabsList aria-label="运行诊断视图">
+            <TabsTrigger value="overview">概览</TabsTrigger>
+            <TabsTrigger value="logs">诊断日志</TabsTrigger>
+          </TabsList>
+          <div className="ml-auto flex items-center gap-2">{controls}</div>
+        </div>
+      )}
+      <TabsContent value="overview">
+        <div className="flex flex-col gap-5">
+          <Overview query={query} revision={revision} />
+        </div>
+      </TabsContent>
+      <TabsContent value="logs">
+        <div className="flex flex-col gap-5">
+          <Logs key={JSON.stringify(query)} query={query} revision={revision} />
+        </div>
+      </TabsContent>
+    </Tabs>
+  );
+}
+function DiagnosticsContent() {
+  return (
+    <PageLayout screen="health" hideSearch>
+      <section className="admin-page">
+        <h1 className="sr-only">运行诊断</h1>
+        <DiagnosticsPanel showHeaderNavigation />
       </section>
     </PageLayout>
   );

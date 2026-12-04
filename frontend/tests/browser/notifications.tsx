@@ -15,7 +15,6 @@ import { AnnouncementAdministration } from "@/components/notifications/announcem
 import { UsersPage } from "@/app/admin/users/_components/users-page";
 import { AiServiceAdmin } from "@/components/ai-service/ai-service-admin";
 import { PlatformTeamsPage } from "@/app/admin/teams/_components/platform-teams-page";
-import { PlatformSettingsPage } from "@/app/admin/settings/_components/platform-settings-page";
 import { Diagnostics } from "@/app/admin/health/_components/diagnostics";
 import { AuditEvents } from "@/app/admin/audit/_components/audit-events";
 import { Analytics } from "@/components/insights/analytics";
@@ -309,12 +308,6 @@ installDevelopmentTransport({
     }
     if (url === "/api/platform/users" || url === "/api/platform/teams")
       return { items: [], next_cursor: null };
-    if (url === "/api/platform/settings")
-      return {
-        registration_enabled: true,
-        team_creation_enabled: false,
-        version: "1",
-      };
     const adminReadPaths = [
       "/api/admin/providers",
       "/api/admin/models",
@@ -396,12 +389,6 @@ else if (route === "/admin/teams")
   content = (
     <PageLayout screen="platform/teams">
       <PlatformTeamsPage />
-    </PageLayout>
-  );
-else if (route === "/admin/settings")
-  content = (
-    <PageLayout screen="platform/settings">
-      <PlatformSettingsPage />
     </PageLayout>
   );
 else if (route === "/admin/health") content = <Diagnostics />;

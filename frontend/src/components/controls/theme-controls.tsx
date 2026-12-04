@@ -99,9 +99,9 @@ export function ThemeMenuItems({
             key={value}
             value={value}
             disabled={!hydrated || pending}
-            className="h-9 max-md:h-11"
+            className="min-h-9 gap-2 rounded-lg pr-8 pl-2.5 text-[length:var(--ui-text-control)] leading-(--ui-leading-control) max-md:min-h-11"
           >
-            <Icon />
+            <Icon aria-hidden="true" className="text-muted-foreground" />
             {label}
           </DropdownMenuRadioItem>
         ))}

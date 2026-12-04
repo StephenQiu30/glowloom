@@ -1,5 +1,10 @@
-import { Diagnostics } from "./_components/diagnostics";
-export const metadata = { title: "运行诊断 · 织光" };
+import { SessionGate } from "@/components/auth/session";
+import { LogCenter } from "@/app/admin/logs/log-center";
+export const metadata = { title: "日志与诊断 · 织光" };
 export default function Page() {
-  return <Diagnostics />;
+  return (
+    <SessionGate admin>
+      <LogCenter initial={{}} initialTab="diagnostics" />
+    </SessionGate>
+  );
 }

@@ -1,5 +1,5 @@
-import { LogCenter } from "./log-center";
-export const metadata = { title: "日志服务中心 · 织光" };
+import { LogCenter, type LogCenterTab } from "./log-center";
+export const metadata = { title: "日志与诊断 · 织光" };
 export default async function Page({
   searchParams,
 }: {
@@ -19,5 +19,13 @@ export default async function Page({
     "q",
   ])
     if (typeof raw[key] === "string") query[key] = raw[key];
-  return <LogCenter initial={query} />;
+  const rawTab = typeof raw.tab === "string" ? raw.tab : undefined;
+  const initialTab: LogCenterTab | undefined =
+    rawTab === "issues" ||
+    rawTab === "events" ||
+    rawTab === "sources" ||
+    rawTab === "diagnostics"
+      ? rawTab
+      : undefined;
+  return <LogCenter initial={query} initialTab={initialTab} />;
 }

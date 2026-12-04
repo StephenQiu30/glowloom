@@ -38,7 +38,6 @@ it("管理入口统一要求平台管理员，个人分析和普通创作入口�
   ).toEqual([
     "platform/notifications",
     "platform/teams",
-    "platform/settings",
     "platform/billing",
     "users",
     "providers",

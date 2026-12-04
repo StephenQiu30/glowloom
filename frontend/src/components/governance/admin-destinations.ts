@@ -6,7 +6,6 @@ import {
   ClipboardList,
   Cpu,
   Coins,
-  SlidersHorizontal,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -29,10 +28,8 @@ export const adminDestinations = [
   adminDestination("platform/teams", Building2),
   adminDestination("models", Cpu),
   adminDestination("platform/billing", Coins),
-  adminDestination("platform/settings", SlidersHorizontal),
   adminDestination("platform/notifications", Bell),
   adminDestination("platform/analytics", ChartNoAxesCombined),
   adminDestination("platform/logs", Activity),
-  adminDestination("health", Activity),
   adminDestination("audit", ClipboardList),
 ] as const;

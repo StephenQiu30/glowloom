@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { Search, Link2, Download, RefreshCw } from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
 import dynamic from "next/dynamic";
+import { isPlatformAdmin } from "@/components/auth/platform-role";
+import { useOptionalSession } from "@/components/auth/session";
 import { EventList } from "./event-list";
 import { Investigation, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
@@ -36,6 +38,12 @@ const LogAnalysis = dynamic(() =>
 
 const CollectionCoverage = dynamic(() =>
   import("./log-analysis").then((m) => m.CollectionCoverage),
+);
+
+const DiagnosticsPanel = dynamic(() =>
+  import("@/app/admin/health/_components/diagnostics").then(
+    (m) => m.DiagnosticsPanel,
+  ),
 );
 
 type Q = Record<string, string>;
@@ -97,14 +105,41 @@ function PausedUpdates({
     </small>
   ) : null;
 }
-export function LogCenter({ initial }: { initial: Q }) {
+export type LogCenterTab = "issues" | "events" | "sources" | "diagnostics";
+
+export function LogCenter({
+  initial,
+  initialTab,
+}: {
+  initial: Q;
+  initialTab?: LogCenterTab;
+}) {
   const identity = useInsightIdentity();
-  return <Workspace key={identity} identity={identity} initial={initial} />;
+  return (
+    <Workspace
+      key={identity}
+      identity={identity}
+      initial={initial}
+      initialTab={initialTab}
+    />
+  );
 }
-function Workspace({ identity, initial }: { identity: string; initial: Q }) {
+function Workspace({
+  identity,
+  initial,
+  initialTab,
+}: {
+  identity: string;
+  initial: Q;
+  initialTab?: LogCenterTab;
+}) {
+  const session = useOptionalSession();
+  const canDiagnose = !!session && isPlatformAdmin(session.actor.platform_role);
   const [q, setQ] = useState<Q>(initial),
     [lookup, setLookup] = useState(initial.lookup ?? "");
-  const [tab, setTab] = useState(initial.lookup ? "events" : "issues");
+  const [tab, setTab] = useState<string>(
+    initialTab ?? (initial.lookup ? "events" : "issues"),
+  );
   const [follow, setFollow] = useState(false),
     [pages, setPages] = useState<Q[]>([]),
     [history, setHistory] = useState<Q[]>([]);
@@ -197,422 +232,436 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
     );
   const fixed = !!q.from,
     expired = data && Date.parse(data.from) < Date.parse(data.retained_from);
+  const activeTab =
+    tab === "diagnostics" && canDiagnose
+      ? "diagnostics"
+      : data &&
+          (data.role === "support" ||
+            (data.role === "auditor" && tab === "issues"))
+        ? "events"
+        : tab;
+  const showLogTabs = Boolean(data) || activeTab === "diagnostics";
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
-        <h1 className="sr-only">日志服务中心</h1>
-        {(!data || read.error || (data.role === "support" && !q.lookup)) && (
-          <AdminHeaderTitle title="日志服务中心" />
-        )}
-        <PageActionToolbar label="日志服务工具栏">
-          <PageToolPanel label="日志定位" icon={Search}>
-            {(close) => (
-              <form
-                className="lc-search"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const id = lookup.trim();
-                  if (
-                    id &&
-                    !/^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(
-                      id,
-                    )
-                  ) {
-                    toast.error("请输入有效的业务 UUID 或追踪 ID");
-                    return;
-                  }
-                  const range: Q = {};
-                  if (q.from && q.to) {
-                    range.from = q.from;
-                    range.to = q.to;
-                  }
-                  open(id ? { ...range, lookup: id } : range);
-                  close();
+        <h1 className="sr-only">日志与诊断</h1>
+        {!showLogTabs && <AdminHeaderTitle title="日志与诊断" />}
+        {activeTab !== "diagnostics" && (
+          <PageActionToolbar label="日志服务工具栏">
+            <PageToolPanel label="日志定位" icon={Search}>
+              {(close) => (
+                <form
+                  className="lc-search"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const id = lookup.trim();
+                    if (
+                      id &&
+                      !/^(?:[\da-f]{32}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.test(
+                        id,
+                      )
+                    ) {
+                      toast.error("请输入有效的业务 UUID 或追踪 ID");
+                      return;
+                    }
+                    const range: Q = {};
+                    if (q.from && q.to) {
+                      range.from = q.from;
+                      range.to = q.to;
+                    }
+                    open(id ? { ...range, lookup: id } : range);
+                    close();
+                  }}
+                >
+                  <Input
+                    aria-label="任务、请求、运行、尝试或追踪编号"
+                    placeholder="输入任务、请求、运行、尝试或追踪编号"
+                    value={lookup}
+                    onChange={(e) => setLookup(e.target.value)}
+                  />
+                  <Button type="submit">
+                    <Search />
+                    定位
+                  </Button>
+                </form>
+              )}
+            </PageToolPanel>
+            <IconAction
+              label="刷新"
+              icon={RefreshCw}
+              variant="outline"
+              onClick={() => setRevision((n) => n + 1)}
+            />
+
+            {history.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  reset(history[history.length - 1]);
+                  setHistory((h) => h.slice(0, -1));
                 }}
               >
-                <Input
-                  aria-label="任务、请求、运行、尝试或追踪编号"
-                  placeholder="输入任务、请求、运行、尝试或追踪编号"
-                  value={lookup}
-                  onChange={(e) => setLookup(e.target.value)}
-                />
-                <Button type="submit">
-                  <Search />
-                  定位
-                </Button>
-              </form>
-            )}
-          </PageToolPanel>
-          <IconAction
-            label="刷新"
-            icon={RefreshCw}
-            variant="outline"
-            onClick={() => setRevision((n) => n + 1)}
-          />
-
-          {history.length > 0 && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                reset(history[history.length - 1]);
-                setHistory((h) => h.slice(0, -1));
-              }}
-            >
-              返回上次调查
-            </Button>
-          )}
-          {data?.role !== "support" && (
-            <TableFilters
-              fields={fields}
-              maxDays={7}
-              onApply={(vals) =>
-                open({ ...(q.lookup ? { lookup: q.lookup } : {}), ...vals })
-              }
-            />
-          )}
-          {data && (
-            <>
-              <Button size="sm" variant="ghost" onClick={share}>
-                <Link2 />
-                复制复查链接
+                返回上次调查
               </Button>
-              {["platform", "oncall"].includes(data.role) && (
-                <Button size="sm" variant="ghost" onClick={download}>
-                  <Download />
-                  导出本页
-                </Button>
-              )}
-            </>
-          )}
-        </PageActionToolbar>
-        {read.error ? (
-          <ReadState error={read.error} retry={read.refresh} />
-        ) : !data ? (
-          <Loading />
-        ) : (
-          <>
-            <p className="lc-meta">
-              {data.environment} · {formatTime(data.from)} 至{" "}
-              {formatTime(data.to)}
-              {expired && " · 部分时段已超过保留期"}
-            </p>
-            {data.role === "support" && !q.lookup ? (
-              <p>输入业务编号查看可反馈给用户的处理进度。</p>
-            ) : (
+            )}
+            {data?.role !== "support" && (
+              <TableFilters
+                fields={fields}
+                maxDays={7}
+                onApply={(vals) =>
+                  open({ ...(q.lookup ? { lookup: q.lookup } : {}), ...vals })
+                }
+              />
+            )}
+            {data && (
               <>
-                {q.lookup && (
-                  <Panel title="执行时间线" description={q.lookup}>
-                    {tasks.length > 1 ? (
-                      <div className="lc-actions">
-                        命中多个任务，请选择
-                        {tasks.map((id) => (
-                          <Button
-                            key={id}
-                            size="sm"
-                            variant="outline"
-                            onClick={() => inspect(id)}
-                          >
-                            {id}
-                          </Button>
-                        ))}
-                      </div>
-                    ) : events.length > 0 ? (
-                      <div className="lc-facts">
-                        <div>
-                          <small>本页最后确认的正常步骤</small>
-                          <b>
-                            {last
-                              ? displayStage(last.operation)
-                              : "缺少正常步骤记录"}
-                          </b>
-                        </div>
-                        <div>
-                          <small>本页首个可证实异常</small>
-                          <b>
-                            {first
-                              ? displayStage(first.operation) +
-                                " · " +
-                                outcomes[first.outcome]
-                              : "尚未观察到异常"}
-                          </b>
-                        </div>
-                        {order.at(-1)?.operation === "queue.entered" && (
-                          <p>最近确认任务已入队，尚无执行器领取回执。</p>
-                        )}
-                        {order.at(-1)?.outcome === "pending" && (
-                          <p>最近回执为已受理，后续执行结果待核实。</p>
-                        )}
-                      </div>
-                    ) : (
-                      <p>{coverageMessage ?? "可见时段内没有匹配记录。"}</p>
-                    )}
-                  </Panel>
+                <Button size="sm" variant="ghost" onClick={share}>
+                  <Link2 />
+                  复制复查链接
+                </Button>
+                {["platform", "oncall"].includes(data.role) && (
+                  <Button size="sm" variant="ghost" onClick={download}>
+                    <Download />
+                    导出本页
+                  </Button>
                 )}
-                <Tabs
-                  value={
-                    data.role === "support" ||
-                    (data.role === "auditor" && tab === "issues")
-                      ? "events"
-                      : tab
-                  }
-                  onValueChange={setTab}
-                >
-                  <HeaderNavigation
-                    label="日志服务中心视图"
-                    active={
-                      data.role === "support" ||
-                      (data.role === "auditor" && tab === "issues")
-                        ? "events"
-                        : tab
-                    }
-                  >
-                    <TabsList aria-label="日志服务中心视图">
-                      {!["support", "auditor"].includes(data.role) && (
-                        <TabsTrigger value="issues">问题概览</TabsTrigger>
-                      )}
-                      <TabsTrigger value="events">
-                        {q.lookup ? "关联事件" : "事件检索"}
-                      </TabsTrigger>
-                      {data.sources.length > 0 && (
-                        <TabsTrigger value="sources">采集覆盖</TabsTrigger>
-                      )}
-                    </TabsList>
-                  </HeaderNavigation>
-                  <TabsContent value="issues" className="flex flex-col gap-4">
-                    {data.analysis && (
-                      <LogAnalysis
-                        page={data}
-                        analysis={data.analysis}
-                        coverage={coverage}
-                        outcomeFilter={q.outcome}
-                        onEvents={showEvents}
-                        onCoverage={() => setTab("sources")}
-                      />
-                    )}
-                    {data.slow &&
-                      (data.slow.comparison ? (
-                        <SampleComparison
-                          query={queryAt({}, data)}
-                          issue={data.slow}
-                          slow
-                          onForbidden={read.invalidate}
-                        />
-                      ) : (
-                        <Panel
-                          title="慢步骤"
-                          description="当前时段内未找到相同操作和路由、耗时在阈值内的成功对照。"
-                        >
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => inspect(data.slow!.sample)}
-                          >
-                            {displayStage(data.slow.operation)} · 查看样本
-                          </Button>
-                        </Panel>
-                      ))}
-                    {data.alerts?.map((alert) => (
-                      <article className="lc-issue" key={alert.to_time}>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="lc-title"
-                          onClick={() =>
-                            open({
-                              environment: data.environment,
-                              group: alert.fingerprint,
-                              from: alert.from_time,
-                              to: alert.to_time,
-                            })
-                          }
-                        >
-                          视频供应商回执失败 · {alert.failed} / {alert.total}{" "}
-                          个任务
-                        </Button>
-                        <small>
-                          {formatTime(alert.from_time)} 至{" "}
-                          {formatTime(alert.to_time)}
-                        </small>
-                      </article>
-                    ))}
-                    {data.issues.length ? (
-                      data.issues.map((i) => (
-                        <Investigation
-                          key={i.fingerprint}
-                          issue={i}
-                          inspect={inspect}
-                          refresh={read.refresh}
-                          open={() =>
-                            open({ ...queryAt({}, data), group: i.fingerprint })
-                          }
-                        />
-                      ))
-                    ) : (
-                      <p className="lc-empty">
-                        {coverageMessage ?? "此时段没有匹配的异常组。"}
-                      </p>
-                    )}
-                    {q.group &&
-                      data.issues[0]?.sample &&
-                      data.issues[0]?.comparison && (
-                        <SampleComparison
-                          query={queryAt({}, data)}
-                          issue={data.issues[0]}
-                          onForbidden={read.invalidate}
-                        />
-                      )}
-                    {!!data.history?.length && (
-                      <Panel title="处置记录">
-                        {data.history.map((item) => (
-                          <div className="lc-source" key={item.at}>
-                            <strong>{states[item.action]}</strong>
-                            <small>
-                              {formatTime(item.at)} · {item.actor_id}
-                            </small>
-                            {item.observed_from && item.observed_to && (
-                              <p>
-                                {formatTime(item.observed_from)} 至{" "}
-                                {formatTime(item.observed_to)} ·{" "}
-                                {item.successes} 个成功样本，要求{" "}
-                                {item.required_successes} 个
-                              </p>
-                            )}
-                          </div>
-                        ))}
-                      </Panel>
-                    )}
-                  </TabsContent>
-                  <TabsContent value="events">
-                    {data.role === "auditor" && data.analysis && (
-                      <LogAnalysis
-                        page={data}
-                        analysis={data.analysis}
-                        coverage={coverage}
-                        outcomeFilter={q.outcome}
-                        onEvents={showEvents}
-                        onCoverage={() => setTab("sources")}
-                      />
-                    )}
-                    <PageActionToolbar label="实时日志操作">
-                      {data.role !== "support" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            if (follow) {
-                              setQ({
-                                ...queryAt(q, data),
-                                ...(data.anchor ? { cursor: data.anchor } : {}),
-                              });
-                              setPausedAt(
-                                Math.max(0, ...data.events.map((e) => e.seq)),
-                              );
-                              setFollow(false);
-                            } else {
-                              const live = { ...q };
-                              delete live.from;
-                              delete live.to;
-                              delete live.cursor;
-                              setPages([]);
-                              setPausedAt(null);
-                              setQ(live);
-                              setFollow(true);
-                            }
-                          }}
-                        >
-                          {follow ? "暂停跟随" : "跟随最新"}
-                        </Button>
-                      )}
-                      {pausedAt !== null && (
-                        <PausedUpdates
-                          query={q}
-                          since={pausedAt}
-                          onForbidden={read.invalidate}
-                        />
-                      )}
-                    </PageActionToolbar>
-                    <small>
-                      {follow
-                        ? "每 5 秒更新"
-                        : fixed
-                          ? "已固定查询时段"
-                          : "最近 24 小时"}
-                    </small>
-                    {events.length ? (
-                      <EventList
-                        events={events}
-                        timeline={!!q.lookup}
-                        inspect={inspect}
-                      />
-                    ) : (
-                      <p className="lc-empty">
-                        {coverageMessage ?? "没有匹配的可见事件。"}
-                      </p>
-                    )}
-                    <div className="lc-actions">
-                      {pages.length > 0 && (
-                        <Button
-                          variant="outline"
-                          onClick={() => {
-                            setQ(pages[pages.length - 1]);
-                            setPages((v) => v.slice(0, -1));
-                          }}
-                        >
-                          上一页
-                        </Button>
-                      )}
-                      {data.cursor && (
-                        <Button
-                          variant="outline"
-                          onClick={() => {
-                            setFollow(false);
-                            setPages((v) => [
-                              ...v,
-                              {
-                                ...queryAt(q, data),
-                                ...(data.anchor ? { cursor: data.anchor } : {}),
-                              },
-                            ]);
-                            setQ({ ...queryAt(q, data), cursor: data.cursor! });
-                          }}
-                        >
-                          更早事件
-                        </Button>
-                      )}
-                    </div>
-                  </TabsContent>
-                  <TabsContent value="sources" className="grid min-w-0 gap-4">
-                    {coverage.length > 0 && (
-                      <CollectionCoverage coverage={coverage} />
-                    )}
-                    <p className="lc-meta">
-                      最近 7 天可查。Web
-                      和后端请求在持久确认前使用有界缓冲，进程中断可能留下缺口。业务回执可在保留期内重放。
-                    </p>
-                    {coverage.map((src) => (
-                      <div className="lc-source" key={src.service}>
-                        <strong>{sources[src.service]}</strong>
-                        <Badge variant="outline">{states[src.status]}</Badge>
-                        <small>
-                          检查{" "}
-                          {src.checked_at
-                            ? formatTime(src.checked_at)
-                            : "尚无记录"}{" "}
-                          · 最后入索引{" "}
-                          {src.indexed_at
-                            ? formatTime(src.indexed_at)
-                            : "尚无记录"}
-                          {src.drops > 0 && " · 入库前丢弃 " + src.drops}
-                        </small>
-                      </div>
-                    ))}
-                  </TabsContent>
-                </Tabs>
               </>
             )}
-          </>
+          </PageActionToolbar>
         )}
+        <Tabs value={activeTab} onValueChange={setTab}>
+          {showLogTabs && (
+            <HeaderNavigation label="日志与诊断视图" active={activeTab}>
+              <TabsList aria-label="日志与诊断视图">
+                {!["support", "auditor"].includes(data?.role ?? "") && (
+                  <TabsTrigger value="issues">问题概览</TabsTrigger>
+                )}
+                <TabsTrigger value="events">
+                  {q.lookup ? "关联事件" : "事件检索"}
+                </TabsTrigger>
+                {(data?.sources.length ?? 0) > 0 && (
+                  <TabsTrigger value="sources">采集覆盖</TabsTrigger>
+                )}
+                {canDiagnose && (
+                  <TabsTrigger value="diagnostics">运行诊断</TabsTrigger>
+                )}
+              </TabsList>
+            </HeaderNavigation>
+          )}
+          {canDiagnose && (
+            <TabsContent value="diagnostics">
+              <DiagnosticsPanel />
+            </TabsContent>
+          )}
+          {activeTab !== "diagnostics" &&
+            (read.error ? (
+              <ReadState error={read.error} retry={read.refresh} />
+            ) : !data ? (
+              <Loading />
+            ) : (
+              <>
+                <p className="lc-meta">
+                  {data.environment} · {formatTime(data.from)} 至{" "}
+                  {formatTime(data.to)}
+                  {expired && " · 部分时段已超过保留期"}
+                </p>
+                {data.role === "support" && !q.lookup ? (
+                  <p>输入业务编号查看可反馈给用户的处理进度。</p>
+                ) : (
+                  <>
+                    {q.lookup && (
+                      <Panel title="执行时间线" description={q.lookup}>
+                        {tasks.length > 1 ? (
+                          <div className="lc-actions">
+                            命中多个任务，请选择
+                            {tasks.map((id) => (
+                              <Button
+                                key={id}
+                                size="sm"
+                                variant="outline"
+                                onClick={() => inspect(id)}
+                              >
+                                {id}
+                              </Button>
+                            ))}
+                          </div>
+                        ) : events.length > 0 ? (
+                          <div className="lc-facts">
+                            <div>
+                              <small>本页最后确认的正常步骤</small>
+                              <b>
+                                {last
+                                  ? displayStage(last.operation)
+                                  : "缺少正常步骤记录"}
+                              </b>
+                            </div>
+                            <div>
+                              <small>本页首个可证实异常</small>
+                              <b>
+                                {first
+                                  ? displayStage(first.operation) +
+                                    " · " +
+                                    outcomes[first.outcome]
+                                  : "尚未观察到异常"}
+                              </b>
+                            </div>
+                            {order.at(-1)?.operation === "queue.entered" && (
+                              <p>最近确认任务已入队，尚无执行器领取回执。</p>
+                            )}
+                            {order.at(-1)?.outcome === "pending" && (
+                              <p>最近回执为已受理，后续执行结果待核实。</p>
+                            )}
+                          </div>
+                        ) : (
+                          <p>{coverageMessage ?? "可见时段内没有匹配记录。"}</p>
+                        )}
+                      </Panel>
+                    )}
+                    <TabsContent value="issues" className="flex flex-col gap-4">
+                      {data.analysis && (
+                        <LogAnalysis
+                          page={data}
+                          analysis={data.analysis}
+                          coverage={coverage}
+                          outcomeFilter={q.outcome}
+                          onEvents={showEvents}
+                          onCoverage={() => setTab("sources")}
+                        />
+                      )}
+                      {data.slow &&
+                        (data.slow.comparison ? (
+                          <SampleComparison
+                            query={queryAt({}, data)}
+                            issue={data.slow}
+                            slow
+                            onForbidden={read.invalidate}
+                          />
+                        ) : (
+                          <Panel
+                            title="慢步骤"
+                            description="当前时段内未找到相同操作和路由、耗时在阈值内的成功对照。"
+                          >
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => inspect(data.slow!.sample)}
+                            >
+                              {displayStage(data.slow.operation)} · 查看样本
+                            </Button>
+                          </Panel>
+                        ))}
+                      {data.alerts?.map((alert) => (
+                        <article className="lc-issue" key={alert.to_time}>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="lc-title"
+                            onClick={() =>
+                              open({
+                                environment: data.environment,
+                                group: alert.fingerprint,
+                                from: alert.from_time,
+                                to: alert.to_time,
+                              })
+                            }
+                          >
+                            视频供应商回执失败 · {alert.failed} / {alert.total}{" "}
+                            个任务
+                          </Button>
+                          <small>
+                            {formatTime(alert.from_time)} 至{" "}
+                            {formatTime(alert.to_time)}
+                          </small>
+                        </article>
+                      ))}
+                      {data.issues.length ? (
+                        data.issues.map((i) => (
+                          <Investigation
+                            key={i.fingerprint}
+                            issue={i}
+                            inspect={inspect}
+                            refresh={read.refresh}
+                            open={() =>
+                              open({
+                                ...queryAt({}, data),
+                                group: i.fingerprint,
+                              })
+                            }
+                          />
+                        ))
+                      ) : (
+                        <p className="lc-empty">
+                          {coverageMessage ?? "此时段没有匹配的异常组。"}
+                        </p>
+                      )}
+                      {q.group &&
+                        data.issues[0]?.sample &&
+                        data.issues[0]?.comparison && (
+                          <SampleComparison
+                            query={queryAt({}, data)}
+                            issue={data.issues[0]}
+                            onForbidden={read.invalidate}
+                          />
+                        )}
+                      {!!data.history?.length && (
+                        <Panel title="处置记录">
+                          {data.history.map((item) => (
+                            <div className="lc-source" key={item.at}>
+                              <strong>{states[item.action]}</strong>
+                              <small>
+                                {formatTime(item.at)} · {item.actor_id}
+                              </small>
+                              {item.observed_from && item.observed_to && (
+                                <p>
+                                  {formatTime(item.observed_from)} 至{" "}
+                                  {formatTime(item.observed_to)} ·{" "}
+                                  {item.successes} 个成功样本，要求{" "}
+                                  {item.required_successes} 个
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </Panel>
+                      )}
+                    </TabsContent>
+                    <TabsContent value="events">
+                      {data.role === "auditor" && data.analysis && (
+                        <LogAnalysis
+                          page={data}
+                          analysis={data.analysis}
+                          coverage={coverage}
+                          outcomeFilter={q.outcome}
+                          onEvents={showEvents}
+                          onCoverage={() => setTab("sources")}
+                        />
+                      )}
+                      <PageActionToolbar label="实时日志操作">
+                        {data.role !== "support" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              if (follow) {
+                                setQ({
+                                  ...queryAt(q, data),
+                                  ...(data.anchor
+                                    ? { cursor: data.anchor }
+                                    : {}),
+                                });
+                                setPausedAt(
+                                  Math.max(0, ...data.events.map((e) => e.seq)),
+                                );
+                                setFollow(false);
+                              } else {
+                                const live = { ...q };
+                                delete live.from;
+                                delete live.to;
+                                delete live.cursor;
+                                setPages([]);
+                                setPausedAt(null);
+                                setQ(live);
+                                setFollow(true);
+                              }
+                            }}
+                          >
+                            {follow ? "暂停跟随" : "跟随最新"}
+                          </Button>
+                        )}
+                        {pausedAt !== null && (
+                          <PausedUpdates
+                            query={q}
+                            since={pausedAt}
+                            onForbidden={read.invalidate}
+                          />
+                        )}
+                      </PageActionToolbar>
+                      <small>
+                        {follow
+                          ? "每 5 秒更新"
+                          : fixed
+                            ? "已固定查询时段"
+                            : "最近 24 小时"}
+                      </small>
+                      {events.length ? (
+                        <EventList
+                          events={events}
+                          timeline={!!q.lookup}
+                          inspect={inspect}
+                        />
+                      ) : (
+                        <p className="lc-empty">
+                          {coverageMessage ?? "没有匹配的可见事件。"}
+                        </p>
+                      )}
+                      <div className="lc-actions">
+                        {pages.length > 0 && (
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setQ(pages[pages.length - 1]);
+                              setPages((v) => v.slice(0, -1));
+                            }}
+                          >
+                            上一页
+                          </Button>
+                        )}
+                        {data.cursor && (
+                          <Button
+                            variant="outline"
+                            onClick={() => {
+                              setFollow(false);
+                              setPages((v) => [
+                                ...v,
+                                {
+                                  ...queryAt(q, data),
+                                  ...(data.anchor
+                                    ? { cursor: data.anchor }
+                                    : {}),
+                                },
+                              ]);
+                              setQ({
+                                ...queryAt(q, data),
+                                cursor: data.cursor!,
+                              });
+                            }}
+                          >
+                            更早事件
+                          </Button>
+                        )}
+                      </div>
+                    </TabsContent>
+                    <TabsContent value="sources" className="grid min-w-0 gap-4">
+                      {coverage.length > 0 && (
+                        <CollectionCoverage coverage={coverage} />
+                      )}
+                      <p className="lc-meta">
+                        最近 7 天可查。Web
+                        和后端请求在持久确认前使用有界缓冲，进程中断可能留下缺口。业务回执可在保留期内重放。
+                      </p>
+                      {coverage.map((src) => (
+                        <div className="lc-source" key={src.service}>
+                          <strong>{sources[src.service]}</strong>
+                          <Badge variant="outline">{states[src.status]}</Badge>
+                          <small>
+                            检查{" "}
+                            {src.checked_at
+                              ? formatTime(src.checked_at)
+                              : "尚无记录"}{" "}
+                            · 最后入索引{" "}
+                            {src.indexed_at
+                              ? formatTime(src.indexed_at)
+                              : "尚无记录"}
+                            {src.drops > 0 && " · 入库前丢弃 " + src.drops}
+                          </small>
+                        </div>
+                      ))}
+                    </TabsContent>
+                  </>
+                )}
+              </>
+            ))}
+        </Tabs>
       </section>
     </PageLayout>
   );

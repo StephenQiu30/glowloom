@@ -59,7 +59,6 @@ export function loadingLayoutForScreen(screen: Screen): LoadingLayout {
       return "conversation";
     case "canvas":
       return "canvas";
-    case "platform/settings":
     case "account":
     case "reset-password":
       return "form";
