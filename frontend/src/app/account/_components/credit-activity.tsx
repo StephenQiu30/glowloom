@@ -93,13 +93,11 @@ function PersonalActivityCard({
         <CreditActivityCalendar
           year={activity.year}
           mode={mode}
-          valueLabel="消耗积分"
           ariaLabel="个人每日积分消耗"
           days={cal.days.map((d) => ({
             day: d.day,
             value: d.credits,
             week: d.week,
-            detail: `${d.credits.toLocaleString("zh-CN")} 积分`,
           }))}
         />
       </div>

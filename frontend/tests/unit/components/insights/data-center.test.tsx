@@ -206,6 +206,16 @@ it("积分分析面板仅保留单一全平台充值与消耗日历和流水", a
     screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
+
+  const { fireEvent } = await import("@testing-library/react");
+  fireEvent.click(screen.getByRole("radio", { name: "每周" }));
+  expect(
+    screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "累计总量" }));
+  expect(
+    screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
+  ).toBeTruthy();
 });
 
 it("接口调用分析面板展示指标、排行榜并优雅处理无权限状态", async () => {

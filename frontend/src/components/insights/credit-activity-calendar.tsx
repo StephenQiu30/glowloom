@@ -1,22 +1,7 @@
 "use client";
 
 import { useRef, useState, type CSSProperties, type ReactNode } from "react";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { Button } from "@/components/ui/button";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/components/ui/chart";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import "./credit-activity-calendar.css";
 
@@ -27,9 +12,9 @@ export type CreditCalendarMode = "daily" | "weekly" | "cumulative";
 export type CreditCalendarPoint = {
   day: string;
   value: bigint;
+  secondaryValue?: bigint;
   week: number;
   label?: string;
-  detail?: string;
 };
 
 type TipPos = {
@@ -123,114 +108,129 @@ export function CreditModeToggle({
   );
 }
 
+function computeCalendarSeries(days: CreditCalendarPoint[]) {
+  const weeklyTotals = new Map<
+    number,
+    { primary: bigint; secondary: bigint; start: string; end: string }
+  >();
+  let cumPrimary = BigInt(0);
+  let cumSecondary = BigInt(0);
+  const cumulativeByIndex: { primary: bigint; secondary: bigint }[] = [];
+
+  for (const d of days) {
+    const sec = d.secondaryValue ?? BigInt(0);
+    cumPrimary += d.value;
+    cumSecondary += sec;
+    cumulativeByIndex.push({ primary: cumPrimary, secondary: cumSecondary });
+
+    const cur = weeklyTotals.get(d.week);
+    if (cur) {
+      cur.primary += d.value;
+      cur.secondary += sec;
+      cur.end = d.day;
+    } else {
+      weeklyTotals.set(d.week, {
+        primary: d.value,
+        secondary: sec,
+        start: d.day,
+        end: d.day,
+      });
+    }
+  }
+  return { weeklyTotals, cumulativeByIndex, cumPrimary };
+}
+
 export function CreditActivityCalendar({
   year,
   days,
   mode,
-  valueLabel = "消耗积分",
   ariaLabel = "每日积分活动",
+  formatTooltip,
 }: {
   year: number;
   days: CreditCalendarPoint[];
   mode: CreditCalendarMode;
-  valueLabel?: string;
   ariaLabel?: string;
+  formatTooltip?: (ctx: {
+    mode: CreditCalendarMode;
+    day: CreditCalendarPoint;
+    value: bigint;
+    secondaryValue: bigint;
+    weekStart: string;
+    weekEnd: string;
+  }) => { title: string; detail: string };
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [selectedIndex, setSelectedIndex] = useState(
     Math.max(0, days.length - 1),
   );
   const [hovered, setHovered] = useState<{
-    point: CreditCalendarPoint;
+    index: number;
     pos: TipPos;
   } | null>(null);
 
-  if (mode === "weekly") {
-    const byWeek = new Map<number, { label: string; value: number }>();
-    for (const d of days) {
-      const existing = byWeek.get(d.week);
-      const num = Number(d.value);
-      if (existing) {
-        existing.value += num;
-      } else {
-        byWeek.set(d.week, {
-          label: formatCalendarDayShort(d.day),
-          value: num,
-        });
-      }
-    }
-    const rows = Array.from(byWeek.values());
-    const config = {
-      value: { label: valueLabel, color: "var(--chart-2)" },
-    } satisfies ChartConfig;
-    return (
-      <ChartContainer config={config} className="h-44 w-full">
-        <BarChart data={rows} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey="label"
-            tickLine={false}
-            axisLine={false}
-            minTickGap={28}
-          />
-          <YAxis hide />
-          <ChartTooltip content={<ChartTooltipContent />} />
-          <Bar dataKey="value" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
-        </BarChart>
-      </ChartContainer>
-    );
-  }
-
-  if (mode === "cumulative") {
-    const rows = days.reduce<{ label: string; cumulative: number }[]>(
-      (acc, d) => {
-        const prev = acc.at(-1)?.cumulative ?? 0;
-        acc.push({
-          label: formatCalendarDayShort(d.day),
-          cumulative: prev + Number(d.value),
-        });
-        return acc;
-      },
-      [],
-    );
-    const config = {
-      cumulative: { label: `累计${valueLabel}`, color: "var(--chart-2)" },
-    } satisfies ChartConfig;
-    return (
-      <ChartContainer config={config} className="h-44 w-full">
-        <AreaChart
-          data={rows}
-          margin={{ top: 8, right: 4, left: 4, bottom: 0 }}
-        >
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey="label"
-            tickLine={false}
-            axisLine={false}
-            minTickGap={32}
-          />
-          <YAxis hide />
-          <ChartTooltip content={<ChartTooltipContent />} />
-          <Area
-            type="monotone"
-            dataKey="cumulative"
-            stroke="var(--chart-2)"
-            fill="var(--chart-2)"
-            fillOpacity={0.18}
-            strokeWidth={2}
-          />
-        </AreaChart>
-      </ChartContainer>
-    );
-  }
-
   const { yearDays, totalWeeks, months, first, offset } =
     fullYearCalendarMeta(year);
+
+  const { weeklyTotals, cumulativeByIndex, cumPrimary } =
+    computeCalendarSeries(days);
+
   let peak = BigInt(0);
-  for (const d of days) {
-    if (d.value > peak) peak = d.value;
+  if (mode === "daily") {
+    for (const d of days) {
+      if (d.value > peak) peak = d.value;
+    }
+  } else if (mode === "weekly") {
+    for (const w of weeklyTotals.values()) {
+      if (w.primary > peak) peak = w.primary;
+    }
+  } else {
+    peak = cumPrimary;
   }
+
   const activeIndex = Math.min(selectedIndex, Math.max(0, days.length - 1));
+
+  const cellMetrics = (index: number) => {
+    const d = days[index];
+    const weekMeta = weeklyTotals.get(d.week) ?? {
+      primary: d.value,
+      secondary: d.secondaryValue ?? BigInt(0),
+      start: d.day,
+      end: d.day,
+    };
+    if (mode === "weekly") {
+      return {
+        displayValue: weekMeta.primary,
+        displaySecondary: weekMeta.secondary,
+        weekStart: weekMeta.start,
+        weekEnd: weekMeta.end,
+        level: levelFor(weekMeta.primary, peak),
+      };
+    }
+    if (mode === "cumulative") {
+      const cum = cumulativeByIndex[index] ?? {
+        primary: BigInt(0),
+        secondary: BigInt(0),
+      };
+      return {
+        displayValue: cum.primary,
+        displaySecondary: cum.secondary,
+        weekStart: weekMeta.start,
+        weekEnd: weekMeta.end,
+        level:
+          cum.primary <= BigInt(0)
+            ? 0
+            : Math.max(1, levelFor(cum.primary, peak)),
+      };
+    }
+    return {
+      displayValue: d.value,
+      displaySecondary: d.secondaryValue ?? BigInt(0),
+      weekStart: weekMeta.start,
+      weekEnd: weekMeta.end,
+      level: levelFor(d.value, peak),
+    };
+  };
 
   const showTip = (el: HTMLElement, index: number) => {
     const point = days[index];
@@ -238,10 +238,46 @@ export function CreditActivityCalendar({
     const row = (offset + index) % 7;
     setSelectedIndex(index);
     setHovered({
-      point,
+      index,
       pos: computeTipPos(el, wrapRef.current, row, point.week, totalWeeks),
     });
   };
+
+  const tooltipContent = (() => {
+    if (!hovered) return null;
+    const point = days[hovered.index];
+    if (!point) return null;
+    const m = cellMetrics(hovered.index);
+    if (formatTooltip) {
+      return formatTooltip({
+        mode,
+        day: point,
+        value: m.displayValue,
+        secondaryValue: m.displaySecondary,
+        weekStart: m.weekStart,
+        weekEnd: m.weekEnd,
+      });
+    }
+    if (mode === "weekly") {
+      return {
+        title: `${formatCalendarDayShort(m.weekStart)}–${formatCalendarDayShort(m.weekEnd)}`,
+        detail: `本周 ${m.displayValue.toLocaleString("zh-CN")} 积分`,
+      };
+    }
+    if (mode === "cumulative") {
+      return {
+        title: `截至 ${formatCalendarDayShort(point.day)}`,
+        detail: `累计 ${m.displayValue.toLocaleString("zh-CN")} 积分`,
+      };
+    }
+    return {
+      title: formatCalendarDayShort(point.day),
+      detail: `${m.displayValue.toLocaleString("zh-CN")} 积分`,
+    };
+  })();
+
+  const hoveredWeek =
+    hovered && mode === "weekly" ? days[hovered.index]?.week : undefined;
 
   return (
     <div
@@ -301,10 +337,10 @@ export function CreditActivityCalendar({
                   />
                 );
               }
-              const level = levelFor(d.value, peak);
-              const label =
+              const m = cellMetrics(i);
+              const ariaText =
                 d.label ??
-                `${formatCalendarDayShort(d.day)} · ${d.value.toLocaleString("zh-CN")} 积分`;
+                `${formatCalendarDayShort(d.day)} · ${m.displayValue.toLocaleString("zh-CN")} 积分`;
               return (
                 <Button
                   key={d.day}
@@ -313,9 +349,14 @@ export function CreditActivityCalendar({
                   type="button"
                   tabIndex={i === activeIndex ? 0 : -1}
                   data-index={i}
-                  data-level={level}
+                  data-level={m.level}
+                  data-week-hover={
+                    hoveredWeek !== undefined && hoveredWeek === d.week
+                      ? "true"
+                      : undefined
+                  }
                   className="credit-cal-cell h-auto w-full p-0"
-                  aria-label={label}
+                  aria-label={ariaText}
                   style={i === 0 ? { gridRowStart: offset + 1 } : undefined}
                   onFocus={(e) => showTip(e.currentTarget, i)}
                   onBlur={() => setHovered(null)}
@@ -334,7 +375,7 @@ export function CreditActivityCalendar({
           </div>
         </div>
       </div>
-      {hovered && (
+      {hovered && tooltipContent && (
         <div
           role="tooltip"
           className="credit-cal-tip"
@@ -342,13 +383,8 @@ export function CreditActivityCalendar({
           data-place={hovered.pos.place}
           style={{ left: `${hovered.pos.x}px`, top: `${hovered.pos.y}px` }}
         >
-          <div className="text-muted-foreground">
-            {formatCalendarDayShort(hovered.point.day)}
-          </div>
-          <div className="font-semibold">
-            {hovered.point.detail ??
-              `${hovered.point.value.toLocaleString("zh-CN")} 积分`}
-          </div>
+          <div className="text-muted-foreground">{tooltipContent.title}</div>
+          <div className="font-semibold">{tooltipContent.detail}</div>
         </div>
       )}
     </div>

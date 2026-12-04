@@ -10,6 +10,7 @@ import { CreditRecipientPicker } from "@/components/ai-service/credit-recipient-
 import {
   CreditActivityCalendar,
   CreditModeToggle,
+  formatCalendarDayShort,
   type CreditCalendarMode,
 } from "@/components/insights/credit-activity-calendar";
 import { Loading, Metric, Panel } from "@/components/insights/shared";
@@ -85,11 +86,6 @@ export function buildPlatformCreditCalendar(report: API.CreditHeatmapReport) {
     },
   );
   return { days, weeks, offset, peak };
-}
-
-function formatDayDetail(d: PlatformCreditDay) {
-  const inflow = d.purchased + d.granted;
-  return `消耗 ${d.spent.toLocaleString("zh-CN")} · 充值/入账 ${inflow.toLocaleString("zh-CN")} 积分`;
 }
 
 export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
@@ -235,12 +231,15 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
   if (!data) return toolbar;
 
   const { days } = buildPlatformCreditCalendar(data);
-  const points = days.map((d) => ({
-    day: d.day,
-    value: metric === "spent" ? d.spent : d.purchased + d.granted,
-    week: d.week,
-    detail: formatDayDetail(d),
-  }));
+  const points = days.map((d) => {
+    const inflow = d.purchased + d.granted;
+    return {
+      day: d.day,
+      value: metric === "spent" ? d.spent : inflow,
+      secondaryValue: metric === "spent" ? inflow : d.spent,
+      week: d.week,
+    };
+  });
 
   return (
     <div className="grid min-w-0 gap-4">
@@ -296,8 +295,34 @@ export function CreditsAnalyticsPanel({ actorID }: { actorID: string }) {
           year={data.year}
           days={points}
           mode={mode}
-          valueLabel={metric === "spent" ? "消耗积分" : "充值入账"}
           ariaLabel="全平台每日积分充值与消耗分布"
+          formatTooltip={({
+            mode: currentMode,
+            day,
+            value,
+            secondaryValue,
+            weekStart,
+            weekEnd,
+          }) => {
+            const spentVal = metric === "spent" ? value : secondaryValue;
+            const inflowVal = metric === "spent" ? secondaryValue : value;
+            if (currentMode === "weekly") {
+              return {
+                title: `${formatCalendarDayShort(weekStart)}–${formatCalendarDayShort(weekEnd)}`,
+                detail: `本周消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+              };
+            }
+            if (currentMode === "cumulative") {
+              return {
+                title: `截至 ${formatCalendarDayShort(day.day)}`,
+                detail: `累计消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+              };
+            }
+            return {
+              title: formatCalendarDayShort(day.day),
+              detail: `消耗 ${spentVal.toLocaleString("zh-CN")} · 充值/入账 ${inflowVal.toLocaleString("zh-CN")} 积分`,
+            };
+          }}
         />
       </Panel>
 

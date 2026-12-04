@@ -53,6 +53,11 @@
   pointer-events: none;
 }
 
+.credit-cal-cell[data-week-hover="true"] {
+  outline: 1.5px solid color-mix(in srgb, var(--ring) 70%, transparent);
+  outline-offset: 0.5px;
+}
+
 .credit-cal-cell:hover,
 .credit-cal-cell:focus-visible {
   outline: 1.5px solid var(--ring);
