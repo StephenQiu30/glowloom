@@ -1,0 +1,298 @@
+"use client";
+
+import { useRef, useState } from "react";
+import useSWR from "swr";
+import { ClipboardCheck, Coins, RefreshCw } from "lucide-react";
+import { HeaderNavigation } from "@/components/layout/header-navigation";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
+import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ContentState } from "@/components/layout/content-state";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { toast } from "@/components/feedback/notification";
+import { CreditFlow } from "./credit-flow";
+import { CreditGrants } from "./credit-grants";
+import { CreditsForm, ReconciliationForm } from "./admin-forms";
+import { AiServiceTable } from "./admin-table";
+import { AiServiceAction } from "./admin-action";
+import { mutationMessage } from "./mutation-message";
+import { loadAiServiceConfiguration } from "@/lib/ai-service-admin";
+import { getSessionGeneration, RequestError } from "@/lib/request";
+import type { RunMutation } from "./admin-fields";
+import { Loading, ReadState } from "@/components/insights/shared";
+
+const tabs = { flow: "积分流转", orders: "赠送单", reconcile: "对账" };
+type Action = "fund" | "reconcile";
+export function CreditManagement({ actorID }: { actorID: string }) {
+  const [accessLost, setAccessLost] = useState(false);
+  const [tab, setTab] = useState<keyof typeof tabs>("flow");
+  const [receipt, setReceipt] = useState<API.CreditGrantOrder>();
+  const [revision, refresh] = useState(0);
+  const [action, setAction] = useState<Action>();
+  const [attempt, setAttempt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const focusFallback = useRef<HTMLHeadingElement>(null);
+  const dirty = useRef(false),
+    submitting = useRef(false),
+    trigger = useRef<HTMLElement | null>(null);
+  const { data, error, mutate } = useSWR(
+    tab === "reconcile"
+      ? ["credit-reconciliation", actorID, getSessionGeneration(), revision]
+      : null,
+    () => loadAiServiceConfiguration(),
+  );
+  const denied =
+    error instanceof RequestError && [401, 403].includes(error.status);
+  if ((denied || accessLost) && (action || receipt)) {
+    setAction(undefined);
+    setReceipt(undefined);
+    setDiscard(false);
+  }
+  function checkAccess(error: unknown) {
+    if (error instanceof RequestError && [401, 403].includes(error.status))
+      setAccessLost(true);
+  }
+  function refreshBilling() {
+    setAccessLost(false);
+    refresh((r) => r + 1);
+  }
+  function open(next: Action, id = "") {
+    if (accessLost || denied) return;
+    trigger.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    dirty.current = false;
+    setAttempt(id);
+    setAction(next);
+  }
+  function close() {
+    dirty.current = false;
+    setAction(undefined);
+  }
+  const run: RunMutation = async (command, message, reload = true) => {
+    if (submitting.current) return false;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      await command();
+      if (message) toast.success(message);
+      if (reload) refresh((r) => r + 1);
+      return true;
+    } catch (cause) {
+      checkAccess(cause);
+      toast.error(mutationMessage(cause));
+      return false;
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  };
+  const submitAndClose: RunMutation = async (...args) => {
+    const ok = await run(...args);
+    if (ok) close();
+    return ok;
+  };
+  return (
+    <TooltipProvider>
+      <Tabs
+        className="admin-page"
+        value={tab}
+        onValueChange={(v) => setTab(v as keyof typeof tabs)}
+      >
+        <h1 className="sr-only" ref={focusFallback} tabIndex={-1}>
+          平台账务
+        </h1>
+        <HeaderNavigation label="账务管理" active={tab}>
+          <TabsList aria-label="账务管理">
+            {Object.entries(tabs).map(([id, label]) => (
+              <TabsTrigger value={id} key={id}>
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </HeaderNavigation>
+        <PageActionToolbar label="积分管理操作">
+          <AiServiceAction
+            label="刷新账务"
+            icon={RefreshCw}
+            disabled={busy}
+            onClick={refreshBilling}
+          />
+          {tab === "reconcile" ? (
+            <AiServiceAction
+              label="手动对账"
+              icon={ClipboardCheck}
+              disabled={busy || accessLost || !!error || !data}
+              onClick={() => open("reconcile")}
+            />
+          ) : (
+            <AiServiceAction
+              label="赠送积分"
+              icon={Coins}
+              disabled={busy || accessLost}
+              onClick={() => open("fund")}
+            />
+          )}
+        </PageActionToolbar>
+        {receipt && (
+          <Alert role="status">
+            <AlertTitle>
+              {receipt.recipient_label} 已到账{" "}
+              {receipt.credits.toLocaleString("zh-CN")} 积分
+            </AlertTitle>
+            <AlertDescription className="break-all">
+              发放单 {receipt.id} · 钱包流水 {receipt.event_id}
+            </AlertDescription>
+          </Alert>
+        )}
+        {accessLost ? (
+          <ReadState error="forbidden" retry={refreshBilling} />
+        ) : (
+          <>
+            <TabsContent value="flow">
+              <CreditFlow
+                onError={checkAccess}
+                actorID={actorID}
+                revision={revision}
+              />
+            </TabsContent>
+            <TabsContent value="orders" className="grid gap-4">
+              <CreditGrants
+                onError={checkAccess}
+                actorID={actorID}
+                revision={revision}
+                run={run}
+                busy={busy}
+              />
+            </TabsContent>
+            <TabsContent value="reconcile">
+              {error ? (
+                <ReadState
+                  error={denied ? "forbidden" : "unavailable"}
+                  retry={() => void mutate()}
+                />
+              ) : !data ? (
+                <Loading />
+              ) : (
+                <AiServiceTable
+                  label="待对账请求"
+                  columns={["原请求", "原尝试", "状态", "操作"]}
+                  empty="暂无待对账请求"
+                  rows={data.unknown.map((row) => ({
+                    id: row.attempt_id,
+                    label: row.request_id,
+                    terms: [row.attempt_id],
+                    cells: [
+                      row.request_id,
+                      row.attempt_id,
+                      "待核对",
+                      <AiServiceAction
+                        key="review"
+                        icon={ClipboardCheck}
+                        label="核对账单"
+                        onClick={() => open("reconcile", row.attempt_id)}
+                      />,
+                    ],
+                  }))}
+                />
+              )}
+            </TabsContent>
+          </>
+        )}
+        <Dialog
+          open={!!action}
+          onOpenChange={(v) => {
+            if (!v && !busy) {
+              if (dirty.current) setDiscard(true);
+              else close();
+            }
+          }}
+        >
+          <DialogContent
+            className="max-h-[90dvh] overflow-y-auto"
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              (trigger.current?.isConnected
+                ? trigger.current
+                : focusFallback.current
+              )?.focus();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {action === "fund" ? "赠送积分" : "供应商账单对账"}
+              </DialogTitle>
+              <DialogDescription>
+                {action === "fund"
+                  ? "确认后，通用积分将立即计入所选空间。"
+                  : "按原始请求和供应商凭据核对费用。"}
+              </DialogDescription>
+            </DialogHeader>
+            <div
+              onChangeCapture={() => {
+                dirty.current = true;
+              }}
+            >
+              {action === "fund" ? (
+                <CreditsForm
+                  onIssued={(order) => {
+                    setReceipt(order);
+                    close();
+                    refreshBilling();
+                  }}
+                  onRecipientChange={() => {
+                    dirty.current = true;
+                  }}
+                  busy={busy}
+                  run={run}
+                />
+              ) : data && !error ? (
+                <ReconciliationForm
+                  busy={busy}
+                  run={submitAndClose}
+                  unknown={data.unknown}
+                  initialAttempt={attempt}
+                />
+              ) : (
+                <ContentState title="暂时无法读取对账请求" />
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
+        <AlertDialog open={discard} onOpenChange={setDiscard}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>放弃当前修改？</AlertDialogTitle>
+              <AlertDialogDescription>
+                关闭后需要重新填写表单。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>继续填写</AlertDialogCancel>
+              <AlertDialogAction onClick={close}>放弃修改</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </Tabs>
+    </TooltipProvider>
+  );
+}

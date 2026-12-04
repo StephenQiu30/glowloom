@@ -31,18 +31,18 @@ type AgentBoundaryOptions struct {
 	Gateway                                               *aigateway.Runtime
 	SourceObjects                                         script.PrivateObjects
 	Origin, ServiceToken, BusinessToken, BusinessGRPCAddr string
-	Model                               agentapp.ModelCapability
-	ModelRecover                        agentapp.RecoverCapability
-	CanvasRuntime                       canvas.YjsCommandRuntime
-	CanvasNotify                        func(uuid.UUID)
-	MediaObjects                        media.ObjectReader
-	DocumentExtractor                   script.SourceExtractor
-	CreditOperationSagaEnabled          bool
+	Model                                                 agentapp.ModelCapability
+	ModelRecover                                          agentapp.RecoverCapability
+	CanvasRuntime                                         canvas.YjsCommandRuntime
+	CanvasNotify                                          func(uuid.UUID)
+	MediaObjects                                          media.ObjectReader
+	DocumentExtractor                                     script.SourceExtractor
+	CreditOperationSagaEnabled                            bool
 }
 
 // registerAgentBoundary installs the routes and returns the control delivery loop
 // when the Agent runtime is configured. The API role owns the loop's lifetime.
-func registerAgentBoundary(router *gin.Engine, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) (func(context.Context), error) {
+func registerAgentBoundary(ctx context.Context, router *gin.Engine, protected *gin.RouterGroup, database *gorm.DB, options AgentBoundaryOptions, logger *zap.Logger) (func(context.Context), error) {
 	configured := options.Origin != "" || options.ServiceToken != "" || options.BusinessToken != ""
 	if configured && (options.Origin == "" || len(options.ServiceToken) < 32 || len(options.BusinessToken) < 32 || options.ServiceToken == options.BusinessToken) {
 		return nil, fmt.Errorf("agent boundary requires origin and independent direction credentials")
@@ -88,7 +88,7 @@ func registerAgentBoundary(router *gin.Engine, protected *gin.RouterGroup, datab
 	var businessLis net.Listener
 	if options.BusinessGRPCAddr != "" && len(options.BusinessToken) >= 32 {
 		var err error
-		businessLis, err = net.Listen("tcp", options.BusinessGRPCAddr)
+		businessLis, err = (&net.ListenConfig{}).Listen(ctx, "tcp", options.BusinessGRPCAddr)
 		if err != nil {
 			return nil, fmt.Errorf("listen agent business grpc %s: %w", options.BusinessGRPCAddr, err)
 		}

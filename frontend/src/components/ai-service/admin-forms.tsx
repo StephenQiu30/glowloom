@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { previewCreditGrant } from "@/api/aiGateway";
 import { ClipboardCheck, Coins, ReceiptText } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -9,6 +10,7 @@ import {
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -1255,15 +1257,21 @@ function mediaConfig(
 export function CreditsForm({
   run,
   busy,
+  onRecipientChange,
+  onIssued,
 }: {
   run: RunMutation;
   busy: boolean;
+  onRecipientChange: () => void;
+  onIssued: (order: API.CreditGrantOrder) => void;
 }) {
+  const [repeat, setRepeat] = useState<API.CreditGrantPreview>();
   const [recipient, setRecipient] = useState<API.CreditRecipient>();
-  const attempt = useRef<{ payload: string; key: string } | null>(null);
+
   return (
     <form
       aria-label="赠送积分"
+      onChange={() => setRepeat(undefined)}
       onSubmit={(event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -1274,46 +1282,82 @@ export function CreditsForm({
           credits: num(data, "credits"),
           reason: text(data, "reason"),
         };
-        const payload = JSON.stringify(terms);
-        if (attempt.current?.payload !== payload)
-          attempt.current = { payload, key: crypto.randomUUID() };
-        const key = attempt.current.key;
         void run(
-          () => submitCreditGrant({ ...terms, key }),
-          "赠送积分已到账。",
-        ).then((ok) => {
-          if (ok) {
-            attempt.current = null;
-            form.reset();
-            setRecipient(undefined);
-          }
-        });
+          async () => {
+            const preview = repeat ?? (await previewCreditGrant(terms));
+            if (!repeat && preview.previous) {
+              setRepeat(preview);
+              return;
+            }
+            const order = await submitCreditGrant({
+              ...terms,
+              key: preview.key,
+            });
+            if (order.state !== "issued" || !order.event_id)
+              throw new Error("尚未确认到账，请在赠送单中核对原单。");
+            onIssued(order);
+          },
+          "",
+          false,
+        );
       }}
     >
-      <FieldGroup>
-        <FieldGroup className="grid sm:grid-cols-2">
-          <CreditRecipientPicker
-            value={recipient}
-            onSelect={setRecipient}
-            disabled={busy}
-          />
-          <InputField
-            label="赠送积分"
-            name="credits"
-            type="number"
-            min={1}
-            max={1000000000}
-            step={1}
+      <FieldSet disabled={busy}>
+        <FieldGroup>
+          <FieldGroup className="grid sm:grid-cols-2">
+            <CreditRecipientPicker
+              value={recipient}
+              onSelect={(value) => {
+                setRepeat(undefined);
+                setRecipient(value);
+                onRecipientChange();
+              }}
+              disabled={busy}
+            />
+            <InputField
+              label="赠送积分"
+              name="credits"
+              type="number"
+              min={1}
+              max={1000000000}
+              step={1}
+            />
+          </FieldGroup>
+          <InputField label="赠送原因" name="reason" maxLength={500} />
+          {repeat?.previous && (
+            <Alert>
+              <AlertTitle>已有相同发放记录</AlertTitle>
+              <AlertDescription className="break-all">
+                <p>
+                  {repeat.previous.recipient_label} 已到账{" "}
+                  {repeat.previous.credits} 积分 ·{" "}
+                  {new Date(repeat.previous.created_at).toLocaleString(
+                    "zh-CN",
+                    { timeZone: "Asia/Shanghai" },
+                  )}
+                </p>
+                <p>发放单 {repeat.previous.id}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (repeat.previous) onIssued(repeat.previous);
+                  }}
+                >
+                  查看原回执
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          <SubmitButton
+            busy={busy}
+            disabled={!recipient}
+            icon={Coins}
+            label={repeat ? "确认另发一笔" : "确认发放"}
           />
         </FieldGroup>
-        <InputField label="赠送原因" name="reason" maxLength={500} />
-        <SubmitButton
-          busy={busy}
-          disabled={!recipient}
-          icon={Coins}
-          label="确认发放"
-        />
-      </FieldGroup>
+      </FieldSet>
     </form>
   );
 }

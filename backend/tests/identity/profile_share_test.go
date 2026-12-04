@@ -6,9 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
-	"github.com/google/uuid"
 )
 
 func TestProfileShareOnlyReturnsCurrentPublicFields(t *testing.T) {

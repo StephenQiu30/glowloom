@@ -1,0 +1,133 @@
+package http
+
+import (
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+
+	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
+)
+
+func creditPeriod(c *gin.Context) (int, *uuid.UUID, error) {
+	days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
+	if err != nil {
+		return 0, nil, domain.ErrInvalid
+	}
+	if value, exists := c.GetQuery("scope_id"); exists {
+		id, err := uuid.Parse(value)
+		if err != nil || id == uuid.Nil {
+			return 0, nil, domain.ErrInvalid
+		}
+		return days, &id, nil
+	}
+	return days, nil, nil
+}
+
+// @Summary 平台积分余额与流转趋势
+// @ID getAdminCreditFlow
+// @Tags ai-gateway
+// @Produce json
+// @Param days query int false "近 7、30 或 90 个北京时间自然日"
+// @Param scope_id query string false "受款空间"
+// @Success 200 {object} pg.CreditFlowReport
+// @Router /api/ai/admin/credits/flow [get]
+func (h *Handler) creditFlow(c *gin.Context) {
+	days, scope, err := creditPeriod(c)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).CreditFlow(c.Request.Context(), days, scope)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// @Summary 按流转阶段查询积分流水
+// @ID listAdminCreditMovements
+// @Tags ai-gateway
+// @Produce json
+// @Param days query int false "近 7、30 或 90 个北京时间自然日"
+// @Param scope_id query string false "受款空间"
+// @Param kind query string false "流转阶段"
+// @Param limit query int false "每页记录数"
+// @Param as_of query string false "汇总截止时间，用于固定分页窗口"
+// @Param cursor query string false "下一页游标"
+// @Success 200 {object} pg.CreditMovementPage
+// @Router /api/ai/admin/credits/movements [get]
+func (h *Handler) creditMovements(c *gin.Context) {
+	days, scope, err := creditPeriod(c)
+	limit, e := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || e != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	var asOf time.Time
+	if raw := c.Query("as_of"); raw != "" {
+		asOf, err = time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			problem(c, domain.ErrInvalid)
+			return
+		}
+	}
+	out, err := h.store(identityhttp.Principal(c)).CreditMovements(c.Request.Context(), pg.MovementFilter{AsOf: asOf, Days: days, Scope: scope, Limit: limit, Kind: c.Query("kind"), Cursor: c.Query("cursor")})
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// @Summary 查询积分发放单
+// @ID listAdminCreditOrders
+// @Tags ai-gateway
+// @Produce json
+// @Param state query string false "发放单状态"
+// @Param q query string false "空间、单号或业务凭据"
+// @Param page query int false "页码"
+// @Param limit query int false "每页数量"
+// @Success 200 {object} pg.CreditOrderPage
+// @Router /api/ai/admin/credits/orders [get]
+func (h *Handler) creditOrders(c *gin.Context) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, e := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if err != nil || e != nil {
+		problem(c, domain.ErrInvalid)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).CreditOrders(c.Request.Context(), c.Query("state"), c.Query("q"), page, limit)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// @Summary 核对相同发放的最近回执并准备业务凭据
+// @ID previewCreditGrant
+// @Tags ai-gateway
+// @Accept json
+// @Produce json
+// @Param input body pg.CreditGrantTerms true "受款空间、积分与原因"
+// @Success 200 {object} pg.CreditGrantPreview
+// @Router /api/ai/admin/credits/preview [post]
+func (h *Handler) previewCreditGrant(c *gin.Context) {
+	var in pg.CreditGrantTerms
+	if err := bindOnboarding(c, 4096, &in); err != nil {
+		problem(c, err)
+		return
+	}
+	out, err := h.store(identityhttp.Principal(c)).PreviewCreditGrant(c.Request.Context(), in)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}

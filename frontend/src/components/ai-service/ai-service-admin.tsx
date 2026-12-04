@@ -3,10 +3,7 @@
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { ModelPrice } from "./model-sale";
 import { AdminHeading } from "@/components/governance/admin-layout";
-import {
-  HeaderLinks,
-  HeaderNavigation,
-} from "@/components/layout/header-navigation";
+import { HeaderLinks } from "@/components/layout/header-navigation";
 import { toast } from "@/components/feedback/notification";
 import { getSessionGeneration, RequestError } from "@/lib/request";
 import useSWR from "swr";
@@ -15,23 +12,22 @@ import { ArkVideoEstimate } from "./ark-video-estimate";
 import { ChannelCatalog } from "./channel-catalog";
 import { ModelCatalog } from "./model-catalog";
 import { SupplierCatalog } from "./supplier-catalog";
-import { CreditGrants } from "./credit-grants";
+
 import { deleteAiRoutes } from "@/api/aiGateway";
-import { AiServiceTable } from "./admin-table";
+
 import {
   ModelOnboardingDialog,
   type ModelOnboarding,
 } from "./model-onboarding";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-import { useCallback, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import {
   ArrowLeft,
   Layers,
   Plus,
   RefreshCw,
   ClipboardCheck,
-  Coins,
 } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
 import { ContentState } from "@/components/layout/content-state";
@@ -54,49 +50,24 @@ import { ItemContent, ItemDescription } from "@/components/ui/item";
 
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { TabsContent, TabsTrigger, Tabs, TabsList } from "@/components/ui/tabs";
 
 import {
   loadAiServiceConfiguration,
   type AiServiceConfiguration,
 } from "@/lib/ai-service-admin";
 import type { RunMutation } from "./admin-fields";
-import { CreditsForm, ReconciliationForm, protocolLabels } from "./admin-forms";
+import { protocolLabels } from "./admin-forms";
 import { OnboardingPanel, onboardingState } from "./onboarding-verification";
 import { modeLabel } from "./media-fields";
 
-const operationErrors = new Map([
-  ["invalid_request_error", "请检查配置"],
-  ["ai_invalid", "请核对模型协议、输入输出上限、计量规格和渠道配置。"],
-  ["permission_error", "当前账号无权执行此操作"],
-  ["idempotency_conflict", "数据已更新，请刷新后重试"],
-  ["insufficient_credits", "可用积分不足"],
-  [
-    "model_grant_pending",
-    "账号鉴权通过，尚缺此型号的授权证据。可在单型号配置中确认生成试跑。",
-  ],
-  ["provider_key_rejected", "供应商未接受 API Key，请核对后重试"],
-  ["provider_key_scope", "API Key 缺少只读接口权限"],
-  ["provider_key_check_unsupported", "该地址不支持只读鉴权，可选择生成试跑"],
-  ["trial_confirmation_required", "请先确认试跑费用"],
-  ["budget_exceeded", "超出预算上限，请核对后重试"],
-  ["model_unavailable", "接入服务暂时不可用"],
-  ["ai_result_unknown", "提交结果待确认，请核对原记录"],
-  ["request_unconfirmed", "提交结果待确认，请核对原记录"],
-]);
-
-const billingTabs = [
-  ["credit-grants", "赠送单"],
-  ["credits", "对账"],
-] as const;
+import { mutationMessage } from "./mutation-message";
+import { CreditManagement } from "./credit-management";
 type Entry = "models" | "providers" | "suppliers" | "billing";
-type BillingTab = (typeof billingTabs)[number][0];
 const serviceLinks = [
   ["models", "/admin/models", "已接入模型"],
   ["providers", "/admin/providers", "接入渠道"],
@@ -123,6 +94,10 @@ export function AiServiceAdmin({
         description="此页面仅向平台管理员开放。"
       />
     );
+  if (entry === "billing")
+    return (
+      <CreditManagement key={session.session_id} actorID={session.actor.id} />
+    );
   return (
     <AiServiceConfigurationPage
       key={`${session.actor.id}:${entry}:${entityID ?? ""}:${initialProvider ?? ""}:${channelView ?? ""}`}
@@ -143,7 +118,7 @@ function AiServiceConfigurationPage({
   channelView,
 }: {
   actorID: string;
-  entry: Entry;
+  entry: Exclude<Entry, "billing">;
   entityID?: string;
   initialProvider?: string;
   channelView?: string;
@@ -168,8 +143,6 @@ function AiServiceConfigurationPage({
   const accessDenied =
     readError instanceof RequestError && [401, 403].includes(readError.status);
   const configuration = accessDenied ? undefined : cachedConfiguration;
-  const [tab, setTab] = useState<BillingTab>("credit-grants");
-  const [billingAction, setBillingAction] = useState<"fund" | "reconcile">();
   const [setup, setSetup] = useState<ModelOnboarding>();
   const [discard, setDiscard] = useState<() => void>();
   const [candidate, setCandidate] = useState<string>();
@@ -199,15 +172,7 @@ function AiServiceConfigurationPage({
       if (reload) refresh();
       return true;
     } catch (cause) {
-      const fallback = "保存失败，请重试";
-      const message =
-        cause instanceof RequestError
-          ? (operationErrors.get(cause.code) ?? fallback)
-          : cause instanceof Error &&
-              cause.name === "Error" &&
-              !cause.message.startsWith("Request failed")
-            ? cause.message || fallback
-            : fallback;
+      const message = mutationMessage(cause);
       setError(message);
       toast.error(message, { id: feedbackID });
       return false;
@@ -222,13 +187,9 @@ function AiServiceConfigurationPage({
     refresh();
   }
 
-  const [selectedAttempt, setSelectedAttempt] = useState("");
-
-  function go(next: BillingTab = tab) {
+  function go() {
     dirty.current = false;
-    setTab(next);
     setCandidate(undefined);
-    setBillingAction(undefined);
     setSetup(undefined);
     setInDetail(false);
     setError("");
@@ -248,8 +209,8 @@ function AiServiceConfigurationPage({
     action();
   }
 
-  function requestNavigation(next: BillingTab = tab) {
-    requestChange(() => go(next));
+  function requestNavigation() {
+    requestChange(go);
   }
 
   function openSetup(next: ModelOnboarding) {
@@ -258,7 +219,7 @@ function AiServiceConfigurationPage({
       trigger instanceof HTMLElement && trigger !== document.body
         ? trigger
         : null;
-    go(tab);
+    go();
     setSetup(next);
   }
 
@@ -276,15 +237,7 @@ function AiServiceConfigurationPage({
     requestAnimationFrame(() => heading.current?.focus());
   }
 
-  function openBilling(action: "fund" | "reconcile", attempt = "") {
-    go(action === "fund" ? "credit-grants" : "credits");
-    setSelectedAttempt(attempt);
-    setBillingAction(action);
-    requestAnimationFrame(() => heading.current?.focus());
-  }
-  const title = entry === "billing" ? "平台账务" : "AI 服务";
-  const showListing = !inDetail && !billingAction && !candidate;
-
+  const showListing = !inDetail && !candidate;
   const toolbarActions = showListing && (
     <>
       <AiServiceAction
@@ -305,63 +258,27 @@ function AiServiceConfigurationPage({
           onClick={startModel}
         />
       )}
-      {entry === "billing" && tab === "credit-grants" && (
-        <AiServiceAction
-          icon={Coins}
-          label="赠送积分"
-          disabled={busy}
-          onClick={() => openBilling("fund")}
-        />
-      )}
-      {entry === "billing" && tab === "credits" && (
-        <AiServiceAction
-          icon={ClipboardCheck}
-          label="手动对账"
-          disabled={busy}
-          onClick={() => openBilling("reconcile")}
-        />
-      )}
     </>
   );
 
-  const wrapContent = (body: ReactNode) =>
-    entry === "billing" ? (
-      <TabsContent value={tab} className="min-w-0">
-        {body}
-      </TabsContent>
-    ) : (
-      <div className="min-w-0">{body}</div>
-    );
   const content = (
     <>
       <div
         ref={heading}
         tabIndex={-1}
-        aria-label={title}
+        aria-label="AI 服务"
         role="group"
         className="sr-only"
       />
-      {entry === "billing" ? (
-        <HeaderNavigation label="账务管理" active={tab}>
-          <TabsList aria-label="账务管理">
-            {billingTabs.map(([value, label]) => (
-              <TabsTrigger key={value} value={value}>
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </HeaderNavigation>
-      ) : (
-        <HeaderLinks
-          label="AI 服务管理"
-          active={entry}
-          links={serviceLinks.map(([id, href, label]) => ({
-            id,
-            href,
-            label,
-          }))}
-        />
-      )}
+      <HeaderLinks
+        label="AI 服务管理"
+        active={entry}
+        links={serviceLinks.map(([id, href, label]) => ({
+          id,
+          href,
+          label,
+        }))}
+      />
       {readError && configuration && (
         <FeedbackToast message="AI 服务刷新失败" />
       )}
@@ -388,9 +305,9 @@ function AiServiceConfigurationPage({
           loadingLayout="table"
         />
       )}
-      {configuration &&
-        wrapContent(
-          inDetail && entityID ? (
+      {configuration && (
+        <div className="min-w-0">
+          {inDetail && entityID ? (
             <ProviderDetail
               id={entityID}
               configuration={configuration}
@@ -406,7 +323,7 @@ function AiServiceConfigurationPage({
               run={run}
               busy={busy}
               refreshConfiguration={refresh}
-              back={() => go(tab)}
+              back={() => go()}
               retryRoute={startRoute}
             />
           ) : entry === "models" ? (
@@ -429,7 +346,7 @@ function AiServiceConfigurationPage({
               busy={busy}
               run={run}
             />
-          ) : entry === "suppliers" ? (
+          ) : (
             <SupplierCatalog
               configuration={configuration}
               scope={defaultScope}
@@ -438,94 +355,21 @@ function AiServiceConfigurationPage({
                 openSetup({ providerID: preset.adapter, presetKey: preset.key })
               }
             />
-          ) : billingAction === "fund" || billingAction === "reconcile" ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  {billingAction === "fund" ? "赠送积分" : "供应商账单对账"}
-                </CardTitle>
-                <CardAction>
-                  <AiServiceAction
-                    label="返回列表"
-                    icon={ArrowLeft}
-                    disabled={busy}
-                    onClick={() => requestNavigation(tab)}
-                  />
-                </CardAction>
-              </CardHeader>
-              <CardContent>
-                {billingAction === "fund" ? (
-                  <CreditsForm run={run} busy={busy} />
-                ) : (
-                  <ReconciliationForm
-                    run={run}
-                    busy={busy}
-                    unknown={configuration.unknown}
-                    initialAttempt={selectedAttempt}
-                  />
-                )}
-              </CardContent>
-            </Card>
-          ) : tab === "credit-grants" ? (
-            <CreditGrants
-              actorID={actorID}
-              orders={configuration.credit_grants ?? []}
-              busy={busy}
-              run={run}
-              toolbarActions={toolbarActions}
-            />
-          ) : (
-            <AiServiceTable
-              toolbarActions={toolbarActions}
-              label="待对账请求"
-              columns={["原请求", "原尝试", "状态", "操作"]}
-              empty="暂无待对账请求"
-              rows={configuration.unknown.map((row) => ({
-                id: row.attempt_id,
-                label: row.request_id,
-                terms: [row.attempt_id],
-                cells: [
-                  row.request_id,
-                  row.attempt_id,
-                  "待核对",
-                  <AiServiceAction
-                    key="reconcile"
-                    label="核对账单"
-                    icon={ClipboardCheck}
-                    onClick={() => openBilling("reconcile", row.attempt_id)}
-                  />,
-                ],
-              }))}
-            />
-          ),
-        )}
+          )}
+        </div>
+      )}
     </>
   );
 
   return (
     <TooltipProvider>
-      <div
-        className="admin-page"
-        onChangeCapture={() => {
-          if (billingAction) dirty.current = true;
-        }}
-      >
+      <div className="admin-page">
         {inDetail ? (
           <AdminHeading title="供应商路由详情" />
         ) : (
-          <h1 className="sr-only">{title}</h1>
+          <h1 className="sr-only">AI 服务</h1>
         )}
-        {entry === "billing" ? (
-          <Tabs
-            value={tab}
-            onValueChange={(value) => requestNavigation(value as BillingTab)}
-            className="admin-page"
-          >
-            {content}
-          </Tabs>
-        ) : (
-          <div className="admin-page">{content}</div>
-        )}
+        <div className="admin-page">{content}</div>
         {configuration && setup && (
           <ModelOnboardingDialog
             setup={setup}
@@ -545,7 +389,7 @@ function AiServiceConfigurationPage({
               dirty.current = value;
             }}
             onChangeRequest={requestChange}
-            onClose={() => requestNavigation(tab)}
+            onClose={() => requestNavigation()}
             restoreFocus={() => {
               const trigger = setupTrigger.current;
               (trigger?.isConnected ? trigger : heading.current)?.focus();

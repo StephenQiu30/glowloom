@@ -51,7 +51,7 @@ func TestBusinessServerAuthAndListProjectSkills(t *testing.T) {
 		},
 	}
 
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := agentgrpc.NewServer(store, token)
 	go func() { _ = srv.Serve(lis) }()
@@ -150,7 +150,7 @@ func TestBusinessServerDispatchControlPlane(t *testing.T) {
 		},
 	}
 
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := agentgrpc.NewServer(&stubSkillCatalog{}, token, agentgrpc.WithDispatchControlPlane(dispatchCtrl))
 	go func() { _ = srv.Serve(lis) }()

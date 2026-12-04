@@ -94,12 +94,72 @@ export async function withdrawAiCreditGrant(
   );
 }
 
+/** 平台积分余额与流转趋势 GET /api/ai/admin/credits/flow */
+export async function getAdminCreditFlow(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAdminCreditFlowParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditFlowReport>("/api/ai/admin/credits/flow", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** 发放赠送积分 POST /api/ai/admin/credits/issue */
 export async function issueAiCreditGrant(
   body: API.CreditGrantInput,
   options?: RequestOptions,
 ) {
   return request<API.CreditGrantOrder>("/api/ai/admin/credits/issue", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
+/** 按流转阶段查询积分流水 GET /api/ai/admin/credits/movements */
+export async function listAdminCreditMovements(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAdminCreditMovementsParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditMovementPage>("/api/ai/admin/credits/movements", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 查询积分发放单 GET /api/ai/admin/credits/orders */
+export async function listAdminCreditOrders(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.listAdminCreditOrdersParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditOrderPage>("/api/ai/admin/credits/orders", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
+/** 核对相同发放的最近回执并准备业务凭据 POST /api/ai/admin/credits/preview */
+export async function previewCreditGrant(
+  body: API.CreditGrantTerms,
+  options?: RequestOptions,
+) {
+  return request<API.CreditGrantPreview>("/api/ai/admin/credits/preview", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

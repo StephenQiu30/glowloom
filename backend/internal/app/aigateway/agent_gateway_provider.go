@@ -407,11 +407,12 @@ func extractCanonicalMessages(protocol string, fields map[string]json.RawMessage
 					})
 				default:
 					text := extractPlainText(item["content"])
-					if role == "system" || role == "developer" {
+					switch role {
+					case "system", "developer":
 						if text != "" {
 							systemParts = append(systemParts, text)
 						}
-					} else if role == "user" || role == "assistant" {
+					case "user", "assistant":
 						messages = append(messages, map[string]any{"role": role, "content": text})
 					}
 				}
@@ -762,9 +763,10 @@ func buildStreamTerminalEvents(protocol, streamID, upstreamModel, finishReason s
 	switch protocol {
 	case "chat":
 		finish := "stop"
-		if finishReason == "length" {
+		switch finishReason {
+		case "length":
 			finish = "length"
-		} else if finishReason == "tool-calls" || finishReason == "tool_calls" {
+		case "tool-calls", "tool_calls":
 			finish = "tool_calls"
 		}
 		finalChunk, _ := json.Marshal(map[string]any{

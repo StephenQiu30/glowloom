@@ -361,6 +361,57 @@ installDevelopmentTransport({
       "/tests/browser/pool-sale.html",
     ].includes(path),
   request: async (url, options) => {
+    if (showCreditReview) {
+      if (url.endsWith("/credits/flow"))
+        return {
+          as_of: creditOrder.created_at,
+          finance: true,
+          available: "40",
+          held: "5",
+          purchased: "1.25",
+          purchase_entries: 1,
+          days: [
+            {
+              day: "2026-11-26",
+              promotional: "0",
+              other: "5",
+              frozen: "0",
+              spent: "0",
+              released: "0",
+              purchased: "1.25",
+            },
+            {
+              day: "2026-11-27",
+              promotional: "25",
+              other: "0",
+              frozen: "8",
+              spent: "2",
+              released: "1",
+              purchased: "0",
+            },
+          ],
+        };
+      if (url.endsWith("/credits/movements"))
+        return {
+          items: [
+            {
+              id: candidate.id,
+              created_at: creditOrder.created_at,
+              scope_id: creditOrder.scope_id,
+              recipient: creditOrder.recipient_label,
+              kind: "purchase",
+              amount: "1.25",
+              lot_id: creditOrder.id,
+            },
+          ],
+        };
+      if (url.endsWith("/credits/orders"))
+        return {
+          items: [creditOrder],
+          total: 1,
+          states: [{ state: creditOrder.state, count: 1 }],
+        };
+    }
     if (showManagement) {
       const sale = `/api/ai/admin/models/${managementModel.id}/price`;
       if (url === `${sale}/preview`) return { credits: 1 };

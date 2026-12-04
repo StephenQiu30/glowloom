@@ -19,6 +19,7 @@ type ShareProfileFields struct {
 	AvatarAssetID *uuid.UUID
 }
 
+// PublicProfile contains the current fields a visitor may see.
 type PublicProfile struct {
 	DisplayName string `json:"display_name" binding:"required"`
 	Bio         string `json:"bio"`
@@ -32,15 +33,18 @@ type ProfileShares struct {
 	avatar func(context.Context, uuid.UUID, uuid.UUID) (string, error)
 }
 
+// NewProfileShares binds signed links to the active profile and its current avatar.
 func NewProfileShares(signer EventSigner, read func(context.Context, uuid.UUID) (ShareProfileFields, error), avatar func(context.Context, uuid.UUID, uuid.UUID) (string, error)) *ProfileShares {
 	return &ProfileShares{signer: signer, read: read, avatar: avatar}
 }
 
+// Token returns the share token for an owner.
 func (s *ProfileShares) Token(owner uuid.UUID) string {
 	proof := s.signer.Digest("public-profile-share-v1", owner, "")
 	return base64.RawURLEncoding.EncodeToString(append(owner[:], proof...))
 }
 
+// Resolve reads the public fields after verifying the token.
 func (s *ProfileShares) Resolve(ctx context.Context, token string) (PublicProfile, error) {
 	if len(token) != base64.RawURLEncoding.EncodedLen(16+sha256.Size) {
 		return PublicProfile{}, domain.ErrUserNotFound

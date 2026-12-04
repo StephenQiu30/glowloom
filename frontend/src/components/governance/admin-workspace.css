@@ -7,8 +7,7 @@
   padding: calc(var(--spacing) * 2) var(--layout-content-x)
     var(--layout-content-y);
   width: 100%;
-  max-width: 92rem;
-  margin-inline: auto;
+
   font-size: var(--ui-text-body);
   line-height: var(--ui-leading-body);
 }

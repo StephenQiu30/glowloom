@@ -9,6 +9,7 @@ import { promptByRole } from '../src/infrastructure/observability/langfuse.servi
 import { PipelineRegistry } from '../src/modules/orchestration/pipelines/pipeline-engine.service.js';
 
 import { expect, it } from '@jest/globals';
+import { workflowBundle } from './fixtures/workflow-bundle.js';
 
 const exec = promisify(execFile);
 const dsn = process.env.GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN;
@@ -100,7 +101,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
     async function runWorker(phase: string) {
       const { stdout } = await exec(
         process.execPath,
-        [worker, phase, oldRunId, newRunId, root],
+        [worker, phase, oldRunId, newRunId, root, workflowBundle.codePath],
         {
           cwd: root,
           timeout: 30_000,
@@ -117,7 +118,7 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
       await publish('v1');
       const before = await runWorker('start');
       expect(before.deployedVersion).toBe('v1');
-      expect(before.output.status).toBe('suspended');
+      expect(before.output.status).toBe('RUNNING');
       expect(before.executions).toMatchObject([
         { stage: 'prepare-v1', rolePrompt: 'production v1' },
       ]);
@@ -127,17 +128,10 @@ it('rejects missing roots, duplicate workflow IDs, and unknown Skill references'
       expect(after.pid).not.toBe(before.pid);
       expect(after.deployedVersion).toBe('v2');
       expect(after.output.old).toMatchObject({
-        status: 'success',
-        result: {
-          status: 'completed',
-          approvals: { 'gate-v1': 'approve-v1' },
-          completedStages: [
-            { stageId: 'prepare-v1' },
-            { stageId: 'publish-v1' },
-          ],
-        },
+        status: 'completed',
+        results: [{ nodeId: 'prepare-v1' }, { nodeId: 'publish-v1' }],
       });
-      expect(after.output.fresh.status).toBe('suspended');
+      expect(after.output.fresh).toBe('RUNNING');
       expect(after.executions).toEqual([
         {
           stage: 'publish-v1',

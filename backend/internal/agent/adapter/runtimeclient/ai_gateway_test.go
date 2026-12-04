@@ -20,15 +20,15 @@ import (
 
 type aiGatewayStub struct {
 	agentpb.UnimplementedAiRuntimeGatewayServer
-	token          string
-	generateResp   *agentpb.GatewayTextResponse
-	generateErr    error
-	streamFrames   []*agentpb.GatewayStreamFrame
-	streamErr      error
-	embeddingResp  *agentpb.GatewayEmbeddingResponse
-	embeddingErr   error
-	lastTextReq    *agentpb.GatewayTextRequest
-	lastEmbedReq   *agentpb.GatewayEmbeddingRequest
+	token         string
+	generateResp  *agentpb.GatewayTextResponse
+	generateErr   error
+	streamFrames  []*agentpb.GatewayStreamFrame
+	streamErr     error
+	embeddingResp *agentpb.GatewayEmbeddingResponse
+	embeddingErr  error
+	lastTextReq   *agentpb.GatewayTextRequest
+	lastEmbedReq  *agentpb.GatewayEmbeddingRequest
 }
 
 func (s *aiGatewayStub) checkAuth(ctx context.Context) error {
@@ -82,7 +82,7 @@ func (s *aiGatewayStub) GenerateEmbedding(ctx context.Context, req *agentpb.Gate
 
 func startGatewayStubServer(t *testing.T, stub *aiGatewayStub) *GatewayClient {
 	t.Helper()
-	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := grpc.NewServer()
 	agentpb.RegisterAiRuntimeGatewayServer(srv, stub)

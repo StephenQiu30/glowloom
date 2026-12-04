@@ -5,21 +5,25 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
-	"github.com/gin-gonic/gin"
 )
 
+// ProfileShareHandler issues owner links and resolves public profile information.
 type ProfileShareHandler struct {
 	shares *application.ProfileShares
 	origin string
 }
 
+// NewProfileShareHandler uses the configured public origin for absolute share links.
 func NewProfileShareHandler(shares *application.ProfileShares, origin string) *ProfileShareHandler {
 	return &ProfileShareHandler{shares: shares, origin: strings.TrimRight(origin, "/")}
 }
 
+// ProfileShareLink contains the URL an owner can copy or encode as a QR code.
 type ProfileShareLink struct {
 	URL string `json:"url" binding:"required"`
 }

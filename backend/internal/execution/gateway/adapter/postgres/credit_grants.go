@@ -2,6 +2,8 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
@@ -34,6 +36,49 @@ func readCreditGrant(tx *gorm.DB, clause string, key any) (domain.CreditGrantOrd
 		return order, domain.ErrInvalid
 	}
 	return order, nil
+}
+
+// CreditGrantTerms describes a proposed issue before an idempotency reference is assigned.
+type CreditGrantTerms struct {
+	ScopeID uuid.UUID `json:"scope_id" binding:"required"`
+	Credits int64     `json:"credits" binding:"required"`
+	Reason  string    `json:"reason" binding:"required"`
+}
+
+// CreditGrantPreview carries the prior matching receipt and the reference for one additional issue.
+type CreditGrantPreview struct {
+	Key      string                   `json:"key" binding:"required"`
+	Previous *domain.CreditGrantOrder `json:"previous,omitempty"`
+}
+
+// PreviewCreditGrant recovers committed work and gives concurrent retries the same next reference.
+func (s *Store) PreviewCreditGrant(ctx context.Context, terms CreditGrantTerms) (CreditGrantPreview, error) {
+	var out CreditGrantPreview
+	in, err := (domain.CreditGrantInput{ScopeID: terms.ScopeID, Credits: terms.Credits, Reason: terms.Reason, Key: "preview"}).Normalize()
+	if err != nil {
+		return out, err
+	}
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.check(ctx, tx, in.ScopeID, uuid.Nil, true); err != nil {
+			return err
+		}
+		var prior domain.CreditGrantOrder
+		r := tx.Raw(creditGrantSelect+` WHERE o.proposer_id=? AND o.scope_id=? AND o.credits=? AND o.reason=? AND outcome.state='issued'
+       ORDER BY outcome.decided_at DESC,o.id DESC LIMIT 1`, s.actor.ID, in.ScopeID, in.Credits, in.Reason).Scan(&prior)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected != 0 {
+			out.Previous = &prior
+		}
+		identity, err := json.Marshal([]any{"credit-grant-v1", s.actor.ID, in.ScopeID, in.Credits, in.Reason, prior.ID})
+		if err != nil {
+			return err
+		}
+		out.Key = uuid.NewHash(sha256.New(), uuid.NameSpaceOID, identity, 8).String()
+		return nil
+	})
+	return out, err
 }
 
 // SubmitCreditGrant records a grant and posts its wallet receipt in the same transaction.
@@ -217,4 +262,56 @@ func (s *Store) CreditRecipients(ctx context.Context, search string) ([]CreditRe
 		 ORDER BY (s.owner_user_id IS NOT DISTINCT FROM ?::uuid) DESC,label,s.id LIMIT 30`, search, s.actor.ID).Scan(&rows).Error
 	})
 	return rows, err
+}
+
+// CreditOrderCount counts orders in one lifecycle state before pagination.
+type CreditOrderCount struct {
+	State string `json:"state" binding:"required"`
+	Count int64  `json:"count" binding:"required"`
+}
+
+// CreditOrderPage is filtered before pagination, including historical orders.
+type CreditOrderPage struct {
+	Items  []domain.CreditGrantOrder `json:"items" binding:"required"`
+	Total  int64                     `json:"total" binding:"required"`
+	States []CreditOrderCount        `json:"states" binding:"required"`
+}
+
+// CreditOrders searches all orders after verifying the platform operator.
+func (s *Store) CreditOrders(ctx context.Context, state, search string, page, limit int) (CreditOrderPage, error) {
+	out := CreditOrderPage{Items: []domain.CreditGrantOrder{}, States: []CreditOrderCount{}}
+	switch state {
+	case "", "pending", "issued", "withdrawn", "rejected":
+	default:
+		return out, domain.ErrInvalid
+	}
+	search = strings.TrimSpace(search)
+	if page < 1 || page > 1000000 || limit < 1 || limit > 100 || utf8.RuneCountInString(search) > 120 {
+		return out, domain.ErrInvalid
+	}
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {
+			return err
+		}
+		q := " FROM (" + creditGrantSelect + ") orders WHERE true"
+		var args []any
+		if search != "" {
+			q += " AND strpos(lower(concat_ws(' ',id,scope_id,recipient_label,key,event_id)),lower(?))>0"
+			args = append(args, search)
+		}
+		if err := tx.Raw("SELECT state,count(*) AS count"+q+" GROUP BY state ORDER BY state", args...).Scan(&out.States).Error; err != nil {
+			return err
+		}
+		for _, group := range out.States {
+			if state == "" || group.State == state {
+				out.Total += group.Count
+			}
+		}
+		if state != "" {
+			q += " AND state=?"
+			args = append(args, state)
+		}
+		return tx.Raw("SELECT *"+q+" ORDER BY (state='pending') DESC,created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...).Scan(&out.Items).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	return out, err
 }

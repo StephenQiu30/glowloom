@@ -1125,7 +1125,7 @@ async function forward(request: Request, resource: string, requestID?: string) {
     },
     {
       pattern:
-        "ai/admin/(models|routes|routes/delete|credits/issue|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
+        "ai/admin/(models|routes|routes/delete|credits/issue|credits/preview|reconciliations|ark-video-estimate|onboarding|onboarding/preset|supplier-accounts/onboard)",
       methods: ["POST"],
       query: [],
     },
@@ -1143,6 +1143,21 @@ async function forward(request: Request, resource: string, requestID?: string) {
       pattern: `ai/admin/(models|routes)/${identityUUID}/price`,
       methods: ["PUT"],
       query: [],
+    },
+    {
+      pattern: "ai/admin/credits/flow",
+      methods: ["GET"],
+      query: ["days", "scope_id"],
+    },
+    {
+      pattern: "ai/admin/credits/movements",
+      methods: ["GET"],
+      query: ["days", "scope_id", "as_of", "kind", "cursor", "limit"],
+    },
+    {
+      pattern: "ai/admin/credits/orders",
+      methods: ["GET"],
+      query: ["state", "q", "page", "limit"],
     },
     { pattern: "ai/admin/credits/recipients", methods: ["GET"], query: ["q"] },
     {

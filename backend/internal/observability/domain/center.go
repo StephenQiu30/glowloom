@@ -184,6 +184,7 @@ type CenterBucket struct {
 	Events  int64     `json:"events" binding:"required"`
 }
 
+// CenterAnalysis summarizes events matching the full investigation window.
 type CenterAnalysis struct {
 	IntervalSeconds int            `json:"interval_seconds" binding:"required"`
 	Buckets         []CenterBucket `json:"buckets" binding:"required"`

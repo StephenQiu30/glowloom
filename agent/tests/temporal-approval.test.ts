@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
-import { bundleWorkflowCode, Worker } from '@temporalio/worker';
+import { Worker } from '@temporalio/worker';
 import {
   temporalWorkflowId,
   type TemporalRunActivities,
@@ -11,6 +10,7 @@ import { connectTemporalRuns } from '../src/modules/orchestration/temporal/tempo
 import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
 
 import { retryAssertion } from './test-mocks.js';
+import { workflowBundle } from './fixtures/workflow-bundle.js';
 
 const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
 const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
@@ -20,17 +20,11 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
   () => {
     let connection: Connection;
     let client: Client;
-    let bundle: { code: string };
 
     beforeAll(async () => {
       if (!address) throw new Error('A test Temporal address is required');
       connection = await Connection.connect({ address });
       client = new Client({ connection, namespace });
-      bundle = await bundleWorkflowCode({
-        workflowsPath: fileURLToPath(
-          new URL('../src/temporal/workflows.ts', import.meta.url),
-        ),
-      });
     }, 45_000);
 
     afterAll(async () => {
@@ -41,7 +35,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       if (!address) throw new Error('A test Temporal address is required');
       return connectTemporalRuns(
         { address, taskQueue: queue, namespace },
-        bundle,
+        workflowBundle,
       );
     }
 
@@ -102,7 +96,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         expect(activities.executeApprovedRun).toHaveBeenCalledTimes(1);
         expect(activities.markExecutionUncertain).not.toHaveBeenCalled();
         await Worker.runReplayHistory(
-          { workflowBundle: bundle },
+          { workflowBundle },
           await handle.fetchHistory(),
         );
       } finally {
@@ -220,7 +214,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
             'reject',
           );
           await Worker.runReplayHistory(
-            { workflowBundle: bundle },
+            { workflowBundle },
             await handle.fetchHistory(),
           );
         } finally {
@@ -365,7 +359,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
             superseded ? 'cancel' : 'stop',
           );
           await Worker.runReplayHistory(
-            { workflowBundle: bundle },
+            { workflowBundle },
             await handle.fetchHistory(),
           );
           expect(activities.markExecutionUncertain).toHaveBeenCalledTimes(1);

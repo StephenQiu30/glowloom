@@ -9,6 +9,7 @@ import dynamic from "next/dynamic";
 import { EventList } from "./event-list";
 import { Investigation, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
+import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -199,7 +200,10 @@ function Workspace({ identity, initial }: { identity: string; initial: Q }) {
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
-        <h1 className="text-lg font-semibold">日志服务中心</h1>
+        <h1 className="sr-only">日志服务中心</h1>
+        {(!data || read.error || (data.role === "support" && !q.lookup)) && (
+          <AdminHeaderTitle title="日志服务中心" />
+        )}
         <PageActionToolbar label="日志服务工具栏">
           <PageToolPanel label="日志定位" icon={Search}>
             {(close) => (

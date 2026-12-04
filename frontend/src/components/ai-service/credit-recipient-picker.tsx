@@ -19,33 +19,26 @@ export function CreditRecipientPicker({
   disabled,
 }: {
   value?: API.CreditRecipient;
-  onSelect: (value: API.CreditRecipient) => void;
+  onSelect: (value: API.CreditRecipient | undefined) => void;
   disabled: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
   return (
     <Field>
       <FieldLabel htmlFor="credit-recipient">收款人</FieldLabel>
-      {value && !editing ? (
+      {value ? (
         <Button
           id="credit-recipient"
           variant="outline"
           type="button"
           disabled={disabled}
           className="justify-between"
-          onClick={() => setEditing(true)}
+          onClick={() => onSelect(undefined)}
         >
           {recipientLabel(value)}
           <ChevronsUpDown />
         </Button>
       ) : (
-        <RecipientSearch
-          disabled={disabled}
-          onSelect={(recipient) => {
-            onSelect(recipient);
-            setEditing(false);
-          }}
-        />
+        <RecipientSearch disabled={disabled} onSelect={onSelect} />
       )}
     </Field>
   );

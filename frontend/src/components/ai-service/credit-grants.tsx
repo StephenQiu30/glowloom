@@ -1,12 +1,27 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ClipboardCheck } from "lucide-react";
+import dynamic from "next/dynamic";
+import { useRef, useState } from "react";
+import { ClipboardCheck, Copy } from "lucide-react";
 import {
+  listAdminCreditOrders,
   issuePendingAiCreditGrant,
   withdrawAiCreditGrant,
 } from "@/api/aiGateway";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import useSWR from "swr";
+import { Badge } from "@/components/ui/badge";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@/components/ui/native-select";
+import { Input } from "@/components/ui/input";
+import { DataTable } from "@/components/layout/data-table";
+import { SelectionBar } from "@/components/governance/admin-layout";
+import { toast } from "@/components/feedback/notification";
+import { ListPagination } from "@/components/layout/list-pagination";
+import { Loading, ReadState, Panel } from "@/components/insights/shared";
+import { DEFAULT_PAGE_SIZE, paginationRange } from "@/lib/pagination";
+import { RequestError, getSessionGeneration } from "@/lib/request";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +34,10 @@ import {
 
 import { AiServiceAction } from "./admin-action";
 import type { RunMutation } from "./admin-fields";
-import { AiServiceTable } from "./admin-table";
+
+const OrderChart = dynamic(() =>
+  import("./credit-flow-chart").then((m) => m.CreditOrderChart),
+);
 
 const orderStates = {
   pending: "待发放",
@@ -30,82 +48,241 @@ const orderStates = {
 
 export function CreditGrants({
   actorID,
-  orders,
+  onError,
+  revision,
   busy,
   run,
-  toolbarActions,
 }: {
   actorID: string;
-  orders: API.CreditGrantOrder[];
+  onError: (cause: unknown) => void;
+  revision: number;
   busy: boolean;
   run: RunMutation;
-  toolbarActions?: ReactNode;
 }) {
-  const [selectedID, setSelectedID] = useState<string>();
-  const [reviewFailed, setReviewFailed] = useState(false);
-  const order = orders.find(({ id }) => id === selectedID);
+  const [state, setState] = useState("");
+  const [draft, setDraft] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  const [selected, setSelected] = useState<API.CreditGrantOrder[]>([]);
+  const search = useRef<HTMLInputElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const { data, error, mutate } = useSWR(
+    [
+      "credit-orders",
+      actorID,
+      getSessionGeneration(),
+      revision,
+      state,
+      query,
+      page,
+      pageSize,
+    ],
+    () =>
+      listAdminCreditOrders({
+        state: state || undefined,
+        q: query || undefined,
+        page,
+        limit: pageSize,
+      }),
+    { onError },
+  );
+  const [orderID, setOrderID] = useState<string>();
+  const order = error
+    ? undefined
+    : data?.items.find((row) => row.id === orderID);
+  if (orderID && (error || (data && !order))) setOrderID(undefined);
+  if (data && !error) {
+    const bounded = paginationRange(data.total, page, pageSize).page;
+    if (bounded !== page) setPage(bounded);
+  }
+  const visibleSelection = error
+    ? []
+    : (data?.items || []).filter((row) =>
+        selected.some((item) => item.id === row.id),
+      );
   const pending = order?.state === "pending";
 
   async function issue() {
     if (!order || !pending) return;
-    setReviewFailed(false);
     const ok = await run(
       () => issuePendingAiCreditGrant({ id: order.id }),
       "赠送积分已到账。",
     );
-    if (ok) setSelectedID(undefined);
-    else setReviewFailed(true);
+    if (ok) setOrderID(undefined);
   }
 
   async function withdraw() {
     if (!order || order.state !== "pending" || order.proposer_id !== actorID)
       return;
-    setReviewFailed(false);
     if (
       await run(() => withdrawAiCreditGrant({ id: order.id }), "赠送单已撤回。")
     )
-      setSelectedID(undefined);
-    else setReviewFailed(true);
+      setOrderID(undefined);
   }
 
   return (
     <>
-      <AiServiceTable
-        toolbarActions={toolbarActions}
-        label="积分赠送单"
-        columns={["受款空间", "积分", "业务凭据", "状态", "操作"]}
-        empty="暂无积分赠送单"
-        rows={orders.map((row) => ({
-          id: row.id,
-          label: row.recipient_label,
-          terms: [row.scope_id, row.key],
-          status: orderStates[row.state],
-          cells: [
-            row.recipient_label,
-            row.credits,
-            row.key,
-            orderStates[row.state],
-            <AiServiceAction
-              key="inspect"
-              icon={ClipboardCheck}
-              label={row.state === "pending" ? "处理赠送单" : "查看赠送单"}
-              disabled={busy}
-              onClick={() => {
-                setReviewFailed(false);
-                setSelectedID(row.id);
-              }}
-            />,
-          ],
-        }))}
-      />
+      {data && !error && (
+        <Panel title="赠送单状态" description="按当前搜索范围统计全部发放单。">
+          <OrderChart
+            states={Object.entries(orderStates).map(([key, label]) => ({
+              label,
+              count:
+                data.states.find((group) => group.state === key)?.count ?? 0,
+            }))}
+          />
+        </Panel>
+      )}
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setPage(1);
+          setQuery(draft.trim());
+        }}
+      >
+        <Input
+          ref={search}
+          aria-label="搜索发放单"
+          placeholder="受款空间、发放单号或凭据"
+          maxLength={120}
+          value={draft}
+          className="max-w-xs"
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <Button type="submit" variant="outline">
+          查询
+        </Button>
+        <NativeSelect
+          aria-label="发放单状态"
+          value={state}
+          onChange={(e) => {
+            setState(e.target.value);
+            setPage(1);
+          }}
+        >
+          <NativeSelectOption value="">全部状态</NativeSelectOption>
+          {Object.entries(orderStates).map(([k, label]) => (
+            <NativeSelectOption value={k} key={k}>
+              {label}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </form>
+      {error ? (
+        <ReadState
+          error={
+            error instanceof RequestError && [401, 403].includes(error.status)
+              ? "forbidden"
+              : "unavailable"
+          }
+          retry={() => void mutate()}
+        />
+      ) : !data ? (
+        <Loading />
+      ) : (
+        <>
+          {visibleSelection.length > 0 && (
+            <SelectionBar
+              count={visibleSelection.length}
+              onClear={() => setSelected([])}
+            >
+              <AiServiceAction
+                label="复制所选条目"
+                icon={Copy}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(
+                      visibleSelection.map((row) => row.key).join("\n"),
+                    );
+                    toast.success("已复制业务凭据");
+                  } catch {
+                    toast.error("无法访问剪贴板");
+                  }
+                }}
+              />
+            </SelectionBar>
+          )}
+          <DataTable
+            label="积分赠送单"
+            data={data.items}
+            emptyTitle="暂无匹配的积分赠送单"
+            selection={{
+              selected: visibleSelection,
+              onChange: setSelected,
+              getLabel: (row) => row.key,
+              pageLabel: "选择本页赠送单",
+              disabled: busy,
+            }}
+            columns={[
+              { accessorKey: "recipient_label", header: "受款空间" },
+              {
+                accessorKey: "credits",
+                header: "积分",
+                cell: ({ row }) => row.original.credits.toLocaleString("zh-CN"),
+              },
+              { accessorKey: "key", header: "业务凭据" },
+              {
+                accessorKey: "state",
+                header: "状态",
+                cell: ({ row }) => (
+                  <Badge variant="secondary">
+                    {orderStates[row.original.state]}
+                  </Badge>
+                ),
+              },
+              {
+                id: "actions",
+                header: "操作",
+                cell: ({ row }) => (
+                  <AiServiceAction
+                    icon={ClipboardCheck}
+                    label={
+                      row.original.state === "pending"
+                        ? "处理赠送单"
+                        : "查看赠送单"
+                    }
+                    disabled={busy}
+                    onClick={(e) => {
+                      trigger.current = e.currentTarget;
+                      setOrderID(row.original.id);
+                    }}
+                  />
+                ),
+              },
+            ]}
+          />
+          <ListPagination
+            label="发放单分页"
+            current={page}
+            pageSize={pageSize}
+            total={data.total}
+            onPageChange={setPage}
+            onPageSizeChange={(value) => {
+              setSize(value);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
       <Dialog
         open={Boolean(order)}
         onOpenChange={(open) => {
-          if (!open && !busy) setSelectedID(undefined);
+          if (!open && !busy) setOrderID(undefined);
         }}
       >
         {order && (
-          <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogContent
+            className="max-h-[90dvh] overflow-y-auto"
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              (trigger.current?.isConnected
+                ? trigger.current
+                : search.current
+              )?.focus();
+            }}
+          >
             <DialogHeader>
               <DialogTitle>
                 {pending ? "处理积分赠送单" : "积分赠送单"}
@@ -139,6 +316,24 @@ export function CreditGrants({
                 <dt>提交人 ID</dt>
                 <dd>{order.proposer_id}</dd>
               </div>
+              <div>
+                <dt>提交时间</dt>
+                <dd>
+                  {new Date(order.created_at).toLocaleString("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                  })}
+                </dd>
+              </div>
+              {order.decided_at && (
+                <div>
+                  <dt>处理时间</dt>
+                  <dd>
+                    {new Date(order.decided_at).toLocaleString("zh-CN", {
+                      timeZone: "Asia/Shanghai",
+                    })}
+                  </dd>
+                </div>
+              )}
               {order.decided_by && (
                 <div>
                   <dt>经办人 ID</dt>
@@ -152,13 +347,6 @@ export function CreditGrants({
                 </div>
               )}
             </dl>
-            {reviewFailed && (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription>
-                  操作未完成。请刷新列表核对原单，再重试。
-                </AlertDescription>
-              </Alert>
-            )}
             {pending && (
               <DialogFooter>
                 {order.proposer_id === actorID && (

@@ -1175,6 +1175,26 @@ declare namespace API {
     day: string;
   };
 
+  type CreditFlowDay = {
+    day: string;
+    frozen: string;
+    other: string;
+    promotional: string;
+    purchased: string;
+    released: string;
+    spent: string;
+  };
+
+  type CreditFlowReport = {
+    as_of: string;
+    available: string;
+    days: CreditFlowDay[];
+    finance: boolean;
+    held: string;
+    purchase_entries: number;
+    purchased: string;
+  };
+
   type CreditGrantInput = {
     credits: number;
     key: string;
@@ -1196,6 +1216,45 @@ declare namespace API {
     recipient_label: string;
     scope_id: string;
     state: "pending" | "issued" | "rejected" | "withdrawn";
+  };
+
+  type CreditGrantPreview = {
+    key: string;
+    previous?: CreditGrantOrder;
+  };
+
+  type CreditGrantTerms = {
+    credits: number;
+    reason: string;
+    scope_id: string;
+  };
+
+  type CreditMovement = {
+    amount: string;
+    created_at: string;
+    id: string;
+    kind: string;
+    lot_id?: string;
+    order_id?: string;
+    recipient: string;
+    request_id?: string;
+    scope_id: string;
+  };
+
+  type CreditMovementPage = {
+    items: CreditMovement[];
+    next?: string;
+  };
+
+  type CreditOrderCount = {
+    count: number;
+    state: string;
+  };
+
+  type CreditOrderPage = {
+    items: CreditGrantOrder[];
+    states: CreditOrderCount[];
+    total: number;
   };
 
   type CreditRecipient = {
@@ -2514,6 +2573,13 @@ declare namespace API {
     role?: string;
   };
 
+  type getAdminCreditFlowParams = {
+    /** 近 7、30 或 90 个北京时间自然日 */
+    days?: number;
+    /** 受款空间 */
+    scope_id?: string;
+  };
+
   type getAgentControlStatusParams = {
     /** 项目UUID */
     pid: string;
@@ -3466,6 +3532,32 @@ declare namespace API {
   type LibraryScope = {
     kind?: LibraryKind;
     project_id?: string | null;
+  };
+
+  type listAdminCreditMovementsParams = {
+    /** 近 7、30 或 90 个北京时间自然日 */
+    days?: number;
+    /** 受款空间 */
+    scope_id?: string;
+    /** 流转阶段 */
+    kind?: string;
+    /** 每页记录数 */
+    limit?: number;
+    /** 汇总截止时间，用于固定分页窗口 */
+    as_of?: string;
+    /** 下一页游标 */
+    cursor?: string;
+  };
+
+  type listAdminCreditOrdersParams = {
+    /** 发放单状态 */
+    state?: string;
+    /** 空间、单号或业务凭据 */
+    q?: string;
+    /** 页码 */
+    page?: number;
+    /** 每页数量 */
+    limit?: number;
   };
 
   type listAgentMessagesParams = {

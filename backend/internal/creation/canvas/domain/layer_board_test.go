@@ -2,8 +2,9 @@ package domain
 
 import (
 	"encoding/json"
-	"github.com/google/uuid"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestLayerBoardPinsOnlyNamedProjectImageReferences(t *testing.T) {

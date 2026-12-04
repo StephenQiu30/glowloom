@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { startAgentHybridServer } from '../src/main.js';
-import { bundleWorkflowCode } from '@temporalio/worker';
 import { z } from 'zod';
 import { BusinessApproval } from '../src/infrastructure/go-business/approval.client.js';
 import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
@@ -25,6 +24,7 @@ import { connectTemporalRuns } from '../src/modules/orchestration/temporal/tempo
 import { expect, it } from '@jest/globals';
 
 import { retryAssertion } from './test-mocks.js';
+import { workflowBundle } from './fixtures/workflow-bundle.js';
 
 function allocateFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -361,11 +361,6 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
     const services: SessionService[] = [];
     const workers: Awaited<ReturnType<typeof connectTemporalRuns>>[] = [];
     try {
-      const bundle = await bundleWorkflowCode({
-        workflowsPath: fileURLToPath(
-          new URL('../src/temporal/workflows.ts', import.meta.url),
-        ),
-      });
       const agentTeam = createAgentTeam({
         gatewayConfig: config,
         skills,
@@ -376,7 +371,10 @@ const address = process.env.GLOWLOOM_TEST_TEMPORAL_ADDRESS;
       async function openService(
         mode: 'start-outage' | 'signal-outage' | 'normal',
       ) {
-        const runtime = await connectTemporalRuns(runtimeConfig, bundle);
+        const runtime = await connectTemporalRuns(
+          runtimeConfig,
+          workflowBundle,
+        );
         workers.push(runtime);
         const unavailable = async () => {
           throw new Error('simulated delivery interruption');

@@ -59,6 +59,7 @@ type PersonalCreditActivity struct {
 	Days      []CreditDay `json:"days" binding:"required"`
 }
 
+// CreditDay records the settled personal credits for one local calendar day.
 type CreditDay struct {
 	Day     string `json:"day" binding:"required"`
 	Credits string `json:"credits" binding:"required"`
