@@ -38,7 +38,7 @@ export class SkillParserService {
     files: ReadonlyMap<string, Buffer>,
     sourceKind: SkillSourceKind,
   ): DynamicSkillPackage {
-    const pinned = pinSkill(name, files, true);
+    const pinned = pinSkill(name, files, sourceKind !== 'mounted');
     const rawSkillMd = files.get('SKILL.md')?.toString('utf8') ?? '';
     const frontmatterRaw =
       /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(rawSkillMd)?.[1] ?? '';

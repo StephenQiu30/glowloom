@@ -181,8 +181,14 @@ export async function bootstrapAgentProcess(
       ...(!dbProvider || config.skillLocalOverride
         ? {
             localProvider: new FsSkillProvider(
-              config.skillDirectories,
+              config.skillDirectories.slice(0, 1),
               'builtin',
+              skillParser,
+              logger,
+            ),
+            mountedProvider: new FsSkillProvider(
+              config.skillDirectories.slice(1),
+              'mounted',
               skillParser,
               logger,
             ),

@@ -175,6 +175,10 @@ func TestPublicBusinessRoutesRequireSession(t *testing.T) {
 				// still take the default session-required assertion below.
 				path = "/api/works/not-a-uuid"
 				wantStatus, wantCode = http.StatusUnprocessableEntity, "invalid_request"
+			case "GET /api/skills/catalog":
+				// Explore can read published metadata before sign-in. This router
+				// has no Agent runtime, so the catalog reports its unavailable state.
+				wantStatus, wantCode = http.StatusServiceUnavailable, "agent_unavailable"
 			case "POST /api/session/refresh":
 				wantStatus, wantCode = http.StatusForbidden, "csrf_invalid"
 			case "POST /api/session/upgrade":
