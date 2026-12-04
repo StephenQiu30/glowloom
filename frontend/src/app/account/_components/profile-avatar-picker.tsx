@@ -12,12 +12,14 @@ export type AvatarDraft = File | "default" | null;
 
 export function ProfileAvatarPicker({
   assetID,
+  cacheKey,
   label,
   value,
   onChange,
   disabled,
 }: {
   assetID?: string;
+  cacheKey?: string;
   label: string;
   value: AvatarDraft;
   onChange: (value: AvatarDraft) => void;
@@ -50,6 +52,7 @@ export function ProfileAvatarPicker({
         ) : (
           <BoundAvatar
             assetID={assetID}
+            cacheKey={cacheKey}
             label={label}
             size="compact"
             load={(signal) => getMyAvatar({ signal })}

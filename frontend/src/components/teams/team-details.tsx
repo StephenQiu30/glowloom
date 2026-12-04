@@ -187,6 +187,7 @@ export function TeamDetails({
                       compact
                       label={team.name}
                       assetID={team.avatar_asset_id}
+                      cacheKey={`team:${id}`}
                       onConflict={() => setReload((n) => n + 1)}
                       load={(signal) => teamAvatar({ id }, { signal })}
                       bind={async (asset, signal) => {

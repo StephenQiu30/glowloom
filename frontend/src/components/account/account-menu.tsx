@@ -239,6 +239,7 @@ export function AccountMenu({
             <BoundAvatar
               size="toolbar"
               assetID={actor.avatar_asset_id}
+              cacheKey={`me:${actor.id}`}
               label={name}
               load={(signal) => getMyAvatar({ signal })}
             />
@@ -313,6 +314,7 @@ export function AccountMenu({
                   <BoundAvatar
                     size="menu"
                     assetID={actor.avatar_asset_id}
+                    cacheKey={`me:${actor.id}`}
                     label={name}
                     load={(signal) => getMyAvatar({ signal })}
                   />

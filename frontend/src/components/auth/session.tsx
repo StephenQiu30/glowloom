@@ -15,6 +15,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { getSession, deleteSession } from "@/api/identity";
 import { useAccountPreferences } from "@/components/account/account-preferences";
+import { AvatarStoreProvider } from "@/components/account/avatar-store";
 import {
   RequestError,
   setCSRFToken,
@@ -81,11 +82,15 @@ export function useSession() {
 }
 const SessionStatusContext = createContext<{
   guest: boolean;
+  resolving: boolean;
   publicUnavailable: boolean;
   error: string;
   canonicalLink: string | null;
   retry: () => void;
 } | null>(null);
+export function useOptionalSessionStatus() {
+  return useContext(SessionStatusContext);
+}
 
 /** Root-owned identity; route checks never discard an already confirmed session. */
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -399,15 +404,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         <SessionStatusContext.Provider
           value={{
             guest,
+            resolving: !session && !guest && !publicUnavailable,
             publicUnavailable,
             error,
             canonicalLink,
             retry: retrySession,
           }}
         >
-          <div key={session?.actor.id ?? "guest"} className="contents">
-            {children}
-          </div>
+          <AvatarStoreProvider identity={session?.actor.id ?? "guest"}>
+            <div key={session?.actor.id ?? "guest"} className="contents">
+              {children}
+            </div>
+          </AvatarStoreProvider>
         </SessionStatusContext.Provider>
       </SessionUpdateContext.Provider>
     </SessionContext.Provider>

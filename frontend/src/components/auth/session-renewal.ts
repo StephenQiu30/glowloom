@@ -58,6 +58,10 @@ function readableProof() {
   }
 }
 
+export function hasReadableCSRFCookie(): boolean {
+  return Boolean(readableProof());
+}
+
 export function ensureSessionFresh(
   signal?: AbortSignal,
   foreground = false,

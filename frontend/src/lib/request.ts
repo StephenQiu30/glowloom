@@ -163,6 +163,9 @@ export function captureRequestContext(callerSignal?: AbortSignal) {
 export function sessionCancellation() {
   return new axios.CanceledError("identity_or_scope_changed");
 }
+export function isRequestCancellation(error: unknown): boolean {
+  return axios.isCancel(error);
+}
 let scopeSwitching = false;
 const scopeDeniedListeners = new Set<() => void>();
 export function setScopeSwitching(value: boolean) {

@@ -43,6 +43,7 @@ export function PersonalSpace() {
               <BoundAvatar
                 size="profile"
                 assetID={actor.avatar_asset_id}
+                cacheKey={`me:${actor.id}`}
                 load={(signal) => getMyAvatar({ signal })}
                 label={actor.display_name}
               />

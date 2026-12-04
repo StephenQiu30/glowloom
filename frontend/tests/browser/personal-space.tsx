@@ -11,9 +11,12 @@ import { installDevelopmentTransport } from "../../src/lib/development-transport
 import { RequestError } from "../../src/lib/request";
 import { Toaster } from "../../src/components/feedback/toaster";
 import "../../src/app/globals.css";
-let avatarURL = "";
+const scenario = new URLSearchParams(location.search).get("state");
+let avatarURL = scenario === "avatar" ? "/brand/logo.svg" : "";
+let avatarRequests = 0;
 let actor = {
-  avatar_asset_id: "",
+  avatar_asset_id:
+    scenario === "avatar" ? "66666666-6666-4666-8666-666666666666" : "",
   id: "11111111-1111-4111-8111-111111111111",
   display_name: "织光创作者",
   email: "profile@example.test",
@@ -32,7 +35,6 @@ const session = {
   last_active_at: new Date().toISOString(),
   absolute_expires_at: new Date(Date.now() + 3600000).toISOString(),
 };
-const scenario = new URLSearchParams(location.search).get("state");
 installDevelopmentTransport({
   matches: (p) => p === "/tests/browser/personal-space.html",
   request: async (url, options) => {
@@ -56,7 +58,9 @@ installDevelopmentTransport({
     if (url === "/api/me/profile-share")
       return { url: new URL("/p/" + "A".repeat(64), location.origin).href };
     if (url === "/api/session") return { ...session, actor };
-    if (url === "/api/me/spaces")
+    if (url === "/api/me/spaces") {
+      if (scenario === "avatar")
+        await new Promise((resolve) => setTimeout(resolve, 25));
       return {
         items: [
           {
@@ -68,6 +72,7 @@ installDevelopmentTransport({
           },
         ],
       };
+    }
     if (url === "/api/me/preferences")
       return {
         revision: "1",
@@ -106,6 +111,11 @@ installDevelopmentTransport({
     }
     if (url === "/api/me/avatar") {
       if (!actor.avatar_asset_id) throw new RequestError("not_found", 404);
+      avatarRequests += 1;
+      (window as Window & { __avatarRequests?: number }).__avatarRequests =
+        avatarRequests;
+      if (scenario === "avatar")
+        await new Promise((resolve) => setTimeout(resolve, 60));
       return {
         url: avatarURL,
         expires_at: new Date(Date.now() + 60000).toISOString(),
@@ -132,7 +142,7 @@ createRoot(document.getElementById("root")!).render(
   <ThemeProvider attribute="class" defaultTheme="dark">
     <TooltipProvider>
       <SessionProvider>
-        <SpaceProvider>
+        <SpaceProvider blockUntilReady={scenario !== "avatar"}>
           <BasicLayout screen="account">
             <PersonalSpace />
           </BasicLayout>

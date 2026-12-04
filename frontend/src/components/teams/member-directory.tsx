@@ -276,6 +276,7 @@ export function MemberDirectory({
                 label={m.display_name}
                 size="menu"
                 assetID={m.avatar_asset_id}
+                cacheKey={`team-member:${team.id}:${m.user_id}`}
                 load={(signal) =>
                   teamMemberAvatar({ id: team.id, uid: m.user_id }, { signal })
                 }

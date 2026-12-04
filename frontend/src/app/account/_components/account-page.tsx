@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAccountPreferences } from "@/components/account/account-preferences";
 import { BoundAvatar } from "@/components/account/avatar-editor";
+import { useAvatarStoreApi } from "@/components/account/avatar-store";
 import { ProfileAvatarPicker, type AvatarDraft } from "./profile-avatar-picker";
 import { getMyAvatar, uploadMyAvatar } from "@/api/media";
 import { PageLayout } from "@/components/layout/page-layout";
@@ -68,6 +69,7 @@ export function Settings({
 
   const session = useSession();
   const updateSession = useSessionUpdate();
+  const avatarStore = useAvatarStoreApi();
   const router = useRouter();
   const { setTheme } = useTheme();
   const [tab, setTab] = useState(initialView);
@@ -218,6 +220,9 @@ export function Settings({
     ) {
       throw new Error("头像保存后未读回相同结果，请重新加载后重试。");
     }
+    if (avatarDraft !== null) {
+      avatarStore.invalidatePrefix(`me:${session.actor.id}`);
+    }
     setAvatarDraft(null);
     setProfile(readBack);
     void refreshPreferences(
@@ -251,6 +256,9 @@ export function Settings({
     setNotice("偏好已保存。");
   }
   function refresh() {
+    if (avatarDraft !== null) {
+      avatarStore.invalidatePrefix(`me:${session.actor.id}`);
+    }
     setAvatarDraft(null);
     setImpact(null);
     setOperation("");
@@ -309,6 +317,9 @@ export function Settings({
             disabled={busy}
             onClick={() => {
               setError("");
+              if (avatarDraft !== null) {
+                avatarStore.invalidatePrefix(`me:${session.actor.id}`);
+              }
               setAvatarDraft(null);
               if (profile) {
                 setName(profile.display_name);
@@ -353,6 +364,7 @@ export function Settings({
               <div className="flex min-h-14 items-center gap-3">
                 <BoundAvatar
                   assetID={profile.avatar_asset_id}
+                  cacheKey={`me:${session.actor.id}`}
                   label={profile.display_name}
                   load={(signal) => getMyAvatar({ signal })}
                   size="compact"
@@ -534,6 +546,7 @@ export function Settings({
             <>
               <ProfileAvatarPicker
                 assetID={profile.avatar_asset_id}
+                cacheKey={`me:${session.actor.id}`}
                 label={profile.display_name}
                 value={avatarDraft}
                 onChange={setAvatarDraft}
@@ -603,6 +616,11 @@ export function Settings({
                       className="min-w-20"
                       disabled={pending}
                       onClick={() => {
+                        if (avatarDraft !== null) {
+                          avatarStore.invalidatePrefix(
+                            `me:${session.actor.id}`,
+                          );
+                        }
                         setAvatarDraft(null);
                         setName(profile.display_name);
                         setBio(profile.bio ?? "");

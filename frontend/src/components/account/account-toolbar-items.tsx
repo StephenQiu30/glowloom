@@ -1,11 +1,17 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
+import { useOptionalSessionStatus } from "@/components/auth/session";
+import { hasReadableCSRFCookie } from "@/components/auth/session-renewal";
 import { CreditPopover } from "@/components/billing/credit-popover";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AccountMenu } from "./account-menu";
+
+const subscribeNoop = () => () => {};
+const serverFalse = () => false;
 
 export function AccountToolbarItems({
   actor,
@@ -24,19 +30,38 @@ export function AccountToolbarItems({
   canNavigate?: boolean;
   utilityItems?: ReactNode;
 }) {
+  const sessionStatus = useOptionalSessionStatus();
+  const hasSessionCookie = useSyncExternalStore(
+    subscribeNoop,
+    hasReadableCSRFCookie,
+    serverFalse,
+  );
   if (!actor) {
+    const restoringSession = Boolean(
+      sessionStatus?.resolving && hasSessionCookie,
+    );
     return (
       <>
         <ThemeToggle toolbar />
         {!compact && <NotificationBell onLogin={onLogin} variant="ghost" />}
-        <Button
-          size="sm"
-          data-size="toolbar"
-          className="max-md:min-h-(--ui-control-size-touch)"
-          onClick={onLogin}
-        >
-          登录
-        </Button>
+        {restoringSession ? (
+          <div
+            className="flex size-8 items-center justify-center max-md:size-11"
+            role="status"
+            aria-label="正在恢复登录状态"
+          >
+            <Skeleton className="size-6 rounded-full" />
+          </div>
+        ) : (
+          <Button
+            size="sm"
+            data-size="toolbar"
+            className="max-md:min-h-(--ui-control-size-touch)"
+            onClick={onLogin}
+          >
+            登录
+          </Button>
+        )}
       </>
     );
   }

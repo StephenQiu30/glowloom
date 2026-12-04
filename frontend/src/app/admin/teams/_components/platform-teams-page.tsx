@@ -318,6 +318,7 @@ function TeamAdministration() {
       <AvatarEditor
         key={`${team.id}:${selection}`}
         assetID={team.avatar_asset_id}
+        cacheKey={`platform-team:${team.id}`}
         load={(signal) => platformTeamAvatar({ id: team.id! }, { signal })}
         bind={(asset, signal) =>
           new Promise<void>((resolve, reject) => {

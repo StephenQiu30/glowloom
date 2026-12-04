@@ -5,7 +5,12 @@ import { FieldLabel } from "@/components/ui/field";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { uploadMyAvatar } from "@/api/media";
 import { authErrorMessage } from "@/components/auth/contracts";
-import { RequestError } from "@/lib/request";
+import {
+  avatarEntryKey,
+  useAvatarStoreApi,
+  useAvatarStoreEntry,
+} from "./avatar-store";
+import { getSessionGeneration, RequestError } from "@/lib/request";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,93 +18,61 @@ type Preview = { url?: string; expires_at?: string };
 export function BoundAvatar({
   load,
   assetID,
+  cacheKey,
   label = "头像",
   size = "default",
 }: {
   load: (signal: AbortSignal) => Promise<Preview>;
   assetID?: string;
+  cacheKey?: string;
   label?: string;
   size?: "compact" | "default" | "toolbar" | "menu" | "profile";
 }) {
-  const [preview, setPreview] = useState<{
-    assetID: string;
-    url: string;
-    error: string;
-  } | null>(null);
-  const current = preview?.assetID === assetID ? preview : null;
-  const url = current?.url ?? "";
-  const error = current?.error ?? "";
-  const [retry, setRetry] = useState(0);
+  const store = useAvatarStoreApi();
+  const key = assetID
+    ? avatarEntryKey(getSessionGeneration(), cacheKey, assetID)
+    : null;
+  const entry = useAvatarStoreEntry(key);
+  const url = entry?.url ?? "";
+  const error = entry?.error ?? "";
   const host = useRef<HTMLSpanElement>(null);
   const readPreview = useEffectEvent(load);
   useEffect(() => {
-    if (!assetID) return;
+    if (!key || !assetID) return;
+    const boundKey = key;
     const boundAssetID = assetID;
-    const c = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let visible = document.visibilityState !== "hidden";
-    let reading = false;
-    async function read() {
-      if (reading || !visible || c.signal.aborted) return;
-      reading = true;
-      clearTimeout(timer);
-      try {
-        const p = await readPreview(c.signal);
-        if (!c.signal.aborted && visible) {
-          if (!p.url) throw new Error("头像预览不可用");
-          setPreview({ assetID: boundAssetID, url: p.url, error: "" });
-          timer = setTimeout(
-            () => {
-              if (visible) void read();
-            },
-            Math.max(
-              5000,
-              new Date(p.expires_at ?? "").getTime() - Date.now() - 10000,
-            ) || 45000,
-          );
-        }
-      } catch (e) {
-        if (!c.signal.aborted) {
-          setPreview(
-            e instanceof RequestError && e.status === 404
-              ? null
-              : { assetID: boundAssetID, url: "", error: authErrorMessage(e) },
-          );
-        }
-      } finally {
-        reading = false;
-      }
+    const release = store.retain(boundKey, boundAssetID, (signal) =>
+      readPreview(signal),
+    );
+    let reportedVisible = false;
+    function syncVisible(nextVisible: boolean) {
+      if (nextVisible === reportedVisible) return;
+      reportedVisible = nextVisible;
+      store.setVisible(boundKey, boundAssetID, nextVisible);
     }
+    let intersecting = typeof IntersectionObserver === "undefined";
+    const computeVisible = () =>
+      intersecting && document.visibilityState !== "hidden";
     const observe =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver((entries) => {
-            visible =
-              (entries[0]?.isIntersecting ?? false) &&
-              document.visibilityState !== "hidden";
-            if (!visible) {
-              clearTimeout(timer);
-              setPreview(null);
-            } else void read();
+            intersecting = entries[0]?.isIntersecting ?? false;
+            syncVisible(computeVisible());
           })
         : null;
     if (observe && host.current) observe.observe(host.current);
-    else void read();
+    else syncVisible(computeVisible());
     function visibility() {
-      visible = document.visibilityState !== "hidden";
-      if (visible) void read();
-      else {
-        clearTimeout(timer);
-        setPreview(null);
-      }
+      syncVisible(computeVisible());
     }
     document.addEventListener("visibilitychange", visibility);
     return () => {
-      c.abort();
-      clearTimeout(timer);
       observe?.disconnect();
       document.removeEventListener("visibilitychange", visibility);
+      syncVisible(false);
+      release();
     };
-  }, [assetID, retry]);
+  }, [key, assetID, store]);
   return (
     <span className="inline-flex shrink-0" ref={host}>
       <Avatar
@@ -113,7 +86,15 @@ export function BoundAvatar({
           }[size]
         }
       >
-        <AvatarImage src={url || undefined} alt={label} />
+        <AvatarImage
+          src={url || undefined}
+          alt={label}
+          onLoadingStatusChange={(status) => {
+            if (status === "error" && key && assetID && url) {
+              store.handleImageError(key, assetID, url);
+            }
+          }}
+        />
         <AvatarFallback>
           {label === "头像" ? "织" : Array.from(label.trim())[0] || "织"}
         </AvatarFallback>
@@ -124,8 +105,7 @@ export function BoundAvatar({
           action={{
             label: "重新读取头像",
             onClick: () => {
-              setPreview(null);
-              setRetry((n) => n + 1);
+              if (key && assetID) void store.retry(key, assetID);
             },
           }}
         />
@@ -168,6 +148,7 @@ async function cropSquare(file: File) {
 }
 export function AvatarEditor({
   assetID,
+  cacheKey,
   load,
   bind,
   onConflict,
@@ -176,6 +157,7 @@ export function AvatarEditor({
   onBusyChange,
 }: {
   assetID?: string;
+  cacheKey?: string;
   load: (signal: AbortSignal) => Promise<Preview>;
   bind: (asset: string | null, signal: AbortSignal) => Promise<void>;
   onConflict?: () => Promise<void> | void;
@@ -183,6 +165,7 @@ export function AvatarEditor({
   label?: string;
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const avatarStore = useAvatarStoreApi();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [local, setLocal] = useState("");
@@ -223,6 +206,7 @@ export function AvatarEditor({
       if (c.signal.aborted) return;
       await bind(id, c.signal);
       if (!c.signal.aborted) {
+        if (cacheKey) avatarStore.invalidatePrefix(cacheKey);
         setFile(null);
         setLocal("");
         setCrop(false);
@@ -247,6 +231,7 @@ export function AvatarEditor({
         <BoundAvatar
           key={assetID}
           assetID={assetID}
+          cacheKey={cacheKey}
           label={label}
           load={load}
           size={compact ? "compact" : "default"}
