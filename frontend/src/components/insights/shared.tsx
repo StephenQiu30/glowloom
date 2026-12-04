@@ -8,6 +8,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardHeader,
   CardTitle,
@@ -59,20 +60,12 @@ export function Panel({
 }) {
   return (
     <Card>
-      <CardHeader
-        className={
-          actions ? "flex-row items-start justify-between gap-3" : undefined
-        }
-      >
-        <div className="grid gap-1.5">
-          <CardTitle role="heading" aria-level={2}>
-            {title}
-          </CardTitle>
-          {description ? (
-            <CardDescription>{description}</CardDescription>
-          ) : null}
-        </div>
-        {actions ? <div className="shrink-0">{actions}</div> : null}
+      <CardHeader>
+        <CardTitle role="heading" aria-level={2}>
+          {title}
+        </CardTitle>
+        {description ? <CardDescription>{description}</CardDescription> : null}
+        {actions ? <CardAction>{actions}</CardAction> : null}
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>

@@ -364,13 +364,12 @@ export function ApiCallsAnalyticsPanel({
   if (compact) {
     return (
       <Panel
-        title="近 24 小时接口与服务调用概览"
-        description="实时聚合自全平台网关、API、执行队列、供应商与 Agent 事件"
+        title="近 24 小时接口调用"
         actions={
           openApiHref ? (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="ghost" size="sm">
               <Link href={openApiHref}>
-                查看接口调用详情
+                详情
                 <ArrowRight data-icon="inline-end" />
               </Link>
             </Button>
@@ -458,10 +457,7 @@ export function ApiCallsAnalyticsPanel({
         />
       </div>
 
-      <Panel
-        title="调用量与异常时间趋势"
-        description="展示成功、失败与超时事件分布，悬停可查看对应时间桶的均值与 P95 耗时。"
-      >
+      <Panel title="调用量与异常时间趋势">
         <CallTimelineChart
           timeline={timeline}
           intervalSeconds={data.interval_seconds}
@@ -469,7 +465,7 @@ export function ApiCallsAnalyticsPanel({
       </Panel>
 
       <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <Panel title="各服务调用分布" description="按事件数量降序排列">
+        <Panel title="各服务调用分布">
           <ReportBars
             horizontal
             config={statusSeries}
@@ -477,18 +473,12 @@ export function ApiCallsAnalyticsPanel({
             onPick={(key) => setService((prev) => (prev === key ? "" : key))}
           />
         </Panel>
-        <Panel
-          title="状态码与内部结果分类"
-          description="覆盖 HTTP 状态段与内部异步调用"
-        >
+        <Panel title="状态码与内部结果分类">
           <ReportBars horizontal config={statusSeries} rows={statusBuckets} />
         </Panel>
       </div>
 
-      <Panel
-        title="高频接口与操作调用排行"
-        description="按调用量展示前 30 个路由模板 / 关键操作及其成功率、平均耗时与 P95 耗时"
-      >
+      <Panel title="高频接口与操作排行">
         {endpoints.length === 0 ? (
           <Empty className="py-10">
             <EmptyHeader>

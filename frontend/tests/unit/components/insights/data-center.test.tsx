@@ -206,15 +206,15 @@ it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", a
       <CreditsAnalyticsPanel actorID="actor-1" />
     </SWRConfig>,
   );
-  await screen.findByText("年度每日积分消耗分布");
-  expect(screen.getByText("周内时段积分消耗分布")).toBeTruthy();
+  await screen.findByText("积分活动");
+  expect(screen.getByText("时段分布")).toBeTruthy();
   expect(
     screen.getByRole("group", { name: "平台每日积分消耗分布" }),
   ).toBeTruthy();
   expect(
     screen.getByRole("group", { name: "星期与时段积分消耗分布" }),
   ).toBeTruthy();
-  expect(screen.getByText("年度后台发放")).toBeTruthy();
+  expect(screen.getByText("后台发放")).toBeTruthy();
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
 });
 
