@@ -235,23 +235,23 @@ it("业务对象目录分列展示业务域与对象，支持详细链接和默�
   const { fireEvent } = await import("@testing-library/react");
   const catalog = Array.from({ length: 25 }, (_, i) => ({
     kind: `obj_${i + 1}`,
-    domain: `业务域 ${i + 1}`,
+    domain: i % 2 === 0 ? "创作与执行" : "通知与治理",
     name: `对象名称 ${i + 1}`,
     source: `table_${i + 1}`,
-    owner: "平台",
-    count: i + 1,
+    owner: i % 2 === 0 ? "AI 网关" : "治理",
+    count: i === 24 ? 0 : i + 1,
     rule: "规则说明",
     key_field: "id",
     time_field: "created_at",
     history_from: "2026-01-01",
-    available: true,
+    available: i !== 23,
     finance: false,
   }));
   render(<Catalog r={{ authority: { details: true }, catalog }} href={href} />);
   expect(screen.getByRole("columnheader", { name: "业务域" })).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "对象" })).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "详细" })).toBeTruthy();
-  expect(screen.getByText("业务域 1")).toBeTruthy();
+  expect(screen.getAllByText("创作与执行").length).toBeGreaterThan(0);
   expect(screen.getByText("对象名称 20")).toBeTruthy();
   expect(screen.queryByText("对象名称 21")).toBeNull();
   expect(screen.getAllByRole("link", { name: "详细" })).toHaveLength(20);
@@ -266,6 +266,20 @@ it("业务对象目录分列展示业务域与对象，支持详细链接和默�
   });
   fireEvent.click(pageSizeSelect);
   fireEvent.click(screen.getByRole("option", { name: "50 条" }));
+  expect(screen.getByText("对象名称 1")).toBeTruthy();
+  expect(screen.getByText("对象名称 25")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("combobox", { name: "按责任方筛选" }));
+  fireEvent.click(screen.getByRole("option", { name: "治理" }));
+  expect(screen.queryByText("对象名称 1")).toBeNull();
+  expect(screen.getByText("对象名称 2")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("combobox", { name: "按接入与记录筛选" }));
+  fireEvent.click(screen.getByRole("option", { name: "未接入" }));
+  expect(screen.getByText("对象名称 24")).toBeTruthy();
+  expect(screen.queryByText("对象名称 2")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "重置筛选" }));
   expect(screen.getByText("对象名称 1")).toBeTruthy();
   expect(screen.getByText("对象名称 25")).toBeTruthy();
 });

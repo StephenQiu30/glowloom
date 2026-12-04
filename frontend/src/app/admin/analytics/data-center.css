@@ -1,21 +1,9 @@
-.dc-inline,
 .dc-switch {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-}
-
-.dc-inline {
-  margin-bottom: 0.75rem;
-}
-
-.dc-inline input {
-  width: min(100%, 22rem);
-}
-
-.dc-switch {
   margin-block: 0.5rem;
 }
 
