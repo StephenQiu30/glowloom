@@ -30,6 +30,48 @@ describe('config, declarative skills, and prompt fallback', () => {
     ).toThrow('Use an absolute directory path');
   });
 
+  it('loads Temporal TLS CA, mTLS pair, and optional server name', () => {
+    const config = loadConfig({
+      GLOWLOOM_AGENT_DB_DSN: 'postgres://glowloom_agent@127.0.0.1/glowloom',
+      GLOWLOOM_AGENT_SERVICE_TOKEN: 's'.repeat(32),
+      GLOWLOOM_AGENT_BUSINESS_ORIGIN: 'http://backend:18080',
+      GLOWLOOM_AGENT_BUSINESS_TOKEN: 'b'.repeat(32),
+      GLOWLOOM_AGENT_TEMPORAL_ADDRESS: 'temporal.example.test:7233',
+      GLOWLOOM_AGENT_TEMPORAL_TLS_CA_FILE: '/run/secrets/temporal/ca.pem',
+      GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE: '/run/secrets/temporal/client.crt',
+      GLOWLOOM_AGENT_TEMPORAL_TLS_KEY_FILE: '/run/secrets/temporal/client.key',
+      GLOWLOOM_AGENT_TEMPORAL_TLS_SERVER_NAME: 'temporal.example.test',
+    });
+
+    expect(config.temporal).toEqual({
+      address: 'temporal.example.test:7233',
+      namespace: 'default',
+      taskQueue: 'glowloom-agent',
+      tls: {
+        caFile: '/run/secrets/temporal/ca.pem',
+        clientCertFile: '/run/secrets/temporal/client.crt',
+        clientKeyFile: '/run/secrets/temporal/client.key',
+        serverNameOverride: 'temporal.example.test',
+      },
+    });
+  });
+
+  it('rejects incomplete Temporal mTLS certificate pairs', () => {
+    expect(() =>
+      loadConfig({
+        GLOWLOOM_AGENT_DB_DSN: 'postgres://glowloom_agent@127.0.0.1/glowloom',
+        GLOWLOOM_AGENT_SERVICE_TOKEN: 's'.repeat(32),
+        GLOWLOOM_AGENT_BUSINESS_ORIGIN: 'http://backend:18080',
+        GLOWLOOM_AGENT_BUSINESS_TOKEN: 'b'.repeat(32),
+        GLOWLOOM_AGENT_TEMPORAL_ADDRESS: 'temporal.example.test:7233',
+        GLOWLOOM_AGENT_TEMPORAL_TLS_CERT_FILE:
+          '/run/secrets/temporal/client.crt',
+      }),
+    ).toThrow(
+      'Temporal TLS client certificate and key must be configured together',
+    );
+  });
+
   it.each([undefined, '', '  '])(
     'loads Agent config with an unset or blank Langfuse URL (%j)',
     (langfuseBaseURL) => {

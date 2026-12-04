@@ -1,10 +1,11 @@
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@temporalio/activity';
 import {
   Client,
   WorkflowExecutionAlreadyStartedError,
 } from '@temporalio/client';
-import { NativeConnection, Worker } from '@temporalio/worker';
+import { NativeConnection, Worker, type TLSConfig } from '@temporalio/worker';
 import {
   approvalWorkflowType,
   decisionSignalName,
@@ -19,6 +20,38 @@ export interface TemporalRunConfig {
   address: string;
   namespace: string;
   taskQueue: string;
+  tls?: {
+    caFile?: string;
+    clientCertFile?: string;
+    clientKeyFile?: string;
+    serverNameOverride?: string;
+  };
+}
+
+async function loadTemporalTls(
+  tls?: TemporalRunConfig['tls'],
+): Promise<TLSConfig | undefined> {
+  if (!tls) return undefined;
+  if (Boolean(tls.clientCertFile) !== Boolean(tls.clientKeyFile))
+    throw new Error(
+      'Temporal TLS client certificate and key must be configured together',
+    );
+
+  const [serverRootCACertificate, clientCertificate, clientKey] =
+    await Promise.all([
+      tls.caFile ? readFile(tls.caFile) : undefined,
+      tls.clientCertFile ? readFile(tls.clientCertFile) : undefined,
+      tls.clientKeyFile ? readFile(tls.clientKeyFile) : undefined,
+    ]);
+  return {
+    ...(serverRootCACertificate ? { serverRootCACertificate } : {}),
+    ...(clientCertificate && clientKey
+      ? { clientCertPair: { crt: clientCertificate, key: clientKey } }
+      : {}),
+    ...(tls.serverNameOverride
+      ? { serverNameOverride: tls.serverNameOverride }
+      : {}),
+  };
 }
 
 // Activity failures become durable Temporal history. Keep private DB and Go
@@ -38,8 +71,10 @@ export async function connectTemporalRuns(
     codePath: fileURLToPath(new URL('./workflows.cjs', import.meta.url)),
   },
 ) {
+  const tls = await loadTemporalTls(config.tls);
   const connection = await NativeConnection.connect({
     address: config.address,
+    ...(tls ? { tls } : {}),
   });
   const client = new Client({ connection, namespace: config.namespace });
   function options(runId: string) {

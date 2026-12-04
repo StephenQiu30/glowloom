@@ -18,6 +18,13 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=proto --chown=node:node glowloom/agent/runtime.proto ./proto/runtime.proto
 COPY --chown=node:node .agents/skills ./.agents/skills
+RUN install -d -o root -g node -m 0750 /run/secrets/temporal \
+    && touch /run/secrets/temporal/ca.pem \
+      /run/secrets/temporal/client.crt /run/secrets/temporal/client.key \
+    && chown root:node /run/secrets/temporal/ca.pem \
+      /run/secrets/temporal/client.crt /run/secrets/temporal/client.key \
+    && chmod 0440 /run/secrets/temporal/ca.pem \
+      /run/secrets/temporal/client.crt /run/secrets/temporal/client.key
 USER node
 EXPOSE 4401 4402
 CMD ["node", "--enable-source-maps", "dist/src/main.js"]

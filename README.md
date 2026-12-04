@@ -103,6 +103,26 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watc
 
 开发模式沿用同一个 Compose 项目和本地端口。结束开发模式后，执行 `docker compose up -d --build --wait` 可切回普通镜像。
 
+### 单机 Docker 生产部署
+
+生产部署在基础服务定义上显式叠加 `docker-compose.prod.yml`，不要叠加 `docker-compose.dev.yml`。先复制并填写环境模板（不要覆盖已有文件）：
+
+```bash
+cp -n .env.production.example .env.production
+chmod 600 .env.production
+```
+
+生产 Compose 在宿主机从当前源码构建带唯一 `GLOWLOOM_RELEASE_TAG` 的应用镜像，Go 使用 `backend/Dockerfile` 的 `production` target；PostgreSQL、Redis、Kafka、对象存储和 Temporal 必须由外部生产服务提供。Agent 连接外部 Temporal 时强制挂载 CA、客户端证书和私钥，并以只读方式挂入容器。证书文件路径只写在未跟踪的 `.env.production` 中；证书需让 Agent 容器 UID 1000 可读，同时限制客户端私钥权限，不得设为全局可读。
+
+对公网的 HTTPS 应由宿主机反向代理终止，并转发到仅绑定回环地址的前端 `127.0.0.1:1122`；Workspace 仅在 `127.0.0.1:1130`。生产配置不发布 Go 后端端口，也不会启动 Temporal `start-dev`。设置好 `.env.production` 后运行：
+
+```bash
+docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+```
+
+该 Compose 文件提供单机服务拓扑，不替代反向代理、外部数据服务、Temporal 集群持久化/备份或数据库结构升级流程。
+
 <details>
 <summary>配置、数据库初始化与运行注意事项</summary>
 
@@ -146,13 +166,14 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 
 ## 配置文件职责与使用
 
-这些文件由不同工具读取，不能只按扩展名决定合并；也不能把“文件存在”当作“自动生效”。需要分别核对消费者、启用方式和环境边界。Compose 描述服务拓扑，环境变量文件只提供值，两者不应混为一份 `docker-compose-env.yml`。
+配置由不同工具按各自的格式读取，不能只因扩展名相同就合并；也不能把“文件存在”当作“自动生效”。Compose 描述服务拓扑，`.env` 文件提供变量值，工程 YAML 则分别由对应工具读取。
 
 | 文件 | 用途 | 使用方式与现状 |
 | --- | --- | --- |
-| [`docker-compose.yml`](docker-compose.yml) | 当前本地应用栈入口，复用外部 PostgreSQL、Redis、Kafka 和对象存储；不负责部署基础设施或数据库结构。 | 仓库根目录执行 `docker compose up -d --build --wait`。当前包含本地构建、回环地址和 Temporal `start-dev`，不是生产配置。 |
+| [`docker-compose.yml`](docker-compose.yml) | 本地应用栈入口，复用外部 PostgreSQL、Redis、Kafka 和对象存储；不负责部署基础设施或数据库结构。 | 仓库根目录执行 `docker compose up -d --build --wait`。默认配置含本地构建、回环地址和 Temporal `start-dev`。 |
 | [`docker-compose.dev.yml`](docker-compose.dev.yml) | Compose Watch 开发覆盖层，定义源码同步与镜像重建规则；不会自动叠加。 | 显式组合使用：`docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --watch`。 |
-| [`.env.example`](.env.example) 与本地 `.env` / `.env.<环境>` | 环境变量模板与本机环境值。Compose 默认读取项目目录下的 `.env` 做变量插值；只有 Compose 显式映射到服务 `environment`/`env_file` 的变量才会进入容器。 | `.env.example` 可作为模板；其他环境文件通过 `docker compose --env-file <文件路径> ...` 显式指定。真实环境文件应保持未跟踪，不提交凭据。 |
+| [`docker-compose.prod.yml`](docker-compose.prod.yml) | 单机 Docker 生产覆盖层；使用 Go production 镜像、唯一发布标签和外部 mTLS Temporal，不发布后端宿主端口。 | 用 `--env-file .env.production` 与基础配置一起启动；宿主反向代理负责 HTTPS。该文件不部署数据库、Kafka、Redis 或 Temporal 集群。 |
+| [`.env.example`](.env.example)、[`.env.production.example`](.env.production.example) 与本地 `.env` / `.env.production` | 本地及生产环境变量模板和实际值。Compose 默认读取项目目录下的 `.env` 做插值；只有显式映射到服务 `environment`/`env_file` 的变量才会进入容器。 | 生产启动时显式传入 `--env-file .env.production`。`.env` 和 `.env.*` 被忽略；模板不放真实凭据。 |
 | [`backend/buf.yaml`](backend/buf.yaml)、[`backend/buf.gen.yaml`](backend/buf.gen.yaml) | Proto 模块 lint/breaking 规则，以及 Go 和 gRPC 代码生成插件配置。 | 可在 `backend/` 手动执行 `buf lint`、`buf generate`；当前 CI 工作流没有执行 Buf 校验或生成一致性检查。 |
 | [`backend/.golangci.yml`](backend/.golangci.yml) | Go lint/format 规则；由 `golangci-lint` 自动发现。 | CI 在 `backend/` 执行 `golangci-lint run ./...`，会读取此配置。 |
 | [`backend/observability/alerts.yaml`](backend/observability/alerts.yaml) | Prometheus 告警规则，引用 Go 日志投影、拒绝和未确认投递指标；仓库内没有 Prometheus 服务或自动加载配置。 | 接入外部 Prometheus 的规则加载配置后才生效；可用 `promtool check rules backend/observability/alerts.yaml` 校验。 |
@@ -162,9 +183,9 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal、Milvus 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
 | `agent/.agents/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
-当前只有基础本地 Compose 和开发覆盖，没有生产 Compose。由于基础文件使用本地构建、固定回环端口和 Temporal 开发服务器，不能简单复制/改名就作为生产部署；还需明确镜像仓库与标签、入口/TLS、网络、持久化和密钥注入方式后，才能设计生产覆盖文件。你选择的环境变量文件职责由 `.env` / `.env.<环境>` 承担，不需要增加 `docker-compose-env.yml`。
+目前根目录三份 Compose 分别负责默认本地栈、开发热更新和单机生产覆盖；生产覆盖依赖已有 HTTPS 反向代理及外部数据/Temporal 服务，不等于完整生产平台。生产配置隐藏 Temporal `start-dev` 容器，并要求 `.env.production` 提供 TLS CA、客户端证书与私钥路径；证书只读挂载到 Agent 容器。`docker-compose-env.yml` 不需要创建，环境变量用 `.env` / `.env.production` 管理。
 
-截图中的 `alerts.yaml` 并非无效，但只在外部 Prometheus 加载后才起作用。另一个自动化缺口是 Buf 配置目前没有 CI 门禁；技能元数据和 pnpm 设置则各由技能发布流程、pnpm 安装流程消费。
+截图中的 `alerts.yaml` 只在外部 Prometheus 加载后才生效。Buf 配置目前没有 CI 门禁；技能元数据和 pnpm 策略则分别由技能发布流程和 pnpm 安装流程消费。
 
 ## 仓库结构
 

@@ -90,3 +90,7 @@ ENTRYPOINT ["/usr/local/bin/glowloom-compose-entrypoint"]
 CMD ["--role=all"]
 
 FROM runtime AS production
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+USER 65532:65532
