@@ -1,3 +1,32 @@
+import { RequestError } from "@/lib/request";
+
+export const walletMetrics = {
+  available: { key: "general_credits", label: "可用积分" },
+  restricted: { key: "restricted_credits", label: "限模型积分" },
+  held: { key: "held_credits", label: "预占积分" },
+  spent: { key: "redeemed_today", label: "今日消耗" },
+} as const;
+
+export function walletStatus(
+  wallet: API.WalletView | undefined,
+  loading: boolean,
+  error: unknown,
+) {
+  if (loading) return "正在读取积分";
+  if (error instanceof RequestError && error.status === 403)
+    return "当前账号无权查看积分";
+  if (error || !wallet) return "积分暂不可读取";
+  if (!wallet.enabled) return "积分服务暂未开放";
+  return "积分余额暂不可读取";
+}
+
+export function formatCredits(credits?: string) {
+  if (credits == null || credits === "") return "—";
+  const [whole, fraction] = credits.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, ",");
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+}
+
 export function payerLabel(payer?: string) {
   if (payer === "team") return "团队付款账户";
   if (payer === "personal") return "个人付款账户";
@@ -36,6 +65,7 @@ const purposes: Record<string, string> = {
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
+  year: "numeric",
   month: "2-digit",
   day: "2-digit",
   hour: "2-digit",
@@ -45,8 +75,9 @@ const dateFormat = new Intl.DateTimeFormat("zh-CN", {
 
 function movementAmount(kind: string, credits?: string) {
   if (!credits || !/^[+-]?\d+(\.\d+)?$/.test(credits)) return "—";
-  const value = credits.replace(/^[+-]/, "");
-  if (/^0+(\.0+)?$/.test(value)) return "0";
+  const unsigned = credits.replace(/^[+-]/, "");
+  if (/^0+(\.0+)?$/.test(unsigned)) return "0";
+  const value = formatCredits(unsigned);
   switch (kind) {
     case "hold":
     case "freeze":
@@ -80,7 +111,14 @@ export function presentMovement(entry: API.WalletEntry) {
   const date = entry.created_at ? new Date(entry.created_at) : undefined;
   const amount = movementAmount(kind, entry.credits);
   return {
-    label: movementLabels[kind] ?? "积分变动",
+    label:
+      (kind === "grant" || kind === "issue") && entry.source === "paid"
+        ? "充值入账"
+        : (movementLabels[kind] ?? "积分变动"),
+    variant:
+      kind === "freeze" || kind === "hold" || kind === "release"
+        ? ("outline" as const)
+        : ("secondary" as const),
     purpose:
       [purpose, displayModel].filter(Boolean).join(" · ") ||
       (kind === "grant" ? "积分发放" : "账户变动"),

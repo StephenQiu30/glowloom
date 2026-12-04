@@ -226,10 +226,6 @@
   }
 }
 
-.billing-page {
-  min-width: 0;
-  padding: 8px var(--layout-content-x) var(--layout-content-y);
-}
 @media (width < 360px) {
   .product-header[data-inline-navigation]
     .product-header-actions:has(> button)

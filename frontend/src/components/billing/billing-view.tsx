@@ -1,208 +1,236 @@
 import Link from "next/link";
+import { ArrowRight, BadgeCheck, CreditCard, RefreshCw } from "lucide-react";
+import type { ReactNode } from "react";
+import { ContentState } from "@/components/layout/content-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageLayout } from "@/components/layout/page-layout";
-import { ContentState } from "@/components/layout/content-state";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-
+import { BillingBalanceChart, balanceColors } from "./billing-balance-chart";
 import { billingSections, type BillingSection } from "./billing-sections";
+import { BillingTransactions } from "./billing-transactions";
+import {
+  formatCredits,
+  payerLabel,
+  walletMetrics,
+  walletStatus,
+} from "./wallet-presentation";
 
-import { payerLabel, presentMovement } from "./wallet-presentation";
-
-function TransactionRow({ entry }: { entry: API.WalletEntry }) {
-  const { label, purpose, amount, time } = presentMovement(entry);
+function BillingOverview({
+  wallet,
+  loading,
+  status,
+  retry,
+}: {
+  wallet?: API.WalletView;
+  loading: boolean;
+  status: string;
+  retry?: ReactNode;
+}) {
+  const segments = [
+    walletMetrics.available,
+    walletMetrics.restricted,
+    walletMetrics.held,
+  ].map(({ key, label }) => ({ key, label, value: wallet?.[key] }));
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_minmax(0,max-content)] items-start gap-x-3 gap-y-1 px-4 py-3 text-sm">
-      <span>{label}</span>
-      <span className="text-right wrap-anywhere tabular-nums">{amount}</span>
-      <span className="truncate text-muted-foreground" title={purpose}>
-        {purpose}
-      </span>
-      {time && (
-        <time
-          dateTime={entry.created_at}
-          className="text-right whitespace-nowrap text-muted-foreground tabular-nums"
-        >
-          {time}
-        </time>
+    <>
+      <div className="grid min-w-0 gap-(--layout-gap) lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2>{walletMetrics.available.label}</h2>
+            </CardTitle>
+            <CardDescription role="status">
+              {wallet ? payerLabel(wallet.payer) : status}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col gap-4">
+            <div className="flex min-w-0 items-baseline gap-2">
+              {loading ? (
+                <Skeleton className="h-10 w-24" />
+              ) : (
+                <span
+                  className="text-4xl font-semibold wrap-anywhere tabular-nums"
+                  aria-label={
+                    wallet?.general_credits == null
+                      ? "可用积分暂不可查询"
+                      : undefined
+                  }
+                >
+                  {formatCredits(wallet?.general_credits)}
+                </span>
+              )}
+              {wallet?.general_credits != null && (
+                <span className="text-muted-foreground">积分</span>
+              )}
+            </div>
+            <Separator />
+            <dl className="grid grid-cols-2 gap-4">
+              {[walletMetrics.held, walletMetrics.spent].map(
+                ({ key, label }) => (
+                  <div key={key} className="flex min-w-0 flex-col gap-1">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd
+                      className="font-medium wrap-anywhere tabular-nums"
+                      aria-label={
+                        !loading && wallet?.[key] == null
+                          ? `${label}暂不可查询`
+                          : undefined
+                      }
+                    >
+                      {loading ? (
+                        <Skeleton className="h-5 w-12" />
+                      ) : (
+                        formatCredits(wallet?.[key])
+                      )}
+                    </dd>
+                  </div>
+                ),
+              )}
+            </dl>
+            {retry && <div>{retry}</div>}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2>余额构成</h2>
+            </CardTitle>
+            <CardDescription>按积分用途及占用状态</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-wrap items-center gap-4">
+            {wallet && <BillingBalanceChart segments={segments} />}
+            <dl className="flex min-w-0 flex-1 flex-col gap-3">
+              {segments.map(({ key, label, value }) => (
+                <div
+                  key={key}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3"
+                >
+                  <dt className="flex items-center gap-2 text-muted-foreground">
+                    <span
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: balanceColors[key] }}
+                      aria-hidden="true"
+                    />
+                    {label}
+                  </dt>
+                  <dd className="font-medium tabular-nums">
+                    {loading ? (
+                      <Skeleton className="h-4 w-10" />
+                    ) : (
+                      formatCredits(value)
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+      </div>
+      {wallet?.history_available && (
+        <BillingTransactions wallet={wallet} preview />
       )}
-      {entry.source === "promotional" && entry.id && (
-        <span className="col-span-2 text-xs wrap-anywhere text-muted-foreground">
-          流水号 {entry.id}
-        </span>
-      )}
-    </li>
+    </>
+  );
+}
+
+function BillingAvailability({
+  section,
+}: {
+  section: "membership" | "recharge";
+}) {
+  const membership = section === "membership";
+  return (
+    <Card>
+      <CardContent>
+        <ContentState
+          icon={membership ? BadgeCheck : CreditCard}
+          title={membership ? "会员计划暂未开放" : "在线充值暂未开放"}
+          actions={
+            <>
+              <Button asChild variant="secondary" size="sm">
+                <Link href={billingSections.overview.href}>返回积分总览</Link>
+              </Button>
+              <Button asChild variant="ghost" size="sm">
+                <Link href={billingSections.transactions.href}>
+                  查看积分流水 <ArrowRight data-icon="inline-end" />
+                </Link>
+              </Button>
+            </>
+          }
+        />
+      </CardContent>
+    </Card>
   );
 }
 
 export function BillingView({
   section = "overview",
   wallet,
-  walletLoading,
+  walletLoading = false,
   walletError,
   onNext,
   onPrevious,
-  sizeControl,
   onRetry,
+  page,
+  sizeControl,
 }: {
   section?: BillingSection;
   wallet?: API.WalletView;
   walletLoading?: boolean;
-  walletError?: boolean;
+  walletError?: unknown;
   onNext?: () => void;
-  sizeControl?: React.ReactNode;
   onPrevious?: () => void;
   onRetry?: () => void;
+  page?: number;
+  sizeControl?: ReactNode;
 }) {
   const activeWallet = wallet?.enabled ? wallet : undefined;
-  const secondaryBalances = [
-    { label: "预占积分", value: activeWallet?.held_credits },
-    { label: "今日消耗", value: activeWallet?.redeemed_today },
-  ];
-  const balanceState = walletLoading
-    ? "正在读取积分…"
-    : walletError
-      ? "积分暂不可读取"
-      : "积分服务暂未开放";
-  const retry = walletError && !walletLoading && onRetry && (
-    <Button size="sm" data-size="workspace" variant="outline" onClick={onRetry}>
-      重新读取
+  const status = walletStatus(wallet, walletLoading, walletError);
+  const retry = Boolean(walletError) && onRetry && (
+    <Button type="button" onClick={onRetry} variant="outline" size="sm">
+      <RefreshCw data-icon="inline-start" /> 重新加载
     </Button>
   );
   return (
-    <PageLayout screen="billing" fullBleed>
-      <section className="billing-page flex flex-col gap-(--layout-gap)">
-        <PageHeader title={billingSections[section].title} />
+    <PageLayout screen="billing">
+      <section className="flex min-w-0 flex-col gap-(--layout-gap)">
+        <PageHeader title={billingSections[section].title} hideTitle />
         {section === "overview" ? (
-          <Card className="max-w-2xl">
-            <CardHeader>
-              <CardTitle>可用积分</CardTitle>
-              <CardDescription role="status">
-                {activeWallet ? payerLabel(activeWallet.payer) : balanceState}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              {walletLoading ? (
-                <Skeleton aria-hidden="true" className="h-10 w-28" />
-              ) : (
-                <p
-                  className="text-4xl break-all tabular-nums"
-                  aria-label={activeWallet ? undefined : "可用积分暂不可查询"}
-                >
-                  {activeWallet?.general_credits ?? "—"}
-                </p>
-              )}
-              <dl className="grid grid-cols-2 gap-4">
-                {secondaryBalances.map(({ label, value }) => (
-                  <div key={label} className="flex min-w-0 flex-col gap-1">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd
-                      aria-label={
-                        value === undefined && !walletLoading
-                          ? `${label}暂不可查询`
-                          : undefined
-                      }
-                      className="break-all tabular-nums"
-                    >
-                      {walletLoading ? (
-                        <Skeleton aria-hidden="true" className="h-5 w-16" />
-                      ) : (
-                        (value ?? "—")
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </CardContent>
-            {activeWallet?.restricted_credits &&
-            activeWallet.restricted_credits !== "0" ? (
-              <CardFooter className="break-all tabular-nums">
-                限模型积分 {activeWallet.restricted_credits}
-              </CardFooter>
-            ) : retry ? (
-              <CardFooter>{retry}</CardFooter>
-            ) : null}
-          </Card>
+          <BillingOverview
+            wallet={activeWallet}
+            loading={walletLoading}
+            status={status}
+            retry={retry}
+          />
         ) : section === "transactions" ? (
           activeWallet?.history_available ? (
-            <div className="flex max-w-2xl flex-col gap-4">
-              {activeWallet.entries?.length ? (
-                <Card className="rounded-lg py-0">
-                  <CardContent className="px-0">
-                    <ul className="divide-y" aria-label="积分流水">
-                      {activeWallet.entries.map((entry) => (
-                        <TransactionRow key={entry.id} entry={entry} />
-                      ))}
-                    </ul>
-                  </CardContent>
-                </Card>
-              ) : (
-                <ContentState title="暂无积分流水" />
-              )}
-              {(sizeControl || onPrevious || onNext) && (
-                <div className="flex gap-2">
-                  {sizeControl}
-                  {onPrevious && (
-                    <Button
-                      size="sm"
-                      data-size="workspace"
-                      variant="outline"
-                      onClick={onPrevious}
-                    >
-                      上一页
-                    </Button>
-                  )}
-                  {onNext && (
-                    <Button
-                      size="sm"
-                      data-size="workspace"
-                      variant="outline"
-                      onClick={onNext}
-                    >
-                      下一页
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
+            <BillingTransactions
+              wallet={activeWallet}
+              page={page}
+              sizeControl={sizeControl}
+              onPrevious={onPrevious}
+              onNext={onNext}
+            />
           ) : (
             <ContentState
-              className="max-w-2xl"
-              title={
-                activeWallet ? "积分明细由团队付款管理员查看" : balanceState
-              }
+              title={activeWallet ? "积分流水由团队付款管理员查看" : status}
               state={
                 walletLoading ? "loading" : walletError ? "error" : "empty"
               }
-              loadingLayout="list"
               actions={retry}
             />
           )
         ) : (
-          <ContentState
-            className="max-w-2xl"
-            title={
-              section === "membership" ? "会员计划即将上线" : "充值即将开放"
-            }
-            actions={
-              <Button
-                size="sm"
-                data-size="workspace"
-                variant="secondary"
-                asChild
-              >
-                <Link href={billingSections.overview.href}>返回积分总览</Link>
-              </Button>
-            }
-          />
+          <BillingAvailability section={section} />
         )}
       </section>
     </PageLayout>

@@ -1,9 +1,12 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 
 import { afterEach, expect, it, jest } from "@jest/globals";
 
 jest.doMock("next/navigation", () => ({
   useSelectedLayoutSegment: () => "recharge",
+}));
+jest.doMock("@/components/ui/chart", () => ({
+  ChartContainer: () => null,
 }));
 
 const { BillingView } =
@@ -17,9 +20,32 @@ afterEach(cleanup);
 
 it("积分服务未开放不把原型数字或零余额作为账号事实", () => {
   render(<BillingView />);
+  expect(
+    screen
+      .getByRole("heading", { level: 1, name: "积分总览" })
+      .classList.contains("sr-only"),
+  ).toBe(true);
   expect(screen.getAllByLabelText(/暂不可查询/)).toHaveLength(3);
   expect(screen.queryByText("120")).toBeNull();
   expect(screen.queryByText("0")).toBeNull();
+  expect(screen.queryByRole("img", { name: "各类余额均为零" })).toBeNull();
+});
+
+it("余额全部为零时仍展示环形图，缺失余额时不显示零余额环", () => {
+  const wallet = {
+    enabled: true,
+    general_credits: "0",
+    restricted_credits: "0",
+    held_credits: "0.00",
+  };
+  const view = render(<BillingView wallet={wallet} />);
+  expect(
+    screen.getByRole("img", { name: "各类余额均为零" }).textContent?.trim(),
+  ).toBe("0");
+  view.rerender(
+    <BillingView wallet={{ ...wallet, held_credits: undefined }} />,
+  );
+  expect(screen.queryByRole("img", { name: "各类余额均为零" })).toBeNull();
 });
 
 it("账务导航只挂载到共享顶栏，并标记当前路由", () => {
@@ -45,7 +71,8 @@ it.each(["membership", "recharge"] as const)(
     expect(screen.queryByRole("button", { name: "暂未开放" })).toBeNull();
     expect(
       screen.getByRole("heading", {
-        name: section === "membership" ? "会员计划即将上线" : "充值即将开放",
+        name:
+          section === "membership" ? "会员计划暂未开放" : "在线充值暂未开放",
       }),
     ).toBeTruthy();
     expect(
@@ -67,9 +94,30 @@ it("shows authorized exact balances and keeps restricted credits separate", () =
       }}
     />,
   );
-  expect(screen.getByText("12.34567")).toBeTruthy();
-  expect(screen.getByText("1.2")).toBeTruthy();
-  expect(screen.getByText(/限模型积分 2.1/)).toBeTruthy();
+  const balance = screen
+    .getByRole("heading", { name: "余额构成" })
+    .closest('[data-slot="card"]') as HTMLElement;
+  expect(within(balance).getByText("12.34567")).toBeTruthy();
+  expect(within(balance).getByText("1.2")).toBeTruthy();
+  expect(within(balance).getByText("限模型积分")).toBeTruthy();
+  expect(within(balance).getByText("2.1")).toBeTruthy();
+});
+
+it("团队成员只能查看余额，不能从总览看到受限流水", () => {
+  const wallet = {
+    enabled: true,
+    payer: "team",
+    general_credits: "0",
+    history_available: false,
+    entries: [{ id: "example", kind: "grant", credits: "100" }],
+  };
+  const view = render(<BillingView wallet={wallet} />);
+  expect(screen.queryByRole("table")).toBeNull();
+  view.rerender(<BillingView wallet={wallet} section="transactions" />);
+  expect(
+    screen.getByRole("heading", { name: "积分流水由团队付款管理员查看" }),
+  ).toBeTruthy();
+  expect(screen.queryByText("+100 积分")).toBeNull();
 });
 
 it("网关流水区分冻结、实扣、解冻与入账，并保留发生时间", () => {

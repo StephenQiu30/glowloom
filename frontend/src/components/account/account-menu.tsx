@@ -32,6 +32,9 @@ import {
 } from "@/components/controls/theme-controls";
 import { adminDestinations } from "@/components/governance/admin-destinations";
 import { Button } from "@/components/ui/button";
+import { billingSections } from "@/components/billing/billing-sections";
+import { useCreditWallet } from "@/components/billing/use-credit-wallet";
+import { formatCredits } from "@/components/billing/wallet-presentation";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,6 +62,16 @@ const accountLinks: readonly MenuLink[] = [
   { label: "修改密码", href: "/reset-password", icon: KeyRound },
 ];
 type MenuSection = "账号设置" | "外观" | "平台管理";
+
+function BillingMenuBalance({ scopeID }: { scopeID?: string }) {
+  const { data } = useCreditWallet(undefined, true, undefined, scopeID);
+  if (!data?.enabled || data.general_credits == null) return null;
+  return (
+    <span className="ml-auto text-xs text-muted-foreground tabular-nums md:hidden">
+      {formatCredits(data.general_credits)} 积分
+    </span>
+  );
+}
 
 function AccountDestination({
   href,
@@ -128,6 +141,7 @@ export function AccountMenu({
   disabled = false,
   navigationDisabled = false,
   compact,
+  scopeID,
   utilityItems,
 }: {
   actor: API.EmailSessionView["actor"];
@@ -136,6 +150,7 @@ export function AccountMenu({
   disabled?: boolean;
   navigationDisabled?: boolean;
   compact?: boolean;
+  scopeID?: string;
   utilityItems?: ReactNode;
 }) {
   const isMobile = useIsMobile();
@@ -336,11 +351,14 @@ export function AccountMenu({
               <DropdownMenuGroup className="flex flex-col gap-1">
                 {utilityItems}
                 <AccountDestination
-                  href="/billing"
+                  href={billingSections.overview.href}
                   disabled={navigationDisabled}
                 >
                   <Coins aria-hidden="true" />
                   积分与账单
+                  {!compact && isMobile && (
+                    <BillingMenuBalance scopeID={scopeID} />
+                  )}
                 </AccountDestination>
                 <AccountDestination
                   href="/analytics"

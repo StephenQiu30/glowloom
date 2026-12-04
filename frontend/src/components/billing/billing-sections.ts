@@ -1,8 +1,8 @@
 export const billingSections = {
   overview: { label: "总览", title: "积分总览", href: "/billing" },
   transactions: {
-    label: "明细",
-    title: "积分明细",
+    label: "流水",
+    title: "积分流水",
     href: "/billing/transactions",
   },
   recharge: { label: "充值", title: "充值积分", href: "/billing/recharge" },

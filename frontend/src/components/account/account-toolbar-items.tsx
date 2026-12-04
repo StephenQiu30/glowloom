@@ -81,6 +81,7 @@ export function AccountToolbarItems({
         actor={actor}
         variant="ghost"
         compact={compact || undefined}
+        scopeID={canvasScopeID}
         navigationDisabled={!canNavigate}
         utilityItems={utilityItems}
         onLogout={onLogout}

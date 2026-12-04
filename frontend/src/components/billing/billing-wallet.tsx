@@ -32,7 +32,8 @@ function WalletQuery({ section }: { section: "overview" | "transactions" }) {
       section={section}
       wallet={query.data}
       walletLoading={query.isLoading || (!query.data && query.isValidating)}
-      walletError={Boolean(query.error)}
+      walletError={query.error}
+      page={cursors.length + 1}
       sizeControl={
         <PageSizeSelect
           label="积分流水每页数量"
