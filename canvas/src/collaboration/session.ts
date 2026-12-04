@@ -48,6 +48,9 @@ export class CollaborationSession {
   declare readonly scope: CollaborationScope;
   declare private storage: "journal" | "memory";
   declare private journal: Pick<JournalWriter, "put">;
+  declare private allowParallelDraftWrite: boolean;
+  declare private hasRestoredPending: boolean;
+  private parallelUpdate: FrozenUpdate | null = null;
   declare private transport: SessionTransport;
   declare private changed: (session: CollaborationSession) => void;
   declare confirmed: CommittedState;
@@ -79,6 +82,7 @@ export class CollaborationSession {
     initial,
     journal,
     storage = "journal" as "journal" | "memory",
+    allowParallelDraftWrite = false,
     transport,
     changed = () => {},
     recovery,
@@ -87,6 +91,7 @@ export class CollaborationSession {
     initial: CommittedState;
     journal?: Pick<JournalWriter, "put">;
     storage?: "journal" | "memory";
+    allowParallelDraftWrite?: boolean;
     transport: SessionTransport;
     changed?: (session: CollaborationSession) => void;
     recovery?: RecoveryRecord | null;
@@ -95,6 +100,8 @@ export class CollaborationSession {
     if (storage !== "memory" && !journal) throw problem("JOURNAL_REQUIRED");
     this.storage = storage;
     this.journal = journal as Pick<JournalWriter, "put">;
+    this.allowParallelDraftWrite = allowParallelDraftWrite;
+    this.hasRestoredPending = !!recovery?.pending.length;
     this.transport = transport;
     this.changed = changed;
     this.confirmed = { ...initial };
@@ -194,6 +201,14 @@ export class CollaborationSession {
   }
   get committedSnapshot() {
     return readCanvasDocument(this.committed);
+  }
+
+  get parallelSubmission() {
+    return (
+      this.parallelUpdate !== null &&
+      this.inFlight === this.parallelUpdate &&
+      !this.sealed
+    );
   }
 
   change(after: any, before = this.snapshot) {
@@ -562,6 +577,7 @@ export class CollaborationSession {
       return await operation;
     } finally {
       this.flushing = null;
+      this.parallelUpdate = null;
     }
   }
 
@@ -594,8 +610,10 @@ export class CollaborationSession {
     if (Object.keys(this.textDrafts).length && !this.inFlight)
       throw problem("UNAPPLIED_TEXT");
     const unknown = this.status === "UNKNOWN";
+    const fresh = !this.inFlight && !this.hasRestoredPending;
     if (!this.inFlight) {
       if (!this.pending.length) return null;
+      this.hasRestoredPending = false;
       const pending = this.pending.splice(0);
       this.acceptedReceipt = null;
       this.inFlightIntents = structuredClone(this.intents);
@@ -613,9 +631,23 @@ export class CollaborationSession {
       this.inFlight.payloadHash = await hash(update);
     }
     const request = this.inFlight;
-    if (!(await this.protect()) && this.recoverySelection)
+    const parallel =
+      this.allowParallelDraftWrite &&
+      fresh &&
+      !unknown &&
+      !queryOnly &&
+      !this.sealed &&
+      !this.recoverySelection;
+    if (parallel) {
+      // An older journal write may contain the same edits without the frozen identity.
+      this.generation++;
+      this.protected = false;
+    }
+    const protection = this.protect();
+    if (!parallel && !(await protection) && this.recoverySelection)
       throw problem("RECOVERY_UNPROTECTED");
     if (this.closed) return null;
+    if (parallel) this.parallelUpdate = request;
     this.status = "SAVING";
     this.changed(this);
     let acknowledged = false;
@@ -756,6 +788,11 @@ export class CollaborationSession {
           : "CLEAN";
       this.generation++;
       this.protected = false;
+      if (parallel && !this.sealed) {
+        void this.protect();
+        this.changed(this);
+        return receipt;
+      }
       await this.protect();
       if (this.sealed && this.protected) {
         this.doc.destroy();

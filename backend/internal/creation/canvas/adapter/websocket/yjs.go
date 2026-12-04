@@ -22,6 +22,7 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 		send(packet{Type: "error", Status: 422, Code: "invalid_join"})
 		return
 	}
+	incremental := request.URL.Query().Get("yjs_delta") == "1"
 	var actorID uuid.UUID
 	var lastEpoch uuid.UUID
 	var lastSeq application.Revision = -1
@@ -63,6 +64,28 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			if head.Epoch == lastEpoch && head.CommitSeq == lastSeq && head.Revision == lastRevision {
 				return send(packet{Type: "heartbeat", Permissions: &application.Permissions{Read: true, Write: lastWritable && head.Writable && writeAllowed}, Revision: int64(head.Revision), ActorID: actor.ID})
 			}
+			if incremental && head.Epoch == lastEpoch && head.CommitSeq > lastSeq {
+				deltas, err := h.yjs.Deltas(ctx, actor, id, lastEpoch, lastSeq, lastRevision, head)
+				if err != nil {
+					_, reason := problem(err)
+					finish(reason, 0)
+					fail("", err)
+					return false
+				}
+				if len(deltas) > 0 {
+					for i := range deltas {
+						permissions := &deltas[i].Document.Permissions
+						permissions.Write = permissions.Write && head.Writable && writeAllowed
+					}
+					last := deltas[len(deltas)-1]
+					if !send(packet{Type: "yjs_delta", YjsDelta: &yjsDeltaBatch{Epoch: head.Epoch, FromSeq: lastSeq, Updates: deltas}, ActorID: actor.ID}) {
+						return false
+					}
+					lastSeq, lastRevision = last.CommitSeq, last.Document.Revision
+					lastWritable = last.Document.ReadOnlyReason == nil
+					return true
+				}
+			}
 		}
 		state, err := h.yjs.Load(ctx, actor, id)
 		if err != nil {
@@ -71,14 +94,14 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 			fail("", err)
 			return false
 		}
-		state.Document.Permissions.Write = state.Document.Permissions.Write && writeAllowed
-		if len(state.State) == 0 && state.Document.Permissions.Write {
+		if len(state.State) == 0 && state.Document.Permissions.Write && writeAllowed {
 			state, err = h.yjs.Initialize(ctx, actor, id, state.Document.Revision)
 			if err != nil {
 				fail("", err)
 				return false
 			}
 		}
+		state.Document.Permissions.Write = state.Document.Permissions.Write && writeAllowed
 		if len(state.State) == 0 {
 			return send(packet{Type: "yjs_migration_required", YjsState: &state, ActorID: actor.ID})
 		}
@@ -290,8 +313,8 @@ func (h *Handler) serveYjs(ctx context.Context, request *http.Request, conn *web
 					}
 					continue
 				}
-				// Recheck authority and deliver the complete accepted state before its receipt.
-				if !syncHead(true) {
+				// Synchronize the authorized head before returning the original receipt.
+				if !syncHead(!incremental) {
 					return
 				}
 				if receipt == nil {

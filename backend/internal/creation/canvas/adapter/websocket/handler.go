@@ -94,7 +94,14 @@ type incoming struct {
 	OpID            string          `json:"op_id"`
 	Body            json.RawMessage `json:"body"`
 }
+type yjsDeltaBatch struct {
+	Epoch   uuid.UUID              `json:"epoch"`
+	FromSeq application.Revision   `json:"fromSeq"`
+	Updates []application.YjsDelta `json:"updates"`
+}
+
 type packet struct {
+	YjsDelta          *yjsDeltaBatch                `json:"yjs_delta,omitempty"`
 	Presence          []Presence                    `json:"presence,omitempty"`
 	YjsVersions       []application.YjsVersion      `json:"yjs_versions,omitempty"`
 	YjsRestore        *application.YjsRestoreResult `json:"yjs_restore,omitempty"`

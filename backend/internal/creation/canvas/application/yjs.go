@@ -106,6 +106,7 @@ type YjsRuntime interface {
 // YjsStore owns authoritative permission checks and atomic acceptance.
 type YjsStore interface {
 	ReadYjsHead(context.Context, identity.Principal, uuid.UUID) (YjsHead, error)
+	ReadYjsDeltas(context.Context, identity.Principal, uuid.UUID, uuid.UUID, Revision, Revision, YjsHead) ([]YjsDelta, error)
 	LoadYjs(context.Context, identity.Principal, uuid.UUID) (YjsState, error)
 	InitializeYjs(context.Context, identity.Principal, YjsState, YjsCandidate) (YjsState, error)
 	CommitYjs(context.Context, identity.Principal, YjsState, YjsUpdate, *YjsCandidate, string) (YjsReceipt, error)
@@ -138,6 +139,27 @@ type YjsHead struct {
 // Head reads the authorized collaboration version.
 func (s *YjsService) Head(ctx context.Context, a identity.Principal, id uuid.UUID) (YjsHead, error) {
 	return s.store.ReadYjsHead(ctx, a, id)
+}
+
+// YjsProjectionDelta carries the persisted graph changes for one accepted update.
+type YjsProjectionDelta struct {
+	FromRevision Revision    `json:"fromRevision"`
+	Document     DocumentDTO `json:"document"`
+	RemovedNodes []uuid.UUID `json:"removedNodes,omitempty"`
+	RemovedEdges []uuid.UUID `json:"removedEdges,omitempty"`
+}
+
+// YjsDelta pairs the accepted causal update and its authoritative projection changes.
+type YjsDelta struct {
+	CommitSeq Revision `json:"commitSeq"`
+	GraphHash string   `json:"graphHash"`
+	Update    []byte   `json:"update"`
+	YjsProjectionDelta
+}
+
+// Deltas returns an authorized contiguous range, or nil when a snapshot is required.
+func (s *YjsService) Deltas(ctx context.Context, a identity.Principal, id, epoch uuid.UUID, seq, revision Revision, head YjsHead) ([]YjsDelta, error) {
+	return s.store.ReadYjsDeltas(ctx, a, id, epoch, seq, revision, head)
 }
 
 // Load returns an authorized atomic state and projection.
@@ -176,7 +198,18 @@ func (s *YjsService) Initialize(ctx context.Context, a identity.Principal, id uu
 	if err = validateYjsCandidate(base, candidate); err != nil {
 		return YjsState{}, err
 	}
-	return s.store.InitializeYjs(ctx, a, base, candidate)
+	initialized, err := s.store.InitializeYjs(ctx, a, base, candidate)
+	if !errors.Is(err, ErrYjsContention) {
+		return initialized, err
+	}
+	current, err := s.store.LoadYjs(ctx, a, id)
+	if err != nil {
+		return YjsState{}, err
+	}
+	if len(current.State) == 0 {
+		return YjsState{}, ErrYjsContention
+	}
+	return current, nil
 }
 func validYjsUpdate(update YjsUpdate) error {
 	digest := sha256.Sum256(update.Update)

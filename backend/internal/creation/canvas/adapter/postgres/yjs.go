@@ -26,9 +26,13 @@ type yjsRow struct {
 	GraphHash       string
 }
 
-func loadYjsRow(tx *gorm.DB, id uuid.UUID) (yjsRow, error) {
+func loadYjsRow(tx *gorm.DB, id uuid.UUID, includeState bool) (yjsRow, error) {
 	var row yjsRow
-	err := tx.Raw(`SELECT d.document_id,d.epoch,d.writer_term,d.commit_seq,d.content_revision,d.state_id,c.state,d.graph_hash FROM canvas.collab_document d JOIN canvas.collab_checkpoint c ON c.document_id=d.document_id AND c.id=d.state_id WHERE d.document_id=?`, id).Scan(&row).Error
+	query := `SELECT document_id,epoch,writer_term,commit_seq,content_revision,state_id,graph_hash FROM canvas.collab_document WHERE document_id=?`
+	if includeState {
+		query = `SELECT d.document_id,d.epoch,d.writer_term,d.commit_seq,d.content_revision,d.state_id,c.state,d.graph_hash FROM canvas.collab_document d JOIN canvas.collab_checkpoint c ON c.document_id=d.document_id AND c.id=d.state_id WHERE d.document_id=?`
+	}
+	err := tx.Raw(query, id).Scan(&row).Error
 	return row, err
 }
 func yjsHash(input application.YjsUpdate) string {
@@ -40,7 +44,7 @@ func yjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input applicati
 		RequestHash  string
 		ResponseBody []byte
 	}
-	result := tx.Raw(`SELECT request_hash,response_body FROM canvas.collab_receipt WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`, id, input.Epoch, a.ID, input.SessionID, input.UpdateID).Scan(&row)
+	result := tx.Raw(`SELECT request_hash,response_body-'projection_delta' AS response_body FROM canvas.collab_receipt WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`, id, input.Epoch, a.ID, input.SessionID, input.UpdateID).Scan(&row)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -56,8 +60,21 @@ func yjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input applicati
 	}
 	return &receipt, nil
 }
-func storeYjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input application.YjsUpdate, result application.YjsReceipt) error {
-	body, err := json.Marshal(result)
+func storeYjsReceipt(tx *gorm.DB, a identity.Principal, id uuid.UUID, input application.YjsUpdate, result application.YjsReceipt, delta *application.YjsProjectionDelta) error {
+	var patch json.RawMessage
+	if delta != nil {
+		encoded, err := json.Marshal(delta)
+		if err != nil {
+			return err
+		}
+		if len(encoded)+2*len(result.Update) <= maxYjsDeltaBytes {
+			patch = encoded
+		}
+	}
+	body, err := json.Marshal(struct {
+		application.YjsReceipt
+		Delta json.RawMessage `json:"projection_delta,omitempty"`
+	}{YjsReceipt: result, Delta: patch})
 	if err != nil {
 		return err
 	}
@@ -106,7 +123,7 @@ func (s *Store) LoadYjs(ctx context.Context, a identity.Principal, id uuid.UUID)
 			return err
 		}
 		doc.Writable = write && doc.ReadOnlyReason == ""
-		row, err := loadYjsRow(tx, id)
+		row, err := loadYjsRow(tx, id, true)
 		if err != nil {
 			return err
 		}
@@ -147,7 +164,7 @@ func (s *Store) InitializeYjs(ctx context.Context, a identity.Principal, base ap
 		if err != nil {
 			return err
 		}
-		row, err := loadYjsRow(tx, id)
+		row, err := loadYjsRow(tx, id, false)
 		if err != nil {
 			return err
 		}
@@ -215,7 +232,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 			result = *replay
 			return nil
 		}
-		row, err := loadYjsRow(tx, id)
+		row, err := loadYjsRow(tx, id, false)
 		if err != nil {
 			return err
 		}
@@ -224,7 +241,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		}
 		reject := func(code string) error {
 			result = application.YjsReceipt{Epoch: input.Epoch, UpdateID: input.UpdateID, PayloadHash: input.PayloadHash, Status: application.YjsReceiptStatusRejected, Code: code, CommitSeq: base.CommitSeq, ContentRevision: application.Revision(doc.Revision), GraphHash: row.GraphHash}
-			return storeYjsReceipt(tx, a, id, input, result)
+			return storeYjsReceipt(tx, a, id, input, result, nil)
 		}
 		if rejection != "" {
 			return reject(rejection)
@@ -262,7 +279,7 @@ func (s *Store) CommitYjs(ctx context.Context, a identity.Principal, base applic
 		if candidate.Effect != "NO_CHANGE" && candidate.Effect != "CAUSAL_CHANGE" && candidate.Effect != "VISIBLE_CHANGE" {
 			return fmt.Errorf("invalid candidate effect")
 		}
-		if candidate.Effect == "NO_CHANGE" && (!reflect.DeepEqual(candidate.State, row.State) || len(operations) > 0 || candidate.Projection.Name != doc.Name) {
+		if candidate.Effect == "NO_CHANGE" && (!reflect.DeepEqual(candidate.State, base.State) || len(operations) > 0 || candidate.Projection.Name != doc.Name) {
 			return fmt.Errorf("inconsistent no-change candidate")
 		}
 		if err := recordYjsVersion(tx, doc, row.Epoch, a.ID, "accepted"); err != nil {
@@ -317,15 +334,22 @@ UPDATE canvas.collab_document SET commit_seq=?,content_revision=?,state_id=check
 				return err
 			}
 		}
-		updated, err := load(tx, id, false)
-		if err != nil {
-			return err
+		updated := doc
+		if revision != doc.Revision {
+			updated, err = load(tx, id, false)
+			if err != nil {
+				return err
+			}
 		}
 		if err = recordYjsVersion(tx, updated, row.Epoch, a.ID, "accepted"); err != nil {
 			return err
 		}
 		result = application.YjsReceipt{Epoch: input.Epoch, CommitSeq: application.Revision(seq), ContentRevision: application.Revision(revision), GraphHash: candidate.GraphHash, UpdateID: input.UpdateID, PayloadHash: input.PayloadHash, Effect: candidate.Effect, Status: application.YjsReceiptStatusAccepted, Update: candidate.AppliedUpdate}
-		return storeYjsReceipt(tx, a, id, input, result)
+		var delta *application.YjsProjectionDelta
+		if seq != row.CommitSeq {
+			delta = yjsProjectionDelta(doc, updated)
+		}
+		return storeYjsReceipt(tx, a, id, input, result, delta)
 	})
 	return result, err
 }

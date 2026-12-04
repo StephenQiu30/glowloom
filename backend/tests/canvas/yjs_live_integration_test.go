@@ -162,3 +162,61 @@ func TestYjsPrivateCanvasResponsesAreNotCacheable(t *testing.T) {
 		}
 	}
 }
+
+func TestYjsOptInDeltaPrecedesReceiptAndMissingHistoryFallsBack(t *testing.T) {
+	address := canvasfixture.RuntimeURL(t)
+	first, second, _, node := newTeamLiveFixtures(t, func(cfg *config.Config) {
+		cfg.CanvasRuntimeURL = address
+		cfg.CanvasRuntimeToken = canvasfixture.RuntimeToken
+	})
+	service := canvas.NewYjsService(canvasStore(first.db), canvasfixture.RuntimeClient(t))
+	writer, reader, legacy := first.dialQuery(t, "?yjs_delta=1"), second.dialQuery(t, "?yjs_delta=1"), first.dial(t)
+	client := uuid.New()
+	for i, f := range []liveFixture{first, second, first} {
+		id := uuid.New()
+		if i == 0 {
+			id = client
+		}
+		liveSend(t, []*websocket.Conn{writer, reader, legacy}[i], map[string]any{"type": "join", "protocol_version": 4, "client_id": id, "scope_id": f.actor.ScopeID, "csrf_token": f.auth.CSRFToken})
+	}
+	initial := readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" }).State
+	for _, socket := range []*websocket.Conn{reader, legacy} {
+		readYjsUntil(t, socket, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
+	}
+	input := yjsEdit(t, initial, node, "连续增量", false)
+	input.SessionID = client
+	liveSend(t, writer, map[string]any{"type": "yjs_submit", "op_id": input.UpdateID.String(), "body": input})
+	for _, socket := range []*websocket.Conn{writer, reader} {
+		p := readYjsUntil(t, socket, func(p yjsPacket) bool {
+			return p.Type == "yjs_delta" || p.Type == "yjs_snapshot" || p.Type == "yjs_ack" || p.Type == "error"
+		})
+		if p.Type != "yjs_delta" {
+			t.Fatalf("first collaboration payload = %q, want delta", p.Type)
+		}
+	}
+	readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
+	full := readYjsUntil(t, legacy, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
+	if full.State.CommitSeq != initial.CommitSeq+1 {
+		t.Fatal("legacy snapshot did not advance")
+	}
+	legacyInput := yjsEdit(t, full.State, node, "升级前的接受回执", false)
+	legacyInput.SessionID = client
+	if _, err := service.Submit(t.Context(), first.actor, first.doc.ID, legacyInput); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.db.Exec(`UPDATE canvas.collab_receipt SET response_body=response_body-'projection_delta'
+WHERE document_id=? AND epoch=? AND actor_id=? AND session_id=? AND update_id=?`,
+		first.doc.ID, legacyInput.Epoch, first.actor.ID, client, legacyInput.UpdateID).Error; err != nil {
+		t.Fatal(err)
+	}
+	liveSend(t, writer, map[string]any{"type": "yjs_resolve", "op_id": legacyInput.UpdateID.String(), "body": legacyInput})
+	fallback := readYjsUntil(t, writer, func(p yjsPacket) bool {
+		return p.Type == "yjs_snapshot" || p.Type == "yjs_delta" || p.Type == "yjs_ack" || p.Type == "error"
+	})
+	if fallback.Type != "yjs_snapshot" || fallback.State.CommitSeq != full.State.CommitSeq+1 {
+		t.Fatalf("missing legacy projection should force full snapshot, got %s", fallback.Type)
+	}
+	readYjsUntil(t, writer, func(p yjsPacket) bool { return p.Type == "yjs_ack" })
+	liveSend(t, reader, map[string]any{"type": "sync"})
+	readYjsUntil(t, reader, func(p yjsPacket) bool { return p.Type == "yjs_snapshot" })
+}

@@ -717,7 +717,7 @@ func (s *Store) mutateDocument(ctx context.Context, a identityapp.Principal, id 
 			return &application.RevisionConflict{CurrentRevision: doc.Revision}
 		}
 		if !remove {
-			collaboration, err := loadYjsRow(tx, id)
+			collaboration, err := loadYjsRow(tx, id, false)
 			if err != nil {
 				return err
 			}

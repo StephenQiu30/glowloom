@@ -92,7 +92,26 @@ type YjsVersion = {
 type VersionReadRequest =
   | { type: "yjs_history"; body: { before: string } }
   | { type: "yjs_version"; body: { id: string } };
+type YjsDelta = {
+  commitSeq: string;
+  fromRevision: string;
+  graphHash: string;
+  update: string;
+  document: API.DocumentDTO & {
+    revision: string;
+    nodes: API.NodeDTO[];
+    edges: API.Edge[];
+  };
+  removedNodes?: string[];
+  removedEdges?: string[];
+};
+type YjsDeltaBatch = {
+  epoch: string;
+  fromSeq: string;
+  updates: YjsDelta[];
+};
 type Packet = {
+  yjs_delta?: YjsDeltaBatch;
   presence?: YjsPeer[];
   yjs_versions?: YjsVersion[];
   document?: API.DocumentDTO;
@@ -148,6 +167,24 @@ function readPacket(data: unknown): Packet {
     throw problem("协作消息无效");
   return packet as Packet;
 }
+function revisionString(value: unknown): value is string {
+  return typeof value === "string" && /^(0|[1-9]\d{0,18})$/.test(value);
+}
+
+function mergeProjection<T extends { id?: string }>(
+  current: T[] | undefined,
+  changed: T[],
+  removed: string[] = [],
+): T[] {
+  if (changed.length === 0 && removed.length === 0) return current ?? [];
+  const byID = new Map((current ?? []).map((item) => [item.id!, item]));
+  for (const id of removed) byID.delete(id);
+  for (const item of changed) byID.set(item.id!, item);
+  return [...byID.values()].sort((a, b) =>
+    a.id! < b.id! ? -1 : a.id! > b.id! ? 1 : 0,
+  );
+}
+
 const asShared = (document: API.DocumentDTO) =>
   document as unknown as ServiceDocument;
 // Display ordinals and mention labels are allocated by the authority on accept.
@@ -1259,6 +1296,7 @@ export class CanvasYjsLiveSession {
       phase:
         this.closingDraftProtection === "UNAVAILABLE" ||
         (this.config.recoveryJournal !== false &&
+          (dirty || recovery.length > 0 || !!session?.control) &&
           (this.journalError || session?.journalError))
           ? "本机草稿保存失败，请勿关闭页面"
           : this.uploads.size
@@ -1406,6 +1444,7 @@ export class CanvasYjsLiveSession {
       location.origin,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    url.searchParams.set("yjs_delta", "1");
     const socket = this.config.socket?.(url.href) ?? new WebSocket(url);
     this.socket = socket;
     socket.onopen = () => {
@@ -1485,6 +1524,7 @@ export class CanvasYjsLiveSession {
             [
               "heartbeat",
               "yjs_snapshot",
+              "yjs_delta",
               "yjs_migration_required",
               "yjs_presence",
             ].includes(packet.type)
@@ -1606,6 +1646,7 @@ export class CanvasYjsLiveSession {
       },
       initial,
       storage: this.config.recoveryJournal === false ? "memory" : "journal",
+      allowParallelDraftWrite: this.config.recoveryJournal !== false,
       journal: {
         put: async (record) => {
           if (!journal)
@@ -1624,6 +1665,7 @@ export class CanvasYjsLiveSession {
             throw problem("原提交会话已变化");
           if (
             this.config.recoveryJournal !== false &&
+            !active.parallelSubmission &&
             !(await active.protect())
           )
             throw problem("本机草稿保存失败，请勿关闭页面");
@@ -1718,6 +1760,44 @@ export class CanvasYjsLiveSession {
       return;
     }
     if (packet.type === "heartbeat") return packet.permissions?.write === true;
+    if (packet.type === "yjs_delta") {
+      const batch = packet.yjs_delta;
+      if (
+        !batch ||
+        typeof batch.epoch !== "string" ||
+        !revisionString(batch.fromSeq) ||
+        !Array.isArray(batch.updates) ||
+        batch.updates.length === 0 ||
+        batch.updates.length > 16
+      )
+        throw problem("画布协作增量无效");
+      for (const delta of batch.updates) {
+        if (
+          delta?.document?.id !== this.config.canvasID ||
+          delta.document.project_id !== this.config.projectID ||
+          !revisionString(delta.commitSeq) ||
+          !revisionString(delta.fromRevision) ||
+          !revisionString(delta.document.revision) ||
+          typeof delta.graphHash !== "string" ||
+          !delta.graphHash ||
+          typeof delta.update !== "string" ||
+          !delta.update ||
+          ![delta.document.nodes, delta.document.edges].every(
+            (items) =>
+              Array.isArray(items) &&
+              items.every((item) => typeof item?.id === "string" && item.id),
+          ) ||
+          ![delta.removedNodes, delta.removedEdges].every(
+            (ids) =>
+              ids === undefined ||
+              (Array.isArray(ids) &&
+                ids.every((id) => typeof id === "string" && id)),
+          )
+        )
+          throw problem("画布协作增量无效");
+      }
+      return batch.updates.at(-1)?.document.permissions?.write === true;
+    }
     if (
       packet.type !== "yjs_snapshot" &&
       packet.type !== "yjs_migration_required"
@@ -1815,18 +1895,15 @@ export class CanvasYjsLiveSession {
         queueMicrotask(() => void this.adoptEpoch());
         return;
       }
-      await session.receive({ ...initial, snapshot: true });
-      if (this.disposed || this.session !== session) return;
-      if (session.status === "REJECTED" && !session.inFlight) {
-        const adopted = await this.installRecoveryArchive(session, initial);
-        if (!adopted || this.disposed || this.session !== adopted) return;
-      }
-      this.emit({ migration: false, message: "" });
-      const current = this.session;
-      if (this.config.recoveryJournal !== false) await current?.protect();
-      if (this.disposed || this.session !== current) return;
-      this.render();
-      this.schedule();
+      await session.receive(
+        { ...initial, snapshot: true },
+        !session.parallelSubmission,
+      );
+      await this.finishStateUpdate(session, initial);
+      return;
+    }
+    if (packet.type === "yjs_delta") {
+      await this.receiveDeltas(packet.yjs_delta!, writePermission);
       return;
     }
     if (packet.type === "heartbeat") {
@@ -1851,6 +1928,74 @@ export class CanvasYjsLiveSession {
       else pending.resolve(receipt ?? null);
     }
   }
+  private async receiveDeltas(batch: YjsDeltaBatch, writePermission: boolean) {
+    const session = this.session;
+    const previous = this.dto;
+    if (
+      !session ||
+      !previous ||
+      session.confirmed.epoch !== batch.epoch ||
+      session.confirmed.commitSeq !== batch.fromSeq ||
+      session.confirmed.contentRevision !== previous.revision
+    )
+      throw problem("画布协作增量缺失，正在重新连接");
+
+    let seq = BigInt(batch.fromSeq);
+    let revision = previous.revision;
+    for (const update of batch.updates) {
+      seq += BigInt(1);
+      if (BigInt(update.commitSeq) !== seq || update.fromRevision !== revision)
+        throw problem("画布协作增量缺失，正在重新连接");
+      revision = update.document.revision;
+    }
+
+    this.permitted = writePermission;
+    this.captureTextDrafts();
+    for (const {
+      document,
+      removedNodes,
+      removedEdges,
+      ...update
+    } of batch.updates) {
+      const dto = this.dto!;
+      this.dto = {
+        ...document,
+        nodes: mergeProjection(dto.nodes, document.nodes, removedNodes),
+        edges: mergeProjection(dto.edges, document.edges, removedEdges),
+      };
+      await session.receive(
+        {
+          epoch: batch.epoch,
+          commitSeq: update.commitSeq,
+          contentRevision: document.revision,
+          graphHash: update.graphHash,
+          update: update.update,
+        },
+        false,
+      );
+      if (this.disposed || this.session !== session) return;
+    }
+    await this.finishStateUpdate(session, session.confirmed);
+  }
+
+  private async finishStateUpdate(
+    session: CollaborationSession<ServiceGraph>,
+    committed: CommittedState,
+  ) {
+    if (this.disposed || this.session !== session) return;
+    if (session.status === "REJECTED" && !session.inFlight) {
+      const adopted = await this.installRecoveryArchive(session, committed);
+      if (!adopted || this.disposed || this.session !== adopted) return;
+    }
+    this.emit({ migration: false, message: "" });
+    const current = this.session;
+    if (this.config.recoveryJournal !== false && !current?.parallelSubmission)
+      await current?.protect();
+    if (this.disposed || this.session !== current) return;
+    this.render();
+    this.schedule();
+  }
+
   private async adoptEpoch() {
     const session = this.session;
     const pending = this.epochPending;

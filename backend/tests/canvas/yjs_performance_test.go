@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/domain"
@@ -37,23 +38,7 @@ func TestYjsSyncPerformance(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					nodes := make([]domain.Node, size)
-					for i := range nodes {
-						nodes[i] = resourceNode("text")
-						nodes[i].ID = uuid.NewSHA1(doc.ID, []byte(fmt.Sprint(i)))
-						// A reproducible, non-uniform body prevents unrealistically perfect compression.
-						text := ""
-						for j := range 8 {
-							text += uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%d/%d", i, j))).String()
-						}
-						nodes[i].Config.Text = &text
-					}
-					for start := 0; start < size; start += 100 {
-						_, err = canvasfixture.NewLegacySeeder(database, store).Submit(t.Context(), actor, doc.ID, uuid.NewString(), canvasfixture.EditInput{Operations: canvasfixture.Nodes(nodes[start:min(start+100, size)])})
-						if err != nil {
-							t.Fatal(err)
-						}
-					}
+					nodeID := seedPerformanceNodes(t, database, store, actor, doc.ID, size)
 					measuredRuntime := &perfRuntime{YjsRuntime: runtime}
 					measuredStore := &perfStore{YjsStore: store}
 					service := canvas.NewYjsService(measuredStore, measuredRuntime)
@@ -62,23 +47,7 @@ func TestYjsSyncPerformance(t *testing.T) {
 						t.Fatal(err)
 					}
 					const count = 12
-					body, err := json.Marshal(map[string]any{"state": initial.State, "nodeId": nodes[0].ID, "mode": mode, "count": count})
-					if err != nil {
-						t.Fatal(err)
-					}
-					command := exec.CommandContext(t.Context(), "node", "../../../canvas/tests/sync-performance-fixture.mjs")
-					command.Stdin = bytes.NewReader(body)
-					output, err := command.CombinedOutput()
-					if err != nil {
-						t.Fatalf("fixture: %v: %s", err, output)
-					}
-					var updates []canvas.YjsUpdate
-					if err = json.Unmarshal(output, &updates); err != nil {
-						t.Fatal(err)
-					}
-					if len(updates) != count {
-						t.Fatalf("fixture produced %d updates", len(updates))
-					}
+					updates := generatePerformanceUpdates(t, initial, nodeID, mode, count)
 					var startLSN string
 					if err = database.Raw("SELECT pg_current_wal_insert_lsn()::text").Scan(&startLSN).Error; err != nil {
 						t.Fatal(err)
@@ -133,6 +102,9 @@ func TestYjsSyncPerformance(t *testing.T) {
 					}
 					sort.Float64s(latencies)
 					result := map[string]any{"nodes": size, "mode": mode, "repeat": repeat, "edits": count, "delta_bytes": deltaBytes, "head_state_bytes": len(loaded.State), "wal_bytes": walBytes, "history": history, "statements": afterStats, "latency_ms": latencies, "runtime_ms": measuredRuntime.Milliseconds, "commit_ms": measuredStore.Milliseconds}
+					if os.Getenv("GLOWLOOM_CANVAS_CHECKPOINT_REPLAY") == "1" {
+						result["replay"] = verifyPerformanceReplay(t, database, service, actor, initial, updates)
+					}
 					encoded, err := json.Marshal(result)
 					if err != nil {
 						t.Fatal(err)
@@ -142,6 +114,50 @@ func TestYjsSyncPerformance(t *testing.T) {
 			}
 		}
 	}
+}
+
+func seedPerformanceNodes(t *testing.T, database *gorm.DB, store canvas.Store, actor identity.Principal, document uuid.UUID, size int) uuid.UUID {
+	t.Helper()
+	nodes := make([]domain.Node, size)
+	for i := range nodes {
+		nodes[i] = resourceNode("text")
+		nodes[i].ID = uuid.NewSHA1(document, []byte(fmt.Sprint(i)))
+		// Use a reproducible, non-uniform body for realistic compression.
+		text := ""
+		for j := range 8 {
+			text += uuid.NewSHA1(uuid.NameSpaceOID, []byte(fmt.Sprintf("%d/%d", i, j))).String()
+		}
+		nodes[i].Config.Text = &text
+	}
+	seeder := canvasfixture.NewLegacySeeder(database, store)
+	for start := 0; start < size; start += 100 {
+		if _, err := seeder.Submit(t.Context(), actor, document, uuid.NewString(), canvasfixture.EditInput{Operations: canvasfixture.Nodes(nodes[start:min(start+100, size)])}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return nodes[0].ID
+}
+
+func generatePerformanceUpdates(t *testing.T, initial canvas.YjsState, nodeID uuid.UUID, mode string, count int) []canvas.YjsUpdate {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"state": initial.State, "nodeId": nodeID, "mode": mode, "count": count})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), "node", "../../../canvas/tests/sync-performance-fixture.mjs")
+	command.Stdin = bytes.NewReader(body)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fixture: %v: %s", err, output)
+	}
+	var updates []canvas.YjsUpdate
+	if err := json.Unmarshal(output, &updates); err != nil {
+		t.Fatal(err)
+	}
+	if len(updates) != count {
+		t.Fatalf("fixture produced %d updates, expected %d", len(updates), count)
+	}
+	return updates
 }
 
 type perfStatement struct {

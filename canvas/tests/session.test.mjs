@@ -812,6 +812,41 @@ test("unavailable journal preserves online saving without claiming local protect
   }
 });
 
+test("restored pending edits wait for the journal even with parallel fresh saves enabled", async () => {
+  const f = fixture();
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  f.session.change({ ...value, title: "刷新后恢复的本机草稿" });
+  const restored = new CollaborationSession({
+    scope: f.session.scope,
+    initial: f.session.confirmed,
+    recovery: f.session.record(),
+    transport: f.session.transport,
+    allowParallelDraftWrite: true,
+    journal: {
+      put: async () => {
+        started.resolve();
+        await release.promise;
+      },
+    },
+  });
+  const flushed = restored.flush();
+  try {
+    await started.promise;
+    assert.equal(restored.parallelSubmission, false);
+    assert.equal(f.requests.length, 0);
+    release.resolve();
+    await flushed;
+    assert.equal(f.requests.length, 1);
+    assert.equal(restored.status, "CLEAN");
+  } finally {
+    release.resolve();
+    restored.destroy();
+    f.session.destroy();
+    f.server.destroy();
+  }
+});
+
 test("refresh queries the frozen original and keeps a sealed draft out of the fresh document", async () => {
   const f = fixture({
     submit: async () => {

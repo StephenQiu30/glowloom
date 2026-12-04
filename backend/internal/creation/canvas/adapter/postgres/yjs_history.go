@@ -173,7 +173,7 @@ func (s *Store) CommitYjsRestore(ctx context.Context, a identity.Principal, base
 			result = *replay
 			return nil
 		}
-		row, err := loadYjsRow(tx, id)
+		row, err := loadYjsRow(tx, id, false)
 		if err != nil {
 			return err
 		}

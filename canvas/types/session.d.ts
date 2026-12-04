@@ -135,6 +135,7 @@ export class CollaborationSession<
     scope: Omit<CollaborationScope, "epoch">;
     initial: CommittedState;
     storage?: "memory" | "journal";
+    allowParallelDraftWrite?: boolean;
     journal?: Pick<JournalWriter<G>, "put">;
     transport: SessionTransport;
     changed?: (session: CollaborationSession<G>) => void;
@@ -157,6 +158,7 @@ export class CollaborationSession<
   readonly control: ControlCommand | null;
   readonly status: "CLEAN" | "DIRTY" | "SAVING" | "UNKNOWN" | "REJECTED";
   readonly protected: boolean;
+  readonly parallelSubmission: boolean;
   readonly journalError: unknown;
   readonly generation: number;
   readonly closed: boolean;

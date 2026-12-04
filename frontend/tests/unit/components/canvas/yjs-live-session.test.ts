@@ -4394,7 +4394,80 @@ it.each(["expired credential", "page restoration"])(
     );
   },
 );
-it("a device journal quota failure blocks transport submission and never labels the draft protected", async () => {
+it("sends a new ordinary edit and processes its authoritative snapshot and ACK while the journal is still writing", async () => {
+  const f = await durableSessionFixture();
+  const { client, sockets } = await f.open();
+  const blocked = f.pauseWrites();
+  const accepted = new Y.Doc();
+  try {
+    const next = structuredClone(client.getSnapshot().document!);
+    next.nodes[0].position.x = 777;
+    client.change(next, true);
+    await retryAssertion(() => expect(blocked.started).toHaveBeenCalled());
+    const sent = await retryAssertion(() => {
+      const packet = sockets[0].sent.find(
+        (value) => value.type === "yjs_submit",
+      );
+      expect(packet).toBeDefined();
+      return packet!;
+    });
+    expect(client.getSnapshot()).toMatchObject({
+      dirty: true,
+      unsafeToLeave: true,
+    });
+    expect(client.getSnapshot().phase).not.toBe("已保存");
+
+    const body = sent.body as { update: string; payloadHash: string };
+    Y.applyUpdate(accepted, Buffer.from(f.state.state, "base64"));
+    Y.applyUpdate(accepted, Buffer.from(body.update, "base64"));
+    const document = serviceProjection(
+      readCanvasDocument(accepted),
+      f.state.document as unknown as ServiceDocument,
+    );
+    const graphHash = "b".repeat(64);
+    sockets[0].receive({
+      type: "yjs_snapshot",
+      actor_id: f.actorID,
+      yjs_state: {
+        ...f.state,
+        commitSeq: "1",
+        graphHash,
+        state: Buffer.from(Y.encodeStateAsUpdate(accepted)).toString("base64"),
+        document: { ...document, revision: "2" },
+      },
+    });
+    await retryAssertion(() => expect(client.commitSeq).toBe("1"));
+    expect(client.getSnapshot().dirty).toBe(true);
+    sockets[0].receive({
+      type: "yjs_ack",
+      op_id: sent.op_id,
+      yjs_receipt: {
+        status: "accepted",
+        epoch: f.state.epoch,
+        updateId: sent.op_id,
+        payloadHash: body.payloadHash,
+        commitSeq: "1",
+        contentRevision: "2",
+        graphHash,
+        effect: "VISIBLE_CHANGE",
+        update: body.update,
+      },
+    });
+    await retryAssertion(() =>
+      expect(client.getSnapshot()).toMatchObject({
+        dirty: false,
+        unsafeToLeave: false,
+        phase: "已保存",
+      }),
+    );
+  } finally {
+    blocked.release();
+    accepted.destroy();
+    await f.close(client);
+  }
+  expect([...f.records.values()]).toEqual([]);
+});
+it("a device journal quota failure warns about an unprotected ordinary edit while it waits for the server", async () => {
   const f = await durableSessionFixture(),
     opened = await f.open();
   f.failWrites();
@@ -4404,8 +4477,10 @@ it("a device journal quota failure blocks transport submission and never labels 
   await retryAssertion(() =>
     expect(opened.client.getSnapshot().localPersistence).toBe("UNAVAILABLE"),
   );
-  expect(opened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
-    false,
+  await retryAssertion(() =>
+    expect(opened.sockets[0].sent.some((p) => p.type === "yjs_submit")).toBe(
+      true,
+    ),
   );
   expect(opened.client.getSnapshot().phase).toContain("请勿关闭");
   expect(opened.client.getSnapshot().dirty).toBe(true);
@@ -4606,4 +4681,61 @@ it("a durable rejection after reopening retains review and permits an explicitly
   expect(
     reopened.sockets[0].sent.find((p) => p.type === "yjs_submit")!.op_id,
   ).not.toBe(original.op_id);
+});
+
+it("applies contiguous deltas with authoritative metadata and reconnects on a gap", async () => {
+  const { client, sockets, actorID, state, nodeID } = setup(true);
+  await retryAssertion(() =>
+    expect(client.getSnapshot().dto?.revision).toBe("1"),
+  );
+  const remote = new Y.Doc();
+  Y.applyUpdate(remote, Buffer.from(state.state, "base64"));
+  const before = readCanvasDocument(remote);
+  const after = structuredClone(before);
+  const removed = state.document.nodes![1].id!;
+  after.graph.nodes = after.graph.nodes.filter((node) => node.id !== removed);
+  after.graph.nodes[0].position.x = 175;
+  const vector = Y.encodeStateVector(remote);
+  applyCanvasChanges(remote, before, after);
+  const update = Buffer.from(Y.encodeStateAsUpdate(remote, vector)).toString(
+    "base64",
+  );
+  remote.destroy();
+  const delta = {
+    commitSeq: "1",
+    fromRevision: "1",
+    graphHash: "b".repeat(64),
+    update,
+    removedNodes: [removed],
+    document: {
+      ...state.document,
+      revision: "2",
+      nodes: [{ ...state.document.nodes![0], x: 175, content_version: "2" }],
+    },
+  };
+  sockets[0].receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: { epoch: state.epoch, fromSeq: "0", updates: [delta] },
+  });
+  await retryAssertion(() => {
+    expect(client.commitSeq).toBe("1");
+    expect(client.getSnapshot().dto?.nodes).toMatchObject([
+      { id: nodeID, x: 175, content_version: "2" },
+    ]);
+    expect(client.getSnapshot().document?.nodes).toHaveLength(1);
+  });
+  sockets[0].receive({
+    type: "yjs_delta",
+    actor_id: actorID,
+    yjs_delta: {
+      epoch: state.epoch,
+      fromSeq: "1",
+      updates: [{ ...delta, commitSeq: "3", fromRevision: "2" }],
+    },
+  });
+  await retryAssertion(() => {
+    expect(client.getSnapshot().connected).toBe(false);
+    expect(client.getSnapshot().dto?.revision).toBe("2");
+  });
 });
