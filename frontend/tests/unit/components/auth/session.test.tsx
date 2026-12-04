@@ -356,14 +356,16 @@ it("主题 setter 随选择变化时不重新读取并覆盖账号默认主题",
       : { theme: "system", prompt_suffix: "", revision: "1" },
   );
   const view = render(
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+    <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
       <SessionProvider>
         <SessionGate>
+          <SavedThemeState />
           <LocalThemeChange />
         </SessionGate>
       </SessionProvider>
     </ThemeProvider>,
   );
+  await screen.findByText("主题偏好：system");
   fireEvent.click(await screen.findByRole("button", { name: "切换测试主题" }));
   await waitFor(() =>
     expect(document.documentElement.classList.contains("dark")).toBe(true),
