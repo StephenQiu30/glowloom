@@ -19,39 +19,7 @@ env:
 jobs:
   backend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    services:
-      kafka:
-        image: apache/kafka:4.1.0
-        env:
-          KAFKA_NODE_ID: "1"
-          KAFKA_PROCESS_ROLES: broker,controller
-          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:9092
-          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
-          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
-          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-        ports: ["9092:9092"]
-        options: >-
-          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092"
-          --health-interval 10s
-          --health-timeout 10s
-          --health-retries 10
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 35
     env:
       GLOWLOOM_TEST_MILVUS_ORIGIN: http://127.0.0.1:19530
       GLOWLOOM_TEST_LOG_KAFKA_BROKERS: 127.0.0.1:9092
@@ -67,6 +35,8 @@ jobs:
       GLOWLOOM_TEST_AGENT_SHOT_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_agent_shot_ci_test?sslmode=disable
       GLOWLOOM_TEST_SHOT_PIPELINE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_shot_pipeline_ci_test?sslmode=disable
       GLOWLOOM_TEST_TEMPORAL_ADDRESS: 127.0.0.1:7233
+      GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_agent_test?sslmode=disable
+      GLOWLOOM_TEST_APPROVAL_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_approval_ci_test?sslmode=disable
       GLOWLOOM_TEST_AGENT_BOUNDARY_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_boundary_test?sslmode=disable
       GLOWLOOM_TEST_TASK_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_tasks_test?sslmode=disable
       GLOWLOOM_TEST_MAINTENANCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_maintenance_test?sslmode=disable
@@ -81,6 +51,7 @@ jobs:
       GLOWLOOM_TEST_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable
       GLOWLOOM_TEST_WRITE_FENCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_owner_ci_test?sslmode=disable
       GLOWLOOM_TEST_CANVAS_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_reference?sslmode=disable
+      GLOWLOOM_TEST_REFERENCE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_reference?sslmode=disable
       GLOWLOOM_TEST_WORKSPACE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_studio_inputs_test?sslmode=disable
       GLOWLOOM_TEST_EXISTING_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_governance?sslmode=disable
       GLOWLOOM_TEST_MEDIA_STORE_DB_DSN: postgres://postgres@127.0.0.1:5432/glowloom_media_store_test?sslmode=disable
@@ -110,9 +81,9 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: canvas/package.json
+          package_json_file: agent/package.json
           cache: true
-          cache_dependency_path: canvas/pnpm-lock.yaml
+          cache_dependency_path: agent/pnpm-lock.yaml
       - name: Check full Go quality
         run: |
           GOBIN="$RUNNER_TEMP/go-tools" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
@@ -123,25 +94,17 @@ jobs:
         run: |
           GOBIN="$RUNNER_TEMP/go-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           "$RUNNER_TEMP/go-tools/govulncheck" ./...
-      - name: Install and test Canvas
-        working-directory: canvas
+      - name: Start integration services
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm check
-          pnpm test
-      - name: Install media probe tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - name: Prepare the isolated diagnostics topic
-        run: docker exec ${{ job.services.kafka.id }} /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
-      - name: Start the isolated Milvus evidence index
-        working-directory: .
-        run: |
-          docker compose -f .github/fixtures/milvus/compose.yml up -d --wait --wait-timeout 150
-          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" backend/db/milvus/provision.sh
+          docker compose -f ../.github/fixtures/services.yml up -d --wait --wait-timeout 150
+          docker compose -f ../.github/fixtures/services.yml exec -T kafka \
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
+            --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
+          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" db/milvus/provision.sh
       - name: Initialize isolated test databases
         run: |
-          admin_dsn='postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable'
-          psql "$admin_dsn" -X -v ON_ERROR_STOP=1 \
+          export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres
+          psql -d postgres -X -v ON_ERROR_STOP=1 \
             -c 'CREATE ROLE glowloom_app NOLOGIN NOSUPERUSER' \
             -c 'CREATE ROLE glowloom_identity NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
             -c 'CREATE ROLE glowloom_creation NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
@@ -155,33 +118,33 @@ jobs:
             -c 'CREATE ROLE canvas_test_runtime LOGIN INHERIT NOSUPERUSER IN ROLE glowloom_app'
           # These suites initialize their own schema.
           for database in schema_probe glowloom_subject_source_ci glowloom_subject_storage_ci glowloom_subject_storage_package_ci; do
-            psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database"
+            createdb "$database"
           done
-          psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE glowloom_ci_seed'
-          psql postgres://postgres@127.0.0.1:5432/glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
-          for database in glowloom_logs_ci glowloom_reference glowloom_governance glowloom_catalog glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test; do
-            psql "$admin_dsn" -X -v ON_ERROR_STOP=1 -c "CREATE DATABASE $database TEMPLATE glowloom_ci_seed"
+          createdb glowloom_ci_seed
+          psql -d glowloom_ci_seed -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
+          for database in glowloom_logs_ci glowloom_reference glowloom_governance glowloom_catalog \
+            glowloom_subject_alignment_ci glowloom_subject_storage_script_ci glowloom_app_scope_test \
+            glowloom_business_test glowloom_agent_canvas_test glowloom_agent_shot_ci_test \
+            glowloom_shot_pipeline_ci_test glowloom_boundary_test glowloom_tasks_test glowloom_maintenance_test \
+            glowloom_receipt glowloom_stage_handoff_test glowloom_media_ingest_test glowloom_media_store_test \
+            glowloom_gateway_test glowloom_ai_rebuild_test glowloom_studio_inputs_test glowloom_owner_ci_test \
+            glowloom_script_recovery_ci_test glowloom_library notifications_ci_test glowloom_document_ci_test \
+            glowloom_agent_test glowloom_approval_ci_test; do
+            createdb --template=glowloom_ci_seed "$database"
           done
-      - name: Build the production Agent used by boundary tests
+      - name: Check Agent and build the entry point used by Go tests
         working-directory: agent
         run: |
           pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm lint
           pnpm build
-      - name: Start the isolated Temporal server
-        shell: bash
-        run: &start_temporal |
-          docker run -d --name approval-temporal -p 127.0.0.1:7233:7233 \
-            temporalio/temporal:1.8.2@sha256:cf86707827fac99e4d1c4a47dc11b105382d796199c7bd41fb3213fb0471628e \
-            server start-dev --ip 0.0.0.0 --headless
-          for attempt in {1..30}; do
-            if docker exec approval-temporal temporal operator cluster health --address 127.0.0.1:7233; then exit 0; fi
-            sleep 1
-          done
-          docker logs approval-temporal
-          exit 1
+          pnpm test
+      - name: Install media probe tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Run backend Race tests
+        shell: bash
         run: |
-          set -o pipefail
           go build -o "$RUNNER_TEMP/cos-fixture" ./tests/storagefixture/cmd/cosfixture
           "$RUNNER_TEMP/cos-fixture" &
           fixture_pid=$!
@@ -212,7 +175,6 @@ jobs:
             echo "Private storage regressions must run with PostgreSQL and the COS fixture"
             exit 1
           fi
-          export GLOWLOOM_TEST_REFERENCE_DB_DSN="$GLOWLOOM_TEST_CANVAS_DB_DSN"
           race_log="$RUNNER_TEMP/backend-race.jsonl"
           GLOWLOOM_TEST_OBJECT_STORAGE=1 go test -race -count=1 -timeout=15m -json ./... | tee "$race_log" | jq -rj '
             select(.Action=="output" or .Action=="build-output") | .Output // empty
@@ -231,63 +193,6 @@ jobs:
             echo "Required AI core, project evidence and private source regressions must pass with their integration fixtures"
             exit 1
           }
-
-  agent:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_DB: postgres
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      GLOWLOOM_TEST_SKILL_RUNTIME_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_agent_test?sslmode=disable
-      GLOWLOOM_TEST_APPROVAL_DB_DSN: postgres://glowloom_agent@127.0.0.1:5432/glowloom_approval_ci_test?sslmode=disable
-      GLOWLOOM_TEST_TEMPORAL_ADDRESS: 127.0.0.1:7233
-    defaults:
-      run:
-        working-directory: agent
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          package-manager-cache: false
-      - uses: pnpm/action-setup@v6
-        with:
-          package_json_file: agent/package.json
-          cache: true
-          cache_dependency_path: agent/pnpm-lock.yaml
-      - name: Initialize the restricted-role Agent test database
-        working-directory: backend
-        run: |
-          psql postgres://postgres@127.0.0.1:5432/postgres -X -v ON_ERROR_STOP=1 \
-            -c 'CREATE ROLE glowloom_app NOLOGIN NOSUPERUSER' \
-            -c 'CREATE ROLE glowloom_identity NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
-            -c 'CREATE ROLE glowloom_creation NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
-            -c 'CREATE ROLE glowloom_media NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
-            -c 'CREATE ROLE glowloom_execution NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' \
-            -c 'CREATE ROLE glowloom_agent LOGIN NOSUPERUSER' \
-            -c 'CREATE DATABASE glowloom_agent_test'
-          psql postgres://postgres@127.0.0.1:5432/glowloom_agent_test -X --single-transaction -v ON_ERROR_STOP=1 -f db/schema.sql -f db/data.sql
-          createdb -h 127.0.0.1 -U postgres --template=glowloom_agent_test glowloom_approval_ci_test
-      - run: pnpm install --frozen-lockfile
-      - name: Start the isolated Temporal server
-        shell: bash
-        run: *start_temporal
-      - name: Check Pi, Temporal and the quality evals
-        run: |
-          pnpm typecheck
-          pnpm lint
-          pnpm build
-          pnpm test
 
   frontend:
     runs-on: ubuntu-24.04
@@ -312,11 +217,12 @@ jobs:
           cache_dependency_path: |
             frontend/pnpm-lock.yaml
             canvas/pnpm-lock.yaml
-      - name: Build the shared canvas package
+      - name: Check Canvas and build the shared package
         working-directory: canvas
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
-          pnpm build
+          pnpm check
+          pnpm test
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Lint frontend source and architecture boundaries
         run: pnpm exec eslint .
@@ -330,3 +236,28 @@ jobs:
         run: pnpm exec next build --webpack
       - name: Check built standalone collaboration transport
         run: node --test tests/production/standalone-live-proxy.mjs
+
+  workspace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: workspace
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: workspace/package.json
+          cache: true
+          cache_dependency_path: workspace/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - name: Build Workspace and check TypeScript
+        run: pnpm build
+      - name: Verify standalone Markdown negotiation and raw documents
+        run: node --test tests/markdown-standalone.test.mjs
