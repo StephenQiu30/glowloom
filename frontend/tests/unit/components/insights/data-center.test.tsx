@@ -124,7 +124,7 @@ it("采购按原币分列，缺少授权时不渲染财务数据", () => {
   expect(screen.queryByText("USD")).toBeNull();
 });
 
-it("平台积分热力图正确计算全年日历网格与24小时星期热度矩阵", () => {
+it("积分分析工具正确计算全年日历网格与24小时星期分布矩阵", () => {
   const calendar = buildPlatformCreditCalendar({
     finance: true,
     as_of: "2026-03-05T12:00:00Z",
@@ -169,18 +169,18 @@ it("平台积分热力图正确计算全年日历网格与24小时星期热度�
   expect(matrix[0]?.hours[0]?.level).toBe(0);
 });
 
-it("积分与热力面板渲染日历热力图、时段矩阵和积分流转", async () => {
+it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", async () => {
   mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/ai/admin/credits/heatmap") {
       return {
-        finance: true,
+        finance: false,
         as_of: "2026-12-04T07:00:00Z",
         today: "2026-12-04",
         year: 2026,
         first_year: 2026,
         total_spent: "240",
         total_granted: "500",
-        total_purchased: "100",
+        total_purchased: "0",
         peak_day: "2026-12-03",
         peak_day_spent: "180",
         active_days: 2,
@@ -192,7 +192,7 @@ it("积分与热力面板渲染日历热力图、时段矩阵和积分流转", a
             frozen: "20",
             released: "10",
             granted: "500",
-            purchased: "100",
+            purchased: "0",
             events: 4,
           },
         ],
@@ -206,14 +206,15 @@ it("积分与热力面板渲染日历热力图、时段矩阵和积分流转", a
       <CreditsAnalyticsPanel actorID="actor-1" />
     </SWRConfig>,
   );
-  await screen.findByText("年度每日积分消耗热力图");
-  expect(screen.getByText("24 小时 × 星期消耗时段热力矩阵")).toBeTruthy();
+  await screen.findByText("年度每日积分消耗分布");
+  expect(screen.getByText("周内时段积分消耗分布")).toBeTruthy();
   expect(
-    screen.getByRole("group", { name: "平台每日积分消耗热力图" }),
+    screen.getByRole("group", { name: "平台每日积分消耗分布" }),
   ).toBeTruthy();
   expect(
-    screen.getByRole("group", { name: "星期与时段积分消耗热力矩阵" }),
+    screen.getByRole("group", { name: "星期与时段积分消耗分布" }),
   ).toBeTruthy();
+  expect(screen.getByText("年度后台发放")).toBeTruthy();
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
 });
 
@@ -278,7 +279,7 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
       <ApiCallsAnalyticsPanel actorID="actor-1" />
     </SWRConfig>,
   );
-  await screen.findByText("接口与服务调用全景分析");
+  await screen.findByText("调用量与异常时间趋势");
   expect(screen.getByText("120")).toBeTruthy();
   expect(screen.getByText("95.0%")).toBeTruthy();
   expect(screen.getByText("GET /api/projects")).toBeTruthy();

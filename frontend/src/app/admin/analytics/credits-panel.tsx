@@ -4,12 +4,16 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import useSWR from "swr";
-import { ArrowRight, Flame, RefreshCw } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { getAdminCreditHeatmap } from "@/api/aiGateway";
 import { CreditRecipientPicker } from "@/components/ai-service/credit-recipient-picker";
 import { ContentState } from "@/components/layout/content-state";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   NativeSelect,
@@ -145,7 +149,7 @@ function CalendarHeatmap({ report }: { report: API.CreditHeatmapReport }) {
           <div
             className="dc-heatmap-days"
             role="group"
-            aria-label="平台每日积分消耗热力图"
+            aria-label="平台每日积分消耗分布"
             onKeyDown={(e) => {
               const step: Record<string, number> = {
                 ArrowUp: -1,
@@ -201,10 +205,12 @@ function CalendarHeatmap({ report }: { report: API.CreditHeatmapReport }) {
           {activeDay.day} · 消耗 {activeDay.spent.toLocaleString("zh-CN")}{" "}
           积分（
           {activeDay.events} 笔）· 发放{" "}
-          {activeDay.granted.toLocaleString("zh-CN")} · 购入{" "}
-          {activeDay.purchased.toLocaleString("zh-CN")}
+          {activeDay.granted.toLocaleString("zh-CN")}
+          {report.finance
+            ? ` · 购入 ${activeDay.purchased.toLocaleString("zh-CN")}`
+            : ""}
         </output>
-        <span className="dc-heatmap-legend" aria-label="颜色越深，消耗越多">
+        <span className="dc-heatmap-legend" aria-label="消耗强弱图例">
           少
           {[0, 1, 2, 3, 4].map((level) => (
             <i key={level} data-level={level} />
@@ -238,7 +244,7 @@ function HourlyHeatmap({ slots }: { slots: API.CreditHeatmapSlot[] }) {
         <div
           className="dc-hourly-grid"
           role="group"
-          aria-label="星期与时段积分消耗热力矩阵"
+          aria-label="星期与时段积分消耗分布"
         >
           <span />
           {Array.from({ length: 24 }, (_, h) => (
@@ -278,7 +284,7 @@ function HourlyHeatmap({ slots }: { slots: API.CreditHeatmapSlot[] }) {
           {String(display.hour).padStart(2, "0")}:59 · 累计消耗{" "}
           {display.spent.toLocaleString("zh-CN")} 积分（{display.events} 笔）
         </output>
-        <span className="dc-heatmap-legend" aria-label="时段热度图例">
+        <span className="dc-heatmap-legend" aria-label="时段消耗强弱图例">
           低
           {[0, 1, 2, 3, 4].map((level) => (
             <i key={level} data-level={level} />
@@ -301,7 +307,6 @@ export function CreditsAnalyticsPanel({
 }) {
   const [year, setYear] = useState(0);
   const [scope, setScope] = useState<API.CreditRecipient>();
-  const [filterScope, setFilterScope] = useState(false);
 
   const { data, error, isLoading, mutate } = useSWR(
     [
@@ -319,68 +324,137 @@ export function CreditsAnalyticsPanel({
     { shouldRetryOnError: false },
   );
 
-  if (isLoading && !data) return <Loading />;
-
-  if (error) {
-    if (error instanceof RequestError && error.status === 403) {
-      if (compact) return null;
-      return (
-        <ContentState
-          state="error"
-          title="缺少财务与积分分析授权"
-          description="当前账号未获授平台级财务权限，无法查看积分消耗热力与流转明细。"
-        />
-      );
-    }
-    if (compact) return null;
-    return (
-      <ContentState
-        state="error"
-        title="积分热力数据暂时无法读取"
-        description="请稍后刷新重试。"
-        actions={
-          <Button variant="outline" size="sm" onClick={() => void mutate()}>
-            重试
-          </Button>
-        }
-      />
-    );
-  }
-
-  if (!data) return null;
-  if (!data.finance) {
-    if (compact) return null;
-    return (
-      <ContentState
-        state="error"
-        title="未授权查看平台积分账务"
-        description="需要平台财务权限才可查看积分消耗热力与余额明细。"
-      />
-    );
-  }
-
-  const years = Array.from(
-    { length: Math.max(1, data.year - data.first_year + 1) },
-    (_, i) => data.year - i,
-  );
-  // Ensure available years also include any year >= first_year up to today's year
-  const currentYearNum = Number(data.today.slice(0, 4)) || data.year;
+  const currentYearNum = data
+    ? Number(data.today.slice(0, 4)) || data.year
+    : new Date().getUTCFullYear();
+  const firstYearNum = data ? data.first_year : currentYearNum;
   const yearOptions = Array.from(
-    { length: Math.max(1, currentYearNum - data.first_year + 1) },
+    { length: Math.max(1, currentYearNum - firstYearNum + 1) },
     (_, i) => currentYearNum - i,
   );
-  if (!years.length) years.push(currentYearNum);
+
+  const toolbar = !compact ? (
+    <PageActionToolbar label="积分分析工具栏">
+      <PageToolPanel
+        label="筛选条件"
+        active={Boolean(scope || (year && year !== data?.year))}
+      >
+        {(close) => (
+          <FieldGroup className="grid gap-4">
+            <Field>
+              <FieldLabel>空间范围</FieldLabel>
+              <CreditRecipientPicker
+                value={scope}
+                disabled={false}
+                onSelect={(next) => {
+                  setScope(next);
+                  if (next) close();
+                }}
+              />
+              {scope && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="mt-1 justify-self-start"
+                  onClick={() => {
+                    setScope(undefined);
+                    close();
+                  }}
+                >
+                  恢复全部空间
+                </Button>
+              )}
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="dc-credit-year">统计年份</FieldLabel>
+              <NativeSelect
+                id="dc-credit-year"
+                aria-label="选择统计年份"
+                value={String(year || data?.year || currentYearNum)}
+                onChange={(e) => {
+                  setYear(Number(e.currentTarget.value));
+                  close();
+                }}
+              >
+                {yearOptions.map((y) => (
+                  <NativeSelectOption key={y} value={String(y)}>
+                    {y} 年
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          </FieldGroup>
+        )}
+      </PageToolPanel>
+      <ButtonGroup className="ml-auto" aria-label="积分数据操作">
+        <IconAction
+          label="刷新积分分析"
+          variant="outline"
+          icon={RefreshCw}
+          onClick={() => void mutate()}
+        />
+        <Button asChild variant="outline" size="sm">
+          <Link href="/admin/billing">
+            平台账务
+            <ArrowRight data-icon="inline-end" />
+          </Link>
+        </Button>
+      </ButtonGroup>
+    </PageActionToolbar>
+  ) : null;
+
+  if (isLoading && !data) {
+    return (
+      <>
+        {toolbar}
+        <Loading />
+      </>
+    );
+  }
+
+  if (error) {
+    if (compact) return null;
+    if (error instanceof RequestError && error.status === 403) {
+      return (
+        <>
+          {toolbar}
+          <ContentState
+            state="error"
+            title="缺少平台积分分析授权"
+            description="需要平台管理员身份才可查看全平台积分消耗与流转统计。"
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        {toolbar}
+        <ContentState
+          state="error"
+          title="积分分析数据暂时无法读取"
+          description="请稍后刷新重试。"
+          actions={
+            <Button variant="outline" size="sm" onClick={() => void mutate()}>
+              重试
+            </Button>
+          }
+        />
+      </>
+    );
+  }
+
+  if (!data) return toolbar;
 
   if (compact) {
     return (
       <Panel
-        title="平台积分消耗热力图"
+        title="平台积分消耗分布"
         description={`${data.year} 年（北京时间） · 累计消耗 ${BigInt(data.total_spent).toLocaleString("zh-CN")} 积分`}
         actions={
           openCreditsHref ? (
             <Button asChild variant="outline" size="sm">
               <Link href={openCreditsHref}>
-                热力与流转详情
+                查看积分分析
                 <ArrowRight data-icon="inline-end" />
               </Link>
             </Button>
@@ -399,11 +473,19 @@ export function CreditsAnalyticsPanel({
               value={BigInt(data.peak_day_spent).toLocaleString("zh-CN")}
               hint={data.peak_day || "暂无峰值记录"}
             />
-            <Metric
-              label="已购 / 发放"
-              value={`${Number(data.total_purchased).toLocaleString("zh-CN")} / ${BigInt(data.total_granted).toLocaleString("zh-CN")}`}
-              hint="当年累计入账积分"
-            />
+            {data.finance ? (
+              <Metric
+                label="已购 / 发放"
+                value={`${Number(data.total_purchased).toLocaleString("zh-CN")} / ${BigInt(data.total_granted).toLocaleString("zh-CN")}`}
+                hint="当年累计入账积分"
+              />
+            ) : (
+              <Metric
+                label="年度后台发放"
+                value={BigInt(data.total_granted).toLocaleString("zh-CN")}
+                hint="当年累计发放积分"
+              />
+            )}
           </div>
           <CalendarHeatmap report={data} />
         </div>
@@ -412,78 +494,14 @@ export function CreditsAnalyticsPanel({
   }
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Flame className="size-4 text-primary" aria-hidden="true" />
-          <h2 className="text-lg font-semibold">平台积分消耗热力与流转</h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-expanded={filterScope}
-            onClick={() => setFilterScope((v) => !v)}
-          >
-            {scope?.label || "全部空间"}
-          </Button>
-          <NativeSelect
-            aria-label="选择统计年份"
-            value={String(year || data.year)}
-            onChange={(e) => setYear(Number(e.currentTarget.value))}
-          >
-            {yearOptions.map((y) => (
-              <NativeSelectOption key={y} value={String(y)}>
-                {y} 年
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <IconAction
-            label="刷新热力数据"
-            variant="outline"
-            icon={RefreshCw}
-            onClick={() => void mutate()}
-          />
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/billing">
-              前往平台账务
-              <ArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        </div>
-      </div>
+    <div className="grid min-w-0 gap-4">
+      {toolbar}
 
-      {filterScope && (
-        <div className="grid max-w-sm gap-2">
-          <CreditRecipientPicker
-            value={scope}
-            disabled={false}
-            onSelect={(next) => {
-              setScope(next);
-              if (next) setFilterScope(false);
-            }}
-          />
-          {scope && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-self-start"
-              onClick={() => {
-                setScope(undefined);
-                setFilterScope(false);
-              }}
-            >
-              恢复全部空间
-            </Button>
-          )}
-        </div>
-      )}
-
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Metric
           label={`${data.year} 年消耗积分`}
           value={BigInt(data.total_spent).toLocaleString("zh-CN")}
-          hint={`${data.total_events.toLocaleString("zh-CN")} 次结算`}
+          hint={`${scope?.label || "全部空间"} · ${data.total_events.toLocaleString("zh-CN")} 次结算`}
         />
         <Metric
           label="消耗峰日"
@@ -495,23 +513,35 @@ export function CreditsAnalyticsPanel({
           value={data.active_days.toLocaleString("zh-CN")}
           hint={`统计截止 ${data.today}`}
         />
-        <Metric
-          label="年度购入 / 发放"
-          value={`${Number(data.total_purchased).toLocaleString("zh-CN")} / ${BigInt(data.total_granted).toLocaleString("zh-CN")}`}
-          hint="北京时间自然年"
-        />
+        {data.finance ? (
+          <Metric
+            label="年度购入 / 发放"
+            value={`${Number(data.total_purchased).toLocaleString("zh-CN")} / ${BigInt(data.total_granted).toLocaleString("zh-CN")}`}
+            hint="北京时间自然年"
+          />
+        ) : (
+          <Metric
+            label="年度后台发放"
+            value={BigInt(data.total_granted).toLocaleString("zh-CN")}
+            hint="北京时间自然年"
+          />
+        )}
       </div>
 
       <Panel
-        title="年度每日积分消耗热力图"
-        description="按北京时间自然日统计平台 AI 调用结算消耗，支持方向键及鼠标悬停查看当日冻结、释放、发放与购入详情。"
+        title="年度每日积分消耗分布"
+        description={
+          data.finance
+            ? "按北京时间自然日统计平台 AI 调用结算消耗，支持方向键及鼠标悬停查看当日占用、释放、发放与购入详情。"
+            : "按北京时间自然日统计平台 AI 调用结算消耗，支持方向键及鼠标悬停查看当日占用、释放与发放详情。"
+        }
       >
         <CalendarHeatmap report={data} />
       </Panel>
 
       <Panel
-        title="24 小时 × 星期消耗时段热力矩阵"
-        description={`${data.year} 年各星期小时段的平台积分消耗热度分布，用于识别高峰调用窗口与资源调度波峰。`}
+        title="周内时段积分消耗分布"
+        description={`${data.year} 年各星期与小时段的平台积分消耗分布，用于识别高峰调用窗口与资源调度波峰。`}
       >
         <HourlyHeatmap slots={data.hourly_matrix} />
       </Panel>

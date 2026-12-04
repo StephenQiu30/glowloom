@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
-import { Activity, ArrowRight, RefreshCw } from "lucide-react";
+import { ArrowRight, RefreshCw } from "lucide-react";
 import { getLogCenterAnalytics } from "@/api/logCenter";
 import {
   displayStage,
@@ -14,8 +14,12 @@ import {
 } from "@/app/admin/logs/labels";
 import { Loading, Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
+import { PageToolPanel } from "@/components/layout/page-tool-panel";
+import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   ChartContainer,
   ChartLegend,
@@ -212,39 +216,141 @@ export function ApiCallsAnalyticsPanel({
     { shouldRetryOnError: false },
   );
 
-  if (isLoading && !data) return <Loading />;
-
-  if (error) {
-    if (error instanceof RequestError && error.status === 403) {
-      if (compact) return null;
-      return (
-        <ContentState
-          state="error"
-          title="缺少接口与服务监控授权"
-          description="需要平台管理员或日志分析授权才可查看接口与服务调用统计。"
+  const toolbar = !compact ? (
+    <PageActionToolbar label="接口调用工具栏">
+      <PageToolPanel
+        label="筛选条件"
+        active={Boolean(service || outcome || windowKey !== "24h")}
+      >
+        {(close) => (
+          <FieldGroup className="grid gap-4">
+            <Field>
+              <FieldLabel>统计时段</FieldLabel>
+              <ToggleGroup
+                type="single"
+                aria-label="接口统计时段"
+                value={windowKey}
+                onValueChange={(v) => {
+                  if (v && Object.hasOwn(windows, v)) {
+                    setWindowKey(v as WindowKey);
+                    close();
+                  }
+                }}
+              >
+                {Object.entries(windows).map(([k, item]) => (
+                  <ToggleGroupItem key={k} value={k}>
+                    {item.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="dc-api-service">服务范围</FieldLabel>
+              <NativeSelect
+                id="dc-api-service"
+                aria-label="按服务筛选"
+                value={service}
+                onChange={(e) => {
+                  setService(e.currentTarget.value);
+                  close();
+                }}
+              >
+                <NativeSelectOption value="">全部服务</NativeSelectOption>
+                {Object.entries(sources)
+                  .filter(([k]) =>
+                    data?.role === "auditor" ? k === "audit" : k !== "audit",
+                  )
+                  .map(([k, label]) => (
+                    <NativeSelectOption key={k} value={k}>
+                      {label}
+                    </NativeSelectOption>
+                  ))}
+              </NativeSelect>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="dc-api-outcome">调用结果</FieldLabel>
+              <NativeSelect
+                id="dc-api-outcome"
+                aria-label="按结果筛选"
+                value={outcome}
+                onChange={(e) => {
+                  setOutcome(e.currentTarget.value);
+                  close();
+                }}
+              >
+                <NativeSelectOption value="">全部结果</NativeSelectOption>
+                {Object.entries(outcomes).map(([k, label]) => (
+                  <NativeSelectOption key={k} value={k}>
+                    {label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            </Field>
+          </FieldGroup>
+        )}
+      </PageToolPanel>
+      <ButtonGroup className="ml-auto" aria-label="接口数据操作">
+        <IconAction
+          label="刷新接口分析"
+          variant="outline"
+          icon={RefreshCw}
+          onClick={() => setRefreshTick((n) => n + 1)}
         />
-      );
-    }
-    if (compact) return null;
+        <Button asChild variant="outline" size="sm">
+          <Link href="/admin/logs">
+            日志与诊断
+            <ArrowRight data-icon="inline-end" />
+          </Link>
+        </Button>
+      </ButtonGroup>
+    </PageActionToolbar>
+  ) : null;
+
+  if (isLoading && !data) {
     return (
-      <ContentState
-        state="error"
-        title="接口调用分析暂不可用"
-        description="未能读取服务调用事件，请稍后重试。"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setRefreshTick((n) => n + 1)}
-          >
-            重试
-          </Button>
-        }
-      />
+      <>
+        {toolbar}
+        <Loading />
+      </>
     );
   }
 
-  if (!data) return null;
+  if (error) {
+    if (compact) return null;
+    if (error instanceof RequestError && error.status === 403) {
+      return (
+        <>
+          {toolbar}
+          <ContentState
+            state="error"
+            title="缺少接口与服务监控授权"
+            description="需要平台管理员或日志分析授权才可查看接口与服务调用统计。"
+          />
+        </>
+      );
+    }
+    return (
+      <>
+        {toolbar}
+        <ContentState
+          state="error"
+          title="接口调用分析暂不可用"
+          description="未能读取服务调用事件，请稍后重试。"
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRefreshTick((n) => n + 1)}
+            >
+              重试
+            </Button>
+          }
+        />
+      </>
+    );
+  }
+
+  if (!data) return toolbar;
 
   const {
     summary,
@@ -321,71 +427,10 @@ export function ApiCallsAnalyticsPanel({
   }));
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Activity className="size-4 text-primary" aria-hidden="true" />
-          <h2 className="text-lg font-semibold">接口与服务调用全景分析</h2>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleGroup
-            type="single"
-            aria-label="接口统计时段"
-            value={windowKey}
-            onValueChange={(v) => {
-              if (v && Object.hasOwn(windows, v)) setWindowKey(v as WindowKey);
-            }}
-          >
-            {Object.entries(windows).map(([k, item]) => (
-              <ToggleGroupItem key={k} value={k}>
-                {item.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <NativeSelect
-            aria-label="按服务筛选"
-            value={service}
-            onChange={(e) => setService(e.currentTarget.value)}
-          >
-            <NativeSelectOption value="">全部服务</NativeSelectOption>
-            {Object.entries(sources)
-              .filter(([k]) =>
-                data.role === "auditor" ? k === "audit" : k !== "audit",
-              )
-              .map(([k, label]) => (
-                <NativeSelectOption key={k} value={k}>
-                  {label}
-                </NativeSelectOption>
-              ))}
-          </NativeSelect>
-          <NativeSelect
-            aria-label="按结果筛选"
-            value={outcome}
-            onChange={(e) => setOutcome(e.currentTarget.value)}
-          >
-            <NativeSelectOption value="">全部结果</NativeSelectOption>
-            {Object.entries(outcomes).map(([k, label]) => (
-              <NativeSelectOption key={k} value={k}>
-                {label}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <IconAction
-            label="刷新接口分析"
-            variant="outline"
-            icon={RefreshCw}
-            onClick={() => setRefreshTick((n) => n + 1)}
-          />
-          <Button asChild variant="outline" size="sm">
-            <Link href="/admin/logs">
-              日志与诊断
-              <ArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        </div>
-      </div>
+    <div className="grid min-w-0 gap-4">
+      {toolbar}
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <Metric
           label="总调用次数"
           value={summary.total_calls.toLocaleString("zh-CN")}

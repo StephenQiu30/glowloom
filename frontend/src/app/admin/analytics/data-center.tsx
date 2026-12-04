@@ -84,7 +84,7 @@ const paths: Record<string, string> = {
 };
 const views: Record<string, string> = {
   overview: "全景概览",
-  credits: "积分与热力",
+  credits: "积分分析",
   api: "接口调用",
   tasks: "任务执行",
   topics: "业务专题",
@@ -708,7 +708,7 @@ export function DataCenter({
             ) : activeView === "tasks" ? (
               <TasksAnalyticsPanel actorID={actorID} report={r} href={href} />
             ) : activeView === "overview" ? (
-              <div className="grid min-w-0 gap-5">
+              <div className="grid min-w-0 gap-4">
                 <Overview r={r} href={href} />
                 {!r.suppressed && (
                   <div className="grid min-w-0 gap-4 xl:grid-cols-2">

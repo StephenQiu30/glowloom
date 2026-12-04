@@ -124,7 +124,7 @@ export function CreditFlow({
           </ToggleGroup>
           {!hideHeatmapLink && (
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/analytics?view=credits">积分热力图与分析</Link>
+              <Link href="/admin/analytics?view=credits">积分分析与明细</Link>
             </Button>
           )}
         </div>

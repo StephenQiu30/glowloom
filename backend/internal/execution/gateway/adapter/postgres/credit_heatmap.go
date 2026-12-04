@@ -89,9 +89,6 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 		out.Year = year
 		out.FirstYear = currentYear
 		out.Finance = finance
-		if !finance {
-			return nil
-		}
 
 		var firstYear int
 		if err := tx.Raw(`SELECT LEAST(?, COALESCE(
@@ -116,7 +113,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 			SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
 				trim_scale(sum(e.amount_micros)/?::numeric) AS purchased
 			FROM billing.wallet_entry e JOIN billing.wallet_lot l ON l.id=e.lot_id
-			WHERE e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?)
+			WHERE ? AND e.kind='issue' AND l.source_kind='paid' AND (?::uuid IS NULL OR e.scope_id=?)
 			AND e.created_at >= ? AND e.created_at < ? GROUP BY 1
 		), daily AS (
 			SELECT (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
@@ -139,7 +136,7 @@ func (s *Store) CreditHeatmap(ctx context.Context, year int, scope *uuid.UUID) (
 		LEFT JOIN daily USING(day)
 		LEFT JOIN paid USING(day)
 		ORDER BY d.day`,
-			billing.MicrosPerCredit, scope, scope, startDay, windowEnd,
+			billing.MicrosPerCredit, finance, scope, scope, startDay, windowEnd,
 			startDay, windowEnd, scope, scope,
 			startDay.Format("2006-01-02"), endDay.Format("2006-01-02"),
 		).Scan(&out.Days).Error; err != nil {
