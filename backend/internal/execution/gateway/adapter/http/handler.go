@@ -84,6 +84,7 @@ func (h *Handler) Register(api, session *gin.RouterGroup) {
 	session.POST("/ai/admin/onboarding/:id/rollback", h.rollbackOnboarding)
 	session.GET("/ai/admin/credits/recipients", h.creditRecipients)
 	session.GET("/ai/admin/credits/flow", h.creditFlow)
+	session.GET("/ai/admin/credits/heatmap", h.creditHeatmap)
 	session.GET("/ai/admin/credits/movements", h.creditMovements)
 	session.GET("/ai/admin/credits/orders", h.creditOrders)
 	session.POST("/ai/admin/credits/preview", h.previewCreditGrant)

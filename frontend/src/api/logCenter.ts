@@ -18,6 +18,24 @@ export async function readLogCenter(
   });
 }
 
+/** 此处后端没有提供注释 GET /api/platform/log-center/analytics */
+export async function getLogCenterAnalytics(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getLogCenterAnalyticsParams,
+  options?: RequestOptions,
+) {
+  return request<API.CenterCallAnalytics>(
+    "/api/platform/log-center/analytics",
+    {
+      method: "GET",
+      params: {
+        ...params,
+      },
+      ...(options || {}),
+    },
+  );
+}
+
 /** 此处后端没有提供注释 GET /api/platform/log-center/export */
 export async function exportLogCenter(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)

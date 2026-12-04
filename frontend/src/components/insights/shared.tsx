@@ -49,32 +49,52 @@ export function InsightsHeading({
 export function Panel({
   title,
   description,
+  actions,
   children,
 }: {
   title: string;
   description?: ReactNode;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Card>
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2}>
-          {title}
-        </CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
+      <CardHeader
+        className={
+          actions ? "flex-row items-start justify-between gap-3" : undefined
+        }
+      >
+        <div className="grid gap-1.5">
+          <CardTitle role="heading" aria-level={2}>
+            {title}
+          </CardTitle>
+          {description ? (
+            <CardDescription>{description}</CardDescription>
+          ) : null}
+        </div>
+        {actions ? <div className="shrink-0">{actions}</div> : null}
       </CardHeader>
       <CardContent>{children}</CardContent>
     </Card>
   );
 }
-export function Metric({ label, value }: { label: string; value: string }) {
+export function Metric({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
     <Card className="insights-metric">
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid gap-1">
         <p className="insights-metric-value">{value}</p>
+        {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       </CardContent>
     </Card>
   );

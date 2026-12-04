@@ -338,6 +338,11 @@ const identityRoutes: {
     ],
   },
   {
+    pattern: "platform/log-center/analytics",
+    methods: ["GET"],
+    query: ["environment", "from", "to", "service", "outcome"],
+  },
+  {
     pattern: "platform/log-center/investigations",
     methods: ["POST"],
     query: [],
@@ -1148,6 +1153,11 @@ async function forward(request: Request, resource: string, requestID?: string) {
       pattern: "ai/admin/credits/flow",
       methods: ["GET"],
       query: ["days", "scope_id"],
+    },
+    {
+      pattern: "ai/admin/credits/heatmap",
+      methods: ["GET"],
+      query: ["year", "scope_id"],
     },
     {
       pattern: "ai/admin/credits/movements",

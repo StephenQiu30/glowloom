@@ -1,13 +1,47 @@
-import { expect, it, afterEach } from "@jest/globals";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { expect, it, afterEach, jest } from "@jest/globals";
 import {
-  Adoption,
-  Finance,
-  Funnel,
-  Growth,
-} from "@/app/admin/analytics/report-tables";
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { SWRConfig } from "swr";
+import { mockFn, mockedFunction, resetTestMocks } from "../../../test-mocks";
 
-afterEach(cleanup);
+jest.doMock("@/lib/request", () => ({
+  ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
+  request: mockFn(),
+}));
+
+jest.doMock("@/components/insights/report-charts", () => ({
+  ReportBars: ({ rows }: { rows: { label: string }[] }) => (
+    <div role="img" aria-label={rows.map((r) => r.label).join("、")} />
+  ),
+  TrendChart: () => <div role="img" aria-label="趋势图" />,
+}));
+
+jest.doMock("@/components/ai-service/credit-flow", () => ({
+  CreditFlow: () => <div data-testid="credit-flow-stub">积分流转面板</div>,
+}));
+
+const { Adoption, Finance, Funnel, Growth } =
+  require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
+const {
+  CreditsAnalyticsPanel,
+  buildPlatformCreditCalendar,
+  buildHourlyMatrix,
+} =
+  require("@/app/admin/analytics/credits-panel") as typeof import("@/app/admin/analytics/credits-panel");
+const { ApiCallsAnalyticsPanel } =
+  require("@/app/admin/analytics/api-calls-panel") as typeof import("@/app/admin/analytics/api-calls-panel");
+const { request, RequestError } =
+  require("@/lib/request") as typeof import("@/lib/request");
+
+afterEach(() => {
+  cleanup();
+  resetTestMocks();
+});
 
 const href = (changes: Record<string, string | number | undefined>) =>
   "/admin/analytics?" +
@@ -88,4 +122,176 @@ it("采购按原币分列，缺少授权时不渲染财务数据", () => {
     <Finance href={href} r={{ ...report, authority: { finance: false } }} />,
   );
   expect(screen.queryByText("USD")).toBeNull();
+});
+
+it("平台积分热力图正确计算全年日历网格与24小时星期热度矩阵", () => {
+  const calendar = buildPlatformCreditCalendar({
+    finance: true,
+    as_of: "2026-03-05T12:00:00Z",
+    today: "2026-03-05",
+    year: 2026,
+    first_year: 2025,
+    total_spent: "150",
+    total_granted: "200",
+    total_purchased: "50",
+    peak_day: "2026-03-02",
+    peak_day_spent: "100",
+    active_days: 2,
+    total_events: 5,
+    days: [
+      {
+        day: "2026-03-01",
+        spent: "50",
+        frozen: "0",
+        released: "0",
+        granted: "200",
+        purchased: "50",
+        events: 2,
+      },
+      {
+        day: "2026-03-02",
+        spent: "100",
+        frozen: "0",
+        released: "0",
+        granted: "0",
+        purchased: "0",
+        events: 3,
+      },
+    ],
+    hourly_matrix: [{ weekday: 0, hour: 14, spent: "100", events: 3 }],
+  });
+  expect(calendar.days.length).toBe(64);
+  expect(calendar.peak).toBe(BigInt(100));
+  const { matrix } = buildHourlyMatrix([
+    { weekday: 0, hour: 14, spent: "100", events: 3 },
+  ]);
+  expect(matrix[0]?.hours[14]?.level).toBe(4);
+  expect(matrix[0]?.hours[0]?.level).toBe(0);
+});
+
+it("积分与热力面板渲染日历热力图、时段矩阵和积分流转", async () => {
+  mockedFunction(request).mockImplementation(async (url) => {
+    if (url === "/api/ai/admin/credits/heatmap") {
+      return {
+        finance: true,
+        as_of: "2026-12-04T07:00:00Z",
+        today: "2026-12-04",
+        year: 2026,
+        first_year: 2026,
+        total_spent: "240",
+        total_granted: "500",
+        total_purchased: "100",
+        peak_day: "2026-12-03",
+        peak_day_spent: "180",
+        active_days: 2,
+        total_events: 6,
+        days: [
+          {
+            day: "2026-12-03",
+            spent: "180",
+            frozen: "20",
+            released: "10",
+            granted: "500",
+            purchased: "100",
+            events: 4,
+          },
+        ],
+        hourly_matrix: [{ weekday: 3, hour: 15, spent: "180", events: 4 }],
+      };
+    }
+    throw new Error(`Unexpected url ${url}`);
+  });
+  render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <CreditsAnalyticsPanel actorID="actor-1" />
+    </SWRConfig>,
+  );
+  await screen.findByText("年度每日积分消耗热力图");
+  expect(screen.getByText("24 小时 × 星期消耗时段热力矩阵")).toBeTruthy();
+  expect(
+    screen.getByRole("group", { name: "平台每日积分消耗热力图" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("group", { name: "星期与时段积分消耗热力矩阵" }),
+  ).toBeTruthy();
+  expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
+});
+
+it("接口调用分析面板展示指标、排行榜并优雅处理无权限状态", async () => {
+  mockedFunction(request).mockResolvedValueOnce({
+    role: "platform",
+    environment: "local",
+    from: "2026-12-03T15:00:00Z",
+    to: "2026-12-04T15:00:00Z",
+    retained_from: "2026-11-27T15:00:00Z",
+    interval_seconds: 3600,
+    summary: {
+      total_calls: 120,
+      ok_calls: 114,
+      error_calls: 4,
+      timeout_calls: 2,
+      warn_calls: 0,
+      active_services: 3,
+      avg_duration_ms: 48.2,
+      p95_duration_ms: 190.4,
+    },
+    timeline: [
+      {
+        start: "2026-12-04T14:00:00Z",
+        total: 120,
+        ok: 114,
+        error: 4,
+        timeout: 2,
+        avg_duration_ms: 48.2,
+        p95_duration_ms: 190.4,
+      },
+    ],
+    services: [
+      {
+        service: "backend",
+        calls: 90,
+        ok_calls: 88,
+        error_calls: 2,
+        timeout_calls: 0,
+        avg_duration_ms: 35,
+        p95_duration_ms: 110,
+      },
+    ],
+    endpoints: [
+      {
+        service: "backend",
+        operation: "http.request",
+        location: "GET /api/projects",
+        calls: 65,
+        ok_calls: 65,
+        error_calls: 0,
+        timeout_calls: 0,
+        avg_duration_ms: 28,
+        p95_duration_ms: 72,
+        last_seen_at: "2026-12-04T14:50:00Z",
+      },
+    ],
+    status_codes: [{ bucket: "2xx", outcome: "ok", calls: 88 }],
+  });
+  const view = render(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ApiCallsAnalyticsPanel actorID="actor-1" />
+    </SWRConfig>,
+  );
+  await screen.findByText("接口与服务调用全景分析");
+  expect(screen.getByText("120")).toBeTruthy();
+  expect(screen.getByText("95.0%")).toBeTruthy();
+  expect(screen.getByText("GET /api/projects")).toBeTruthy();
+
+  mockedFunction(request).mockRejectedValueOnce(
+    new RequestError("forbidden", 403),
+  );
+  view.rerender(
+    <SWRConfig value={{ provider: () => new Map() }}>
+      <ApiCallsAnalyticsPanel actorID="actor-2" />
+    </SWRConfig>,
+  );
+  await waitFor(() =>
+    expect(screen.getByText("缺少接口与服务监控授权")).toBeTruthy(),
+  );
 });

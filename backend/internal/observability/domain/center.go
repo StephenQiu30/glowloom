@@ -219,3 +219,73 @@ type CenterCommand struct {
 func (c CenterCommand) Valid() bool {
 	return tracePattern.MatchString(c.Group) && c.Revision >= 0 && slices.Contains([]string{"investigating", "verifying", "resolved"}, c.State)
 }
+
+// CenterCallSummary aggregates request volumes and latency percentiles across visible services.
+type CenterCallSummary struct {
+	TotalCalls     int64    `json:"total_calls" binding:"required"`
+	OkCalls        int64    `json:"ok_calls" binding:"required"`
+	ErrorCalls     int64    `json:"error_calls" binding:"required"`
+	TimeoutCalls   int64    `json:"timeout_calls" binding:"required"`
+	WarnCalls      int64    `json:"warn_calls" binding:"required"`
+	ActiveServices int      `json:"active_services" binding:"required"`
+	AvgDurationMS  *float64 `json:"avg_duration_ms,omitempty"`
+	P95DurationMS  *float64 `json:"p95_duration_ms,omitempty"`
+}
+
+// CenterCallBucket summarizes call volume, failure count and latency within one time bucket.
+type CenterCallBucket struct {
+	Start         time.Time `json:"start" binding:"required"`
+	Total         int64     `json:"total" binding:"required"`
+	Ok            int64     `json:"ok" binding:"required"`
+	Error         int64     `json:"error" binding:"required"`
+	Timeout       int64     `json:"timeout" binding:"required"`
+	AvgDurationMS *float64  `json:"avg_duration_ms,omitempty"`
+	P95DurationMS *float64  `json:"p95_duration_ms,omitempty"`
+}
+
+// CenterCallServiceStat aggregates call volume, errors and latency per service.
+type CenterCallServiceStat struct {
+	Service       string   `json:"service" binding:"required"`
+	Calls         int64    `json:"calls" binding:"required"`
+	OkCalls       int64    `json:"ok_calls" binding:"required"`
+	ErrorCalls    int64    `json:"error_calls" binding:"required"`
+	TimeoutCalls  int64    `json:"timeout_calls" binding:"required"`
+	AvgDurationMS *float64 `json:"avg_duration_ms,omitempty"`
+	P95DurationMS *float64 `json:"p95_duration_ms,omitempty"`
+}
+
+// CenterCallEndpointStat aggregates call volume and latency per service operation and route location.
+type CenterCallEndpointStat struct {
+	Service       string    `json:"service" binding:"required"`
+	Operation     string    `json:"operation" binding:"required"`
+	Location      string    `json:"location" binding:"required"`
+	Calls         int64     `json:"calls" binding:"required"`
+	OkCalls       int64     `json:"ok_calls" binding:"required"`
+	ErrorCalls    int64     `json:"error_calls" binding:"required"`
+	TimeoutCalls  int64     `json:"timeout_calls" binding:"required"`
+	AvgDurationMS *float64  `json:"avg_duration_ms,omitempty"`
+	P95DurationMS *float64  `json:"p95_duration_ms,omitempty"`
+	LastSeenAt    time.Time `json:"last_seen_at" binding:"required"`
+}
+
+// CenterCallStatusStat breaks down call outcomes and HTTP status classes.
+type CenterCallStatusStat struct {
+	Bucket  string `json:"bucket" binding:"required"`
+	Outcome string `json:"outcome" binding:"required"`
+	Calls   int64  `json:"calls" binding:"required"`
+}
+
+// CenterCallAnalytics summarizes API and service calls across the selected observability window.
+type CenterCallAnalytics struct {
+	Role            string                   `json:"role" binding:"required"`
+	Environment     string                   `json:"environment" binding:"required"`
+	From            time.Time                `json:"from" binding:"required"`
+	To              time.Time                `json:"to" binding:"required"`
+	RetainedFrom    time.Time                `json:"retained_from" binding:"required"`
+	IntervalSeconds int                      `json:"interval_seconds" binding:"required"`
+	Summary         CenterCallSummary        `json:"summary" binding:"required"`
+	Timeline        []CenterCallBucket       `json:"timeline" binding:"required"`
+	Services        []CenterCallServiceStat  `json:"services" binding:"required"`
+	Endpoints       []CenterCallEndpointStat `json:"endpoints" binding:"required"`
+	StatusCodes     []CenterCallStatusStat   `json:"status_codes" binding:"required"`
+}

@@ -257,3 +257,37 @@ func TestLogCenterGenerationReceiptTimeline(t *testing.T) {
 		t.Fatal("raw source data exposed")
 	}
 }
+
+func TestLogCenterCallAnalytics(t *testing.T) {
+	tx := analyticsTransaction(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	admin := seedActor(t, tx, now, uuid.New())
+	admin.PlatformRole = "platform_admin"
+	admin.PlatformEpoch = 2
+	run(t, tx, `UPDATE identity."user" SET platform_role='platform_admin',platform_epoch=2 WHERE id=?`, admin.ID)
+	run(t, tx, `INSERT INTO log_center.event(environment,service,source_key,occurred_at,operation,outcome,duration_ms,location,status_code) VALUES
+		('calls','backend',?,'`+now.Add(-20*time.Minute).Format(time.RFC3339Nano)+`','http.request','ok',40,'GET /api/projects',200),
+		('calls','backend',?,'`+now.Add(-15*time.Minute).Format(time.RFC3339Nano)+`','http.request','ok',80,'GET /api/projects',200),
+		('calls','backend',?,'`+now.Add(-10*time.Minute).Format(time.RFC3339Nano)+`','http.request','error',320,'POST /api/ai/generations',502),
+		('calls','provider',?,'`+now.Add(-5*time.Minute).Format(time.RFC3339Nano)+`','provider.invoke','timeout',1200,'seedance',NULL)`,
+		uuid.New().String(), uuid.New().String(), uuid.New().String(), uuid.New().String())
+
+	svc := centerpg.NewCenter(tx, "calls", func() time.Time { return now })
+	report, err := svc.Analytics(t.Context(), admin, domain.CenterFilter{From: now.Add(-time.Hour), To: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Summary.TotalCalls != 4 || report.Summary.OkCalls != 2 || report.Summary.ErrorCalls != 1 || report.Summary.TimeoutCalls != 1 || report.Summary.ActiveServices != 2 {
+		t.Fatalf("unexpected summary %+v", report.Summary)
+	}
+	if report.Summary.P95DurationMS == nil || *report.Summary.P95DurationMS < 1000 {
+		t.Fatalf("unexpected p95 %+v", report.Summary.P95DurationMS)
+	}
+	if len(report.Services) != 2 || len(report.Endpoints) != 3 || len(report.Timeline) == 0 || len(report.StatusCodes) == 0 {
+		t.Fatalf("unexpected breakdowns services=%d endpoints=%d timeline=%d statuses=%d",
+			len(report.Services), len(report.Endpoints), len(report.Timeline), len(report.StatusCodes))
+	}
+	if report.Endpoints[0].Location != "GET /api/projects" || report.Endpoints[0].Calls != 2 {
+		t.Fatalf("unexpected top endpoint %+v", report.Endpoints[0])
+	}
+}

@@ -94,7 +94,7 @@ export const screens = [
   { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
   {
     id: "platform/analytics",
-    name: "数据管理中心",
+    name: "数据分析中心",
     group: "管理",
     adminSection: "analytics",
   },

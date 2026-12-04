@@ -3,6 +3,7 @@ import { IconAction } from "@/components/ui/icon-action";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Search, Link2, Download, RefreshCw } from "lucide-react";
 import { readLogCenter, exportLogCenter } from "@/api/logCenter";
 import dynamic from "next/dynamic";
@@ -316,6 +317,9 @@ function Workspace({
             )}
             {data && (
               <>
+                <Button asChild size="sm" variant="ghost">
+                  <Link href="/admin/analytics?view=api">接口调用分析</Link>
+                </Button>
                 <Button size="sm" variant="ghost" onClick={share}>
                   <Link2 />
                   复制复查链接

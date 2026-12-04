@@ -60,7 +60,7 @@ func TestLogCenterDelegatedSessionThroughPlatformMiddleware(t *testing.T) {
 	if v := call("GET", "/api/platform/log-center?lookup="+uuid.NewString(), false); v != 200 {
 		t.Fatal("support lookup", v)
 	}
-	for _, path := range []string{"/api/platform/log-center/export", "/api/platform/admin-only"} {
+	for _, path := range []string{"/api/platform/log-center/export", "/api/platform/log-center/analytics", "/api/platform/admin-only"} {
 		if v := call("GET", path, false); v != 403 {
 			t.Fatal(path, v)
 		}

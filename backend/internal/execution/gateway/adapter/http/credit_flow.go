@@ -50,6 +50,41 @@ func (h *Handler) creditFlow(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
+// @Summary 平台积分消耗年度热力图与时段热度矩阵
+// @ID getAdminCreditHeatmap
+// @Tags ai-gateway
+// @Produce json
+// @Param year query int false "自然年（北京时间），默认当年"
+// @Param scope_id query string false "受款空间"
+// @Success 200 {object} pg.CreditHeatmapReport
+// @Router /api/ai/admin/credits/heatmap [get]
+func (h *Handler) creditHeatmap(c *gin.Context) {
+	year := 0
+	if raw := c.Query("year"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			problem(c, domain.ErrInvalid)
+			return
+		}
+		year = parsed
+	}
+	var scope *uuid.UUID
+	if value, exists := c.GetQuery("scope_id"); exists && value != "" {
+		id, err := uuid.Parse(value)
+		if err != nil || id == uuid.Nil {
+			problem(c, domain.ErrInvalid)
+			return
+		}
+		scope = &id
+	}
+	out, err := h.store(identityhttp.Principal(c)).CreditHeatmap(c.Request.Context(), year, scope)
+	if err != nil {
+		problem(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 // @Summary 按流转阶段查询积分流水
 // @ID listAdminCreditMovements
 // @Tags ai-gateway

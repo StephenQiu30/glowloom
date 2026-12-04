@@ -239,7 +239,7 @@ func (h *EmailAuthHandler) authenticated() gin.HandlerFunc {
 func requiresPlatformRole(route string) bool {
 	switch route {
 	case "/api/platform/data-center", "/api/platform/data-center/views", "/api/platform/data-center/views/:id", "/api/platform/data-center/exports/:id",
-		"/api/platform/log-center", "/api/platform/log-center/export", "/api/platform/log-center/investigations":
+		"/api/platform/log-center", "/api/platform/log-center/analytics", "/api/platform/log-center/export", "/api/platform/log-center/investigations":
 		return false
 	}
 	return strings.HasPrefix(route, "/api/platform/")

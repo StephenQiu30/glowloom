@@ -21,6 +21,7 @@ import (
 // CenterService supplies authenticated investigation reads and transitions.
 type CenterService interface {
 	Read(context.Context, identity.Principal, domain.CenterFilter, bool) (domain.CenterPage, error)
+	Analytics(context.Context, identity.Principal, domain.CenterFilter) (domain.CenterCallAnalytics, error)
 	Change(context.Context, identity.Principal, domain.CenterCommand) error
 }
 
@@ -37,6 +38,7 @@ type centerHandler struct {
 func RegisterCenter(g *gin.RouterGroup, s CenterService, clock func() time.Time) {
 	h := centerHandler{s, clock}
 	g.GET("/platform/log-center", h.read)
+	g.GET("/platform/log-center/analytics", h.analytics)
 	g.GET("/platform/log-center/export", h.export)
 	g.POST("/platform/log-center/investigations", h.change)
 }
@@ -58,6 +60,38 @@ func RegisterCenter(g *gin.RouterGroup, s CenterService, clock func() time.Time)
 // @Success 200 {object} domain.CenterPage
 // @Router /api/platform/log-center [get]
 func (h centerHandler) read(c *gin.Context) { h.page(c, false) }
+
+// @ID getLogCenterAnalytics
+// @Summary getLogCenterAnalytics
+// @Tags logCenter
+// @Produce json
+// @Param environment query string false "environment"
+// @Param from query string false "from"
+// @Param to query string false "to"
+// @Param service query string false "service"
+// @Param outcome query string false "outcome"
+// @Success 200 {object} domain.CenterCallAnalytics
+// @Router /api/platform/log-center/analytics [get]
+func (h centerHandler) analytics(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	if len(c.Request.URL.RawQuery) > 4096 {
+		problem(c, domain.ErrInvalidFilter)
+		return
+	}
+	v, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		problem(c, domain.ErrInvalidFilter)
+		return
+	}
+	f, err := domain.ParseCenterFilter(v, h.clock())
+	if problem(c, err) {
+		return
+	}
+	out, err := h.svc.Analytics(c.Request.Context(), identityhttp.Principal(c), f)
+	if !problem(c, err) {
+		c.JSON(200, out)
+	}
+}
 
 // @ID exportLogCenter
 // @Summary exportLogCenter

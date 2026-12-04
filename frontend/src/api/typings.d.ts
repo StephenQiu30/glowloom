@@ -683,6 +683,70 @@ declare namespace API {
     start: string;
   };
 
+  type CenterCallAnalytics = {
+    endpoints: CenterCallEndpointStat[];
+    environment: string;
+    from: string;
+    interval_seconds: number;
+    retained_from: string;
+    role: string;
+    services: CenterCallServiceStat[];
+    status_codes: CenterCallStatusStat[];
+    summary: CenterCallSummary;
+    timeline: CenterCallBucket[];
+    to: string;
+  };
+
+  type CenterCallBucket = {
+    avg_duration_ms?: number;
+    error: number;
+    ok: number;
+    p95_duration_ms?: number;
+    start: string;
+    timeout: number;
+    total: number;
+  };
+
+  type CenterCallEndpointStat = {
+    avg_duration_ms?: number;
+    calls: number;
+    error_calls: number;
+    last_seen_at: string;
+    location: string;
+    ok_calls: number;
+    operation: string;
+    p95_duration_ms?: number;
+    service: string;
+    timeout_calls: number;
+  };
+
+  type CenterCallServiceStat = {
+    avg_duration_ms?: number;
+    calls: number;
+    error_calls: number;
+    ok_calls: number;
+    p95_duration_ms?: number;
+    service: string;
+    timeout_calls: number;
+  };
+
+  type CenterCallStatusStat = {
+    bucket: string;
+    calls: number;
+    outcome: string;
+  };
+
+  type CenterCallSummary = {
+    active_services: number;
+    avg_duration_ms?: number;
+    error_calls: number;
+    ok_calls: number;
+    p95_duration_ms?: number;
+    timeout_calls: number;
+    total_calls: number;
+    warn_calls: number;
+  };
+
   type CenterCommand = {
     group: string;
     revision?: number;
@@ -1227,6 +1291,40 @@ declare namespace API {
     credits: number;
     reason: string;
     scope_id: string;
+  };
+
+  type CreditHeatmapDay = {
+    day: string;
+    events: number;
+    frozen: string;
+    granted: string;
+    purchased: string;
+    released: string;
+    spent: string;
+  };
+
+  type CreditHeatmapReport = {
+    active_days: number;
+    as_of: string;
+    days: CreditHeatmapDay[];
+    finance: boolean;
+    first_year: number;
+    hourly_matrix: CreditHeatmapSlot[];
+    peak_day: string;
+    peak_day_spent: string;
+    today: string;
+    total_events: number;
+    total_granted: string;
+    total_purchased: string;
+    total_spent: string;
+    year: number;
+  };
+
+  type CreditHeatmapSlot = {
+    events: number;
+    hour: number;
+    spent: string;
+    weekday: number;
   };
 
   type CreditMovement = {
@@ -2580,6 +2678,13 @@ declare namespace API {
     scope_id?: string;
   };
 
+  type getAdminCreditHeatmapParams = {
+    /** 自然年（北京时间），默认当年 */
+    year?: number;
+    /** 受款空间 */
+    scope_id?: string;
+  };
+
   type getAgentControlStatusParams = {
     /** 项目UUID */
     pid: string;
@@ -2740,6 +2845,19 @@ declare namespace API {
     request_id?: string;
     /** Exact lowercase trace ID */
     trace_id?: string;
+  };
+
+  type getLogCenterAnalyticsParams = {
+    /** environment */
+    environment?: string;
+    /** from */
+    from?: string;
+    /** to */
+    to?: string;
+    /** service */
+    service?: string;
+    /** outcome */
+    outcome?: string;
   };
 
   type getMediaDepthParams = {

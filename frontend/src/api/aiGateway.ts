@@ -109,6 +109,21 @@ export async function getAdminCreditFlow(
   });
 }
 
+/** 平台积分消耗年度热力图与时段热度矩阵 GET /api/ai/admin/credits/heatmap */
+export async function getAdminCreditHeatmap(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getAdminCreditHeatmapParams,
+  options?: RequestOptions,
+) {
+  return request<API.CreditHeatmapReport>("/api/ai/admin/credits/heatmap", {
+    method: "GET",
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  });
+}
+
 /** 发放赠送积分 POST /api/ai/admin/credits/issue */
 export async function issueAiCreditGrant(
   body: API.CreditGrantInput,

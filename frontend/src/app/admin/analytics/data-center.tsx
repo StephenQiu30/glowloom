@@ -68,16 +68,26 @@ import {
   type Report,
   type Href,
 } from "./report-tables";
+import { CreditsAnalyticsPanel } from "./credits-panel";
+import { ApiCallsAnalyticsPanel } from "./api-calls-panel";
+import { TasksAnalyticsPanel } from "./tasks-panel";
+import { useOptionalSession } from "@/components/auth/session";
 import "./data-center.css";
 
 const paths: Record<string, string> = {
   overview: "/admin/analytics",
+  credits: "/admin/analytics?view=credits",
+  api: "/admin/analytics?view=api",
+  tasks: "/admin/analytics?view=tasks",
   topics: "/admin/analytics/topics",
   catalog: "/admin/analytics/catalog",
 };
 const views: Record<string, string> = {
-  overview: "业务总览",
-  topics: "专题分析",
+  overview: "全景概览",
+  credits: "积分与热力",
+  api: "接口调用",
+  tasks: "任务执行",
+  topics: "业务专题",
   catalog: "数据目录",
 };
 const topics: Record<string, string> = {
@@ -428,41 +438,55 @@ export function DataCenter({
 }) {
   const params = useSearchParams();
   const raw = params.toString();
+  const requestedView = params.get("view") ?? "";
+  const activeView =
+    view === "overview" &&
+    ["overview", "credits", "api", "tasks"].includes(requestedView)
+      ? requestedView
+      : view;
+  const session = useOptionalSession();
+  const actorID = session?.actor.id ?? "";
   const identity = useInsightIdentity();
   const router = useRouter();
   const [action, setAction] = useState("");
   const [notice, setNotice] = useState("");
   const [share, setShare] = useState("");
+  const needsDataCenterReport = !["credits", "api"].includes(activeView);
   const requestKey = new URLSearchParams(
     Array.from(params).filter(([k]) => keys.includes(k) || k === "ref"),
   ).toString();
-  const read = useInsightRead(identity + ":" + requestKey, async (signal) => {
-    try {
-      const current = new URLSearchParams(raw);
-      const ref = current.get("ref");
-      const entries = Object.fromEntries(
-        Array.from(current).filter(([k]) => keys.includes(k)),
-      );
-      let q: API.readDataCenterParams = entries;
-      if (ref) {
-        const saved = await openDataCenterView({ id: ref }, { signal });
-        q = {
-          ...saved.criteria,
-          generation: saved.generation,
-          page: Number(current.get("page") ?? 0),
-        };
+  const read = useInsightRead(
+    needsDataCenterReport ? identity + ":" + requestKey : `${identity}:idle`,
+    async (signal) => {
+      if (!needsDataCenterReport) return { report: undefined, error: "" };
+      try {
+        const current = new URLSearchParams(raw);
+        const ref = current.get("ref");
+        const entries = Object.fromEntries(
+          Array.from(current).filter(([k]) => keys.includes(k)),
+        );
+        let q: API.readDataCenterParams = entries;
+        if (ref) {
+          const saved = await openDataCenterView({ id: ref }, { signal });
+          q = {
+            ...saved.criteria,
+            generation: saved.generation,
+            page: Number(current.get("page") ?? 0),
+          };
+        }
+        return { report: await readDataCenter(q, { signal }), error: "" };
+      } catch (e) {
+        return { report: undefined, error: issue(e) };
       }
-      return { report: await readDataCenter(q, { signal }), error: "" };
-    } catch (e) {
-      return { report: undefined, error: issue(e) };
-    }
-  });
+    },
+  );
   const r = read.data?.report;
   const selectedTopic = params.get("topic") ?? "";
   const topic = Object.hasOwn(topics, selectedTopic) ? selectedTopic : "growth";
   const drill = params.get("drill") === "1";
-  const href: Href = (changes, next = view) => {
+  const href: Href = (changes, next = activeView) => {
     const base = new URLSearchParams(raw);
+    base.delete("view");
     if (r) {
       const page = base.get("page");
       base.delete("ref");
@@ -475,8 +499,14 @@ export function DataCenter({
       if (v === undefined || v === "") base.delete(k);
       else base.set(k, String(v));
     }
+    const target = paths[next] ?? paths.overview;
+    const [pathname, preset] = target.split("?");
+    if (preset) {
+      const presetParams = new URLSearchParams(preset);
+      for (const [k, v] of presetParams) base.set(k, v);
+    }
     const s = base.toString();
-    return (paths[next] ?? paths.overview) + (s ? "?" + s : "");
+    return pathname + (s ? "?" + s : "");
   };
   async function save(purpose: string) {
     if (!r?.criteria || !r.generation) return;
@@ -582,12 +612,12 @@ export function DataCenter({
     <PageLayout screen="platform/analytics" hideSearch>
       <div className="flex min-w-0 flex-col gap-4">
         <HeaderLinks
-          label="数据中心视图"
-          active={view}
+          label="数据分析中心视图"
+          active={activeView}
           links={Object.entries(views).map(([k, v]) => ({
             id: k,
             href: href(
-              k === view
+              k === activeView
                 ? {}
                 : {
                     drill: undefined,
@@ -604,29 +634,39 @@ export function DataCenter({
             label: v,
           }))}
         />
-        <h1 className="sr-only">{views[view]}</h1>
-        <PageActionToolbar label="数据中心工具栏">
-          {!read.pending && !r?.suppressed && (
-            <PageToolPanel label="数据筛选">
-              {(close) => (
-                <Filters
-                  key={JSON.stringify(r?.criteria)}
-                  r={r}
-                  href={href}
-                  onApply={close}
-                  showTrend={view === "overview" && !drill}
-                  showBreakdown={
-                    !drill &&
-                    (view === "overview" ||
-                      (view === "topics" && topic === "models"))
-                  }
-                />
-              )}
-            </PageToolPanel>
-          )}
-          {actions}
-        </PageActionToolbar>
-        {read.pending ? (
+        <h1 className="sr-only">{views[activeView]}</h1>
+        {needsDataCenterReport && (
+          <PageActionToolbar label="数据中心工具栏">
+            {!read.pending && !r?.suppressed && (
+              <PageToolPanel label="数据筛选">
+                {(close) => (
+                  <Filters
+                    key={JSON.stringify(r?.criteria)}
+                    r={r}
+                    href={href}
+                    onApply={close}
+                    showTrend={
+                      (activeView === "overview" || activeView === "tasks") &&
+                      !drill
+                    }
+                    showBreakdown={
+                      !drill &&
+                      (activeView === "overview" ||
+                        activeView === "tasks" ||
+                        (activeView === "topics" && topic === "models"))
+                    }
+                  />
+                )}
+              </PageToolPanel>
+            )}
+            {actions}
+          </PageActionToolbar>
+        )}
+        {activeView === "credits" ? (
+          <CreditsAnalyticsPanel actorID={actorID} />
+        ) : activeView === "api" ? (
+          <ApiCallsAnalyticsPanel actorID={actorID} />
+        ) : read.pending ? (
           <Loading />
         ) : !r ? (
           <Alert variant="destructive">
@@ -663,10 +703,12 @@ export function DataCenter({
             )}
             {drill && r.authority?.details ? (
               <Receipts key={raw} r={r} href={href} />
-            ) : view === "catalog" ? (
+            ) : activeView === "catalog" ? (
               <Catalog r={r} href={href} />
-            ) : view === "overview" ? (
-              <>
+            ) : activeView === "tasks" ? (
+              <TasksAnalyticsPanel actorID={actorID} report={r} href={href} />
+            ) : activeView === "overview" ? (
+              <div className="grid min-w-0 gap-5">
                 <Overview r={r} href={href} />
                 {!r.suppressed && (
                   <div className="grid min-w-0 gap-4 xl:grid-cols-2">
@@ -674,7 +716,17 @@ export function DataCenter({
                     <Groups r={r} href={href} />
                   </div>
                 )}
-              </>
+                <CreditsAnalyticsPanel
+                  actorID={actorID}
+                  compact
+                  openCreditsHref={href({}, "credits")}
+                />
+                <ApiCallsAnalyticsPanel
+                  actorID={actorID}
+                  compact
+                  openApiHref={href({}, "api")}
+                />
+              </div>
             ) : !r.suppressed ? (
               <Tabs
                 value={topic}

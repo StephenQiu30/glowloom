@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useState } from "react";
 import useSWR from "swr";
 import { getAdminCreditFlow, listAdminCreditMovements } from "@/api/aiGateway";
@@ -65,10 +66,12 @@ export function CreditFlow({
   actorID,
   onError,
   revision,
+  hideHeatmapLink = false,
 }: {
   actorID: string;
   onError: (cause: unknown) => void;
   revision: number;
+  hideHeatmapLink?: boolean;
 }) {
   const [days, setDays] = useState(30);
   const [scope, setScope] = useState<API.CreditRecipient>();
@@ -119,6 +122,11 @@ export function CreditFlow({
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          {!hideHeatmapLink && (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin/analytics?view=credits">积分热力图与分析</Link>
+            </Button>
+          )}
         </div>
       </div>
       {filterScope && (
