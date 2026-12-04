@@ -157,7 +157,7 @@ func (r *Runtime) AgentRecover(ctx context.Context, id uuid.UUID) (agent.CallRes
 	if q.RowsAffected != 1 {
 		return agent.CallResult{Status: agent.CallStatusUnknown, Result: json.RawMessage(`{"code":"ai_result_unknown"}`)}, nil
 	}
-	record, err := pg.New(r.DB, identity.Principal{}, nil).Settle(ctx, id)
+	record, err := pg.New(r.DB, identity.Principal{}, nil).WithHeatmapInvalidator(r.HeatmapCache).Settle(ctx, id)
 	if err != nil {
 		return agent.CallResult{Status: agent.CallStatusUnknown, Result: json.RawMessage(`{"code":"ai_result_unknown"}`)}, nil
 	}

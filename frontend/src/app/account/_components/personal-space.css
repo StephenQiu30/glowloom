@@ -94,57 +94,6 @@
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-.calendar-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  padding: 2px;
-}
-.calendar-plot {
-  --cell: clamp(10px, 1.25cqi, 16px);
-  width: max-content;
-}
-.calendar-days,
-.calendar-months {
-  display: grid;
-  grid-template-columns: repeat(var(--weeks), var(--cell));
-  gap: 3px;
-}
-.calendar-months {
-  margin-bottom: 0.5rem;
-  white-space: nowrap;
-}
-.calendar-days {
-  grid-template-rows: repeat(7, var(--cell));
-  grid-auto-flow: column;
-}
-.calendar-days button,
-.calendar-foot i {
-  background: var(--muted);
-  border-radius: 3px;
-}
-.credit-activity [data-level="1"] {
-  background: color-mix(in srgb, var(--chart-2) 25%, var(--background));
-}
-.credit-activity [data-level="2"] {
-  background: color-mix(in srgb, var(--chart-2) 50%, var(--background));
-}
-.credit-activity [data-level="3"] {
-  background: color-mix(in srgb, var(--chart-2) 75%, var(--background));
-}
-.credit-activity [data-level="4"] {
-  background: var(--chart-2);
-}
-.calendar-days button:hover {
-  border-color: var(--ring);
-}
-.calendar-foot span {
-  gap: 3px;
-}
-.calendar-foot i {
-  inline-size: 10px;
-  block-size: 10px;
-}
 @container product-content (width < 800px) {
   .personal-space-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -153,8 +102,5 @@
 @media (max-width: 767px) {
   .personal-space-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .calendar-plot {
-    --cell: 24px;
   }
 }

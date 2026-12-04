@@ -21,6 +21,11 @@ import (
 // Authority retains live Identity/Creation locks in the same transaction.
 type Authority func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error
 
+// HeatmapInvalidator evicts cached credit activity projections after balance or spend mutations.
+type HeatmapInvalidator interface {
+	InvalidateScope(context.Context, uuid.UUID) error
+}
+
 // Store never delegates model consumption to legacy operation or billing tables.
 type Store struct {
 	onboarding        uuid.UUID
@@ -31,11 +36,20 @@ type Store struct {
 	db                *gorm.DB
 	actor             identity.Principal
 	authorize         Authority
+	heatmapInvalidator HeatmapInvalidator
 }
 
 // New binds each business transaction to the initiating actor and authority.
 func New(db *gorm.DB, actor identity.Principal, authorize Authority) *Store {
 	return &Store{db: db, actor: actor, authorize: authorize}
+}
+
+// WithHeatmapInvalidator attaches an optional cache invalidator triggered after ledger settles.
+func (s *Store) WithHeatmapInvalidator(inv HeatmapInvalidator) *Store {
+	if s != nil {
+		s.heatmapInvalidator = inv
+	}
+	return s
 }
 func (s *Store) check(ctx context.Context, tx *gorm.DB, scope, project uuid.UUID, admin bool) error {
 	if s.authorize == nil || s.actor.ID == uuid.Nil {
@@ -639,6 +653,9 @@ func (s *Store) Settle(ctx context.Context, id uuid.UUID) (domain.Record, error)
 		record.State = "settled"
 		return nil
 	})
+	if err == nil && s.heatmapInvalidator != nil && record.State == "settled" && record.Scope != uuid.Nil {
+		_ = s.heatmapInvalidator.InvalidateScope(ctx, record.Scope)
+	}
 	return record, err
 }
 

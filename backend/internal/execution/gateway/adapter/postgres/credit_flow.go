@@ -67,6 +67,13 @@ const flowStart = `(date_trunc('day',coalesce(?::timestamptz,transaction_timesta
 
 func validFlowDays(days int) bool { return days == 7 || days == 30 || days == 90 }
 
+// AuthorizeAdmin verifies the operator holds an active platform-admin session.
+func (s *Store) AuthorizeAdmin(ctx context.Context) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true)
+	})
+}
+
 // creditFinanceAccess verifies the operator and applies the same scope grants as the data center.
 func (s *Store) creditFinanceAccess(ctx context.Context, tx *gorm.DB, scope *uuid.UUID) (bool, error) {
 	if err := s.check(ctx, tx, s.actor.ScopeID, uuid.Nil, true); err != nil {

@@ -196,7 +196,7 @@ func newBusinessRouter(logger *zap.Logger, ready ReadyCheck, tp trace.TracerProv
 	obshttp.RegisterCenter(protected, center, time.Now)
 	creditLimiter := billingredis.NewCreditCommandLimiter(sessions.RedisClient, cfg.CreditCommandRequestsPerMinute, cfg.CreditCommandMaxAmountMicros, cfg.CreditCommandMaxDailyMicros)
 	identityProtected := protected.Group("")
-	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg)
+	gatewayRuntime, err := registerAIGateway(api, identityProtected, database, cfg, sessions.RedisClient)
 	if err != nil {
 		return nil, err
 	}

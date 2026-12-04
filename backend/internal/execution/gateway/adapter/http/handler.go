@@ -16,6 +16,7 @@ import (
 
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
+	gwredis "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identityhttp "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/http"
@@ -30,11 +31,12 @@ type Sealer interface {
 
 // Handler exposes native protocol ingress and administrative configuration.
 type Handler struct {
-	db       *gorm.DB
-	auth     pg.Authority
-	provider application.Provider
-	sealer   Sealer
-	keyCheck KeyVerification
+	db           *gorm.DB
+	auth         pg.Authority
+	provider     application.Provider
+	sealer       Sealer
+	keyCheck     KeyVerification
+	heatmapCache *gwredis.HeatmapCache
 }
 
 // KeyVerification supplies read-only upstream access and the secret used to fingerprint credentials.
@@ -52,7 +54,17 @@ func New(db *gorm.DB, auth pg.Authority, transport application.Provider, sealer 
 	}
 	return h
 }
-func (h *Handler) store(a identity.Principal) *pg.Store { return pg.New(h.db, a, h.auth) }
+// WithHeatmapCache enables Redis caching and invalidation for credit activity heatmaps.
+func (h *Handler) WithHeatmapCache(cache *gwredis.HeatmapCache) *Handler {
+	if h != nil {
+		h.heatmapCache = cache
+	}
+	return h
+}
+
+func (h *Handler) store(a identity.Principal) *pg.Store {
+	return pg.New(h.db, a, h.auth).WithHeatmapInvalidator(h.heatmapCache)
+}
 
 // Register installs SDK endpoints with scoped integration grants, plus session management.
 func (h *Handler) Register(api, session *gin.RouterGroup) {
@@ -361,6 +373,9 @@ func (h *Handler) credits(c *gin.Context) {
 		problem(c, err)
 		return
 	}
+	if h.heatmapCache != nil {
+		_ = h.heatmapCache.InvalidateScope(c.Request.Context(), in.ScopeID)
+	}
 	c.JSON(http.StatusCreated, out)
 }
 
@@ -383,6 +398,9 @@ func (h *Handler) issuePendingCredits(c *gin.Context) {
 		problem(c, err)
 		return
 	}
+	if h.heatmapCache != nil {
+		_ = h.heatmapCache.InvalidateScope(c.Request.Context(), order.ScopeID)
+	}
 	c.JSON(http.StatusOK, order)
 }
 
@@ -404,6 +422,9 @@ func (h *Handler) withdrawCredits(c *gin.Context) {
 	if err != nil {
 		problem(c, err)
 		return
+	}
+	if h.heatmapCache != nil {
+		_ = h.heatmapCache.InvalidateScope(c.Request.Context(), order.ScopeID)
 	}
 	c.JSON(http.StatusOK, order)
 }

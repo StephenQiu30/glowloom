@@ -77,10 +77,24 @@ func (h *Handler) creditHeatmap(c *gin.Context) {
 		}
 		scope = &id
 	}
-	out, err := h.store(identityhttp.Principal(c)).CreditHeatmap(c.Request.Context(), year, scope)
+	store := h.store(identityhttp.Principal(c))
+	if h.heatmapCache != nil {
+		if err := store.AuthorizeAdmin(c.Request.Context()); err != nil {
+			problem(c, err)
+			return
+		}
+		if cached, ok, err := h.heatmapCache.GetAdminHeatmap(c.Request.Context(), year, scope); err == nil && ok {
+			c.JSON(http.StatusOK, cached)
+			return
+		}
+	}
+	out, err := store.CreditHeatmap(c.Request.Context(), year, scope)
 	if err != nil {
 		problem(c, err)
 		return
+	}
+	if h.heatmapCache != nil {
+		_ = h.heatmapCache.PutAdminHeatmap(c.Request.Context(), year, scope, out)
 	}
 	c.JSON(http.StatusOK, out)
 }

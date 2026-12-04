@@ -55,7 +55,7 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 			return time.Time{}, err
 		}
 		// Status reads are evidence recovery, independent of a user's later session revocation.
-		store := pg.New(r.DB, identity.Principal{ID: uuid.NameSpaceOID}, func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error { return nil })
+		store := pg.New(r.DB, identity.Principal{ID: uuid.NameSpaceOID}, func(context.Context, *gorm.DB, identity.Principal, uuid.UUID, uuid.UUID, bool) error { return nil }).WithHeatmapInvalidator(r.HeatmapCache)
 		d, err := store.PendingDispatch(ctx, id)
 		if err != nil {
 			return time.Now().Add(5 * time.Second), err
@@ -92,7 +92,7 @@ func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		_, err = pg.New(r.DB, identity.Principal{}, nil).Settle(ctx, id)
+		_, err = pg.New(r.DB, identity.Principal{}, nil).WithHeatmapInvalidator(r.HeatmapCache).Settle(ctx, id)
 		if err != nil {
 			return time.Now().Add(time.Second), err
 		}

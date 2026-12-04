@@ -93,6 +93,10 @@ func (r *Runtime) Wallet(ctx context.Context, a identity.Principal, cursor *uuid
 // PersonalCreditActivity always resolves the actor's personal payer, including when viewing a team.
 func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Principal, year int) (billing.PersonalCreditActivity, error) {
 	out := billing.PersonalCreditActivity{Days: []billing.CreditDay{}}
+	var (
+		scopeID uuid.UUID
+		fromCache bool
+	)
 	err := r.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		store := pgworkspace.NewScopeStore(tx, func(t *gorm.DB) workspace.ActorAccess { return pgidentity.NewStore(t) })
 		id, err := store.PersonalScopeID(ctx, actor.ID)
@@ -105,6 +109,14 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 		}
 		if scope.Kind != "personal" || scope.OwnerUserID == nil || *scope.OwnerUserID != actor.ID {
 			return identity.ErrForbidden
+		}
+		scopeID = id
+		if r.HeatmapCache != nil {
+			if cached, ok, cerr := r.HeatmapCache.GetPersonalActivity(ctx, id, year); cerr == nil && ok {
+				out = cached
+				fromCache = true
+				return nil
+			}
 		}
 		var calendar struct {
 			Today           string
@@ -127,5 +139,8 @@ func (r *Runtime) PersonalCreditActivity(ctx context.Context, actor identity.Pri
 			AND created_at < make_timestamptz(?,1,1,0,0,0,'Asia/Shanghai') AND created_at <= transaction_timestamp()
 			GROUP BY 1 ORDER BY 1`, id, out.Year, out.Year+1).Scan(&out.Days).Error
 	})
+	if err == nil && !fromCache && r.HeatmapCache != nil && scopeID != uuid.Nil {
+		_ = r.HeatmapCache.PutPersonalActivity(ctx, scopeID, year, out)
+	}
 	return out, err
 }

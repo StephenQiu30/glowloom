@@ -1,0 +1,115 @@
+.credit-cal-wrap {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+}
+
+.credit-cal-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.credit-cal-plot {
+  min-width: 34rem;
+  width: 100%;
+}
+
+.credit-cal-months,
+.credit-cal-days {
+  display: grid;
+  grid-template-columns: repeat(var(--weeks), minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.credit-cal-days {
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  grid-auto-flow: column;
+}
+
+.credit-cal-months {
+  margin-top: 0.625rem;
+  color: var(--muted-foreground);
+  font-size: var(--ui-text-caption);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.credit-cal-cell {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 3px;
+  background: var(--muted);
+  transition:
+    transform 120ms ease,
+    outline-color 120ms ease;
+}
+
+.credit-cal-cell[data-future="true"] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.credit-cal-cell:hover,
+.credit-cal-cell:focus-visible {
+  outline: 1.5px solid var(--ring);
+  outline-offset: 1px;
+  position: relative;
+  z-index: 2;
+}
+
+.credit-cal-surface [data-level="1"] {
+  background: color-mix(in srgb, var(--chart-2) 26%, var(--background));
+}
+
+.credit-cal-surface [data-level="2"] {
+  background: color-mix(in srgb, var(--chart-2) 50%, var(--background));
+}
+
+.credit-cal-surface [data-level="3"] {
+  background: color-mix(in srgb, var(--chart-2) 76%, var(--background));
+}
+
+.credit-cal-surface [data-level="4"] {
+  background: var(--chart-2);
+}
+
+.credit-cal-tip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.5rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 12%, transparent);
+  font-size: var(--ui-text-caption);
+  line-height: 1.35;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transform: translate(-50%, calc(-100% - 8px));
+}
+
+.credit-cal-tip[data-edge="start"] {
+  transform: translate(0, calc(-100% - 8px));
+}
+
+.credit-cal-tip[data-edge="end"] {
+  transform: translate(-100%, calc(-100% - 8px));
+}
+
+.credit-cal-tip[data-place="below"] {
+  transform: translate(-50%, 10px);
+}
+
+.credit-cal-tip[data-edge="start"][data-place="below"] {
+  transform: translate(0, 10px);
+}
+
+.credit-cal-tip[data-edge="end"][data-place="below"] {
+  transform: translate(-100%, 10px);
+}

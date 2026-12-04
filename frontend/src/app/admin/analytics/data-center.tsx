@@ -716,11 +716,6 @@ export function DataCenter({
                     <Groups r={r} href={href} />
                   </div>
                 )}
-                <CreditsAnalyticsPanel
-                  actorID={actorID}
-                  compact
-                  openCreditsHref={href({}, "credits")}
-                />
                 <ApiCallsAnalyticsPanel
                   actorID={actorID}
                   compact

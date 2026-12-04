@@ -27,11 +27,7 @@ jest.doMock("@/components/ai-service/credit-flow", () => ({
 
 const { Adoption, Finance, Funnel, Growth } =
   require("@/app/admin/analytics/report-tables") as typeof import("@/app/admin/analytics/report-tables");
-const {
-  CreditsAnalyticsPanel,
-  buildPlatformCreditCalendar,
-  buildHourlyMatrix,
-} =
+const { CreditsAnalyticsPanel, buildPlatformCreditCalendar } =
   require("@/app/admin/analytics/credits-panel") as typeof import("@/app/admin/analytics/credits-panel");
 const { ApiCallsAnalyticsPanel } =
   require("@/app/admin/analytics/api-calls-panel") as typeof import("@/app/admin/analytics/api-calls-panel");
@@ -124,7 +120,7 @@ it("采购按原币分列，缺少授权时不渲染财务数据", () => {
   expect(screen.queryByText("USD")).toBeNull();
 });
 
-it("积分分析工具正确计算全年日历网格与24小时星期分布矩阵", () => {
+it("积分分析工具正确计算全年充值与消耗日历网格", () => {
   const calendar = buildPlatformCreditCalendar({
     finance: true,
     as_of: "2026-03-05T12:00:00Z",
@@ -158,18 +154,14 @@ it("积分分析工具正确计算全年日历网格与24小时星期分布矩�
         events: 3,
       },
     ],
-    hourly_matrix: [{ weekday: 0, hour: 14, spent: "100", events: 3 }],
+    hourly_matrix: [],
   });
   expect(calendar.days.length).toBe(64);
   expect(calendar.peak).toBe(BigInt(100));
-  const { matrix } = buildHourlyMatrix([
-    { weekday: 0, hour: 14, spent: "100", events: 3 },
-  ]);
-  expect(matrix[0]?.hours[14]?.level).toBe(4);
-  expect(matrix[0]?.hours[0]?.level).toBe(0);
+  expect(calendar.days[59]?.purchased).toBe(BigInt(50));
 });
 
-it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", async () => {
+it("积分分析面板仅保留单一全平台充值与消耗日历和流水", async () => {
   mockedFunction(request).mockImplementation(async (url) => {
     if (url === "/api/ai/admin/credits/heatmap") {
       return {
@@ -180,7 +172,7 @@ it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", a
         first_year: 2026,
         total_spent: "240",
         total_granted: "500",
-        total_purchased: "0",
+        total_purchased: "1200",
         peak_day: "2026-12-03",
         peak_day_spent: "180",
         active_days: 2,
@@ -192,11 +184,11 @@ it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", a
             frozen: "20",
             released: "10",
             granted: "500",
-            purchased: "0",
+            purchased: "1200",
             events: 4,
           },
         ],
-        hourly_matrix: [{ weekday: 3, hour: 15, spent: "180", events: 4 }],
+        hourly_matrix: [],
       };
     }
     throw new Error(`Unexpected url ${url}`);
@@ -206,15 +198,13 @@ it("积分分析面板渲染每日消耗分布、时段矩阵和积分流转", a
       <CreditsAnalyticsPanel actorID="actor-1" />
     </SWRConfig>,
   );
-  await screen.findByText("积分活动");
-  expect(screen.getByText("时段分布")).toBeTruthy();
+  await screen.findByText("全平台积分充值与消耗");
+  expect(screen.queryByText("时段分布")).toBeNull();
+  expect(screen.getByText("1,200")).toBeTruthy();
+  expect(screen.getByText("500")).toBeTruthy();
   expect(
-    screen.getByRole("group", { name: "平台每日积分消耗分布" }),
+    screen.getByRole("group", { name: "全平台每日积分充值与消耗分布" }),
   ).toBeTruthy();
-  expect(
-    screen.getByRole("group", { name: "星期与时段积分消耗分布" }),
-  ).toBeTruthy();
-  expect(screen.getByText("后台发放")).toBeTruthy();
   expect(screen.getByTestId("credit-flow-stub")).toBeTruthy();
 });
 

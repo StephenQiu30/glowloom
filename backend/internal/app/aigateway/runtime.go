@@ -18,6 +18,7 @@ import (
 	gatewayhttp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/http"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
+	gwredis "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/redis"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identitypg "github.com/StephenQiu30/glowloom-server/backend/internal/identity/adapter/postgres"
@@ -67,6 +68,7 @@ type Runtime struct {
 	Provider        application.Provider
 	AgentGateway    *runtimeclient.GatewayClient
 	Sealer          gatewayhttp.Sealer
+	HeatmapCache    *gwredis.HeatmapCache
 	VideoTokenMeter func(context.Context, domain.VideoTokenTerms) (int64, error)
 }
 
