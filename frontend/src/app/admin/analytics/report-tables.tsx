@@ -16,7 +16,6 @@ import {
   TableCell,
   TableRow,
 } from "@/components/ui/table";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   Popover,
   PopoverContent,
@@ -823,24 +822,19 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
   return (
     <Panel title="业务对象目录">
       <Collapsible>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <FieldGroup className="w-64 max-w-full">
-              <Field>
-                <FieldLabel htmlFor="catalog-search" className="sr-only">
-                  搜索对象、指标或来源
-                </FieldLabel>
-                <Input
-                  id="catalog-search"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.currentTarget.value);
-                    setPage(1);
-                  }}
-                  placeholder="搜索对象、域或来源，如：ai.request"
-                />
-              </Field>
-            </FieldGroup>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              id="catalog-search"
+              aria-label="搜索对象、指标或来源"
+              className="w-64 max-w-full"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.currentTarget.value);
+                setPage(1);
+              }}
+              placeholder="搜索对象、域或来源，如：ai.request"
+            />
             {r.authority?.details && (
               <form
                 className="dc-inline"
@@ -875,7 +869,7 @@ export function Catalog({ r, href }: { r: Report; href: Href }) {
             )}
           </div>
           <CollapsibleTrigger asChild>
-            <Button variant="outline" size="sm" type="button">
+            <Button variant="outline" type="button">
               指标定义与授权
             </Button>
           </CollapsibleTrigger>
