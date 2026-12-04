@@ -1,6 +1,7 @@
 import { expect, it, afterEach, jest } from "@jest/globals";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -347,6 +348,7 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
     status_codes: [{ bucket: "2xx", outcome: "ok", calls: 88 }],
   });
   mockedFunction(request).mockResolvedValueOnce({
+    cursor: "history-page-2",
     sources: [{ service: "backend", status: "disabled" }],
     events: [
       {
@@ -362,6 +364,22 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
       },
     ],
   });
+  mockedFunction(request).mockResolvedValueOnce({
+    sources: [],
+    events: [
+      {
+        seq: 2,
+        occurred_at: "2026-12-04T14:45:00Z",
+        service: "backend",
+        operation: "http.request",
+        location: "GET /api/session",
+        outcome: "ok",
+        status_code: 200,
+        duration_ms: 10,
+        request_id: "request-2",
+      },
+    ],
+  });
   const view = render(
     <SWRConfig value={{ provider: () => new Map() }}>
       <ApiCallsAnalyticsPanel actorID="actor-1" />
@@ -373,11 +391,25 @@ it("接口调用分析面板展示指标、排行榜并优雅处理无权限状�
   const ranking = screen.getByRole("table", { name: "接口调用排行" });
   expect(within(ranking).getByText("GET /api/projects")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "响应耗时趋势" })).toBeTruthy();
+  expect(screen.queryByRole("table", { name: "请求流水" })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
 
+  const tabs = screen.getByRole("tablist", { name: "接口调用数据" });
+  const switchTable = (name: string) =>
+    fireEvent.mouseDown(within(tabs).getByRole("tab", { name }), { button: 0 });
+  switchTable("请求流水");
   const history = await screen.findByRole("table", { name: "请求流水" });
+  expect(screen.queryByRole("table", { name: "接口调用排行" })).toBeNull();
   expect(within(history).getByText("POST /api/tasks")).toBeTruthy();
   expect(within(history).getByText("request-1")).toBeTruthy();
   expect(screen.getByText(/当前环境未开启持久化日志采集/)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByText("request-2");
+  switchTable("接口排行");
+  switchTable("请求流水");
+  expect(await screen.findByText("request-2")).toBeTruthy();
+  expect(screen.getByText("第 2 页")).toBeTruthy();
 
   mockedFunction(request).mockRejectedValueOnce(
     new RequestError("forbidden", 403),

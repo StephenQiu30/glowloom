@@ -19,6 +19,12 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+} from "@/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   ChartContainer,
@@ -43,6 +49,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RequestError, getSessionGeneration } from "@/lib/request";
 import {
@@ -245,23 +252,100 @@ function CallLatencyChart({
   );
 }
 
+function EndpointRanking({
+  endpoints,
+}: {
+  endpoints: API.CenterCallEndpointStat[];
+}) {
+  return endpoints.length === 0 ? (
+    <Empty className="py-10">
+      <EmptyHeader>
+        <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  ) : (
+    <div className="dc-scroll">
+      <Table aria-label="接口调用排行">
+        <TableHeader>
+          <TableRow>
+            <TableHead>服务</TableHead>
+            <TableHead>操作类型</TableHead>
+            <TableHead>路由 / 位置</TableHead>
+            <TableHead>调用量</TableHead>
+            <TableHead>成功率</TableHead>
+            <TableHead>失败 / 超时</TableHead>
+            <TableHead>均耗时</TableHead>
+            <TableHead>P95 耗时</TableHead>
+            <TableHead>最近活跃</TableHead>
+            <TableHead>操作</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {endpoints.map((ep, idx) => (
+            <TableRow
+              key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
+            >
+              <TableCell>
+                <Badge variant="outline">
+                  {sources[ep.service] ?? ep.service}
+                </Badge>
+              </TableCell>
+              <TableCell>{displayStage(ep.operation)}</TableCell>
+              <TableCell className="max-w-xs font-mono text-xs break-all">
+                {ep.location || "—"}
+              </TableCell>
+              <TableCell>{ep.calls.toLocaleString("zh-CN")}</TableCell>
+              <TableCell>{formatRate(ep.ok_calls, ep.calls)}</TableCell>
+              <TableCell>
+                {ep.error_calls + ep.timeout_calls > 0 ? (
+                  <Badge variant="destructive">
+                    {ep.error_calls} / {ep.timeout_calls}
+                  </Badge>
+                ) : (
+                  "0 / 0"
+                )}
+              </TableCell>
+              <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
+              <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
+              <TableCell className="text-xs text-muted-foreground">
+                {formatTime(ep.last_seen_at)}
+              </TableCell>
+              <TableCell>
+                <Link
+                  href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
+                >
+                  查现场
+                </Link>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
 function RequestHistory({
   query,
   actorID,
+  active,
 }: {
   query: API.readLogCenterParams;
   actorID: string;
+  active: boolean;
 }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const { data, error, isLoading, mutate } = useSWR(
-    [
-      "analytics-request-history",
-      actorID,
-      getSessionGeneration(),
-      query,
-      cursor,
-    ],
+    active
+      ? [
+          "analytics-request-history",
+          actorID,
+          getSessionGeneration(),
+          query,
+          cursor,
+        ]
+      : null,
     () => readLogCenter({ ...query, cursor }),
     { shouldRetryOnError: false },
   );
@@ -273,17 +357,7 @@ function RequestHistory({
     coverage.length > 0 &&
     coverage.every((source) => source.status === "disabled");
   return (
-    <Panel
-      title="请求流水"
-      description="逐条查看所选范围内的调用记录"
-      actions={
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/admin/logs?tab=sources">
-            采集覆盖 <ArrowRight data-icon="inline-end" />
-          </Link>
-        </Button>
-      }
-    >
+    <>
       {disabled && (
         <p
           role="status"
@@ -384,7 +458,7 @@ function RequestHistory({
           </Button>
         </div>
       )}
-    </Panel>
+    </>
   );
 }
 
@@ -401,6 +475,7 @@ export function ApiCallsAnalyticsPanel({
   const [service, setService] = useState("");
   const [outcome, setOutcome] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
+  const [tableView, setTableView] = useState("ranking");
 
   const { data, error, isLoading } = useSWR(
     [
@@ -695,104 +770,60 @@ export function ApiCallsAnalyticsPanel({
         </Panel>
       </div>
 
-      <Panel
-        title="接口排行"
-        description="按调用量排列，汇总每个接口的成功率、异常和响应耗时。"
-        actions={
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/admin/logs">
-              日志与诊断
-              <ArrowRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        }
-      >
-        {endpoints.length === 0 ? (
-          <Empty className="py-10">
-            <EmptyHeader>
-              <EmptyTitle>当前筛选下暂无接口调用明细</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <div className="dc-scroll">
-            <Table aria-label="接口调用排行">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>服务</TableHead>
-                  <TableHead>操作类型</TableHead>
-                  <TableHead>路由 / 位置</TableHead>
-                  <TableHead>调用量</TableHead>
-                  <TableHead>成功率</TableHead>
-                  <TableHead>失败 / 超时</TableHead>
-                  <TableHead>均耗时</TableHead>
-                  <TableHead>P95 耗时</TableHead>
-                  <TableHead>最近活跃</TableHead>
-                  <TableHead>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {endpoints.map((ep, idx) => (
-                  <TableRow
-                    key={`${ep.service}-${ep.operation}-${ep.location}-${idx}`}
-                  >
-                    <TableCell>
-                      <Badge variant="outline">
-                        {sources[ep.service] ?? ep.service}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>{displayStage(ep.operation)}</TableCell>
-                    <TableCell className="max-w-xs font-mono text-xs break-all">
-                      {ep.location || "—"}
-                    </TableCell>
-                    <TableCell>{ep.calls.toLocaleString("zh-CN")}</TableCell>
-                    <TableCell>{formatRate(ep.ok_calls, ep.calls)}</TableCell>
-                    <TableCell>
-                      {ep.error_calls + ep.timeout_calls > 0 ? (
-                        <Badge variant="destructive">
-                          {ep.error_calls} / {ep.timeout_calls}
-                        </Badge>
-                      ) : (
-                        "0 / 0"
-                      )}
-                    </TableCell>
-                    <TableCell>{formatMs(ep.avg_duration_ms)}</TableCell>
-                    <TableCell>{formatMs(ep.p95_duration_ms)}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {formatTime(ep.last_seen_at)}
-                    </TableCell>
-                    <TableCell>
-                      <Link
-                        href={`/admin/logs?tab=events&service=${encodeURIComponent(ep.service)}&q=${encodeURIComponent(ep.location || ep.operation)}`}
-                      >
-                        查现场
-                      </Link>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </Panel>
-
-      <RequestHistory
-        key={JSON.stringify([
-          actorID,
-          data.from,
-          data.to,
-          service,
-          outcome,
-          refreshTick,
-        ])}
-        actorID={actorID}
-        query={{
-          environment: data.environment,
-          from: data.from,
-          to: data.to,
-          service: service || undefined,
-          outcome: outcome || undefined,
-        }}
-      />
+      <Tabs value={tableView} onValueChange={setTableView}>
+        <Card>
+          <CardHeader className="items-center">
+            <TabsList variant="line" aria-label="接口调用数据">
+              <TabsTrigger value="ranking">接口排行</TabsTrigger>
+              <TabsTrigger value="history">请求流水</TabsTrigger>
+            </TabsList>
+            <CardAction className="self-center">
+              <Button asChild variant="ghost" size="sm">
+                <Link
+                  href={
+                    tableView === "history"
+                      ? "/admin/logs?tab=sources"
+                      : "/admin/logs"
+                  }
+                >
+                  {tableView === "history" ? "采集覆盖" : "日志与诊断"}
+                  <ArrowRight data-icon="inline-end" />
+                </Link>
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent>
+            <TabsContent value="ranking">
+              <EndpointRanking endpoints={endpoints} />
+            </TabsContent>
+            <TabsContent
+              value="history"
+              forceMount
+              hidden={tableView !== "history"}
+            >
+              <RequestHistory
+                active={tableView === "history"}
+                key={JSON.stringify([
+                  actorID,
+                  data.from,
+                  data.to,
+                  service,
+                  outcome,
+                  refreshTick,
+                ])}
+                actorID={actorID}
+                query={{
+                  environment: data.environment,
+                  from: data.from,
+                  to: data.to,
+                  service: service || undefined,
+                  outcome: outcome || undefined,
+                }}
+              />
+            </TabsContent>
+          </CardContent>
+        </Card>
+      </Tabs>
     </div>
   );
 }
