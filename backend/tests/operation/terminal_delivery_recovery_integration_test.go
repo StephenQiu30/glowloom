@@ -52,6 +52,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/operation/domain"
 	"github.com/StephenQiu30/glowloom-server/backend/tests/identityfixture"
+	"github.com/StephenQiu30/glowloom-server/backend/tests/schemafixture"
 )
 
 func TestTerminalPaidManifestRestoresOriginalDeliveryWithoutNewGeneration(t *testing.T) {
@@ -290,11 +291,13 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 		t.Skip("set GLOWLOOM_TEST_OPERATION_STORE_DB_DSN to an isolated PostgreSQL database")
 	}
 	db := businessEmptyFixtureDB(t, dsn)
-	for _, name := range []string{"schema.sql", "data.sql"} {
-		schema, err := os.ReadFile(filepath.Join("..", "..", "db", name))
-		require.NoError(t, err)
-		require.NoError(t, db.Exec(string(schema)).Error)
-	}
+	dbDir := filepath.Join("..", "..", "db")
+	schema, err := schemafixture.Read(filepath.Join(dbDir, "schema.sql"))
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(schema)).Error)
+	seeds, err := os.ReadFile(filepath.Join(dbDir, "data.sql"))
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(string(seeds)).Error)
 	f := seedManagedFixture(t, db)
 	i, store := f.identity, f.store
 	require.NoError(t, db.Exec(`UPDATE billing.budget SET limit_micros=100000 WHERE project_id=?`, i.ProjectID).Error)
@@ -314,7 +317,7 @@ func TestTerminalMultiArtifactDeliveryKeepsPartialRecoverableUntilAllArchived(t 
 	results := application.NewManagedResults(&stageTestObjects{entries: map[string]stageTestObject{}}, store)
 	network := &originalImageGeneration{images: images}
 	worker := managed.NewActivities(store, fixtureUnsealer{}, network, results, nil)
-	_, err := worker.Step(t.Context(), application.ManagedStep{OperationID: i.OperationID, Action: "submit"})
+	_, err = worker.Step(t.Context(), application.ManagedStep{OperationID: i.OperationID, Action: "submit"})
 	require.NoError(t, err)
 	require.Equal(t, 1, network.calls)
 	require.NoError(t, store.CompleteProviderCall(t.Context(), application.CompleteProviderCallInput{OperationID: i.OperationID, Action: "submit", Attempt: 1, Outcome: "ok", State: "completed", Managed: true}))
