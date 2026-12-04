@@ -204,7 +204,13 @@ export function ApiCallsAnalyticsPanel({
       refreshTick,
     ],
     () => {
-      const to = new Date();
+      if (windowKey === "24h") {
+        return getLogCenterAnalytics({
+          service: service || undefined,
+          outcome: outcome || undefined,
+        });
+      }
+      const to = new Date(Date.now() - 2000);
       const from = new Date(to.getTime() - windows[windowKey].ms);
       return getLogCenterAnalytics({
         from: from.toISOString(),

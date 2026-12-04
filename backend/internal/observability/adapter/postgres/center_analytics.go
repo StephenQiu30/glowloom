@@ -81,7 +81,7 @@ func (s *Center) Analytics(ctx context.Context, p identity.Principal, f domain.C
 			count(*) FILTER (WHERE e.outcome='timeout') AS timeout,
 			avg(e.duration_ms)::double precision AS avg_duration_ms,
 			percentile_cont(0.95) WITHIN GROUP (ORDER BY e.duration_ms) FILTER (WHERE e.duration_ms IS NOT NULL) AS p95_duration_ms
-		`, interval, f.From).Group("1").Order("1").Scan(&out.Timeline).Error; e != nil {
+		`, interval, f.From).Group("start").Order("start ASC").Scan(&out.Timeline).Error; e != nil {
 			return e
 		}
 
@@ -123,7 +123,7 @@ func (s *Center) Analytics(ctx context.Context, p identity.Principal, f domain.C
 			END AS bucket,
 			e.outcome,
 			count(*) AS calls
-		`).Group("1, 2").Order("calls DESC, 1 ASC, 2 ASC").Scan(&out.StatusCodes).Error
+		`).Group("bucket, e.outcome").Order("calls DESC, bucket ASC, e.outcome ASC").Scan(&out.StatusCodes).Error
 	})
 	return out, err
 }

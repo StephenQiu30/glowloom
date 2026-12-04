@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sheet";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -259,15 +260,46 @@ export function Overview({ r, href }: { r: Report; href: Href }) {
     </>
   );
 }
-function DataDisclosure({ children }: { children: ReactNode }) {
+function DisclosurePanel({
+  title,
+  description,
+  hasDetails,
+  details,
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  hasDetails: boolean;
+  details: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <Collapsible className="mt-2">
-      <CollapsibleTrigger asChild>
-        <Button type="button" variant="ghost" size="sm">
-          查看明细
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pt-2">{children}</CollapsibleContent>
+    <Collapsible asChild>
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2}>
+            {title}
+          </CardTitle>
+          {description ? (
+            <CardDescription>{description}</CardDescription>
+          ) : null}
+          {hasDetails ? (
+            <CardAction>
+              <CollapsibleTrigger asChild>
+                <Button type="button" variant="ghost" size="sm">
+                  查看明细
+                </Button>
+              </CollapsibleTrigger>
+            </CardAction>
+          ) : null}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {children}
+          {hasDetails ? (
+            <CollapsibleContent className="pt-2">{details}</CollapsibleContent>
+          ) : null}
+        </CardContent>
+      </Card>
     </Collapsible>
   );
 }
@@ -302,42 +334,38 @@ export function Trend({ r, href }: { r: Report; href: Href }) {
       page: 0,
     });
   return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2}>
-          {title}趋势
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <TrendChart
-          points={points}
-          isRate={isRate}
-          onPick={(day) => router.push(drill(day, "current"))}
+    <DisclosurePanel
+      title={`${title}趋势`}
+      hasDetails={points.length > 0}
+      details={
+        <Table
+          heads={["日期", "本期", "上期"]}
+          rows={points.map((x) => [
+            x.day,
+            <Link key="current" href={drill(x.day, "current")}>
+              {x.current == null
+                ? "—"
+                : isRate
+                  ? x.current.toFixed(1) + "%"
+                  : fmt(x.current)}
+            </Link>,
+            <Link key="previous" href={drill(x.day, "previous")}>
+              {x.previous == null
+                ? "—"
+                : isRate
+                  ? x.previous.toFixed(1) + "%"
+                  : fmt(x.previous)}
+            </Link>,
+          ])}
         />
-        <DataDisclosure>
-          <Table
-            heads={["日期", "本期", "上期"]}
-            rows={points.map((x) => [
-              x.day,
-              <Link key="current" href={drill(x.day, "current")}>
-                {x.current == null
-                  ? "—"
-                  : isRate
-                    ? x.current.toFixed(1) + "%"
-                    : fmt(x.current)}
-              </Link>,
-              <Link key="previous" href={drill(x.day, "previous")}>
-                {x.previous == null
-                  ? "—"
-                  : isRate
-                    ? x.previous.toFixed(1) + "%"
-                    : fmt(x.previous)}
-              </Link>,
-            ])}
-          />
-        </DataDisclosure>
-      </CardContent>
-    </Card>
+      }
+    >
+      <TrendChart
+        points={points}
+        isRate={isRate}
+        onPick={(day) => router.push(drill(day, "current"))}
+      />
+    </DisclosurePanel>
   );
 }
 
@@ -392,14 +420,10 @@ export function Groups({ r, href }: { r: Report; href: Href }) {
       order === "rate" ? percentValue(g.previous, g.previous_base) : g.previous,
   }));
   return (
-    <Panel title="变化拆解">
-      <ReportBars
-        rows={chartRows}
-        horizontal
-        percent={order === "rate"}
-        onPick={(key) => router.push(drill(key, "current"))}
-      />
-      <DataDisclosure>
+    <DisclosurePanel
+      title="变化拆解"
+      hasDetails={groups.length > 0}
+      details={
         <Table
           heads={[
             labels[r.criteria?.dimension ?? "model"] ?? "维度",
@@ -429,8 +453,15 @@ export function Groups({ r, href }: { r: Report; href: Href }) {
             g.contribution == null ? "—" : g.contribution.toFixed(1) + "%",
           ])}
         />
-      </DataDisclosure>
-    </Panel>
+      }
+    >
+      <ReportBars
+        rows={chartRows}
+        horizontal
+        percent={order === "rate"}
+        onPick={(key) => router.push(drill(key, "current"))}
+      />
+    </DisclosurePanel>
   );
 }
 export function Growth({ r, href }: { r: Report; href: Href }) {
@@ -451,46 +482,48 @@ export function Growth({ r, href }: { r: Report; href: Href }) {
         config={{ current: { label: "D7 留存率", color: "var(--chart-2)" } }}
         percent
       />
-      <Table
-        heads={["首创周", "已成熟", "D7 回访", "留存率", "待成熟"]}
-        rows={(r.cohorts ?? []).map((c) => [
-          c.week,
-          <Link
-            key="mature"
-            href={href({
-              metric: "d7-mature",
-              group: c.week,
-              drill: 1,
-              page: 0,
-            })}
-          >
-            {fmt(c.mature)}
-          </Link>,
-          <Link
-            key="returned"
-            href={href({
-              metric: "d7-returned",
-              group: c.week,
-              drill: 1,
-              page: 0,
-            })}
-          >
-            {fmt(c.returned)}
-          </Link>,
-          rate(c.returned, c.mature),
-          <Link
-            key="immature"
-            href={href({
-              metric: "d7-immature",
-              group: c.week,
-              drill: 1,
-              page: 0,
-            })}
-          >
-            {fmt(c.immature)}
-          </Link>,
-        ])}
-      />
+      {(r.cohorts ?? []).length > 0 && (
+        <Table
+          heads={["首创周", "已成熟", "D7 回访", "留存率", "待成熟"]}
+          rows={(r.cohorts ?? []).map((c) => [
+            c.week,
+            <Link
+              key="mature"
+              href={href({
+                metric: "d7-mature",
+                group: c.week,
+                drill: 1,
+                page: 0,
+              })}
+            >
+              {fmt(c.mature)}
+            </Link>,
+            <Link
+              key="returned"
+              href={href({
+                metric: "d7-returned",
+                group: c.week,
+                drill: 1,
+                page: 0,
+              })}
+            >
+              {fmt(c.returned)}
+            </Link>,
+            rate(c.returned, c.mature),
+            <Link
+              key="immature"
+              href={href({
+                metric: "d7-immature",
+                group: c.week,
+                drill: 1,
+                page: 0,
+              })}
+            >
+              {fmt(c.immature)}
+            </Link>,
+          ])}
+        />
+      )}
     </Panel>
   );
 }
@@ -510,46 +543,48 @@ export function Funnel({ r, href }: { r: Report; href: Href }) {
           previous: { label: "进入", color: "var(--chart-3)" },
         }}
       />
-      <Table
-        heads={[
-          "阶段",
-          "进入",
-          "完成",
-          "流失",
-          "观察中",
-          "手工路径",
-          "阶段转化",
-        ]}
-        rows={(r.funnel ?? []).map((s, i) => [
-          s.name,
-          fmt(s.entered),
-          <Link
-            key="completed"
-            href={href({
-              metric: "stage-" + i,
-              drill: 1,
-              group: undefined,
-              page: 0,
-            })}
-          >
-            {fmt(s.completed)}
-          </Link>,
-          <Link
-            key="lost"
-            href={href({
-              metric: "loss-" + i,
-              drill: 1,
-              group: undefined,
-              page: 0,
-            })}
-          >
-            {fmt(s.lost)}
-          </Link>,
-          fmt(s.pending),
-          fmt(s.manual),
-          rate(s.completed, s.entered),
-        ])}
-      />
+      {(r.funnel ?? []).length > 0 && (
+        <Table
+          heads={[
+            "阶段",
+            "进入",
+            "完成",
+            "流失",
+            "观察中",
+            "手工路径",
+            "阶段转化",
+          ]}
+          rows={(r.funnel ?? []).map((s, i) => [
+            s.name,
+            fmt(s.entered),
+            <Link
+              key="completed"
+              href={href({
+                metric: "stage-" + i,
+                drill: 1,
+                group: undefined,
+                page: 0,
+              })}
+            >
+              {fmt(s.completed)}
+            </Link>,
+            <Link
+              key="lost"
+              href={href({
+                metric: "loss-" + i,
+                drill: 1,
+                group: undefined,
+                page: 0,
+              })}
+            >
+              {fmt(s.lost)}
+            </Link>,
+            fmt(s.pending),
+            fmt(s.manual),
+            rate(s.completed, s.entered),
+          ])}
+        />
+      )}
     </Panel>
   );
 }
@@ -579,50 +614,78 @@ export function Adoption({ r, href }: { r: Report; href: Href }) {
         ]}
         percent
       />
-      <Table
-        heads={["周期", "已走完观察窗", "已采用", "采用率", "仍在观察"]}
-        rows={[
-          [r.adoption, "current"],
-          [r.prior_adoption, "previous"],
-        ].map((entry) => {
-          const [data, period] = entry as [
-            API.DataCenterAdoption | undefined,
-            string,
-          ];
-          const cell = (metric: string, n?: number) => (
-            <Link
-              key={metric}
-              href={href({
-                metric,
-                period,
-                drill: 1,
-                group: undefined,
-                lookup: undefined,
-                day: undefined,
-                page: 0,
-              })}
-            >
-              {fmt(n)}
-            </Link>
-          );
-          return [
-            labels[period],
-            cell("adoption-eligible", data?.eligible),
-            cell("adoption-used", data?.adopted),
-            rate(data?.adopted, data?.eligible),
-            cell("adoption-open", data?.observing),
-          ];
-        })}
-      />
+      {((r.adoption?.eligible ?? 0) > 0 ||
+        (r.prior_adoption?.eligible ?? 0) > 0) && (
+        <Table
+          heads={["周期", "已走完观察窗", "已采用", "采用率", "仍在观察"]}
+          rows={[
+            [r.adoption, "current"],
+            [r.prior_adoption, "previous"],
+          ].map((entry) => {
+            const [data, period] = entry as [
+              API.DataCenterAdoption | undefined,
+              string,
+            ];
+            const cell = (metric: string, n?: number) => (
+              <Link
+                key={metric}
+                href={href({
+                  metric,
+                  period,
+                  drill: 1,
+                  group: undefined,
+                  lookup: undefined,
+                  day: undefined,
+                  page: 0,
+                })}
+              >
+                {fmt(n)}
+              </Link>
+            );
+            return [
+              labels[period],
+              cell("adoption-eligible", data?.eligible),
+              cell("adoption-used", data?.adopted),
+              rate(data?.adopted, data?.eligible),
+              cell("adoption-open", data?.observing),
+            ];
+          })}
+        />
+      )}
     </Panel>
   );
 }
 export function Outcomes({ r, href }: { r: Report; href: Href }) {
   const values: Record<string, API.DataCenterPair> = r.outcomes ?? {};
+  const entries = Object.entries(values);
   return (
-    <Panel title="任务状态">
+    <DisclosurePanel
+      title="任务状态"
+      hasDetails={entries.length > 0}
+      details={
+        <Table
+          heads={["受理批次的状态", "本期", "上期"]}
+          rows={entries.map(([k, x]) => [
+            <Link
+              key="state"
+              href={href({
+                dimension: "status",
+                group: k,
+                metric: "tasks",
+                drill: 1,
+                page: 0,
+              })}
+            >
+              {labels[k] ?? k}
+            </Link>,
+            fmt(x.current),
+            fmt(x.previous),
+          ])}
+        />
+      }
+    >
       <ReportBars
-        rows={Object.entries(values).map(([k, x]) => ({
+        rows={entries.map(([k, x]) => ({
           key: k,
           label: labels[k] ?? k,
           current: x.current,
@@ -630,43 +693,17 @@ export function Outcomes({ r, href }: { r: Report; href: Href }) {
         }))}
         horizontal
       />
-      <Table
-        heads={["受理批次的状态", "本期", "上期"]}
-        rows={Object.entries(values).map(([k, x]) => [
-          <Link
-            key="state"
-            href={href({
-              dimension: "status",
-              group: k,
-              metric: "tasks",
-              drill: 1,
-              page: 0,
-            })}
-          >
-            {labels[k] ?? k}
-          </Link>,
-          fmt(x.current),
-          fmt(x.previous),
-        ])}
-      />
-    </Panel>
+    </DisclosurePanel>
   );
 }
 export function Performance({ r, href }: { r: Report; href: Href }) {
+  const models = r.models ?? [];
   return (
-    <Panel title="模型执行表现" description="本期与上期 P95 延迟（毫秒）">
-      <ReportBars
-        horizontal
-        rows={(r.models ?? [])
-          .filter((m) => m.key && (m.p95 != null || m.previous_p95 != null))
-          .map((m) => ({
-            key: m.key!,
-            label: m.label || m.key!,
-            current: m.p95,
-            previous: m.previous_p95,
-          }))}
-      />
-      <DataDisclosure>
+    <DisclosurePanel
+      title="模型执行表现"
+      description="本期与上期 P95 延迟（毫秒）"
+      hasDetails={models.length > 0}
+      details={
         <Table
           heads={[
             "模型",
@@ -677,7 +714,7 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
             "本期 P95",
             "上期 P95",
           ]}
-          rows={(r.models ?? []).map((m) => [
+          rows={models.map((m) => [
             <Link
               key="model"
               href={href({
@@ -698,8 +735,20 @@ export function Performance({ r, href }: { r: Report; href: Href }) {
             m.previous_p95 == null ? "—" : fmt(m.previous_p95) + " ms",
           ])}
         />
-      </DataDisclosure>
-    </Panel>
+      }
+    >
+      <ReportBars
+        horizontal
+        rows={models
+          .filter((m) => m.key && (m.p95 != null || m.previous_p95 != null))
+          .map((m) => ({
+            key: m.key!,
+            label: m.label || m.key!,
+            current: m.p95,
+            previous: m.previous_p95,
+          }))}
+      />
+    </DisclosurePanel>
   );
 }
 export function Finance({ r, href }: { r: Report; href: Href }) {
@@ -1158,17 +1207,10 @@ export function Operations({ r, href }: { r: Report; href: Href }) {
     ),
   );
   return (
-    <Panel title="运营与治理" description="所选时段内各业务对象的凭据数量">
-      <ReportBars
-        horizontal
-        rows={definitions.map((d) => ({
-          key: d.kind ?? "",
-          label: d.name ?? d.kind ?? "",
-          current: d.count ?? 0,
-        }))}
-        config={{ current: { label: "本期凭据", color: "var(--chart-2)" } }}
-      />
-      <DataDisclosure>
+    <DisclosurePanel
+      title="运营与治理"
+      hasDetails={definitions.length > 0}
+      details={
         <Table
           heads={["业务对象", "本期凭据", "明细"]}
           rows={definitions.map((d) => [
@@ -1188,7 +1230,17 @@ export function Operations({ r, href }: { r: Report; href: Href }) {
             </Link>,
           ])}
         />
-      </DataDisclosure>
-    </Panel>
+      }
+    >
+      <ReportBars
+        horizontal
+        rows={definitions.map((d) => ({
+          key: d.kind ?? "",
+          label: d.name ?? d.kind ?? "",
+          current: d.count ?? 0,
+        }))}
+        config={{ current: { label: "本期凭据", color: "var(--chart-2)" } }}
+      />
+    </DisclosurePanel>
   );
 }
