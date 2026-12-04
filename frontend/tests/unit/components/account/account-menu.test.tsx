@@ -97,7 +97,6 @@ it("仅向平台管理员提供管理入口", async () => {
     ["通知管理", "/admin/notifications"],
     ["数据分析中心", "/admin/analytics"],
     ["日志与诊断", "/admin/logs"],
-    ["审计日志", "/admin/audit"],
   ]);
 });
 it("平台管理员从账号菜单进入统一 AI 服务", async () => {

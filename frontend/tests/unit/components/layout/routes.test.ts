@@ -19,8 +19,9 @@ it("首页和所有设计页面使用正式产品地址", () => {
 });
 
 it("日志与审计共用管理布局，个人分析不会获得管理外壳", () => {
-  expect(resolveAdminSection("health")).toBe("health");
-  expect(resolveAdminSection("audit")).toBe("audit");
+  expect(resolveAdminSection("platform/logs")).toBe("log-center");
+  expect(resolveAdminSection("health")).toBe("log-center");
+  expect(resolveAdminSection("audit")).toBe("log-center");
   expect(resolveAdminSection("analytics")).toBeUndefined();
   expect(resolveAdminSection("platform/analytics")).toBe("analytics");
 });

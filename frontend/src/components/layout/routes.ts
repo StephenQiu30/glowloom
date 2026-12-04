@@ -76,7 +76,7 @@ export const screens = [
     name: "审计日志",
     node: "4108:129597",
     group: "管理",
-    adminSection: true,
+    adminAliasFor: "log-center",
   },
   {
     id: "platform/logs",
@@ -89,7 +89,7 @@ export const screens = [
     name: "运行诊断",
     node: "4108:129086",
     group: "管理",
-    adminSection: true,
+    adminAliasFor: "log-center",
   },
   { id: "bible", name: "主体", node: "3713:110935", group: "创作" },
   {

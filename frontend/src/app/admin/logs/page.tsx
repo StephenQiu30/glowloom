@@ -24,7 +24,8 @@ export default async function Page({
     rawTab === "issues" ||
     rawTab === "events" ||
     rawTab === "sources" ||
-    rawTab === "diagnostics"
+    rawTab === "diagnostics" ||
+    rawTab === "audit"
       ? rawTab
       : undefined;
   return <LogCenter initial={query} initialTab={initialTab} />;

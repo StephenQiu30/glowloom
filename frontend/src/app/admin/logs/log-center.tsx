@@ -10,7 +10,7 @@ import dynamic from "next/dynamic";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
 import { useOptionalSession } from "@/components/auth/session";
 import { EventList } from "./event-list";
-import { Investigation, SampleComparison } from "./investigation";
+import { IssueInvestigations, SampleComparison } from "./investigation";
 import { PageLayout } from "@/components/layout/page-layout";
 import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { HeaderNavigation } from "@/components/layout/header-navigation";
@@ -44,6 +44,12 @@ const CollectionCoverage = dynamic(() =>
 const DiagnosticsPanel = dynamic(() =>
   import("@/app/admin/health/_components/diagnostics").then(
     (m) => m.DiagnosticsPanel,
+  ),
+);
+
+const AuditEvents = dynamic(() =>
+  import("@/app/admin/audit/_components/audit-events").then(
+    (m) => m.AuditEvents,
   ),
 );
 
@@ -106,7 +112,8 @@ function PausedUpdates({
     </small>
   ) : null;
 }
-export type LogCenterTab = "issues" | "events" | "sources" | "diagnostics";
+export type LogCenterTab =
+  "issues" | "events" | "sources" | "diagnostics" | "audit";
 
 export function LogCenter({
   initial,
@@ -135,7 +142,7 @@ function Workspace({
   initialTab?: LogCenterTab;
 }) {
   const session = useOptionalSession();
-  const canDiagnose = !!session && isPlatformAdmin(session.actor.platform_role);
+  const isAdmin = !!session && isPlatformAdmin(session.actor.platform_role);
   const [q, setQ] = useState<Q>(initial),
     [lookup, setLookup] = useState(initial.lookup ?? "");
   const [tab, setTab] = useState<string>(
@@ -185,7 +192,7 @@ function Workspace({
     const fixed = queryAt(q, data);
     delete fixed.cursor;
     const url = new URL(window.location.href);
-    url.search = new URLSearchParams(fixed).toString();
+    url.search = new URLSearchParams({ ...fixed, tab: activeTab }).toString();
     navigator.clipboard.writeText(url.href).then(
       () => toast.success("已复制固定时段链接"),
       () => toast.error("复制失败"),
@@ -233,21 +240,31 @@ function Workspace({
     );
   const fixed = !!q.from,
     expired = data && Date.parse(data.from) < Date.parse(data.retained_from);
-  const activeTab =
-    tab === "diagnostics" && canDiagnose
-      ? "diagnostics"
-      : data &&
-          (data.role === "support" ||
-            (data.role === "auditor" && tab === "issues"))
-        ? "events"
-        : tab;
-  const showLogTabs = Boolean(data) || activeTab === "diagnostics";
+  const adminTab = tab === "diagnostics" || tab === "audit";
+  const activeTab = adminTab
+    ? isAdmin
+      ? tab
+      : "events"
+    : data &&
+        (data.role === "support" ||
+          (data.role === "auditor" && tab === "issues"))
+      ? "events"
+      : tab;
+  const showingLogData = activeTab !== "diagnostics" && activeTab !== "audit";
+  const showLogTabs = Boolean(data) || isAdmin;
+  function selectTab(value: string) {
+    setTab(value);
+    if (value !== "events") setFollow(false);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", value);
+    window.history.replaceState(null, "", url);
+  }
   return (
     <PageLayout screen="platform/logs" hideSearch>
       <section className="lc-workspace">
         <h1 className="sr-only">日志与诊断</h1>
         {!showLogTabs && <AdminHeaderTitle title="日志与诊断" />}
-        {activeTab !== "diagnostics" && (
+        {showingLogData && (
           <PageActionToolbar label="日志服务工具栏">
             <PageToolPanel label="日志定位" icon={Search}>
               {(close) => (
@@ -334,7 +351,7 @@ function Workspace({
             )}
           </PageActionToolbar>
         )}
-        <Tabs value={activeTab} onValueChange={setTab}>
+        <Tabs value={activeTab} onValueChange={selectTab} className="min-w-0">
           {showLogTabs && (
             <HeaderNavigation label="日志与诊断视图" active={activeTab}>
               <TabsList aria-label="日志与诊断视图">
@@ -347,18 +364,26 @@ function Workspace({
                 {(data?.sources.length ?? 0) > 0 && (
                   <TabsTrigger value="sources">采集覆盖</TabsTrigger>
                 )}
-                {canDiagnose && (
-                  <TabsTrigger value="diagnostics">运行诊断</TabsTrigger>
+                {isAdmin && (
+                  <>
+                    <TabsTrigger value="diagnostics">运行诊断</TabsTrigger>
+                    <TabsTrigger value="audit">审计日志</TabsTrigger>
+                  </>
                 )}
               </TabsList>
             </HeaderNavigation>
           )}
-          {canDiagnose && (
+          {isAdmin && (
             <TabsContent value="diagnostics">
               <DiagnosticsPanel />
             </TabsContent>
           )}
-          {activeTab !== "diagnostics" &&
+          {isAdmin && (
+            <TabsContent value="audit">
+              <AuditEvents />
+            </TabsContent>
+          )}
+          {showingLogData &&
             (read.error ? (
               <ReadState error={read.error} retry={read.refresh} />
             ) : !data ? (
@@ -460,7 +485,7 @@ function Workspace({
                           <Button
                             variant="link"
                             size="sm"
-                            className="lc-title"
+                            className="px-0 text-left whitespace-normal"
                             onClick={() =>
                               open({
                                 environment: data.environment,
@@ -479,26 +504,16 @@ function Workspace({
                           </small>
                         </article>
                       ))}
-                      {data.issues.length ? (
-                        data.issues.map((i) => (
-                          <Investigation
-                            key={i.fingerprint}
-                            issue={i}
-                            inspect={inspect}
-                            refresh={read.refresh}
-                            open={() =>
-                              open({
-                                ...queryAt({}, data),
-                                group: i.fingerprint,
-                              })
-                            }
-                          />
-                        ))
-                      ) : (
-                        <p className="lc-empty">
-                          {coverageMessage ?? "此时段没有匹配的异常组。"}
-                        </p>
-                      )}
+                      <IssueInvestigations
+                        key={q.group ?? "overview"}
+                        issues={data.issues}
+                        emptyText={
+                          coverageMessage ?? "此时段没有匹配的异常组。"
+                        }
+                        inspect={inspect}
+                        refresh={read.refresh}
+                        open={(group) => open({ ...queryAt({}, data), group })}
+                      />
                       {q.group &&
                         data.issues[0]?.sample &&
                         data.issues[0]?.comparison && (

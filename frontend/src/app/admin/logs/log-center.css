@@ -20,7 +20,6 @@
 .lc-workspace small,
 .lc-workspace time,
 .lc-meta,
-.lc-issue p,
 .lc-empty {
   color: var(--muted-foreground);
   font-size: 0.82rem;
@@ -30,8 +29,7 @@
   font-weight: 600;
 }
 .lc-issue,
-.lc-source,
-.lc-events [data-slot="collapsible"] {
+.lc-source {
   padding: 0.875rem 0;
   border-bottom: 1px solid var(--border);
 }
@@ -42,51 +40,9 @@
   gap: 0.6rem 1rem;
   flex-wrap: wrap;
 }
-.lc-issue > div:first-child {
-  flex: 1;
-  min-width: 12rem;
-}
-.lc-issue > div:last-child {
-  flex-basis: 100%;
-}
-.lc-title,
-.lc-events dd button {
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.lc-events {
-  display: grid;
-  list-style: none;
-  padding: 0;
-}
-.lc-events .lc-event-trigger {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2.5fr) auto auto;
-  gap: 0.75rem;
-  cursor: pointer;
-}
-.lc-events small,
 .lc-facts small,
 .lc-facts b {
   display: block;
-}
-.lc-events dl {
-  padding: 0.75rem;
-  background: var(--muted);
-  border-radius: 0.5rem;
-  margin-top: 0.75rem;
-}
-.lc-events dl div {
-  display: flex;
-  gap: 1rem;
-  font-size: 0.85rem;
-}
-.lc-events dt {
-  min-width: 4rem;
 }
 .lc-facts {
   gap: 1rem 3rem;
@@ -101,12 +57,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) {
-  .lc-events .lc-event-trigger {
-    grid-template-columns: 1fr auto;
-  }
-  .lc-events time {
-    grid-column: 1/-1;
-  }
   .lc-source small {
     width: 100%;
   }
@@ -116,24 +66,6 @@
   .lc-issue {
     align-items: flex-start;
   }
-}
-
-.lc-event-trigger {
-  width: 100%;
-  text-align: left;
-}
-.lc-compare {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-  margin-block: 1rem;
-}
-.lc-compare li {
-  padding: 0.25rem 0;
-  font-size: 0.875rem;
-}
-.lc-compare [data-slot="card-description"] {
-  overflow-wrap: anywhere;
 }
 
 .lc-analysis {

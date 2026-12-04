@@ -3,7 +3,6 @@ import {
   ChartNoAxesCombined,
   Bell,
   Building2,
-  ClipboardList,
   Cpu,
   Coins,
   Users,
@@ -31,5 +30,4 @@ export const adminDestinations = [
   adminDestination("platform/notifications", Bell),
   adminDestination("platform/analytics", ChartNoAxesCombined),
   adminDestination("platform/logs", Activity),
-  adminDestination("audit", ClipboardList),
 ] as const;
