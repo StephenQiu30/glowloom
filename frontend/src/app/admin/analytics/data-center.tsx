@@ -3,7 +3,6 @@ import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useState } from "react";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { IconAction } from "@/components/ui/icon-action";
@@ -50,12 +49,6 @@ import {
   Groups,
   Trend,
   Growth,
-  Funnel,
-  Finance,
-  Performance,
-  Adoption,
-  Outcomes,
-  Operations,
   Catalog,
   Receipts,
   labels,
@@ -73,7 +66,6 @@ const paths: Record<string, string> = {
   credits: "/admin/analytics?view=credits",
   api: "/admin/analytics?view=api",
   tasks: "/admin/analytics?view=tasks",
-  topics: "/admin/analytics/topics",
   catalog: "/admin/analytics/catalog",
 };
 const views: Record<string, string> = {
@@ -81,14 +73,7 @@ const views: Record<string, string> = {
   credits: "积分分析",
   api: "接口调用",
   tasks: "任务执行",
-  topics: "业务专题",
   catalog: "数据目录",
-};
-const topics: Record<string, string> = {
-  growth: "增长与留存",
-  creation: "创作与交付",
-  models: "模型与成本",
-  operations: "运营与治理",
 };
 const keys =
   "from to zone compare organization space_type scope project origin model modality dimension unit interval metric group day period lookup window generation page".split(
@@ -383,11 +368,7 @@ function Filters({
   );
 }
 
-export function DataCenter({
-  view,
-}: {
-  view: "overview" | "topics" | "catalog";
-}) {
+export function DataCenter({ view }: { view: "overview" | "catalog" }) {
   const params = useSearchParams();
   const raw = params.toString();
   const requestedView = params.get("view") ?? "";
@@ -433,8 +414,6 @@ export function DataCenter({
     },
   );
   const r = read.data?.report;
-  const selectedTopic = params.get("topic") ?? "";
-  const topic = Object.hasOwn(topics, selectedTopic) ? selectedTopic : "growth";
   const drill = params.get("drill") === "1";
   const href: Href = (changes, next = activeView) => {
     const base = new URLSearchParams(raw);
@@ -487,7 +466,6 @@ export function DataCenter({
       } else {
         const url = new URL(paths[view], window.location.origin);
         url.searchParams.set("ref", ref.id);
-        url.searchParams.set("topic", topic);
         for (const k of ["record", "sort", "page"]) {
           const val = params.get(k);
           if (val) url.searchParams.set(k, val);
@@ -600,9 +578,7 @@ export function DataCenter({
                     }
                     showBreakdown={
                       !drill &&
-                      (activeView === "overview" ||
-                        activeView === "tasks" ||
-                        (activeView === "topics" && topic === "models"))
+                      (activeView === "overview" || activeView === "tasks")
                     }
                   />
                 )}
@@ -665,60 +641,13 @@ export function DataCenter({
                     <Groups r={r} href={href} />
                   </div>
                 )}
+                {!r.suppressed && <Growth r={r} href={href} />}
                 <ApiCallsAnalyticsPanel
                   actorID={actorID}
                   compact
                   openApiHref={href({}, "api")}
                 />
               </div>
-            ) : !r.suppressed ? (
-              <Tabs
-                value={topic}
-                onValueChange={(value) =>
-                  router.push(
-                    href({
-                      topic: value,
-                      group: undefined,
-                      day: undefined,
-                      metric: undefined,
-                      page: undefined,
-                      period: undefined,
-                      lookup: undefined,
-                      record: undefined,
-                    }),
-                  )
-                }
-                className="min-w-0 gap-4"
-              >
-                <div className="min-w-0 overflow-x-auto">
-                  <TabsList aria-label="分析专题" variant="line">
-                    {Object.entries(topics).map(([key, label]) => (
-                      <TabsTrigger key={key} value={key}>
-                        {label}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </div>
-                <TabsContent value={topic} className="grid min-w-0 gap-4">
-                  {topic === "growth" ? (
-                    <Growth r={r} href={href} />
-                  ) : topic === "creation" ? (
-                    <>
-                      <Funnel r={r} href={href} />
-                      <Adoption r={r} href={href} />
-                    </>
-                  ) : topic === "models" ? (
-                    <>
-                      <Groups r={r} href={href} />
-                      <Outcomes r={r} href={href} />
-                      <Performance r={r} href={href} />
-                      <Finance r={r} href={href} />
-                    </>
-                  ) : (
-                    <Operations r={r} href={href} />
-                  )}
-                </TabsContent>
-              </Tabs>
             ) : (
               <Overview r={r} href={href} />
             )}

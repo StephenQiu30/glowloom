@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getSessionGeneration } from "@/lib/request";
 import {
   Adoption,
+  Finance,
   Funnel,
   Groups,
   Outcomes,
@@ -63,6 +64,7 @@ export function TasksAnalyticsPanel({
             <Groups r={report} href={href} />
           </div>
           <Performance r={report} href={href} />
+          <Finance r={report} href={href} />
           <Trend r={report} href={href} />
           <Funnel r={report} href={href} />
           <Adoption r={report} href={href} />

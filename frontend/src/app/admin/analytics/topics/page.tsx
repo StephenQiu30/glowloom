@@ -1,10 +1,5 @@
-import { Suspense } from "react";
-import { DataCenter } from "../data-center";
-export const metadata = { title: "专题分析 · 数据分析中心 · 织光" };
+import { redirect } from "next/navigation";
+/** 业务专题已并入全景概览与任务执行，保留旧地址的跳转。 */
 export default function Page() {
-  return (
-    <Suspense fallback={<p role="status">正在加载数据中心…</p>}>
-      <DataCenter view="topics" />
-    </Suspense>
-  );
+  redirect("/admin/analytics");
 }

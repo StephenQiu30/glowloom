@@ -614,9 +614,7 @@ const screen =
     ? "platform/logs"
     : page === "audit"
       ? "audit"
-      : page === "data-center" ||
-          page === "data-center-topics" ||
-          page === "data-center-catalog"
+      : page === "data-center" || page === "data-center-catalog"
         ? "platform/analytics"
         : page === "creation" || page === "business"
           ? role === "admin"
@@ -635,8 +633,6 @@ createRoot(document.getElementById("root")!).render(
               <AuditEvents />
             ) : page === "data-center" ? (
               <DataCenter view="overview" />
-            ) : page === "data-center-topics" ? (
-              <DataCenter view="topics" />
             ) : page === "data-center-catalog" ? (
               <DataCenter view="catalog" />
             ) : screen === "analytics" || screen === "platform/analytics" ? (
