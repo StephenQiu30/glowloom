@@ -48,7 +48,8 @@ func TestSubjectPublicAPIThroughNativeCOSUploadSaveAndExportWithoutCloudCredenti
 	if err := tx.Exec(`SET LOCAL ROLE glowloom_app`).Error; err != nil {
 		t.Fatal(err)
 	}
-	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, registry, identityruntime.SessionDependencies{}, t.Context())
+	// This fixture shares one rollback transaction with the HTTP handlers.
+	router, err := app.NewBusinessRouter(zap.NewNop(), nil, noop.NewTracerProvider(), cfg, tx, registry, identityruntime.SessionDependencies{})
 	if err != nil {
 		t.Fatal(err)
 	}
