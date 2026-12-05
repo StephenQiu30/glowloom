@@ -1,5 +1,5 @@
-// Command project-evidence-policy administers Go-owned policy without running vector operations.
-package main
+// Package evidenceoperator exposes offline administration of Go-owned evidence policy.
+package evidenceoperator
 
 import (
 	"context"
@@ -8,6 +8,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,16 +20,10 @@ import (
 	platformdb "github.com/StephenQiu30/glowloom-server/backend/internal/platform/db"
 )
 
-func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "project-evidence-policy:", err)
-		os.Exit(1)
-	}
-}
-
-func run(args []string) error {
+// Run executes an explicit policy operation. It does not start services or invoke Milvus or a supplier.
+func Run(args []string) error {
 	const dsnEnv = "GLOWLOOM_EVIDENCE_OPERATOR_DB_DSN"
-	usage := errors.New("usage: project-evidence-policy status|disable --project UUID | enable --project UUID --actor UUID --credits N | rebuild|resume|rollback --project UUID --actor UUID")
+	usage := errors.New("usage: glowloom project-evidence-policy status|disable --project UUID | enable --project UUID --actor UUID --credits N | rebuild|resume|rollback --project UUID --actor UUID")
 	if len(args) == 0 {
 		return usage
 	}
@@ -57,7 +53,9 @@ func run(args []string) error {
 	if dsn == "" {
 		return fmt.Errorf("set the explicit operator connection in %s", dsnEnv)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	conn, err := platformdb.Open(ctx, dsn, noop.NewTracerProvider())
 	if err != nil {

@@ -297,9 +297,9 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 | 操作 | 执行与核验 |
 | --- | --- |
 | 外部实例与 CI | 只准备 `agent_project_evidence`；地址和凭据配置在 Agent。运行账号不执行集合 DDL，CI 使用独立临时实例。 |
-| 项目启用 | 先配置已发布的 `text.embed` 项目默认模型，再通过离线 `backend/cmd/project-evidence-policy` 的 `enable --project UUID --actor UUID --credits N` 登记策略。由授权管理员传入独立的 `GLOWLOOM_EVIDENCE_OPERATOR_DB_DSN`，不注入服务容器。`status --project UUID` 查看 Agent 代次、就绪、已确认片段与预算。该命令不连接 Milvus、不调用模型、不暴露 HTTP 或 UI。 |
+| 项目启用 | 先配置已发布的 `text.embed` 项目默认模型，再通过唯一的 Go 后端二进制执行 `glowloom project-evidence-policy enable --project UUID --actor UUID --credits N` 登记策略。由授权管理员传入独立的 `GLOWLOOM_EVIDENCE_OPERATOR_DB_DSN`，不注入服务容器。子命令 `status --project UUID` 查看 Agent 代次、就绪、已确认片段与预算。该命令不连接 Milvus、不调用模型、不暴露 HTTP 或 UI。 |
 | 写入、撤回与恢复 | Agent 每页幂等写入 Go 分配的 incarnation，Go 逐页核验租约和当前来源。撤回立即限制读取；Agent 按退役记录异步删除并复扫迟写。故障时只保留授权词法与原文。 |
-| 集合丢失或恢复备份 | 管理员恢复集合后，执行 `project-evidence-policy rebuild --project UUID --actor UUID`。重建撤销旧代次、保留预算和原结算回执，确认新代次覆盖后恢复语义读。`rollback` 切为仅词法；`resume` 从词法开启新的 Agent 代次。 |
+| 集合丢失或恢复备份 | 管理员恢复集合后，执行 `glowloom project-evidence-policy rebuild --project UUID --actor UUID`。重建撤销旧代次、保留预算和原结算回执，确认新代次覆盖后恢复语义读。`rollback` 切为仅词法；`resume` 从词法开启新的 Agent 代次。 |
 | 存量升级 | 先备份并对账，停止旧 Go 向量任务派发并处理在途写入与待结算尝试；原影子 Temporal 工作流需完成或受控终止，保留历史，不交给改名后的工作流重放。Go/Agent 内部 gRPC 合同需配套升级。管理员离线按实际结构调整策略、manifest 与 Agent 账务列，清除旧读指针并使旧代次失效；退役旧影子 incarnation 但保留精确删除范围。按获准项目启动 Agent 重建，不重放空库 schema、不删除源版本或账本。旧表和集合处置另行授权。 |
 
 隔离环境使用标准 PostgreSQL 18、真实 Milvus、受控嵌入回执验证了向量写读、项目隔离、撤回后回源过滤、异步删除重试、服务不可用时保留词法结果、换模型与重建复用回执。旧 pgvector 的历史基线保留在 Git 中。扩大语义检索范围前，用获准作品、固定并发及相同问题对照 Recall@6、MRR、无答案误报、P95、PostgreSQL CPU／I/O／WAL 和总费用。主库减压幅度和 BeefTV 产品效果仍待实测。
@@ -335,7 +335,7 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 | R6.3 Agent 项目向量模块 | 新建与 Skill/Memory `agent_*` adapter 分离的 ProjectEvidenceIndex，使用独立 `agent_project_evidence` 集合和 org/project/generation/release/profile 过滤；接入现有 Gateway Embedding 与 Go 结算，补齐当前已发布 Embedding provider 适配；Temporal 活动采用可恢复输出，替换进程内 Map 暂存。 | Agent 生产 Session/Context 实际调用项目 RAG；Milvus 不存项目原文；Worker 重启、重复请求、部分失败和 provider unknown 均可恢复且不重复收费。 |
 | R6.4 受权回源与检索接线 | Agent 执行 query embedding、向量 top-K、RRF/重排及引用编排；Go 保留 UI 精确/词法读取，并新增/复用窄的授权来源读取和候选最终校验接口。每个 Agent 候选在进入上下文前都由 Go 重验当前 ACL、版本、发布状态和策略。 | 撤权前、向量查询期间、候选返回后和来源换版都不会泄露正文；失效候选不产生 `[E1]` 回执。 |
 | R6.5 回填与质量 | Agent 从当前来源独立回填，使用已有嵌入收据和幂等身份。原影子对照结果保留为历史证据；真实作品仍需固定问题集评测。 | 向量计数、版本和删除清单对账；真实作品 Recall@6、MRR、无答案误报、P95 与费用待验收。 |
-| R6.6 单路径退役 | 按确认直接删除仓库内旧 Go 向量运行时、旧 CLI 与影子模式；不以生产灰度作为代码删除前置。保留独立离线 Go 策略命令。 | Agent 单写；Go 授权词法回退；生产发布、实际灰度和旧派生数据退役仍单独验收与授权。 |
+| R6.6 单路径退役 | 按确认直接删除仓库内旧 Go 向量运行时、旧 CLI 与影子模式；不以生产灰度作为代码删除前置。策略运维仍使用 `glowloom` 的离线子命令，不增加独立可执行入口。 | Agent 单写；Go 授权词法回退；生产发布、实际灰度和旧派生数据退役仍单独验收与授权。 |
 
 ### 6.3 验证、数据与回退
 

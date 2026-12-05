@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/app/evidenceoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/identityoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/projectcopyoperator"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/app/storageoperator"
@@ -37,6 +38,9 @@ func run() error {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "identity" {
 		return identityoperator.Run(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == "project-evidence-policy" {
+		return evidenceoperator.Run(os.Args[2:])
 	}
 	var role app.Role
 	var queues string

@@ -1,6 +1,9 @@
 package boundaries_test
 
 import (
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,6 +63,23 @@ func TestMonolithLayoutHasSingleEntrypointAndInternalDomains(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(root, mustNotExist)); !os.IsNotExist(err) {
 			t.Errorf("retired microservice, legacy compat, or top-level domain path still present: %s", mustNotExist)
 		}
+	}
+
+	cmdRoot := filepath.Join(root, "cmd")
+	if err := filepath.WalkDir(cmdRoot, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+		if err != nil {
+			return err
+		}
+		if file.Name.Name == "main" && filepath.Dir(path) != filepath.Join(cmdRoot, "glowloom") {
+			t.Errorf("backend executable outside cmd/glowloom: %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("inspect backend executable packages: %v", err)
 	}
 
 	goMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
