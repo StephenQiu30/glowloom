@@ -10,7 +10,6 @@ import {
   Pencil,
   RotateCcw,
   Shield,
-  UserPlus,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { getTeam, renameTeam, leaveTeam, teamAvatar } from "@/api/identity";
@@ -30,10 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
   DialogDescription,
-  DialogTrigger,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -51,7 +47,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { GovernanceLists } from "./governance-lists";
 import { MemberDirectory } from "./member-directory";
-import { TeamInvitationForm } from "./team-invitation-form";
+import { TeamInvitationDialog } from "./team-invitation-form";
 import { teamRoleLabel, teamStatusLabel } from "./team-labels";
 
 export function TeamDetails({
@@ -68,12 +64,14 @@ export function TeamDetails({
   const router = useRouter();
   const space = useSpace();
   const [tab, setTab] = useState("members");
-  const [inviteOpen, setInviteOpen] = useState(false);
   const [team, setTeam] = useState<API.TeamView | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<ConfirmAction | null>(null);
+  const membership = space.spaces.find((item) => item.team_id === id);
+  const memberRole = membership?.role;
+  const teamWritable = membership?.writable;
   useEffect(() => {
     const c = new AbortController();
     getTeam({ id }, { signal: c.signal })
@@ -91,7 +89,7 @@ export function TeamDetails({
         }
       });
     return () => c.abort();
-  }, [id, reload]);
+  }, [id, reload, memberRole, teamWritable]);
 
   async function refresh() {
     setReload((n) => n + 1);
@@ -252,26 +250,10 @@ export function TeamDetails({
   const inviteAction = manage &&
     team.invitation_enabled &&
     (activeTab === "members" || activeTab === "invitations") && (
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-        <DialogTrigger asChild>
-          <IconAction icon={UserPlus} label="邀请成员" variant="outline" />
-        </DialogTrigger>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>邀请成员</DialogTitle>
-            <DialogDescription>
-              受邀者需要使用已验证的邮箱接受邀请。
-            </DialogDescription>
-          </DialogHeader>
-          <TeamInvitationForm
-            teamID={id}
-            onAction={(confirmation) => {
-              setInviteOpen(false);
-              setAction(confirmation);
-            }}
-          />
-        </DialogContent>
-      </Dialog>
+      <TeamInvitationDialog
+        teamID={id}
+        onInvited={() => setReload((n) => n + 1)}
+      />
     );
 
   return (

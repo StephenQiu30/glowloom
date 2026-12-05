@@ -67,6 +67,22 @@ func TestTeamInvitationClosureRevokesPending(t *testing.T) {
 				t.Fatal(err)
 			}
 			token := invitationProof(t, tx, "close-invitation@example.invalid")
+			public, err := svc.PublicInvitationPreview(t.Context(), token)
+			if err != nil || public.TeamName != "" {
+				t.Fatalf("public preview disclosed team name: %v", err)
+			}
+			preview, err := svc.RecipientInvitationPreview(t.Context(), target, token)
+			if err != nil || preview.TeamName != team.Name {
+				t.Fatalf("recipient preview missing team name: %v", err)
+			}
+			if _, err := svc.RecipientInvitationPreview(t.Context(), actor, token); !errors.Is(err, identity.ErrInvitationRecipientMismatch) {
+				t.Fatalf("wrong recipient was not identified: %v", err)
+			}
+			_, err = svc.CreateTeamInvitation(t.Context(), actor, uuid.New(), team.ID, "close-invitation@example.invalid", "member")
+			var pending *identity.PendingTeamInvitationError
+			if !errors.As(err, &pending) || pending.ID != invite.ID || pending.Revision != invite.Revision {
+				t.Fatalf("duplicate did not identify existing invitation: %v", err)
+			}
 			if acceptFirst {
 				if err := svc.AcceptInvitation(t.Context(), target, token); err != nil {
 					t.Fatal(err)

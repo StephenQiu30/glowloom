@@ -147,6 +147,7 @@ it("团队只读时管理员可以查看邀请和转交记录", async () => {
             id: "proposal",
             kind: "team_transfer",
             target_user_id: "next-admin",
+            target_display_name: "接任成员",
             status: "pending",
             revision: "1",
           },
@@ -174,7 +175,7 @@ it("团队只读时管理员可以查看邀请和转交记录", async () => {
       onAction={mockFn()}
     />,
   );
-  await screen.findByRole("cell", { name: "next-admin" });
+  await screen.findByRole("cell", { name: "接任成员" });
   expect(screen.queryByRole("table", { name: "团队邀请记录" })).toBeNull();
   for (const name of ["发送邀请", "重发", "撤销", "撤销提议"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();

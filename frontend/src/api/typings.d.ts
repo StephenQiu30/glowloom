@@ -353,6 +353,7 @@ declare namespace API {
     revision?: string;
     source_user_id?: string;
     status?: string;
+    target_display_name?: string;
     target_user_id?: string;
     team_id?: string;
   };
@@ -3475,6 +3476,7 @@ declare namespace API {
     expires_at?: string;
     kind?: string;
     team_id?: string;
+    team_name?: string;
     team_role?: string;
   };
 
@@ -5498,6 +5500,7 @@ declare namespace API {
     next_after_part?: number;
     retrieval_mode?: string;
     script_index_pending?: boolean;
+    semantic_eligible?: boolean;
     status?: string;
   };
 

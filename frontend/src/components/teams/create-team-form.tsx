@@ -18,11 +18,13 @@ export function CreateTeamForm({
   onCancel,
   pending,
   setPending,
+  refreshBeforeCreated = true,
 }: {
-  onCreated: (id: string) => void;
+  onCreated: (id: string) => void | Promise<void>;
   onCancel: () => void;
   pending: boolean;
   setPending: (value: boolean) => void;
+  refreshBeforeCreated?: boolean;
 }) {
   const { refresh, teamCreationEnabled } = useSpace();
   const input = useRef<HTMLInputElement>(null);
@@ -55,9 +57,9 @@ export function CreateTeamForm({
         },
       );
       if (controller.signal.aborted) return;
-      await refresh();
+      if (refreshBeforeCreated) await refresh();
       if (controller.signal.aborted) return;
-      onCreated(team.id);
+      await onCreated(team.id);
     } catch (error) {
       if (!controller.signal.aborted) setError(authErrorMessage(error));
     } finally {

@@ -34,11 +34,15 @@ func (t *governanceTx) InsertInvitation(i application.Invitation) error {
 	if err := t.db.Exec(`UPDATE identity.invitation SET status='expired',revision=revision+1,updated_at=? WHERE status='pending' AND expires_at<=?`, i.CreatedAt, i.CreatedAt).Error; err != nil {
 		return err
 	}
-	var exists bool
-	if err := t.db.Raw(`SELECT EXISTS(SELECT 1 FROM identity.invitation WHERE kind=? AND team_id IS NOT DISTINCT FROM ?::uuid AND email_key=? AND status='pending')`, i.Kind, i.TeamID, i.EmailKey).Scan(&exists).Error; err != nil {
-		return err
+	var pending application.PendingTeamInvitationError
+	row := t.db.Raw(`SELECT id,revision FROM identity.invitation WHERE kind=? AND team_id IS NOT DISTINCT FROM ?::uuid AND email_key=? AND status='pending'`, i.Kind, i.TeamID, i.EmailKey).Scan(&pending)
+	if row.Error != nil {
+		return row.Error
 	}
-	if exists {
+	if row.RowsAffected != 0 {
+		if i.TeamID != nil {
+			return &pending
+		}
 		return application.ErrGovernanceConflict
 	}
 	if i.TeamID != nil {

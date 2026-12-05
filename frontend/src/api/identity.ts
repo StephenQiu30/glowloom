@@ -230,6 +230,21 @@ export async function verifyEmailChange(
   });
 }
 
+/** Preview an invitation addressed to the signed-in account POST /api/me/invitations/preview */
+export async function previewRecipientInvitation(
+  body: API.InvitationTokenRequest,
+  options?: RequestOptions,
+) {
+  return request<API.InvitationPreview>("/api/me/invitations/preview", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    data: body,
+    ...(options || {}),
+  });
+}
+
 /** 此处后端没有提供注释 POST /api/me/password */
 export async function changePassword(
   body: API.EmailPasswordChangeRequest,

@@ -30,8 +30,10 @@ export function TeamWorkspaceDialog({
   returnFocusRef,
   onViewChange,
   onCreated,
+  refreshBeforeCreated,
 }: {
   onClose: () => void;
+  refreshBeforeCreated?: boolean;
   returnFocusRef?: RefObject<HTMLElement | null>;
 } & (
   | {
@@ -39,7 +41,11 @@ export function TeamWorkspaceDialog({
       onViewChange: (view: TeamDialogView) => void;
       onCreated?: never;
     }
-  | { view: "create"; onViewChange?: never; onCreated: (id: string) => void }
+  | {
+      view: "create";
+      onViewChange?: never;
+      onCreated: (id: string) => void | Promise<void>;
+    }
 )) {
   const createTrigger = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
@@ -111,6 +117,7 @@ export function TeamWorkspaceDialog({
             </DialogHeader>
             <CreateTeamForm
               pending={pending}
+              refreshBeforeCreated={refreshBeforeCreated}
               setPending={setPending}
               onCancel={close}
               onCreated={onCreated ?? ((teamID) => onViewChange?.({ teamID }))}

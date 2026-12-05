@@ -39,6 +39,7 @@ type AuthorityProposal struct {
 	TeamID                  *uuid.UUID `json:"team_id"`
 	SourceUserID            uuid.UUID  `json:"source_user_id"`
 	TargetUserID            uuid.UUID  `json:"target_user_id"`
+	TargetDisplayName       string     `json:"target_display_name,omitempty"`
 	Status                  string     `json:"status"`
 	Reason                  string     `json:"reason"`
 	Revision                int64      `json:"revision,string" swaggertype:"string"`

@@ -9,9 +9,11 @@ import { TeamWorkspaceDialog } from "./team-workspace-dialog";
 export function CreateTeamAction({
   onCreated,
   variant = "outline",
+  refreshBeforeCreated = true,
 }: {
-  onCreated: (id: string) => void;
+  onCreated: (id: string) => void | Promise<void>;
   variant?: "default" | "outline";
+  refreshBeforeCreated?: boolean;
 }) {
   const { teamCreationEnabled } = useSpace();
   const [open, setOpen] = useState(false);
@@ -34,9 +36,10 @@ export function CreateTeamAction({
           view="create"
           onClose={() => setOpen(false)}
           returnFocusRef={trigger}
-          onCreated={(id) => {
+          refreshBeforeCreated={refreshBeforeCreated}
+          onCreated={async (id) => {
+            await onCreated(id);
             setOpen(false);
-            onCreated(id);
           }}
         />
       )}

@@ -31,6 +31,8 @@ export function authErrorMessage(error: unknown) {
     not_found: "内容不存在或您已无法访问，请重新读取。",
     team_state_conflict: "团队当前状态不允许此操作，请重新读取。",
     last_team_administrator: "请先完成管理转交，团队必须保留一位可用管理员。",
+    team_invitation_pending: "该邮箱已有待接受邀请，请在邀请记录中查看。",
+    invitation_recipient_mismatch: "请切换到收到邀请的账号。",
     invitation_expired: "邀请已过期，请联系邀请人重新发送。",
     invitation_invalid: "邀请无效、已被撤销或已使用，请检查最新邮件。",
     proof_invalid: "验证码或恢复证明无效、过期或已使用，请重新申请。",

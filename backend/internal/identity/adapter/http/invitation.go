@@ -1,8 +1,11 @@
 package http
 
 import (
+	"errors"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"strconv"
+	"time"
 
 	"github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/httpapi"
@@ -35,6 +38,7 @@ func (h *InvitationHandler) Register(g *gin.RouterGroup) {
 	g.POST("/teams/:id/invitations/:iid/resend", h.resendTeam)
 	g.POST("/teams/:id/invitations/:iid/revoke", h.revokeTeam)
 
+	g.POST("/me/invitations/preview", h.previewRecipient)
 	g.POST("/invitations/accept", h.accept)
 	g.POST("/invitations/decline", h.decline)
 }
@@ -112,7 +116,7 @@ func (h *InvitationHandler) createTeam(c *gin.Context) {
 	}
 	out, err := h.service.CreateTeamInvitation(c.Request.Context(), Principal(c), key, id, in.Email, in.TeamRole)
 	if err != nil {
-		governanceProblem(c, err)
+		invitationProblem(c, err)
 		return
 	}
 	c.JSON(201, out)
@@ -135,10 +139,55 @@ func (h *InvitationHandler) preview(c *gin.Context) {
 	}
 	out, err := h.service.PublicInvitationPreview(c.Request.Context(), in.Token)
 	if err != nil {
-		governanceProblem(c, err)
+		invitationProblem(c, err)
 		return
 	}
 	c.JSON(200, out)
+}
+
+// previewRecipient shows team identity to the authenticated recipient.
+// @Summary Preview an invitation addressed to the signed-in account
+// @Tags identity
+// @ID previewRecipientInvitation
+// @Accept json
+// @Produce json
+// @Param request body InvitationTokenRequest true "Invitation proof"
+// @Success 200 {object} application.InvitationPreview
+// @Router /api/me/invitations/preview [post]
+func (h *InvitationHandler) previewRecipient(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var in InvitationTokenRequest
+	if !httpapi.Decode(c, &in) {
+		return
+	}
+	out, err := h.service.RecipientInvitationPreview(c.Request.Context(), Principal(c), in.Token)
+	if err != nil {
+		invitationProblem(c, err)
+		return
+	}
+	c.JSON(200, out)
+}
+
+func invitationProblem(c *gin.Context, err error) {
+	var pending *application.PendingTeamInvitationError
+	var limited *application.RateLimit
+	switch {
+	case errors.As(err, &pending):
+		httpapi.WriteProblem(c, 409, "team_invitation_pending", map[string]any{
+			"invitation_id": pending.ID,
+			"revision":      strconv.FormatInt(pending.Revision, 10),
+		})
+	case errors.As(err, &limited):
+		seconds := max(1, int64((limited.RetryAfter+time.Second-1)/time.Second))
+		c.Header("Retry-After", strconv.FormatInt(seconds, 10))
+		httpapi.WriteProblem(c, 429, "rate_limited", map[string]any{"retry_after_seconds": seconds})
+	case errors.Is(err, application.ErrInvitationRecipientMismatch):
+		httpapi.WriteProblem(c, 403, "invitation_recipient_mismatch", nil)
+	case errors.Is(err, application.ErrProofInvalid):
+		httpapi.WriteProblem(c, 422, "invitation_invalid", nil)
+	default:
+		governanceProblem(c, err)
+	}
 }
 
 // accept consumes an invitation only for its verified recipient.
@@ -156,7 +205,7 @@ func (h *InvitationHandler) accept(c *gin.Context) {
 		return
 	}
 	if err := h.service.AcceptInvitation(c.Request.Context(), Principal(c), in.Token); err != nil {
-		governanceProblem(c, err)
+		invitationProblem(c, err)
 		return
 	}
 	c.Status(204)
@@ -177,7 +226,7 @@ func (h *InvitationHandler) decline(c *gin.Context) {
 		return
 	}
 	if err := h.service.DeclineInvitation(c.Request.Context(), Principal(c), in.Token); err != nil {
-		governanceProblem(c, err)
+		invitationProblem(c, err)
 		return
 	}
 	c.Status(204)
@@ -315,7 +364,7 @@ func (h *InvitationHandler) resendTeam(c *gin.Context) {
 		return
 	}
 	if err := h.service.ResendInvitation(c.Request.Context(), Principal(c), iid, in.ExpectedRevision, &id); err != nil {
-		governanceProblem(c, err)
+		invitationProblem(c, err)
 		return
 	}
 	c.Status(204)

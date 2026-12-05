@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -33,6 +34,18 @@ type Invitation struct {
 	PlatformIssued     bool       `json:"-"`
 }
 
+// PendingTeamInvitationError identifies the existing record for an authorized team inviter.
+type PendingTeamInvitationError struct {
+	ID       uuid.UUID
+	Revision int64
+}
+
+func (e *PendingTeamInvitationError) Error() string { return "team invitation already pending" }
+func (e *PendingTeamInvitationError) Unwrap() error { return ErrGovernanceConflict }
+
+// ErrInvitationRecipientMismatch means the signed-in account cannot use this invitation.
+var ErrInvitationRecipientMismatch = fmt.Errorf("invitation recipient mismatch: %w", ErrProofInvalid)
+
 // InvitationTx is the small invitation-specific transaction extension.
 type InvitationTx interface {
 	GovernanceTx
@@ -50,6 +63,7 @@ type TeamInvitationGateway interface {
 	CheckInvitation(uuid.UUID, uuid.UUID, string, string) (*int64, error)
 	CheckPlatformInvitation(uuid.UUID, string, string) (*int64, error)
 	AcceptInvitation(Invitation, uuid.UUID, time.Time) error
+	InvitationTeamName(uuid.UUID) (string, error)
 }
 
 // CreateAccountInvitation invites an ordinary account without setting its password or role.
@@ -188,8 +202,11 @@ func (s *Governance) consumeInvitation(ctx context.Context, a Principal, token s
 		if err != nil {
 			return err
 		}
-		if i.Status != "pending" || !now.Before(i.ExpiresAt) || tx.Actor().Email != i.EmailKey {
+		if i.Status != "pending" || !now.Before(i.ExpiresAt) {
 			return ErrProofInvalid
+		}
+		if tx.Actor().Email != i.EmailKey {
+			return ErrInvitationRecipientMismatch
 		}
 		if accept {
 			source, err := tx.User(i.InviterID)
@@ -315,6 +332,7 @@ type InvitationPreview struct {
 	Kind      string     `json:"kind"`
 	TeamID    *uuid.UUID `json:"team_id"`
 	TeamRole  *string    `json:"team_role"`
+	TeamName  string     `json:"team_name,omitempty"`
 	ExpiresAt time.Time  `json:"expires_at"`
 }
 
@@ -329,6 +347,34 @@ func (s *Governance) PublicInvitationPreview(ctx context.Context, token string) 
 		return InvitationPreview{}, err
 	}
 	return InvitationPreview{Kind: i.Kind, TeamID: i.TeamID, TeamRole: i.TeamRole, ExpiresAt: i.ExpiresAt}, nil
+}
+
+// RecipientInvitationPreview exposes the team name only after matching the verified recipient.
+func (s *Governance) RecipientInvitationPreview(ctx context.Context, actor Principal, token string) (InvitationPreview, error) {
+	var preview InvitationPreview
+	if len(token) != 43 {
+		return preview, ErrProofInvalid
+	}
+	sum := sha256.Sum256([]byte(token))
+	err := s.store.GovernanceTransaction(ctx, actor, false, s.now, func(tx GovernanceTx) error {
+		i, err := tx.RegistrationInvitation(uuid.Nil, sum[:], "", s.now().UTC())
+		if err != nil {
+			return err
+		}
+		if i.EmailKey != tx.Actor().Email {
+			return ErrInvitationRecipientMismatch
+		}
+		preview = InvitationPreview{Kind: i.Kind, TeamID: i.TeamID, TeamRole: i.TeamRole, ExpiresAt: i.ExpiresAt}
+		if i.TeamID != nil {
+			gateway, ok := tx.TeamGovernance().(TeamInvitationGateway)
+			if !ok {
+				return ErrProofInvalid
+			}
+			preview.TeamName, err = gateway.InvitationTeamName(*i.TeamID)
+		}
+		return err
+	})
+	return preview, err
 }
 
 // CreatePlatformTeamInvitation explicitly scopes platform governance without granting content access.

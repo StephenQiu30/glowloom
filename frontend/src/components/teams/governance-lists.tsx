@@ -179,10 +179,10 @@ export function GovernanceLists({
   const proposalColumns: DataTableColumn<API.AuthorityProposal>[] = [
     {
       id: "target",
-      header: "接收人 ID",
+      header: "接收人",
       cell: ({ row: { original: p } }) => (
-        <span className="break-all whitespace-normal">
-          {p.target_user_id ?? "—"}
+        <span className="wrap-anywhere" title={p.target_user_id}>
+          {p.target_display_name || "成员信息不可用"}
         </span>
       ),
     },

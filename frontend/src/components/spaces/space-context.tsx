@@ -53,7 +53,7 @@ export const SpaceContext = createContext<{
   pending: boolean;
   error: string;
   refresh: () => Promise<void>;
-  select: (id: string) => Promise<void>;
+  select: (id: string, kind?: "scope" | "team") => Promise<void>;
 }>({
   spaces: [],
   selected: null,
@@ -101,8 +101,9 @@ export function SpaceProvider({
     setConfirmSwitch(false);
   }
 
-  async function select(id: string) {
-    if (id === selected?.id || locked.current || checking.current) return;
+  async function select(id: string, kind: "scope" | "team" = "scope") {
+    const current = kind === "team" ? selected?.team_id : selected?.id;
+    if (id === current || locked.current || checking.current) return;
     checking.current = true;
     const source = getCreationScope();
     const actorAtStart = actorGeneration.current;
@@ -128,14 +129,14 @@ export function SpaceProvider({
         }))
       )
         return;
-      if (stillCurrent()) await load(id);
+      if (stillCurrent()) await load({ id, kind });
     } catch (cause) {
       setNotice(authErrorMessage(cause));
     } finally {
       checking.current = false;
     }
   }
-  async function load(id?: string) {
+  async function load(selection?: { id: string; kind: "scope" | "team" }) {
     if (!session || locked.current) return;
     locked.current = true;
     setPending(true);
@@ -148,14 +149,20 @@ export function SpaceProvider({
       if (controller.signal.aborted) return;
       if (!Array.isArray(result.items))
         throw new Error("空间信息不完整，请刷新重试。");
-      const desired =
-        id ??
-        (remembered?.actor === session.actor.id ? remembered.id : undefined);
+      const rememberedID =
+        remembered?.actor === session.actor.id ? remembered.id : undefined;
+      const requestedID =
+        selection?.kind === "team"
+          ? result.items.find((item) => item.team_id === selection.id)?.id
+          : selection?.id;
+      const desired = requestedID ?? rememberedID;
       const next =
         result.items.find((s) => s.id === desired) ??
         result.items.find((s) => s.kind === "personal");
       if (!next) throw new Error("暂时无法读取个人空间。");
-      if (desired && next.id !== desired)
+      if (selection?.kind === "team" && !requestedID)
+        setNotice("请从侧栏选择新团队。");
+      else if (desired && next.id !== desired)
         setNotice("您已无法访问原空间，已返回个人空间。未重新提交任何创作。");
       if (
         (getCreationScope() !== null && next.id !== getCreationScope()) ||

@@ -460,6 +460,11 @@ const identityRoutes: {
     methods: ["POST"],
     query: [],
   },
+  {
+    pattern: `me/invitations/preview`,
+    methods: ["POST"],
+    query: [],
+  },
 ];
 
 // Explicit editor and catalog contracts; authorization remains with the backend.

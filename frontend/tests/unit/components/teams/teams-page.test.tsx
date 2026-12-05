@@ -10,7 +10,11 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
 
 const create = mockFn();
+const sendInvitation = mockFn();
+const resendInvitation = mockFn();
+const reauthenticate = mockFn();
 const refresh = mockFn();
+const selectTeam = mockFn();
 const replace = mockFn();
 let teamCreationEnabled = true;
 let selected: API.SpaceView | null = null;
@@ -41,6 +45,9 @@ const spaces: API.SpaceView[] = [team, otherTeam].map((record) => ({
 
 jest.doMock("@/api/identity", () => ({
   createTeam: create,
+  createTeamInvitation: sendInvitation,
+  resendTeamInvitation: resendInvitation,
+  reauthenticate,
   getTeam: async ({ id }: { id: string }) =>
     id === otherTeam.id ? otherTeam : team,
   teamListInvitations: async () => ({ items: [] }),
@@ -66,6 +73,7 @@ jest.doMock("@/components/spaces/space-context", () => ({
     pending: false,
     error: "",
     refresh,
+    select: selectTeam,
   }),
 }));
 jest.doMock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
@@ -142,7 +150,7 @@ it("团队详情链接只显示指定的团队", async () => {
   expect(screen.queryByText("灯光师")).toBeNull();
 });
 
-it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并进入新团队", async () => {
+it("创建失败保留名称，重试沿用幂等键，成功后选择新团队对应的空间", async () => {
   create
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ id: "test-team" });
@@ -165,7 +173,10 @@ it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并�
   expect(input.value).toBe(" 灯光组 ");
   expect(refresh).not.toHaveBeenCalled();
   fireEvent.click(confirm);
-  await waitFor(() => expect(replace).toHaveBeenCalledWith("/teams/test-team"));
+  await waitFor(() =>
+    expect(selectTeam).toHaveBeenCalledWith("test-team", "team"),
+  );
+  expect(replace).not.toHaveBeenCalled();
   expect(create).toHaveBeenCalledTimes(2);
   const key = create.mock.calls[0][1].headers["Idempotency-Key"];
   expect(key).toBeTruthy();
@@ -173,7 +184,7 @@ it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并�
     { name: "灯光组" },
     expect.objectContaining({ headers: { "Idempotency-Key": key } }),
   );
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 it("平台关闭建队时隐藏入口，已经打开的表单也禁止提交", () => {
@@ -189,4 +200,39 @@ it("平台关闭建队时隐藏入口，已经打开的表单也禁止提交", (
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
   expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
   expect(create).not.toHaveBeenCalled();
+});
+
+it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () => {
+  const { RequestError } =
+    require("@/lib/request") as typeof import("@/lib/request");
+  sendInvitation.mockRejectedValueOnce(
+    new RequestError("team_invitation_pending", 409, {
+      invitation_id: "pending-invitation",
+      revision: "3",
+    }),
+  );
+  reauthenticate.mockResolvedValue(undefined);
+  resendInvitation.mockResolvedValue(undefined);
+  selected = spaces[0];
+  render(<TeamsManagement />);
+  fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
+  const dialog = within(screen.getByRole("dialog", { name: "邀请成员" }));
+  const email = dialog.getByLabelText("受邀邮箱") as HTMLInputElement;
+  fireEvent.change(email, { target: { value: "member@example.test" } });
+  fireEvent.click(dialog.getByRole("button", { name: "发送邀请" }));
+  const password = dialog.getByLabelText("当前密码");
+  fireEvent.change(password, { target: { value: "test-only-password" } });
+  fireEvent.click(dialog.getByRole("button", { name: "确认发送" }));
+  await dialog.findByText(/该邮箱已有待接受邀请/);
+  expect(email.value).toBe("member@example.test");
+  fireEvent.change(password, { target: { value: "test-only-password" } });
+  fireEvent.click(dialog.getByRole("button", { name: "重发已有邀请" }));
+  await waitFor(() =>
+    expect(resendInvitation).toHaveBeenCalledWith(
+      { id: team.id, iid: "pending-invitation" },
+      { expected_revision: "3" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    ),
+  );
+  expect(sendInvitation).toHaveBeenCalledTimes(1);
 });

@@ -42,7 +42,8 @@ func (t *governanceTx) QueryProposals(team *uuid.UUID, scope string, f applicati
 	case "platform":
 		q = q.Where("kind='platform_grant'")
 	default:
-		q = q.Where("team_id=?", team)
+		q = q.Select(`identity.authority_proposal.*, COALESCE((SELECT u.display_name FROM identity."user" u WHERE u.id=identity.authority_proposal.target_user_id), '') AS target_display_name`).
+			Where("team_id=?", team)
 	}
 	err := governancePageQuery(q, f, p).Find(&out).Error
 	for n := range out {

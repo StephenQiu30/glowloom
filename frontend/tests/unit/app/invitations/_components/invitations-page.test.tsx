@@ -51,11 +51,9 @@ it("公共邀请在StrictMode清除fragment后保留注册登录连续性，并�
       <InvitationsPage />
     </StrictMode>,
   );
-  await screen.findByRole("dialog", { name: "收到邀请" });
+  const register = await screen.findByRole("link", { name: "验证邮箱并注册" });
   expect(window.location.hash).toBe("");
-  expect(
-    screen.getByRole("link", { name: "验证邮箱并注册" }).getAttribute("href"),
-  ).toBe("/register");
+  expect(register.getAttribute("href")).toBe("/register");
   expect(screen.queryByText("接受邀请")).toBeNull();
   expect(
     mockedFunction(request).mock.calls.every(
@@ -67,12 +65,18 @@ it("已登录用户也必须显式确认邀请，接受后清除令牌", async (
   state.session = { actor: { id: "recipient" } };
   window.history.replaceState(null, "", `/invitations#token=${"a".repeat(43)}`);
   mockedFunction(request).mockImplementation(async (url) =>
-    url === "/api/invitations/preview"
-      ? { kind: "team", team_id: "team-id", team_role: "member" }
+    url === "/api/me/invitations/preview"
+      ? {
+          kind: "team",
+          team_id: "team-id",
+          team_role: "member",
+          team_name: "灯光组",
+        }
       : { items: [] },
   );
   render(<InvitationsPage />);
-  fireEvent.click(await screen.findByText("接受邀请"));
+  expect(await screen.findByText("灯光组")).toBeDefined();
+  fireEvent.click(screen.getByText("接受邀请"));
   expect(
     mockedFunction(request).mock.calls.some(
       ([url]) => url === "/api/invitations/accept",
@@ -118,4 +122,32 @@ it("没有邮件凭证时直接打开消息中心，不读取或显示单独的�
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(request).not.toHaveBeenCalled();
+});
+
+it("同页打开新链接会替换旧邀请错误并清除片段", async () => {
+  window.history.replaceState(null, "", `/invitations#token=${"c".repeat(43)}`);
+  mockedFunction(request)
+    .mockRejectedValueOnce(new RequestError("invitation_invalid", 422))
+    .mockResolvedValueOnce({ kind: "account" });
+  render(<InvitationsPage />);
+  await screen.findByText("邀请已失效");
+  expect(screen.queryByText("重试读取邀请")).toBeNull();
+  window.history.replaceState(null, "", `/invitations#token=${"d".repeat(43)}`);
+  fireEvent(window, new Event("hashchange"));
+  await screen.findByText("账号邀请");
+  expect(screen.queryByText("邀请已失效")).toBeNull();
+  expect(window.location.hash).toBe("");
+});
+
+it("错账号只能切换账号，不能接受或拒绝邀请", async () => {
+  state.session = { actor: { id: "other" } };
+  window.history.replaceState(null, "", `/invitations#token=${"e".repeat(43)}`);
+  mockedFunction(request).mockRejectedValueOnce(
+    new RequestError("invitation_recipient_mismatch", 403),
+  );
+  render(<InvitationsPage />);
+  await screen.findByText("当前账号不是受邀人");
+  expect(screen.getByRole("button", { name: "切换账号" })).toBeDefined();
+  expect(screen.queryByText("接受邀请")).toBeNull();
+  expect(screen.queryByText("拒绝邀请")).toBeNull();
 });

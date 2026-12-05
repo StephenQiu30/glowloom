@@ -190,6 +190,13 @@ func (g *TeamGovernance) CheckPlatformInvitation(team uuid.UUID, email, role str
 	return &current.Revision, nil
 }
 
+// InvitationTeamName reads the current team name after recipient authorization.
+func (g *TeamGovernance) InvitationTeamName(team uuid.UUID) (string, error) {
+	var name string
+	err := g.db.Raw(`SELECT name FROM workspace.team WHERE id=?`, team).Scan(&name).Error
+	return name, err
+}
+
 // AcceptInvitation joins only the verified addressed account after rechecking team authority.
 func (g *TeamGovernance) AcceptInvitation(i identity.Invitation, user uuid.UUID, now time.Time) error {
 	if err := g.lockManagement(); err != nil {

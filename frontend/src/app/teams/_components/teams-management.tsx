@@ -11,7 +11,7 @@ import { TeamDetails } from "@/components/teams/team-details";
 import { Button } from "@/components/ui/button";
 
 export function TeamsManagement({ teamID }: { teamID?: string }) {
-  const { spaces, selected, pending, error, refresh } = useSpace();
+  const { spaces, selected, pending, error, refresh, select } = useSpace();
   const router = useRouter();
   const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
   const localActions = useMemo(
@@ -26,7 +26,11 @@ export function TeamsManagement({ teamID }: { teamID?: string }) {
 
   const createAction = (
     <CreateTeamAction
-      onCreated={(id) => router.replace(`/teams/${encodeURIComponent(id)}`)}
+      refreshBeforeCreated={false}
+      onCreated={async (id) => {
+        if (teamID) router.replace("/teams");
+        await select(id, "team");
+      }}
     />
   );
 

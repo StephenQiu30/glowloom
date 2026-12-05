@@ -61,7 +61,7 @@ func (s *GovernanceStore) GovernanceTransaction(ctx context.Context, actor appli
 				return err
 			}
 		}
-		g := &governanceTx{authTx: &authTx{db: tx}, actor: user, principal: actor, settings: settings, source: s.source}
+		g := &governanceTx{authTx: &authTx{db: tx, invitationTeams: s.teams}, actor: user, principal: actor, settings: settings, source: s.source}
 		if s.teams != nil {
 			g.teams = s.teams(tx)
 		}
