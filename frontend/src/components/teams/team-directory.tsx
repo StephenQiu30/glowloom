@@ -2,7 +2,7 @@
 
 import type { RefObject } from "react";
 import Link from "next/link";
-import { ChevronRight, Mail, Plus, Users } from "lucide-react";
+import { ChevronRight, Plus, Users } from "lucide-react";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
 import { useSpace } from "@/components/spaces/space-context";
@@ -21,12 +21,10 @@ import {
 
 export function TeamDirectory({
   createTrigger,
-  onNavigateAway,
   onCreate,
   onSelect,
 }: {
   createTrigger: RefObject<HTMLButtonElement | null>;
-  onNavigateAway?: () => void;
   onCreate: () => void;
   onSelect: (id: string) => void;
 }) {
@@ -38,12 +36,6 @@ export function TeamDirectory({
         <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
       </DialogHeader>
       <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/invitations" onNavigate={onNavigateAway}>
-            <Mail data-icon="inline-start" />
-            邀请与授权
-          </Link>
-        </Button>
         <Button ref={createTrigger} onClick={onCreate} size="sm">
           <Plus data-icon="inline-start" />
           创建团队

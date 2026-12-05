@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type Ref } from "react";
+import { useId, useState } from "react";
 import { createTeamInvitation } from "@/api/identity";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,9 @@ import {
 
 export function TeamInvitationForm({
   teamID,
-  emailRef,
   onAction,
 }: {
   teamID: string;
-  emailRef?: Ref<HTMLInputElement>;
   onAction: (action: ConfirmAction) => void;
 }) {
   const formID = useId();
@@ -29,7 +27,6 @@ export function TeamInvitationForm({
   const [role, setRole] = useState("member");
   return (
     <form
-      className="@container"
       onSubmit={(e) => {
         e.preventDefault();
         onAction({
@@ -45,12 +42,11 @@ export function TeamInvitationForm({
         });
       }}
     >
-      <FieldGroup className="grid items-end gap-3 @2xl:grid-cols-[minmax(0,25rem)_10rem_6.25rem] @2xl:gap-5">
+      <FieldGroup className="grid gap-3">
         <Field>
           <FieldLabel htmlFor={formID + "-email"}>受邀邮箱</FieldLabel>
           <Input
             className="h-10"
-            ref={emailRef}
             id={formID + "-email"}
             type="email"
             placeholder="输入邮箱地址"
@@ -80,7 +76,7 @@ export function TeamInvitationForm({
             </SelectContent>
           </Select>
         </Field>
-        <Button className="h-9">发送邀请</Button>
+        <Button className="justify-self-end">发送邀请</Button>
       </FieldGroup>
     </form>
   );

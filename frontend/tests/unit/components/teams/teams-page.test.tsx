@@ -95,6 +95,13 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   await screen.findByRole("cell", { name: /灯光师/ });
   expect(screen.getByRole("button", { name: "邀请成员" })).toBeDefined();
   expect(screen.getByRole("button", { name: "搜索成员" })).toBeDefined();
+  const tools = screen.getByLabelText("团队页面工具");
+  const invite = within(tools).getByRole("button", { name: "邀请成员" });
+  fireEvent.click(invite);
+  const inviteDialog = await screen.findByRole("dialog", { name: "邀请成员" });
+  expect(within(inviteDialog).getByLabelText("受邀邮箱")).toBeDefined();
+  fireEvent.keyDown(inviteDialog, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("tab", { name: "团队设置" })).toBeDefined();
   expect(
     screen.queryByRole("combobox", { name: "选择要管理的团队" }),

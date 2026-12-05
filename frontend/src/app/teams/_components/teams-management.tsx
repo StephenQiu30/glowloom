@@ -1,40 +1,48 @@
 "use client";
 
-import { Mail, Users } from "lucide-react";
+import { Users } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
+import { PageActionsContext } from "@/components/layout/page-toolbar";
 import { CreateTeamAction } from "@/components/teams/create-team-action";
 import { ContentState } from "@/components/layout/content-state";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
 import { TeamDetails } from "@/components/teams/team-details";
 import { Button } from "@/components/ui/button";
-import { IconAction } from "@/components/ui/icon-action";
-import { ToolbarGroup } from "@/components/ui/toolbar";
 
 export function TeamsManagement({ teamID }: { teamID?: string }) {
   const { spaces, selected, pending, error, refresh } = useSpace();
   const router = useRouter();
+  const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
+  const localActions = useMemo(
+    () => ({ target: actionTarget }),
+    [actionTarget],
+  );
   const teams = spaces.filter((space) => space.kind === "team");
   const active =
     teamID ||
     selected?.team_id ||
     (teams.length === 1 ? teams[0].team_id : undefined);
 
+  const createAction = (
+    <CreateTeamAction
+      onCreated={(id) => router.replace(`/teams/${encodeURIComponent(id)}`)}
+    />
+  );
+
   return (
     <>
       <h1 className="sr-only">我的团队</h1>
-      <PageActionToolbar label="团队入口">
-        <ToolbarGroup appearance="plain" separated>
-          <IconAction icon={Mail} label="邀请与授权" href="/invitations" />
-          <CreateTeamAction
-            onCreated={(id) =>
-              router.replace(`/teams/${encodeURIComponent(id)}`)
-            }
-          />
-        </ToolbarGroup>
-      </PageActionToolbar>
+      {!active && <div className="flex justify-end">{createAction}</div>}
       {active ? (
-        <TeamDetails key={active} id={active} />
+        <PageActionsContext.Provider value={localActions}>
+          <TeamDetails
+            key={active}
+            id={active}
+            pageActions={createAction}
+            pageActionsRef={setActionTarget}
+          />
+        </PageActionsContext.Provider>
       ) : error ? (
         <ContentState
           state="error"

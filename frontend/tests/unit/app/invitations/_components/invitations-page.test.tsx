@@ -6,9 +6,13 @@ import { afterEach, expect, it, jest } from "@jest/globals";
 import { resetTestMocks, mockFn, mockedFunction } from "../../../../test-mocks";
 
 const state = (() => ({
+  replace: mockFn(),
   session: null as { actor: { id: string } } | null,
 }))();
 
+jest.doMock("next/navigation", () => ({
+  useRouter: () => ({ replace: state.replace }),
+}));
 jest.doMock("@/lib/request", () => ({
   ...jest.requireActual<typeof import("@/lib/request")>("@/lib/request"),
   request: mockFn(),
@@ -47,7 +51,7 @@ it("公共邀请在StrictMode清除fragment后保留注册登录连续性，并�
       <InvitationsPage />
     </StrictMode>,
   );
-  await screen.findByText("收到邀请");
+  await screen.findByRole("dialog", { name: "收到邀请" });
   expect(window.location.hash).toBe("");
   expect(
     screen.getByRole("link", { name: "验证邮箱并注册" }).getAttribute("href"),
@@ -81,7 +85,10 @@ it("已登录用户也必须显式确认邀请，接受后清除令牌", async (
       expect.objectContaining({ data: { token: "a".repeat(43) } }),
     ),
   );
-  await screen.findByText("邀请已接受。");
+  await waitFor(() =>
+    expect(state.replace).toHaveBeenCalledWith("/notifications"),
+  );
+  expect(window.location.hash).toBe("");
 });
 
 it("failed invitation preview persists with retry and never appears as empty", async () => {
@@ -102,4 +109,13 @@ it("failed invitation preview persists with retry and never appears as empty", a
   fireEvent.click(screen.getByRole("button", { name: "重试读取邀请" }));
   expect(await screen.findByText("收到邀请")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("没有邮件凭证时直接打开消息中心，不读取或显示单独的授权列表", async () => {
+  render(<InvitationsPage />);
+  await waitFor(() =>
+    expect(state.replace).toHaveBeenCalledWith("/notifications"),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });

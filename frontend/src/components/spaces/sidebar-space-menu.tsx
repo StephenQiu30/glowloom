@@ -205,10 +205,6 @@ export function SidebarSpaceMenu({
         <TeamWorkspaceDialog
           view={view}
           onViewChange={setView}
-          onNavigateAway={() => {
-            setView(null);
-            closeMobile();
-          }}
           onClose={() => setView(null)}
           returnFocusRef={trigger}
         />

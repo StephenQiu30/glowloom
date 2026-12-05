@@ -176,7 +176,6 @@ it("账号设置通过键盘进入二级，保留团队、邀请和密码真实�
   await screen.findByRole("menuitem", { name: "我的团队" });
   for (const [name, href] of [
     ["我的团队", "/teams"],
-    ["邀请与授权", "/invitations"],
     ["修改密码", "/reset-password"],
   ]) {
     expect(screen.getByRole("menuitem", { name }).getAttribute("href")).toBe(

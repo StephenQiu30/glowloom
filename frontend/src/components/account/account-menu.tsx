@@ -16,7 +16,6 @@ import {
   Coins,
   KeyRound,
   LogOut,
-  MailPlus,
   Monitor,
   Moon,
   RefreshCw,
@@ -63,7 +62,6 @@ type MenuLink = { label: string; href: string; icon: LucideIcon };
 
 const accountLinks: readonly MenuLink[] = [
   { label: "我的团队", href: "/teams", icon: Users },
-  { label: "邀请与授权", href: "/invitations", icon: MailPlus },
   { label: "修改密码", href: "/reset-password", icon: KeyRound },
 ];
 type MenuSection = "账号设置" | "外观" | "平台管理";

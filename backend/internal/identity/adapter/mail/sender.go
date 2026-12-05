@@ -99,7 +99,7 @@ func (s *Sender) Message(event uuid.UUID, template, recipient string, payload []
 		body = "你的织光账号或团队管理权限已更新，请登录账号查看当前状态。若非预期操作，请联系平台管理员。"
 	case "authority_proposal":
 		subject = "织光 · 待确认的管理职责"
-		body = "你收到一项管理职责提案。请登录织光，在账号设置中查看并明确接受或拒绝；接受前不会变更权限。提案 48 小时内有效。"
+		body = "你收到一项管理职责提案。请登录织光，在消息中心查看并明确接受或拒绝；接受前不会变更权限。提案 48 小时内有效：\n\n" + s.config.PublicOrigin + "/notifications"
 	case "account_invitation", "team_invitation":
 		if data.Token == "" || len(data.Token) > 512 {
 			return nil, errors.New("invalid invitation token")

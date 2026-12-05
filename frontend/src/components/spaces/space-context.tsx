@@ -63,6 +63,13 @@ export const SpaceContext = createContext<{
   select: async () => {},
 });
 export const useSpace = () => useContext(SpaceContext);
+const permissionListeners = new Set<() => Promise<void>>();
+export function refreshSpacePermissions() {
+  return Promise.allSettled(
+    Array.from(permissionListeners, (refresh) => refresh()),
+  );
+}
+
 let remembered: { actor: string; id: string } | null = null;
 export function SpaceProvider({
   children,
@@ -201,6 +208,13 @@ export function SpaceProvider({
       }),
     [],
   );
+  useEffect(() => {
+    const refresh = () => loadEvent();
+    permissionListeners.add(refresh);
+    return () => {
+      permissionListeners.delete(refresh);
+    };
+  }, []);
   return (
     <SpaceContext.Provider
       value={{
@@ -331,9 +345,6 @@ export function SpaceSwitcher({ compact = false }: { compact?: boolean }) {
         <>
           <Link href="/teams" className="text-sm underline">
             团队
-          </Link>
-          <Link href="/invitations" className="text-sm underline">
-            邀请与授权
           </Link>
         </>
       )}

@@ -1354,18 +1354,26 @@
   width: 360px;
   max-width: calc(100vw - 16px);
   gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
 }
 body:has(.notification-application[data-announcement]) .notification-panel {
   top: 96px;
 }
 .notification-panel > [data-slot="sheet-header"] {
-  min-height: 76px;
+  min-height: 62px;
   justify-content: center;
   padding-right: 64px;
 }
 .notification-panel [data-slot="sheet-close"] {
   width: 44px;
   height: 44px;
+}
+.notification-tabs[data-slot="tabs-list"] {
+  height: var(--ui-control-size-touch);
+}
+.notification-tabs [data-slot="tabs-trigger"] {
+  min-width: 0;
 }
 .notification-item [data-slot="item-media"] {
   width: 32px;
@@ -1377,6 +1385,8 @@ body:has(.notification-application[data-announcement]) .notification-panel {
     height: 100dvh;
     width: 100vw;
     max-width: none;
+    border: 0;
+    border-radius: 0;
   }
   .notification-panel > [data-slot="sheet-header"] {
     padding-top: max(16px, env(safe-area-inset-top));
@@ -1407,8 +1417,5 @@ body:has(.notification-application[data-announcement]) .notification-panel {
     width: max(100%, 44px);
     height: 44px;
     transform: translate(-50%, -50%);
-  }
-  .notification-inbox [data-slot="tabs-list"] {
-    height: 50px;
   }
 }

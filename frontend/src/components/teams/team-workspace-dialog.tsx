@@ -26,13 +26,11 @@ export type TeamDialogView = "list" | "create" | { teamID: string };
 
 export function TeamWorkspaceDialog({
   view,
-  onNavigateAway,
   onClose,
   returnFocusRef,
   onViewChange,
   onCreated,
 }: {
-  onNavigateAway?: () => void;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
 } & (
@@ -121,7 +119,6 @@ export function TeamWorkspaceDialog({
         ) : view === "list" ? (
           <TeamDirectory
             createTrigger={createTrigger}
-            onNavigateAway={onNavigateAway}
             onCreate={() => {
               setFromDirectory(true);
               onViewChange?.("create");

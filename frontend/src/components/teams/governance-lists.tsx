@@ -13,7 +13,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { readErrorMessage } from "@/lib/read-error";
-import { useEffect, useId, useState, type Ref } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   teamListInvitations,
   resendTeamInvitation,
@@ -24,7 +24,6 @@ import {
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
-import { TeamInvitationForm } from "./team-invitation-form";
 import {
   Select,
   SelectGroup,
@@ -38,7 +37,6 @@ export type TeamGovernanceView = "invitations" | "transfers";
 
 export function GovernanceLists({
   view = "invitations",
-  emailRef,
   teamID,
   invitationEnabled,
   canManage,
@@ -47,7 +45,6 @@ export function GovernanceLists({
   onAction,
 }: {
   view?: TeamGovernanceView;
-  emailRef?: Ref<HTMLInputElement>;
   teamID: string;
   invitationEnabled: boolean;
   canManage: boolean;
@@ -367,13 +364,7 @@ export function GovernanceLists({
             </h2>
             {!pageTools && inviteFilter}
           </div>
-          {!pageTools && canManage && invitationEnabled ? (
-            <TeamInvitationForm
-              teamID={teamID}
-              emailRef={emailRef}
-              onAction={onAction}
-            />
-          ) : canManage && !invitationEnabled ? (
+          {canManage && !invitationEnabled ? (
             <p className="text-sm text-muted-foreground">
               团队邀请已关闭，可在团队设置中开放。
             </p>

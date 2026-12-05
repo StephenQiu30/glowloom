@@ -23,7 +23,9 @@ export type PageActionsRegistration = {
 export const PageActionsContext = createContext<
   | {
       target: HTMLElement | null;
-      setPresentation: Dispatch<SetStateAction<PageActionsRegistration | null>>;
+      setPresentation?: Dispatch<
+        SetStateAction<PageActionsRegistration | null>
+      >;
     }
   | undefined
 >(undefined);

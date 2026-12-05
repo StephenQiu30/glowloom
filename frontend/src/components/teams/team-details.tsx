@@ -11,7 +11,7 @@ import {
   RotateCcw,
   UserPlus,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { getTeam, renameTeam, leaveTeam, teamAvatar } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
 import { AvatarEditor } from "@/components/account/avatar-editor";
@@ -28,7 +28,10 @@ import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  Dialog,
+  DialogContent,
   DialogDescription,
+  DialogTrigger,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -52,20 +55,18 @@ import { teamRoleLabel, teamStatusLabel } from "./team-labels";
 export function TeamDetails({
   id,
   onBack,
+  pageActions,
+  pageActionsRef,
 }: {
   id: string;
   onBack?: () => void;
+  pageActions?: ReactNode;
+  pageActionsRef?: Ref<HTMLDivElement>;
 }) {
   const router = useRouter();
   const space = useSpace();
   const [tab, setTab] = useState("members");
-  const focusInvite = useRef(false);
-  const inviteInput = useCallback((input: HTMLInputElement | null) => {
-    if (input && focusInvite.current) {
-      focusInvite.current = false;
-      input.focus();
-    }
-  }, []);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [team, setTeam] = useState<API.TeamView | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
@@ -246,6 +247,31 @@ export function TeamDetails({
     </TabsList>
   );
 
+  const inviteAction = manage &&
+    team.invitation_enabled &&
+    (activeTab === "members" || activeTab === "invitations") && (
+      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+        <DialogTrigger asChild>
+          <IconAction icon={UserPlus} label="邀请成员" variant="outline" />
+        </DialogTrigger>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>邀请成员</DialogTitle>
+            <DialogDescription>
+              受邀者需要使用已验证的邮箱接受邀请。
+            </DialogDescription>
+          </DialogHeader>
+          <TeamInvitationForm
+            teamID={id}
+            onAction={(confirmation) => {
+              setInviteOpen(false);
+              setAction(confirmation);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    );
+
   return (
     <div className="grid w-full min-w-0 gap-(--layout-gap)">
       {onBack ? (
@@ -258,51 +284,31 @@ export function TeamDetails({
             {title}
           </DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
-          {manage && team.invitation_enabled && activeTab === "members" && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-fit"
-              onClick={() => {
-                focusInvite.current = true;
-                setTab("invitations");
-              }}
-            >
-              <UserPlus data-icon="inline-start" />
-              邀请成员
-            </Button>
-          )}
+          {inviteAction}
         </DialogHeader>
       ) : (
-        <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 className="min-w-0 text-base font-medium break-words">{title}</h2>
-          {description && (
-            <p className="text-sm text-muted-foreground">{description}</p>
-          )}
+        <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            <h2 className="min-w-0 text-base font-medium break-words">
+              {title}
+            </h2>
+            {description && (
+              <p className="text-sm text-muted-foreground">{description}</p>
+            )}
+          </div>
+          <div
+            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
+            ref={pageActionsRef}
+            aria-label="团队页面工具"
+          >
+            {pageActions}
+          </div>
         </header>
       )}
 
       {!onBack && team && (
         <PageActionToolbar label="当前团队操作">
-          {manage &&
-            team.invitation_enabled &&
-            (activeTab === "members" || activeTab === "invitations") && (
-              <PageToolPanel
-                label="邀请成员"
-                icon={UserPlus}
-                inlineWithoutHeader={false}
-              >
-                {(close) => (
-                  <TeamInvitationForm
-                    teamID={id}
-                    onAction={(confirmation) => {
-                      close();
-                      setAction(confirmation);
-                    }}
-                  />
-                )}
-              </PageToolPanel>
-            )}
+          {inviteAction}
           {manage && activeTab === "settings" && (
             <PageToolPanel
               label="编辑团队资料"
@@ -423,7 +429,6 @@ export function TeamDetails({
                 <TabsContent value={activeTab}>
                   <GovernanceLists
                     view={activeTab}
-                    emailRef={inviteInput}
                     teamID={id}
                     canManage={manage}
                     invitationEnabled={team.invitation_enabled}
