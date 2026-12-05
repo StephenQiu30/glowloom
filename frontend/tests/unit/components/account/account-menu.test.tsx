@@ -66,13 +66,13 @@ it("展示当前账号摘要和真实入口，普通创作者不见管理入口"
   for (const [name, href] of [
     ["个人空间", "/account"],
     ["积分与账单", "/billing"],
-    ["我的分析", "/analytics"],
   ]) {
     expect(screen.getByRole("menuitem", { name }).getAttribute("href")).toBe(
       href,
     );
   }
   expect(screen.queryByRole("menuitem", { name: "我的资产" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "我的分析" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "我的画布" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "平台管理" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "用户管理" })).toBeNull();
@@ -118,6 +118,7 @@ it("账号按钮悬停时保留原焦点，点击已展开的预览可以固定�
 
 it("仅向平台管理员提供管理入口", async () => {
   await openMenu({ ...actor, platform_role: "platform_admin" });
+  expect(screen.queryByRole("menuitem", { name: "我的分析" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "用户管理" })).toBeNull();
   fireEvent.keyDown(screen.getByRole("menuitem", { name: "平台管理" }), {
     key: "ArrowRight",

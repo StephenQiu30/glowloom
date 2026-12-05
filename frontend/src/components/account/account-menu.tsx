@@ -15,7 +15,6 @@ import {
   ChevronRight,
   Coins,
   KeyRound,
-  LayoutGrid,
   LogOut,
   MailPlus,
   Monitor,
@@ -520,28 +519,23 @@ export function AccountMenu({
               ) : (
                 <DropdownMenuSeparator />
               )}
-              <DropdownMenuGroup className="flex flex-col gap-1">
-                {utilityItems}
-                {!withWallet && (
-                  <AccountDestination
-                    href={billingSections.overview.href}
-                    disabled={navigationDisabled}
-                  >
-                    <Coins aria-hidden="true" />
-                    积分与账单
-                    {!compact && isMobile && (
-                      <BillingMenuBalance scopeID={scopeID} />
-                    )}
-                  </AccountDestination>
-                )}
-                <AccountDestination
-                  href="/analytics"
-                  disabled={navigationDisabled}
-                >
-                  <LayoutGrid aria-hidden="true" />
-                  我的分析
-                </AccountDestination>
-              </DropdownMenuGroup>
+              {(!withWallet || utilityItems) && (
+                <DropdownMenuGroup className="flex flex-col gap-1">
+                  {utilityItems}
+                  {!withWallet && (
+                    <AccountDestination
+                      href={billingSections.overview.href}
+                      disabled={navigationDisabled}
+                    >
+                      <Coins aria-hidden="true" />
+                      积分与账单
+                      {!compact && isMobile && (
+                        <BillingMenuBalance scopeID={scopeID} />
+                      )}
+                    </AccountDestination>
+                  )}
+                </DropdownMenuGroup>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuGroup className="flex flex-col gap-1">
                 {submenu(
