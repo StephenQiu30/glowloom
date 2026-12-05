@@ -234,11 +234,6 @@
     display: none;
   }
 }
-@media (width < 480px) {
-  .product-header[data-inline-navigation] .product-credit-action {
-    display: none;
-  }
-}
 .auth-dialog-panel {
   background: var(--popover);
 }

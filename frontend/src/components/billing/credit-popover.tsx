@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Coins, RefreshCw, Sparkle } from "lucide-react";
+import { ArrowRight, RefreshCw, Sparkle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -78,14 +78,10 @@ export function CreditWalletSummary({
 }
 
 export function CreditPopover({
-  navigation = false,
-  showBalance = false,
   canvasScopeID,
   canNavigate = true,
 }: {
-  navigation?: boolean;
-  showBalance?: boolean;
-  canvasScopeID?: string;
+  canvasScopeID: string;
   canNavigate?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -95,13 +91,7 @@ export function CreditPopover({
     isLoading,
     error,
     mutate,
-  } = useCreditWallet(
-    undefined,
-    open || preview || showBalance,
-    undefined,
-    canvasScopeID,
-  );
-  const Icon = navigation || canvasScopeID ? Sparkle : Coins;
+  } = useCreditWallet(undefined, true, undefined, canvasScopeID);
   const available = wallet?.enabled ? wallet.general_credits : undefined;
   const billingLink = (previewOnly = false) => (
     <div className="flex justify-end border-t pt-3">
@@ -137,20 +127,14 @@ export function CreditPopover({
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
-              size={canvasScopeID || navigation ? "sm" : "default"}
-              data-size={canvasScopeID || navigation ? "toolbar" : undefined}
+              size="sm"
+              data-size="toolbar"
               aria-label="积分余额"
-              className={
-                canvasScopeID
-                  ? "canvas-toolbar-button tabular-nums"
-                  : navigation
-                    ? "product-credit-action tabular-nums max-md:h-11 max-md:w-11 max-md:px-0 md:min-w-[4.75rem] md:justify-center"
-                    : "max-[359px]:hidden max-md:size-11 max-md:p-0"
-              }
+              className="canvas-toolbar-button tabular-nums"
             >
-              <Icon aria-hidden="true" data-icon="inline-start" />
+              <Sparkle aria-hidden="true" data-icon="inline-start" />
               <span className="max-w-20 truncate max-md:hidden">
-                {showBalance ? formatCredits(available) : "积分"}
+                {formatCredits(available)}
               </span>
             </Button>
           </PopoverTrigger>

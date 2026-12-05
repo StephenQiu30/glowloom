@@ -49,6 +49,7 @@
   --home-feature-width: --spacing(80);
   --home-composer-height: calc(4 * var(--ui-control-size-large));
   --home-hero-top: --spacing(20);
+  --product-toolbar-icon-size: --spacing(4);
   --product-toolbar-gap: 0.5rem;
   --product-toolbar-padding: 0.25rem;
   --product-toolbar-touch-padding: 0.1875rem;
@@ -95,6 +96,7 @@
     --ui-text-body: --spacing(3.5);
     --ui-text-prompt: var(--ui-text-title);
     --ui-icon-size: --spacing(4.5);
+    --product-toolbar-icon-size: --spacing(3.75);
   }
 }
 
@@ -110,6 +112,10 @@
     --ui-motion-duration-emphasis: 0ms;
     --ui-motion-breathe: none;
   }
+}
+
+:where(.product-header, .product-global-actions) {
+  --ui-icon-size: var(--product-toolbar-icon-size);
 }
 
 :where(

@@ -529,7 +529,7 @@ it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会�
         data_epoch: "epoch",
         mailbox_version: "1",
         max_inbox_seq: "0",
-        unread_count: 0,
+        unread_count: 124,
       };
     if (
       url === "/api/notifications/display" ||
@@ -558,14 +558,17 @@ it("手机顶栏使用共享账号组，主题归入账号菜单且不虚构会�
   );
   const header = await screen.findByRole("banner", { name: "页面顶栏" });
   expect(within(header).queryByRole("button", { name: "搜索灵感" })).toBeNull();
-  expect(within(header).getByRole("button", { name: /消息中心/ })).toBeTruthy();
+  const notifications = await within(header).findByRole("button", {
+    name: "消息中心，124条未读",
+  });
+  expect(within(notifications).getByText("99+")).toBeTruthy();
   expect(within(header).queryByRole("button", { name: "积分商城" })).toBeNull();
   expect(within(header).getByRole("button", { name: "账号菜单" })).toBeTruthy();
   expect(within(header).queryByRole("button", { name: "切换主题" })).toBeNull();
   expect(within(header).queryByRole("button", { name: "更多操作" })).toBeNull();
   expect(within(header).queryByRole("link", { name: "开会员" })).toBeNull();
-  expect(within(header).getByRole("button", { name: "积分余额" })).toBeTruthy();
-  fireEvent.click(within(header).getByRole("button", { name: /消息中心/ }));
+  expect(within(header).queryByRole("button", { name: "积分余额" })).toBeNull();
+  fireEvent.click(notifications);
   expect(await screen.findByRole("dialog", { name: "消息中心" })).toBeTruthy();
   expect(mocks.info).not.toHaveBeenCalledWith(
     "消息中心暂未开放",
@@ -876,7 +879,7 @@ it("replacing public actions closes its search portal and releases shortcuts; un
   expect(screen.getAllByRole("combobox")).toHaveLength(1);
 });
 
-it("普通页面与资产复用同一账号组，切换路由保留积分弹层及账号节点", async () => {
+it("普通页面与资产复用同一账号组，切换路由保留账号菜单内的积分摘要", async () => {
   const view = render(
     <BasicLayout screen="home">
       <p>创作</p>
@@ -896,13 +899,14 @@ it("普通页面与资产复用同一账号组，切换路由保留积分弹层�
   expect(
     within(utilities).queryByRole("link", { name: "企业服务" }),
   ).toBeNull();
-  fireEvent.click(within(group).getByRole("button", { name: "积分余额" }));
+  fireEvent.keyDown(account, { key: "ArrowDown" });
   expect(await screen.findByText("积分服务暂未开放")).toBeTruthy();
-  const wallet = screen.getByRole("dialog", { name: "积分余额" });
-  expect(within(wallet).getAllByRole("link")).toHaveLength(1);
+  const menu = screen.getByRole("menu", { name: "账号菜单" });
+  const wallet = within(menu).getByRole("group", { name: "积分账户" });
+  expect(within(wallet).getAllByRole("menuitem")).toHaveLength(1);
   expect(
     within(wallet)
-      .getByRole("link", { name: "积分与账单" })
+      .getByRole("menuitem", { name: "积分与账单" })
       .getAttribute("href"),
   ).toBe("/billing");
   for (const page of [

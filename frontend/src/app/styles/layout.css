@@ -614,6 +614,17 @@
     padding-inline: var(--toolbar-group-padding);
   }
 }
+@media (width < 768px) {
+  .product-header-actions [data-account-actions][data-appearance="surface"] {
+    min-block-size: var(--ui-control-size-touch);
+    gap: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
 /* Ordinary pages reserve one row. The home overlays the creation stage. */
 .product-header {
   display: grid;
@@ -828,6 +839,39 @@
 .product-header-actions [data-slot="button"] {
   transition-property: color, background-color, border-color, opacity;
 }
+:where(
+    .product-header-actions,
+    .product-header-page-actions,
+    .product-header-location
+  )
+  :is(button, a):is(
+    [data-size^="icon"],
+    [data-size="toolbar-icon"],
+    .account-wallet-trigger,
+    .product-utility-navigation [data-size="toolbar"]
+  ) {
+  &:is([data-variant="ghost"], [data-variant="outline"]) {
+    background: transparent;
+
+    &:not(:focus-visible) {
+      border-color: transparent;
+    }
+
+    &:is(
+        :hover,
+        :focus-visible,
+        [aria-expanded="true"],
+        [data-state="open"]
+      ):not(:disabled, [aria-disabled="true"]) {
+      background: var(--muted);
+    }
+  }
+
+  @media (width < 768px), (pointer: coarse) {
+    min-inline-size: var(--ui-control-size-touch);
+    min-block-size: var(--ui-control-size-touch);
+  }
+}
 .product-header-actions
   [data-slot="button-group"]
   > [data-slot="button"]:is(
@@ -932,11 +976,6 @@
   .sidebar-brand .sidebar-toggle {
     min-height: var(--ui-control-size-touch);
     min-width: var(--ui-control-size-touch);
-  }
-}
-@media (width < 360px) {
-  [data-account-actions] .product-credit-action {
-    display: none;
   }
 }
 .page-toolbar {

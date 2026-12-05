@@ -1,3 +1,70 @@
+.product-header-actions button.account-wallet-trigger {
+  gap: 8px;
+  padding-inline: 8px 4px;
+}
+
+.account-trigger-credits {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.account-trigger-credits > span {
+  max-inline-size: 7ch;
+}
+
+.account-menu-wallet {
+  display: grid;
+  gap: 8px;
+  margin-block: 4px 8px;
+  padding: 10px 10px 4px;
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--popover) 95%, var(--foreground));
+}
+
+@media (width < 768px), (pointer: coarse) {
+  .account-wallet-trigger [data-slot="avatar"] {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+
+  .account-wallet-trigger [data-slot="avatar-fallback"] {
+    font-size: var(--ui-text-caption);
+  }
+
+  .account-menu-profile [data-slot="avatar"] {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+
+  .account-menu-content [data-slot="dropdown-menu-item"] > .lucide {
+    inline-size: 14px;
+    block-size: 14px;
+    stroke-width: var(--ui-icon-stroke);
+  }
+}
+
+@media (width < 480px) {
+  .product-header[data-inline-navigation] button.account-wallet-trigger {
+    padding-inline: 0;
+  }
+
+  .product-header[data-inline-navigation] .account-trigger-credits {
+    display: none;
+  }
+}
+
+@media (width < 360px) {
+  .product-header-actions button.account-wallet-trigger {
+    padding-inline: 0;
+  }
+
+  .account-wallet-trigger .account-trigger-credits {
+    display: none;
+  }
+}
+
 .account-menu-theme > [data-slot="dropdown-menu-label"] {
   display: none;
 }

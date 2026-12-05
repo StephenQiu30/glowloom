@@ -3,7 +3,9 @@
 import { Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "cn";
 import { useNotificationCenter } from "./notification-center";
+import "./notification-bell.css";
 
 export function NotificationBell({
   onLogin,
@@ -20,7 +22,7 @@ export function NotificationBell({
       variant={variant}
       size={outline ? "icon-lg" : "icon"}
       data-size={outline ? undefined : "toolbar-icon"}
-      className={outline ? "relative max-md:size-11" : "relative"}
+      className={cn("notification-bell", outline && "max-md:size-11")}
       data-notification-trigger
       aria-label={
         !center?.signedIn
@@ -35,15 +37,14 @@ export function NotificationBell({
         center?.signedIn ? center.setInboxOpen(!center.inboxOpen) : onLogin()
       }
     >
-      <Bell aria-hidden="true" />
-      {count ? (
-        <Badge
-          variant="secondary"
-          className="absolute top-0.5 right-0.5 z-10 h-4 min-w-4 px-1 text-xs leading-none tabular-nums"
-        >
-          {count > 99 ? "99+" : count}
-        </Badge>
-      ) : null}
+      <span className="notification-bell-symbol" aria-hidden="true">
+        <Bell />
+        {count ? (
+          <Badge className="notification-bell-count">
+            {count > 99 ? "99+" : count}
+          </Badge>
+        ) : null}
+      </span>
     </Button>
   );
 }

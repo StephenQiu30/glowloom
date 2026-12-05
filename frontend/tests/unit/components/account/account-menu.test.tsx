@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { ThemeProvider } from "next-themes";
 import { AccountMenu } from "@/components/account/account-menu";
 
@@ -75,6 +81,39 @@ it("展示当前账号摘要和真实入口，普通创作者不见管理入口"
   expect(onLogout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("menuitem", { name: "退出登录" }));
   expect(onLogout).toHaveBeenCalledTimes(1);
+});
+
+it("账号按钮悬停时保留原焦点，点击已展开的预览可以固定菜单", async () => {
+  render(
+    <>
+      <button type="button">搜索</button>
+      <AccountMenu actor={actor} onLogout={mockFn()} withWallet />
+    </>,
+  );
+  const search = screen.getByRole("button", { name: "搜索" });
+  const trigger = screen.getByRole("button", { name: "账号菜单" });
+  search.focus();
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  await screen.findByRole("menu", { name: "账号菜单" });
+  expect(document.activeElement).toBe(search);
+  fireEvent.pointerOut(trigger, {
+    pointerType: "mouse",
+    relatedTarget: search,
+  });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+  fireEvent.pointerOver(trigger, { pointerType: "mouse" });
+  const activeMenu = await screen.findByRole("menu", { name: "账号菜单" });
+  fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 });
+  expect(document.activeElement).toBe(activeMenu);
+  fireEvent.pointerOut(trigger, {
+    pointerType: "mouse",
+    relatedTarget: search,
+  });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(document, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
 it("仅向平台管理员提供管理入口", async () => {

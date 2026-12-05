@@ -69,10 +69,8 @@ export function AccountToolbarItems({
   return (
     <>
       {!compact && <NotificationBell onLogin={onLogin} variant="ghost" />}
-      {!compact && (
+      {!compact && canvasScopeID && (
         <CreditPopover
-          navigation={!canvasScopeID}
-          showBalance
           canvasScopeID={canvasScopeID}
           canNavigate={canNavigate}
         />
@@ -82,6 +80,7 @@ export function AccountToolbarItems({
         variant="ghost"
         compact={compact || undefined}
         scopeID={canvasScopeID}
+        withWallet={!canvasScopeID}
         navigationDisabled={!canNavigate}
         utilityItems={utilityItems}
         onLogout={onLogout}
