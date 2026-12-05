@@ -9,6 +9,7 @@ import {
   Mail,
   Pencil,
   RotateCcw,
+  Shield,
   UserPlus,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
@@ -25,6 +26,7 @@ import { HeaderNavigation } from "@/components/layout/header-navigation";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { useSpace } from "@/components/spaces/space-context";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -438,7 +440,7 @@ export function TeamDetails({
                   />
                 </TabsContent>
               )}
-              <TabsContent value="settings" className="grid max-w-2xl gap-4">
+              <TabsContent value="settings" className="grid max-w-md gap-4">
                 <Card>
                   <CardHeader>
                     <CardTitle>
@@ -449,22 +451,40 @@ export function TeamDetails({
                     {onBack && manage ? (
                       profileForm(team)
                     ) : (
-                      <dl className="grid gap-2 text-sm">
-                        <div className="flex items-center justify-between gap-4">
-                          <dt className="text-muted-foreground">团队名称</dt>
-                          <dd className="min-w-0 text-right break-words">
-                            {team.name}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-4">
-                          <dt className="text-muted-foreground">成员邀请</dt>
+                      <dl className="divide-y divide-border text-sm">
+                        <div className="flex items-center justify-between gap-3 pb-3">
+                          <dt className="flex items-center gap-2">
+                            <Shield
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            团队状态
+                          </dt>
                           <dd>
-                            {team.invitation_enabled ? "已开放" : "已关闭"}
+                            <Badge variant="secondary">
+                              {teamStatusLabel(team.status)}
+                            </Badge>
                           </dd>
                         </div>
-                        <div className="flex items-center justify-between gap-4">
-                          <dt className="text-muted-foreground">团队状态</dt>
-                          <dd>{teamStatusLabel(team.status)}</dd>
+                        <div className="flex items-center justify-between gap-3 pt-3">
+                          <dt className="flex items-center gap-2">
+                            <Mail
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            成员邀请
+                          </dt>
+                          <dd>
+                            <Badge
+                              variant={
+                                team.invitation_enabled
+                                  ? "secondary"
+                                  : "outline"
+                              }
+                            >
+                              {team.invitation_enabled ? "已开放" : "已关闭"}
+                            </Badge>
+                          </dd>
                         </div>
                       </dl>
                     )}

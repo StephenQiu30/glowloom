@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Bell, Users } from "lucide-react";
+import { Users } from "lucide-react";
+import { BrandMark } from "@/components/brand/brand";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -22,20 +24,21 @@ export function NotificationItems({
   onSelect?: (item: InboxNotification, target: HTMLButtonElement) => void;
   onNavigate?: () => void;
 }) {
+  const [now] = useState(Date.now);
   return (
     <ItemGroup aria-label="通知列表" className="flex min-w-0 flex-col gap-1">
       {items.map((item) => (
         <div role="listitem" key={item.id}>
-          <Item asChild className="notification-item text-left">
+          <Item asChild className="flex-nowrap items-start gap-3 text-left">
             {onSelect ? (
               <Button
                 type="button"
                 data-notification-id={item.id}
                 variant="ghost"
-                className="h-auto w-full items-start justify-start px-2 py-2.5 whitespace-normal"
+                className="h-auto justify-start whitespace-normal"
                 onClick={(event) => onSelect(item, event.currentTarget)}
               >
-                <NotificationBody item={item} />
+                <NotificationBody item={item} now={now} />
               </Button>
             ) : (
               <Link
@@ -43,7 +46,7 @@ export function NotificationItems({
                 href={`/notifications?notification=${item.id}`}
                 onClick={onNavigate}
               >
-                <NotificationBody item={item} />
+                <NotificationBody item={item} now={now} />
               </Link>
             )}
           </Item>
@@ -52,26 +55,60 @@ export function NotificationItems({
     </ItemGroup>
   );
 }
-function NotificationBody({ item }: { item: InboxNotification }) {
-  const Icon = item.category === "collaboration" ? Users : Bell;
+const relativeTime = new Intl.RelativeTimeFormat("zh-CN");
+
+function relativeTimestamp(ageInMinutes: number, date: string): string {
+  const hours = Math.floor(ageInMinutes / 60);
+  const days = Math.floor(hours / 24);
+  if (!date || ageInMinutes < 0 || days >= 30) return date;
+  if (days >= 1) return relativeTime.format(-days, "day");
+  if (hours >= 1) return relativeTime.format(-hours, "hour");
+  if (ageInMinutes >= 1) return relativeTime.format(-ageInMinutes, "minute");
+  return "刚刚";
+}
+
+function NotificationBody({
+  item,
+  now,
+}: {
+  item: InboxNotification;
+  now: number;
+}) {
+  const ageInMinutes = Math.floor(
+    (now - Date.parse(item.occurred_at)) / 60_000,
+  );
+  const date = Number.isFinite(ageInMinutes)
+    ? notificationDate(item.occurred_at)
+    : "";
+
   return (
     <>
-      <ItemMedia variant="icon" className="rounded-full">
-        <Icon aria-hidden="true" />
+      <ItemMedia
+        variant="icon"
+        aria-hidden="true"
+        className="size-8 rounded-full bg-muted text-muted-foreground"
+      >
+        {item.category === "collaboration" ? <Users /> : <BrandMark />}
       </ItemMedia>
       <ItemContent className="min-w-0 gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <ItemTitle className="min-w-0 truncate">{item.title}</ItemTitle>
+        <div className="flex min-w-0 items-start gap-2">
+          <ItemTitle className="min-w-0 flex-1">
+            <span className="line-clamp-2 wrap-anywhere">{item.title}</span>
+          </ItemTitle>
           {!item.read && (
-            <span className="size-1.5 shrink-0 rounded-full bg-primary">
+            <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary">
               <span className="sr-only">未读</span>
             </span>
           )}
         </div>
-        <ItemDescription className="line-clamp-2">{item.body}</ItemDescription>
+        {item.body && (
+          <ItemDescription className="wrap-anywhere">
+            {item.body}
+          </ItemDescription>
+        )}
         <p className="text-xs text-muted-foreground">
-          <time dateTime={item.occurred_at}>
-            {notificationDate(item.occurred_at)}
+          <time dateTime={item.occurred_at} title={date}>
+            {relativeTimestamp(ageInMinutes, date)}
           </time>
           {item.status === "expired"
             ? " · 已结束"

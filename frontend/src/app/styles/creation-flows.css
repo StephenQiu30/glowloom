@@ -1345,9 +1345,12 @@
   }
 }
 
-/* One root message surface for the bell and notification deep links. */
+/* The inset panel occupies the account toolbar's space while open. */
+.notification-application[data-notification-open] [data-account-actions] {
+  visibility: hidden;
+}
 .notification-panel[data-slot="sheet-content"][data-side="right"] {
-  top: 56px;
+  top: 8px;
   right: 8px;
   bottom: 8px;
   height: auto;
@@ -1357,8 +1360,10 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
 }
-body:has(.notification-application[data-announcement]) .notification-panel {
-  top: 96px;
+@media (min-width: 768px) {
+  body:has(.notification-application[data-announcement]) .notification-panel {
+    top: 48px;
+  }
 }
 .notification-panel > [data-slot="sheet-header"] {
   min-height: 62px;
@@ -1375,9 +1380,8 @@ body:has(.notification-application[data-announcement]) .notification-panel {
 .notification-tabs [data-slot="tabs-trigger"] {
   min-width: 0;
 }
-.notification-item [data-slot="item-media"] {
-  width: 32px;
-  height: 32px;
+.notification-inbox [data-slot="item-media"] .brand-mark {
+  --brand-size: 1rem;
 }
 @media (max-width: 767px) {
   .notification-panel[data-slot="sheet-content"][data-side="right"] {

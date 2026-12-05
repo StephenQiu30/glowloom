@@ -262,6 +262,7 @@ function NotificationSession({
         tabIndex={-1}
         className="notification-application"
         data-announcement={Boolean(banner) || undefined}
+        data-notification-open={inboxOpen || undefined}
       >
         <GlobalAnnouncement
           announcement={banner}
