@@ -1,17 +1,23 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "@jest/globals";
 import { CreationComposerSkeleton } from "@/components/generation/composer-skeleton";
-import { PageLoading } from "@/components/layout/loading-state";
+import { ApplicationLoading } from "@/components/layout/application-state";
 
 describe("首页与编辑器加载骨架屏", () => {
-  it("渲染自包含边距与两栏工作台栅格，避免异步样式缺失导致铺满塌陷", () => {
+  it("首页加载骨架使用共享内容框，并保留两栏工作台栅格", () => {
     const { container } = render(
-      <PageLoading layout="home" message="正在加载首页…" />,
+      <ApplicationLoading
+        layout="home"
+        screen="home"
+        sidebarOpen
+        message="正在加载首页…"
+      />,
     );
     expect(screen.getByRole("status").textContent).toBe("正在加载首页…");
-    const home = container.querySelector(".home-page");
+    const home = container.querySelector(
+      '.product-main .workspace-page[data-page="home"] .home-page',
+    );
     expect(home).toBeTruthy();
-    expect(home?.className).toContain("px-(--layout-content-x)");
     expect(home?.querySelector(".creation-hero")?.className).toContain(
       "max-w-(--home-hero-width)",
     );
