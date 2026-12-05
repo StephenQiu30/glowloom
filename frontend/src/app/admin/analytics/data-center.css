@@ -19,3 +19,25 @@
 .dc-analysis-content [data-slot="card"] {
   box-shadow: none;
 }
+
+.dc-task-toolbar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--product-toolbar-gap);
+}
+
+.dc-task-toolbar-row > .dc-task-tab-list {
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+
+.dc-task-tab-list > [data-slot="tabs-trigger"] {
+  flex: none;
+  height: auto;
+}

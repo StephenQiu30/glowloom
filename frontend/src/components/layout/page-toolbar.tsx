@@ -69,13 +69,15 @@ export function PageActionToolbar({
   children,
   label = "页面操作",
   selection = false,
+  local = false,
 }: {
   children: ReactNode;
   label?: string;
   selection?: boolean;
+  local?: boolean;
 }) {
   return (
-    <PageToolbar inHeader slot="actions">
+    <PageToolbar inHeader={!local} slot="actions">
       <Toolbar
         role="group"
         aria-label={label}

@@ -540,6 +540,35 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
       )}
     </ButtonGroup>
   );
+  const hasTaskTabRow =
+    activeView === "tasks" &&
+    !read.pending &&
+    !!r &&
+    !r.suppressed &&
+    !(drill && r.authority?.details);
+  const reportToolbar = needsDataCenterReport ? (
+    <PageActionToolbar label="数据中心工具栏" local={hasTaskTabRow}>
+      {!read.pending && !r?.suppressed && (
+        <PageToolPanel label="数据筛选">
+          {(close) => (
+            <Filters
+              key={JSON.stringify(r?.criteria)}
+              r={r}
+              href={href}
+              onApply={close}
+              showTrend={
+                (activeView === "overview" || activeView === "tasks") && !drill
+              }
+              showBreakdown={
+                !drill && (activeView === "overview" || activeView === "tasks")
+              }
+            />
+          )}
+        </PageToolPanel>
+      )}
+      {actions}
+    </PageActionToolbar>
+  ) : null;
   return (
     <PageLayout screen="platform/analytics" hideSearch>
       <div className="dc-analysis-content flex min-w-0 flex-col gap-4">
@@ -567,31 +596,7 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
           }))}
         />
         <h1 className="sr-only">{views[activeView]}</h1>
-        {needsDataCenterReport && (
-          <PageActionToolbar label="数据中心工具栏">
-            {!read.pending && !r?.suppressed && (
-              <PageToolPanel label="数据筛选">
-                {(close) => (
-                  <Filters
-                    key={JSON.stringify(r?.criteria)}
-                    r={r}
-                    href={href}
-                    onApply={close}
-                    showTrend={
-                      (activeView === "overview" || activeView === "tasks") &&
-                      !drill
-                    }
-                    showBreakdown={
-                      !drill &&
-                      (activeView === "overview" || activeView === "tasks")
-                    }
-                  />
-                )}
-              </PageToolPanel>
-            )}
-            {actions}
-          </PageActionToolbar>
-        )}
+        {!hasTaskTabRow && reportToolbar}
         {activeView === "credits" ? (
           <CreditsAnalyticsPanel actorID={actorID} />
         ) : activeView === "api" ? (
@@ -638,7 +643,11 @@ export function DataCenter({ view }: { view: "overview" | "catalog" }) {
             ) : activeView === "catalog" ? (
               <Catalog r={r} href={href} />
             ) : activeView === "tasks" ? (
-              <TasksAnalyticsPanel report={r} href={href} />
+              <TasksAnalyticsPanel
+                report={r}
+                href={href}
+                toolbar={hasTaskTabRow ? reportToolbar : undefined}
+              />
             ) : activeView === "overview" ? (
               <div className="grid min-w-0 gap-4">
                 {r.execution && (

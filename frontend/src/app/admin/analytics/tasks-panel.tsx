@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { outputKindName } from "@/components/insights/contracts";
 import { Metric, Panel } from "@/components/insights/shared";
 import { ContentState } from "@/components/layout/content-state";
@@ -119,9 +119,11 @@ function SkillAnalysis({ stats }: { stats: API.DataCenterExecutionStats }) {
 export function TasksAnalyticsPanel({
   report,
   href,
+  toolbar,
 }: {
   report: Report;
   href: Href;
+  toolbar?: ReactNode;
 }) {
   const [selectedTab, setSelectedTab] = useState("outputs");
   const canViewCosts = Boolean(report.authority?.finance);
@@ -138,21 +140,24 @@ export function TasksAnalyticsPanel({
           onValueChange={setSelectedTab}
           className="min-w-0"
         >
-          <TabsList
-            variant="line"
-            aria-label="任务执行分析"
-            className="max-md:min-h-14 [&>[data-slot=tabs-trigger]]:flex-none"
-          >
-            <TabsTrigger value="outputs">创作产出</TabsTrigger>
-            <TabsTrigger value="skills">Skill 调用</TabsTrigger>
-            <TabsTrigger value="status">任务状态</TabsTrigger>
-            <TabsTrigger value="models">模型表现</TabsTrigger>
-            <TabsTrigger value="groups">变化拆解</TabsTrigger>
-            <TabsTrigger value="trend">任务趋势</TabsTrigger>
-            <TabsTrigger value="delivery">创作到交付</TabsTrigger>
-            <TabsTrigger value="adoption">产物采用</TabsTrigger>
-            {canViewCosts && <TabsTrigger value="cost">采购成本</TabsTrigger>}
-          </TabsList>
+          <div className="dc-task-toolbar-row">
+            <TabsList
+              variant="pill"
+              aria-label="任务执行分析"
+              className="dc-task-tab-list"
+            >
+              <TabsTrigger value="outputs">创作产出</TabsTrigger>
+              <TabsTrigger value="skills">Skill 调用</TabsTrigger>
+              <TabsTrigger value="status">任务状态</TabsTrigger>
+              <TabsTrigger value="models">模型表现</TabsTrigger>
+              <TabsTrigger value="groups">变化拆解</TabsTrigger>
+              <TabsTrigger value="trend">任务趋势</TabsTrigger>
+              <TabsTrigger value="delivery">创作到交付</TabsTrigger>
+              <TabsTrigger value="adoption">产物采用</TabsTrigger>
+              {canViewCosts && <TabsTrigger value="cost">采购成本</TabsTrigger>}
+            </TabsList>
+            {toolbar}
+          </div>
 
           <TabsContent value="outputs">
             {report.execution ? (
