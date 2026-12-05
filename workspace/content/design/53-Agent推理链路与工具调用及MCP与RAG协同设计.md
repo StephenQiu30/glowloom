@@ -266,17 +266,17 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | 多步 Agentic RAG（查询改写、反证补查、候选融合、跨集状态比对、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + Agent `ProjectEvidenceIndex` + 强类型 Go source-read contract | `RunEvidence` 仅登记 Go 已回源复核的引用，禁止直接展示 Milvus candidate |
 | Skill 语义路由索引、Agent 会话长期记忆检索 | **Agent 私有向量面** | 独立 Milvus `agent_*` adapters (`agent_skill_index` / `agent_memory_index`) | 与项目 evidence adapter 分离；各自强制租户/项目/主体过滤，不能共用无范围客户端 |
 
-Agent 语义结果先经 `ValidateProjectEvidenceCandidates` 批量回传向量 ID，由 Go 按实时项目 ACL、当前代次、模型发布/profile、请求种类及已确认且未退役的 Agent manifest 复核，并返回权威定位而非正文。排序后 `read_project_evidence` 携带向量 ID 和精确版本，在签发读回执的事务内再次校验；词法来源不依赖向量 manifest。已签发的原文回执继续按原有实时来源/ACL 合同复核。生产读切换门禁不因新增接口而开启。
+Agent 语义结果先经 `ValidateProjectEvidenceCandidates` 批量回传向量 ID，由 Go 按实时项目 ACL、当前代次、模型发布/profile、请求种类及已确认且未退役的 Agent manifest 复核，并返回权威定位而非正文。排序后 `read_project_evidence` 携带向量 ID 和精确版本，在签发读回执的事务内再次校验；词法来源不依赖向量 manifest。已签发的原文回执继续按原有实时来源/ACL 合同复核。只有当前发布/profile 的 Agent manifest 完成覆盖并确认后，才对获授权的调用开放语义索引。
 
 #### 4.5.2 Temporal 沙箱知识解析流水线
 
-解析候选与项目向量索引是两个不同工作流，均由 `agent/src/temporal/workflows.ts` 导出到纯确定性 webpack 沙箱 bundle；Activity 才承担网络/数据库 I/O：
+解析候选与项目向量索引是两个不同工作流，均由 `agent/src/modules/orchestration/temporal/workflows/session-run.workflow.ts` 导出到纯确定性 webpack 沙箱 bundle；Activity 才承担网络/数据库 I/O：
 
 1. 现有 `knowledgeIngestWorkflow` 继续负责大剧本解析、切片与结构化候选发布；Go 复核来源版本并原子发布，不能把该工作流临时内存状态当作重启恢复存储。
 2. 新增 `projectEvidenceIndexWorkflow` 消费 Go 事务写入的耐久索引任务，按 project/generation/source version 幂等启动；Agent Activity 通过 `AgentBusiness` 的受权批次接口读取当前获准 passage，经 GatewayOrchestratorService 生成向量并写入 Agent 项目集合。每次项目 Embedding 另经专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 预留并结算 Go 项目预算；不得复用只冻结 scope 钱包的通用 `ResolveDispatchPlan`。
-   - `ReadProjectEvidenceIndexBatch` 只接受 Go 为 `project.evidence_agent_index` 登记并仍有效的任务租约（generation、owner、epoch 及任务中固定的 project/release），不接受现有 Go 向量写任务的租约。Go 按策略操作者复核当前写权限，再按来源种类、ID、片段序号返回至多 16 条精确版本及派生文本；返回游标仅用于分页，不代表已写入或已发布。批次不进入 Temporal Workflow 输入或历史，后续由 Activity 消费。该读取合同不创建索引任务、不写 manifest、不切流。
-   - 影子期由操作员逐项目显式排队。Go Worker 持有并续期任务租约，通过内部 gRPC 等待一个有界 Temporal 页；工作流 ID 绑定 generation 与 epoch。Activity 从 Go 领取由当前来源和旧 `settled` 回执共同确认的向量，用旧索引代次的 incarnation ID 在独立 Agent 集合幂等 upsert；不付费补算、不向 Temporal 历史写原文或向量。Go 把准备与确认分别记在独立 Agent manifest；Go 旧 manifest 和写路径不变；旧 incarnation 退役时同事务标记 Agent 行，另由周期任务按来源和策略独立巡检，避免旧索引停摆阻塞清理。Agent 删除按固定集合和冻结范围/UUID 执行，不需要原操作者在线。已退役 ID 不得续写或确认；首次删除延迟 2 分钟，成功后保留 tombstone 并每日低频复扫，覆盖一次成功删除后仍到达的外部迟写。清理逾时不影响立即阻断回源。任务停机、丢失写响应或确认响应时，重试同一 ID，换 epoch 后旧任务不得提交；读切换仍关闭。
-3. Agent 在向量写入后回传稳定 vector ID 和索引回执；Go 在写入 manifest/推进游标前再次校验当前 ACL、来源版本、有效模型和 generation。撤权/换版后的迟到任务不得激活或复活旧候选。
+   - 索引 Activity 统一通过准备页与确认页合同消费 `project.evidence_agent_index` 的有效租约（generation、owner、epoch），不再保留未投入生产的只读分页 RPC。Go 按策略操作者复核实时写权限，绑定精确来源、发布和代次；Agent 独立写路径只准备当前源及新 incarnation，稍后确认的必须是同一租约准备的向量。原文/向量不进入 Workflow 输入或历史。
+   - Go Worker 续期任务租约并等待一个有界 Temporal 页；工作流 ID 绑定 generation 和 epoch。Agent 用 Go 分配的 incarnation 幂等 upsert。准备时优先使用同源同模型的已结算回执，否则才由 Agent 购买向量。Go 始终从当前权威来源准备，不读旧 manifest。周期任务按来源与策略发现退役项，按固定集合与精确范围/UUID 删除；首次删除延迟 2 分钟，保留 tombstone 并低频复查迟写。物理删除不决定回源授权。
+3. Agent 向量写入成功后回传稳定 vector ID；Go 仅确认同一租约准备、尚未退役且仍匹配来源版本与模型的 incarnation；完成当前覆盖后才发布读指针。回退抬升代次并清空读指针，仅保留授权词法。
 4. Temporal 重放、重复派发和 Worker 重启不能重复扣费或丢失待提交向量；每个 Activity 输入/结果必须可由历史或持久暂存恢复，禁止使用进程内 `Map` 作为两步 Activity 间的唯一暂存。
 
 ---

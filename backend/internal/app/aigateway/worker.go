@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 	pg "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
@@ -17,20 +16,6 @@ import (
 
 // RegisterWorker reuses Go Execution leases for dispatch and evidence-only settlement.
 func (r *Runtime) RegisterWorker(handlers map[string]taskruntime.Handler) {
-	handlers[evidencepg.IndexTask] = r.IndexEvidence
-	handlers[evidencepg.DeleteVectorTask] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
-		id, err := uuid.Parse(job.BusinessID)
-		if err != nil || id == uuid.Nil {
-			return time.Time{}, domain.ErrInvalid
-		}
-		if r.Vectors == nil || r.Vectors.Delete(ctx, id) != nil {
-			if ctx.Err() != nil {
-				return time.Time{}, ctx.Err()
-			}
-			return time.Now().Add(time.Minute), nil
-		}
-		return time.Time{}, nil
-	}
 	handlers[pg.OnboardingKind] = r.onboard
 	handlers["ai.recover"] = func(ctx context.Context, job taskruntime.Job) (time.Time, error) {
 		id, err := uuid.Parse(job.BusinessID)

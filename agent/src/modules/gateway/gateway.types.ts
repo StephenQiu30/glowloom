@@ -31,7 +31,7 @@ export interface GatewayCandidateChannel {
   upstreamModelId: string;
   apiKey: string;
   credentialVersion: string;
-  pricingVersionId: string;
+  purchaseRevision: string;
   priority: number;
   quotaGroupId: string;
   maxConcurrency: number;
@@ -49,6 +49,9 @@ export interface GatewayDispatchPlan {
   embeddingDimensions?: number;
   maxInputTokens?: number;
   embeddingInstruction?: string;
+  projectAttemptId?: string;
+  projectState?: string;
+  settledEmbedding?: { vector: number[]; usage: GatewayNormalizedUsage };
 }
 
 export interface GatewayNormalizedUsage {
@@ -138,6 +141,7 @@ export interface ProjectEvidenceEmbeddingContext {
   purpose: 'document' | 'query';
   profile: string;
   sourceReference?: ProjectEvidenceSourceReference;
+  indexLease?: { generation: string; owner: string; epoch: number };
 }
 
 export interface GatewayEmbeddingInput {
@@ -185,7 +189,7 @@ export interface GatewayAttemptRecord {
   providerId: string;
   upstreamModelId: string;
   credentialVersion: string;
-  pricingVersionId: string;
+  purchaseRevision: string;
   status: GatewayAttemptStatus;
 }
 
@@ -204,13 +208,14 @@ export interface GatewayDispatchSettlementInput {
   freezeId: string;
   channelId: string;
   credentialVersion: string;
-  pricingVersionId: string;
+  purchaseRevision: string;
   providerRequestId?: string;
   status: GatewayAttemptStatus | 'failed_pre_send';
   finishReason?: string;
   errorCode?: string;
   usage: GatewayNormalizedUsage;
   rawUsage: Record<string, unknown>;
+  vector?: number[];
 }
 
 export interface GatewayProjectEmbeddingPlanInput {

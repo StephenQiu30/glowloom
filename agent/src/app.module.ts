@@ -56,8 +56,8 @@ export class AppModule {
           ...(options.cleanupProjectEvidence
             ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
             : {}),
-          ...(options.runShadowPage
-            ? { runShadowPage: options.runShadowPage }
+          ...(options.runIndexPage
+            ? { runIndexPage: options.runIndexPage }
             : {}),
         }),
       ],

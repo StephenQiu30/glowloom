@@ -11,15 +11,9 @@ import (
 
 // EmbeddingInput represents exactly one query or source passage.
 type EmbeddingInput struct {
-	Model         string `json:"model"`
-	Text          string `json:"text"`
-	Purpose       string `json:"purpose"`
-	Generation    string `json:"generation,omitempty"`
-	Profile       string `json:"profile,omitempty"`
-	SourceKind    string `json:"source_kind,omitempty"`
-	SourceID      string `json:"source_id,omitempty"`
-	SourcePart    int    `json:"source_part,omitempty"`
-	SourceVersion string `json:"source_version,omitempty"`
+	Model   string `json:"model"`
+	Text    string `json:"text"`
+	Purpose string `json:"purpose"`
 }
 
 func prepareEmbedding(c domain.Call, raw json.RawMessage) (domain.Call, error) {

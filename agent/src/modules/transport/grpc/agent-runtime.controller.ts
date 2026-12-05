@@ -32,7 +32,7 @@ import {
   type GetSubmissionRequest,
   type HealthResponse,
   type ProjectEvidenceIndexLease,
-  type ProjectEvidenceShadowPageResult,
+  type ProjectEvidenceIndexPageResult,
   type Identity as ProtoIdentity,
   type ListBuiltinSkillsRequest,
   type ListBuiltinSkillsResponse,
@@ -55,11 +55,11 @@ import type {
   RunEvent,
 } from '../../session/session.types.js';
 
-import type { RunProjectEvidenceShadowPage } from '../../orchestration/temporal/project-evidence-shadow.contracts.js';
+import type { RunProjectEvidenceIndexPage } from '../../orchestration/temporal/project-evidence-index.contracts.js';
 import type { ProjectEvidenceVectorScope } from '../../../infrastructure/milvus/project-evidence-milvus-index.service.js';
 
-export const PROJECT_EVIDENCE_SHADOW_RUNNER = Symbol(
-  'PROJECT_EVIDENCE_SHADOW_RUNNER',
+export const PROJECT_EVIDENCE_INDEX_RUNNER = Symbol(
+  'PROJECT_EVIDENCE_INDEX_RUNNER',
 );
 
 export const PROJECT_EVIDENCE_CLEANER = Symbol('PROJECT_EVIDENCE_CLEANER');
@@ -79,7 +79,7 @@ const cleanupSchema = z.object({
   vector_ids: z.array(z.uuid()).min(1).max(32),
 });
 
-const shadowLeaseSchema = z.object({
+const indexLeaseSchema = z.object({
   generation: z.uuid(),
   owner: z.string().trim().min(1).max(128),
   epoch: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -145,8 +145,8 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
     @Inject(AGENT_APPLICATION_TOKEN)
     private readonly service: AgentApplication,
     @Optional()
-    @Inject(PROJECT_EVIDENCE_SHADOW_RUNNER)
-    private readonly runShadowPage?: RunProjectEvidenceShadowPage,
+    @Inject(PROJECT_EVIDENCE_INDEX_RUNNER)
+    private readonly runIndexPage?: RunProjectEvidenceIndexPage,
     @Optional()
     @Inject(PROJECT_EVIDENCE_CLEANER)
     private readonly cleanupVectors?: CleanupProjectEvidence,
@@ -464,28 +464,33 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
   }
 
   @UseGuards(ServiceAuthGuard)
-  async runProjectEvidenceShadowPage(
+  async runProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
-  ): Promise<ProjectEvidenceShadowPageResult> {
-    const parsed = shadowLeaseSchema.safeParse(request);
+  ): Promise<ProjectEvidenceIndexPageResult> {
+    const parsed = indexLeaseSchema.safeParse(request);
     if (!parsed.success) {
       throw new RpcException({
         code: grpc.status.INVALID_ARGUMENT,
         message: 'INVALID_PROJECT_EVIDENCE_LEASE',
       });
     }
-    if (!this.runShadowPage) {
+    if (!this.runIndexPage) {
       throw new RpcException({
         code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_SHADOW_UNAVAILABLE',
+        message: 'PROJECT_EVIDENCE_INDEX_UNAVAILABLE',
       });
     }
     try {
-      return await this.runShadowPage(parsed.data);
+      const result = await this.runIndexPage(parsed.data);
+      return {
+        accepted: result.accepted,
+        stopped: result.stopped,
+        ...(result.keepPolling ? { keep_polling: true } : {}),
+      };
     } catch {
       throw new RpcException({
         code: grpc.status.UNAVAILABLE,
-        message: 'PROJECT_EVIDENCE_SHADOW_PAGE_INCOMPLETE',
+        message: 'PROJECT_EVIDENCE_INDEX_PAGE_INCOMPLETE',
       });
     }
   }

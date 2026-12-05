@@ -6,7 +6,6 @@ import (
 	"time"
 
 	canvas "github.com/StephenQiu30/glowloom-server/backend/internal/creation/canvas/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 	script "github.com/StephenQiu30/glowloom-server/backend/internal/creation/script/application"
 	workspacepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/workspace/adapter/postgres"
 	media "github.com/StephenQiu30/glowloom-server/backend/internal/media/application"
@@ -167,9 +166,6 @@ func NewBoundary(database *gorm.DB, model app.ModelCapability) *Boundary {
 
 // AtomicTool executes a business tool in the transaction that owns its receipt.
 func (b *Boundary) AtomicTool(ctx context.Context, name string, in domain.CallInput) (domain.CallReceipt, error) {
-	if name == evidence.SearchTool {
-		return b.searchEvidence(ctx, in)
-	}
 	if name == episodePlanTool {
 		return b.readEpisodePlan(ctx, in)
 	}

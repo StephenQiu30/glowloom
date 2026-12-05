@@ -4,16 +4,16 @@ import { describe, expect, it } from '@jest/globals';
 import { status } from '@grpc/grpc-js';
 import { Client, Connection } from '@temporalio/client';
 import { Worker } from '@temporalio/worker';
-import type { ProjectEvidenceShadowPage } from '../src/generated/proto/glowloom/agent/runtime.js';
+import type { ProjectEvidenceIndexPage } from '../src/generated/proto/glowloom/agent/runtime.js';
 import { connectTemporalRuns } from '../src/modules/orchestration/temporal/temporal-worker.runtime.js';
 import type { TemporalRunActivities } from '../src/modules/orchestration/temporal/session-workflow.contracts.js';
-import { projectEvidenceShadowActivities } from '../src/modules/rag/project-evidence-shadow-activity.service.js';
+import { projectEvidenceIndexActivities } from '../src/modules/rag/project-evidence-index-activity.service.js';
 import { workflowBundle } from './fixtures/workflow-bundle.js';
 
 const generation = randomUUID();
 const lease = { generation, epoch: 1, owner: randomUUID() };
 const vectorId = randomUUID();
-const page: ProjectEvidenceShadowPage = {
+const page: ProjectEvidenceIndexPage = {
   org_id: randomUUID(),
   project_id: randomUUID(),
   generation,
@@ -34,16 +34,81 @@ const page: ProjectEvidenceShadowPage = {
 };
 const milvusConfig = { origin: 'http://127.0.0.1:1' };
 
-describe('Agent project shadow activity', () => {
-  it('does not write or acknowledge a page when Go rejects the lease', async () => {
-    const activity = projectEvidenceShadowActivities(
+describe('Agent project evidence activity', () => {
+  it('passes a new source and its exact lease to the live writer, acknowledging only settled writes', async () => {
+    const source = page.vectors[0];
+    if (!source || !source.reference) throw new Error('missing fixture source');
+    let indexed = false;
+    let acknowledgements = 0;
+    const activity = projectEvidenceIndexActivities(
       {
-        async prepareProjectEvidenceShadowPage() {
+        async prepareProjectEvidenceIndexPage() {
+          return {
+            ...page,
+            identity: {
+              actor_id: randomUUID(),
+              scope_id: randomUUID(),
+              org_id: page.org_id,
+              project_id: page.project_id,
+            },
+            model_key: 'live-fixture',
+            keep_polling: true,
+            vectors: [
+              { ...source, values: [], text_to_embed: 'new live source' },
+            ],
+          };
+        },
+        async commitProjectEvidenceIndexPage(req) {
+          acknowledgements++;
+          expect(req).toEqual({ lease, vector_ids: [vectorId] });
+          return { accepted: 1, stopped: false };
+        },
+      },
+      {
+        async upsert() {
+          throw new Error(
+            'new source must go through the full Agent index writer',
+          );
+        },
+      },
+      milvusConfig,
+      () => new AbortController().signal,
+      () => ({
+        async indexPassages(input) {
+          expect(input.context.indexLease).toEqual(lease);
+          expect(input.passages).toEqual([
+            { vectorId, reference: source.reference, text: 'new live source' },
+          ]);
+          return [
+            {
+              vectorId,
+              indexed,
+              settlementStatus: indexed ? 'settled' : 'reconciliation_required',
+            },
+          ];
+        },
+      }),
+    );
+    await expect(activity.copyProjectEvidenceIndexPage(lease)).rejects.toThrow(
+      'page write failed',
+    );
+    expect(acknowledgements).toBe(0);
+    indexed = true;
+    await expect(activity.copyProjectEvidenceIndexPage(lease)).resolves.toEqual(
+      { accepted: 1, stopped: false, keepPolling: true },
+    );
+    expect(acknowledgements).toBe(1);
+  });
+
+  it('does not write or acknowledge a page when Go rejects the lease', async () => {
+    const activity = projectEvidenceIndexActivities(
+      {
+        async prepareProjectEvidenceIndexPage() {
           throw Object.assign(new Error('stale lease'), {
             code: status.PERMISSION_DENIED,
           });
         },
-        async commitProjectEvidenceShadowPage() {
+        async commitProjectEvidenceIndexPage() {
           throw new Error('must not acknowledge');
         },
       },
@@ -55,12 +120,12 @@ describe('Agent project shadow activity', () => {
       milvusConfig,
       () => new AbortController().signal,
     );
-    await expect(
-      activity.copyProjectEvidenceShadowPage(lease),
-    ).resolves.toEqual({
-      accepted: 0,
-      stopped: true,
-    });
+    await expect(activity.copyProjectEvidenceIndexPage(lease)).resolves.toEqual(
+      {
+        accepted: 0,
+        stopped: true,
+      },
+    );
   });
 });
 
@@ -86,7 +151,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
       };
       const connection = await Connection.connect({ address });
       const handle = new Client({ connection, namespace }).workflow.getHandle(
-        `project-evidence-shadow/${lease.generation}/${lease.epoch}/${lease.owner}`,
+        `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`,
       );
       const writes: string[][] = [];
       const enteredCommit = Promise.withResolvers<void>();
@@ -96,12 +161,12 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         Awaited<ReturnType<typeof connectTemporalRuns>> | undefined;
       const first = await connectTemporalRuns(config, workflowBundle);
       const activity = (fail: boolean) =>
-        projectEvidenceShadowActivities(
+        projectEvidenceIndexActivities(
           {
-            async prepareProjectEvidenceShadowPage() {
+            async prepareProjectEvidenceIndexPage() {
               return page;
             },
-            async commitProjectEvidenceShadowPage(req) {
+            async commitProjectEvidenceIndexPage(req) {
               if (fail) {
                 enteredCommit.resolve();
                 await releaseCommit.promise;
@@ -121,7 +186,7 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         );
       try {
         await first.startWorker(fixture, activity(true));
-        const result = first.runProjectEvidenceShadowPage(lease);
+        const result = first.runProjectEvidenceIndexPage(lease);
         void result.catch(() => undefined);
         const timeout = new AbortController();
         try {
@@ -143,10 +208,10 @@ const namespace = process.env.GLOWLOOM_TEST_TEMPORAL_NAMESPACE ?? 'default';
         replacement = await connectTemporalRuns(config, workflowBundle);
         await replacement.startWorker(fixture, activity(false));
         await expect(
-          replacement.runProjectEvidenceShadowPage(lease),
+          replacement.runProjectEvidenceIndexPage(lease),
         ).resolves.toEqual({ accepted: 1, stopped: false });
         await expect(
-          replacement.runProjectEvidenceShadowPage(lease),
+          replacement.runProjectEvidenceIndexPage(lease),
         ).resolves.toEqual({ accepted: 1, stopped: false });
         expect((await handle.describe()).runId).toBe(originalRun);
         expect(writes).toEqual([[vectorId], [vectorId]]);

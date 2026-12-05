@@ -7,8 +7,8 @@ import (
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 )
 
-// RunProjectEvidenceShadowPage waits for one Agent-owned Temporal activity page.
-func (c *RuntimeClient) RunProjectEvidenceShadowPage(ctx context.Context, lease *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceShadowPageResult, error) {
+// RunProjectEvidenceIndexPage waits for one Agent-owned Temporal activity page.
+func (c *RuntimeClient) RunProjectEvidenceIndexPage(ctx context.Context, lease *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceIndexPageResult, error) {
 	if c.grpc == nil {
 		return nil, errors.New("project evidence requires the Agent gRPC transport")
 	}
@@ -17,7 +17,7 @@ func (c *RuntimeClient) RunProjectEvidenceShadowPage(ctx context.Context, lease 
 		return nil, err
 	}
 	defer func() { _ = conn.Close() }()
-	return agentpb.NewAgentRuntimeClient(conn).RunProjectEvidenceShadowPage(c.grpc.outgoingContext(ctx), lease)
+	return agentpb.NewAgentRuntimeClient(conn).RunProjectEvidenceIndexPage(c.grpc.outgoingContext(ctx), lease)
 }
 
 // CleanupProjectEvidenceVectors requests a deletion from the fixed Agent collection.

@@ -15,11 +15,11 @@ import {
 } from './session-workflow.contracts.js';
 import type { KnowledgeIngestActivities } from './temporal.contracts.js';
 import {
-  projectEvidenceShadowWorkflowType,
-  type ProjectEvidenceShadowActivities,
-  type RunProjectEvidenceShadowPage,
-} from './project-evidence-shadow.contracts.js';
-import type { projectEvidenceShadowWorkflow } from './workflows/project-evidence-shadow.workflow.js';
+  projectEvidenceIndexWorkflowType,
+  type ProjectEvidenceIndexActivities,
+  type RunProjectEvidenceIndexPage,
+} from './project-evidence-index.contracts.js';
+import type { projectEvidenceIndexWorkflow } from './workflows/project-evidence-index.workflow.js';
 import type { creativeApprovalWorkflow } from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
@@ -125,14 +125,14 @@ export async function connectTemporalRuns(
     },
   };
 
-  const runProjectEvidenceShadowPage: RunProjectEvidenceShadowPage = async (
+  const runProjectEvidenceIndexPage: RunProjectEvidenceIndexPage = async (
     lease,
   ) => {
-    const workflowId = `project-evidence-shadow/${lease.generation}/${lease.epoch}/${lease.owner}`;
+    const workflowId = `project-evidence-index/${lease.generation}/${lease.epoch}/${lease.owner}`;
     try {
       const handle = await client.workflow.start<
-        typeof projectEvidenceShadowWorkflow
-      >(projectEvidenceShadowWorkflowType, {
+        typeof projectEvidenceIndexWorkflow
+      >(projectEvidenceIndexWorkflowType, {
         workflowId,
         taskQueue: config.taskQueue,
         workflowIdConflictPolicy: 'USE_EXISTING',
@@ -144,7 +144,7 @@ export async function connectTemporalRuns(
     } catch (error) {
       if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
       return client.workflow
-        .getHandle<typeof projectEvidenceShadowWorkflow>(workflowId)
+        .getHandle<typeof projectEvidenceIndexWorkflow>(workflowId)
         .result();
     }
   };
@@ -154,11 +154,11 @@ export async function connectTemporalRuns(
   let closing: Promise<void> | undefined;
   return {
     gateway,
-    runProjectEvidenceShadowPage,
+    runProjectEvidenceIndexPage,
     async startWorker(
       service: TemporalRunActivities,
       extraActivities?: Partial<
-        KnowledgeIngestActivities & ProjectEvidenceShadowActivities
+        KnowledgeIngestActivities & ProjectEvidenceIndexActivities
       >,
     ) {
       if (worker || closing)

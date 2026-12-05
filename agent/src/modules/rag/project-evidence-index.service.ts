@@ -1,3 +1,4 @@
+import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -49,6 +50,13 @@ const contextSchema = z.strictObject({
   modelReleaseId: z.uuid(),
   profile: z.string().min(1).max(128),
   modelKey: z.string().min(1).max(200),
+  indexLease: z
+    .strictObject({
+      generation: z.uuid(),
+      owner: z.string().min(1),
+      epoch: z.number().int().positive(),
+    })
+    .optional(),
 });
 
 function checkedContext(
@@ -72,6 +80,7 @@ function checkedContext(
     modelReleaseId: parsed.modelReleaseId,
     profile: parsed.profile,
     modelKey: parsed.modelKey,
+    ...(parsed.indexLease ? { indexLease: parsed.indexLease } : {}),
   };
 }
 
@@ -130,6 +139,9 @@ function projectEmbeddingContext(
     purpose,
     profile: context.profile,
     ...(sourceReference ? { sourceReference } : {}),
+    ...(context.indexLease && purpose === 'document'
+      ? { indexLease: context.indexLease }
+      : {}),
   };
 }
 
@@ -154,6 +166,7 @@ export class ProjectEvidenceIndexService {
     context: ProjectEvidenceIndexContext;
     requestId: string;
     passages: readonly ProjectEvidenceIndexPassage[];
+    timeoutMs?: number;
     signal?: AbortSignal;
   }): Promise<ProjectEvidenceIndexOutcome[]> {
     const context = checkedContext(input.context);
@@ -188,14 +201,14 @@ export class ProjectEvidenceIndexService {
 
     const scope = vectorScope(context);
     const outcomes: ProjectEvidenceIndexOutcome[] = [];
-    for (const [index, passage] of passages.entries()) {
+    for (const passage of passages) {
       const idempotencyKey = stableDocumentIdempotencyKey(
         context,
         passage.reference,
       );
       const embedding = await this.embeddings.embed({
         identity: context.identity,
-        requestId: `${input.requestId}/document/${index}`,
+        requestId: runIdentifier(passage.vectorId, 'project-evidence:document'),
         idempotencyKey,
         modelKey: context.modelKey,
         text: passage.text,
@@ -205,6 +218,9 @@ export class ProjectEvidenceIndexService {
           passage.reference,
         ),
         ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.timeoutMs !== undefined
+          ? { timeoutMs: input.timeoutMs }
+          : {}),
       });
       if (embedding.settlementStatus !== 'settled') {
         outcomes.push({

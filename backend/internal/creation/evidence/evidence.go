@@ -39,13 +39,12 @@ func EmbeddingKinds() []string {
 
 // Query searches published sources or locates an exact object by stable ID.
 type Query struct {
-	Text        string     `json:"query"`
-	EpisodeID   *uuid.UUID `json:"episode_id,omitempty"`
-	AfterPart   int        `json:"after_part,omitempty"`
-	ShotID      *uuid.UUID `json:"shot_id,omitempty"`
-	Kinds       []string   `json:"kinds,omitempty"`
-	Limit       int        `json:"limit,omitempty"`
-	LexicalOnly bool       `json:"lexical_only,omitempty"`
+	Text      string     `json:"query"`
+	EpisodeID *uuid.UUID `json:"episode_id,omitempty"`
+	AfterPart int        `json:"after_part,omitempty"`
+	ShotID    *uuid.UUID `json:"shot_id,omitempty"`
+	Kinds     []string   `json:"kinds,omitempty"`
+	Limit     int        `json:"limit,omitempty"`
 } // @name ProjectEvidenceQuery
 
 // Normalize bounds retrieval work before accessing the project corpus.
@@ -88,9 +87,6 @@ func (q Query) ListsEpisodePassages() bool {
 
 // AllowsEmbedding reports whether a normalized query can use an external embedding.
 func (q Query) AllowsEmbedding() bool {
-	if q.LexicalOnly {
-		return false
-	}
 	if _, err := uuid.Parse(q.Text); q.EpisodeID != nil || q.ShotID != nil || err == nil {
 		return false
 	}
@@ -138,6 +134,7 @@ type Item struct {
 
 // Result distinguishes an empty search, ambiguous names and an outdated locator.
 type Result struct {
+	SemanticEligible   bool   `json:"semantic_eligible,omitempty"`
 	RetrievalMode      string `json:"retrieval_mode,omitempty"`
 	NextAfterPart      int    `json:"next_after_part,omitempty"`
 	Exact              bool   `json:"-"` // An exact title, alias or business locator needs no semantic lookup.

@@ -45,8 +45,9 @@ import { SkillRegistry } from './modules/skill/skill-definition.loader.js';
 import { connectTemporalRuns } from './modules/orchestration/temporal/temporal-worker.runtime.js';
 import { HttpClientService } from './infrastructure/http/http-client.service.js';
 import { ProjectEvidenceMilvusIndexService } from './infrastructure/milvus/project-evidence-milvus-index.service.js';
-import type { RunProjectEvidenceShadowPage } from './modules/orchestration/temporal/project-evidence-shadow.contracts.js';
-import { projectEvidenceShadowActivities } from './modules/rag/project-evidence-shadow-activity.service.js';
+import type { RunProjectEvidenceIndexPage } from './modules/orchestration/temporal/project-evidence-index.contracts.js';
+import { projectEvidenceIndexActivities } from './modules/rag/project-evidence-index-activity.service.js';
+import { ProjectEvidenceIndexService } from './modules/rag/project-evidence-index.service.js';
 import type { CleanupProjectEvidence } from './modules/transport/grpc/agent-runtime.controller.js';
 
 export function resolveRuntimeProtoPath(): string {
@@ -93,7 +94,7 @@ export async function startAgentHybridServer(options: {
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
   rag?: RagModuleOptions;
-  runShadowPage?: RunProjectEvidenceShadowPage;
+  runIndexPage?: RunProjectEvidenceIndexPage;
   cleanupProjectEvidence?: CleanupProjectEvidence;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
@@ -110,9 +111,7 @@ export async function startAgentHybridServer(options: {
       ...(options.cleanupProjectEvidence
         ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
         : {}),
-      ...(options.runShadowPage
-        ? { runShadowPage: options.runShadowPage }
-        : {}),
+      ...(options.runIndexPage ? { runIndexPage: options.runIndexPage } : {}),
     }),
     new FastifyAdapter({ logger: false }),
     { logger: false },
@@ -265,6 +264,7 @@ export async function bootstrapAgentProcess(
       chunkTimeoutMs: config.chunkTimeoutMs,
     });
 
+    let liveProjectIndex: ProjectEvidenceIndexService | undefined;
     const projectMilvus = config.milvus
       ? {
           adapter: new ProjectEvidenceMilvusIndexService(
@@ -273,16 +273,18 @@ export async function bootstrapAgentProcess(
           config: config.milvus,
         }
       : undefined;
-    const shadowActivities =
+    const indexActivities =
       businessGrpc && projectMilvus
-        ? projectEvidenceShadowActivities(
+        ? projectEvidenceIndexActivities(
             businessGrpc,
             projectMilvus.adapter,
             projectMilvus.config,
+            undefined,
+            () => liveProjectIndex,
           )
         : undefined;
     if (temporal) {
-      const worker = await temporal.startWorker(service, shadowActivities);
+      const worker = await temporal.startWorker(service, indexActivities);
       void worker.done.catch((error: unknown) => {
         logger.error(
           { err: error instanceof Error ? error.message : String(error) },
@@ -329,7 +331,7 @@ export async function bootstrapAgentProcess(
                   upstreamModelId: item.upstream_model_id,
                   apiKey: item.api_key,
                   credentialVersion: item.credential_version,
-                  pricingVersionId: item.pricing_version_id,
+                  purchaseRevision: item.purchase_revision,
                   priority: item.priority,
                   quotaGroupId: item.quota_group_id,
                   maxConcurrency: item.max_concurrency,
@@ -368,11 +370,34 @@ export async function bootstrapAgentProcess(
                         },
                       }
                     : {}),
+                  ...(req.projectEvidence.indexLease
+                    ? { index_lease: req.projectEvidence.indexLease }
+                    : {}),
                   text: req.text,
                 });
               return {
                 modelReleaseId: resp.model_release_id,
                 freezeId: resp.freeze_id,
+                projectState: resp.project_state ?? '',
+                ...(resp.project_attempt_id
+                  ? { projectAttemptId: resp.project_attempt_id }
+                  : {}),
+                ...(resp.settled_vector?.length && resp.settled_usage
+                  ? {
+                      settledEmbedding: {
+                        vector: resp.settled_vector,
+                        usage: {
+                          inputTokens: resp.settled_usage.input_tokens,
+                          totalTokens: resp.settled_usage.total_tokens,
+                          cachedInputTokens: 0,
+                          cacheWriteTokens: 0,
+                          outputTokens: 0,
+                          reasoningTokens: 0,
+                          source: 'provider_usage' as const,
+                        },
+                      },
+                    }
+                  : {}),
                 ...(resp.deadline_ms > 0
                   ? { deadlineMs: resp.deadline_ms }
                   : {}),
@@ -394,7 +419,7 @@ export async function bootstrapAgentProcess(
                   upstreamModelId: item.upstream_model_id,
                   apiKey: item.api_key,
                   credentialVersion: item.credential_version,
-                  pricingVersionId: item.pricing_version_id,
+                  purchaseRevision: item.purchase_revision,
                   priority: item.priority,
                   quotaGroupId: item.quota_group_id,
                   maxConcurrency: item.max_concurrency,
@@ -420,7 +445,8 @@ export async function bootstrapAgentProcess(
                 freeze_id: req.freezeId,
                 channel_id: req.channelId,
                 credential_version: req.credentialVersion,
-                pricing_version_id: req.pricingVersionId,
+                purchase_revision: req.purchaseRevision,
+                vector: req.vector ?? [],
                 provider_request_id: req.providerRequestId ?? '',
                 status: req.status,
                 finish_reason: req.finishReason ?? '',
@@ -462,7 +488,7 @@ export async function bootstrapAgentProcess(
                 freeze_id: req.freezeId,
                 channel_id: req.channelId,
                 credential_version: req.credentialVersion,
-                pricing_version_id: req.pricingVersionId,
+                purchase_revision: req.purchaseRevision,
                 provider_request_id: req.providerRequestId ?? '',
                 status: req.status,
                 finish_reason: req.finishReason ?? '',
@@ -502,8 +528,8 @@ export async function bootstrapAgentProcess(
               projectMilvus.adapter.delete(projectMilvus.config, scope, ids),
           }
         : {}),
-      ...(temporal && shadowActivities
-        ? { runShadowPage: temporal.runProjectEvidenceShadowPage }
+      ...(temporal && indexActivities
+        ? { runIndexPage: temporal.runProjectEvidenceIndexPage }
         : {}),
       serviceToken: config.serviceToken,
       httpHost: config.httpHost,
@@ -525,6 +551,8 @@ export async function bootstrapAgentProcess(
         ...(config.milvus ? { milvus: config.milvus } : {}),
       },
       configureApplication: (nestApp) => {
+        if (indexActivities)
+          liveProjectIndex = nestApp.get(ProjectEvidenceIndexService);
         if (!service || !businessGrpc) return;
         const session = service;
         const business = businessGrpc;
@@ -562,7 +590,6 @@ export async function bootstrapAgentProcess(
               },
             });
             if (
-              !result.ready ||
               !result.agent_index_ready ||
               !result.generation ||
               !result.model_release_id ||

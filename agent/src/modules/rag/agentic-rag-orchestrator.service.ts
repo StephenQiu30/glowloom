@@ -1,3 +1,4 @@
+import { runIdentifier } from '../../infrastructure/go-business/run-identity.types.js';
 import { createHash } from 'node:crypto';
 import { Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
@@ -42,6 +43,7 @@ const evidenceCandidateSchema = z.object({
 const projectEvidenceToolResultSchema = z.object({
   status: z.enum(['ok', 'ambiguous', 'no_match', 'unavailable', 'changed']),
   retrieval_mode: z.string().optional(),
+  semantic_eligible: z.boolean().optional(),
   next_after_part: z.number().int().optional(),
   script_index_pending: z.boolean().optional(),
   items: z.array(evidenceCandidateSchema).default([]),
@@ -117,31 +119,6 @@ function isExecutableTool(value: unknown): value is ExecutableMcpTool {
     'execute' in value &&
     typeof (value as { execute?: unknown }).execute === 'function'
   );
-}
-
-/** Keeps direct Pi search calls lexical after Agent vector retrieval takes ownership. */
-export function forceLexicalProjectEvidenceSearch(
-  tools: Record<string, unknown>,
-): Record<string, unknown> {
-  const result = { ...tools };
-  for (const name of [
-    'glowloom_search_project_evidence',
-    'search_project_evidence',
-  ]) {
-    const raw = result[name];
-    if (!isExecutableTool(raw)) continue;
-    result[name] = {
-      ...raw,
-      execute(
-        input: unknown,
-        context?: { toolCallId?: string; abortSignal?: AbortSignal },
-      ) {
-        const args = z.record(z.string(), z.unknown()).parse(input);
-        return raw.execute({ ...args, lexical_only: true }, context);
-      },
-    };
-  }
-  return result;
 }
 
 /**
@@ -300,14 +277,20 @@ export class AgenticRagOrchestratorService {
         limit: perQueryLimit,
         ...(request.episodeId ? { episode_id: request.episodeId } : {}),
         ...(request.kinds?.length ? { kinds: request.kinds } : {}),
-        ...(request.projectEvidenceIndex ? { lexical_only: true } : {}),
       };
-      const vectorSearch =
-        projectIndex && this.projectIndex
-          ? this.projectIndex
+      const result = await gateway.search(searchInput, request.signal);
+      const vectorResult =
+        projectIndex &&
+        this.projectIndex &&
+        result.semantic_eligible === true &&
+        (result.status === 'ok' || result.status === 'no_match')
+          ? await this.projectIndex
               .search({
                 context: projectIndex.context,
-                requestId: `${projectIndex.requestId}/query/${idx}`,
+                requestId: runIdentifier(
+                  projectIndex.requestId,
+                  `query:${idx}`,
+                ),
                 idempotencyKey: `project-rag/query/${createHash('sha256')
                   .update(
                     JSON.stringify([
@@ -326,14 +309,10 @@ export class AgenticRagOrchestratorService {
                 semanticUnavailable = true;
                 return undefined;
               })
-          : Promise.resolve(undefined);
-      if (projectIndex && !this.projectIndex) {
+          : undefined;
+      if (projectIndex && result.semantic_eligible && !this.projectIndex) {
         semanticUnavailable = true;
       }
-      const [result, vectorResult] = await Promise.all([
-        gateway.search(searchInput, request.signal),
-        vectorSearch,
-      ]);
       this.recordSearchObservation(evidenceTracker, result);
       searchedQueries.push(query);
 

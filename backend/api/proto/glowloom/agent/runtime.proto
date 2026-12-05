@@ -24,7 +24,7 @@ service AgentRuntime {
   rpc ApplyDecision(ApplyDecisionRequest) returns (DecisionPayloadResponse);
   rpc StreamRunEvents(StreamRunEventsRequest) returns (stream RunEventFrame);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
-  rpc RunProjectEvidenceShadowPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceShadowPageResult);
+  rpc RunProjectEvidenceIndexPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceIndexPageResult);
   rpc CleanupProjectEvidenceVectors(CleanupProjectEvidenceVectorsRequest) returns (CleanupProjectEvidenceVectorsResponse);
 }
 
@@ -48,9 +48,8 @@ service AgentBusiness {
   // Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent.
   rpc GetProjectEvidenceIndexContext(ProjectEvidenceIndexContextRequest) returns (ProjectEvidenceIndexContextResponse);
   rpc ValidateProjectEvidenceCandidates(ValidateProjectEvidenceCandidatesRequest) returns (ValidateProjectEvidenceCandidatesResponse);
-  rpc ReadProjectEvidenceIndexBatch(ReadProjectEvidenceIndexBatchRequest) returns (ReadProjectEvidenceIndexBatchResponse);
-  rpc PrepareProjectEvidenceShadowPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceShadowPage);
-  rpc CommitProjectEvidenceShadowPage(CommitProjectEvidenceShadowPageRequest) returns (ProjectEvidenceShadowPageResult);
+  rpc PrepareProjectEvidenceIndexPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceIndexPage);
+  rpc CommitProjectEvidenceIndexPage(CommitProjectEvidenceIndexPageRequest) returns (ProjectEvidenceIndexPageResult);
   rpc ResolveProjectEvidenceEmbeddingPlan(ProjectEvidenceEmbeddingPlanRequest) returns (ResolveDispatchPlanResponse);
   rpc SettleProjectEvidenceEmbedding(ProjectEvidenceEmbeddingSettleRequest) returns (SettleDispatchResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
@@ -448,7 +447,8 @@ message GatewayCandidateChannel {
   string upstream_model_id = 5;
   string api_key = 6;
   string credential_version = 7;
-  string pricing_version_id = 8;
+  reserved 8;
+  reserved "pricing_version_id";
   int32 priority = 9;
   string quota_group_id = 10;
   int32 max_concurrency = 11;
@@ -456,6 +456,8 @@ message GatewayCandidateChannel {
   map<string, string> extra_headers = 13;
   bool allow_private_network = 14;
   bool supports_streaming = 15;
+  // Decimal int64; paired with channel_id. Strings preserve precision in JS.
+  string purchase_revision = 16;
 }
 
 message ResolveDispatchPlanRequest {
@@ -478,6 +480,11 @@ message ResolveDispatchPlanResponse {
   int32 embedding_dimensions = 5;
   int64 max_input_tokens = 6;
   string embedding_instruction = 7;
+  // Project calls replay an original state or a settled vector, never a second send grant.
+  string project_attempt_id = 8;
+  string project_state = 9;
+  repeated float settled_vector = 10;
+  GatewayNormalizedUsage settled_usage = 11;
 }
 
 message ProjectEvidenceIndexContextRequest {
@@ -485,13 +492,14 @@ message ProjectEvidenceIndexContextRequest {
 }
 
 message ProjectEvidenceIndexContextResponse {
-  bool ready = 1;
+  reserved 1;
+  reserved "ready";
   string generation = 2;
   string model_release_id = 3;
   string model_key = 4;
   string profile = 5;
   int32 embedding_dimensions = 6;
-  // Go sets this only after Agent backfill and per-project reader canary are active.
+  // Go sets this only after confirming coverage of the current Agent generation.
   bool agent_index_ready = 7;
 }
 
@@ -541,62 +549,35 @@ message ProjectEvidenceIndexLease {
   int64 epoch = 3;
 }
 
-message ProjectEvidenceShadowVector {
+message ProjectEvidenceIndexVector {
   string vector_id = 1;
   ProjectEvidenceReference reference = 2;
   repeated float values = 3;
+  optional string text_to_embed = 4;
 }
 
-// Only already-settled vectors, never source text or supplier credentials.
-message ProjectEvidenceShadowPage {
+// Source text is present only for an approved live page requiring a purchase.
+message ProjectEvidenceIndexPage {
   string org_id = 1;
   string project_id = 2;
   string generation = 3;
   string model_release_id = 4;
   string profile = 5;
-  repeated ProjectEvidenceShadowVector vectors = 6;
+  repeated ProjectEvidenceIndexVector vectors = 6;
+  Identity identity = 7;
+  optional string model_key = 8;
+  optional bool keep_polling = 9;
 }
 
-message CommitProjectEvidenceShadowPageRequest {
+message CommitProjectEvidenceIndexPageRequest {
   ProjectEvidenceIndexLease lease = 1;
   repeated string vector_ids = 2;
 }
 
-message ProjectEvidenceShadowPageResult {
+message ProjectEvidenceIndexPageResult {
   int32 accepted = 1;
   bool stopped = 2;
-}
-
-message ProjectEvidenceBatchCursor {
-  string kind = 1;
-  string id = 2;
-  int32 part = 3;
-}
-
-// The caller presents the current Agent-index lease. Go loads the project,
-// operator and release from its own task reference and evidence policy.
-message ReadProjectEvidenceIndexBatchRequest {
-  string generation = 1;
-  string owner = 2;
-  int64 epoch = 3;
-  int32 page_size = 4;
-  ProjectEvidenceBatchCursor after = 5;
-}
-
-message ProjectEvidenceIndexPassage {
-  ProjectEvidenceReference reference = 1;
-  string text = 2;
-}
-
-message ReadProjectEvidenceIndexBatchResponse {
-  Identity identity = 1;
-  string generation = 2;
-  string model_release_id = 3;
-  string profile = 4;
-  repeated ProjectEvidenceIndexPassage passages = 5;
-  // A pagination cursor is not a write receipt or an activation decision.
-  ProjectEvidenceBatchCursor next_after = 6;
-  string model_key = 7;
+  optional bool keep_polling = 3;
 }
 
 // A single text input is deliberate: Go prices each source passage/query independently.
@@ -611,6 +592,7 @@ message ProjectEvidenceEmbeddingPlanRequest {
   string profile = 8;
   ProjectEvidenceReference source_reference = 9;
   string text = 10;
+  ProjectEvidenceIndexLease index_lease = 11;
 }
 
 message GatewayNormalizedUsage {
@@ -630,13 +612,15 @@ message SettleDispatchRequest {
   string freeze_id = 4;
   string channel_id = 5;
   string credential_version = 6;
-  string pricing_version_id = 7;
+  reserved 7;
+  reserved "pricing_version_id";
   string provider_request_id = 8;
   string status = 9;
   string finish_reason = 10;
   string error_code = 11;
   GatewayNormalizedUsage usage = 12;
   bytes raw_usage_json = 13;
+  string purchase_revision = 14;
 }
 
 // Project settlement additionally validates the Go-owned project, actor and request origin.
@@ -647,13 +631,16 @@ message ProjectEvidenceEmbeddingSettleRequest {
   string freeze_id = 4;
   string channel_id = 5;
   string credential_version = 6;
-  string pricing_version_id = 7;
+  reserved 7;
+  reserved "pricing_version_id";
   string provider_request_id = 8;
   string status = 9;
   string finish_reason = 10;
   string error_code = 11;
   GatewayNormalizedUsage usage = 12;
   bytes raw_usage_json = 13;
+  string purchase_revision = 14;
+  repeated float vector = 15;
 }
 
 message SettleDispatchResponse {

@@ -4,6 +4,9 @@ import { HttpClientService } from '../http/http-client.service.js';
 import type { AgentMilvusConfig } from './milvus-client.service.js';
 import { PROJECT_EVIDENCE_COLLECTION } from './milvus-collections.contracts.js';
 
+// Preserve the project COSINE profile's lower bound before Go authorization.
+const minProjectEvidenceScore = 0.4;
+
 export interface ProjectEvidenceVectorScope {
   orgId: string;
   projectId: string;
@@ -185,6 +188,8 @@ export class ProjectEvidenceMilvusIndexService {
       body: {
         collectionName: PROJECT_EVIDENCE_COLLECTION,
         data: [queryVector],
+        annsField: 'vector',
+        consistencyLevel: 'Strong',
         limit: Math.max(1, Math.min(50, Math.trunc(limit))),
         filter: scopeFilter(scope),
         outputFields: [
@@ -208,6 +213,7 @@ export class ProjectEvidenceMilvusIndexService {
 
     const hits: ProjectEvidenceVectorHit[] = [];
     for (const item of response.data) {
+      if (item.distance < minProjectEvidenceScore) continue;
       const entity = item as Record<string, unknown>;
       if (
         entity.org_id !== scope.orgId ||

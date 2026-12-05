@@ -15,7 +15,7 @@ import {
 
 export { stageDagWorkflow } from './stage-dag.workflow.js';
 export { knowledgeIngestWorkflow } from './knowledge-ingest.workflow.js';
-export { projectEvidenceShadowWorkflow } from './project-evidence-shadow.workflow.js';
+export { projectEvidenceIndexWorkflow } from './project-evidence-index.workflow.js';
 
 const decisionRecorded = defineSignal<[string]>(decisionSignalName);
 const store = proxyActivities<

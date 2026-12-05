@@ -278,7 +278,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       cleanupProjectEvidence: async (scope, ids) => {
         cleanupCalls.push({ projectId: scope.projectId, ids });
       },
-      runShadowPage: async (lease) => ({
+      runIndexPage: async (lease) => ({
         accepted: lease.epoch,
         stopped: false,
       }),
@@ -341,11 +341,11 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     }
   });
 
-  it('relays a shadow lease only through authenticated gRPC and preserves its epoch', async () => {
+  it('relays a index lease only through authenticated gRPC and preserves its epoch', async () => {
     const client = loadRuntimeClient(
       hybridServer.grpcAddress,
     ) as unknown as grpc.Client & {
-      RunProjectEvidenceShadowPage(
+      RunProjectEvidenceIndexPage(
         input: { generation: string; owner: string; epoch: string },
         metadata: grpc.Metadata,
         callback: grpc.requestCallback<{ accepted: number; stopped?: boolean }>,
@@ -353,7 +353,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     };
     const invoke = (metadata: grpc.Metadata, epoch = '42') =>
       new Promise((resolve, reject) => {
-        client.RunProjectEvidenceShadowPage(
+        client.RunProjectEvidenceIndexPage(
           {
             generation: '11111111-1111-4111-8111-111111111111',
             owner: 'fixture-worker',

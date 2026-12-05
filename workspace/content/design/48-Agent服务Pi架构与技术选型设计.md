@@ -81,9 +81,9 @@
 | 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
 | 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
 | Skill 体系 | `resources/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
-| 知识库与 Milvus | Go 保有项目来源/版本/ACL/预算/索引代次与原文回源权威；Agent 拥有项目 Embedding、Milvus 向量索引/检索及 Agentic RAG 运行时 | 放弃 Go 直接执行项目 Embedding/向量检索与 Agent 直连 Go DB：Go 仍在结果返回前按当前 ACL/版本回源复核；Milvus 只存向量与稳定来源标识 | 影子对照达到 Plan43 门槛后切换并退役 Go Milvus runtime；切换前旧索引仅作回退 |
+| 知识库与 Milvus | Go 保有项目来源/版本/ACL/预算/索引代次与原文回源权威；Agent 拥有项目 Embedding、Milvus 向量索引/检索及 Agentic RAG 运行时 | 放弃 Go 直接执行项目 Embedding/向量检索与 Agent 直连 Go DB：Go 仍在结果返回前按当前 ACL/版本回源复核；Milvus 只存向量与稳定来源标识 | 仓库仅保留 Agent 向量运行时；索引不可用时仅 Go 授权词法回退。存量环境切换仍独立验收 |
 
-> **迁移历史说明（2026-12-05）**：本决策定向修订 2026-12-03 确认的 Go-only Milvus 运行时职责，但不改变 Go 项目证据、实时 ACL 与钱包权威。过渡期保留 Go 旧索引作为回退；旧写入/删除路径仅在 Agent 影子、回填和切换验收通过后退役，见[Plan43 的项目 RAG 迁移项](../plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)。
+> **迁移历史说明（2026-12-05）**：本决策定向修订 2026-12-03 确认的 Go-only Milvus 运行时职责，但不改变 Go 项目证据、实时 ACL 与钱包权威。影子执行仅作为历史阶段；代码直接退役旧 Go 路径，实际部署和旧存储退役须单独核对，见[Plan43 的项目 RAG 迁移项](../plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)。
 
 ## 4. 详细设计
 

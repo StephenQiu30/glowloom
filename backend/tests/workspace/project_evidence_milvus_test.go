@@ -15,8 +15,7 @@ import (
 	gateway "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 )
 
-// provisionLegacyEvidenceCollection may only target a disposable test instance.
-func provisionLegacyEvidenceCollection(ctx context.Context, t *testing.T, rawOrigin string) {
+func provisionEvidenceCollection(ctx context.Context, t *testing.T, rawOrigin string) {
 	t.Helper()
 	origin, err := url.Parse(rawOrigin)
 	require.NoError(t, err)
@@ -49,7 +48,7 @@ func provisionLegacyEvidenceCollection(ctx context.Context, t *testing.T, rawOri
 		return result.Data
 	}
 
-	const collection = "project_evidence"
+	const collection, field = "agent_project_evidence", "vector"
 	target := map[string]string{"collectionName": collection}
 	var status struct {
 		Has *bool `json:"has"`
@@ -62,17 +61,18 @@ func provisionLegacyEvidenceCollection(ctx context.Context, t *testing.T, rawOri
 		}
 		id := varchar("id", "36")
 		id["isPrimary"] = true
+		fields := []map[string]any{
+			id, varchar("org_id", "36"), varchar("project_id", "36"), varchar("generation", "36"),
+			varchar("release_id", "36"), varchar("profile", "128"), varchar("kind", "48"),
+			{"fieldName": field, "dataType": "FloatVector", "elementTypeParams": map[string]string{"dim": strconv.Itoa(gateway.EmbeddingDimensions)}},
+		}
+		fields = append(fields, varchar("source_id", "36"), varchar("source_version", "64"), map[string]any{"fieldName": "part", "dataType": "Int64"})
 		post("create", map[string]any{
 			"collectionName": collection,
 			"schema": map[string]any{
-				"autoId": false, "enableDynamicField": false,
-				"fields": []map[string]any{
-					id, varchar("org_id", "36"), varchar("project_id", "36"), varchar("generation", "36"),
-					varchar("release_id", "36"), varchar("profile", "128"), varchar("kind", "48"),
-					{"fieldName": "embedding", "dataType": "FloatVector", "elementTypeParams": map[string]string{"dim": strconv.Itoa(gateway.EmbeddingDimensions)}},
-				},
+				"autoId": false, "enableDynamicField": false, "fields": fields,
 			},
-			"indexParams": []map[string]string{{"fieldName": "embedding", "indexName": "evidence_cosine", "metricType": "COSINE", "indexType": "FLAT"}},
+			"indexParams": []map[string]string{{"fieldName": field, "indexName": "evidence_cosine", "metricType": "COSINE", "indexType": "FLAT"}},
 			"params":      map[string]string{"consistencyLevel": "Strong"},
 		})
 	}

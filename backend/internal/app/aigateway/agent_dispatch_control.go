@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -22,6 +24,7 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
+	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 // DispatchControlPlane exposes Go-owned model catalog, credential unsealing,
@@ -147,10 +150,6 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.
 		}
 		scopeID = parsed
 	}
-	var dispatchID uuid.UUID
-	if raw := strings.TrimSpace(req.GetDispatchId()); raw != "" {
-		dispatchID, _ = uuid.Parse(raw)
-	}
 	var attemptID uuid.UUID
 	if raw := strings.TrimSpace(req.GetAttemptId()); raw != "" {
 		attemptID, _ = uuid.Parse(raw)
@@ -178,7 +177,6 @@ func (d *DispatchControlPlane) SettleDispatch(ctx context.Context, req *agentpb.
 	store := pg.New(d.runtime.DB, identity.Principal{}, nil)
 	res, err := store.SettleAgentDispatch(ctx, pg.AgentDispatchSettleInput{
 		Scope:             scopeID,
-		DispatchID:        dispatchID,
 		AttemptID:         attemptID,
 		FreezeID:          freezeID,
 		ChannelID:         channelID,
@@ -257,7 +255,7 @@ func (d *DispatchControlPlane) GetProjectEvidenceIndexContext(ctx context.Contex
 			return domain.ErrUnavailable
 		}
 		out = &agentpb.ProjectEvidenceIndexContextResponse{
-			Ready: true, AgentIndexReady: false, Generation: policy.Generation.String(), ModelReleaseId: model.ID.String(),
+			AgentIndexReady: true, Generation: policy.Generation.String(), ModelReleaseId: model.ID.String(),
 			ModelKey: model.Name, Profile: policy.ActiveProfile, EmbeddingDimensions: int32(domain.EmbeddingDimensions),
 		}
 		return nil
@@ -321,7 +319,13 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 	}
 
 	var source evidence.Reference
+	var job taskruntime.Job
 	if purpose == "document" {
+		lease, leaseGeneration, err := indexLease(req.GetIndexLease())
+		if err != nil || leaseGeneration != generation {
+			return nil, status.Error(codes.InvalidArgument, "document embedding requires a matching index lease")
+		}
+		job = lease
 		raw := req.GetSourceReference()
 		if raw == nil || raw.GetKind() == "" || raw.GetPart() < 1 || len(raw.GetVersion()) != 64 {
 			return nil, status.Error(codes.InvalidArgument, "document embedding requires a pinned source reference")
@@ -331,7 +335,7 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 			return nil, parseErr
 		}
 		source = evidence.Reference{Kind: raw.GetKind(), ID: sourceID, Part: int(raw.GetPart()), Version: raw.GetVersion()}
-	} else if req.GetSourceReference() != nil {
+	} else if req.GetSourceReference() != nil || req.GetIndexLease() != nil {
 		return nil, status.Error(codes.InvalidArgument, "query embedding cannot include a document source reference")
 	}
 
@@ -378,18 +382,16 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 		return nil, mapGatewayGRPCError(err)
 	}
 
-	input := application.EmbeddingInput{
-		Model: model.Name, Text: text, Purpose: purpose,
-		Generation: generation.String(), Profile: profile,
-	}
+	input := application.EmbeddingInput{Model: model.Name, Text: text, Purpose: purpose}
+	key := strings.TrimSpace(req.GetIdempotencyKey())
 	if purpose == "document" {
-		input.SourceKind, input.SourceID, input.SourcePart, input.SourceVersion = source.Kind, source.ID.String(), source.Part, source.Version
+		key = documentEmbeddingKey(policy, source.Version)
 	}
 	rawInput, err := json.Marshal(input)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "project embedding input encoding failed")
 	}
-	call, err := application.Prepare(model, actorID, scopeID, projectID, policy.BudgetID, strings.TrimSpace(req.GetIdempotencyKey()), domain.EmbeddingOrigin, rawInput)
+	call, err := application.Prepare(model, actorID, scopeID, projectID, policy.BudgetID, key, domain.EmbeddingOrigin, rawInput)
 	if err != nil {
 		return nil, mapGatewayGRPCError(err)
 	}
@@ -397,6 +399,12 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 	authorize := func(ctx context.Context, tx *gorm.DB, principal identity.Principal, scope, project uuid.UUID, admin bool) error {
 		if admin || principal.ID != actorID || principal.OrgID != orgID || principal.ScopeID != scopeID || scope != scopeID || project != projectID {
 			return domain.ErrForbidden
+		}
+		if purpose == "document" {
+			bound, err := authorizeAgentIndexLease(ctx, tx, job, generation)
+			if err != nil || bound.ProjectID != projectID || bound.ActorID != actorID {
+				return domain.ErrForbidden
+			}
 		}
 		access, err := scopewire.ProvideWorkerProjectContentAccess(tx).Authorize(ctx, principal, project, purpose == "document")
 		if err != nil {
@@ -426,12 +434,18 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 			if passage.Text != text {
 				return domain.ErrConflict
 			}
+			if err := evidencepg.CheckPreparedAgentPassage(tx, live, source, job.Epoch); err != nil {
+				if errors.Is(err, evidencepg.ErrStale) {
+					return domain.ErrConflict
+				}
+				return err
+			}
 		} else if !live.QueryReady() || live.ActiveReleaseID == nil || *live.ActiveReleaseID != releaseID {
 			return domain.ErrForbidden
 		}
 		return nil
 	}
-	store := pg.New(d.runtime.DB, actor, authorize).WithRunLimit(func(ctx context.Context, tx *gorm.DB, id uuid.UUID) (int64, error) {
+	store := pg.New(d.runtime.DB, actor, authorize).WithRunLimit(func(_ context.Context, tx *gorm.DB, id uuid.UUID) (int64, error) {
 		if id != policy.BudgetID {
 			return 0, domain.ErrBudget
 		}
@@ -444,34 +458,43 @@ func (d *DispatchControlPlane) ResolveProjectEvidenceEmbeddingPlan(ctx context.C
 		}
 		return live.LimitCredits, nil
 	})
-	plan, err := store.ResolveAgentDispatchPlan(ctx, pg.AgentDispatchPlanInput{
-		Actor: actorID, Scope: scopeID, Project: projectID, Run: policy.BudgetID, DispatchID: dispatchID,
-		IdempotencyKey: call.Key, InputHash: call.Hash, ModelKey: model.Name, Capability: "embedding", PreparedCall: &call,
-	})
+	grant, err := store.Admit(ctx, call)
 	if err != nil {
 		return nil, mapGatewayGRPCError(err)
 	}
-
-	candidates := make([]*agentpb.GatewayCandidateChannel, 0, len(plan.Candidates))
-	for _, candidate := range plan.Candidates {
-		apiKey, openErr := unsealRouteAPIKey(d.runtime.Keys, candidate.Route)
-		if openErr != nil {
-			continue
-		}
-		candidates = append(candidates, buildGatewayCandidateProto(candidate.Route, apiKey, candidate.Concurrency, candidate.RequestsPerMin, false))
-	}
-	if len(candidates) == 0 {
-		return nil, status.Error(codes.Unavailable, "no decryptable active embedding channels available")
-	}
-	return &agentpb.ResolveDispatchPlanResponse{
-		ModelReleaseId:       plan.Model.ID.String(),
-		FreezeId:             plan.FreezeID.String(),
-		Candidates:           candidates,
-		DeadlineMs:           plan.DeadlineMS,
-		EmbeddingDimensions:  int32(domain.EmbeddingDimensions),
-		MaxInputTokens:       plan.Model.MaxInput,
+	out := &agentpb.ResolveDispatchPlanResponse{
+		ModelReleaseId: model.ID.String(), FreezeId: grant.Record.ID.String(), ProjectState: grant.Record.State,
+		EmbeddingDimensions: int32(domain.EmbeddingDimensions), MaxInputTokens: model.MaxInput,
 		EmbeddingInstruction: projectEvidenceEmbeddingInstruction(purpose),
-	}, nil
+	}
+	if !grant.Send {
+		if grant.Record.State == "received" {
+			grant.Record, err = store.Settle(ctx, grant.Record.ID)
+			if err != nil {
+				return nil, mapGatewayGRPCError(err)
+			}
+			out.ProjectState = grant.Record.State
+		}
+		if grant.Record.State == "settled" && grant.Record.Receipt != nil {
+			out.SettledVector, err = domain.EmbeddingVector(grant.Record.Receipt.Body)
+			if err != nil {
+				return nil, mapGatewayGRPCError(domain.ErrUnknown)
+			}
+			out.SettledUsage = &agentpb.GatewayNormalizedUsage{InputTokens: grant.Record.Receipt.Usage.Input, TotalTokens: grant.Record.Receipt.Usage.Input, Source: "provider_usage"}
+		}
+		return out, nil
+	}
+	apiKey, err := unsealRouteAPIKey(d.runtime.Keys, grant.Route)
+	if err != nil {
+		if _, releaseErr := store.ReleaseNotSent(ctx, grant, nil); releaseErr != nil {
+			return nil, mapGatewayGRPCError(releaseErr)
+		}
+		return nil, mapGatewayGRPCError(domain.ErrUnavailable)
+	}
+	out.ProjectAttemptId = grant.Attempt.String()
+	out.Candidates = []*agentpb.GatewayCandidateChannel{buildGatewayCandidateProto(grant.Route, apiKey, 0, 0, false)}
+	out.DeadlineMs = time.Until(grant.Call.Deadline).Milliseconds()
+	return out, nil
 }
 
 // SettleProjectEvidenceEmbedding verifies the frozen request's actor/project/origin
@@ -509,38 +532,81 @@ func (d *DispatchControlPlane) SettleProjectEvidenceEmbedding(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	dispatchID, err := parse(req.GetDispatchId(), "dispatch_id", false)
+	dispatchID, err := parse(req.GetDispatchId(), "dispatch_id", true)
+	if err != nil || dispatchID != freezeID {
+		return nil, status.Error(codes.InvalidArgument, "project dispatch must match the original freeze")
+	}
+	attemptID, err := parse(req.GetAttemptId(), "attempt_id", true)
 	if err != nil {
 		return nil, err
-	}
-	attemptID, err := parse(req.GetAttemptId(), "attempt_id", false)
-	if err != nil {
-		return nil, err
-	}
-	channelID, err := parse(req.GetChannelId(), "channel_id", false)
-	if err != nil {
-		return nil, err
-	}
-	var usage domain.Usage
-	usageSource := "missing"
-	if value := req.GetUsage(); value != nil {
-		usage = domain.Usage{Input: value.GetInputTokens(), CacheRead: value.GetCachedInputTokens(), CacheWrite: value.GetCacheWriteTokens(), Output: value.GetOutputTokens(), Reasoning: value.GetReasoningTokens()}
-		if source := strings.TrimSpace(value.GetSource()); source != "" {
-			usageSource = source
-		}
 	}
 	store := pg.New(d.runtime.DB, identity.Principal{}, nil)
-	result, err := store.SettleAgentDispatch(ctx, pg.AgentDispatchSettleInput{
-		Scope: scopeID, Actor: actorID, Project: projectID, Origin: domain.EmbeddingOrigin,
-		DispatchID: dispatchID, AttemptID: attemptID, FreezeID: freezeID, ChannelID: channelID,
-		ProviderRequestID: strings.TrimSpace(req.GetProviderRequestId()), Status: strings.TrimSpace(req.GetStatus()),
-		FinishReason: strings.TrimSpace(req.GetFinishReason()), ErrorCode: strings.TrimSpace(req.GetErrorCode()),
-		UsageSource: usageSource, Usage: usage, RawUsageJSON: req.GetRawUsageJson(),
-	})
+	grant, err := store.ProjectEmbeddingAttempt(ctx, actorID, scopeID, projectID, freezeID, attemptID)
 	if err != nil {
 		return nil, mapGatewayGRPCError(err)
 	}
-	return &agentpb.SettleDispatchResponse{SettlementStatus: result.SettlementStatus, ReceiptId: result.ReceiptID.String()}, nil
+	if req.GetChannelId() != grant.Route.ID.String() || req.GetPurchaseRevision() != strconv.FormatInt(grant.Route.PurchaseVersion, 10) ||
+		req.GetCredentialVersion() != fmt.Sprintf("%s:%s", grant.Route.Credential, grant.Route.KeyID) {
+		return nil, mapGatewayGRPCError(domain.ErrConflict)
+	}
+	state := grant.Record.State
+	switch req.GetStatus() {
+	case "failed_pre_send":
+		if state == "sending" {
+			released, err := store.ReleaseNotSent(ctx, grant, application.ErrNotSent)
+			if err != nil {
+				return nil, mapGatewayGRPCError(err)
+			}
+			state = released.State
+		}
+		if state != "released" {
+			return nil, mapGatewayGRPCError(domain.ErrConflict)
+		}
+	case "succeeded":
+		usage := req.GetUsage()
+		lookupID := strings.TrimSpace(req.GetProviderRequestId())
+		if usage.GetSource() != "provider_usage" || usage.GetInputTokens() < 1 || usage.GetInputTokens() > grant.Call.Model.MaxInput ||
+			usage.GetInputTokens() != usage.GetTotalTokens() || usage.GetCachedInputTokens() != 0 || usage.GetCacheWriteTokens() != 0 ||
+			usage.GetOutputTokens() != 0 || usage.GetReasoningTokens() != 0 || len(lookupID) == 0 || len(lookupID) > 256 {
+			if err := store.Unknown(ctx, freezeID, attemptID); err != nil {
+				return nil, mapGatewayGRPCError(err)
+			}
+			return &agentpb.SettleDispatchResponse{SettlementStatus: "reconciliation_required", ReceiptId: freezeID.String()}, nil
+		}
+		body, err := json.Marshal(req.GetVector())
+		if err != nil {
+			return nil, mapGatewayGRPCError(domain.ErrInvalid)
+		}
+		if _, err := domain.EmbeddingVector(body); err != nil {
+			return nil, mapGatewayGRPCError(err)
+		}
+		meter := domain.Usage{Input: usage.GetInputTokens()}
+		price, err := grant.Route.Purchase.Cost(meter)
+		if err != nil {
+			return nil, mapGatewayGRPCError(err)
+		}
+		if err := store.SaveReceipt(ctx, freezeID, attemptID, domain.Receipt{Body: body, Usage: meter, UpstreamID: lookupID, PurchaseMicros: price}); err != nil {
+			return nil, mapGatewayGRPCError(err)
+		}
+		record, err := store.Settle(ctx, freezeID)
+		if err != nil {
+			return nil, mapGatewayGRPCError(err)
+		}
+		state = record.State
+	case "unknown", "cancelled":
+		if state == "sending" {
+			if err := store.Unknown(ctx, freezeID, attemptID); err != nil {
+				return nil, mapGatewayGRPCError(err)
+			}
+			state = "unknown"
+		}
+	default:
+		return nil, mapGatewayGRPCError(domain.ErrInvalid)
+	}
+	if state != "released" && state != "settled" {
+		state = "reconciliation_required"
+	}
+	return &agentpb.SettleDispatchResponse{SettlementStatus: state, ReceiptId: freezeID.String()}, nil
 }
 
 func projectEvidenceEmbeddingInstruction(purpose string) string {
@@ -576,7 +642,7 @@ func buildGatewayCandidateProto(route domain.Route, apiKey string, concurrency, 
 		UpstreamModelId:     route.UpstreamModel,
 		ApiKey:              apiKey,
 		CredentialVersion:   fmt.Sprintf("%s:%s", route.Credential.String(), route.KeyID),
-		PricingVersionId:    fmt.Sprintf("%s:v%d", route.ID.String(), route.PurchaseVersion),
+		PurchaseRevision:    strconv.FormatInt(route.PurchaseVersion, 10),
 		Priority:            int32(route.Priority),
 		QuotaGroupId:        route.Group,
 		MaxConcurrency:      concurrency,

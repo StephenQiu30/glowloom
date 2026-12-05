@@ -28,7 +28,6 @@ import {
 import {
   AgenticRagOrchestratorService,
   createMcpProjectEvidenceGateway,
-  forceLexicalProjectEvidenceSearch,
 } from '../rag/agentic-rag-orchestrator.service.js';
 import type {
   ProjectEvidenceIndexContext,
@@ -1322,10 +1321,7 @@ export class SessionService implements AgentApplication {
         !selectionRequired &&
         input.manifest.project_evidence === undefined,
       );
-      const ragTools = projectRagEnabled
-        ? forceLexicalProjectEvidenceSearch(scopedTools)
-        : scopedTools;
-      const rawTools = wrapMcpToolsetWithHarness(ragTools, {
+      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
         observeResult: (name, result) => evidence.observe(name, result),
         runId,
         ...(domain

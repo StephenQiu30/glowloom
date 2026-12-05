@@ -12,10 +12,10 @@ import {
 import {
   AgentRuntimeController,
   PROJECT_EVIDENCE_CLEANER,
-  PROJECT_EVIDENCE_SHADOW_RUNNER,
+  PROJECT_EVIDENCE_INDEX_RUNNER,
   type CleanupProjectEvidence,
 } from './grpc/agent-runtime.controller.js';
-import type { RunProjectEvidenceShadowPage } from '../orchestration/temporal/project-evidence-shadow.contracts.js';
+import type { RunProjectEvidenceIndexPage } from '../orchestration/temporal/project-evidence-index.contracts.js';
 import { AiGatewayController } from './grpc/ai-gateway.controller.js';
 import {
   HealthController,
@@ -27,7 +27,7 @@ export interface TransportModuleOptions {
   serviceToken: string;
   healthState: HealthDrainState;
   gateway?: GatewayModuleOptions;
-  runShadowPage?: RunProjectEvidenceShadowPage;
+  runIndexPage?: RunProjectEvidenceIndexPage;
   cleanupProjectEvidence?: CleanupProjectEvidence;
   gatewayModule?: DynamicModule;
 }
@@ -54,11 +54,11 @@ export class TransportModule {
               },
             ]
           : []),
-        ...(options.runShadowPage
+        ...(options.runIndexPage
           ? [
               {
-                provide: PROJECT_EVIDENCE_SHADOW_RUNNER,
-                useValue: options.runShadowPage,
+                provide: PROJECT_EVIDENCE_INDEX_RUNNER,
+                useValue: options.runIndexPage,
               },
             ]
           : []),

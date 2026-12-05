@@ -41,12 +41,6 @@ function readUsageBucket(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
     return value;
   }
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    const tokens = (value as Record<string, unknown>).tokens;
-    if (typeof tokens === 'number' && Number.isInteger(tokens) && tokens >= 0) {
-      return tokens;
-    }
-  }
   return undefined;
 }
 
@@ -284,7 +278,8 @@ export class ProviderFactoryService {
           },
         );
         const body = await response.text();
-        if (!response.ok) throw new ProviderHttpError(response.status);
+        if (response.status !== 200)
+          throw new ProviderHttpError(response.status);
         if (body.length > 128 * 1024) {
           throw new Error('Ark embedding response exceeded the size limit');
         }

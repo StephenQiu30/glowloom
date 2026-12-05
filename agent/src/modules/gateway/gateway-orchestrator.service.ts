@@ -718,7 +718,16 @@ export class GatewayOrchestratorService {
       modelKey: input.modelKey,
       values: input.values,
       ...(input.projectEvidence
-        ? { projectEvidence: input.projectEvidence }
+        ? {
+            project: [
+              input.identity.projectId,
+              input.identity.actorId,
+              input.projectEvidence.modelReleaseId,
+              input.projectEvidence.profile,
+              input.projectEvidence.purpose,
+              input.projectEvidence.sourceReference,
+            ],
+          }
         : {}),
     });
     const dispatch = await this.claimDispatch(
@@ -756,12 +765,62 @@ export class GatewayOrchestratorService {
         : {}),
     });
 
+    if (input.projectEvidence && plan.settledEmbedding) {
+      return {
+        dispatchId: plan.freezeId,
+        attemptId: plan.projectAttemptId ?? '',
+        embeddings: [plan.settledEmbedding.vector],
+        usage: plan.settledEmbedding.usage,
+        settlementStatus: 'settled',
+      };
+    }
+    if (input.projectEvidence && !plan.projectAttemptId) {
+      const saved = await this.repository?.readProjectEmbeddingOutcome(
+        dispatch.id,
+        plan.freezeId,
+      );
+      if (!saved || !this.businessBridge?.settleProjectEvidenceEmbedding) {
+        throw new AgentError(
+          'no_healthy_channel',
+          'No replayable project embedding outcome',
+          503,
+        );
+      }
+      const settled = await this.businessBridge.settleProjectEvidenceEmbedding({
+        ...saved,
+        identity: input.identity,
+        freezeId: plan.freezeId,
+        dispatchId: plan.freezeId,
+        rawUsage: {},
+        status: 'succeeded',
+      });
+      await this.repository?.updateSettlementStatus(
+        dispatch.id,
+        settled.settlementStatus,
+      );
+      return {
+        dispatchId: plan.freezeId,
+        attemptId: saved.attemptId,
+        providerRequestId: saved.providerRequestId,
+        embeddings: [saved.vector],
+        usage: saved.usage,
+        settlementStatus: settled.settlementStatus,
+      };
+    }
+
     const deadlineMs = input.timeoutMs ?? plan.deadlineMs ?? 60_000;
-    const lease = await this.routeSelector.acquireRoute(
-      plan.candidates,
-      new Set(),
-      deadlineMs,
-    );
+    // Go already holds quota for the single frozen project route; do not
+    // pick a second route or reserve an independent Agent quota slot.
+    const frozenCandidate = plan.candidates[0];
+    const lease = input.projectEvidence
+      ? plan.candidates.length === 1 && frozenCandidate
+        ? { candidate: frozenCandidate, release: async () => {} }
+        : undefined
+      : await this.routeSelector.acquireRoute(
+          plan.candidates,
+          new Set(),
+          deadlineMs,
+        );
     if (!lease) {
       throw new AgentError(
         'no_healthy_channel',
@@ -771,7 +830,18 @@ export class GatewayOrchestratorService {
     }
 
     const candidate = lease.candidate;
-    const attemptId = await this.prepareAttempt(dispatch.id, 1, candidate);
+    const attemptId = await this.prepareAttempt(
+      dispatch.id,
+      1,
+      candidate,
+      plan.projectAttemptId,
+    ).catch(async (error: unknown) => {
+      await lease.release();
+      throw error;
+    });
+    let enteredProvider = false;
+    let knownOutcome = false;
+    let claimLost = false;
 
     try {
       const model = this.providerFactory.createEmbeddingModel({
@@ -787,7 +857,19 @@ export class GatewayOrchestratorService {
           ? { embeddingInstruction: plan.embeddingInstruction }
           : {}),
       });
-      await this.markDispatched(attemptId);
+      if (input.projectEvidence && this.repository) {
+        if (!(await this.repository.markAttemptDispatched(attemptId))) {
+          claimLost = true; // Do not finalize a send owned by another execution.
+          throw new AgentError(
+            'no_healthy_channel',
+            'Project embedding attempt no longer sendable',
+            503,
+          );
+        }
+      } else {
+        await this.markDispatched(attemptId);
+      }
+      enteredProvider = true;
       const result = await embedMany({
         model,
         values: [...input.values],
@@ -814,7 +896,11 @@ export class GatewayOrchestratorService {
       const settlementRawUsage = providerUsage
         ? { ...rawRecord, providerUsage }
         : rawRecord;
+      knownOutcome = true;
       const settlementStatus = await this.settleAndFinalize({
+        ...(input.projectEvidence && result.embeddings[0]
+          ? { embeddingVector: result.embeddings[0] }
+          : {}),
         identity: input.identity,
         dispatchId: dispatch.id,
         attemptId,
@@ -840,7 +926,11 @@ export class GatewayOrchestratorService {
         settlementStatus,
       };
     } catch (error: unknown) {
+      if (claimLost || (input.projectEvidence && knownOutcome)) throw error;
       const failure = classifyFailure(error);
+      const provenPreSendFailure = input.projectEvidence
+        ? !enteredProvider || isPreSendNetworkError(error)
+        : failure.definitelyPreSend;
       await this.routeSelector.recordFailure(
         candidate,
         failure.category,
@@ -852,17 +942,17 @@ export class GatewayOrchestratorService {
         attemptId,
         freezeId: plan.freezeId,
         candidate,
-        attemptStatus: failure.definitelyPreSend ? 'failed' : 'unknown',
-        dispatchStatus: failure.definitelyPreSend ? 'failed' : 'unknown',
+        attemptStatus: provenPreSendFailure ? 'failed' : 'unknown',
+        dispatchStatus: provenPreSendFailure ? 'failed' : 'unknown',
         errorCode: failure.errorCode,
         usage: this.usageNormalizer.missingUsage(),
         rawUsage: {},
         terminalDispatch: true,
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
         ...(input.projectEvidence ? { projectEvidence: true } : {}),
-        provenPreSendFailure: failure.definitelyPreSend,
+        provenPreSendFailure,
       });
-      if (failure.definitelyPreSend) {
+      if (provenPreSendFailure) {
         throw new AgentError(
           'provider_pre_send_failed',
           `Upstream embedding pre-send failure (${failure.errorCode})`,
@@ -948,14 +1038,18 @@ export class GatewayOrchestratorService {
         409,
       );
     }
-    if (!plan || plan.candidates.length === 0) {
+    if (
+      !plan ||
+      (plan.candidates.length === 0 &&
+        !(input.projectEvidence && plan.projectState))
+    ) {
       throw new AgentError(
         'no_healthy_channel',
         `No dispatch plan candidates resolved for ${input.modelKey}`,
         503,
       );
     }
-    if (this.repository) {
+    if (this.repository && (!input.projectEvidence || plan.projectAttemptId)) {
       await this.repository.attachDispatchPlan(input.dispatchId, {
         modelReleaseId: plan.modelReleaseId,
         freezeId: plan.freezeId,
@@ -968,14 +1062,16 @@ export class GatewayOrchestratorService {
     dispatchId: string,
     attemptNo: number,
     candidate: GatewayCandidateChannel,
+    attemptId?: string,
   ): Promise<string> {
     if (!this.repository) {
-      return randomUUID();
+      return attemptId ?? randomUUID();
     }
     const attempt = await this.repository.createPreparedAttempt({
       dispatchId,
       attemptNo,
       candidate,
+      ...(attemptId ? { attemptId } : {}),
     });
     return attempt.id;
   }
@@ -1001,6 +1097,7 @@ export class GatewayOrchestratorService {
     rawUsage: Record<string, unknown>;
     terminalDispatch: boolean;
     projectEvidence?: boolean;
+    embeddingVector?: number[];
     skipBridgeSettlement?: boolean;
     provenPreSendFailure?: boolean;
   }): Promise<GatewaySettlementStatus> {
@@ -1025,6 +1122,9 @@ export class GatewayOrchestratorService {
         ...(input.finishReason ? { finishReason: input.finishReason } : {}),
         rawUsage: input.rawUsage,
         normalizedUsage: input.usage,
+        ...(input.embeddingVector
+          ? { embeddingVector: input.embeddingVector }
+          : {}),
         ...(input.errorCode ? { errorCode: input.errorCode } : {}),
         terminalDispatch: input.terminalDispatch,
       });
@@ -1043,7 +1143,7 @@ export class GatewayOrchestratorService {
           freezeId: input.freezeId,
           channelId: input.candidate.channelId,
           credentialVersion: input.candidate.credentialVersion,
-          pricingVersionId: input.candidate.pricingVersionId,
+          purchaseRevision: input.candidate.purchaseRevision,
           ...(input.providerRequestId
             ? { providerRequestId: input.providerRequestId }
             : {}),
@@ -1056,9 +1156,12 @@ export class GatewayOrchestratorService {
           rawUsage: input.rawUsage,
         };
         const settled = input.projectEvidence
-          ? await this.businessBridge.settleProjectEvidenceEmbedding?.(
-              settlementInput,
-            )
+          ? await this.businessBridge.settleProjectEvidenceEmbedding?.({
+              ...settlementInput,
+              ...(input.embeddingVector
+                ? { vector: input.embeddingVector }
+                : {}),
+            })
           : await this.businessBridge.settleDispatch(settlementInput);
         if (!settled) {
           throw new Error('Project embedding settlement bridge unavailable');

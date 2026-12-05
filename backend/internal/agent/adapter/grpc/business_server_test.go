@@ -123,13 +123,9 @@ func (s *stubDispatchControl) SettleDispatch(_ context.Context, req *agentpb.Set
 
 func (*stubDispatchControl) GetProjectEvidenceIndexContext(_ context.Context, _ *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error) {
 	return &agentpb.ProjectEvidenceIndexContextResponse{
-		Ready: true, Generation: uuid.NewString(), ModelReleaseId: uuid.NewString(),
+		AgentIndexReady: true, Generation: uuid.NewString(), ModelReleaseId: uuid.NewString(),
 		ModelKey: "embedding-model", Profile: "fixture-profile", EmbeddingDimensions: 2,
 	}, nil
-}
-
-func (*stubDispatchControl) ReadProjectEvidenceIndexBatch(_ context.Context, req *agentpb.ReadProjectEvidenceIndexBatchRequest) (*agentpb.ReadProjectEvidenceIndexBatchResponse, error) {
-	return &agentpb.ReadProjectEvidenceIndexBatchResponse{Generation: req.GetGeneration()}, nil
 }
 
 func (s *stubDispatchControl) ResolveProjectEvidenceEmbeddingPlan(_ context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
@@ -159,7 +155,7 @@ func TestBusinessServerDispatchControlPlane(t *testing.T) {
 				UpstreamModelId:   "gpt-4o",
 				ApiKey:            "sk-test-secret",
 				CredentialVersion: "cred-1:key-1",
-				PricingVersionId:  "route-1:v1",
+				PurchaseRevision:  "9007199254740993",
 				Priority:          1,
 				QuotaGroupId:      "openai-default",
 				MaxConcurrency:    10,
@@ -248,38 +244,31 @@ func TestBusinessServerDispatchControlPlane(t *testing.T) {
 		Identity: projectPlanRequest.Identity,
 	})
 	require.NoError(t, err)
-	require.True(t, indexContext.GetReady())
+	require.True(t, indexContext.GetAgentIndexReady())
 	require.Equal(t, "fixture-profile", indexContext.GetProfile())
 
-	batchRequest := &agentpb.ReadProjectEvidenceIndexBatchRequest{
-		Generation: indexContext.GetGeneration(), Owner: "fixture-worker", Epoch: 1,
-	}
-	_, err = client.ReadProjectEvidenceIndexBatch(t.Context(), batchRequest)
+	lease := &agentpb.ProjectEvidenceIndexLease{Generation: indexContext.GetGeneration(), Owner: "fixture-worker", Epoch: 1}
+	_, err = client.PrepareProjectEvidenceIndexPage(t.Context(), lease)
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
-	batch, err := client.ReadProjectEvidenceIndexBatch(ctx, batchRequest)
-	require.NoError(t, err)
-	require.Equal(t, batchRequest.GetGeneration(), batch.GetGeneration())
-
-	lease := &agentpb.ProjectEvidenceIndexLease{Generation: batchRequest.GetGeneration(), Owner: batchRequest.GetOwner(), Epoch: batchRequest.GetEpoch()}
-	page, err := client.PrepareProjectEvidenceShadowPage(ctx, lease)
+	page, err := client.PrepareProjectEvidenceIndexPage(ctx, lease)
 	require.NoError(t, err)
 	require.Len(t, page.GetVectors(), 1)
 	require.Equal(t, []float32{0.25, 0.5}, page.GetVectors()[0].GetValues())
-	ack := &agentpb.CommitProjectEvidenceShadowPageRequest{Lease: lease, VectorIds: []string{page.GetVectors()[0].GetVectorId()}}
-	_, err = client.CommitProjectEvidenceShadowPage(t.Context(), ack)
+	ack := &agentpb.CommitProjectEvidenceIndexPageRequest{Lease: lease, VectorIds: []string{page.GetVectors()[0].GetVectorId()}}
+	_, err = client.CommitProjectEvidenceIndexPage(t.Context(), ack)
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
-	receipt, err := client.CommitProjectEvidenceShadowPage(ctx, ack)
+	receipt, err := client.CommitProjectEvidenceIndexPage(ctx, ack)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, receipt.GetAccepted())
 }
 
-func (*stubDispatchControl) PrepareProjectEvidenceShadowPage(_ context.Context, req *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceShadowPage, error) {
-	return &agentpb.ProjectEvidenceShadowPage{Generation: req.GetGeneration(), Vectors: []*agentpb.ProjectEvidenceShadowVector{
+func (*stubDispatchControl) PrepareProjectEvidenceIndexPage(_ context.Context, req *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceIndexPage, error) {
+	return &agentpb.ProjectEvidenceIndexPage{Generation: req.GetGeneration(), Vectors: []*agentpb.ProjectEvidenceIndexVector{
 		{VectorId: uuid.NewString(), Values: []float32{0.25, 0.5}},
 	}}, nil
 }
-func (*stubDispatchControl) CommitProjectEvidenceShadowPage(_ context.Context, req *agentpb.CommitProjectEvidenceShadowPageRequest) (*agentpb.ProjectEvidenceShadowPageResult, error) {
-	return &agentpb.ProjectEvidenceShadowPageResult{Accepted: int32(len(req.GetVectorIds()))}, nil
+func (*stubDispatchControl) CommitProjectEvidenceIndexPage(_ context.Context, req *agentpb.CommitProjectEvidenceIndexPageRequest) (*agentpb.ProjectEvidenceIndexPageResult, error) {
+	return &agentpb.ProjectEvidenceIndexPageResult{Accepted: int32(len(req.GetVectorIds()))}, nil
 }
 
 func (*stubDispatchControl) ValidateProjectEvidenceCandidates(context.Context, *agentpb.ValidateProjectEvidenceCandidatesRequest) (*agentpb.ValidateProjectEvidenceCandidatesResponse, error) {

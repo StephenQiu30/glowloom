@@ -239,7 +239,8 @@ model GatewayAttempt {
   providerId        String          @map("provider_id")
   upstreamModelId   String          @map("upstream_model_id")
   credentialVersion String          @map("credential_version")
-  pricingVersionId  String          @map("pricing_version_id") @db.Uuid
+  purchaseRevision  BigInt          @map("purchase_revision")
+  embeddingVector   Json?           @map("embedding_vector")
   status            String          @default("prepared")
   providerRequestId String?         @map("provider_request_id")
   finishReason      String?         @map("finish_reason")

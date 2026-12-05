@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -13,7 +12,6 @@ import (
 	evidencepg "github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
-	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
 
 // ConfigureEvidence is an offline operator command; the service role cannot publish policy.
@@ -75,9 +73,9 @@ func configureEvidence(ctx context.Context, db *gorm.DB, project, actor uuid.UUI
 		if over {
 			return errors.New("embedding allowance is below committed credits")
 		}
-		if err := taskruntime.EnqueueReference(ctx, tx, evidencepg.IndexTask, policy.Generation.String(), time.Now(), project); err != nil {
-			return err
+		if policy.IndexWriter == evidencepg.WriterLexical {
+			return nil // Re-enabling policy does not silently undo a rollback.
 		}
-		return tx.Exec(`UPDATE infra.task_work SET failed_at=NULL,failures=0,next_run_at=clock_timestamp() WHERE kind=? AND business_id=? AND failed_at IS NOT NULL`, evidencepg.IndexTask, policy.Generation.String()).Error
+		return enqueueAgentEvidence(ctx, tx, policy)
 	})
 }

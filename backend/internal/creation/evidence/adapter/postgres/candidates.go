@@ -7,16 +7,25 @@ import (
 	"github.com/StephenQiu30/glowloom-server/backend/internal/creation/evidence"
 )
 
+// AgentCandidate pins an acknowledged incarnation and its current source.
+type AgentCandidate struct {
+	VectorID uuid.UUID
+	Kind     string
+	ID       uuid.UUID
+	Part     int
+	Version  string
+}
+
 // ValidateAgentCandidates joins acknowledged vector IDs back to exact current sources.
 // Its caller must first authorize the project and lock its live policy.
-func ValidateAgentCandidates(tx *gorm.DB, p Policy, ids []uuid.UUID, kinds []string) ([]ShadowVector, error) {
+func ValidateAgentCandidates(tx *gorm.DB, p Policy, ids []uuid.UUID, kinds []string) ([]AgentCandidate, error) {
 	if !p.QueryReady() || len(ids) == 0 {
 		return nil, nil
 	}
 	if len(kinds) == 0 {
 		kinds = evidence.EmbeddingKinds()
 	}
-	var rows []ShadowVector
+	var rows []AgentCandidate
 	err := tx.Raw(`SELECT v.vector_id,v.kind,v.id,v.part,v.version
 	  FROM workspace.agent_evidence_vector_manifest v
 	  JOIN workspace.current_project_evidence e ON `+currentJoin+`
@@ -26,11 +35,11 @@ func ValidateAgentCandidates(tx *gorm.DB, p Policy, ids []uuid.UUID, kinds []str
 	if err != nil {
 		return nil, err
 	}
-	byID := make(map[uuid.UUID]ShadowVector, len(rows))
+	byID := make(map[uuid.UUID]AgentCandidate, len(rows))
 	for _, row := range rows {
 		byID[row.VectorID] = row
 	}
-	ordered := make([]ShadowVector, 0, len(rows))
+	ordered := make([]AgentCandidate, 0, len(rows))
 	for _, id := range ids {
 		if row, ok := byID[id]; ok {
 			ordered = append(ordered, row)

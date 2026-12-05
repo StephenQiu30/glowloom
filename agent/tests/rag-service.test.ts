@@ -251,13 +251,14 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const vectorId = '00000000-0000-4000-8000-000000000203';
       const staleVectorId = '00000000-0000-4000-8000-000000000204';
       const vectorChecks: string[][] = [];
-      const lexicalOnlyFlags: boolean[] = [];
+      let semanticEligible = true;
       const gateway: ProjectEvidenceGateway = {
         search: jest.fn<ProjectEvidenceGateway['search']>(async (input) => {
-          lexicalOnlyFlags.push(input.lexical_only ?? false);
+          expect(input).not.toHaveProperty('lexical_only');
           return {
             status: 'ok',
             retrieval_mode: 'lexical',
+            semantic_eligible: semanticEligible,
             items: [lexicalItem],
           };
         }),
@@ -270,6 +271,7 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       const projectIndex = {
         search: jest.fn<ProjectEvidenceIndexService['search']>(
           async (input) => {
+            expect(input.requestId).toMatch(/^[a-f0-9-]{36}$/);
             vectorQueries.push(input.query);
             return {
               hits: [
@@ -304,40 +306,42 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         projectIndex,
       );
 
-      const result = await orchestrator.retrieve(gateway, {
-        question: '戒指刻字被谁看见？',
-        maxSubQueries: 1,
-        projectEvidenceIndex: {
-          async validateCandidates({ vectorIds }) {
-            vectorChecks.push([...vectorIds]);
-            return [
-              {
-                vectorId,
-                kind: vectorItem.kind,
-                id: vectorItem.id,
-                part: vectorItem.part,
-                version: vectorItem.version,
-              },
-            ];
-          },
-          context: {
-            identity: {
-              actorId: '00000000-0000-4000-8000-000000000301',
-              orgId: '00000000-0000-4000-8000-000000000302',
-              scopeId: '00000000-0000-4000-8000-000000000303',
-              projectId: '00000000-0000-4000-8000-000000000304',
+      const request: Parameters<AgenticRagOrchestratorService['retrieve']>[1] =
+        {
+          question: '戒指刻字被谁看见？',
+          maxSubQueries: 1,
+          projectEvidenceIndex: {
+            async validateCandidates({ vectorIds }) {
+              vectorChecks.push([...vectorIds]);
+              return [
+                {
+                  vectorId,
+                  kind: vectorItem.kind,
+                  id: vectorItem.id,
+                  part: vectorItem.part,
+                  version: vectorItem.version,
+                },
+              ];
             },
-            generation: '00000000-0000-4000-8000-000000000305',
-            modelReleaseId: '00000000-0000-4000-8000-000000000306',
-            profile: 'project-evidence-profile-v1',
-            modelKey: 'test-embedding',
+            context: {
+              identity: {
+                actorId: '00000000-0000-4000-8000-000000000301',
+                orgId: '00000000-0000-4000-8000-000000000302',
+                scopeId: '00000000-0000-4000-8000-000000000303',
+                projectId: '00000000-0000-4000-8000-000000000304',
+              },
+              generation: '00000000-0000-4000-8000-000000000305',
+              modelReleaseId: '00000000-0000-4000-8000-000000000306',
+              profile: 'project-evidence-profile-v1',
+              modelKey: 'test-embedding',
+            },
+            requestId: '00000000-0000-4000-8000-000000000307',
+            idempotencyKeyPrefix:
+              'rag/run/00000000-0000-4000-8000-000000000307',
           },
-          requestId: '00000000-0000-4000-8000-000000000307',
-          idempotencyKeyPrefix: 'rag/run/00000000-0000-4000-8000-000000000307',
-        },
-      });
+        };
+      const result = await orchestrator.retrieve(gateway, request);
 
-      expect(lexicalOnlyFlags).toEqual([true]);
       expect(vectorQueries).toEqual(['戒指刻字被谁看见？']);
       expect(result.retrievalModes).toEqual(['lexical', 'vector']);
       expect(result.evidence.map((item) => item.id).sort()).toEqual([
@@ -356,6 +360,9 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         undefined,
       );
       expect(gateway.read).toHaveBeenCalledTimes(2);
+      semanticEligible = false;
+      await orchestrator.retrieve(gateway, { ...request, question: '林晚' });
+      expect(projectIndex.search).toHaveBeenCalledTimes(1);
     });
 
     it('adapts Go MCP evidence tools into a typed ProjectEvidenceGateway', async () => {

@@ -10,7 +10,7 @@ import (
 )
 
 // RecheckAgentVectors rotates through live entries in bounded pages, independent
-// of the original indexing actor and of the legacy writer's sweep progress.
+// of the original indexing actor or indexing task progress.
 func RecheckAgentVectors(tx *gorm.DB, limit int) (int64, error) {
 	// Match the old writer's release cutover: a transient route outage does
 	// not retire the last active release while candidate reads are blocked.
@@ -24,9 +24,8 @@ func RecheckAgentVectors(tx *gorm.DB, limit int) (int64, error) {
 	        JOIN workspace.evidence_semantic_policy s ON s.project_id=p.id
 	        LEFT JOIN ai.available_model m ON m.capability='text.embed' AND m.name=p.default_models->>'text.embed'
 	        WHERE p.id=v.project_id AND p.org_id=v.org_id AND NOT p.is_delete AND p.status='active'
-	          AND s.enabled AND s.generation=v.generation
+	          AND s.enabled AND s.index_writer='agent' AND s.generation=v.generation
 		          AND (m.id=v.release_id OR s.active_release_id=v.release_id) AND v.profile=?)
-	      AND EXISTS (SELECT 1 FROM workspace.evidence_vector_manifest legacy WHERE legacy.vector_id=v.vector_id)
 	      AND EXISTS (SELECT 1 FROM workspace.current_project_evidence e WHERE `+currentJoin+`) AS live
 	    FROM due JOIN workspace.agent_evidence_vector_manifest v USING (vector_id)
 	  ) UPDATE workspace.agent_evidence_vector_manifest v

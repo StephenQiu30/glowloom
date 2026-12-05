@@ -221,14 +221,8 @@ func TestProjectTextPublishesLocatedEvidenceAndExpiresReceipts(t *testing.T) {
 	require.Equal(t, []evidence.Item{item}, c.resolve(item.Reference).Items)
 	verify := c.receipt(item.Reference)
 	require.NoError(t, verify())
-	// Use the actual index worker's candidate enumeration with a fresh generation.
-	passages, err := evidencepg.MissingPassages(c.db, evidencepg.Policy{ProjectID: c.project, Generation: uuid.New(), ReleaseID: uuid.New()})
-	require.NoError(t, err)
-	require.NotEmpty(t, passages)
-	for _, passage := range passages {
-		require.NotEqual(t, "project_text", passage.Kind)
-		require.NotContains(t, passage.Text, needle)
-	}
+	_, err := evidencepg.ReadEmbeddingPassage(c.db, c.project, item.Reference)
+	require.ErrorIs(t, err, evidencepg.ErrStale, "published project text is authorized for lexical retrieval only")
 	require.False(t, evidence.Query{Text: "跨集交接", Kinds: []string{"project_text"}}.AllowsEmbedding())
 
 	// A candidate whose library revision moved cannot replace the currently published text.

@@ -77,7 +77,7 @@ function fromProtoCandidates(
     upstreamModelId: item.upstream_model_id,
     apiKey: item.api_key,
     credentialVersion: item.credential_version,
-    pricingVersionId: item.pricing_version_id,
+    purchaseRevision: item.purchase_revision,
     priority: item.priority,
     quotaGroupId: item.quota_group_id,
     maxConcurrency: item.max_concurrency,

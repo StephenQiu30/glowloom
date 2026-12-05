@@ -35,7 +35,7 @@ func RegisterProvider(ctx context.Context, handlers map[string]taskruntime.Handl
 		if err != nil {
 			return err
 		}
-		aigateway.RegisterEvidenceShadowWorker(handlers, client)
+		aigateway.RegisterEvidenceIndexWorker(handlers, client)
 		if err := aigateway.RegisterEvidenceCleanupWorker(ctx, database, handlers, client); err != nil {
 			return err
 		}

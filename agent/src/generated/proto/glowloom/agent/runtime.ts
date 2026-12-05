@@ -405,7 +405,6 @@ export interface GatewayCandidateChannel {
   upstream_model_id: string;
   api_key: string;
   credential_version: string;
-  pricing_version_id: string;
   priority: number;
   quota_group_id: string;
   max_concurrency: number;
@@ -413,6 +412,8 @@ export interface GatewayCandidateChannel {
   extra_headers: { [key: string]: string };
   allow_private_network: boolean;
   supports_streaming: boolean;
+  /** Decimal int64; paired with channel_id. Strings preserve precision in JS. */
+  purchase_revision: string;
 }
 
 export interface GatewayCandidateChannel_ExtraHeadersEntry {
@@ -440,6 +441,11 @@ export interface ResolveDispatchPlanResponse {
   embedding_dimensions: number;
   max_input_tokens: number;
   embedding_instruction: string;
+  /** Project calls replay an original state or a settled vector, never a second send grant. */
+  project_attempt_id: string;
+  project_state: string;
+  settled_vector: number[];
+  settled_usage?: GatewayNormalizedUsage | undefined;
 }
 
 export interface ProjectEvidenceIndexContextRequest {
@@ -447,13 +453,12 @@ export interface ProjectEvidenceIndexContextRequest {
 }
 
 export interface ProjectEvidenceIndexContextResponse {
-  ready: boolean;
   generation: string;
   model_release_id: string;
   model_key: string;
   profile: string;
   embedding_dimensions: number;
-  /** Go sets this only after Agent backfill and per-project reader canary are active. */
+  /** Go sets this only after confirming coverage of the current Agent generation. */
   agent_index_ready: boolean;
 }
 
@@ -505,64 +510,35 @@ export interface ProjectEvidenceIndexLease {
   epoch: number;
 }
 
-export interface ProjectEvidenceShadowVector {
+export interface ProjectEvidenceIndexVector {
   vector_id: string;
   reference?: ProjectEvidenceReference | undefined;
   values: number[];
+  text_to_embed?: string | undefined;
 }
 
-/** Only already-settled vectors, never source text or supplier credentials. */
-export interface ProjectEvidenceShadowPage {
+/** Source text is present only for an approved live page requiring a purchase. */
+export interface ProjectEvidenceIndexPage {
   org_id: string;
   project_id: string;
   generation: string;
   model_release_id: string;
   profile: string;
-  vectors: ProjectEvidenceShadowVector[];
+  vectors: ProjectEvidenceIndexVector[];
+  identity?: Identity | undefined;
+  model_key?: string | undefined;
+  keep_polling?: boolean | undefined;
 }
 
-export interface CommitProjectEvidenceShadowPageRequest {
+export interface CommitProjectEvidenceIndexPageRequest {
   lease?: ProjectEvidenceIndexLease | undefined;
   vector_ids: string[];
 }
 
-export interface ProjectEvidenceShadowPageResult {
+export interface ProjectEvidenceIndexPageResult {
   accepted: number;
   stopped: boolean;
-}
-
-export interface ProjectEvidenceBatchCursor {
-  kind: string;
-  id: string;
-  part: number;
-}
-
-/**
- * The caller presents the current Agent-index lease. Go loads the project,
- * operator and release from its own task reference and evidence policy.
- */
-export interface ReadProjectEvidenceIndexBatchRequest {
-  generation: string;
-  owner: string;
-  epoch: number;
-  page_size: number;
-  after?: ProjectEvidenceBatchCursor | undefined;
-}
-
-export interface ProjectEvidenceIndexPassage {
-  reference?: ProjectEvidenceReference | undefined;
-  text: string;
-}
-
-export interface ReadProjectEvidenceIndexBatchResponse {
-  identity?: Identity | undefined;
-  generation: string;
-  model_release_id: string;
-  profile: string;
-  passages: ProjectEvidenceIndexPassage[];
-  /** A pagination cursor is not a write receipt or an activation decision. */
-  next_after?: ProjectEvidenceBatchCursor | undefined;
-  model_key: string;
+  keep_polling?: boolean | undefined;
 }
 
 /** A single text input is deliberate: Go prices each source passage/query independently. */
@@ -577,6 +553,7 @@ export interface ProjectEvidenceEmbeddingPlanRequest {
   profile: string;
   source_reference?: ProjectEvidenceReference | undefined;
   text: string;
+  index_lease?: ProjectEvidenceIndexLease | undefined;
 }
 
 export interface GatewayNormalizedUsage {
@@ -596,13 +573,13 @@ export interface SettleDispatchRequest {
   freeze_id: string;
   channel_id: string;
   credential_version: string;
-  pricing_version_id: string;
   provider_request_id: string;
   status: string;
   finish_reason: string;
   error_code: string;
   usage?: GatewayNormalizedUsage | undefined;
   raw_usage_json: Uint8Array;
+  purchase_revision: string;
 }
 
 /** Project settlement additionally validates the Go-owned project, actor and request origin. */
@@ -613,13 +590,14 @@ export interface ProjectEvidenceEmbeddingSettleRequest {
   freeze_id: string;
   channel_id: string;
   credential_version: string;
-  pricing_version_id: string;
   provider_request_id: string;
   status: string;
   finish_reason: string;
   error_code: string;
   usage?: GatewayNormalizedUsage | undefined;
   raw_usage_json: Uint8Array;
+  purchase_revision: string;
+  vector: number[];
 }
 
 export interface SettleDispatchResponse {
@@ -749,10 +727,10 @@ export interface AgentRuntimeClient {
 
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
 
-  runProjectEvidenceShadowPage(
+  runProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
     metadata?: Metadata,
-  ): Observable<ProjectEvidenceShadowPageResult>;
+  ): Observable<ProjectEvidenceIndexPageResult>;
 
   cleanupProjectEvidenceVectors(
     request: CleanupProjectEvidenceVectorsRequest,
@@ -835,13 +813,13 @@ export interface AgentRuntimeController {
     metadata?: Metadata,
   ): Promise<HealthResponse> | Observable<HealthResponse> | HealthResponse;
 
-  runProjectEvidenceShadowPage(
+  runProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
     metadata?: Metadata,
   ):
-    | Promise<ProjectEvidenceShadowPageResult>
-    | Observable<ProjectEvidenceShadowPageResult>
-    | ProjectEvidenceShadowPageResult;
+    | Promise<ProjectEvidenceIndexPageResult>
+    | Observable<ProjectEvidenceIndexPageResult>
+    | ProjectEvidenceIndexPageResult;
 
   cleanupProjectEvidenceVectors(
     request: CleanupProjectEvidenceVectorsRequest,
@@ -870,7 +848,7 @@ export function AgentRuntimeControllerMethods() {
       "applyDecision",
       "streamRunEvents",
       "checkHealth",
-      "runProjectEvidenceShadowPage",
+      "runProjectEvidenceIndexPage",
       "cleanupProjectEvidenceVectors",
     ];
     for (const method of grpcMethods) {
@@ -941,20 +919,15 @@ export interface AgentBusinessClient {
     metadata?: Metadata,
   ): Observable<ValidateProjectEvidenceCandidatesResponse>;
 
-  readProjectEvidenceIndexBatch(
-    request: ReadProjectEvidenceIndexBatchRequest,
-    metadata?: Metadata,
-  ): Observable<ReadProjectEvidenceIndexBatchResponse>;
-
-  prepareProjectEvidenceShadowPage(
+  prepareProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
     metadata?: Metadata,
-  ): Observable<ProjectEvidenceShadowPage>;
+  ): Observable<ProjectEvidenceIndexPage>;
 
-  commitProjectEvidenceShadowPage(
-    request: CommitProjectEvidenceShadowPageRequest,
+  commitProjectEvidenceIndexPage(
+    request: CommitProjectEvidenceIndexPageRequest,
     metadata?: Metadata,
-  ): Observable<ProjectEvidenceShadowPageResult>;
+  ): Observable<ProjectEvidenceIndexPageResult>;
 
   resolveProjectEvidenceEmbeddingPlan(
     request: ProjectEvidenceEmbeddingPlanRequest,
@@ -1063,26 +1036,18 @@ export interface AgentBusinessController {
     | Observable<ValidateProjectEvidenceCandidatesResponse>
     | ValidateProjectEvidenceCandidatesResponse;
 
-  readProjectEvidenceIndexBatch(
-    request: ReadProjectEvidenceIndexBatchRequest,
-    metadata?: Metadata,
-  ):
-    | Promise<ReadProjectEvidenceIndexBatchResponse>
-    | Observable<ReadProjectEvidenceIndexBatchResponse>
-    | ReadProjectEvidenceIndexBatchResponse;
-
-  prepareProjectEvidenceShadowPage(
+  prepareProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
     metadata?: Metadata,
-  ): Promise<ProjectEvidenceShadowPage> | Observable<ProjectEvidenceShadowPage> | ProjectEvidenceShadowPage;
+  ): Promise<ProjectEvidenceIndexPage> | Observable<ProjectEvidenceIndexPage> | ProjectEvidenceIndexPage;
 
-  commitProjectEvidenceShadowPage(
-    request: CommitProjectEvidenceShadowPageRequest,
+  commitProjectEvidenceIndexPage(
+    request: CommitProjectEvidenceIndexPageRequest,
     metadata?: Metadata,
   ):
-    | Promise<ProjectEvidenceShadowPageResult>
-    | Observable<ProjectEvidenceShadowPageResult>
-    | ProjectEvidenceShadowPageResult;
+    | Promise<ProjectEvidenceIndexPageResult>
+    | Observable<ProjectEvidenceIndexPageResult>
+    | ProjectEvidenceIndexPageResult;
 
   resolveProjectEvidenceEmbeddingPlan(
     request: ProjectEvidenceEmbeddingPlanRequest,
@@ -1119,9 +1084,8 @@ export function AgentBusinessControllerMethods() {
       "settleDispatch",
       "getProjectEvidenceIndexContext",
       "validateProjectEvidenceCandidates",
-      "readProjectEvidenceIndexBatch",
-      "prepareProjectEvidenceShadowPage",
-      "commitProjectEvidenceShadowPage",
+      "prepareProjectEvidenceIndexPage",
+      "commitProjectEvidenceIndexPage",
       "resolveProjectEvidenceEmbeddingPlan",
       "settleProjectEvidenceEmbedding",
       "checkHealth",

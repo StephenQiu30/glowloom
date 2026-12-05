@@ -9,11 +9,9 @@ import type {
   ProjectEvidenceEmbeddingPlanRequest,
   ProjectEvidenceEmbeddingSettleRequest,
   ProjectEvidenceIndexLease,
-  ProjectEvidenceShadowPage,
-  CommitProjectEvidenceShadowPageRequest,
-  ProjectEvidenceShadowPageResult,
-  ReadProjectEvidenceIndexBatchRequest,
-  ReadProjectEvidenceIndexBatchResponse,
+  ProjectEvidenceIndexPage,
+  CommitProjectEvidenceIndexPageRequest,
+  ProjectEvidenceIndexPageResult,
   ValidateProjectEvidenceCandidatesRequest,
   ValidateProjectEvidenceCandidatesResponse,
   ResolveDispatchPlanRequest,
@@ -112,31 +110,22 @@ interface RawBusinessClient extends grpc.Client {
       response?: ProjectEvidenceIndexContextResponse,
     ) => void,
   ): void;
-  ReadProjectEvidenceIndexBatch(
-    request: ReadProjectEvidenceIndexBatchRequest,
-    metadata: grpc.Metadata,
-    options: grpc.CallOptions,
-    callback: (
-      err: grpc.ServiceError | null,
-      response?: ReadProjectEvidenceIndexBatchResponse,
-    ) => void,
-  ): void;
-  PrepareProjectEvidenceShadowPage(
+  PrepareProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
     metadata: grpc.Metadata,
     options: grpc.CallOptions,
     callback: (
       err: grpc.ServiceError | null,
-      response?: ProjectEvidenceShadowPage,
+      response?: ProjectEvidenceIndexPage,
     ) => void,
   ): void;
-  CommitProjectEvidenceShadowPage(
-    request: CommitProjectEvidenceShadowPageRequest,
+  CommitProjectEvidenceIndexPage(
+    request: CommitProjectEvidenceIndexPageRequest,
     metadata: grpc.Metadata,
     options: grpc.CallOptions,
     callback: (
       err: grpc.ServiceError | null,
-      response?: ProjectEvidenceShadowPageResult,
+      response?: ProjectEvidenceIndexPageResult,
     ) => void,
   ): void;
   ValidateProjectEvidenceCandidates(
@@ -315,6 +304,9 @@ export class BusinessGrpcClient {
               embedding_dimensions: 0,
               max_input_tokens: 0,
               embedding_instruction: '',
+              project_attempt_id: '',
+              project_state: '',
+              settled_vector: [],
             },
           );
         },
@@ -365,7 +357,6 @@ export class BusinessGrpcClient {
           }
           resolve(
             response ?? {
-              ready: false,
               agent_index_ready: false,
               generation: '',
               model_release_id: '',
@@ -379,31 +370,11 @@ export class BusinessGrpcClient {
     });
   }
 
-  readProjectEvidenceIndexBatch(
-    request: ReadProjectEvidenceIndexBatchRequest,
-  ): Promise<ReadProjectEvidenceIndexBatchResponse> {
-    return new Promise((resolve, reject) => {
-      const metadata = buildBusinessGrpcMetadata(this.businessToken);
-      const deadline = new Date(Date.now() + this.timeoutMs);
-      this.client.ReadProjectEvidenceIndexBatch(
-        request,
-        metadata,
-        { deadline },
-        (error, response) => {
-          if (error) reject(error);
-          else if (!response)
-            reject(new Error('Missing project evidence batch response'));
-          else resolve(response);
-        },
-      );
-    });
-  }
-
-  prepareProjectEvidenceShadowPage(
+  prepareProjectEvidenceIndexPage(
     request: ProjectEvidenceIndexLease,
-  ): Promise<ProjectEvidenceShadowPage> {
+  ): Promise<ProjectEvidenceIndexPage> {
     return new Promise((resolve, reject) => {
-      this.client.PrepareProjectEvidenceShadowPage(
+      this.client.PrepareProjectEvidenceIndexPage(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
         { deadline: Date.now() + this.timeoutMs },
@@ -417,11 +388,11 @@ export class BusinessGrpcClient {
     });
   }
 
-  commitProjectEvidenceShadowPage(
-    request: CommitProjectEvidenceShadowPageRequest,
-  ): Promise<ProjectEvidenceShadowPageResult> {
+  commitProjectEvidenceIndexPage(
+    request: CommitProjectEvidenceIndexPageRequest,
+  ): Promise<ProjectEvidenceIndexPageResult> {
     return new Promise((resolve, reject) => {
-      this.client.CommitProjectEvidenceShadowPage(
+      this.client.CommitProjectEvidenceIndexPage(
         request,
         buildBusinessGrpcMetadata(this.businessToken),
         { deadline: Date.now() + this.timeoutMs },
@@ -459,6 +430,9 @@ export class BusinessGrpcClient {
               embedding_dimensions: 0,
               max_input_tokens: 0,
               embedding_instruction: '',
+              project_attempt_id: '',
+              project_state: '',
+              settled_vector: [],
             },
           );
         },

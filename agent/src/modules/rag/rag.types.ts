@@ -90,7 +90,6 @@ export interface ProjectEvidenceSearchToolInput {
   shot_id?: string;
   kinds?: string[];
   limit?: number;
-  lexical_only?: boolean;
 }
 
 export interface ProjectEvidenceReadToolInput {
@@ -104,6 +103,7 @@ export interface ProjectEvidenceReadToolInput {
 export interface ProjectEvidenceToolResult {
   status: 'ok' | 'ambiguous' | 'no_match' | 'unavailable' | 'changed';
   retrieval_mode?: string;
+  semantic_eligible?: boolean;
   next_after_part?: number;
   script_index_pending?: boolean;
   items: EvidenceCandidate[];
@@ -187,6 +187,7 @@ export interface ProjectEvidenceIndexContext {
   modelReleaseId: string;
   profile: string;
   modelKey: string;
+  indexLease?: ProjectEvidenceEmbeddingContext['indexLease'];
 }
 
 export interface ProjectEvidenceEmbeddingProvider {

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { createDatabaseBundle } from '../src/infrastructure/prisma/prisma.service.js';
+import { GatewayDispatchRepository } from '../src/modules/gateway/gateway-dispatch.repository.js';
 import { describe, expect, it, jest } from '@jest/globals';
 import {
   createServer,
@@ -33,7 +36,7 @@ function makeCandidate(
     upstreamModelId: 'test-model',
     apiKey: 'sk-test-secret-do-not-log',
     credentialVersion: 'cred-v1',
-    pricingVersionId: '00000000-0000-4000-8000-000000000010',
+    purchaseRevision: '9007199254740993',
     priority: 1,
     quotaGroupId: 'group-a',
     maxConcurrency: 2,
@@ -329,6 +332,7 @@ describe('AI Runtime Gateway (Design 54)', () => {
             return {
               modelReleaseId: req.projectEvidence.modelReleaseId,
               freezeId: '00000000-0000-4000-8000-000000000088',
+              projectAttemptId: '00000000-0000-4000-8000-000000000087',
               embeddingDimensions: 2,
               maxInputTokens: 256,
               embeddingInstruction: 'project document embedding instruction',
@@ -690,3 +694,132 @@ describe('AI Runtime Gateway (Design 54)', () => {
     });
   });
 });
+
+const projectLedgerDSN = process.env.GLOWLOOM_TEST_RAG_AGENT_DB_DSN;
+(projectLedgerDSN ? it : it.skip)(
+  'retries the saved project receipt after restart without another supplier call',
+  async () => {
+    if (!projectLedgerDSN) throw new Error('isolated Agent DSN required');
+    const address = new URL(projectLedgerDSN);
+    expect(address.hostname).toBe('127.0.0.1');
+    expect(address.username).toBe('glowloom_agent');
+    expect(address.pathname).toMatch(
+      /^\/(?:glowloom_rag_accept_\w+|glowloom_studio_inputs_test)$/,
+    );
+    const identity = {
+      actorId: randomUUID(),
+      orgId: randomUUID(),
+      scopeId: randomUUID(),
+      projectId: randomUUID(),
+    };
+    const requestId = randomUUID();
+    let paidCalls = 0;
+    let settles = 0;
+    let pricingSeen: string | undefined;
+    let goAttempt: string | undefined;
+    let goFreeze: string | undefined;
+    const vector = Array.from({ length: 1024 }, (_, index) =>
+      index === 0 ? 1 : 0,
+    );
+    const modelReleaseId = randomUUID();
+    const server = await startMockServer((_req, res) => {
+      paidCalls++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          id: 'controlled-supplier-receipt',
+          model: 'fixture',
+          data: { embedding: vector },
+          usage: { prompt_tokens: 5, total_tokens: 5 },
+        }),
+      );
+    });
+    const bridge: GatewayBusinessBridge = {
+      async resolveDispatchPlan() {
+        throw new Error('generic pricing bridge should not run');
+      },
+      async settleDispatch() {
+        throw new Error('generic settlement bridge should not run');
+      },
+      async resolveProjectEvidenceEmbeddingPlan(input) {
+        if (goFreeze)
+          return {
+            modelReleaseId,
+            freezeId: goFreeze,
+            projectState: 'unknown',
+            candidates: [],
+          };
+        goAttempt = randomUUID();
+        goFreeze = input.dispatchId;
+        return {
+          modelReleaseId,
+          freezeId: goFreeze,
+          projectAttemptId: goAttempt,
+          projectState: 'sending',
+          embeddingDimensions: 1024,
+          maxInputTokens: 100,
+          embeddingInstruction: 'fixture',
+          candidates: [
+            makeCandidate({
+              protocol: 'ark-embedding',
+              baseUrl: server.url,
+              upstreamModelId: 'fixture',
+              purchaseRevision: '9007199254740993',
+            }),
+          ],
+        };
+      },
+      async settleProjectEvidenceEmbedding(input) {
+        settles++;
+        expect(input.attemptId).toBe(goAttempt);
+        expect(input.dispatchId).toBe(goFreeze);
+        expect(input.vector).toEqual(vector);
+        expect(input.usage.inputTokens).toBe(5);
+        pricingSeen = input.purchaseRevision;
+        if (settles === 1) throw new Error('lost settle acknowledgement');
+        return { settlementStatus: 'settled' };
+      },
+    };
+    const run = async (db: ReturnType<typeof createDatabaseBundle>['db']) => {
+      const runtime = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        new GatewayDispatchRepository(db),
+        bridge,
+      );
+      return runtime.generateEmbedding({
+        identity,
+        requestId,
+        idempotencyKey: requestId,
+        modelKey: 'fixture',
+        values: ['fixed fixture query'],
+        projectEvidence: {
+          generation: requestId,
+          modelReleaseId,
+          profile: 'ark-251215-text-1024-asymmetric-v1',
+          purpose: 'query',
+        },
+      });
+    };
+    const first = createDatabaseBundle(projectLedgerDSN, 2);
+    const restarted = createDatabaseBundle(projectLedgerDSN, 2);
+    try {
+      const incomplete = await run(first.db);
+      expect(incomplete.settlementStatus).toBe('reconciliation_required');
+      await first.close();
+      const resumed = await run(restarted.db);
+      expect(resumed.embeddings).toEqual([vector]);
+      expect(resumed.settlementStatus).toBe('settled');
+      expect(paidCalls).toBe(1);
+      expect(settles).toBe(2);
+      expect(pricingSeen).toBe('9007199254740993');
+    } finally {
+      await Promise.allSettled([first.close(), server.close()]);
+      // The restricted runtime role intentionally cannot delete audit rows.
+      // This fixture runs only on a disposable acceptance database.
+      await restarted.close();
+    }
+  },
+);

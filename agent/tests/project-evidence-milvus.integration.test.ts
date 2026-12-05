@@ -135,6 +135,9 @@ async function provisionCollection(rawOrigin: string) {
         await milvus.upsert(config, otherScope, [otherProject]);
 
         const hits = await milvus.search(config, scope, vector, 10);
+        const unmatched = vector.map((_, index) => (index === 1 ? 1 : 0));
+        expect(await milvus.search(config, scope, unmatched, 10)).toEqual([]);
+
         expect(hits.map((hit) => hit.vectorId).sort()).toEqual(
           [first.vectorId, second.vectorId].sort(),
         );

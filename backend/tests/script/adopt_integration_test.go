@@ -221,11 +221,6 @@ func TestProjectEvidenceLocatesTwoAdoptedEpisodes(t *testing.T) {
 	browse.Text = "戒指"
 	_, err = evidencepg.Search(db, project, browse)
 	require.ErrorIs(t, err, evidence.ErrInvalid)
-	missing, err := evidencepg.MissingPassages(db, evidencepg.Policy{ProjectID: project, ReleaseID: uuid.New()})
-	require.NoError(t, err)
-	require.NotEmpty(t, missing)
-	for _, passage := range missing {
-		require.NotEqual(t, "episode", passage.Kind)
-		require.NotEqual(t, "episode_passage", passage.Kind)
-	}
+	_, err = evidencepg.ReadEmbeddingPassage(db, project, secondPage.Items[0].Reference)
+	require.ErrorIs(t, err, evidencepg.ErrStale, "an adopted episode passage stays lexical only")
 }
