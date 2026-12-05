@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 
 import { ArrowRightLeft, Sparkle } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
@@ -24,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
 import { useSpace } from "./space-context";
+import { getCreationScope } from "@/lib/request";
 import styles from "./sidebar-space-menu.module.css";
 
 function SpaceOption({
@@ -57,7 +59,9 @@ export function SidebarSpaceMenu({
   allowTeamDialog?: boolean;
 }) {
   const session = useOptionalSession();
-  const { spaces, selected, pending, select } = useSpace();
+  const { spaces, selected, pending, select, teamCreationEnabled } = useSpace();
+  const pathname = usePathname();
+  const router = useRouter();
   const { open, isMobile, setOpenMobile } = useSidebar();
   const [view, setView] = useState<TeamDialogView | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -70,6 +74,12 @@ export function SidebarSpaceMenu({
   const account = session.actor.display_name?.trim() || "创作者";
   const label = selected?.name || "个人空间";
   const currentTeamID = selected?.team_id;
+  const teamLabel =
+    selected?.kind === "team" &&
+    selected.role === "team_admin" &&
+    selected.writable
+      ? "管理团队"
+      : "查看团队";
   const manageHref = currentTeamID
     ? `/teams/${encodeURIComponent(currentTeamID)}`
     : "/teams";
@@ -77,6 +87,18 @@ export function SidebarSpaceMenu({
   function openTeamDialog(next: TeamDialogView) {
     openingDialog.current = true;
     setView(next);
+  }
+  async function selectSpace(id: string) {
+    if (id === selected?.id) return;
+    await select(id);
+    if (
+      pathname?.startsWith("/teams/") &&
+      pathname !== "/teams/new" &&
+      window.location.pathname === pathname &&
+      getCreationScope() === id
+    ) {
+      router.replace("/teams");
+    }
   }
   return (
     <SidebarMenuItem>
@@ -121,9 +143,7 @@ export function SidebarSpaceMenu({
         >
           <DropdownMenuRadioGroup
             value={selected?.id}
-            onValueChange={(id) => {
-              if (id !== selected?.id) void select(id);
-            }}
+            onValueChange={(id) => void selectSpace(id)}
           >
             {personal && (
               <DropdownMenuGroup aria-label="个人空间">
@@ -161,16 +181,16 @@ export function SidebarSpaceMenu({
                     )
                   }
                 >
-                  管理团队
+                  {teamLabel}
                 </DropdownMenuItem>
               ) : (
                 <DropdownMenuItem asChild>
                   <Link href={manageHref} onNavigate={closeMobile}>
-                    管理团队
+                    {teamLabel}
                   </Link>
                 </DropdownMenuItem>
               ))}
-            {allowTeamDialog ? (
+            {teamCreationEnabled === false ? null : allowTeamDialog ? (
               <DropdownMenuItem
                 className={styles.create}
                 onSelect={() => openTeamDialog("create")}

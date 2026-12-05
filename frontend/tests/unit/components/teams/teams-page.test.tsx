@@ -12,33 +12,53 @@ const create = mockFn();
 const refresh = mockFn();
 const replace = mockFn();
 let teamCreationEnabled = true;
+let selected: API.SpaceView | null = null;
 const team = {
   id: "test-team",
   name: "灯光组",
   role: "team_admin",
-  capabilities: [],
+  capabilities: ["team:manage", "members:manage"],
+  invitation_enabled: true,
   status: "active",
   member_count: 1,
 };
+const otherTeam = {
+  ...team,
+  id: "other-team",
+  name: "剪辑组",
+  role: "member",
+  capabilities: ["team:read", "members:read"],
+};
+const spaces: API.SpaceView[] = [team, otherTeam].map((record) => ({
+  id: record.id + "-space",
+  kind: "team",
+  team_id: record.id,
+  name: record.name,
+  role: record.role,
+  writable: true,
+}));
 
 jest.doMock("@/api/identity", () => ({
   createTeam: create,
-  getTeam: async () => team,
-  listTeamMembers: async () => ({ items: [] }),
+  getTeam: async ({ id }: { id: string }) =>
+    id === otherTeam.id ? otherTeam : team,
+  listTeamMembers: async ({ id }: { id: string }) => ({
+    items: [
+      {
+        user_id: "member",
+        display_name: id === otherTeam.id ? "剪辑师" : "灯光师",
+        role: "member",
+        avatar_asset_id: "",
+        email: "member@example.test",
+      },
+    ],
+    next_cursor: "",
+  }),
 }));
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
-    spaces: [
-      {
-        id: "team-space",
-        kind: "team",
-        team_id: team.id,
-        name: team.name,
-        role: team.role,
-        writable: true,
-      },
-    ],
-    selected: null,
+    spaces,
+    selected,
     teamCreationEnabled,
     pending: false,
     error: "",
@@ -49,40 +69,57 @@ jest.doMock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 const { CreateTeamPage } =
   require("@/app/teams/_components/create-team-page") as typeof import("@/app/teams/_components/create-team-page");
-const { TeamDirectory } =
-  require("@/components/teams/team-directory") as typeof import("@/components/teams/team-directory");
-const { TeamDetails } =
-  require("@/components/teams/team-details") as typeof import("@/components/teams/team-details");
+const { TeamsManagement } =
+  require("@/app/teams/_components/teams-management") as typeof import("@/app/teams/_components/teams-management");
 
 afterEach(() => {
   cleanup();
   teamCreationEnabled = true;
+  selected = null;
   window.history.replaceState(null, "", "/");
   resetTestMocks();
 });
 
-it("团队列表和详情直接渲染页面，旧创建锚点不再打开表单", async () => {
+it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", async () => {
   window.history.replaceState(null, "", "/teams#team-create");
-  const { rerender } = render(<TeamDirectory />);
-  expect(
-    screen.getByRole("heading", { name: "我的团队", level: 1 }),
-  ).toBeDefined();
+  const { rerender } = render(<TeamsManagement />);
+  const heading = screen.getByRole("heading", { name: "我的团队", level: 1 });
+  expect(heading.classList.contains("sr-only")).toBe(true);
+  expect(screen.getByText("请从侧栏切换到团队空间")).toBeDefined();
+  expect(screen.queryByRole("table", { name: "团队成员" })).toBeNull();
   expect(
     screen.getByRole("link", { name: "创建团队" }).getAttribute("href"),
   ).toBe("/teams/new");
+
+  selected = spaces[0];
+  rerender(<TeamsManagement />);
+  await screen.findByRole("cell", { name: /灯光师/ });
+  expect(screen.getByRole("button", { name: "邀请成员" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "搜索成员" })).toBeDefined();
+  expect(screen.getByRole("tab", { name: "团队设置" })).toBeDefined();
   expect(
-    screen.getByRole("link", { name: /灯光组/ }).getAttribute("href"),
-  ).toBe("/teams/test-team");
-  expect(screen.queryByRole("dialog")).toBeNull();
-  rerender(<TeamDetails id={team.id} />);
-  await screen.findByRole("heading", { name: "灯光组", level: 1 });
-  expect(
-    screen.getByRole("link", { name: "我的团队" }).getAttribute("href"),
-  ).toBe("/teams");
-  expect(screen.getByRole("tab", { name: "团队成员" })).toBeDefined();
+    screen.queryByRole("combobox", { name: "选择要管理的团队" }),
+  ).toBeNull();
+
+  selected = spaces[1];
+  rerender(<TeamsManagement />);
+  await screen.findByRole("cell", { name: "剪辑师" });
+  expect(screen.queryByText("灯光师")).toBeNull();
+  expect(screen.queryByText("member@example.test")).toBeNull();
+  expect(screen.queryByRole("columnheader", { name: "状态" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "成员统计与导出" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "团队设置" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(replace).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
+});
+
+it("团队详情链接只显示指定的团队", async () => {
+  selected = spaces[0];
+  render(<TeamsManagement teamID={otherTeam.id} />);
+  await screen.findByRole("cell", { name: "剪辑师" });
+  expect(screen.queryByText("灯光师")).toBeNull();
 });
 
 it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并进入新团队", async () => {

@@ -21,12 +21,14 @@ export function BoundAvatar({
   cacheKey,
   label = "头像",
   size = "default",
+  decorative = false,
 }: {
   load: (signal: AbortSignal) => Promise<Preview>;
   assetID?: string;
   cacheKey?: string;
   label?: string;
   size?: "compact" | "default" | "toolbar" | "menu" | "profile";
+  decorative?: boolean;
 }) {
   const store = useAvatarStoreApi();
   const key = assetID
@@ -76,6 +78,7 @@ export function BoundAvatar({
   return (
     <span className="inline-flex shrink-0" ref={host}>
       <Avatar
+        aria-hidden={decorative || undefined}
         className={
           {
             compact: "size-12",

@@ -3,18 +3,13 @@
 import type { RefObject } from "react";
 import Link from "next/link";
 import { ChevronRight, Mail, Plus, Users } from "lucide-react";
-import { cn } from "cn";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
-import { PageHeader } from "@/components/layout/page-header";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
-
 import { teamRoleLabel } from "@/components/teams/team-labels";
 import { SpaceAvatar } from "@/components/spaces/space-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ToolbarGroup } from "@/components/ui/toolbar";
 import {
   Item,
   ItemActions,
@@ -30,63 +25,30 @@ export function TeamDirectory({
   onCreate,
   onSelect,
 }: {
-  createTrigger?: RefObject<HTMLButtonElement | null>;
+  createTrigger: RefObject<HTMLButtonElement | null>;
   onNavigateAway?: () => void;
-  onCreate?: () => void;
-  onSelect?: (id: string) => void;
+  onCreate: () => void;
+  onSelect: (id: string) => void;
 }) {
   const { spaces, selected, pending, error, refresh } = useSpace();
   const teams = spaces.filter((space) => space.kind === "team");
-  const inDialog = Boolean(onCreate);
-  const toolbarAction = "h-(--toolbar-control-size)";
-  const actions = (
-    <>
-      <Button
-        asChild
-        variant="ghost"
-        size={inDialog ? "sm" : "default"}
-        className={cn(!inDialog && toolbarAction)}
-      >
-        <Link href="/invitations" onNavigate={onNavigateAway}>
-          <Mail data-icon="inline-start" />
-          邀请与授权
-        </Link>
-      </Button>
-      {onCreate ? (
+  return (
+    <div className="grid min-w-0 gap-(--layout-gap)">
+      <DialogHeader className="pr-10">
+        <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
+      </DialogHeader>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/invitations" onNavigate={onNavigateAway}>
+            <Mail data-icon="inline-start" />
+            邀请与授权
+          </Link>
+        </Button>
         <Button ref={createTrigger} onClick={onCreate} size="sm">
           <Plus data-icon="inline-start" />
           创建团队
         </Button>
-      ) : (
-        <Button asChild className={toolbarAction}>
-          <Link href="/teams/new">
-            <Plus data-icon="inline-start" />
-            创建团队
-          </Link>
-        </Button>
-      )}
-    </>
-  );
-
-  return (
-    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
-      {onCreate ? (
-        <>
-          <DialogHeader className="pr-10">
-            <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
-        </>
-      ) : (
-        <>
-          <PageHeader title="我的团队" />
-          <PageActionToolbar label="团队操作">
-            <ToolbarGroup appearance="plain" separated>
-              {actions}
-            </ToolbarGroup>
-          </PageActionToolbar>
-        </>
-      )}
+      </div>
       {error ? (
         <ContentState
           state="error"
@@ -97,33 +59,18 @@ export function TeamDirectory({
       ) : pending && !selected ? (
         <ContentState state="loading" title="正在读取团队" />
       ) : teams.length ? (
-        <ItemGroup
-          aria-label="已加入的团队"
-          className={cn(
-            !inDialog &&
-              "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-(--layout-gap)",
-          )}
-        >
+        <ItemGroup aria-label="已加入的团队">
           {teams.map((team) => (
             <div key={team.id} role="listitem" className="min-w-0">
-              <Item
-                asChild
-                variant="muted"
-                size="sm"
-                className="h-full flex-nowrap"
-              >
+              <Item asChild variant="muted" size="sm" className="flex-nowrap">
                 <Link
                   href={`/teams/${encodeURIComponent(team.team_id)}`}
-                  onNavigate={
-                    onSelect
-                      ? (event) => {
-                          event.preventDefault();
-                          onSelect(team.team_id);
-                        }
-                      : undefined
-                  }
+                  onNavigate={(event) => {
+                    event.preventDefault();
+                    onSelect(team.team_id);
+                  }}
                 >
-                  <SpaceAvatar name={team.name} />
+                  <SpaceAvatar small name={team.name} />
                   <ItemContent className="min-w-0">
                     <ItemTitle className="max-w-full">
                       <span className="truncate">{team.name}</span>
@@ -133,9 +80,6 @@ export function TeamDirectory({
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions className="shrink-0">
-                    {!inDialog && selected?.id === team.id && (
-                      <Badge variant="secondary">当前空间</Badge>
-                    )}
                     {!team.writable && <Badge variant="secondary">只读</Badge>}
                     <ChevronRight aria-hidden size={16} />
                   </ItemActions>

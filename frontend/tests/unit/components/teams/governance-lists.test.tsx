@@ -161,8 +161,10 @@ it("团队只读时管理员可以查看邀请和转交记录", async () => {
       onAction={mockFn()}
     />,
   );
-  await screen.findByText(/member@example.com/);
-  expect(screen.getByText(/next-admin/)).toBeDefined();
+  await screen.findByRole("cell", { name: "member@example.com" });
+  expect(screen.getByRole("table", { name: "团队邀请记录" })).toBeDefined();
+  expect(screen.getByRole("table", { name: "管理授权记录" })).toBeDefined();
+  expect(screen.getByRole("cell", { name: "next-admin" })).toBeDefined();
   for (const name of ["发送邀请", "重发", "撤销", "撤销提议"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }

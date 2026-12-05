@@ -65,6 +65,7 @@ export function ProductNavigation({
               "ai-tools",
               "subjects",
               "analytics",
+              "teams",
             ].includes(screen)
           }
           showSearch={

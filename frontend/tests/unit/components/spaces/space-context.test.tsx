@@ -30,6 +30,7 @@ jest.doMock("@/lib/request", () => ({
 
 jest.doMock("next/navigation", () => ({
   useRouter: () => ({ replace: mocks.replace }),
+  usePathname: () => window.location.pathname,
   useSearchParams: () => new URLSearchParams(mocks.query),
 }));
 
@@ -324,7 +325,7 @@ it("其他页面的空间菜单将团队操作链接到独立页面", async () =
     name: "切换空间，当前个人空间",
   });
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
-  const manage = await screen.findByRole("menuitem", { name: "管理团队" });
+  const manage = await screen.findByRole("menuitem", { name: "查看团队" });
   expect(manage.getAttribute("href")).toBe("/teams");
   expect(
     screen.getByRole("menuitem", { name: "创建团队" }).getAttribute("href"),

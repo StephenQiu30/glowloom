@@ -106,6 +106,21 @@ it("普通成员目录不显示管理动作，即使列表含有可见版本字�
   expect(screen.queryByText("移出团队")).toBeNull();
 });
 
+it("成员分页按服务端游标切换并替换表格行", async () => {
+  mockedFunction(request).mockImplementation(async (_url, options) =>
+    options?.params?.cursor
+      ? { items: [{ ...member, user_id: "next", display_name: "下一位成员" }] }
+      : { items: [member], next_cursor: "page-two" },
+  );
+  render(<MemberDirectory team={team} reload={0} onAction={mockFn()} />);
+  await screen.findByRole("cell", { name: "Other" });
+  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  await screen.findByRole("cell", { name: "下一位成员" });
+  expect(screen.queryByRole("cell", { name: "Other" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+  await screen.findByRole("cell", { name: "Other" });
+});
+
 it("降级团队管理员发送 member，独立于全局 creator 身份", async () => {
   mockedFunction(request).mockResolvedValue({
     items: [{ ...member, role: "team_admin" }],
