@@ -10,10 +10,8 @@ import {
   type DataTableColumn,
 } from "@/components/layout/data-table";
 import { ContentState } from "@/components/layout/content-state";
-import { PageActionToolbar } from "@/components/layout/page-toolbar";
-import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { readErrorMessage } from "@/lib/read-error";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   teamListInvitations,
   resendTeamInvitation,
@@ -23,7 +21,6 @@ import {
 } from "@/api/identity";
 import type { ConfirmAction } from "@/components/governance/confirmation";
 import { Button } from "@/components/ui/button";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
   Select,
   SelectGroup,
@@ -40,8 +37,6 @@ export function GovernanceLists({
   teamID,
   invitationEnabled,
   canManage,
-  pageTools = false,
-  actions,
   reload,
   onAction,
 }: {
@@ -49,14 +44,10 @@ export function GovernanceLists({
   teamID: string;
   invitationEnabled: boolean;
   canManage: boolean;
-  pageTools?: boolean;
-  actions?: ReactNode;
   reload: number;
   onAction: (a: ConfirmAction) => void;
 }) {
   const isInvitations = view === "invitations";
-  const inviteFilterID = useId();
-  const proposalFilterID = useId();
   const [inviteSize, setInviteSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [proposalSize, setProposalSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const invitePages = useCursorPage();
@@ -154,6 +145,7 @@ export function GovernanceLists({
     {
       id: "email",
       header: "受邀邮箱",
+      meta: { cellClassName: "min-w-32" },
       cell: ({ row: { original: i } }) => (
         <span className="break-all whitespace-normal">{i.email ?? "—"}</span>
       ),
@@ -197,6 +189,7 @@ export function GovernanceLists({
     {
       id: "reason",
       header: "原因",
+      meta: { cellClassName: "min-w-28" },
       cell: ({ row: { original: p } }) => (
         <span className="break-words whitespace-normal">{p.reason || "—"}</span>
       ),
@@ -280,11 +273,7 @@ export function GovernanceLists({
         setStatus(selectedValue === "all" ? "" : selectedValue);
       }}
     >
-      <SelectTrigger
-        id={inviteFilterID}
-        aria-label="邀请状态"
-        className={pageTools ? "w-full" : undefined}
-      >
+      <SelectTrigger aria-label="邀请状态">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -312,11 +301,7 @@ export function GovernanceLists({
         setProposalStatus(selectedValue === "all" ? "" : selectedValue);
       }}
     >
-      <SelectTrigger
-        id={proposalFilterID}
-        aria-label="授权提议状态"
-        className={pageTools ? "w-full" : undefined}
-      >
+      <SelectTrigger aria-label="授权提议状态">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -335,42 +320,11 @@ export function GovernanceLists({
   );
   return (
     <div className={cn("grid min-w-0 gap-8", styles.controls)}>
-      {pageTools && (
-        <PageActionToolbar
-          label={isInvitations ? "团队邀请工具" : "管理员转交工具"}
-        >
-          {actions}
-          <PageToolPanel
-            key={view}
-            label={isInvitations ? "筛选团队邀请" : "筛选管理员转交"}
-            active={Boolean(isInvitations ? status : proposalStatus)}
-            inlineWithoutHeader={false}
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel
-                  htmlFor={isInvitations ? inviteFilterID : proposalFilterID}
-                >
-                  {isInvitations ? "邀请状态" : "授权提议状态"}
-                </FieldLabel>
-                {isInvitations ? inviteFilter : proposalFilter}
-              </Field>
-            </FieldGroup>
-          </PageToolPanel>
-        </PageActionToolbar>
-      )}
       {isInvitations ? (
         <section className="grid min-w-0 gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className={pageTools ? "sr-only" : "text-base font-medium"}>
-              团队邀请
-            </h2>
-            {!pageTools && inviteFilter}
-          </div>
+          <div className="flex justify-end">{inviteFilter}</div>
           {canManage && !invitationEnabled ? (
-            <p className="text-sm text-muted-foreground">
-              团队邀请已关闭，可在「设置」开启。
-            </p>
+            <p className="text-sm text-muted-foreground">团队邀请已关闭。</p>
           ) : null}
           {inviteError ? (
             <ContentState
@@ -423,12 +377,7 @@ export function GovernanceLists({
         </section>
       ) : (
         <section className="grid min-w-0 gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className={pageTools ? "sr-only" : "text-base font-medium"}>
-              管理员转交
-            </h2>
-            {!pageTools && proposalFilter}
-          </div>
+          <div className="flex justify-end">{proposalFilter}</div>
           {proposalError ? (
             <ContentState
               className="min-h-40"

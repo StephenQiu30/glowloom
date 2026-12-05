@@ -102,36 +102,46 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   await screen.findByRole("cell", { name: /灯光师/ });
   const tools = screen.getByLabelText("团队页面工具");
   expect(within(tools).getByRole("button", { name: "搜索成员" })).toBeDefined();
-  expect(within(tools).queryByRole("button", { name: "邀请成员" })).toBeNull();
-  expect(
-    within(tools).queryByRole("button", { name: "更多团队设置" }),
-  ).toBeNull();
-  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-    "成员",
-    "邀请",
-    "转交",
-    "设置",
-  ]);
-
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "邀请" }), { button: 0 });
   const invite = within(tools).getByRole("button", { name: "邀请成员" });
-  expect(within(tools).queryByRole("button", { name: "搜索成员" })).toBeNull();
+  const settings = screen.getByRole("button", { name: "团队设置" });
+  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: "灯光组" }).closest("header")
+      ?.textContent,
+  ).not.toContain("团队管理员");
+
   fireEvent.click(invite);
   const inviteDialog = await screen.findByRole("dialog", { name: "邀请成员" });
   expect(within(inviteDialog).getByLabelText("受邀邮箱")).toBeDefined();
   fireEvent.keyDown(inviteDialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await screen.findByText("暂无邀请");
-  expect(screen.getAllByRole("table")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "筛选团队邀请" })).toBeDefined();
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "转交" }), {
-    button: 0,
+
+  fireEvent.keyDown(settings, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "邀请记录" }));
+  const invitationRecords = await screen.findByRole("dialog", {
+    name: "邀请记录",
   });
-  await screen.findByText("暂无管理授权提议");
-  expect(screen.getAllByRole("table")).toHaveLength(1);
-  expect(screen.queryByRole("table", { name: "团队邀请记录" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
+  await within(invitationRecords).findByText("暂无邀请");
+  expect(within(invitationRecords).getAllByRole("table")).toHaveLength(1);
+  expect(
+    within(invitationRecords).getByRole("combobox", { name: "邀请状态" }),
+  ).toBeDefined();
+  fireEvent.keyDown(invitationRecords, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(settings));
+
+  fireEvent.keyDown(settings, { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "转交记录" }));
+  const transferRecords = await screen.findByRole("dialog", {
+    name: "转交记录",
+  });
+  await within(transferRecords).findByText("暂无管理授权提议");
+  expect(within(transferRecords).getAllByRole("table")).toHaveLength(1);
+  expect(
+    within(transferRecords).queryByRole("table", { name: "团队邀请记录" }),
+  ).toBeNull();
+  fireEvent.keyDown(transferRecords, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   selected = spaces[1];
   rerender(<TeamsManagement />);
@@ -141,7 +151,7 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(screen.queryByRole("columnheader", { name: "状态" })).toBeNull();
   expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
   expect(screen.queryByRole("button", { name: "成员统计与导出" })).toBeNull();
-  expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "团队设置" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(replace).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "退出团队" })).toBeDefined();
@@ -166,16 +176,20 @@ it("团队名称和头像只在保存时一起更新，失败重试保留草稿�
   });
   selected = spaces[0];
   render(<TeamsManagement />);
-  fireEvent.mouseDown(await screen.findByRole("tab", { name: "设置" }), {
-    button: 0,
-  });
-  const tools = screen.getByLabelText("团队页面工具");
-  expect(
-    within(tools).getByRole("button", { name: "更多团队设置" }),
-  ).toBeDefined();
+  const settings = await screen.findByRole("button", { name: "团队设置" });
+  expect(settings.getAttribute("aria-haspopup")).toBe("menu");
   expect(screen.queryByRole("heading", { name: "团队资料" })).toBeNull();
-  const edit = within(tools).getByRole("button", { name: "编辑团队" });
-  fireEvent.click(edit);
+  expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
+  async function edit() {
+    fireEvent.keyDown(settings, { key: "ArrowDown" });
+    expect(
+      await screen.findByRole("menuitem", { name: "关闭团队邀请" }),
+    ).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "归档团队" })).toBeDefined();
+    expect(screen.getByRole("menuitem", { name: "退出团队" })).toBeDefined();
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑团队" }));
+  }
+  await edit();
   let dialog = within(screen.getByRole("dialog", { name: "编辑团队" }));
   const file = new File(["image"], "avatar.png", { type: "image/png" });
   fireEvent.change(dialog.getByLabelText("团队名称"), {
@@ -189,7 +203,8 @@ it("团队名称和头像只在保存时一起更新，失败重试保留草稿�
   expect(upload).not.toHaveBeenCalled();
   expect(rename).not.toHaveBeenCalled();
 
-  fireEvent.click(edit);
+  await waitFor(() => expect(document.activeElement).toBe(settings));
+  await edit();
   dialog = within(screen.getByRole("dialog", { name: "编辑团队" }));
   const input = dialog.getByLabelText("团队名称") as HTMLInputElement;
   expect(input.value).toBe(team.name);
@@ -234,9 +249,6 @@ it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () =
   resendInvitation.mockResolvedValue(undefined);
   selected = spaces[0];
   render(<TeamsManagement />);
-  fireEvent.mouseDown(await screen.findByRole("tab", { name: "邀请" }), {
-    button: 0,
-  });
   fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
   const dialog = within(screen.getByRole("dialog", { name: "邀请成员" }));
   const email = dialog.getByLabelText("受邀邮箱") as HTMLInputElement;

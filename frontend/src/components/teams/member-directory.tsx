@@ -168,6 +168,7 @@ export function MemberDirectory({
     {
       id: "name",
       header: "成员",
+      meta: { cellClassName: "min-w-32" },
       cell: ({ row: { original: m } }) => (
         <div className="flex min-w-0 items-center gap-2 text-left">
           <BoundAvatar

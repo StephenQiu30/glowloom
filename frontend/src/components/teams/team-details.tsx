@@ -3,13 +3,16 @@
 import { useRouter } from "next/navigation";
 import {
   Archive,
+  ArrowRightLeft,
   ChevronLeft,
-  Ellipsis,
+  History,
   LogOut,
   Mail,
+  Pencil,
   RotateCcw,
+  Settings,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getTeam, leaveTeam, teamAvatar } from "@/api/identity";
 import { archiveTeam, restoreTeam, updateTeamSettings } from "@/api/workspace";
 import { BoundAvatar } from "@/components/account/avatar-editor";
@@ -19,14 +22,12 @@ import {
   type ConfirmAction,
 } from "@/components/governance/confirmation";
 import { ContentState } from "@/components/layout/content-state";
-import { HeaderNavigation } from "@/components/layout/header-navigation";
-import {
-  PageActionsContext,
-  PageActionToolbar,
-} from "@/components/layout/page-toolbar";
+import { PageActionsContext } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
@@ -40,12 +41,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { IconAction } from "@/components/ui/icon-action";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { GovernanceLists } from "./governance-lists";
+import { GovernanceLists, type TeamGovernanceView } from "./governance-lists";
 import { MemberDirectory } from "./member-directory";
 import { TeamInvitationDialog } from "./team-invitation-form";
 import { TeamProfileDialog } from "./team-profile-dialog";
-import { teamRoleLabel, teamStatusLabel } from "./team-labels";
+import { teamStatusLabel } from "./team-labels";
 
 export function TeamDetails({
   id,
@@ -56,11 +56,14 @@ export function TeamDetails({
 }) {
   const router = useRouter();
   const space = useSpace();
-  const [tab, setTab] = useState("members");
   const [team, setTeam] = useState<API.TeamView | null>(null);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [action, setAction] = useState<ConfirmAction | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [records, setRecords] = useState<TeamGovernanceView | null>(null);
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  const openingTeamDialog = useRef(false);
   const [actionTarget, setActionTarget] = useState<HTMLDivElement | null>(null);
   const localActions = useMemo(
     () => ({ target: actionTarget }),
@@ -96,11 +99,9 @@ export function TeamDetails({
   const manage = showGovernance && team.capabilities.includes("team:manage");
   const canRestore =
     showGovernance && team.status === "archived" && !team.governance_blocked;
-  const activeTab = showGovernance ? tab : "members";
   const title = team?.name ?? "团队信息";
   const description = team
     ? [
-        teamRoleLabel(team.role),
         `${team.member_count} 位成员`,
         ...(team.status !== "active" ? [teamStatusLabel(team.status)] : []),
         ...(team.governance_blocked ? ["管理操作已冻结"] : []),
@@ -161,23 +162,6 @@ export function TeamDetails({
     });
   }
 
-  const teamTabs = (
-    <TabsList
-      variant={onBack ? "line" : "pill"}
-      aria-label={showGovernance ? "团队管理" : "团队视图"}
-      className={onBack ? "max-w-full max-md:min-h-11" : undefined}
-    >
-      <TabsTrigger value="members">成员</TabsTrigger>
-      {showGovernance && (
-        <>
-          <TabsTrigger value="invitations">邀请</TabsTrigger>
-          <TabsTrigger value="transfers">转交</TabsTrigger>
-          <TabsTrigger value="settings">设置</TabsTrigger>
-        </>
-      )}
-    </TabsList>
-  );
-
   const leaveAction = team && !showGovernance && (
     <IconAction
       icon={LogOut}
@@ -190,19 +174,16 @@ export function TeamDetails({
   return (
     <PageActionsContext.Provider value={localActions}>
       <div className="grid w-full min-w-0 gap-(--layout-gap)">
-        <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        {onBack && (
+          <Button variant="ghost" size="sm" className="w-fit" onClick={onBack}>
+            <ChevronLeft data-icon="inline-start" />
+            返回团队
+          </Button>
+        )}
+        <header className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           {onBack ? (
-            <DialogHeader className="min-w-0 pr-9">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-fit"
-                onClick={onBack}
-              >
-                <ChevronLeft data-icon="inline-start" />
-                返回团队
-              </Button>
-              <DialogTitle className="break-words" tabIndex={-1}>
+            <DialogHeader className="min-w-0">
+              <DialogTitle className="truncate" title={title} tabIndex={-1}>
                 {title}
               </DialogTitle>
               {description && (
@@ -210,7 +191,7 @@ export function TeamDetails({
               )}
             </DialogHeader>
           ) : (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex min-w-0 items-center gap-3">
               {team && (
                 <BoundAvatar
                   assetID={team.avatar_asset_id}
@@ -221,8 +202,8 @@ export function TeamDetails({
                   decorative
                 />
               )}
-              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <h2 className="min-w-0 text-base font-medium break-words">
+              <div className="grid min-w-0 gap-0.5">
+                <h2 className="truncate text-base font-medium" title={title}>
                   {title}
                 </h2>
                 {description && (
@@ -232,10 +213,108 @@ export function TeamDetails({
             </div>
           )}
           <div
-            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2"
+            className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden sm:col-span-1 sm:col-start-2 sm:row-start-1"
             ref={setActionTarget}
             aria-label="团队页面工具"
           />
+          {team && showGovernance && (
+            <div className="col-start-2 row-start-1 sm:col-start-3">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconAction
+                    ref={settingsTrigger}
+                    icon={Settings}
+                    variant="outline"
+                    label="团队设置"
+                  />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  onCloseAutoFocus={(event) => {
+                    if (openingTeamDialog.current) {
+                      openingTeamDialog.current = false;
+                      event.preventDefault();
+                    }
+                  }}
+                >
+                  <DropdownMenuGroup>
+                    {manage && (
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          openingTeamDialog.current = true;
+                          setEditing(true);
+                        }}
+                      >
+                        <Pencil />
+                        编辑团队
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        openingTeamDialog.current = true;
+                        setRecords("invitations");
+                      }}
+                    >
+                      <History />
+                      邀请记录
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        openingTeamDialog.current = true;
+                        setRecords("transfers");
+                      }}
+                    >
+                      <ArrowRightLeft />
+                      转交记录
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  {(manage || canRestore) && (
+                    <>
+                      <DropdownMenuGroup>
+                        {manage && (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => toggleInvitations(team)}
+                            >
+                              <Mail />
+                              {team.invitation_enabled
+                                ? "关闭团队邀请"
+                                : "开放团队邀请"}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => changeArchiveStatus(team, false)}
+                            >
+                              <Archive />
+                              归档团队
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {canRestore && (
+                          <DropdownMenuItem
+                            onSelect={() => changeArchiveStatus(team, true)}
+                          >
+                            <RotateCcw />
+                            恢复归档团队
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuGroup>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onSelect={() => leave(team)}
+                    >
+                      <LogOut />
+                      退出团队
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
         </header>
 
         {error ? (
@@ -258,129 +337,63 @@ export function TeamDetails({
           <ContentState state="loading" title="正在读取团队" />
         ) : null}
         {team && (
-          <Tabs
-            key={`${id}:${team.role}`}
-            value={activeTab}
-            onValueChange={setTab}
-            className="min-w-0 gap-5"
-          >
-            {onBack ? (
-              teamTabs
-            ) : (
-              <HeaderNavigation
-                label={showGovernance ? "团队管理视图" : "团队视图"}
-                active={activeTab}
-              >
-                {teamTabs}
-              </HeaderNavigation>
-            )}
-            <TabsContent value="members">
-              <MemberDirectory
-                team={team}
+          <MemberDirectory
+            team={team}
+            reload={reload}
+            onAction={setAction}
+            pageTools
+            actions={
+              manage && team.invitation_enabled ? (
+                <TeamInvitationDialog
+                  teamID={id}
+                  onInvited={() => setReload((n) => n + 1)}
+                />
+              ) : (
+                leaveAction
+              )
+            }
+          />
+        )}
+        {team && showGovernance && records && (
+          <Dialog open onOpenChange={(open) => !open && setRecords(null)}>
+            <DialogContent
+              aria-describedby={undefined}
+              onCloseAutoFocus={(event) => {
+                const trigger = settingsTrigger.current;
+                if (trigger?.isConnected) {
+                  event.preventDefault();
+                  trigger.focus();
+                }
+              }}
+              className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-y-auto overscroll-contain sm:max-w-3xl"
+            >
+              <DialogHeader>
+                <DialogTitle>
+                  {records === "invitations" ? "邀请记录" : "转交记录"}
+                </DialogTitle>
+              </DialogHeader>
+              <GovernanceLists
+                view={records}
+                teamID={id}
+                canManage={manage}
+                invitationEnabled={team.invitation_enabled}
                 reload={reload}
                 onAction={setAction}
-                pageTools
-                actions={leaveAction}
               />
-            </TabsContent>
-            {showGovernance && (
-              <>
-                {(activeTab === "invitations" || activeTab === "transfers") && (
-                  <TabsContent value={activeTab}>
-                    <GovernanceLists
-                      view={activeTab}
-                      teamID={id}
-                      canManage={manage}
-                      invitationEnabled={team.invitation_enabled}
-                      reload={reload}
-                      onAction={setAction}
-                      pageTools
-                      actions={
-                        activeTab === "invitations" &&
-                        manage &&
-                        team.invitation_enabled && (
-                          <TeamInvitationDialog
-                            teamID={id}
-                            onInvited={() => setReload((n) => n + 1)}
-                          />
-                        )
-                      }
-                    />
-                  </TabsContent>
-                )}
-                <TabsContent value="settings">
-                  <PageActionToolbar label="团队设置工具">
-                    {manage && (
-                      <TeamProfileDialog
-                        team={team}
-                        onSaved={(updated) => {
-                          setTeam(updated);
-                          void space.refresh();
-                        }}
-                      />
-                    )}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <IconAction
-                          icon={Ellipsis}
-                          variant="outline"
-                          label="更多团队设置"
-                        />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {(manage || canRestore) && (
-                          <>
-                            <DropdownMenuGroup>
-                              {manage && (
-                                <>
-                                  <DropdownMenuItem
-                                    onSelect={() => toggleInvitations(team)}
-                                  >
-                                    <Mail />
-                                    {team.invitation_enabled
-                                      ? "关闭团队邀请"
-                                      : "开放团队邀请"}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onSelect={() =>
-                                      changeArchiveStatus(team, false)
-                                    }
-                                  >
-                                    <Archive />
-                                    归档团队
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                              {canRestore && (
-                                <DropdownMenuItem
-                                  onSelect={() =>
-                                    changeArchiveStatus(team, true)
-                                  }
-                                >
-                                  <RotateCcw />
-                                  恢复归档团队
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuGroup>
-                            <DropdownMenuSeparator />
-                          </>
-                        )}
-                        <DropdownMenuGroup>
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => leave(team)}
-                          >
-                            <LogOut />
-                            退出团队
-                          </DropdownMenuItem>
-                        </DropdownMenuGroup>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </PageActionToolbar>
-                </TabsContent>
-              </>
-            )}
-          </Tabs>
+            </DialogContent>
+          </Dialog>
+        )}
+        {team && manage && (
+          <TeamProfileDialog
+            team={team}
+            open={editing}
+            onOpenChange={setEditing}
+            returnFocusRef={settingsTrigger}
+            onSaved={(updated) => {
+              setTeam(updated);
+              void space.refresh();
+            }}
+          />
         )}
         <Confirmation
           key={action?.title ?? "closed"}

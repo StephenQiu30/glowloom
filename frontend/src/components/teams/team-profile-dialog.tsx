@@ -1,7 +1,13 @@
 "use client";
 
-import { Pencil } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { getTeam, renameTeam, teamAvatar } from "@/api/identity";
 import {
   AVATAR_FILE_ACCEPT,
@@ -20,7 +26,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import {
   Field,
@@ -28,27 +33,35 @@ import {
   FieldGroup,
   FieldLabel,
 } from "@/components/ui/field";
-import { IconAction } from "@/components/ui/icon-action";
 import { Input } from "@/components/ui/input";
 import { RequestError } from "@/lib/request";
 
 export function TeamProfileDialog({
   team,
+  open,
+  onOpenChange,
+  returnFocusRef,
   onSaved,
 }: {
   team: API.TeamView;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  returnFocusRef: RefObject<HTMLButtonElement | null>;
   onSaved: (updated: API.TeamView) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-      <DialogTrigger asChild>
-        <IconAction icon={Pencil} label="编辑团队" variant="outline" />
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
       <DialogContent
         aria-describedby={undefined}
+        onCloseAutoFocus={(event) => {
+          const trigger = returnFocusRef.current;
+          if (trigger?.isConnected) {
+            event.preventDefault();
+            trigger.focus();
+          }
+        }}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
       >
         <DialogHeader>
@@ -58,10 +71,10 @@ export function TeamProfileDialog({
           team={team}
           pending={pending}
           setPending={setPending}
-          onCancel={() => setOpen(false)}
+          onCancel={() => onOpenChange(false)}
           onSaved={(updated) => {
             onSaved(updated);
-            setOpen(false);
+            onOpenChange(false);
           }}
         />
       </DialogContent>
