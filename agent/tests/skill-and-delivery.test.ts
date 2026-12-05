@@ -2,7 +2,10 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from '@jest/globals';
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import { DeliveryRegistryService } from '../src/modules/delivery/delivery-registry.service.js';
 import { DbSkillProvider } from '../src/modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
@@ -16,9 +19,9 @@ import type {
 
 describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
   const parser = new SkillParserService();
-  const builtinDir = resourceDirectory('.agents/skills');
+  const builtinDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY);
 
-  it('loads all builtin .agents/skills packages including migrated capability skills without capabilities/', async () => {
+  it('loads all builtin resources/skills packages including migrated capability skills without capabilities/', async () => {
     const provider = new FsSkillProvider([builtinDir], 'builtin', parser);
     const skills = await provider.list();
     const names = new Set(skills.map((s) => s.name));
@@ -123,7 +126,7 @@ describe('Zero-hardcoding Dynamic SkillModule & DeliveryModule', () => {
     expect(devMatch.matched?.skill.runtime.version).toBe('1.0.0');
   });
 
-  it('generates deterministic offline DB sync records from .agents/skills/', async () => {
+  it('generates deterministic offline DB sync records from resources/skills/', async () => {
     const first = await buildBuiltinSkillSyncRecords(builtinDir);
     const second = await buildBuiltinSkillSyncRecords(builtinDir);
     expect(first.length).toBeGreaterThanOrEqual(30);

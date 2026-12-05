@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 export default [
   {
     ignores: [
-      '.agents/skills/**',
+      'resources/skills/**',
       'node_modules/**',
       'dist/**',
       'skills/**',
@@ -18,9 +18,14 @@ export default [
       'no-restricted-globals': [
         'error',
         {
-          name: 'fetch',
-          message:
-            'Use HttpClientService from infrastructure/http instead of raw global fetch().',
+          globals: [
+            {
+              name: 'fetch',
+              message:
+                'Use HttpClientService from infrastructure/http instead of raw global fetch().',
+            },
+          ],
+          checkGlobalObject: true,
         },
       ],
     },

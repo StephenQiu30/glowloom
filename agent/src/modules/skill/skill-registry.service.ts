@@ -8,11 +8,11 @@ import type {
 export interface SkillRegistryOptions {
   /** Authoritative production DB/Go provider (builtin + marketplace + project private). */
   dbProvider?: SkillProvider;
-  /** Built-in Git source provider (`.agents/skills/`). */
+  /** Built-in Git source provider (`resources/skills/`). */
   localProvider?: SkillProvider;
   /** Optional operator-mounted read-only directories. */
   mountedProvider?: SkillProvider;
-  /** When true (local/dev only), local `.agents/skills/` overrides DB packages of the same name. */
+  /** When true (local/dev only), local `resources/skills/` overrides DB packages of the same name. */
   localOverride: boolean;
 }
 
@@ -23,7 +23,7 @@ export interface StudioPhraseMatch {
 
 /**
  * Unified zero-hardcoding Skill Registry implementing:
- * Git-as-Source (`.agents/skills/`) -> DB Runtime Registry -> Dev Local Override.
+ * Git-as-Source (`resources/skills/`) -> DB Runtime Registry -> Dev Local Override.
  */
 @Injectable()
 export class DynamicSkillRegistryService {

@@ -1,4 +1,8 @@
-import { loadConfig, resourceDirectory } from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  loadConfig,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import { PromptRegistry } from '../src/infrastructure/observability/langfuse.service.js';
 import { createAgentLogger } from '../src/infrastructure/observability/logger.service.js';
 import {
@@ -20,7 +24,7 @@ describe('config, declarative skills, and prompt fallback', () => {
     };
     const config = loadConfig(env);
     expect(config.skillDirectories).toEqual([
-      resourceDirectory('.agents/skills'),
+      resourceDirectory(BUILTIN_SKILL_DIRECTORY),
       '/opt/agent/skills',
       '/opt/agent/shared',
     ]);

@@ -1,6 +1,6 @@
 # Agent 服务 AI 运行时网关与 Prisma 数据层设计
 
-> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · [Agent服务代码规范](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) · 评审状态：已确认（2026-12-03 定型独立 Agent 服务、Prisma 7 ORM 与 Vercel AI SDK 网关合同）
+> 关联需求：[需求33 · Agent服务架构重构与技术选型](../requirement/33-Agent服务架构重构与技术选型需求.md#src-agv2-06) · [需求04 · AI平台接入与预设管理](../requirement/04-AI平台接入与预设管理需求.md#src-ai-53) · [需求26 · 模型号池与多供应商路由](../requirement/26-模型号池与多供应商路由需求.md) · 关联设计：[Agent服务Pi架构](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review) · [AI平台接入与统一模型网关](07-AI平台接入市场调研与架构设计.md#ai-gateway) · [模型号池与采购计量](40-模型号池与路由设计.md) · [推理链/Tool Calling/MCP与RAG协同](53-Agent推理链路与工具调用及MCP与RAG协同设计.md) · 关联规范：[项目工程规范](../../PROJECT.md) · 评审状态：已确认（2026-12-03 定型独立 Agent 服务、Prisma 7 ORM 与 Vercel AI SDK 网关合同）
 
 ## 1. 设计目标、约束与对应规格
 
@@ -93,7 +93,7 @@ agent/
 ├── prisma/
 │   └── schema.prisma                    # 严格镜像 backend/db/schema.sql 的 agent schema（provider = "prisma-client", output = "../src/generated/prisma"）
 ├── Dockerfile                           # 多阶段构建：pnpm prisma:generate -> pnpm build -> 精简只读运行镜像
-├── .agents/skills/                      # 内置标准 Skill 开发真源（生产同步至 Go PG，Dev 支持热覆盖）
+├── resources/skills/                      # 内置标准 Skill 开发真源（生产同步至 Go PG，Dev 支持热覆盖）
 ├── prompts/                             # 角色本地兜底 Prompt（Langfuse 不可达时使用）
 ├── src/
 │   ├── main.ts                          # NestJS Hybrid 启动（Fastify 5 :4401 探针 + gRPC :4402 + 优雅停机）

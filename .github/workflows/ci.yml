@@ -263,6 +263,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
+      - name: Check Workspace content navigation
+        run: node --test tests/content-navigation.test.mjs
       - name: Build Workspace and check TypeScript
         run: pnpm build
       - name: Verify standalone Markdown negotiation and raw documents

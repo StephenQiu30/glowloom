@@ -56,7 +56,7 @@ pnpm skills:sync
 cd ..
 ```
 
-本地需要验证工作区中的技能包时，可启用 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`。内置包位于 `agent/.agents/skills/`，修改已发布内容时递增包版本。
+本地需要验证工作区中的技能包时，可启用 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`。内置包位于 `agent/resources/skills/`，修改已发布内容时递增包版本。
 
 确认端口可用后，在仓库根目录启动：
 
@@ -181,7 +181,7 @@ Go 和 Next 服务设置 `GLOWLOOM_LOG_MODE=kafka` 和相同的 `GLOWLOOM_LOG_IN
 | 上述四个项目各自的 `pnpm-lock.yaml` | 精确锁定该项目依赖树，保障本地与 CI 可复现安装；不是手写配置。 | 由 pnpm 在依赖变更时更新，提交时与对应 `package.json` 一起审阅，不手工合并或删除。 |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | GitHub Actions 的 CI 流程、质量门禁和触发条件。 | 推送、PR 或手动触发时由 GitHub Actions 执行。 |
 | [`.github/fixtures/services.yml`](.github/fixtures/services.yml) | CI 集成测试依赖的临时 PostgreSQL、Kafka、Temporal、Milvus 服务；其中 PostgreSQL 的 `trust` 认证仅用于隔离 CI fixture。 | 由 CI 工作流启动；不要当作本地/生产 Compose 栈使用。 |
-| `agent/.agents/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
+| `agent/resources/skills/<技能>/agents/openai.yaml` | 每个技能包单独携带的展示元数据；发布技能时读取 `display_name` 和 `short_description`，不承载服务连接或模型密钥配置。 | 随所属技能维护。不同技能的名称和简介不同，保留在技能目录内，不合并。 |
 
 目前根目录三份 Compose 分别负责默认本地栈、开发热更新和单机生产覆盖；生产覆盖依赖已有 HTTPS 反向代理及外部数据/Temporal 服务，不等于完整生产平台。生产配置隐藏 Temporal `start-dev` 容器，并要求 `.env.production` 提供 TLS CA、客户端证书与私钥路径；证书只读挂载到 Agent 容器。`docker-compose-env.yml` 不需要创建，环境变量用 `.env` / `.env.production` 管理。
 

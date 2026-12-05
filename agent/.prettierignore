@@ -9,4 +9,4 @@ src/generated/
 
 # Upstream Skill suites retain their source bytes and license notices.
 /skills/
-/.agents/skills/
+/resources/skills/

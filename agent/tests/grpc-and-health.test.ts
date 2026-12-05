@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { InMemoryEventBus } from '../src/modules/session/session-event-bus.service.js';
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import { startAgentHybridServer, type AgentHybridServer } from '../src/main.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
@@ -108,7 +111,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     async listBuiltinSkills(projectId) {
       const registry = new DynamicSkillRegistryService({
         localProvider: new FsSkillProvider(
-          [resourceDirectory('.agents/skills')],
+          [resourceDirectory(BUILTIN_SKILL_DIRECTORY)],
           'builtin',
           new SkillParserService(),
         ),
@@ -336,7 +339,7 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       );
       const skillRegistry = new DynamicSkillRegistryService({
         localProvider: new FsSkillProvider(
-          [resourceDirectory('.agents/skills')],
+          [resourceDirectory(BUILTIN_SKILL_DIRECTORY)],
           'builtin',
           new SkillParserService(),
         ),

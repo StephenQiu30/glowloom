@@ -22,7 +22,7 @@
 
 ### 3. 技术选择
 
-直接采用官方 `create-fumadocs-app` 的 Next.js、Fumadocs UI、Fumadocs MDX 与官方内置搜索（`fumadocs-core/search/server` 经 `/api/search` 提供检索，不依赖外部 Meilisearch 容器）。Fumadocs UI 使用官方 Base UI 实现与 Neutral 主题，布局、侧栏、目录、搜索和 Markdown 渲染由官方组件提供。自有 TS 和测试遵循根 `AGENTS.md` 与 [workspace/AGENTS.md](../../AGENTS.md)，Server／Client 边界及异步加载遵循 Vercel 最佳实践。
+直接采用官方 `create-fumadocs-app` 的 Next.js、Fumadocs UI、Fumadocs MDX 与官方内置搜索（`fumadocs-core/search/server` 经 `/api/search` 提供检索，不依赖外部 Meilisearch 容器）。Fumadocs UI 使用官方 Base UI 实现与 Neutral 主题，布局、侧栏、目录、搜索和 Markdown 渲染由官方组件提供。
 
 ## 4. 详细设计
 
@@ -44,7 +44,7 @@
 
 ### 7. 与业务工程协作
 
-文档修改通过 Git。Agent 直接读取 Workspace 顶层入口、`workspace/content/` 与仓库规范，也可通过 `/llms.txt` 与 `/docs/*.md` 获取机器可读正文。Workspace CI 执行 lint、类型、格式与生产构建检查。涉及文档结构的变动在评审时核对编号唯一性、分类导航、PRD/Plan 来源与相对链接。知识站不接管代码执行、授权、数据库或研发任务。无登录输入、PG、主机桥、TTS、额外运行账户和服务端会话。
+文档修改通过 Git。Agent 直接读取 Workspace 顶层入口、`workspace/content/` 与仓库规范，也可通过 `/llms.txt` 与 `/docs/*.md` 获取机器可读正文。Workspace CI 验证编号与显式导航。PRD/Plan 的来源与相对链接由文档评审核对。知识站不接管代码执行、授权、数据库或研发任务。无登录输入、PG、主机桥、TTS、额外运行账户和服务端会话。
 
 ## 5. 异常、风险与恢复
 

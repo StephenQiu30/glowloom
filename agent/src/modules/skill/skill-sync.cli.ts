@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Pool } from 'pg';
-import { resourceDirectory } from '../../config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../../config/agent.config.js';
 import { FsSkillProvider } from './providers/fs-skill.provider.js';
 import { SkillParserService } from './skill-parser.service.js';
 import type { DynamicSkillPackage } from './skill.types.js';
@@ -31,11 +34,11 @@ function deterministicUuidV5Like(seed: string): string {
 
 /**
  * Builds idempotent database sync records from the Git source-of-truth
- * `.agents/skills/` directory. Never executes DDL; safe for offline CI/deploy
+ * `resources/skills/` directory. Never executes DDL; safe for offline CI/deploy
  * sync into `agent_business.skill_version`.
  */
 export async function buildBuiltinSkillSyncRecords(
-  skillsDir = resourceDirectory('.agents/skills'),
+  skillsDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY),
 ): Promise<BuiltinSkillSyncRecord[]> {
   const parser = new SkillParserService();
   const provider = new FsSkillProvider([skillsDir], 'builtin', parser);
@@ -80,7 +83,7 @@ export async function buildBuiltinSkillSyncRecords(
  */
 export async function syncBuiltinSkillsToDatabase(
   dsn: string,
-  skillsDir = resourceDirectory('.agents/skills'),
+  skillsDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY),
 ): Promise<{ synced: number; names: string[] }> {
   const records = await buildBuiltinSkillSyncRecords(skillsDir);
   const pool = new Pool({ connectionString: dsn, max: 2 });
@@ -153,7 +156,8 @@ function readFlag(args: readonly string[], name: string): string | undefined {
 async function runCli(argv: readonly string[]): Promise<void> {
   const dryRun = argv.includes('--dry-run');
   const skillsDir =
-    readFlag(argv, '--skills-dir') ?? resourceDirectory('.agents/skills');
+    readFlag(argv, '--skills-dir') ??
+    resourceDirectory(BUILTIN_SKILL_DIRECTORY);
   const dsn =
     readFlag(argv, '--dsn') ??
     process.env.GLOWLOOM_SKILL_SYNC_DB_DSN?.trim() ??

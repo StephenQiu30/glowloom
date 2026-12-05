@@ -8,7 +8,7 @@
 
 织光在一个 **Node.js 24 + TypeScript strict ESM + NestJS 11** 服务内运行混合传输层（Fastify 5 探针 `:4401` + `@nestjs/microservices` `ts-proto` 强类型双向 gRPC `:4402`），统一承接**通用创作**（首页生成区域 Agent 模式、无限画布 Agent）与**短剧制作**（短剧工作室）两组、三个入口的主 Agent 运行、领域专家委派、模型调用与长流程编排：
 
-1. **单一主 Agent 与零硬编码能力装配**：使用 `@earendil-works/pi-agent-core` 执行主 Agent（Producer）与按需委派的领域专家循环；经服务内 Vercel AI SDK Core 与官方 Provider 统一调用文本、思考链（Reasoning/CoT）与多模态模型；彻底移除 Mastra 运行时与冗余的 `capabilities/` 目录，采用「Git 开发真源 `.agents/skills/` → Go PostgreSQL 运行时唯一目录 → Dev 本地热覆盖」的零硬编码标准 `SKILL.md` 动态加载与 `DeliveryStrategyRegistry` 策略写回。
+1. **单一主 Agent 与零硬编码能力装配**：使用 `@earendil-works/pi-agent-core` 执行主 Agent（Producer）与按需委派的领域专家循环；经服务内 Vercel AI SDK Core 与官方 Provider 统一调用文本、思考链（Reasoning/CoT）与多模态模型；彻底移除 Mastra 运行时与冗余的 `capabilities/` 目录，采用「Git 开发真源 `resources/skills/` → Go PostgreSQL 运行时唯一目录 → Dev 本地热覆盖」的零硬编码标准 `SKILL.md` 动态加载与 `DeliveryStrategyRegistry` 策略写回。
 2. **强类型跨服务协议与官方 MCP 消费**：Go 与 Agent 通过 `ts-proto` 强类型双向 gRPC（`AgentRuntime`、`AiRuntimeGateway`、`AgentBusiness`）通信；Agent 通过官方 **`@modelcontextprotocol/sdk`** 直连 Go 内部 MCP（`/internal/agent-mcp`）操控画布与取证，以及受控外部 MCP。
 3. **长任务耐久恢复与清晰所有权**：跨进程恢复、人工审批（HITL）、多阶段画布 DAG、异步媒体回调及大剧本知识解析统一交由 **Temporal**（Workflow 沙箱与 NestJS DI 物理隔离）；Go 权威守住身份认证、项目权限、作品写入、知识库控制面与钱包记账。
 
@@ -80,7 +80,7 @@
 | ORM 与数据层 | Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`），严格镜像 `backend/db/schema.sql` 且禁用 `prisma migrate` | 放弃 Kysely 及双套访问层并存：统一为社区成熟单轨 ORM，并发锁原语通过强类型 `$queryRaw` 封装在 Repository 内部（详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)） | 以 CI 核验 `schema.prisma` 与 `schema.sql` 零漂移 |
 | 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
 | 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
-| Skill 体系 | `.agents/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
+| Skill 体系 | `resources/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
 | 知识库与 Milvus | 控制面与 `project_evidence` 归 Go；解析计算、Agentic RAG 编排与可选 `agent_*` 私有向量归 Agent | 放弃 Agent 直写项目事实或绕过 Go 读原文：确保前端知识库面板与 Agent 共享唯一实时 ACL 与撤权门禁（详见[设计50](50-创作项目知识库设计.md)与[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)） | 当私有向量需求超过内存检索阈值时按需启用 `MilvusModule` |
 
 ## 4. 详细设计
@@ -187,7 +187,7 @@ flowchart LR
 ### 4.6 零硬编码动态 Skill、领域编排与外部 MCP 注册
 
 **标准 Skill 目录与三层解析（彻底替代 `capabilities/` 与 `domain.json`）**：
-- **唯一开发真源**：内置产品 Skill 位于 `agent/.agents/skills/<name>/`，遵循 `agentskills.io` 规范（`SKILL.md` YAML frontmatter + 正文、`references/` 静态资料、`agents/openai.yaml`），业务元数据统一声明于 `metadata['glowloom.*']`（如 `glowloom.output`、`glowloom.scope`、`glowloom.roles`、`glowloom.tools`、`glowloom.delivery`、`glowloom.studio_phrases`）。
+- **唯一开发真源**：内置产品 Skill 位于 `agent/resources/skills/<name>/`，遵循 `agentskills.io` 规范（`SKILL.md` YAML frontmatter + 正文、`references/` 静态资料、`agents/openai.yaml`），业务元数据统一声明于 `metadata['glowloom.*']`（如 `glowloom.output`、`glowloom.scope`、`glowloom.roles`、`glowloom.tools`、`glowloom.delivery`、`glowloom.studio_phrases`）。
 - **运行时目录分层**：生产多副本统一经 `AgentBusiness` gRPC / Go MCP 从 PostgreSQL（`agent_business.skill_version`）读取已发布的内置/市场/团队/项目私有不可变版本（通过离线幂等同步命令将 Git 真源入库）；本地开发开启 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` 时支持本地目录热覆盖调试。
 - **三阶段渐进加载与四重授权交集**：① 运行启动仅注入可用 Skill 轻量索引（名称、描述、适用范围）；② 显式选择优先于只读短语匹配（同等匹配请用户选择），激活后按不可变版本哈希固定正文；③ 参考附件通过只读工具按包内相对路径按需读取（严禁目录穿越，仅作为数据提供）。实际暴露给模型的工具严格取 **「角色允许 ∩ Skill 声明 ∩ 流程阶段允许 ∩ Go 本次 Run 实时 Grant」** 四重交集，忽略作者自填的实验性 `allowed-tools` 作为授权依据。
 
@@ -250,7 +250,7 @@ flowchart LR
 
 | 目录 / 模块 | NestJS 11 + Pi 权威职责 |
 | --- | --- |
-| `agent/.agents/skills/<name>/` | 唯一内置 Skill 开发真源（`SKILL.md` + `metadata['glowloom.*']` + `references/`），离线幂等同步入 Go PG；本地开发支持 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` |
+| `agent/resources/skills/<name>/` | 唯一内置 Skill 开发真源（`SKILL.md` + `metadata['glowloom.*']` + `references/`），离线幂等同步入 Go PG；本地开发支持 `GLOWLOOM_SKILL_LOCAL_OVERRIDE=true` |
 | `agent/prompts/` | 角色本地兜底系统指令（Langfuse 不可达时启用） |
 | `prisma/schema.prisma`、`prisma.config.ts` | Prisma 7 数据模型定义（严格镜像 `backend/db/schema.sql` 的 `agent` schema，ESM Client 输出至 `src/generated/prisma/`，禁用自动迁移） |
 | `src/main.ts`、`app.module.ts`、`config/`、`common/`、`generated/` | Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置与校验管道、Service Auth 守卫、`traceparent` 拦截器、`ts-proto` 与 Prisma 7 生成产物 |

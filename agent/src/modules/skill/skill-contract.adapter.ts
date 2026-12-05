@@ -20,7 +20,7 @@ export function hasRuntimeContract(pkg: DynamicSkillPackage): boolean {
 }
 
 /**
- * Projects a standard `.agents/skills/<name>/SKILL.md` package with
+ * Projects a standard `resources/skills/<name>/SKILL.md` package with
  * `metadata['glowloom.*']` into an immutable runtime execution contract snapshot.
  */
 export function dynamicSkillToDomainSnapshot(

@@ -1,0 +1,6 @@
+# Go 后端工程规范
+
+- 按 [Go 模块化单体设计](../workspace/content/design/47-Go模块化单体架构与RPC集成设计.md) 维护业务模块。保持 `adapter → application → domain` 的依赖方向。由消费方定义小接口，通过构造函数注入依赖，跨边界显式转换数据。
+- 以 [Google Go Style Guide](https://google.github.io/styleguide/go/guide) 为编码与评审准则。加上下文时保留可判定的错误链，沿调用链传递 `context.Context`。后台任务须有明确的所有者、取消条件和退出策略。
+- 接口形状在拥有者的 Handler/DTO 或 `.proto` 中修改，再经项目生成命令更新下游合同。用模块公开接口或真实协议入口验证行为。应用适用的 [Go CI 门禁](../.github/workflows/ci.yml)。
+- 表结构修改进入 [空库结构入口](db/schema.sql) 加载的对应模块。存量库由授权管理员在发布前核对实际结构并受控升级。服务启动和运行阶段保持无 DDL，空库初始化只用于新库。

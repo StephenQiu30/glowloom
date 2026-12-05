@@ -45,3 +45,21 @@ test("expired transfers release reservations and a new transfer can begin", asyn
     update: "a".repeat(500000),
   });
 });
+
+test("non-string chunk identifiers and hashes fail before coercion and reset the transfer", async () => {
+  const message = { update: "a".repeat(500000) };
+  const [first, second] = await wireFrames(message);
+  const assembler = new WireAssembler();
+  for (const malformed of [
+    { ...second, id: [second.id] },
+    { ...second, hash: { toString: () => second.hash } },
+  ]) {
+    assert.equal(await assembler.accept(first), null);
+    await assert.rejects(assembler.accept(malformed), {
+      message: "WIRE_FORMAT",
+    });
+    assert.equal(assembler.pendingBytes, 0);
+  }
+  assert.equal(await assembler.accept(first), null);
+  assert.deepEqual(await assembler.accept(second), message);
+});

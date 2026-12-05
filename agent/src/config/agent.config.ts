@@ -2,6 +2,8 @@ import { findPackageJSON } from 'node:module';
 import path from 'node:path';
 import { z } from 'zod';
 
+export const BUILTIN_SKILL_DIRECTORY = 'resources/skills';
+
 export function resourceDirectory(name: string): string {
   const manifest = findPackageJSON('.', import.meta.url);
   if (!manifest) throw new Error('Cannot locate Agent package');
@@ -49,7 +51,7 @@ const envSchema = z.object({
       'Use an absolute MCP registry path',
     )
     .optional(),
-  GLOWLOOM_AGENT_SKILLS_DIRS: directoryList('.agents/skills'),
+  GLOWLOOM_AGENT_SKILLS_DIRS: directoryList(BUILTIN_SKILL_DIRECTORY),
   GLOWLOOM_SKILL_LOCAL_OVERRIDE: z
     .enum(['true', 'false', '1', '0'])
     .default('false')

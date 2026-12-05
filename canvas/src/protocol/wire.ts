@@ -1,9 +1,36 @@
+import type { WireFrame } from "../../types/wire.js";
 import { base64, unbase64, sha256 } from "./binary.js";
 
 const CHUNK_BYTES = 384 * 1024;
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_DURATION = 30000;
 const fail = (message: string) => new Error(message);
+
+function isWireFrame(value: unknown): value is WireFrame {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).sort().join(",") ===
+      "count,data,hash,id,index,total,type" &&
+    "type" in value &&
+    value.type === "YJS_CHUNK" &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    /^[a-f0-9-]{36}$/.test(value.id) &&
+    "index" in value &&
+    Number.isSafeInteger(value.index) &&
+    "count" in value &&
+    Number.isSafeInteger(value.count) &&
+    "total" in value &&
+    Number.isSafeInteger(value.total) &&
+    "hash" in value &&
+    typeof value.hash === "string" &&
+    /^[a-f0-9]{64}$/.test(value.hash) &&
+    "data" in value &&
+    typeof value.data === "string"
+  );
+}
 
 /** The logical message budget is independent of the existing 1MiB Netty frame budget. */
 export async function wireFrames(message: unknown, maxBytes = MAX_BYTES) {
@@ -51,23 +78,11 @@ export class WireAssembler {
     this.transfer = null;
   }
 
-  async accept(frame: any) {
+  async accept(frame: unknown): Promise<unknown | null> {
     if (this.transfer && this.now() - this.transfer.started > MAX_DURATION)
       this.clear();
     try {
-      if (
-        !frame ||
-        Object.keys(frame).sort().join(",") !==
-          "count,data,hash,id,index,total,type" ||
-        frame.type !== "YJS_CHUNK" ||
-        !/^[a-f0-9-]{36}$/.test(frame.id) ||
-        !Number.isSafeInteger(frame.index) ||
-        !Number.isSafeInteger(frame.count) ||
-        !Number.isSafeInteger(frame.total) ||
-        !/^[a-f0-9]{64}$/.test(frame.hash) ||
-        typeof frame.data !== "string"
-      )
-        throw fail("WIRE_FORMAT");
+      if (!isWireFrame(frame)) throw fail("WIRE_FORMAT");
       if (
         frame.total < 1 ||
         frame.total > this.maxBytes ||

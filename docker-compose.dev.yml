@@ -53,7 +53,7 @@ services:
   agent:
     image: glowloom/agent:dev
     volumes:
-      - ./agent/.agents/skills:/app/.agents/skills:ro
+      - ./agent/resources/skills:/app/resources/skills:ro
     develop:
       watch:
         - action: rebuild
@@ -61,7 +61,7 @@ services:
         - action: rebuild
           path: ./agent
           ignore:
-            - .agents/skills/
+            - resources/skills/
             - node_modules/
             - dist/
             - coverage/

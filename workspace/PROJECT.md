@@ -15,19 +15,11 @@ description: Glowloom 的工程工具链、运行约定、数据契约与质量�
 
 ## 2. 可继续使用的工具
 
-前端现有 Next.js App Router、React、TypeScript strict、pnpm、Tailwind、shadcn/Radix、ESLint/Prettier；后端现有 Go、Gin、GORM、pgx、gRPC-Go/Protobuf、Kafka（`franz-go`）、Redis、swag（已移除归档的 Wire）。安装版本以包清单和 lockfile 为准。继续使用工具不等于继续使用旧业务合同或要求所有旧依赖进入新运行架构。
-
 新增实现先查标准库、框架原语和仓库已有实现。请求标识、通用错误响应、公共协议校验复用 `backend/internal/platform/httpapi`，请求级横切行为由中间件处理，接口参数和业务规则由所属模块维护。前端复用现有请求层、状态工具和 shadcn 组件。已有实现覆盖不了合同且复用收益明确时，选用职责明确、持续维护的依赖，核对版本、许可证和维护状态。内部复用放在最小共同拥有者下，以职责命名。
 
-同仓独立的 `agent/` 使用 Node.js 24、TypeScript strict ESM 与 NestJS 11（Fastify 5 探针 `:4401` + `ts-proto` 强类型双向 gRPC `:4402`），彻底移除 Mastra 与 `capabilities/`。制作人与专家用 `@earendil-works/pi-agent-core` 执行模型和工具循环，通过官方 `@modelcontextprotocol/sdk` 消费受权业务工具，模型调用经服务内 AI 运行时网关（Vercel AI SDK Core + 受控 `undici` + `maxRetries: 0`）执行；长任务与审批恢复由 Temporal 原生 TypeScript SDK 沙箱承接。完整技术栈、独立网关与 Prisma 数据层规范见[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)与[设计54](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)。
-
-`agent/`、Compose 服务与 CI 作业均使用 `agent`，镜像为 `glowloom/agent`。Go 通过内部 gRPC（`:4402`）启动运行与调用 `AiRuntimeGateway`，健康探针沿用 `:4401`。Agent 通过 Go 内部 MCP 访问受权业务工具，通过强类型 `AgentBusiness` gRPC 完成权限、冻结与结算闭环。Agent 统一采用 **Prisma 7（`@prisma/client` + `@prisma/adapter-pg` + `pg.Pool`）** 在受限的 `agent` schema 中保存会话、运行投影、记忆摘要与网关派发/尝试轨迹；应用表结构由 `backend/db/schema.sql` 加载的模块统一定义，严禁 `prisma migrate` 与运行时 DDL。Temporal 基础设施的持久化由 Temporal 部署管理。内容质量与恢复使用独立评分器和 Jest 验证，运行追踪接入 OTel 与自托管 Langfuse。目录和编码规范见 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md)。
+Agent 创作与运行架构见[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md#agent-stack-contract)，运行网关与 Prisma 数据层见[设计54](./content/design/54-Agent服务AI运行时网关与Prisma数据层设计.md)。
 
 `canvas` 服务对应 `canvas/`、Compose 内部地址 `canvas:4402`（gRPC）/ `canvas:4400`（HTTP 健康）、镜像 `glowloom/canvas` 与私有包 `@glowloom/canvas`。服务定位为**纯协作引擎（前后端同构 Yjs/Tiptap 协议内核 + 无状态 Node 24 gRPC 候选计算边车）**，不包含 React/Next/Three.js 等浏览器 UI 源码或前端 peerDependencies，也不直接访问数据库；Go 拥有鉴权、接受、WebSocket 广播与持久化权威。全部画布浏览器编辑器 UI 统一归位 `frontend/src/components/canvas-editor/`（与 `frontend/src/components/canvas/` 同属 `frontend/` 唯一 UI 权威），单向消费 `@glowloom/canvas/{recovery,session,journal,wire,model,rich-text,service-document}` 纯内核子路径，不再维护 `canvas/editor/` 与 `@glowloom/canvas-host` 反向别名。
-
-Agent 创作业务合同由[设计32](./content/design/48-Agent服务Pi架构与技术选型设计.md)维护，运行架构与工程目录规范由[设计48](./content/design/48-Agent服务Pi架构与技术选型设计.md)和 [agent/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/agent/AGENTS.md) 维护。
-
-Go 业务模块按 `adapter → application → domain` 单向依赖并显式注入依赖；编码与审查遵循根 [AGENTS](https://github.com/StephenQiu30/glowloom/blob/main/AGENTS.md) 中的 Google Go 与 Vercel/Next.js 规则。独立 Node 24 TypeScript 服务遵循 Google TypeScript Style Guide 及各自目录下的 `AGENTS.md` 约定。两端都不预建空层、通用框架或仅转发调用的抽象。
 
 Go 业务后端已按 [设计47](./content/design/47-Go模块化单体架构与RPC集成设计.md)（来源 [需求32](./content/requirement/32-Go模块化单体架构改造需求.md)）收敛为遵循 Google Go 规范的**模块化单体**：唯一入口为 `backend/cmd/glowloom`，默认 `--role=all` 通过 `errgroup` 在单进程内统一运行公开 HTTP/SSE/WebSocket API、后台任务 Worker、Kafka（`franz-go`）异步事件 Relay，以及进程内有界并发（`semaphore.Weighted`）的 TXT/DOCX 文档提取与 FFmpeg 规范化；已移除独立 `gateway`、`creation`、`media`、`worker`、`relay` 微服务容器、`writefence` 分布式围栏与旧 Go 内部微服务 proto，跨模块不变量回归 PostgreSQL 本地 ACID 事务。独立 `canvas/` 与 `agent/` 为 Node 24 TypeScript 运行时，Go 单体与二者通过标准 **gRPC + Protobuf + Buf**（方案 A：`backend/api/proto/glowloom/{canvas,agent}/runtime.proto`，生成物位于 `backend/internal/gen/`）通信，其中 Agent 事件流采用 gRPC Server Streaming，对外浏览器保持标准 HTTP/SSE/WebSocket 合同。Compose 收敛为 5 个应用服务：`frontend`（1122）、`backend`（1123）、`canvas`（gRPC 4402 / HTTP 健康 4400）、`agent`（gRPC 4402 / HTTP 健康 4401）与 `workspace`（1130）。
 
@@ -61,21 +53,7 @@ CSS 由使用范围决定归属。`globals.css` 管理基础样式、主题和�
 
 ## 4. 质量门禁
 
-| 范围        | 适用检查                                                                                                                                                                                                |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Go 实现     | gofmt、goimports、go vet、golangci-lint、go test -race、govulncheck；相应契约生成一致性                                                                                                                 |
-| 前端实现    | 在 frontend 执行 pnpm format:check、pnpm exec eslint .、pnpm exec next typegen、pnpm exec tsc --noEmit、pnpm test、pnpm exec next build；交互变化补浏览器验证                                           |
-| Agent 服务  | 在 agent 独立执行 TypeScript strict、lint、单元/官方 Storage conformance、真实隔离 PostgreSQL 与跨服务测试及构建；Go Agent 边界保留 backend/tests；验证根 owner/grant、可靠控制投递、SSE 一致性与无兼容 |
-| Canvas 服务 | 在 `canvas/` 执行 `pnpm typecheck`、`pnpm check` 和 `pnpm test`，并验证 Go 内部 HTTP 和前端共享包导出。编辑器源在 frontend 由 ESLint 和 Next.js 生产构建检查，包边界与交互由 Jest 验证。                |
-| 文档        | Markdown 格式、相对链接与锚点、来源路径、需求/验收对应关系、陈述与源码一致；第三方许可原文保持不变                                                                                                      |
-
-默认 CI 并行运行 backend、agent、frontend 三个任务。Go 版本来自 `backend/go.mod`，Node.js 使用统一的 24 主版本，pnpm 版本来自各包清单，依赖使用冻结锁文件及缓存。
-
-- Backend 的跨领域用例和 AI 核心共用一次全量 Go Race，检查 AI 核心实际执行且无跳过。独立凭据或数据库合同继续用专用集成场景。Canvas 的 `pnpm test` 同时构建生产入口，供后续 Go 测试使用。CI 从同一次空库初始化克隆各个隔离数据库。
-- Agent 执行类型检查、ESLint 和生产编译，`pnpm test` 一次运行 Jest 测试与评测。画布 Skill 使用独立 PostgreSQL 库与受限角色，Go 边界测试覆盖 gRPC 合同。
-- Frontend 构建共享 Canvas 包后检查 Prettier 和 ESLint，再运行全量 Jest，最多两个 worker。一次 Next.js 生产构建完成 TypeScript 检查，并用 standalone 产物验证协作代理。Prettier 使用前端配置检查源码与手工维护资源。导演台紧凑动作数据按单文件保留原始字节，由实际夹具检查动作目录、骨骼轨道和四元数。
-
-格式、lint、专项安全扫描和容器镜像检查按改动范围执行。部署与真实供应商验收单独验证。
+各包的质量门禁以 [CI 工作流](https://github.com/StephenQiu30/glowloom/blob/main/.github/workflows/ci.yml) 和包清单为准。部署与真实供应商验收独立验证。
 
 验证范围与修改风险匹配。文档变更不需要重跑无关业务测试；UI/工程检查、隔离存储、真实邮件、实际数据库迁移和产品接受分别记录。缺少外部条件或未执行的检查不得报告通过。
 
@@ -85,7 +63,7 @@ Go 测试统一放在 `backend/tests/<业务模块>/`，通过模块构造函数
 
 文档使用简短、直接的表述，只保留现行规则、必要条件与验收；重复说明改为来源链接，界面文案遵循[DESIGN 极简呈现](https://github.com/StephenQiu30/glowloom/blob/main/DESIGN.md#极简呈现)。
 
-项目知识以标准 Markdown／Git 维护。服务根目录包含[总体架构](./ARCHITECTURE.md)及本工程规范，专题正文位于 `workspace/content/`。Workspace 直接采用官方 `create-fumadocs-app`：Next.js、Fumadocs UI（官方 Base UI 实现、Neutral 主题和 Spacious 阅读布局）、Fumadocs MDX、TypeScript strict、Tailwind、Node24／pnpm，以及 Fumadocs 内置搜索（`/api/search`）与 LLM 知识接口（`/llms.txt`、`/llms-full.txt`、`/llms.mdx`）。官方组件提供布局、侧栏、目录、代码块、相邻页与搜索，普通 .md 由官方内容源编译，旧地址通过 Next.js 原生重定向承接。只有标准 Next.js 构建与 1130 免登录入口，预渲染阅读内容；不另建静态／在线双应用，不保留自研构建、认证、PG 协作、执行桥、任务运行器或 TTS。规则见[设计45](./content/design/45-Workspace官方Fumadocs设计.md)与 [workspace/AGENTS.md](https://github.com/StephenQiu30/glowloom/blob/main/workspace/AGENTS.md)，运行见[服务说明](https://github.com/StephenQiu30/glowloom/blob/main/workspace/README.md)，当前进度与验证边界见 BACKLOG。
+项目知识以标准 Markdown／Git 维护。服务根目录包含[总体架构](./ARCHITECTURE.md)及本工程规范，专题正文位于 `workspace/content/`。Workspace 直接采用官方 `create-fumadocs-app`：Next.js、Fumadocs UI（官方 Base UI 实现、Neutral 主题和 Spacious 阅读布局）、Fumadocs MDX、TypeScript strict、Tailwind、Node24／pnpm，以及 Fumadocs 内置搜索（`/api/search`）与 LLM 知识接口（`/llms.txt`、`/llms-full.txt`、`/llms.mdx`）。官方组件提供布局、侧栏、目录、代码块、相邻页与搜索，普通 .md 由官方内容源编译，旧地址通过 Next.js 原生重定向承接。只有标准 Next.js 构建与 1130 免登录入口，预渲染阅读内容；不另建静态／在线双应用，不保留自研构建、认证、PG 协作、执行桥、任务运行器或 TTS。规则见[设计45](./content/design/45-Workspace官方Fumadocs设计.md)，运行见[服务说明](https://github.com/StephenQiu30/glowloom/blob/main/workspace/README.md)，当前进度与验证边界见 BACKLOG。
 
 知识文档按分类使用唯一的 `NN-名称` 文件编号，Fumadocs 从文件名同步侧栏、页面与搜索标题；已有编号空缺和稳定 ID 保留。COS 等基础设施配置归 `workspace/content/operations/`，工具安装设置与临时过程文档不纳入知识库。维护规则见[编写规范](./content/templates/05-编写规范.md)。
 

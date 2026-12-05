@@ -4,7 +4,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { jsonSchema } from 'ai';
 import { parse, parseDocument } from 'yaml';
-import { resourceDirectory } from '../../config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../../config/agent.config.js';
 import { z } from 'zod';
 
 export const declarativeSkillSchema = z.object({
@@ -373,7 +376,7 @@ export class SkillRegistry {
   private pending: Promise<PinnedSkill[]> | undefined;
   constructor(
     private readonly dirs: string[] = [],
-    private readonly publishedDir = resourceDirectory('.agents/skills'),
+    private readonly publishedDir = resourceDirectory(BUILTIN_SKILL_DIRECTORY),
   ) {}
 
   directories(): readonly string[] {

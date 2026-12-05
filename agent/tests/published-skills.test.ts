@@ -2,7 +2,10 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from '@jest/globals';
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import {
   builtinSkillCatalog,
   resolveBuiltinSkills,
@@ -46,7 +49,7 @@ it('publishes a standard mounted method and pins changes to its companion files'
 });
 
 it('includes both complete published suites with their notices, resources and node applicability', async () => {
-  const root = resourceDirectory('.agents/skills');
+  const root = resourceDirectory(BUILTIN_SKILL_DIRECTORY);
   const entries = await new SkillRegistry([root]).discover();
   const suites = new Map<string, number>();
   for (const method of entries) {

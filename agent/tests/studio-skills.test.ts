@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { resourceDirectory } from '../src/config/agent.config.js';
+import {
+  BUILTIN_SKILL_DIRECTORY,
+  resourceDirectory,
+} from '../src/config/agent.config.js';
 import { FsSkillProvider } from '../src/modules/skill/providers/fs-skill.provider.js';
 import { SkillParserService } from '../src/modules/skill/skill-parser.service.js';
 import { DynamicSkillRegistryService } from '../src/modules/skill/skill-registry.service.js';
@@ -14,7 +17,7 @@ describe('short-drama studio dynamic Skill discovery', () => {
   it('selects the registered cross-episode reviewer only for a matching request', async () => {
     const registry = new DynamicSkillRegistryService({
       localProvider: new FsSkillProvider(
-        [resourceDirectory('.agents/skills')],
+        [resourceDirectory(BUILTIN_SKILL_DIRECTORY)],
         'builtin',
         parser,
       ),
@@ -37,9 +40,13 @@ describe('short-drama studio dynamic Skill discovery', () => {
     try {
       for (const id of ['episode-hook-review', 'episode-continuity-review']) {
         const folder = path.join(dir, id);
-        await cp(path.join(resourceDirectory('.agents/skills'), id), folder, {
-          recursive: true,
-        });
+        await cp(
+          path.join(resourceDirectory(BUILTIN_SKILL_DIRECTORY), id),
+          folder,
+          {
+            recursive: true,
+          },
+        );
         const file = path.join(folder, 'SKILL.md');
         const raw = await readFile(file, 'utf8');
         await writeFile(

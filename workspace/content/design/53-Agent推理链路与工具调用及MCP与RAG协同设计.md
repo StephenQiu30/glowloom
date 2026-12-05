@@ -217,10 +217,10 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 
 #### 4.3.2 零硬编码动态 Skill 与交付策略（`SkillModule` + `DeliveryModule`）
 
-- **标准包格式**：所有内置与迁移能力统一存放于 `agent/.agents/skills/<name>/SKILL.md`（遵循 `agentskills.io` 规范），通过 `metadata['glowloom.*']` 声明 `version`、`title`、`scope`、`entries`、`delivery`、`delivery_kinds`、`delivery_count`、`delivery_min_episodes`、`role`、`tools`、`tools_optional`、`mcp_servers`、`studio_phrases`、`reasoning_effort`。
+- **标准包格式**：所有内置与迁移能力统一存放于 `agent/resources/skills/<name>/SKILL.md`（遵循 `agentskills.io` 规范），通过 `metadata['glowloom.*']` 声明 `version`、`title`、`scope`、`entries`、`delivery`、`delivery_kinds`、`delivery_count`、`delivery_min_episodes`、`role`、`tools`、`tools_optional`、`mcp_servers`、`studio_phrases`、`reasoning_effort`。
 - **三层发现与覆盖优先级**（`DynamicSkillRegistryService`，`agent/src/modules/skill/skill-registry.service.ts`）：
-  - **生产模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=false`）：PostgreSQL 权威目录（经 Go `AgentBusiness.ListProjectSkills` 拉取） `>` 运维只读挂载目录 `>` 镜像内置 `.agents/skills/`。
-  - **本地开发模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`）：本地 `.agents/skills/` 优先覆盖 DB，支持改完 `SKILL.md` 立即热生效。
+  - **生产模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=false`）：PostgreSQL 权威目录（经 Go `AgentBusiness.ListProjectSkills` 拉取） `>` 运维只读挂载目录 `>` 镜像内置 `resources/skills/`。
+  - **本地开发模式**（`GLOWLOOM_SKILL_LOCAL_OVERRIDE=true`）：本地 `resources/skills/` 优先覆盖 DB，支持改完 `SKILL.md` 立即热生效。
   - **故障隔离**：单个损坏的 Skill 包只记 `warn` 并跳过，不阻断同目录其他合法 Skill 发现。
   - **离线幂等同步**：`pnpm skills:sync`（`agent/src/modules/skill/skill-sync.cli.ts`）支持 `--dry-run` 校验与 `--dsn <pg-url>` 幂等 `INSERT ... ON CONFLICT (skill_id, version) DO UPDATE` 写入 `agent_business.skill_version`（零 DDL）。
 - **交付策略路由**（`DeliveryRegistryService`，`agent/src/modules/delivery/delivery-registry.service.ts`）：完全依据 `deliveryKind`（`text`、`json-string-list`、`shot-field`、`canvas-cards`、`evidence-review`）执行结构化校验与画布写回；前端通过 `RequiredSkillMatcher`（按 `entry` / `scope` / `delivery_kind` / `delivery_kinds` 匹配）动态呈现入口按钮与审稿状态，全仓零 Skill 名称硬编码。
@@ -275,7 +275,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | --- | --- | --- | --- |
 | **CoT 思考链包含敏感凭据或超长输出** | 日志或前端流中严禁出现密钥/内网路径 | `ReasoningSanitizerService` 在流式推送与持久化前强制正则脱敏并按字节/字符上限截断 | 非常规自定义凭据格式可能漏匹配；结合 Go 侧密钥不进模型原则双层兜底 |
 | **多步 ReAct 断流或部分 tool-call 参数截断** | 工具调用未完成即断连或超时 | 未收到完整可校验的 Zod 工具参数前零副作用派发；超过 `stepTimeoutMs` / `chunkTimeoutMs` 中止当前步并可按原运行身份重试 | 非幂等外部副作用依赖 Go 侧稳定操作 ID（`operation_id`）去重 |
-| **Go `AgentBusiness` gRPC 暂不可达** | Agent 启动或运行期拉取 DB Skill 失败 | `main.ts` 中的 `DbSkillProvider` 捕获异常记 `warn` 并降级回本地内置 `.agents/skills/`，保障核心创作链路不中断；仅依赖 DB 私有 Skill 的运行在受理期明确返回不可用 | 降级期间新发布的市场/项目私有 Skill 暂不可见；配合 `/readyz` 与告警及时发现 |
+| **Go `AgentBusiness` gRPC 暂不可达** | Agent 启动或运行期拉取 DB Skill 失败 | `main.ts` 中的 `DbSkillProvider` 捕获异常记 `warn` 并降级回本地内置 `resources/skills/`，保障核心创作链路不中断；仅依赖 DB 私有 Skill 的运行在受理期明确返回不可用 | 降级期间新发布的市场/项目私有 Skill 暂不可见；配合 `/readyz` 与告警及时发现 |
 | **Go 内部或外部 MCP 断连/超时** | 工具发现为空或调用报错 | `McpSessionManagerService` 捕获异常并确保 `finally` 释放连接；必需工具缺失时按 `DomainError(domain_dependency_unavailable)` 显式告知创作者，可选工具缺失则降级并标明证据缺口 | 外部第三方 MCP 延迟抖动；限制外部 MCP 仅只读且强制单次调用超时 |
 | **RAG 取证后入模前来源撤权或换版** | 原证据在回答前失效 | Go 网关与取证回执核验实时校验来源权限与版本；失权或版本落后时阻断返回并提示按最新修订复评 | 异步清理 Milvus 向量存在短暂延迟；由 Go 侧 PostgreSQL 实时回源拦截彻底兜底，不依赖向量删除时效 |
 | **计费操作审批后 Worker 崩溃或重复回调** | 创作者已批准但前端断线 | Temporal 稳定 Workflow ID + Go 持久化 `Decision ID` 保证单次有效核销；重连读取原运行回执，未知上游状态转人工核对而不重复扣费 | 上游供应商自身不支持幂等键时保持冻结待人工核销 |
@@ -289,7 +289,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | SRS ID | 设计章节或 DEC ID | 技术保证与验证条件 | 对应 PRD 或 Plan |
 | --- | --- | --- | --- |
 | `FR-AGV2-01` / `FR-AGV2-02` | §4.4.2 · `DEC-AGRT-06` | NestJS 11 + Fastify 5 + `ts-proto` 强类型 gRPC 混合服务启动、鉴权拦截、流式事件与优雅退出；`tests/nestjs-hybrid-transport.test.ts`、`tests/grpc-and-health.test.ts`、`tests/server-shutdown.test.ts` 与 Go `internal/agent/adapter/grpc/business_server_test.go` 通过 | [PRD34](../prd/34-Agent服务架构重构与技术选型.md) · [Plan43 T-AGV2-20](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
-| `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `.agents/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
+| `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `resources/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-04` / `FR-AGV2-06` | §4.1 · §4.2 · `DEC-AGRT-01` · `DEC-AGRT-02` | 多供应商 `ReasoningPolicyService` 参数映射、`ReasoningSanitizerService` 敏感信息脱敏与跨轮 `reasoning` 剥离、`ContextAssemblerService` 8 层优先级与 Token 预算裁剪；`tests/reasoning-and-context.test.ts` 通过 | [PRD34 AC-AGV2-11](../prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc) |
 | `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、四重交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
 | `AGH-055`～`059` / `SRC-AGH-31`～`34` | §4.5 · `DEC-AGRT-05` | `AgentMilvusClientService` 强约束 `agent_*` 集合前缀并拦截 `project_evidence`；Temporal `knowledgeIngestWorkflow` 与 `stageDagWorkflow` 沙箱打包（零 NestJS/I/O 依赖）通过；`tests/milvus-and-business-grpc.test.ts`、`tests/project-evidence.test.ts`、`tests/module-boundaries.test.ts` 通过（真实剧本质量 F1 / Recall@6 / 盲评按设计50 §8.2 另行验收） | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪) · [设计50 §8.2](50-创作项目知识库设计.md#parse-content-evals) |

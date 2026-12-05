@@ -32,6 +32,7 @@ jest.unstable_mockModule('@nestjs/core', () => ({
   NestFactory: { create: mockCreateApp },
 }));
 jest.unstable_mockModule('../src/config/agent.config.js', () => ({
+  BUILTIN_SKILL_DIRECTORY: 'unused-skill-directory',
   resourceDirectory: (name: string) => name,
   loadConfig: () => ({
     temporal: {},

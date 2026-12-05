@@ -17,7 +17,7 @@ COPY --from=build --chown=node:node /app/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=proto --chown=node:node glowloom/agent/runtime.proto ./proto/runtime.proto
-COPY --chown=node:node .agents/skills ./.agents/skills
+COPY --chown=node:node resources/skills ./resources/skills
 RUN install -d -o root -g node -m 0750 /run/secrets/temporal \
     && touch /run/secrets/temporal/ca.pem \
       /run/secrets/temporal/client.crt /run/secrets/temporal/client.key \
