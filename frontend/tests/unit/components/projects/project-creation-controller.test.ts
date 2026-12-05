@@ -100,9 +100,9 @@ it("refresh and unrecorded never automatically retry an uncertain POST", async (
   await f.controller.start(description);
   expect(f.create.mock.calls[0][0]).toMatchObject({ description });
   const key = f.create.mock.calls[0][1];
-  expect(f.controller.snapshot().phase).toBe("unknown");
+  expect(f.controller.snapshot().phase).toBe("unrecorded");
   const restored = new ProjectCreationController(f.ports);
-  await restored.restore();
+  await restored.restore(context.actorId);
   expect(f.create).toHaveBeenCalledTimes(1);
   expect(restored.snapshot().phase).toBe("unrecorded");
   f.create.mockResolvedValue({
@@ -154,7 +154,7 @@ it("an explicit start during an empty background restore is not lost", async () 
     await wait;
     return original();
   };
-  const restoring = f.controller.restore();
+  const restoring = f.controller.restore(context.actorId);
   const starting = f.controller.start();
   release();
   await restoring;
@@ -174,7 +174,7 @@ it("a definite initial 422 ends only the initial attempt, while unknown then 422
   await g.controller.start();
   await g.controller.resolve();
   await g.controller.continueOriginal();
-  expect(g.controller.snapshot().phase).toBe("unknown");
+  expect(g.controller.snapshot().phase).toBe("unrecorded");
   expect(g.create.mock.calls[1][1]).toBe(g.create.mock.calls[0][1]);
   expect(await g.intents.readForActor(context)).toHaveLength(1);
 });
@@ -211,8 +211,12 @@ it("dispose during submission ignores a late receipt and never navigates", async
 });
 it("mount restore and an existing prepared intent never automatically dispatch", async () => {
   const f = fixture();
-  await f.controller.restore();
+  const readContext = mockFn(f.ports.context);
+  f.ports.context = readContext;
+  await f.controller.restore(context.actorId);
   expect(f.create).not.toHaveBeenCalled();
+  expect(readContext).not.toHaveBeenCalled();
+  await f.intents.activate(context);
   await f.intents.beginOrResume(context, {
     name: "冻结名称",
     description: "",
@@ -226,13 +230,46 @@ it("mount restore and an existing prepared intent never automatically dispatch",
   expect(f.create.mock.calls[0][0].name).toBe("冻结名称");
   expect(f.create.mock.calls[0][0].aspect_ratio).toBe("1:1");
 });
+
+it("finds an already-created canvas after a lost response without repeating the write", async () => {
+  const f = fixture();
+  const unrecorded = await f.recovery();
+  f.recovery.mockClear();
+  f.recovery.mockResolvedValueOnce(unrecorded).mockResolvedValueOnce({
+    state: "created",
+    project_id: target.projectId,
+    canvas_id: target.canvasId,
+    project_status: "active",
+  });
+  f.create.mockRejectedValue(new Error("response lost"));
+  await f.controller.start();
+  expect(f.create).toHaveBeenCalledTimes(1);
+  expect(f.recovery.mock.calls).toEqual([
+    [f.create.mock.calls[0][1]],
+    [f.create.mock.calls[0][1]],
+  ]);
+  expect(f.navigate).toHaveBeenCalledWith(target);
+});
+
+it("keeps a late result available without navigating away from another page", async () => {
+  const f = fixture();
+  const canNavigate = mockFn().mockReturnValue(false);
+  const controller = new ProjectCreationController({ ...f.ports, canNavigate });
+  await controller.start();
+  expect(controller.snapshot()).toMatchObject({ phase: "open_failed", target });
+  expect(f.navigate).not.toHaveBeenCalled();
+  canNavigate.mockReturnValue(true);
+  await controller.reopen();
+  expect(f.create).toHaveBeenCalledTimes(1);
+  expect(f.navigate).toHaveBeenCalledWith(target);
+});
 it("reopening an old target cannot consume a successor intent from another tab", async () => {
   const f = fixture();
   f.read.mockRejectedValueOnce(new Error("offline"));
   await f.controller.start();
   expect(f.controller.snapshot().phase).toBe("open_failed");
   const second = new ProjectCreationController(f.ports);
-  await second.restore();
+  await second.restore(context.actorId);
   await second.reopen();
   let release!: (value: unknown) => void;
   f.create.mockImplementation(
@@ -265,7 +302,7 @@ it.each(["success", "failure"])(
     const first = f.controller.start();
     await retryAssertion(() => expect(attempts).toHaveLength(1));
     const second = new ProjectCreationController(f.ports);
-    await second.restore();
+    await second.restore(context.actorId);
     const continuing = second.continueOriginal();
     await retryAssertion(() => expect(attempts).toHaveLength(2));
     attempts[0].resolve({ id: target.projectId, canvas_id: target.canvasId });
@@ -290,7 +327,7 @@ it("a passive restore of a known target offers explicit reopen without navigatin
     canvas_id: target.canvasId,
     project_status: "active",
   });
-  await second.restore();
+  await second.restore(context.actorId);
   expect(second.snapshot().phase).toBe("open_failed");
   expect(f.navigate).not.toHaveBeenCalled();
   expect(f.backend.state.intents).toHaveLength(1);

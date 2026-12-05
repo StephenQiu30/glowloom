@@ -49,6 +49,14 @@ export class ProjectIntentStore {
   checkpoint() {
     return this.backend.transact(false, (state) => state.fence);
   }
+  hasPendingForActor(actorId: string) {
+    return this.backend.transact(false, (state) =>
+      state.intents.some(
+        (value) =>
+          (value as Partial<ProjectCreationIntent> | null)?.actorId === actorId,
+      ),
+    );
+  }
   async activate(context: ProjectCreationContext) {
     const lifecycle = this.lifecycle;
     if (this.pendingStrongClear) {

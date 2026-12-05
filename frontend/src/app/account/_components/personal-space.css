@@ -1,10 +1,7 @@
 .personal-space-layout {
   display: grid;
-  width: min(100%, 80rem);
   grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
   align-items: start;
-  margin-inline: auto;
-  padding-block-end: var(--layout-content-y);
   gap: clamp(1.5rem, 4cqi, 4rem);
 }
 .personal-profile,

@@ -44,7 +44,7 @@ export function HomePage({
   initialType?: CreationType;
 }) {
   return (
-    <PageLayout screen="home" fullBleed>
+    <PageLayout screen="home">
       <div className="home-page">
         <TopAtmosphere className="home-atmosphere motion-breathe" />
         <HomeCreation initialType={initialType} />

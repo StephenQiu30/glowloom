@@ -1081,7 +1081,7 @@ export function ReferenceLibrary({
   if (embedded)
     return <div className="canvas-reference-library">{library}</div>;
   return (
-    <PageLayout screen="assets" fullBleed search={pageSearch}>
+    <PageLayout screen="assets" search={pageSearch}>
       {library}
     </PageLayout>
   );

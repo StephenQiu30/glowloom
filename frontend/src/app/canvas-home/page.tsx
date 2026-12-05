@@ -9,7 +9,7 @@ export const metadata = { title: "画布 · 织光" };
 
 export default function Page() {
   return (
-    <PageLayout screen="canvas-home" fullBleed>
+    <PageLayout screen="canvas-home">
       <div className={styles.page}>
         <TopAtmosphere />
         <section className={styles.hero} aria-labelledby="canvas-home-title">

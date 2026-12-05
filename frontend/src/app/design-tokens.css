@@ -28,9 +28,15 @@
   --workspace-navigation-history-line-height: var(--ui-leading-caption);
   --workspace-navigation-section-line-height: var(--ui-leading-body);
   --workspace-navigation-gap: 0.5rem;
-  --layout-content-x: clamp(--spacing(4), 2.25vw, --spacing(10));
+  --layout-content-x: --spacing(10);
+  --layout-content-max: var(--container-7xl);
+  --layout-content-top: --spacing(2);
   --layout-header-inset: --spacing(5);
   --layout-header-bottom: --spacing(3);
+  --layout-header-row: calc(
+    var(--layout-header-inset) + var(--layout-header-bottom) +
+      var(--ui-control-size-large)
+  );
   --layout-section-gap: clamp(--spacing(6), 3cqi, --spacing(12));
   --layout-sidebar: 15rem;
   --layout-sidebar-collapsed: 4rem;
@@ -99,6 +105,7 @@
 @media (width < 768px) {
   :root {
     --layout-content-x: --spacing(4);
+    --layout-header-row: --spacing(17);
   }
 }
 

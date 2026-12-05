@@ -115,7 +115,7 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
   switch (layout) {
     case "home":
       return (
-        <div className="home-page min-h-full px-(--layout-content-x) pt-7 pb-8 md:pt-(--home-hero-top) md:pb-(--layout-content-y)">
+        <div className="home-page min-h-full">
           <div className="creation-hero mx-auto flex w-full max-w-(--home-hero-width) flex-col items-center">
             <Skeleton className="mb-4 h-9 w-64 max-w-full rounded-xl md:mb-6 md:h-10 md:w-80" />
             <div
@@ -127,7 +127,7 @@ function LoadingBody({ layout }: { layout: Exclude<LoadingLayout, "canvas"> }) {
             </div>
             <CreationComposerSkeleton />
           </div>
-          <div className="home-destinations mx-auto mt-11 flex w-full max-w-7xl flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
+          <div className="home-destinations mt-11 flex w-full flex-col gap-4 md:mt-[clamp(2.75rem,6cqi,5rem)]">
             <div className="flex items-center justify-between gap-4">
               <Skeleton className="h-6 w-24 rounded-md" />
               <Skeleton className="h-5 w-20 rounded-md" />

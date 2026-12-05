@@ -38,6 +38,7 @@ type CreationPorts = {
   resolve: (key: string) => Promise<unknown>;
   create: (body: API.CreateProjectRequest, key: string) => Promise<unknown>;
   readTarget: (target: IntentTarget) => Promise<void>;
+  canNavigate?: () => boolean;
   navigate: (target: IntentTarget) => void;
   allowedScopes: () => string[];
 };
@@ -106,8 +107,9 @@ export class ProjectCreationController {
     this.assert(context, run);
     return records;
   }
-  restore = () => {
+  restore = (actorId: string) => {
     const flight = this.perform(async (run) => {
+      if (!(await this.ports.intents.hasPendingForActor(actorId))) return;
       const context = await this.ports.context();
       this.assert(context, run);
       const records = await this.records(context, run),
@@ -167,7 +169,8 @@ export class ProjectCreationController {
       const intent = (await this.records(context, run)).find(
         (i) => i.scopeId === context.scopeId,
       );
-      if (intent) await this.lookup(context, intent, run, false);
+      if (intent) await this.lookup(context, intent, run, false, false);
+      else this.publish(idle);
     });
   continueOriginal = () =>
     this.perform(async (run) => {
@@ -198,6 +201,7 @@ export class ProjectCreationController {
       if (!intent || intent.key !== snapshot.intentKey) {
         await this.ports.readTarget(snapshot.target);
         this.assert(context, run);
+        if (this.ports.canNavigate?.() === false) return;
         this.ports.navigate(snapshot.target);
         this.publish({
           phase: "ready",
@@ -239,7 +243,7 @@ export class ProjectCreationController {
       );
       this.assert(context, run);
     }
-    this.publish({ phase: initial ? "preflight" : "unknown", intent });
+    this.publish({ phase: initial ? "preflight" : "checking_result", intent });
     try {
       const recovery = requireCreationRecovery(
         await this.ports.resolve(intent.key),
@@ -380,11 +384,7 @@ export class ProjectCreationController {
           "unknown",
         );
       this.assert(context, run);
-      this.publish({
-        phase: "unknown",
-        intent: current,
-        message: creationMessage(reason),
-      });
+      await this.lookup(context, current, run, false);
       return;
     }
     this.assert(context, run);
@@ -401,11 +401,7 @@ export class ProjectCreationController {
         "unknown",
       );
       this.assert(context, run);
-      this.publish({
-        phase: "unknown",
-        intent: unknown,
-        message: "创建回执不完整，请确认原创建结果。",
-      });
+      await this.lookup(context, unknown, run, false);
       return;
     }
     await this.acceptTarget(
@@ -462,12 +458,11 @@ export class ProjectCreationController {
       });
       return;
     }
-    if (!openImmediately) {
+    if (!openImmediately || this.ports.canNavigate?.() === false) {
       this.publish({
         phase: "open_failed",
         target,
         intentKey: original.key,
-        message: "已找回原画布，选择重新打开后继续创作。",
       });
       return;
     }
@@ -483,6 +478,10 @@ export class ProjectCreationController {
         intentKey: original.key,
         message: creationMessage(reason),
       });
+      return;
+    }
+    if (this.ports.canNavigate?.() === false) {
+      this.publish({ phase: "open_failed", target, intentKey: original.key });
       return;
     }
     try {
@@ -511,13 +510,11 @@ export class ProjectCreationController {
 export function creationMessage(reason: unknown) {
   if (reason instanceof RequestError) {
     if (["origin_forbidden", "origin_mismatch"].includes(reason.code))
-      return "当前访问地址与服务配置不一致，无法确认创建结果。请从已配置的访问地址打开，保留原创建记录。";
-    if (reason.status === 401)
-      return "登录已失效。重新登录后先确认原创建结果。";
+      return "请通过织光的正常访问地址打开，再查看创建结果。";
+    if (reason.status === 401) return "请重新登录后查看创建结果。";
     if (reason.status === 403 || reason.status === 404)
-      return "当前归属、权限或对象已变化，请刷新归属后确认。";
-    if (reason.status === 409)
-      return "原请求或主关联发生冲突，请只读确认结果。";
+      return "当前空间无法读取这次创建。请检查所选空间或权限。";
+    if (reason.status === 409) return "画布关联已变化，请到画布列表查看。";
   }
   const code = reason instanceof Error ? reason.message : "";
   if (code.includes("storage"))
@@ -525,5 +522,5 @@ export function creationMessage(reason: unknown) {
   if (code.includes("corrupt"))
     return "本地创建记录格式无法恢复，请从我的画布核对已有项目。";
   if (code.includes("context")) return "身份或创作归属已变化，已停止此次操作。";
-  return "结果尚未确认，请确认原创建结果；已创建的画布仅重新打开。";
+  return "暂时连不上创建服务，请稍后再查。";
 }

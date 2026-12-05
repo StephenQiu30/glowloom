@@ -74,7 +74,7 @@ export function ToolsDirectory() {
   }
 
   return (
-    <PageLayout screen="ai-tools" fullBleed>
+    <PageLayout screen="ai-tools">
       <div className="tool-directory">
         <TopAtmosphere scrollFade />
         <h1 className="tool-directory-heading">

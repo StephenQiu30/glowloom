@@ -256,11 +256,10 @@ it("快捷创建无表单，丢回执先只读确认，再以原默认值和key�
   fireEvent.click(screen.getByRole("button", { name: "新建画布" }));
   expect(screen.queryByLabelText("画布名称")).toBeNull();
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
-  await screen.findByRole("button", { name: "确认创建结果" });
-  fireEvent.click(screen.getByRole("button", { name: "确认创建结果" }));
-  await screen.findByRole("button", { name: "继续原创建" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByRole("button", { name: "继续创建" });
   expect(api.create).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "继续原创建" }));
+  fireEvent.click(screen.getByRole("button", { name: "继续创建" }));
   await waitFor(() =>
     expect(router.push).toHaveBeenCalledWith(
       `/canvas?project_id=${project.id}&canvas_id=${project.canvas_id}`,
@@ -292,8 +291,28 @@ it("创建不重入，残缺回执保持未知且不跳转固定项目", async (
   fireEvent.click(button);
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   await act(async () => finish({ ...project, canvas_id: null }));
-  await screen.findByRole("button", { name: "确认创建结果" });
+  await screen.findByRole("button", { name: "继续创建" });
   expect(router.push).not.toHaveBeenCalled();
+});
+it("后台检查未完成的画布创建时，个人空间仍可操作", async () => {
+  api.create.mockRejectedValueOnce(new Error("lost response"));
+  const canvasList = page();
+  fireEvent.click(screen.getByRole("button", { name: "新建画布" }));
+  await screen.findByRole("button", { name: "继续创建" });
+  canvasList.unmount();
+  api.recover.mockClear().mockRejectedValueOnce(new Error("offline"));
+  const edit = mockFn();
+  render(
+    <ProjectCreationProvider>
+      <button onClick={edit}>编辑资料</button>
+    </ProjectCreationProvider>,
+  );
+  await waitFor(() => expect(api.recover).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByText("暂时无法获取创建结果")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "编辑资料" }));
+  expect(edit).toHaveBeenCalledTimes(1);
+  expect(api.create).toHaveBeenCalledTimes(1);
 });
 it("列表加载失败不显示示例项目，名称搜索与真实最近修改口径传到服务端", async () => {
   api.list
@@ -366,7 +385,7 @@ it.each([
       fireEvent.click(screen.getByRole("button", { name: "新建画布" }));
       await screen.findByRole("heading", { name: heading });
       expect(screen.getByText(description)).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "继续原创建" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "继续创建" })).toBeNull();
       expect(screen.queryByText(/结果尚未确认/)).toBeNull();
       fault.mockRestore();
       fireEvent.click(screen.getByRole("button", { name: "重新打开" }));

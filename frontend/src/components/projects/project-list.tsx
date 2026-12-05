@@ -47,6 +47,7 @@ import {
   type Project,
 } from "@/components/projects/project";
 import { CanvasListEmptyState } from "@/components/projects/canvas-list-empty-state";
+import { ProjectCreationStatus } from "./project-creation";
 export function ProjectList({
   query,
   view,
@@ -169,6 +170,7 @@ export function ProjectList({
         : ["archive", "recycle"];
   return (
     <div aria-busy={loading}>
+      <ProjectCreationStatus />
       <Toolbar
         ref={toolbar}
         role="group"

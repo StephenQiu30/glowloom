@@ -14,25 +14,14 @@ export function ScreenLoading({
   message?: string;
 }) {
   const layout = loadingLayoutForScreen(screen);
-  const fullBleed =
-    layout === "home" ||
-    screen === "canvas-home" ||
-    screen === "ai-tools" ||
-    screen === "billing";
   return (
-    <PageLayout
-      screen={layout === "home" ? "home" : screen}
-      fullBleed={fullBleed}
-    >
+    <PageLayout screen={layout === "home" ? "home" : screen}>
       <PageLoading
         layout={layout}
         heading={
           layout !== "home" &&
           layout !== "canvas" &&
           !resolveAdminSection(screen)
-        }
-        className={
-          fullBleed && layout !== "home" ? "workspace-page" : undefined
         }
         message={message}
       />

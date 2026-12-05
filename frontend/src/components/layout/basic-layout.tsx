@@ -222,6 +222,7 @@ export function BasicLayout({
         <ApplicationLoading
           message="正在验证登录状态…"
           layout={loadingLayoutForScreen(screen)}
+          screen={screen}
           sidebarOpen={sidebarOpen}
         />
       }

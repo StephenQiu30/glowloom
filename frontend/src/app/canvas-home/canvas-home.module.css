@@ -3,9 +3,6 @@
   isolation: isolate;
   min-inline-size: 0;
   min-block-size: 100%;
-  padding: var(--home-hero-top)
-    calc(var(--layout-content-x) + var(--secondary-tab-gap))
-    var(--layout-content-y);
 }
 .hero {
   max-inline-size: var(--home-hero-width);
@@ -26,10 +23,6 @@
   text-wrap: balance;
 }
 @media (width < 48rem) {
-  .page {
-    padding-block-start: var(--ui-control-size-standard);
-    padding-inline: var(--layout-content-x);
-  }
   .hero h1 {
     margin-block-end: var(--layout-gap);
   }

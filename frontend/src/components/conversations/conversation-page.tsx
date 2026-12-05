@@ -144,7 +144,7 @@ function ScopedConversationPage({
       data-conversation-page
       className={cn(
         styles.page,
-        "flex h-full min-h-[22rem] min-w-0 flex-col px-3 pt-2 pb-3 md:px-6 md:pt-3 md:pb-6",
+        "flex h-full min-h-[22rem] min-w-0 flex-col",
       )}
     >
       {sessionID && <h1 className="sr-only">对话</h1>}

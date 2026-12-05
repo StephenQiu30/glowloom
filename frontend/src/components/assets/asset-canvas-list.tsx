@@ -63,6 +63,7 @@ import {
   type AssetCanvasItem,
 } from "./asset-collection";
 import { AssetCreateProject } from "@/components/projects/asset-create-project";
+import { ProjectCreationStatus } from "@/components/projects/project-creation";
 import { AssetTemplateList, type AssetTemplate } from "./asset-template-list";
 import {
   AssetCardCover,
@@ -461,6 +462,7 @@ export function AssetCanvasList({
   );
   return (
     <div className="grid min-w-0 gap-5">
+      {!recent && kind === "canvas" && <ProjectCreationStatus />}
       {!recent && (
         <PageToolbar inHeader={toolbarInHeader && !batch} slot="actions">
           {batch ? (

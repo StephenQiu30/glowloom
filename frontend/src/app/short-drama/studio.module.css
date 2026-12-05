@@ -14,15 +14,6 @@
 }
 
 @media (min-width: 768px) {
-  :global(.product-page[data-page="short-drama"]):has(> .workspace) {
-    padding-inline: calc(var(--layout-content-x) + 0.5rem);
-  }
-
-  :global(.product-main):has(.workspace) {
-    scrollbar-width: thin;
-    scrollbar-gutter: auto;
-  }
-
   .entry {
     row-gap: 1.75rem;
     padding-top: calc(var(--spacing) * 18);

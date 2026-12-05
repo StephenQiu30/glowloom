@@ -4,22 +4,15 @@
   min-height: 100%;
   min-width: 0;
   flex-direction: column;
-  padding: calc(var(--spacing) * 2) var(--layout-content-x)
-    var(--layout-content-y);
   width: 100%;
 
   font-size: var(--ui-text-body);
   line-height: var(--ui-leading-body);
 }
 
-.admin-workspace:has(> .product-page > .product-footer) {
-  padding-bottom: 0;
-}
-
-.admin-workspace > :is(.product-page, .workspace-page) {
+.admin-workspace > .product-page {
   min-height: 0;
   flex: 1;
-  padding: 0;
 }
 
 .admin-page {

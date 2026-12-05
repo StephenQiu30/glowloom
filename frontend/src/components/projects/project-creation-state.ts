@@ -32,6 +32,7 @@ export type ProjectCreationState =
       phase:
         | "preflight"
         | "preflight_failed"
+        | "checking_result"
         | "submitting"
         | "unknown"
         | "unrecorded";

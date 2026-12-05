@@ -20,7 +20,7 @@ export default async function Page({
   )
     notFound();
   return (
-    <PageLayout screen="conversations" fullBleed>
+    <PageLayout screen="conversations">
       <ConversationPage
         sessionID={sessionId}
         projectID={projectId}

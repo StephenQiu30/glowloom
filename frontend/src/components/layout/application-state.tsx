@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ContentState } from "./content-state";
 import { PageLoading, type LoadingLayout } from "./loading-state";
+import type { Screen } from "./routes";
 
 /** Shared full-page boundary for session, route and editor startup states. */
 export function ApplicationState({
@@ -59,10 +60,12 @@ export function PageFailure({
 export function ApplicationLoading({
   message = "正在加载页面…",
   layout = "form",
+  screen,
   sidebarOpen,
 }: {
   message?: string;
   layout?: LoadingLayout;
+  screen?: Screen;
   sidebarOpen?: boolean;
 }) {
   if (sidebarOpen === undefined)
@@ -81,7 +84,7 @@ export function ApplicationLoading({
     <main
       className="product-shell application-loading"
       data-sidebar-open={sidebarOpen}
-      data-loading-view={layout}
+      data-loading-view={screen ?? layout}
     >
       <div className="application-loading-sidebar" aria-hidden="true">
         <div className="application-loading-brand">
@@ -113,12 +116,13 @@ export function ApplicationLoading({
           </div>
         </div>
         <div className="product-main application-loading-body">
-          <PageLoading
-            message={message}
-            layout={layout}
-            heading={layout !== "home"}
-            className={layout === "home" ? undefined : "workspace-page"}
-          />
+          <div className="workspace-page" data-page={screen}>
+            <PageLoading
+              message={message}
+              layout={layout}
+              heading={layout !== "home"}
+            />
+          </div>
         </div>
       </div>
     </main>

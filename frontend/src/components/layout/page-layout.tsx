@@ -15,7 +15,7 @@ const useIsomorphicLayoutEffect =
   typeof window !== "undefined" ? useLayoutEffect : useEffect;
 import { cn } from "cn";
 import type { PageSearch } from "./product-search";
-import { resolveAdminSection, type Screen } from "./routes";
+import type { Screen } from "./routes";
 import { ProductFooter } from "./product-footer";
 
 export type PageOptions = {
@@ -35,13 +35,11 @@ export const PageOptionsContext = createContext<Dispatch<
 export function PageLayout({
   screen,
   children,
-  fullBleed = false,
   search,
   hideSearch = false,
   inlineActions = screen === "conversations",
 }: Omit<PageOptions, "owner"> & {
   children: ReactNode;
-  fullBleed?: boolean;
 }) {
   const setOptions = useContext(PageOptionsContext);
   const owner = useRef(Symbol("page"));
@@ -57,11 +55,9 @@ export function PageLayout({
   return (
     <div
       data-page={screen}
-      data-full-bleed={fullBleed}
       className={cn(
-        "product-page",
+        "product-page workspace-page",
         screen === "conversations" && "h-full",
-        !fullBleed && !resolveAdminSection(screen) && "workspace-page",
       )}
     >
       {children}
