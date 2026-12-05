@@ -34,7 +34,10 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 
+export type TeamGovernanceView = "invitations" | "transfers";
+
 export function GovernanceLists({
+  view = "invitations",
   emailRef,
   teamID,
   invitationEnabled,
@@ -43,6 +46,7 @@ export function GovernanceLists({
   reload,
   onAction,
 }: {
+  view?: TeamGovernanceView;
   emailRef?: Ref<HTMLInputElement>;
   teamID: string;
   invitationEnabled: boolean;
@@ -51,6 +55,7 @@ export function GovernanceLists({
   reload: number;
   onAction: (a: ConfirmAction) => void;
 }) {
+  const isInvitations = view === "invitations";
   const inviteFilterID = useId();
   const proposalFilterID = useId();
   const [inviteSize, setInviteSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -71,6 +76,7 @@ export function GovernanceLists({
   const [proposalStatus, setProposalStatus] = useState("");
 
   useEffect(() => {
+    if (!isInvitations) return;
     const c = new AbortController();
     teamListInvitations(
       {
@@ -97,9 +103,18 @@ export function GovernanceLists({
         if (!c.signal.aborted) setInvitePending(false);
       });
     return () => c.abort();
-  }, [teamID, reload, status, inviteSize, inviteCursor, inviteRetry]);
+  }, [
+    isInvitations,
+    teamID,
+    reload,
+    status,
+    inviteSize,
+    inviteCursor,
+    inviteRetry,
+  ]);
 
   useEffect(() => {
+    if (isInvitations) return;
     const c = new AbortController();
     teamAuthorityProposals(
       {
@@ -127,6 +142,7 @@ export function GovernanceLists({
       });
     return () => c.abort();
   }, [
+    isInvitations,
     teamID,
     reload,
     proposalStatus,
@@ -321,144 +337,154 @@ export function GovernanceLists({
   return (
     <div className={cn("grid min-w-0 gap-8", styles.controls)}>
       {pageTools && (
-        <PageActionToolbar label="邀请与转交工具">
+        <PageActionToolbar
+          label={isInvitations ? "团队邀请工具" : "管理员转交工具"}
+        >
           <PageToolPanel
-            label="筛选邀请与转交"
-            active={Boolean(status || proposalStatus)}
+            key={view}
+            label={isInvitations ? "筛选团队邀请" : "筛选管理员转交"}
+            active={Boolean(isInvitations ? status : proposalStatus)}
             inlineWithoutHeader={false}
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor={inviteFilterID}>邀请状态</FieldLabel>
-                {inviteFilter}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={proposalFilterID}>授权提议状态</FieldLabel>
-                {proposalFilter}
+                <FieldLabel
+                  htmlFor={isInvitations ? inviteFilterID : proposalFilterID}
+                >
+                  {isInvitations ? "邀请状态" : "授权提议状态"}
+                </FieldLabel>
+                {isInvitations ? inviteFilter : proposalFilter}
               </Field>
             </FieldGroup>
           </PageToolPanel>
         </PageActionToolbar>
       )}
-      <section className="grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">团队邀请</h2>
-          {!pageTools && inviteFilter}
-        </div>
-        {!pageTools && canManage && invitationEnabled ? (
-          <TeamInvitationForm
-            teamID={teamID}
-            emailRef={emailRef}
-            onAction={onAction}
-          />
-        ) : canManage && !invitationEnabled ? (
-          <p className="text-sm text-muted-foreground">
-            团队邀请已关闭，可在团队设置中开放。
-          </p>
-        ) : null}
-        {inviteError ? (
-          <ContentState
-            className="min-h-40"
-            state="error"
-            title="邀请暂时无法读取"
-            description={inviteError}
-            actions={
-              <Button
-                onClick={() => {
-                  setInviteError("");
-                  setInvitePending(true);
-                  invitePages.reset();
-                  setInviteRetry((n) => n + 1);
-                }}
-              >
-                重试读取邀请
-              </Button>
-            }
-          />
-        ) : (
-          <DataTable
-            label="团队邀请记录"
-            columns={inviteColumns}
-            data={invites?.items ?? []}
-            loading={invitePending || !invites}
-            emptyTitle="暂无邀请"
-          />
-        )}
-        {invites && (
-          <ListPagination
-            mode="cursor"
-            label="邀请分页"
-            current={invitePages.current}
-            pageSize={inviteSize}
-            itemCount={invites.items?.length ?? 0}
-            hasNextPage={Boolean(invites.next_cursor)}
-            pending={invitePending}
-            onPageSizeChange={(size) => {
-              setInvitePending(true);
-              setInviteSize(size);
-              invitePages.reset();
-            }}
-            onPageChange={(next) => {
-              setInvitePending(true);
-              invitePages.changePage(next, invites.next_cursor);
-            }}
-          />
-        )}
-      </section>
-      <section className="grid min-w-0 gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-medium">管理员转交</h2>
-          {!pageTools && proposalFilter}
-        </div>
-        {proposalError ? (
-          <ContentState
-            className="min-h-40"
-            state="error"
-            title="授权提议暂时无法读取"
-            description={proposalError}
-            actions={
-              <Button
-                onClick={() => {
-                  setProposalError("");
-                  setProposalPending(true);
-                  proposalPages.reset();
-                  setProposalRetry((n) => n + 1);
-                }}
-              >
-                重试读取授权
-              </Button>
-            }
-          />
-        ) : (
-          <DataTable
-            label="管理授权记录"
-            columns={proposalColumns}
-            data={proposals?.items ?? []}
-            loading={proposalPending || !proposals}
-            emptyTitle="暂无管理授权提议"
-          />
-        )}
-        {proposals && (
-          <ListPagination
-            mode="cursor"
-            label="转交分页"
-            current={proposalPages.current}
-            pageSize={proposalSize}
-            itemCount={proposals.items?.length ?? 0}
-            hasNextPage={Boolean(proposals.next_cursor)}
-            pending={proposalPending}
-            onPageSizeChange={(size) => {
-              setProposalPending(true);
-              setProposalSize(size);
-              proposalPages.reset();
-            }}
-            onPageChange={(next) => {
-              setProposalPending(true);
-              proposalPages.changePage(next, proposals.next_cursor);
-            }}
-          />
-        )}
-      </section>
+      {isInvitations ? (
+        <section className="grid min-w-0 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className={pageTools ? "sr-only" : "text-base font-medium"}>
+              团队邀请
+            </h2>
+            {!pageTools && inviteFilter}
+          </div>
+          {!pageTools && canManage && invitationEnabled ? (
+            <TeamInvitationForm
+              teamID={teamID}
+              emailRef={emailRef}
+              onAction={onAction}
+            />
+          ) : canManage && !invitationEnabled ? (
+            <p className="text-sm text-muted-foreground">
+              团队邀请已关闭，可在团队设置中开放。
+            </p>
+          ) : null}
+          {inviteError ? (
+            <ContentState
+              className="min-h-40"
+              state="error"
+              title="邀请暂时无法读取"
+              description={inviteError}
+              actions={
+                <Button
+                  onClick={() => {
+                    setInviteError("");
+                    setInvitePending(true);
+                    invitePages.reset();
+                    setInviteRetry((n) => n + 1);
+                  }}
+                >
+                  重试读取邀请
+                </Button>
+              }
+            />
+          ) : (
+            <DataTable
+              label="团队邀请记录"
+              columns={inviteColumns}
+              data={invites?.items ?? []}
+              loading={invitePending || !invites}
+              emptyTitle="暂无邀请"
+            />
+          )}
+          {invites && (
+            <ListPagination
+              mode="cursor"
+              label="邀请分页"
+              current={invitePages.current}
+              pageSize={inviteSize}
+              itemCount={invites.items?.length ?? 0}
+              hasNextPage={Boolean(invites.next_cursor)}
+              pending={invitePending}
+              onPageSizeChange={(size) => {
+                setInvitePending(true);
+                setInviteSize(size);
+                invitePages.reset();
+              }}
+              onPageChange={(next) => {
+                setInvitePending(true);
+                invitePages.changePage(next, invites.next_cursor);
+              }}
+            />
+          )}
+        </section>
+      ) : (
+        <section className="grid min-w-0 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className={pageTools ? "sr-only" : "text-base font-medium"}>
+              管理员转交
+            </h2>
+            {!pageTools && proposalFilter}
+          </div>
+          {proposalError ? (
+            <ContentState
+              className="min-h-40"
+              state="error"
+              title="授权提议暂时无法读取"
+              description={proposalError}
+              actions={
+                <Button
+                  onClick={() => {
+                    setProposalError("");
+                    setProposalPending(true);
+                    proposalPages.reset();
+                    setProposalRetry((n) => n + 1);
+                  }}
+                >
+                  重试读取授权
+                </Button>
+              }
+            />
+          ) : (
+            <DataTable
+              label="管理授权记录"
+              columns={proposalColumns}
+              data={proposals?.items ?? []}
+              loading={proposalPending || !proposals}
+              emptyTitle="暂无管理授权提议"
+            />
+          )}
+          {proposals && (
+            <ListPagination
+              mode="cursor"
+              label="转交分页"
+              current={proposalPages.current}
+              pageSize={proposalSize}
+              itemCount={proposals.items?.length ?? 0}
+              hasNextPage={Boolean(proposals.next_cursor)}
+              pending={proposalPending}
+              onPageSizeChange={(size) => {
+                setProposalPending(true);
+                setProposalSize(size);
+                proposalPages.reset();
+              }}
+              onPageChange={(next) => {
+                setProposalPending(true);
+                proposalPages.changePage(next, proposals.next_cursor);
+              }}
+            />
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -30,18 +30,24 @@ export function TeamWorkspaceDialog({
   onClose,
   returnFocusRef,
   onViewChange,
+  onCreated,
 }: {
-  view: TeamDialogView;
   onNavigateAway?: () => void;
-  onViewChange: (view: TeamDialogView) => void;
   onClose: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
-}) {
+} & (
+  | {
+      view: TeamDialogView;
+      onViewChange: (view: TeamDialogView) => void;
+      onCreated?: never;
+    }
+  | { view: "create"; onViewChange?: never; onCreated: (id: string) => void }
+)) {
   const createTrigger = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
   const [fromDirectory, setFromDirectory] = useState(false);
   const content = useRef<HTMLDivElement>(null);
-  const back = () => onViewChange("list");
+  const back = () => onViewChange?.("list");
   function close() {
     if (pending) return;
     if (view === "create" && fromDirectory) back();
@@ -109,7 +115,7 @@ export function TeamWorkspaceDialog({
               pending={pending}
               setPending={setPending}
               onCancel={close}
-              onCreated={(teamID) => onViewChange({ teamID })}
+              onCreated={onCreated ?? ((teamID) => onViewChange?.({ teamID }))}
             />
           </>
         ) : view === "list" ? (
@@ -118,9 +124,9 @@ export function TeamWorkspaceDialog({
             onNavigateAway={onNavigateAway}
             onCreate={() => {
               setFromDirectory(true);
-              onViewChange("create");
+              onViewChange?.("create");
             }}
-            onSelect={(teamID) => onViewChange({ teamID })}
+            onSelect={(teamID) => onViewChange?.({ teamID })}
           />
         ) : (
           <TeamDetails key={view.teamID} id={view.teamID} onBack={back} />

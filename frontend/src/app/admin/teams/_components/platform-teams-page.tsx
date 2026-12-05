@@ -8,6 +8,7 @@ import {
   AdminHeaderTitle,
   SelectionToolbar,
 } from "@/components/governance/admin-layout";
+import { CreateTeamAction } from "@/components/teams/create-team-action";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   Eye,
@@ -16,7 +17,6 @@ import {
   FunnelX,
   SlidersHorizontal,
   RefreshCw,
-  Plus,
   CircleCheck,
   Ban,
 } from "lucide-react";
@@ -584,11 +584,14 @@ function TeamAdministration() {
         />
         <SelectionToolbar>
           {" "}
-          <IconAction
-            label="创建团队"
-            icon={Plus}
-            href="/teams/new"
+          <CreateTeamAction
             variant="default"
+            onCreated={() => {
+              setLoading(true);
+              setSelected([]);
+              setCursors([""]);
+              setReload((n) => n + 1);
+            }}
           />
         </SelectionToolbar>
       </PageActionToolbar>

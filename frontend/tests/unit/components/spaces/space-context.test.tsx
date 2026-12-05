@@ -310,7 +310,7 @@ it("侧栏以实际昵称显示个人空间，键盘退出空间菜单与创建�
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it("其他页面的空间菜单将团队操作链接到独立页面", async () => {
+it("其他页面的侧栏查看团队使用链接，创建团队使用弹窗", async () => {
   mockedFunction(request).mockResolvedValue({ items: [personal, team] });
   render(
     <SpaceProvider>
@@ -327,10 +327,11 @@ it("其他页面的空间菜单将团队操作链接到独立页面", async () =
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const manage = await screen.findByRole("menuitem", { name: "查看团队" });
   expect(manage.getAttribute("href")).toBe("/teams");
-  expect(
-    screen.getByRole("menuitem", { name: "创建团队" }).getAttribute("href"),
-  ).toBe("/teams/new");
   expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "创建团队" }));
+  const dialog = await screen.findByRole("dialog", { name: "创建团队" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
 it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后读取新的服务端范围", async () => {

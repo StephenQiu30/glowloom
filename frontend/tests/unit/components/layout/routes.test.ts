@@ -63,7 +63,6 @@ it("兼容旧管理深链并区分个人入口", () => {
     "platform/notifications",
   );
   expect(resolveScreen("/teams")?.id).toBe("teams");
-  expect(resolveScreen("/teams/new")?.id).toBe("teams");
   expect(
     adminRedirects.some(({ source }) => source.startsWith("/platform/teams")),
   ).toBe(false);

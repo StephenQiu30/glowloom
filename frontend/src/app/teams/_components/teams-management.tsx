@@ -1,6 +1,8 @@
 "use client";
 
-import { Mail, Plus, Users } from "lucide-react";
+import { Mail, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { CreateTeamAction } from "@/components/teams/create-team-action";
 import { ContentState } from "@/components/layout/content-state";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { useSpace } from "@/components/spaces/space-context";
@@ -10,8 +12,8 @@ import { IconAction } from "@/components/ui/icon-action";
 import { ToolbarGroup } from "@/components/ui/toolbar";
 
 export function TeamsManagement({ teamID }: { teamID?: string }) {
-  const { spaces, selected, pending, error, refresh, teamCreationEnabled } =
-    useSpace();
+  const { spaces, selected, pending, error, refresh } = useSpace();
+  const router = useRouter();
   const teams = spaces.filter((space) => space.kind === "team");
   const active =
     teamID ||
@@ -24,14 +26,11 @@ export function TeamsManagement({ teamID }: { teamID?: string }) {
       <PageActionToolbar label="团队入口">
         <ToolbarGroup appearance="plain" separated>
           <IconAction icon={Mail} label="邀请与授权" href="/invitations" />
-          {teamCreationEnabled !== false && (
-            <IconAction
-              icon={Plus}
-              label="创建团队"
-              href="/teams/new"
-              variant="outline"
-            />
-          )}
+          <CreateTeamAction
+            onCreated={(id) =>
+              router.replace(`/teams/${encodeURIComponent(id)}`)
+            }
+          />
         </ToolbarGroup>
       </PageActionToolbar>
       {active ? (

@@ -126,7 +126,7 @@ it("关闭团队邀请时保留历史和转交记录，隐藏发送入口", asyn
     />,
   );
   await screen.findByText("暂无邀请");
-  expect(screen.getByText("暂无管理授权提议")).toBeDefined();
+  expect(screen.queryByRole("table", { name: "管理授权记录" })).toBeNull();
   expect(screen.getByText(/团队邀请已关闭/)).toBeDefined();
   expect(screen.queryByRole("button", { name: "发送邀请" })).toBeNull();
 });
@@ -152,7 +152,7 @@ it("团队只读时管理员可以查看邀请和转交记录", async () => {
           },
         ],
   }));
-  render(
+  const { rerender } = render(
     <GovernanceLists
       teamID="team"
       canManage={false}
@@ -163,8 +163,19 @@ it("团队只读时管理员可以查看邀请和转交记录", async () => {
   );
   await screen.findByRole("cell", { name: "member@example.com" });
   expect(screen.getByRole("table", { name: "团队邀请记录" })).toBeDefined();
-  expect(screen.getByRole("table", { name: "管理授权记录" })).toBeDefined();
-  expect(screen.getByRole("cell", { name: "next-admin" })).toBeDefined();
+  expect(screen.queryByRole("table", { name: "管理授权记录" })).toBeNull();
+  rerender(
+    <GovernanceLists
+      view="transfers"
+      teamID="team"
+      canManage={false}
+      invitationEnabled
+      reload={0}
+      onAction={mockFn()}
+    />,
+  );
+  await screen.findByRole("cell", { name: "next-admin" });
+  expect(screen.queryByRole("table", { name: "团队邀请记录" })).toBeNull();
   for (const name of ["发送邀请", "重发", "撤销", "撤销提议"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }

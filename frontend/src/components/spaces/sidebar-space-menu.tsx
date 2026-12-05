@@ -93,7 +93,6 @@ export function SidebarSpaceMenu({
     await select(id);
     if (
       pathname?.startsWith("/teams/") &&
-      pathname !== "/teams/new" &&
       window.location.pathname === pathname &&
       getCreationScope() === id
     ) {
@@ -190,7 +189,7 @@ export function SidebarSpaceMenu({
                   </Link>
                 </DropdownMenuItem>
               ))}
-            {teamCreationEnabled === false ? null : allowTeamDialog ? (
+            {teamCreationEnabled !== false && (
               <DropdownMenuItem
                 className={styles.create}
                 onSelect={() => openTeamDialog("create")}
@@ -198,18 +197,11 @@ export function SidebarSpaceMenu({
                 创建团队{" "}
                 <Sparkle aria-hidden="true" className={styles.sparkle} />
               </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem asChild className={styles.create}>
-                <Link href="/teams/new" onNavigate={closeMobile}>
-                  创建团队{" "}
-                  <Sparkle aria-hidden="true" className={styles.sparkle} />
-                </Link>
-              </DropdownMenuItem>
             )}
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {allowTeamDialog && view && (
+      {view && (
         <TeamWorkspaceDialog
           view={view}
           onViewChange={setView}

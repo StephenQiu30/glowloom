@@ -79,9 +79,9 @@ export function AnnouncementList() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [editing, setEditing] = useState<{
     actorID: string;
-    item: Announcement;
+    item?: Announcement;
   } | null>(null);
-  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
   const searchInput = useRef<HTMLInputElement | null>(null);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
@@ -124,7 +124,7 @@ export function AnnouncementList() {
             icon={Pencil}
             aria-haspopup="dialog"
             onClick={(event) => {
-              editTrigger.current = event.currentTarget;
+              editorTrigger.current = event.currentTarget;
               setEditing({ actorID: actor.id, item });
             }}
           />
@@ -209,13 +209,18 @@ export function AnnouncementList() {
           </ButtonGroup>
           <SelectionToolbar>
             {" "}
-            <IconAction
-              label="新建通知"
-              icon={Plus}
-              variant="default"
-              href="/admin/notifications/new"
-              className="ml-auto"
-            />
+            {isPlatformAdmin(actor.platform_role) && (
+              <IconAction
+                label="新建通知"
+                icon={Plus}
+                variant="default"
+                aria-haspopup="dialog"
+                onClick={(event) => {
+                  editorTrigger.current = event.currentTarget;
+                  setEditing({ actorID: actor.id });
+                }}
+              />
+            )}
           </SelectionToolbar>
         </PageActionToolbar>
         {checks.actions}
@@ -321,7 +326,7 @@ export function AnnouncementList() {
           editing.actorID === actor.id &&
           isPlatformAdmin(actor.platform_role) && (
             <AnnouncementEditor
-              key={editing.item.id}
+              key={editing.item?.id ?? "create"}
               announcement={editing.item}
               dialog={{
                 onClose: async (refresh) => {
@@ -329,8 +334,8 @@ export function AnnouncementList() {
                   setEditing(null);
                 },
                 onRestoreFocus: () => {
-                  (editTrigger.current?.isConnected
-                    ? editTrigger.current
+                  (editorTrigger.current?.isConnected
+                    ? editorTrigger.current
                     : searchInput.current
                   )?.focus();
                 },

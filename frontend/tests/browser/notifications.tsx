@@ -353,12 +353,6 @@ document.addEventListener(
 const screen = resolveScreen(route)?.id ?? "home";
 let content;
 if (route === "/admin/notifications") content = <AnnouncementList />;
-else if (route === "/admin/notifications/new")
-  content = (
-    <PageLayout screen="platform/notifications">
-      <AnnouncementEditor />
-    </PageLayout>
-  );
 else if (route.endsWith("/edit"))
   content = (
     <PageLayout screen="platform/notifications">

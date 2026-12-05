@@ -238,7 +238,8 @@ export function TeamDetails({
       <TabsTrigger value="members">团队成员</TabsTrigger>
       {showGovernance && (
         <>
-          <TabsTrigger value="invitations">邀请与转交</TabsTrigger>
+          <TabsTrigger value="invitations">团队邀请</TabsTrigger>
+          <TabsTrigger value="transfers">管理员转交</TabsTrigger>
           <TabsTrigger value="settings">团队设置</TabsTrigger>
         </>
       )}
@@ -283,23 +284,25 @@ export function TeamDetails({
 
       {!onBack && team && (
         <PageActionToolbar label="当前团队操作">
-          {manage && team.invitation_enabled && activeTab !== "settings" && (
-            <PageToolPanel
-              label="邀请成员"
-              icon={UserPlus}
-              inlineWithoutHeader={false}
-            >
-              {(close) => (
-                <TeamInvitationForm
-                  teamID={id}
-                  onAction={(confirmation) => {
-                    close();
-                    setAction(confirmation);
-                  }}
-                />
-              )}
-            </PageToolPanel>
-          )}
+          {manage &&
+            team.invitation_enabled &&
+            (activeTab === "members" || activeTab === "invitations") && (
+              <PageToolPanel
+                label="邀请成员"
+                icon={UserPlus}
+                inlineWithoutHeader={false}
+              >
+                {(close) => (
+                  <TeamInvitationForm
+                    teamID={id}
+                    onAction={(confirmation) => {
+                      close();
+                      setAction(confirmation);
+                    }}
+                  />
+                )}
+              </PageToolPanel>
+            )}
           {manage && activeTab === "settings" && (
             <PageToolPanel
               label="编辑团队资料"
@@ -416,17 +419,20 @@ export function TeamDetails({
           </TabsContent>
           {showGovernance && (
             <>
-              <TabsContent value="invitations">
-                <GovernanceLists
-                  emailRef={inviteInput}
-                  teamID={id}
-                  canManage={manage}
-                  invitationEnabled={team.invitation_enabled}
-                  reload={reload}
-                  onAction={setAction}
-                  pageTools={!onBack}
-                />
-              </TabsContent>
+              {(activeTab === "invitations" || activeTab === "transfers") && (
+                <TabsContent value={activeTab}>
+                  <GovernanceLists
+                    view={activeTab}
+                    emailRef={inviteInput}
+                    teamID={id}
+                    canManage={manage}
+                    invitationEnabled={team.invitation_enabled}
+                    reload={reload}
+                    onAction={setAction}
+                    pageTools={!onBack}
+                  />
+                </TabsContent>
+              )}
               <TabsContent value="settings" className="grid max-w-2xl gap-4">
                 <Card>
                   <CardHeader>

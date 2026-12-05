@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
 import { createTeam } from "@/api/identity";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSpace } from "@/components/spaces/space-context";
@@ -21,7 +20,7 @@ export function CreateTeamForm({
   setPending,
 }: {
   onCreated: (id: string) => void;
-  onCancel?: () => void;
+  onCancel: () => void;
   pending: boolean;
   setPending: (value: boolean) => void;
 }) {
@@ -66,10 +65,9 @@ export function CreateTeamForm({
       if (!controller.signal.aborted) setPending(false);
     }
   }
-  const inDialog = Boolean(onCancel);
   useEffect(() => {
-    if (inDialog) input.current?.focus();
-  }, [inDialog]);
+    input.current?.focus();
+  }, []);
   return (
     <form className="grid gap-2.5" onSubmit={submit} aria-busy={pending}>
       <FieldGroup>
@@ -102,21 +100,15 @@ export function CreateTeamForm({
         </p>
       )}
       <div className="flex justify-end gap-2 pt-2">
-        {onCancel || pending ? (
-          <Button
-            className="h-11"
-            type="button"
-            variant="outline"
-            disabled={pending}
-            onClick={onCancel}
-          >
-            取消
-          </Button>
-        ) : (
-          <Button asChild className="h-11" variant="outline">
-            <Link href="/teams">取消</Link>
-          </Button>
-        )}
+        <Button
+          className="h-11"
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={onCancel}
+        >
+          取消
+        </Button>
         <Button
           className="h-11"
           type="submit"

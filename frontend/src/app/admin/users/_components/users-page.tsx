@@ -105,7 +105,6 @@ export function UserDirectory() {
 function UserAdministration() {
   const session = useSession();
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [governanceOpen, setGovernanceOpen] = useState(false);
   const [action, setAction] = useState<ConfirmAction | null>(null);
   const [page, setPage] = useState<API.PlatformUserPageView | null>(null);
   const [query, setQuery] = useState("");
@@ -580,14 +579,15 @@ function UserAdministration() {
               icon={ChartColumn}
               label="统计与导出"
             />
-            <IconAction
-              type="button"
-              disabled={forbidden}
-              aria-expanded={governanceOpen}
-              onClick={() => setGovernanceOpen((v) => !v)}
-              icon={UserPlus}
-              label="账号邀请"
-            />
+            {!forbidden && (
+              <PageToolPanel
+                icon={UserPlus}
+                label="账号邀请与平台授权"
+                inlineWithoutHeader={false}
+              >
+                <AccountGovernanceLists reload={retry} onAction={setAction} />
+              </PageToolPanel>
+            )}
           </div>
         </SelectionToolbar>
       </PageActionToolbar>
@@ -781,9 +781,6 @@ function UserAdministration() {
           ) : null}
         </SheetContent>
       </Sheet>
-      {governanceOpen ? (
-        <AccountGovernanceLists reload={retry} onAction={setAction} />
-      ) : null}
       <Confirmation
         key={action?.title ?? "closed"}
         action={action}

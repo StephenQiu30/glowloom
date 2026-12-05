@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
@@ -42,6 +43,8 @@ jest.doMock("@/api/identity", () => ({
   createTeam: create,
   getTeam: async ({ id }: { id: string }) =>
     id === otherTeam.id ? otherTeam : team,
+  teamListInvitations: async () => ({ items: [] }),
+  teamAuthorityProposals: async () => ({ items: [] }),
   listTeamMembers: async ({ id }: { id: string }) => ({
     items: [
       {
@@ -67,8 +70,6 @@ jest.doMock("@/components/spaces/space-context", () => ({
 }));
 jest.doMock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
-const { CreateTeamPage } =
-  require("@/app/teams/_components/create-team-page") as typeof import("@/app/teams/_components/create-team-page");
 const { TeamsManagement } =
   require("@/app/teams/_components/teams-management") as typeof import("@/app/teams/_components/teams-management");
 
@@ -87,9 +88,7 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(heading.classList.contains("sr-only")).toBe(true);
   expect(screen.getByText("请从侧栏切换到团队空间")).toBeDefined();
   expect(screen.queryByRole("table", { name: "团队成员" })).toBeNull();
-  expect(
-    screen.getByRole("link", { name: "创建团队" }).getAttribute("href"),
-  ).toBe("/teams/new");
+  expect(screen.getByRole("button", { name: "创建团队" })).toBeDefined();
 
   selected = spaces[0];
   rerender(<TeamsManagement />);
@@ -100,6 +99,20 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(
     screen.queryByRole("combobox", { name: "选择要管理的团队" }),
   ).toBeNull();
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "团队邀请" }), {
+    button: 0,
+  });
+  await screen.findByText("暂无邀请");
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "筛选团队邀请" })).toBeDefined();
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "管理员转交" }), {
+    button: 0,
+  });
+  await screen.findByText("暂无管理授权提议");
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByRole("table", { name: "团队邀请记录" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
 
   selected = spaces[1];
   rerender(<TeamsManagement />);
@@ -126,18 +139,17 @@ it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并�
   create
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({ id: "test-team" });
-  render(<CreateTeamPage />);
-  expect(
-    screen.getByRole("heading", { name: "创建团队", level: 1 }),
-  ).toBeDefined();
-  expect(screen.getByRole("link", { name: "取消" }).getAttribute("href")).toBe(
-    "/teams",
-  );
+  window.history.replaceState(null, "", "/teams");
+  render(<TeamsManagement />);
   expect(screen.queryByRole("dialog")).toBeNull();
-  const input = screen.getByLabelText("团队名称") as HTMLInputElement;
-  const confirm = screen.getByRole("button", {
+  fireEvent.click(screen.getByRole("button", { name: "创建团队" }));
+  const dialog = await screen.findByRole("dialog", { name: "创建团队" });
+  const input = within(dialog).getByLabelText("团队名称") as HTMLInputElement;
+  const confirm = within(dialog).getByRole("button", {
     name: "创建团队",
   }) as HTMLButtonElement;
+  expect(window.location.pathname).toBe("/teams");
+  expect(within(dialog).getByRole("button", { name: "取消" })).toBeDefined();
   fireEvent.change(input, { target: { value: " 星 " } });
   expect(confirm.disabled).toBe(true);
   fireEvent.change(input, { target: { value: " 灯光组 " } });
@@ -157,19 +169,17 @@ it("创建失败保留名称，重试沿用幂等键，成功后刷新空间并�
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-it("平台关闭建队时先说明原因并禁止提交", () => {
+it("平台关闭建队时隐藏入口，已经打开的表单也禁止提交", () => {
+  const { rerender } = render(<TeamsManagement />);
+  fireEvent.click(screen.getByRole("button", { name: "创建团队" }));
   teamCreationEnabled = false;
-  render(<CreateTeamPage />);
-  expect(screen.getByRole("status").textContent).toContain("暂未开放");
-  expect((screen.getByLabelText("团队名称") as HTMLInputElement).disabled).toBe(
-    true,
-  );
+  rerender(<TeamsManagement />);
+  const dialog = screen.getByRole("dialog", { name: "创建团队" });
+  expect(within(dialog).getByRole("status").textContent).toContain("暂未开放");
   expect(
-    (
-      screen.getByRole("button", {
-        name: "创建团队",
-      }) as HTMLButtonElement
-    ).disabled,
+    (within(dialog).getByLabelText("团队名称") as HTMLInputElement).disabled,
   ).toBe(true);
+  fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
   expect(create).not.toHaveBeenCalled();
 });
