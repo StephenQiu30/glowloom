@@ -276,6 +276,30 @@ CREATE TABLE workspace.evidence_vector_manifest (
 GRANT SELECT,UPDATE(active_release_id,active_profile,scan_cursor) ON workspace.evidence_semantic_policy TO glowloom_app;
 GRANT SELECT,INSERT,DELETE,UPDATE(indexed) ON workspace.evidence_vector_manifest TO glowloom_app;
 
+-- Agent shadow acknowledgements are separate from the legacy collection. The
+-- same incarnation ID is used in the two disjoint external collections. Keep
+-- locators even after a legacy retirement, so Agent cleanup can reconcile them.
+CREATE TABLE workspace.agent_evidence_vector_manifest (
+    vector_id uuid PRIMARY KEY,
+    project_id uuid NOT NULL,
+    org_id uuid NOT NULL,
+    generation uuid NOT NULL,
+    release_id uuid NOT NULL,
+    profile text NOT NULL,
+    kind text NOT NULL,
+    id uuid NOT NULL,
+    part integer NOT NULL CHECK (part>0),
+    version text NOT NULL CHECK (length(version)=64),
+    indexed boolean NOT NULL DEFAULT false,
+    retired_at timestamptz,
+    next_check_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    last_deleted_at timestamptz
+);
+CREATE INDEX agent_evidence_vector_manifest_scope ON workspace.agent_evidence_vector_manifest(project_id,generation,release_id,profile);
+CREATE INDEX agent_evidence_vector_live_checks ON workspace.agent_evidence_vector_manifest(next_check_at,vector_id) WHERE retired_at IS NULL;
+CREATE INDEX agent_evidence_vector_retired_checks ON workspace.agent_evidence_vector_manifest(next_check_at,vector_id) WHERE retired_at IS NOT NULL;
+GRANT SELECT,INSERT,UPDATE(indexed,retired_at,next_check_at,last_deleted_at) ON workspace.agent_evidence_vector_manifest TO glowloom_app;
+
 -- Retiring an incarnation durably schedules deletion, including FK cascades. A later
 -- re-publication gets its own vector_id so old cleanup cannot remove a new write.
 CREATE FUNCTION workspace.retire_evidence_vector() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -283,6 +307,9 @@ BEGIN
     INSERT INTO infra.task_work(kind,business_id,next_run_at,reference)
     VALUES ('project.evidence_vector_delete',OLD.vector_id::text,clock_timestamp(),to_jsonb(OLD.vector_id))
     ON CONFLICT DO NOTHING;
+    UPDATE workspace.agent_evidence_vector_manifest
+    SET retired_at=clock_timestamp(),next_check_at=clock_timestamp()+interval '2 minutes'
+    WHERE vector_id=OLD.vector_id AND retired_at IS NULL;
     RETURN NULL;
 END $$;
 CREATE TRIGGER retire_evidence_vector AFTER DELETE ON workspace.evidence_vector_manifest

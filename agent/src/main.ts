@@ -9,6 +9,8 @@ import {
   type NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { AppModule } from './app.module.js';
+import { z } from 'zod';
+import { evidencePin } from './infrastructure/go-business/project-evidence.client.js';
 import { BusinessApproval } from './infrastructure/go-business/approval.client.js';
 import { loadConfig } from './config/agent.config.js';
 import { createDatabaseBundle } from './infrastructure/prisma/prisma.service.js';
@@ -41,6 +43,11 @@ import { SessionStore } from './modules/session/session.repository.js';
 import type { AgentApplication } from './modules/session/session.types.js';
 import { SkillRegistry } from './modules/skill/skill-definition.loader.js';
 import { connectTemporalRuns } from './modules/orchestration/temporal/temporal-worker.runtime.js';
+import { HttpClientService } from './infrastructure/http/http-client.service.js';
+import { ProjectEvidenceMilvusIndexService } from './infrastructure/milvus/project-evidence-milvus-index.service.js';
+import type { RunProjectEvidenceShadowPage } from './modules/orchestration/temporal/project-evidence-shadow.contracts.js';
+import { projectEvidenceShadowActivities } from './modules/rag/project-evidence-shadow-activity.service.js';
+import type { CleanupProjectEvidence } from './modules/transport/grpc/agent-runtime.controller.js';
 
 export function resolveRuntimeProtoPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -86,6 +93,8 @@ export async function startAgentHybridServer(options: {
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
   rag?: RagModuleOptions;
+  runShadowPage?: RunProjectEvidenceShadowPage;
+  cleanupProjectEvidence?: CleanupProjectEvidence;
   configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
@@ -98,6 +107,12 @@ export async function startAgentHybridServer(options: {
       ...(options.prisma ? { prisma: options.prisma } : {}),
       ...(options.gateway ? { gateway: options.gateway } : {}),
       ...(options.rag ? { rag: options.rag } : {}),
+      ...(options.cleanupProjectEvidence
+        ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
+        : {}),
+      ...(options.runShadowPage
+        ? { runShadowPage: options.runShadowPage }
+        : {}),
     }),
     new FastifyAdapter({ logger: false }),
     { logger: false },
@@ -250,8 +265,24 @@ export async function bootstrapAgentProcess(
       chunkTimeoutMs: config.chunkTimeoutMs,
     });
 
+    const projectMilvus = config.milvus
+      ? {
+          adapter: new ProjectEvidenceMilvusIndexService(
+            new HttpClientService(),
+          ),
+          config: config.milvus,
+        }
+      : undefined;
+    const shadowActivities =
+      businessGrpc && projectMilvus
+        ? projectEvidenceShadowActivities(
+            businessGrpc,
+            projectMilvus.adapter,
+            projectMilvus.config,
+          )
+        : undefined;
     if (temporal) {
-      const worker = await temporal.startWorker(service);
+      const worker = await temporal.startWorker(service, shadowActivities);
       void worker.done.catch((error: unknown) => {
         logger.error(
           { err: error instanceof Error ? error.message : String(error) },
@@ -465,6 +496,15 @@ export async function bootstrapAgentProcess(
 
     hybridServer = await startAgentHybridServer({
       service,
+      ...(projectMilvus
+        ? {
+            cleanupProjectEvidence: (scope, ids) =>
+              projectMilvus.adapter.delete(projectMilvus.config, scope, ids),
+          }
+        : {}),
+      ...(temporal && shadowActivities
+        ? { runShadowPage: temporal.runProjectEvidenceShadowPage }
+        : {}),
       serviceToken: config.serviceToken,
       httpHost: config.httpHost,
       httpPort: config.httpPort,
@@ -490,6 +530,26 @@ export async function bootstrapAgentProcess(
         const business = businessGrpc;
         session.attachProjectEvidenceRag({
           orchestrator: nestApp.get(AgenticRagOrchestratorService),
+          async validateCandidates({ context, vectorIds, kinds }) {
+            const { identity } = context;
+            const result = await business.validateProjectEvidenceCandidates({
+              identity: {
+                actor_id: identity.actorId,
+                org_id: identity.orgId,
+                scope_id: identity.scopeId,
+                project_id: identity.projectId,
+              },
+              generation: context.generation,
+              model_release_id: context.modelReleaseId,
+              profile: context.profile,
+              vector_ids: [...vectorIds],
+              kinds: [...kinds],
+            });
+            return (result.candidates ?? []).map((candidate) => ({
+              ...evidencePin.parse(candidate.reference),
+              vectorId: z.uuid().parse(candidate.vector_id),
+            }));
+          },
           async readIndexContext(identity) {
             const orgId = identity.orgId ?? identity.actorId;
             const scopeId = identity.scopeId ?? identity.projectId;

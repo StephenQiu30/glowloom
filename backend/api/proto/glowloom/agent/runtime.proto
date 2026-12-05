@@ -24,6 +24,8 @@ service AgentRuntime {
   rpc ApplyDecision(ApplyDecisionRequest) returns (DecisionPayloadResponse);
   rpc StreamRunEvents(StreamRunEventsRequest) returns (stream RunEventFrame);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
+  rpc RunProjectEvidenceShadowPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceShadowPageResult);
+  rpc CleanupProjectEvidenceVectors(CleanupProjectEvidenceVectorsRequest) returns (CleanupProjectEvidenceVectorsResponse);
 }
 
 // AgentBusiness exposes Go monolith authorization, budget, usage settlement,
@@ -45,6 +47,10 @@ service AgentBusiness {
   rpc SettleDispatch(SettleDispatchRequest) returns (SettleDispatchResponse);
   // Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent.
   rpc GetProjectEvidenceIndexContext(ProjectEvidenceIndexContextRequest) returns (ProjectEvidenceIndexContextResponse);
+  rpc ValidateProjectEvidenceCandidates(ValidateProjectEvidenceCandidatesRequest) returns (ValidateProjectEvidenceCandidatesResponse);
+  rpc ReadProjectEvidenceIndexBatch(ReadProjectEvidenceIndexBatchRequest) returns (ReadProjectEvidenceIndexBatchResponse);
+  rpc PrepareProjectEvidenceShadowPage(ProjectEvidenceIndexLease) returns (ProjectEvidenceShadowPage);
+  rpc CommitProjectEvidenceShadowPage(CommitProjectEvidenceShadowPageRequest) returns (ProjectEvidenceShadowPageResult);
   rpc ResolveProjectEvidenceEmbeddingPlan(ProjectEvidenceEmbeddingPlanRequest) returns (ResolveDispatchPlanResponse);
   rpc SettleProjectEvidenceEmbedding(ProjectEvidenceEmbeddingSettleRequest) returns (SettleDispatchResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
@@ -494,6 +500,103 @@ message ProjectEvidenceReference {
   string id = 2;
   int32 part = 3;
   string version = 4;
+}
+
+message ProjectEvidenceVectorScope {
+  string org_id = 1;
+  string project_id = 2;
+  string generation = 3;
+  string model_release_id = 4;
+  string profile = 5;
+}
+
+// Scope and IDs come from Go's durable retirement records, never a client query.
+message CleanupProjectEvidenceVectorsRequest {
+  ProjectEvidenceVectorScope scope = 1;
+  repeated string vector_ids = 2;
+}
+message CleanupProjectEvidenceVectorsResponse {}
+
+message ValidateProjectEvidenceCandidatesRequest {
+  Identity identity = 1;
+  string generation = 2;
+  string model_release_id = 3;
+  string profile = 4;
+  repeated string vector_ids = 5;
+  repeated string kinds = 6;
+}
+
+message ProjectEvidenceCandidate {
+  string vector_id = 1;
+  ProjectEvidenceReference reference = 2;
+}
+
+message ValidateProjectEvidenceCandidatesResponse {
+  repeated ProjectEvidenceCandidate candidates = 1;
+}
+
+message ProjectEvidenceIndexLease {
+  string generation = 1;
+  string owner = 2;
+  int64 epoch = 3;
+}
+
+message ProjectEvidenceShadowVector {
+  string vector_id = 1;
+  ProjectEvidenceReference reference = 2;
+  repeated float values = 3;
+}
+
+// Only already-settled vectors, never source text or supplier credentials.
+message ProjectEvidenceShadowPage {
+  string org_id = 1;
+  string project_id = 2;
+  string generation = 3;
+  string model_release_id = 4;
+  string profile = 5;
+  repeated ProjectEvidenceShadowVector vectors = 6;
+}
+
+message CommitProjectEvidenceShadowPageRequest {
+  ProjectEvidenceIndexLease lease = 1;
+  repeated string vector_ids = 2;
+}
+
+message ProjectEvidenceShadowPageResult {
+  int32 accepted = 1;
+  bool stopped = 2;
+}
+
+message ProjectEvidenceBatchCursor {
+  string kind = 1;
+  string id = 2;
+  int32 part = 3;
+}
+
+// The caller presents the current Agent-index lease. Go loads the project,
+// operator and release from its own task reference and evidence policy.
+message ReadProjectEvidenceIndexBatchRequest {
+  string generation = 1;
+  string owner = 2;
+  int64 epoch = 3;
+  int32 page_size = 4;
+  ProjectEvidenceBatchCursor after = 5;
+}
+
+message ProjectEvidenceIndexPassage {
+  ProjectEvidenceReference reference = 1;
+  string text = 2;
+}
+
+message ReadProjectEvidenceIndexBatchResponse {
+  Identity identity = 1;
+  string generation = 2;
+  string model_release_id = 3;
+  string profile = 4;
+  repeated ProjectEvidenceIndexPassage passages = 5;
+  // A pagination cursor is not a write receipt or an activation decision.
+  ProjectEvidenceBatchCursor next_after = 6;
+  string model_key = 7;
 }
 
 // A single text input is deliberate: Go prices each source passage/query independently.

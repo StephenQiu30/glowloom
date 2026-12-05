@@ -30,7 +30,10 @@ import {
   createMcpProjectEvidenceGateway,
   forceLexicalProjectEvidenceSearch,
 } from '../rag/agentic-rag-orchestrator.service.js';
-import type { ProjectEvidenceIndexContext } from '../rag/rag.types.js';
+import type {
+  ProjectEvidenceIndexContext,
+  ValidateProjectEvidenceCandidates,
+} from '../rag/rag.types.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -128,6 +131,7 @@ export interface SessionServiceOptions {
 }
 
 interface ProjectEvidenceRagRuntime {
+  validateCandidates: ValidateProjectEvidenceCandidates;
   orchestrator: AgenticRagOrchestratorService;
   readIndexContext(
     identity: Identity,
@@ -1589,6 +1593,7 @@ export class SessionService implements AgentApplication {
                       domain?.contract.output.type === 'evidence-review',
                     projectEvidenceIndex: {
                       context: projectEvidenceIndexContext,
+                      validateCandidates: projectRagRuntime.validateCandidates,
                       requestId: runIdentifier(runId, 'project:rag'),
                       idempotencyKeyPrefix: runIdentifier(
                         runId,

@@ -8,6 +8,14 @@ import type {
   ProjectEvidenceIndexContextResponse,
   ProjectEvidenceEmbeddingPlanRequest,
   ProjectEvidenceEmbeddingSettleRequest,
+  ProjectEvidenceIndexLease,
+  ProjectEvidenceShadowPage,
+  CommitProjectEvidenceShadowPageRequest,
+  ProjectEvidenceShadowPageResult,
+  ReadProjectEvidenceIndexBatchRequest,
+  ReadProjectEvidenceIndexBatchResponse,
+  ValidateProjectEvidenceCandidatesRequest,
+  ValidateProjectEvidenceCandidatesResponse,
   ResolveDispatchPlanRequest,
   ResolveDispatchPlanResponse,
   SettleDispatchRequest,
@@ -102,6 +110,42 @@ interface RawBusinessClient extends grpc.Client {
     callback: (
       err: grpc.ServiceError | null,
       response?: ProjectEvidenceIndexContextResponse,
+    ) => void,
+  ): void;
+  ReadProjectEvidenceIndexBatch(
+    request: ReadProjectEvidenceIndexBatchRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ReadProjectEvidenceIndexBatchResponse,
+    ) => void,
+  ): void;
+  PrepareProjectEvidenceShadowPage(
+    request: ProjectEvidenceIndexLease,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ProjectEvidenceShadowPage,
+    ) => void,
+  ): void;
+  CommitProjectEvidenceShadowPage(
+    request: CommitProjectEvidenceShadowPageRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ProjectEvidenceShadowPageResult,
+    ) => void,
+  ): void;
+  ValidateProjectEvidenceCandidates(
+    request: ValidateProjectEvidenceCandidatesRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      error: grpc.ServiceError | null,
+      response?: ValidateProjectEvidenceCandidatesResponse,
     ) => void,
   ): void;
   ResolveDispatchPlan(
@@ -229,6 +273,24 @@ export class BusinessGrpcClient {
     });
   }
 
+  validateProjectEvidenceCandidates(
+    request: ValidateProjectEvidenceCandidatesRequest,
+  ): Promise<ValidateProjectEvidenceCandidatesResponse> {
+    return new Promise((resolve, reject) => {
+      this.client.ValidateProjectEvidenceCandidates(
+        request,
+        buildBusinessGrpcMetadata(this.businessToken),
+        { deadline: Date.now() + this.timeoutMs },
+        (error, response) => {
+          if (error) reject(error);
+          else if (!response)
+            reject(new Error('Missing project evidence candidates response'));
+          else resolve(response);
+        },
+      );
+    });
+  }
+
   resolveDispatchPlan(
     request: ResolveDispatchPlanRequest,
   ): Promise<ResolveDispatchPlanResponse> {
@@ -312,6 +374,62 @@ export class BusinessGrpcClient {
               embedding_dimensions: 0,
             },
           );
+        },
+      );
+    });
+  }
+
+  readProjectEvidenceIndexBatch(
+    request: ReadProjectEvidenceIndexBatchRequest,
+  ): Promise<ReadProjectEvidenceIndexBatchResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.ReadProjectEvidenceIndexBatch(
+        request,
+        metadata,
+        { deadline },
+        (error, response) => {
+          if (error) reject(error);
+          else if (!response)
+            reject(new Error('Missing project evidence batch response'));
+          else resolve(response);
+        },
+      );
+    });
+  }
+
+  prepareProjectEvidenceShadowPage(
+    request: ProjectEvidenceIndexLease,
+  ): Promise<ProjectEvidenceShadowPage> {
+    return new Promise((resolve, reject) => {
+      this.client.PrepareProjectEvidenceShadowPage(
+        request,
+        buildBusinessGrpcMetadata(this.businessToken),
+        { deadline: Date.now() + this.timeoutMs },
+        (error, response) => {
+          if (error) reject(error);
+          else if (!response)
+            reject(new Error('Missing project evidence shadow response'));
+          else resolve(response);
+        },
+      );
+    });
+  }
+
+  commitProjectEvidenceShadowPage(
+    request: CommitProjectEvidenceShadowPageRequest,
+  ): Promise<ProjectEvidenceShadowPageResult> {
+    return new Promise((resolve, reject) => {
+      this.client.CommitProjectEvidenceShadowPage(
+        request,
+        buildBusinessGrpcMetadata(this.businessToken),
+        { deadline: Date.now() + this.timeoutMs },
+        (error, response) => {
+          if (error) reject(error);
+          else if (!response)
+            reject(new Error('Missing project evidence shadow response'));
+          else resolve(response);
         },
       );
     });

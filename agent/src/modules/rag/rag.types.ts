@@ -70,6 +70,7 @@ export interface EvidenceCandidate {
   title: string;
   excerpt: string;
   retrievalMode?: string;
+  vectorId?: string;
   exact?: boolean;
   draft?: boolean;
   start?: number;
@@ -97,6 +98,7 @@ export interface ProjectEvidenceReadToolInput {
   id: string;
   part?: number;
   version?: string;
+  vector_id?: string;
 }
 
 export interface ProjectEvidenceToolResult {
@@ -122,6 +124,18 @@ export interface ProjectEvidenceGateway {
   ): Promise<ProjectEvidenceToolResult>;
 }
 
+export type ValidateProjectEvidenceCandidates = (input: {
+  context: ProjectEvidenceIndexContext;
+  vectorIds: readonly string[];
+  kinds: readonly string[];
+}) => Promise<
+  Array<
+    Pick<EvidenceCandidate, 'kind' | 'id' | 'part' | 'version'> & {
+      vectorId: string;
+    }
+  >
+>;
+
 export interface AgenticRagRequest {
   question: string;
   episodeId?: string;
@@ -136,6 +150,7 @@ export interface AgenticRagRequest {
     context: ProjectEvidenceIndexContext;
     requestId: string;
     idempotencyKeyPrefix: string;
+    validateCandidates: ValidateProjectEvidenceCandidates;
   };
   signal?: AbortSignal;
 }

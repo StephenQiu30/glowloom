@@ -32,16 +32,25 @@ func evidenceTools() []toolBinding {
 				return lexicalEvidence(ctx, tx, s, q)
 			}),
 		tool(evidence.ReadTool, "按 kind、id 和 part 打开项目证据。引用之前搜索结果时提供其 version。只会返回当前可读的同版内容。", "read",
-			`{"type":"object","properties":{"kind":{"type":"string","enum":`+string(readKinds)+`},"id":{"type":"string","format":"uuid"},"part":{"type":"integer","minimum":1,"maximum":10000},"version":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["kind","id"],"additionalProperties":false}`,
+			`{"type":"object","properties":{"kind":{"type":"string","enum":`+string(readKinds)+`},"id":{"type":"string","format":"uuid"},"part":{"type":"integer","minimum":1,"maximum":10000},"version":{"type":"string","pattern":"^[a-f0-9]{64}$"},"vector_id":{"type":"string","format":"uuid"}},"required":["kind","id"],"additionalProperties":false}`,
 			func(ctx context.Context, tx *gorm.DB, s domain.Scope, _ uuid.UUID, raw json.RawMessage) (any, error) {
-				var ref evidence.Reference
-				if err := decode(raw, &ref); err != nil {
+				var input struct {
+					evidence.Reference
+					VectorID *uuid.UUID `json:"vector_id"`
+				}
+				if err := decode(raw, &input); err != nil {
 					return nil, err
 				}
 				if err := authorizeEvidence(ctx, tx, s); err != nil {
 					return nil, err
 				}
-				result, err := evidencepg.Read(tx, s.ProjectID, ref)
+				var result evidence.Result
+				var err error
+				if input.VectorID != nil {
+					result, err = evidencepg.ReadAgentCandidate(tx, s.ProjectID, *input.VectorID, input.Reference)
+				} else {
+					result, err = evidencepg.Read(tx, s.ProjectID, input.Reference)
+				}
 				if errors.Is(err, evidence.ErrInvalid) {
 					return nil, domain.ErrInvalid
 				}

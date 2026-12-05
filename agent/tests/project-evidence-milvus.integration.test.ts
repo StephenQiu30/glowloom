@@ -161,6 +161,20 @@ async function provisionCollection(rawOrigin: string) {
             (hit) => hit.vectorId,
           ),
         ).toEqual([otherProject.vectorId]);
+        // A successful delete is not a write fence: the same old ID can
+        // reappear. The next tombstone sweep must remove it again, not the replacement.
+        await milvus.upsert(config, scope, [first]);
+        expect(
+          (await milvus.search(config, scope, vector, 10)).map(
+            (hit) => hit.vectorId,
+          ),
+        ).toContain(first.vectorId);
+        await milvus.delete(config, scope, [first.vectorId]);
+        expect(
+          (await milvus.search(config, scope, vector, 10)).map(
+            (hit) => hit.vectorId,
+          ),
+        ).toEqual([second.vectorId]);
       } finally {
         await Promise.allSettled([
           milvus.delete(config, scope, [first.vectorId, second.vectorId]),

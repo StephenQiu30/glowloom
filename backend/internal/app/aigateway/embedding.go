@@ -146,7 +146,7 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 			return nil
 		}
 		// Re-enabling a project reuses the original purchase for this actor, source and release.
-		key := "rag/doc/" + domain.Digest([]byte(p.BudgetID.String()+p.ActorID.String()+p.ReleaseID.String()+evidencepg.Profile+passage.Version))
+		key := documentEmbeddingKey(p, passage.Version)
 		v, err := r.EmbedEvidence(ctx, p, policyActor(p), p.ReleaseID, "document", passage.Text, key, check)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -198,4 +198,8 @@ func (r *Runtime) IndexEvidence(ctx context.Context, job taskruntime.Job) (time.
 
 func policyActor(p evidencepg.Policy) identity.Principal {
 	return identity.Principal{ID: p.ActorID, OrgID: p.OrgID, ScopeID: p.ScopeID}
+}
+
+func documentEmbeddingKey(p evidencepg.Policy, version string) string {
+	return "rag/doc/" + domain.Digest([]byte(p.BudgetID.String()+p.ActorID.String()+p.ReleaseID.String()+evidencepg.Profile+version))
 }

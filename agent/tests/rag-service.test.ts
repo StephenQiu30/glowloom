@@ -248,6 +248,9 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         title: '陆舟',
         excerpt: 'Agent 向量候选正文',
       };
+      const vectorId = '00000000-0000-4000-8000-000000000203';
+      const staleVectorId = '00000000-0000-4000-8000-000000000204';
+      const vectorChecks: string[][] = [];
       const lexicalOnlyFlags: boolean[] = [];
       const gateway: ProjectEvidenceGateway = {
         search: jest.fn<ProjectEvidenceGateway['search']>(async (input) => {
@@ -271,13 +274,23 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
             return {
               hits: [
                 {
-                  vectorId: '00000000-0000-4000-8000-000000000203',
+                  vectorId,
                   score: 0.93,
                   reference: {
                     kind: vectorItem.kind,
-                    id: vectorItem.id,
+                    id: ID_1, // Milvus locator payload is not authoritative.
                     part: vectorItem.part,
                     version: vectorItem.version,
+                  },
+                },
+                {
+                  vectorId: staleVectorId,
+                  score: 0.91,
+                  reference: {
+                    kind: 'character',
+                    id: ID_1,
+                    part: 9,
+                    version: VER_C,
                   },
                 },
               ],
@@ -295,6 +308,18 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         question: '戒指刻字被谁看见？',
         maxSubQueries: 1,
         projectEvidenceIndex: {
+          async validateCandidates({ vectorIds }) {
+            vectorChecks.push([...vectorIds]);
+            return [
+              {
+                vectorId,
+                kind: vectorItem.kind,
+                id: vectorItem.id,
+                part: vectorItem.part,
+                version: vectorItem.version,
+              },
+            ];
+          },
           context: {
             identity: {
               actorId: '00000000-0000-4000-8000-000000000301',
@@ -319,6 +344,17 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
         ID_1,
         ID_2,
       ]);
+      expect(vectorChecks).toEqual([[vectorId, staleVectorId]]);
+      expect(gateway.read).toHaveBeenCalledWith(
+        {
+          kind: vectorItem.kind,
+          id: vectorItem.id,
+          part: vectorItem.part,
+          version: vectorItem.version,
+          vector_id: vectorId,
+        },
+        undefined,
+      );
       expect(gateway.read).toHaveBeenCalledTimes(2);
     });
 

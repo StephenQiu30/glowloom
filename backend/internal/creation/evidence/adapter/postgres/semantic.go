@@ -128,6 +128,20 @@ func MissingPassages(tx *gorm.DB, p Policy) ([]Passage, error) {
 	return out, err
 }
 
+// ListEmbeddingPassages enumerates the current eligible corpus independently of
+// the legacy writer's cursor and manifest. Use a bounded limit in the caller.
+func ListEmbeddingPassages(tx *gorm.DB, project uuid.UUID, after evidence.Reference, limit int) ([]Passage, error) {
+	query := tx.Table("workspace.current_project_evidence").
+		Select("kind,id,part,version,"+passageText+" AS text").
+		Where("project_id=? AND "+eligible, project, evidence.EmbeddingKinds())
+	if after.ID != uuid.Nil {
+		query = query.Where("(kind,id,part) > (?,?,?)", after.Kind, after.ID, after.Part)
+	}
+	var passages []Passage
+	err := query.Order("kind,id,part").Limit(limit).Scan(&passages).Error
+	return passages, err
+}
+
 // ReadEmbeddingPassage verifies an exact live passage and returns the only text
 // an Agent project embedding plan may encode for the pinned source version.
 func ReadEmbeddingPassage(tx *gorm.DB, project uuid.UUID, ref evidence.Reference) (Passage, error) {

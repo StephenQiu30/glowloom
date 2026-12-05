@@ -14,6 +14,12 @@ import {
   type TemporalRunGateway,
 } from './session-workflow.contracts.js';
 import type { KnowledgeIngestActivities } from './temporal.contracts.js';
+import {
+  projectEvidenceShadowWorkflowType,
+  type ProjectEvidenceShadowActivities,
+  type RunProjectEvidenceShadowPage,
+} from './project-evidence-shadow.contracts.js';
+import type { projectEvidenceShadowWorkflow } from './workflows/project-evidence-shadow.workflow.js';
 import type { creativeApprovalWorkflow } from './workflows/session-run.workflow.js';
 
 export interface TemporalRunConfig {
@@ -119,14 +125,41 @@ export async function connectTemporalRuns(
     },
   };
 
+  const runProjectEvidenceShadowPage: RunProjectEvidenceShadowPage = async (
+    lease,
+  ) => {
+    const workflowId = `project-evidence-shadow/${lease.generation}/${lease.epoch}/${lease.owner}`;
+    try {
+      const handle = await client.workflow.start<
+        typeof projectEvidenceShadowWorkflow
+      >(projectEvidenceShadowWorkflowType, {
+        workflowId,
+        taskQueue: config.taskQueue,
+        workflowIdConflictPolicy: 'USE_EXISTING',
+        workflowIdReusePolicy: 'REJECT_DUPLICATE',
+        workflowExecutionTimeout: '75 seconds',
+        args: [lease],
+      });
+      return await handle.result();
+    } catch (error) {
+      if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
+      return client.workflow
+        .getHandle<typeof projectEvidenceShadowWorkflow>(workflowId)
+        .result();
+    }
+  };
+
   let worker: Worker | undefined;
   let done: Promise<void> | undefined;
   let closing: Promise<void> | undefined;
   return {
     gateway,
+    runProjectEvidenceShadowPage,
     async startWorker(
       service: TemporalRunActivities,
-      extraActivities?: Partial<KnowledgeIngestActivities>,
+      extraActivities?: Partial<
+        KnowledgeIngestActivities & ProjectEvidenceShadowActivities
+      >,
     ) {
       if (worker || closing)
         throw new Error('Temporal worker already started or closing');

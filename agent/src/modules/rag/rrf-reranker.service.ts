@@ -62,6 +62,9 @@ export class RrfRerankerService {
           existing.score += contribution;
           existing.queries.add(list.query);
           existing.bestRank = Math.min(existing.bestRank, rank);
+          if (!item.vectorId && existing.item.vectorId) {
+            existing.item = item;
+          }
           if (item.exact) {
             existing.item = { ...existing.item, exact: true };
           }

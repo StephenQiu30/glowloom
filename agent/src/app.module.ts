@@ -53,6 +53,12 @@ export class AppModule {
           serviceToken: options.serviceToken,
           healthState: options.healthState,
           gatewayModule,
+          ...(options.cleanupProjectEvidence
+            ? { cleanupProjectEvidence: options.cleanupProjectEvidence }
+            : {}),
+          ...(options.runShadowPage
+            ? { runShadowPage: options.runShadowPage }
+            : {}),
         }),
       ],
     };

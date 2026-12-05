@@ -1,6 +1,7 @@
 import {
   Controller,
   Inject,
+  Optional,
   UseFilters,
   UseGuards,
   UseInterceptors,
@@ -21,6 +22,8 @@ import {
   type AgentRuntimeController as GeneratedAgentRuntimeController,
   type ApplyDecisionRequest,
   type CreateSessionRequest,
+  type CleanupProjectEvidenceVectorsRequest,
+  type CleanupProjectEvidenceVectorsResponse,
   type DecisionPayloadResponse,
   type GetCurrentSubmissionRequest,
   type GetMessageRequest,
@@ -28,6 +31,8 @@ import {
   type GetSessionRequest,
   type GetSubmissionRequest,
   type HealthResponse,
+  type ProjectEvidenceIndexLease,
+  type ProjectEvidenceShadowPageResult,
   type Identity as ProtoIdentity,
   type ListBuiltinSkillsRequest,
   type ListBuiltinSkillsResponse,
@@ -49,6 +54,36 @@ import type {
   Identity,
   RunEvent,
 } from '../../session/session.types.js';
+
+import type { RunProjectEvidenceShadowPage } from '../../orchestration/temporal/project-evidence-shadow.contracts.js';
+import type { ProjectEvidenceVectorScope } from '../../../infrastructure/milvus/project-evidence-milvus-index.service.js';
+
+export const PROJECT_EVIDENCE_SHADOW_RUNNER = Symbol(
+  'PROJECT_EVIDENCE_SHADOW_RUNNER',
+);
+
+export const PROJECT_EVIDENCE_CLEANER = Symbol('PROJECT_EVIDENCE_CLEANER');
+export type CleanupProjectEvidence = (
+  scope: ProjectEvidenceVectorScope,
+  ids: readonly string[],
+) => Promise<void>;
+
+const cleanupSchema = z.object({
+  scope: z.object({
+    org_id: z.uuid(),
+    project_id: z.uuid(),
+    generation: z.uuid(),
+    model_release_id: z.uuid(),
+    profile: z.string().min(1).max(128),
+  }),
+  vector_ids: z.array(z.uuid()).min(1).max(32),
+});
+
+const shadowLeaseSchema = z.object({
+  generation: z.uuid(),
+  owner: z.string().trim().min(1).max(128),
+  epoch: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
 
 function parseIdentity(raw: ProtoIdentity | undefined): Identity {
   const actorId = raw?.actor_id?.trim() ?? '';
@@ -109,6 +144,12 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
   constructor(
     @Inject(AGENT_APPLICATION_TOKEN)
     private readonly service: AgentApplication,
+    @Optional()
+    @Inject(PROJECT_EVIDENCE_SHADOW_RUNNER)
+    private readonly runShadowPage?: RunProjectEvidenceShadowPage,
+    @Optional()
+    @Inject(PROJECT_EVIDENCE_CLEANER)
+    private readonly cleanupVectors?: CleanupProjectEvidence,
   ) {}
 
   @UseGuards(ServiceAuthGuard)
@@ -420,6 +461,71 @@ export class AgentRuntimeController implements GeneratedAgentRuntimeController {
 
       return stop;
     });
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async runProjectEvidenceShadowPage(
+    request: ProjectEvidenceIndexLease,
+  ): Promise<ProjectEvidenceShadowPageResult> {
+    const parsed = shadowLeaseSchema.safeParse(request);
+    if (!parsed.success) {
+      throw new RpcException({
+        code: grpc.status.INVALID_ARGUMENT,
+        message: 'INVALID_PROJECT_EVIDENCE_LEASE',
+      });
+    }
+    if (!this.runShadowPage) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'PROJECT_EVIDENCE_SHADOW_UNAVAILABLE',
+      });
+    }
+    try {
+      return await this.runShadowPage(parsed.data);
+    } catch {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'PROJECT_EVIDENCE_SHADOW_PAGE_INCOMPLETE',
+      });
+    }
+  }
+
+  @UseGuards(ServiceAuthGuard)
+  async cleanupProjectEvidenceVectors(
+    request: CleanupProjectEvidenceVectorsRequest,
+  ): Promise<CleanupProjectEvidenceVectorsResponse> {
+    const result = cleanupSchema.safeParse(request);
+    if (!result.success) {
+      throw new RpcException({
+        code: grpc.status.INVALID_ARGUMENT,
+        message: 'INVALID_PROJECT_EVIDENCE_CLEANUP',
+      });
+    }
+    if (!this.cleanupVectors) {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'PROJECT_EVIDENCE_CLEANUP_UNAVAILABLE',
+      });
+    }
+    const { scope, vector_ids: ids } = result.data;
+    try {
+      await this.cleanupVectors(
+        {
+          orgId: scope.org_id,
+          projectId: scope.project_id,
+          generation: scope.generation,
+          modelReleaseId: scope.model_release_id,
+          profile: scope.profile,
+        },
+        ids,
+      );
+    } catch {
+      throw new RpcException({
+        code: grpc.status.UNAVAILABLE,
+        message: 'PROJECT_EVIDENCE_CLEANUP_INCOMPLETE',
+      });
+    }
+    return {};
   }
 
   async checkHealth(): Promise<HealthResponse> {

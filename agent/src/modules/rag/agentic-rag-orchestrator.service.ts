@@ -264,6 +264,10 @@ export class AgenticRagOrchestratorService {
     const searchedQueries: string[] = [];
     let scriptIndexPending = false;
     let semanticUnavailable = false;
+    const projectIndex =
+      !request.episodeId && !request.shotId
+        ? request.projectEvidenceIndex
+        : undefined;
 
     // 1. Exact shot-decision lookup when a shotId is explicitly targeted.
     if (request.shotId) {
@@ -299,15 +303,15 @@ export class AgenticRagOrchestratorService {
         ...(request.projectEvidenceIndex ? { lexical_only: true } : {}),
       };
       const vectorSearch =
-        request.projectEvidenceIndex && this.projectIndex
+        projectIndex && this.projectIndex
           ? this.projectIndex
               .search({
-                context: request.projectEvidenceIndex.context,
-                requestId: `${request.projectEvidenceIndex.requestId}/query/${idx}`,
+                context: projectIndex.context,
+                requestId: `${projectIndex.requestId}/query/${idx}`,
                 idempotencyKey: `project-rag/query/${createHash('sha256')
                   .update(
                     JSON.stringify([
-                      request.projectEvidenceIndex.idempotencyKeyPrefix,
+                      projectIndex.idempotencyKeyPrefix,
                       idx,
                       query,
                     ]),
@@ -323,7 +327,7 @@ export class AgenticRagOrchestratorService {
                 return undefined;
               })
           : Promise.resolve(undefined);
-      if (request.projectEvidenceIndex && !this.projectIndex) {
+      if (projectIndex && !this.projectIndex) {
         semanticUnavailable = true;
       }
       const [result, vectorResult] = await Promise.all([
@@ -352,21 +356,39 @@ export class AgenticRagOrchestratorService {
       if (vectorResult) {
         if (vectorResult.settlementStatus !== 'settled') {
           semanticUnavailable = true;
-        } else if (vectorResult.hits.length > 0) {
-          retrievalModes.add('vector');
-          rankedLists.push({
-            query,
-            weight: idx === 0 ? 1.25 : 1,
-            items: vectorResult.hits.map((hit) => ({
-              kind: hit.reference.kind,
-              id: hit.reference.id,
-              part: hit.reference.part,
-              version: hit.reference.version,
-              title: '',
-              excerpt: '',
-              retrievalMode: 'vector',
-            })),
-          });
+        } else if (
+          projectIndex &&
+          vectorResult.hits.length > 0 &&
+          result.status !== 'unavailable'
+        ) {
+          try {
+            const vectorIds = [
+              ...new Set(vectorResult.hits.map((hit) => hit.vectorId)),
+            ];
+            const candidates = await projectIndex.validateCandidates({
+              context: projectIndex.context,
+              vectorIds,
+              kinds: request.kinds ?? [],
+            });
+            const requestedIds = new Set(vectorIds);
+            const accepted = candidates.filter(({ vectorId }) =>
+              requestedIds.delete(vectorId),
+            );
+            retrievalModes.add('vector');
+            rankedLists.push({
+              query,
+              weight: idx === 0 ? 1.25 : 1,
+              items: accepted.map((candidate) => ({
+                ...candidate,
+                title: '',
+                excerpt: '',
+                retrievalMode: 'vector',
+              })),
+            });
+          } catch {
+            request.signal?.throwIfAborted();
+            semanticUnavailable = true;
+          }
         }
       }
     }
@@ -385,6 +407,7 @@ export class AgenticRagOrchestratorService {
           id: candidate.id,
           part: candidate.part,
           version: candidate.version,
+          ...(candidate.vectorId ? { vector_id: candidate.vectorId } : {}),
         },
         request.signal,
       );

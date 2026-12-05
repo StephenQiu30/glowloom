@@ -128,6 +128,10 @@ func (*stubDispatchControl) GetProjectEvidenceIndexContext(_ context.Context, _ 
 	}, nil
 }
 
+func (*stubDispatchControl) ReadProjectEvidenceIndexBatch(_ context.Context, req *agentpb.ReadProjectEvidenceIndexBatchRequest) (*agentpb.ReadProjectEvidenceIndexBatchResponse, error) {
+	return &agentpb.ReadProjectEvidenceIndexBatchResponse{Generation: req.GetGeneration()}, nil
+}
+
 func (s *stubDispatchControl) ResolveProjectEvidenceEmbeddingPlan(_ context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
 	s.lastProjectPlan = req
 	return s.resolveResp, nil
@@ -246,4 +250,38 @@ func TestBusinessServerDispatchControlPlane(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, indexContext.GetReady())
 	require.Equal(t, "fixture-profile", indexContext.GetProfile())
+
+	batchRequest := &agentpb.ReadProjectEvidenceIndexBatchRequest{
+		Generation: indexContext.GetGeneration(), Owner: "fixture-worker", Epoch: 1,
+	}
+	_, err = client.ReadProjectEvidenceIndexBatch(t.Context(), batchRequest)
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
+	batch, err := client.ReadProjectEvidenceIndexBatch(ctx, batchRequest)
+	require.NoError(t, err)
+	require.Equal(t, batchRequest.GetGeneration(), batch.GetGeneration())
+
+	lease := &agentpb.ProjectEvidenceIndexLease{Generation: batchRequest.GetGeneration(), Owner: batchRequest.GetOwner(), Epoch: batchRequest.GetEpoch()}
+	page, err := client.PrepareProjectEvidenceShadowPage(ctx, lease)
+	require.NoError(t, err)
+	require.Len(t, page.GetVectors(), 1)
+	require.Equal(t, []float32{0.25, 0.5}, page.GetVectors()[0].GetValues())
+	ack := &agentpb.CommitProjectEvidenceShadowPageRequest{Lease: lease, VectorIds: []string{page.GetVectors()[0].GetVectorId()}}
+	_, err = client.CommitProjectEvidenceShadowPage(t.Context(), ack)
+	require.Equal(t, codes.Unauthenticated, status.Code(err))
+	receipt, err := client.CommitProjectEvidenceShadowPage(ctx, ack)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, receipt.GetAccepted())
+}
+
+func (*stubDispatchControl) PrepareProjectEvidenceShadowPage(_ context.Context, req *agentpb.ProjectEvidenceIndexLease) (*agentpb.ProjectEvidenceShadowPage, error) {
+	return &agentpb.ProjectEvidenceShadowPage{Generation: req.GetGeneration(), Vectors: []*agentpb.ProjectEvidenceShadowVector{
+		{VectorId: uuid.NewString(), Values: []float32{0.25, 0.5}},
+	}}, nil
+}
+func (*stubDispatchControl) CommitProjectEvidenceShadowPage(_ context.Context, req *agentpb.CommitProjectEvidenceShadowPageRequest) (*agentpb.ProjectEvidenceShadowPageResult, error) {
+	return &agentpb.ProjectEvidenceShadowPageResult{Accepted: int32(len(req.GetVectorIds()))}, nil
+}
+
+func (*stubDispatchControl) ValidateProjectEvidenceCandidates(context.Context, *agentpb.ValidateProjectEvidenceCandidatesRequest) (*agentpb.ValidateProjectEvidenceCandidatesResponse, error) {
+	return &agentpb.ValidateProjectEvidenceCandidatesResponse{}, nil
 }

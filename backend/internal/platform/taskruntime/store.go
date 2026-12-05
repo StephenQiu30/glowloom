@@ -234,16 +234,34 @@ func (s *Store) Reschedule(ctx context.Context, j Job, at time.Time) error {
 // Fence checks and locks this execution window inside the short business transaction
 // that publishes progress or results. No external IO may run in this transaction.
 func Fence(ctx context.Context, tx *gorm.DB, j Job) error {
-	if tx == nil {
-		return ErrLeaseLost
+	_, err := lockLease(ctx, tx, j)
+	return err
+}
+
+// FenceReference returns a live, non-stopped task's authoritative reference.
+// Callers use it to bind remote work to the task's actual business identifiers.
+func FenceReference(ctx context.Context, tx *gorm.DB, j Job) ([]byte, error) {
+	row, err := lockLease(ctx, tx, j)
+	if err != nil {
+		return nil, err
 	}
+	if row.StopRequestedAt != nil {
+		return nil, ErrStopRequested
+	}
+	return row.Reference, nil
+}
+
+func lockLease(ctx context.Context, tx *gorm.DB, j Job) (taskWorkRow, error) {
 	var row taskWorkRow
+	if tx == nil {
+		return row, ErrLeaseLost
+	}
 	err := leaseQuery(tx.WithContext(ctx), j, time.Now().UTC()).
 		Clauses(clause.Locking{Strength: "UPDATE"}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return ErrLeaseLost
+		return row, ErrLeaseLost
 	}
-	return err
+	return row, err
 }
 
 // retry closes a failing execution window and eventually parks the work for

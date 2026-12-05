@@ -103,6 +103,7 @@ function openRunEventStream(address: string, runId: string) {
 describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () => {
   const eventBus = new InMemoryEventBus();
   let hybridServer: AgentHybridServer;
+  const cleanupCalls: Array<{ projectId: string; ids: readonly string[] }> = [];
 
   const stubService: AgentApplication = {
     async ready() {
@@ -274,6 +275,13 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
       httpHost: '127.0.0.1',
       httpPort: 0,
       grpcAddr: `127.0.0.1:${grpcPort}`,
+      cleanupProjectEvidence: async (scope, ids) => {
+        cleanupCalls.push({ projectId: scope.projectId, ids });
+      },
+      runShadowPage: async (lease) => ({
+        accepted: lease.epoch,
+        stopped: false,
+      }),
     });
   });
 
@@ -287,6 +295,88 @@ describe('AgentRuntime strongly-typed gRPC and minimal HTTP health servers', () 
     expect(res.status).toBe(200);
     const body = (await res.json()) as { status: string; service: string };
     expect(body).toEqual({ status: 'ok', service: 'agent' });
+  });
+
+  it('authenticates cleanup and rejects an unbounded delete', async () => {
+    const client = loadRuntimeClient(
+      hybridServer.grpcAddress,
+    ) as unknown as grpc.Client & {
+      CleanupProjectEvidenceVectors(
+        input: object,
+        metadata: grpc.Metadata,
+        callback: grpc.requestCallback<object>,
+      ): void;
+    };
+    const projectId = '11111111-1111-4111-8111-111111111111';
+    const vectorId = '22222222-2222-4222-8222-222222222222';
+    const scope = {
+      org_id: projectId,
+      project_id: projectId,
+      generation: projectId,
+      model_release_id: projectId,
+      profile: 'fixture',
+    };
+    const invoke = (metadata: grpc.Metadata, ids: string[]) =>
+      new Promise((resolve, reject) => {
+        client.CleanupProjectEvidenceVectors(
+          { scope, vector_ids: ids },
+          metadata,
+          (error, response) => (error ? reject(error) : resolve(response)),
+        );
+      });
+    try {
+      await expect(
+        invoke(new grpc.Metadata(), [vectorId]),
+      ).rejects.toMatchObject({ code: grpc.status.UNAUTHENTICATED });
+      const metadata = new grpc.Metadata();
+      metadata.set('authorization', `Bearer ${serviceToken}`);
+      metadata.set('x-agent-audience', 'agent');
+      await expect(invoke(metadata, [])).rejects.toMatchObject({
+        code: grpc.status.INVALID_ARGUMENT,
+      });
+      await expect(invoke(metadata, [vectorId])).resolves.toEqual({});
+      expect(cleanupCalls).toEqual([{ projectId, ids: [vectorId] }]);
+    } finally {
+      client.close();
+    }
+  });
+
+  it('relays a shadow lease only through authenticated gRPC and preserves its epoch', async () => {
+    const client = loadRuntimeClient(
+      hybridServer.grpcAddress,
+    ) as unknown as grpc.Client & {
+      RunProjectEvidenceShadowPage(
+        input: { generation: string; owner: string; epoch: string },
+        metadata: grpc.Metadata,
+        callback: grpc.requestCallback<{ accepted: number; stopped?: boolean }>,
+      ): void;
+    };
+    const invoke = (metadata: grpc.Metadata, epoch = '42') =>
+      new Promise((resolve, reject) => {
+        client.RunProjectEvidenceShadowPage(
+          {
+            generation: '11111111-1111-4111-8111-111111111111',
+            owner: 'fixture-worker',
+            epoch,
+          },
+          metadata,
+          (error, response) => (error ? reject(error) : resolve(response)),
+        );
+      });
+    try {
+      await expect(invoke(new grpc.Metadata())).rejects.toMatchObject({
+        code: grpc.status.UNAUTHENTICATED,
+      });
+      const metadata = new grpc.Metadata();
+      metadata.set('authorization', `Bearer ${serviceToken}`);
+      metadata.set('x-agent-audience', 'agent');
+      await expect(invoke(metadata, '0')).rejects.toMatchObject({
+        code: grpc.status.INVALID_ARGUMENT,
+      });
+      await expect(invoke(metadata)).resolves.toMatchObject({ accepted: 42 });
+    } finally {
+      client.close();
+    }
   });
 
   it('publishes the digest of the published method only through authenticated gRPC', async () => {

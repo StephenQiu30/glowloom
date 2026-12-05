@@ -113,6 +113,7 @@ export class ProjectEvidenceMilvusIndexService {
     config: AgentMilvusConfig,
     rawScope: ProjectEvidenceVectorScope,
     input: readonly ProjectEvidenceVectorRecord[],
+    signal?: AbortSignal,
   ): Promise<void> {
     const scope = checkedScope(rawScope);
     const records = input.map((item) => vectorRecordSchema.parse(item));
@@ -137,6 +138,7 @@ export class ProjectEvidenceMilvusIndexService {
       url: `${config.origin}/v2/vectordb/entities/upsert`,
       headers: this.headers(config),
       timeoutMs: config.timeoutMs ?? 10_000,
+      ...(signal ? { signal } : {}),
       schema: writeResponseSchema,
       body: {
         collectionName: PROJECT_EVIDENCE_COLLECTION,

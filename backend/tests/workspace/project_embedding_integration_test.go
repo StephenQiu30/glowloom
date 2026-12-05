@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,12 @@ type arkKeys struct{}
 
 func (arkKeys) Open(string, uuid.UUID, uuid.UUID, []byte) ([]byte, error) {
 	return []byte(`{"api_key":"fixture"}`), nil
+}
+
+type shadowCleaner func(context.Context, *agentpb.CleanupProjectEvidenceVectorsRequest) error
+
+func (clean shadowCleaner) CleanupProjectEvidenceVectors(ctx context.Context, req *agentpb.CleanupProjectEvidenceVectorsRequest) error {
+	return clean(ctx, req)
 }
 
 type embeddingTransport func(*http.Request) (*http.Response, error)
@@ -173,6 +180,214 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.EqualValues(t, 2, activeStatus.Indexed)
 	require.EqualValues(t, 2, activeStatus.Spent)
 	projectDispatch := runtime.DispatchControlPlane()
+	t.Run("Agent source pages require their own current lease", func(t *testing.T) {
+		read := &agentpb.ReadProjectEvidenceIndexBatchRequest{
+			Generation: policy.Generation.String(), Owner: job.Owner, Epoch: job.Epoch, PageSize: 1,
+		}
+		_, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.Equal(t, codes.PermissionDenied, status.Code(err), "the legacy Go lease cannot read an Agent batch")
+		const kind = "project.evidence_agent_index"
+		require.ErrorIs(t, aigateway.ScheduleEvidenceShadow(ctx, db, project, uuid.New()), gd.ErrForbidden)
+		require.NoError(t, aigateway.ScheduleEvidenceShadow(ctx, db, project, actor.ID))
+		leaseStore := taskruntime.NewStore(db).ForBusiness(policy.Generation.String())
+		claim, err := leaseStore.Claim(ctx, []string{kind}, "agent-source-test", time.Minute)
+		require.NoError(t, err)
+		require.NotNil(t, claim)
+		read.Owner, read.Epoch = claim.Owner, claim.Epoch
+		first, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.NoError(t, err)
+		require.Len(t, first.GetPassages(), 1)
+		require.NotNil(t, first.GetNextAfter())
+		require.Equal(t, project.String(), first.GetIdentity().GetProjectId())
+		require.Equal(t, model.ID.String(), first.GetModelReleaseId())
+		require.Equal(t, "brief", first.GetPassages()[0].GetReference().GetKind())
+		read.After = first.GetNextAfter()
+		second, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.NoError(t, err)
+		require.Len(t, second.GetPassages(), 1)
+		passage := second.GetPassages()[0]
+		require.Equal(t, target.String(), passage.GetReference().GetId())
+		require.Len(t, passage.GetReference().GetVersion(), 64)
+		require.Contains(t, passage.GetText(), "轮船穿过浓雾")
+		require.Nil(t, second.GetNextAfter())
+
+		lease := &agentpb.ProjectEvidenceIndexLease{Generation: read.Generation, Owner: read.Owner, Epoch: read.Epoch}
+		prepared, err := projectDispatch.PrepareProjectEvidenceShadowPage(ctx, lease)
+		require.NoError(t, err)
+		require.Len(t, prepared.GetVectors(), 2)
+		require.Len(t, prepared.GetVectors()[0].GetValues(), gd.EmbeddingDimensions)
+		replayed, err := projectDispatch.PrepareProjectEvidenceShadowPage(ctx, lease)
+		require.NoError(t, err)
+		require.Equal(t, prepared.GetVectors()[0].GetVectorId(), replayed.GetVectors()[0].GetVectorId())
+		ack := &agentpb.CommitProjectEvidenceShadowPageRequest{
+			Lease: lease, VectorIds: []string{prepared.GetVectors()[0].GetVectorId(), prepared.GetVectors()[1].GetVectorId()},
+		}
+		candidateInput := &agentpb.ValidateProjectEvidenceCandidatesRequest{
+			Identity:   &agentpb.Identity{ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String()},
+			Generation: policy.Generation.String(), ModelReleaseId: model.ID.String(), Profile: ep.Profile,
+			VectorIds: []string{ack.VectorIds[1], ack.VectorIds[0]}, Kinds: []string{"canvas_node"},
+		}
+		unconfirmed, err := projectDispatch.ValidateProjectEvidenceCandidates(ctx, candidateInput)
+		require.NoError(t, err)
+		require.Empty(t, unconfirmed.GetCandidates(), "Milvus candidates require a Go acknowledgement")
+		t.Run("withdrawn source cannot be acknowledged", func(t *testing.T) {
+			testRollback := errors.New("roll back isolated source withdrawal")
+			err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				require.NoError(t, tx.Exec("UPDATE canvas.node SET is_delete=true WHERE id=?", target).Error)
+				control := (&aigateway.Runtime{DB: tx}).DispatchControlPlane()
+				result, err := control.CommitProjectEvidenceShadowPage(ctx, ack)
+				require.Equal(t, codes.FailedPrecondition, status.Code(err))
+				require.Nil(t, result)
+				var confirmed int64
+				require.NoError(t, tx.Raw("SELECT count(*) FROM workspace.agent_evidence_vector_manifest WHERE project_id=? AND indexed", project).Row().Scan(&confirmed))
+				require.Zero(t, confirmed, "failure rolls back the complete page")
+				return testRollback
+			})
+			require.ErrorIs(t, err, testRollback)
+		})
+		for range 2 {
+			receipt, err := projectDispatch.CommitProjectEvidenceShadowPage(ctx, ack)
+			require.NoError(t, err)
+			require.EqualValues(t, 2, receipt.GetAccepted())
+		}
+		confirmed, err := projectDispatch.ValidateProjectEvidenceCandidates(ctx, candidateInput)
+		require.NoError(t, err)
+		require.Len(t, confirmed.GetCandidates(), 1)
+		require.Equal(t, target.String(), confirmed.GetCandidates()[0].GetReference().GetId())
+		require.Equal(t, passage.GetReference().GetVersion(), confirmed.GetCandidates()[0].GetReference().GetVersion())
+		t.Run("withdrawal blocks original reads and reconciles late vector writes", func(t *testing.T) {
+			// The source changes before either vector worker sees it. A test-only
+			// rollback leaves the outer RAG baseline unchanged.
+			testRollback := errors.New("rollback cleanup fixture")
+			err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				oldID := confirmed.GetCandidates()[0].GetVectorId()
+				newID := uuid.NewString()
+				ref := evidence.Reference{Kind: "canvas_node", ID: target, Part: int(passage.GetReference().GetPart()), Version: passage.GetReference().GetVersion()}
+				oldVector, err := uuid.Parse(oldID)
+				require.NoError(t, err)
+				boundary := agentwire.NewBoundary(tx, nil)
+				run := agent.Admission{RootRunID: uuid.New(), SessionID: uuid.New(), SubmissionID: uuid.New(), RequestID: uuid.New(), ContentHash: agent.Hash([]byte("vector-read")), Scope: agent.Scope{ActorID: actor.ID, OrgID: actor.OrgID, ScopeID: actor.ScopeID, ProjectID: project}}
+				require.NoError(t, boundary.Store.AdmitRun(ctx, run))
+				readReceipt := func(callID, vectorID string) evidence.Result {
+					t.Helper()
+					grant, err := boundary.Store.RegisterGrant(ctx, agent.GrantRequest{RootRunID: run.RootRunID, SubmissionID: run.SubmissionID, OwnerEpoch: 1, AuthorizationRevision: 1, LeaseUntil: time.Now().Add(time.Minute)})
+					require.NoError(t, err)
+					input, err := json.Marshal(struct {
+						evidence.Reference
+						VectorID string `json:"vector_id"`
+					}{ref, vectorID})
+					require.NoError(t, err)
+					receipt, err := boundary.AtomicTool(ctx, evidence.ReadTool, agent.CallInput{Grant: grant, Call: agent.CallIdentity{TaskID: "rag", CallID: callID, CheckpointID: "candidate", Attempt: 1, ContractVersion: "v1", InputHash: agent.Hash(input)}, Input: input})
+					require.NoError(t, err)
+					var got evidence.Result
+					require.NoError(t, json.Unmarshal(receipt.Result, &got))
+					return got
+				}
+				require.Len(t, readReceipt("before-withdrawal", oldID).Items, 1)
+				require.Empty(t, readReceipt("unknown-vector", newID).Items)
+				opened, err := ep.ReadAgentCandidate(tx, project, oldVector, ref)
+				require.NoError(t, err)
+				require.Len(t, opened.Items, 1)
+				wrong, err := ep.ReadAgentCandidate(tx, project, uuid.New(), ref)
+				require.NoError(t, err)
+				require.Empty(t, wrong.Items)
+				outage := errors.New("rollback model route outage fixture")
+				err = tx.Transaction(func(outageTx *gorm.DB) error {
+					require.NoError(t, outageTx.Exec("UPDATE ai.credential SET state='revoked' WHERE id=?", route.Credential).Error)
+					_, err := ep.RecheckAgentVectors(outageTx, 32)
+					require.NoError(t, err)
+					blocked, err := ep.ReadAgentCandidate(outageTx, project, oldVector, ref)
+					require.NoError(t, err)
+					require.Empty(t, blocked.Items, "an unavailable release cannot authorize a vector read")
+					var retired bool
+					require.NoError(t, outageTx.Raw("SELECT retired_at IS NOT NULL FROM workspace.agent_evidence_vector_manifest WHERE vector_id=?", oldID).Row().Scan(&retired))
+					require.False(t, retired, "a temporary route outage must not retire the last active incarnation")
+					return outage
+				})
+				require.ErrorIs(t, err, outage)
+				require.NoError(t, tx.Exec("UPDATE workspace.agent_evidence_vector_manifest SET next_check_at=clock_timestamp() WHERE vector_id=?", oldID).Error)
+				require.NoError(t, tx.Exec("UPDATE canvas.node SET is_delete=true WHERE id=?", target).Error)
+				control := (&aigateway.Runtime{DB: tx}).DispatchControlPlane()
+				withdrawn, err := control.ValidateProjectEvidenceCandidates(ctx, candidateInput)
+				require.NoError(t, err)
+				require.Empty(t, withdrawn.GetCandidates())
+				blocked, err := ep.ReadAgentCandidate(tx, project, oldVector, ref)
+				require.NoError(t, err)
+				require.Empty(t, blocked.Items)
+				require.Empty(t, readReceipt("after-withdrawal", oldID).Items)
+
+				const cleanupKind = "project.evidence_agent_vector_cleanup"
+				vectors := map[string]bool{oldID: true, newID: true}
+				failDelete := true
+				handlers := make(map[string]taskruntime.Handler)
+				clean := shadowCleaner(func(_ context.Context, req *agentpb.CleanupProjectEvidenceVectorsRequest) error {
+					require.Equal(t, []string{oldID}, req.GetVectorIds())
+					require.Equal(t, project.String(), req.GetScope().GetProjectId())
+					require.Equal(t, actor.OrgID.String(), req.GetScope().GetOrgId())
+					require.Equal(t, model.ID.String(), req.GetScope().GetModelReleaseId())
+					require.Equal(t, policy.Generation.String(), req.GetScope().GetGeneration())
+					require.Equal(t, ep.Profile, req.GetScope().GetProfile())
+					if failDelete {
+						return errors.New("Agent unavailable")
+					}
+					delete(vectors, oldID)
+					return nil
+				})
+				require.NoError(t, aigateway.RegisterEvidenceCleanupWorker(ctx, tx, handlers, clean))
+				sweep, err := taskruntime.NewStore(tx).ForBusiness("periodic").Claim(ctx, []string{cleanupKind}, "agent-cleanup-test", time.Minute)
+				require.NoError(t, err)
+				require.NotNil(t, sweep)
+				_, err = handlers[cleanupKind](ctx, *sweep)
+				require.NoError(t, err)
+				var retired bool
+				require.NoError(t, tx.Raw("SELECT retired_at IS NOT NULL FROM workspace.agent_evidence_vector_manifest WHERE vector_id=?", oldID).Row().Scan(&retired))
+				require.True(t, retired, "the cleanup sweep must not depend on the legacy writer")
+				makeDue := func() {
+					require.NoError(t, tx.Exec("UPDATE workspace.agent_evidence_vector_manifest SET next_check_at=clock_timestamp() WHERE vector_id=?", oldID).Error)
+				}
+				makeDue()
+				_, err = handlers[cleanupKind](ctx, *sweep)
+				require.NoError(t, err)
+				require.True(t, vectors[oldID], "outage leaves a retryable tombstone")
+				failDelete = false
+				for range 2 {
+					makeDue()
+					_, err = handlers[cleanupKind](ctx, *sweep)
+					require.NoError(t, err)
+					require.False(t, vectors[oldID])
+					require.True(t, vectors[newID], "never delete the new incarnation")
+					// Recreate the external race: a delayed upsert can land after delete.
+					vectors[oldID] = true
+				}
+				return testRollback
+			})
+			require.ErrorIs(t, err, testRollback)
+		})
+		candidateInput.Identity.ActorId = uuid.NewString()
+		denied, err := projectDispatch.ValidateProjectEvidenceCandidates(ctx, candidateInput)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Nil(t, denied)
+		next, err := projectDispatch.PrepareProjectEvidenceShadowPage(ctx, lease)
+		require.NoError(t, err)
+		require.Empty(t, next.GetVectors())
+		require.Equal(t, 2, sends, "shadow preparation never dispatches a paid request")
+		read.Epoch++
+		wrongEpoch, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Nil(t, wrongEpoch)
+		read.Epoch = claim.Epoch
+		require.NoError(t, taskruntime.RequestStop(ctx, db, kind, map[string]uuid.UUID{"project_id": project}))
+		stopped, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Nil(t, stopped)
+		staleReceipt, err := projectDispatch.CommitProjectEvidenceShadowPage(ctx, ack)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Nil(t, staleReceipt)
+		require.NoError(t, leaseStore.Complete(ctx, *claim))
+		stale, err := projectDispatch.ReadProjectEvidenceIndexBatch(ctx, read)
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
+		require.Nil(t, stale)
+	})
 	indexContext, err := projectDispatch.GetProjectEvidenceIndexContext(ctx, &agentpb.ProjectEvidenceIndexContextRequest{
 		Identity: &agentpb.Identity{ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String()},
 	})
