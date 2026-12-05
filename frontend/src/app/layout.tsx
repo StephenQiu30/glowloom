@@ -10,14 +10,7 @@ export const metadata: Metadata = {
   title: { default: "织光 · 创作工作台", template: "%s" },
   description: "AI 短剧制作平台",
   icons: {
-    icon: [
-      {
-        url: "/brand/icons/favicon.ico",
-        sizes: "16x16 32x32 48x48",
-        type: "image/x-icon",
-      },
-      { url: "/brand/logo.svg", sizes: "any", type: "image/svg+xml" },
-    ],
+    icon: { url: "/brand/logo.svg", sizes: "any", type: "image/svg+xml" },
     apple: {
       url: "/brand/icons/apple-touch-icon.png",
       sizes: "180x180",

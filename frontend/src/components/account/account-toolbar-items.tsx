@@ -7,6 +7,7 @@ import { CreditPopover } from "@/components/billing/credit-popover";
 import { ThemeToggle } from "@/components/controls/theme-controls";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { Button } from "@/components/ui/button";
+import { ButtonGroupSeparator } from "@/components/ui/button-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AccountMenu } from "./account-menu";
 
@@ -68,12 +69,18 @@ export function AccountToolbarItems({
 
   return (
     <>
-      {!compact && <NotificationBell onLogin={onLogin} variant="ghost" />}
-      {!compact && canvasScopeID && (
-        <CreditPopover
-          canvasScopeID={canvasScopeID}
-          canNavigate={canNavigate}
-        />
+      {!compact && (
+        <>
+          <NotificationBell onLogin={onLogin} variant="ghost" />
+          {canvasScopeID ? (
+            <CreditPopover
+              canvasScopeID={canvasScopeID}
+              canNavigate={canNavigate}
+            />
+          ) : (
+            <ButtonGroupSeparator className="mx-0.5 data-vertical:h-4 data-vertical:self-center" />
+          )}
+        </>
       )}
       <AccountMenu
         actor={actor}

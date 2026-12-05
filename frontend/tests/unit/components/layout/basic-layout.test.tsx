@@ -635,6 +635,8 @@ it("游客侧栏展开和收起均只保留顶栏登录入口", async () => {
     </BasicLayout>,
   );
   await screen.findByText("公共探索");
+  expect(screen.getByText("登录后查看最近对话")).toBeTruthy();
+  expect(screen.getByText("登录后查看最近画布")).toBeTruthy();
   const header = screen.getByRole("banner", { name: "页面顶栏" });
   expect(within(header).getByRole("button", { name: "登录" })).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "登录" })).toHaveLength(1);
@@ -887,6 +889,10 @@ it("普通页面与资产复用同一账号组，切换路由保留账号菜单�
   );
   const account = await screen.findByRole("button", { name: "账号菜单" });
   const group = screen.getByRole("group", { name: "通知与账号" });
+  const bell = within(group).getByRole("button", { name: /消息中心/ });
+  const separator = bell.nextElementSibling;
+  expect(separator?.getAttribute("data-slot")).toBe("button-group-separator");
+  expect(separator?.nextElementSibling).toBe(account);
   expect(within(group).queryByRole("link", { name: "开会员" })).toBeNull();
   const utilities = screen.getByRole("navigation", { name: "快捷导航" });
   for (const [name, href] of [

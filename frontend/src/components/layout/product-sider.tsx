@@ -8,6 +8,7 @@ import {
   NewConversationLink,
 } from "@/components/conversations/conversation-history";
 import { RecentCanvases } from "./recent-canvases";
+import { SidebarEmpty } from "./sidebar-empty";
 import { studioNavigation } from "./studio-navigation";
 import { SidebarNavLink } from "./sidebar-nav-link";
 import type { Screen } from "./routes";
@@ -329,7 +330,9 @@ export function ProductSider({
                 </>
               }
             >
-              {session && space && !scopePending ? (
+              {!session ? (
+                <SidebarEmpty>登录后查看最近画布</SidebarEmpty>
+              ) : space && !scopePending ? (
                 <RecentCanvases
                   key={`${session.actor.id}/${space.id}`}
                   onNavigate={closeMobile}

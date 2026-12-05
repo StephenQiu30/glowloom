@@ -35,7 +35,19 @@
   --layout-sidebar: 15rem;
   --layout-sidebar-collapsed: 4rem;
   --layout-sidebar-mobile: min(18rem, calc(100dvw - 2rem));
+  --brand-mark-size: --spacing(7);
+  --sidebar-brand-gap: --spacing(1.5);
   --sidebar-navigation-inset: 0.75rem;
+  --sidebar-navigation-item-inset: --spacing(2.5);
+  --sidebar-navigation-icon-gap: --spacing(2.5);
+  --sidebar-navigation-label-inset: calc(
+    var(--sidebar-navigation-inset) + var(--sidebar-navigation-item-inset) +
+      var(--ui-icon-navigation) + var(--sidebar-navigation-icon-gap)
+  );
+  --sidebar-brand-inset: calc(
+    var(--sidebar-navigation-label-inset) - var(--brand-mark-size) -
+      var(--sidebar-brand-gap)
+  );
   --sidebar-navigation-row: var(--ui-control-size-standard);
   --home-title-size: clamp(
     var(--text-xl),

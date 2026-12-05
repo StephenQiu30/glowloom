@@ -62,9 +62,7 @@ const nextConfig: NextConfig = {
           destination: `${backend}/api/canvases/:id/live`,
         },
       ],
-      afterFiles: [
-        { source: "/favicon.ico", destination: "/brand/icons/favicon.ico" },
-      ],
+      afterFiles: [{ source: "/favicon.ico", destination: "/brand/logo.svg" }],
       fallback: [],
     };
   },
