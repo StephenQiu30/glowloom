@@ -294,7 +294,7 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 | 操作 | 执行与核验 |
 | --- | --- |
-| 外部实例与 CI | 环境负责人先自行启动 Milvus，再从仓库根目录以管理身份执行 `GLOWLOOM_MILVUS_ORIGIN=https://服务地址 backend/db/milvus/provision.sh`，校验并加载 `project_evidence`。若同一业务集合已用其他名称存有向量，先暂停索引写入，在目标名空闲时[原地改名](https://milvus.io/docs/modify-collection.md)，再执行初始化检查并恢复写入。Go 使用可从容器访问的地址及受限运行账号。CI 使用隔离测试实例，禁止将测试指向业务集合。 |
+| 外部实例与 CI | 环境负责人使用管理身份离线准备、校验并加载 `project_evidence`；Go 使用可从容器访问的地址及仅有数据访问权限的账号，不执行集合 DDL。若同一业务集合已用其他名称存有向量，先暂停索引写入，在目标名空闲时[原地改名](https://milvus.io/docs/modify-collection.md)，再校验并恢复写入。CI 只启动临时 Milvus，Go 集成测试自行初始化集合；禁止将测试指向业务集合。 |
 | 项目启用 | 先配置已发布的项目嵌入模型，再用已有 `glowloom rag enable --project UUID --actor UUID --credits N` 登记授权和预算；`rag status --project UUID` 查看实际代次、就绪状态、发布模型和已确认的片段数。服务与 worker 使用相同的 Milvus 地址。 |
 | 写入、撤回与恢复 | 首次登记片段时创建 Milvus 主键，同一代次的同一片段重试复用该键。一个有界写调用只串行化对应清单行。撤回后权威源立即限制读取，清理过期清单时同步登记可重试删除任务。重新发布创建新身份，旧删除任务只能清理旧向量。向量请求失败回到词法，用户仍能打开当前原文。 |
 | 集合丢失或恢复备份 | 先按初始化步骤恢复集合，再执行 `glowloom rag rebuild --project UUID --actor UUID`。重建在一个事务里撤销旧代次、保留原预算、登记新任务；相同输入与模型复用原已结算嵌入回执。待新代次就绪才返回混合检索。 |

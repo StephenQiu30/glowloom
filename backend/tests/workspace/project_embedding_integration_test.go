@@ -134,8 +134,10 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"model": in.Model, "id": uuid.NewString(), "data": map[string]any{"embedding": vector}, "usage": map[string]int{"prompt_tokens": 22, "total_tokens": 22}})
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: http.Header{}}, nil
 	})
-	index, err := milvus.New(os.Getenv("GLOWLOOM_TEST_MILVUS_ORIGIN"), "")
-	require.NoError(t, err, "the RAG integration fixture needs its isolated, provisioned Milvus collection")
+	milvusOrigin := os.Getenv("GLOWLOOM_TEST_MILVUS_ORIGIN")
+	provisionLegacyEvidenceCollection(ctx, t, milvusOrigin)
+	index, err := milvus.New(milvusOrigin, "")
+	require.NoError(t, err)
 	runtime := &aigateway.Runtime{DB: db, Vectors: index, Provider: provider.New(arkKeys{}, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
 	})}

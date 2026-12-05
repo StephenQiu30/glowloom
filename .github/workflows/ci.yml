@@ -102,7 +102,6 @@ jobs:
           docker compose -f ../.github/fixtures/services.yml exec -T kafka \
             /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create \
             --topic glowloom.diagnostic-ci.diagnostics --partitions 1 --replication-factor 1
-          GLOWLOOM_MILVUS_ORIGIN="$GLOWLOOM_TEST_MILVUS_ORIGIN" db/milvus/provision.sh
       - name: Initialize isolated test databases
         run: |
           export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres

@@ -41,7 +41,7 @@ cd glowloom
 
 启动前，按 [.env.example](.env.example) 与 [PROJECT](workspace/PROJECT.md) 准备本地配置：
 
-1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。启用项目语义检索时由环境负责人自行启动 Milvus，给 Go 配置可访问的 REST 地址及运行令牌。集合初始化使用 `backend/db/milvus/provision.sh`。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
+1. 可用的 PostgreSQL 18、Redis、Kafka 与对象存储。启用项目语义检索时，由环境负责人在外部 Milvus 离线准备并加载 `project_evidence`，再给 Go 配置可访问的 REST 地址及受限运行凭据。[部署与索引恢复](workspace/content/plan/43-Agent服务Pi架构重构执行计划.md#milvus-cutover)
 2. `.env` 中的依赖连接、身份与会话密钥、协作令牌、两个方向独立的 Agent 服务令牌与受限 PostgreSQL DSN，模型接入另需凭据加密与请求 MAC 密钥。
 3. 与运行版本匹配的 PostgreSQL 结构。空库使用 [schema.sql](backend/db/schema.sql) 初始化。已有库在部署前核对实际结构。
 
