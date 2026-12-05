@@ -6,7 +6,6 @@ import { X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -29,39 +28,23 @@ export function TeamWorkspaceDialog({
   onClose,
   returnFocusRef,
   onViewChange,
-  onCreated,
-  refreshBeforeCreated,
 }: {
+  view: TeamDialogView;
   onClose: () => void;
-  refreshBeforeCreated?: boolean;
+  onViewChange: (view: TeamDialogView) => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
-} & (
-  | {
-      view: TeamDialogView;
-      onViewChange: (view: TeamDialogView) => void;
-      onCreated?: never;
-    }
-  | {
-      view: "create";
-      onViewChange?: never;
-      onCreated: (id: string) => void | Promise<void>;
-    }
-)) {
-  const createTrigger = useRef<HTMLButtonElement>(null);
+}) {
   const [pending, setPending] = useState(false);
-  const [fromDirectory, setFromDirectory] = useState(false);
   const content = useRef<HTMLDivElement>(null);
-  const back = () => onViewChange?.("list");
+  const back = () => onViewChange("list");
   function close() {
     if (pending) return;
-    if (view === "create" && fromDirectory) back();
-    else onClose();
+    onClose();
   }
   useEffect(() => {
-    if (view === "list" && fromDirectory) createTrigger.current?.focus();
-    else if (view !== "create") content.current?.focus();
+    if (view !== "create") content.current?.focus();
     content.current?.scrollTo?.(0, 0);
-  }, [view, fromDirectory]);
+  }, [view]);
   return (
     <Dialog
       open
@@ -111,27 +94,16 @@ export function TeamWorkspaceDialog({
           <>
             <DialogHeader className="pr-10">
               <DialogTitle>创建团队</DialogTitle>
-              <DialogDescription>
-                创建后，你将成为团队管理员。
-              </DialogDescription>
             </DialogHeader>
             <CreateTeamForm
               pending={pending}
-              refreshBeforeCreated={refreshBeforeCreated}
               setPending={setPending}
               onCancel={close}
-              onCreated={onCreated ?? ((teamID) => onViewChange?.({ teamID }))}
+              onCreated={(teamID) => onViewChange({ teamID })}
             />
           </>
         ) : view === "list" ? (
-          <TeamDirectory
-            createTrigger={createTrigger}
-            onCreate={() => {
-              setFromDirectory(true);
-              onViewChange?.("create");
-            }}
-            onSelect={(teamID) => onViewChange?.({ teamID })}
-          />
+          <TeamDirectory onSelect={(teamID) => onViewChange({ teamID })} />
         ) : (
           <TeamDetails key={view.teamID} id={view.teamID} onBack={back} />
         )}

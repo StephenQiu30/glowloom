@@ -60,9 +60,7 @@ export function TeamInvitationDialog({
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>邀请成员</DialogTitle>
-          <DialogDescription>
-            受邀者需要使用已验证的邮箱接受邀请。
-          </DialogDescription>
+          <DialogDescription>受邀者需验证邮箱。</DialogDescription>
         </DialogHeader>
         <TeamInvitationForm
           teamID={teamID}
@@ -192,7 +190,6 @@ function TeamInvitationForm({
             className="h-10"
             id={formID + "-email"}
             type="email"
-            placeholder="输入邮箱地址"
             autoComplete="off"
             required
             disabled={pending}

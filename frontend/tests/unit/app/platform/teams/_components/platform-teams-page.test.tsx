@@ -58,13 +58,11 @@ it("A头像上传迟到时已选B，不再弹出旧团队确认或修改A", asyn
   });
   render(<PlatformTeamsPage />);
   const openTeam = await screen.findByRole("button", { name: "查看 Alpha" });
-  const filters = screen.getByRole("form", { name: "团队筛选" });
   const toolbar = screen.getByRole("group", { name: "团队管理工具栏" });
-  const create = within(toolbar).getByRole("button", { name: "创建团队" });
-  expect(filters.contains(create)).toBe(false);
-  expect(create.getAttribute("aria-haspopup")).toBe("dialog");
+  expect(
+    within(toolbar).queryByRole("button", { name: "创建团队" }),
+  ).toBeNull();
   for (const control of [
-    create,
     openTeam,
     screen.getByRole("button", { name: "查询" }),
   ]) {

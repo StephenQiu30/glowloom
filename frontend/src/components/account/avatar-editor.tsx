@@ -116,6 +116,22 @@ export function BoundAvatar({
     </span>
   );
 }
+export const AVATAR_FILE_ACCEPT = "image/jpeg,image/png,image/webp";
+
+export function avatarFileError(file: File) {
+  if (!AVATAR_FILE_ACCEPT.split(",").includes(file.type))
+    return "请选择 JPEG、PNG 或 WebP 图片。";
+  if (file.size > 5 * 1024 * 1024) return "图片不能超过 5 MB。";
+  return "";
+}
+
+export async function uploadAvatarFile(file: File, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const uploaded = await uploadMyAvatar({}, file, { signal });
+  if (!uploaded.id) throw new Error("头像上传回执不完整");
+  return uploaded.id;
+}
+
 async function cropSquare(file: File) {
   const bitmap = await createImageBitmap(file);
   try {
@@ -197,14 +213,8 @@ export function AvatarEditor({
       let id: string | null = null;
       if (!remove) {
         if (!file) return;
-        const outgoingFile = crop ? await cropSquare(file) : file;
-        if (c.signal.aborted) return;
-        const uploaded = await uploadMyAvatar({}, outgoingFile, {
-          signal: c.signal,
-        });
-        if (c.signal.aborted) return;
-        if (!uploaded.id) throw new Error("头像上传回执不完整");
-        id = uploaded.id;
+        const outgoing = crop ? await cropSquare(file) : file;
+        id = await uploadAvatarFile(outgoing, c.signal);
       }
       if (c.signal.aborted) return;
       await bind(id, c.signal);
@@ -255,7 +265,7 @@ export function AvatarEditor({
         <Input
           ref={input}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept={AVATAR_FILE_ACCEPT}
           disabled={pending}
           onChange={(e) => {
             const next = e.target.files?.[0];
@@ -265,15 +275,9 @@ export function AvatarEditor({
             setLocal("");
             setCrop(false);
             e.target.value = "";
-            if (
-              next &&
-              !["image/jpeg", "image/png", "image/webp"].includes(next.type)
-            ) {
-              setError("请选择 JPEG、PNG 或 WebP 图片。");
-              return;
-            }
-            if (next && next.size > 5 * 1024 * 1024) {
-              setError("图片不能超过 5 MB。");
+            const message = next ? avatarFileError(next) : "";
+            if (message) {
+              setError(message);
               return;
             }
             setFile(next ?? null);

@@ -189,7 +189,7 @@ export function SidebarSpaceMenu({
                   </Link>
                 </DropdownMenuItem>
               ))}
-            {teamCreationEnabled !== false && (
+            {selected?.kind === "personal" && teamCreationEnabled !== false && (
               <DropdownMenuItem
                 className={styles.create}
                 onSelect={() => openTeamDialog("create")}

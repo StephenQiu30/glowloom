@@ -13,7 +13,7 @@ import { ContentState } from "@/components/layout/content-state";
 import { PageActionToolbar } from "@/components/layout/page-toolbar";
 import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { readErrorMessage } from "@/lib/read-error";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   teamListInvitations,
   resendTeamInvitation,
@@ -41,6 +41,7 @@ export function GovernanceLists({
   invitationEnabled,
   canManage,
   pageTools = false,
+  actions,
   reload,
   onAction,
 }: {
@@ -49,6 +50,7 @@ export function GovernanceLists({
   invitationEnabled: boolean;
   canManage: boolean;
   pageTools?: boolean;
+  actions?: ReactNode;
   reload: number;
   onAction: (a: ConfirmAction) => void;
 }) {
@@ -337,6 +339,7 @@ export function GovernanceLists({
         <PageActionToolbar
           label={isInvitations ? "团队邀请工具" : "管理员转交工具"}
         >
+          {actions}
           <PageToolPanel
             key={view}
             label={isInvitations ? "筛选团队邀请" : "筛选管理员转交"}
@@ -366,7 +369,7 @@ export function GovernanceLists({
           </div>
           {canManage && !invitationEnabled ? (
             <p className="text-sm text-muted-foreground">
-              团队邀请已关闭，可在团队设置中开放。
+              团队邀请已关闭，可在「设置」开启。
             </p>
           ) : null}
           {inviteError ? (

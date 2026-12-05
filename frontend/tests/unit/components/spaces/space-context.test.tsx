@@ -334,6 +334,62 @@ it("其他页面的侧栏查看团队使用链接，创建团队使用弹窗", a
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
+it("从个人空间创建失败保留名称，重试沿用幂等键，成功后重新读取空间", async () => {
+  const send = mockedFunction(request);
+  send
+    .mockResolvedValueOnce({ items: [personal] })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ id: "team-id" })
+    .mockResolvedValue({ items: [personal, team] });
+  render(
+    <SpaceProvider>
+      <SidebarProvider>
+        <SidebarMenu>
+          <SidebarSpaceMenu />
+        </SidebarMenu>
+      </SidebarProvider>
+    </SpaceProvider>,
+  );
+  fireEvent.keyDown(
+    await screen.findByRole("button", { name: "切换空间，当前个人空间" }),
+    { key: "ArrowDown" },
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "创建团队" }));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "创建团队" }),
+  );
+  const name = dialog.getByRole("textbox", {
+    name: "团队名称",
+  }) as HTMLInputElement;
+  const submit = dialog.getByRole("button", {
+    name: "创建团队",
+  }) as HTMLButtonElement;
+  fireEvent.change(name, { target: { value: " 星 " } });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(name, { target: { value: " 灯光组 " } });
+  fireEvent.click(submit);
+  await dialog.findByRole("alert");
+  expect(name.value).toBe(" 灯光组 ");
+  fireEvent.click(submit);
+  const calls = () =>
+    send.mock.calls.filter(
+      ([url, opts]) => url === "/api/teams" && opts?.method === "POST",
+    );
+  await waitFor(() => expect(calls()).toHaveLength(2));
+  const first = calls()[0][1];
+  const second = calls()[1][1];
+  expect(first?.headers?.["Idempotency-Key"]).toBeTruthy();
+  expect(second?.headers?.["Idempotency-Key"]).toBe(
+    first?.headers?.["Idempotency-Key"],
+  );
+  expect(second?.data).toEqual({ name: "灯光组" });
+  await waitFor(() =>
+    expect(
+      send.mock.calls.filter(([url]) => url === "/api/me/spaces"),
+    ).toHaveLength(2),
+  );
+});
+
 it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后读取新的服务端范围", async () => {
   const teamEntry = { ...team, name: "灯光组", writable: false };
   mockedFunction(request).mockResolvedValue({ items: [personal, teamEntry] });
@@ -372,6 +428,13 @@ it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后�
   await screen.findByRole("button", { name: "切换空间，当前灯光组" });
   expect(getCreationScope()).toBe(team.id);
   expect(mocks.clear).toHaveBeenCalledTimes(1);
+  const teamTrigger = screen.getByRole("button", {
+    name: "切换空间，当前灯光组",
+  });
+  fireEvent.keyDown(teamTrigger, { key: "ArrowDown" });
+  await screen.findByRole("menuitem", { name: "查看团队" });
+  expect(screen.queryByRole("menuitem", { name: "创建团队" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
   mockedFunction(request).mockResolvedValue({ items: [personal] });
   act(() => mocks.denied());
   await screen.findByRole("button", { name: "切换空间，当前个人空间" });

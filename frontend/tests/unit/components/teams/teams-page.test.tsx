@@ -9,14 +9,13 @@ import {
 import { afterEach, expect, it, jest } from "@jest/globals";
 import { mockFn, resetTestMocks } from "../../../test-mocks";
 
-const create = mockFn();
+const rename = mockFn();
+const upload = mockFn();
 const sendInvitation = mockFn();
 const resendInvitation = mockFn();
 const reauthenticate = mockFn();
 const refresh = mockFn();
-const selectTeam = mockFn();
 const replace = mockFn();
-let teamCreationEnabled = true;
 let selected: API.SpaceView | null = null;
 const team = {
   id: "test-team",
@@ -26,6 +25,7 @@ const team = {
   invitation_enabled: true,
   status: "active",
   member_count: 1,
+  revision: "4",
 };
 const otherTeam = {
   ...team,
@@ -44,7 +44,8 @@ const spaces: API.SpaceView[] = [team, otherTeam].map((record) => ({
 }));
 
 jest.doMock("@/api/identity", () => ({
-  createTeam: create,
+  renameTeam: rename,
+  teamAvatar: async () => ({}),
   createTeamInvitation: sendInvitation,
   resendTeamInvitation: resendInvitation,
   reauthenticate,
@@ -65,15 +66,14 @@ jest.doMock("@/api/identity", () => ({
     next_cursor: "",
   }),
 }));
+jest.doMock("@/api/media", () => ({ uploadMyAvatar: upload }));
 jest.doMock("@/components/spaces/space-context", () => ({
   useSpace: () => ({
     spaces,
     selected,
-    teamCreationEnabled,
     pending: false,
     error: "",
     refresh,
-    select: selectTeam,
   }),
 }));
 jest.doMock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
@@ -83,7 +83,6 @@ const { TeamsManagement } =
 
 afterEach(() => {
   cleanup();
-  teamCreationEnabled = true;
   selected = null;
   window.history.replaceState(null, "", "/");
   resetTestMocks();
@@ -96,32 +95,37 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(heading.classList.contains("sr-only")).toBe(true);
   expect(screen.getByText("请从侧栏切换到团队空间")).toBeDefined();
   expect(screen.queryByRole("table", { name: "团队成员" })).toBeNull();
-  expect(screen.getByRole("button", { name: "创建团队" })).toBeDefined();
+  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
 
   selected = spaces[0];
   rerender(<TeamsManagement />);
   await screen.findByRole("cell", { name: /灯光师/ });
-  expect(screen.getByRole("button", { name: "邀请成员" })).toBeDefined();
-  expect(screen.getByRole("button", { name: "搜索成员" })).toBeDefined();
   const tools = screen.getByLabelText("团队页面工具");
+  expect(within(tools).getByRole("button", { name: "搜索成员" })).toBeDefined();
+  expect(within(tools).queryByRole("button", { name: "邀请成员" })).toBeNull();
+  expect(
+    within(tools).queryByRole("button", { name: "更多团队设置" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "成员",
+    "邀请",
+    "转交",
+    "设置",
+  ]);
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "邀请" }), { button: 0 });
   const invite = within(tools).getByRole("button", { name: "邀请成员" });
+  expect(within(tools).queryByRole("button", { name: "搜索成员" })).toBeNull();
   fireEvent.click(invite);
   const inviteDialog = await screen.findByRole("dialog", { name: "邀请成员" });
   expect(within(inviteDialog).getByLabelText("受邀邮箱")).toBeDefined();
   fireEvent.keyDown(inviteDialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(screen.getByRole("tab", { name: "团队设置" })).toBeDefined();
-  expect(
-    screen.queryByRole("combobox", { name: "选择要管理的团队" }),
-  ).toBeNull();
-
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "团队邀请" }), {
-    button: 0,
-  });
   await screen.findByText("暂无邀请");
   expect(screen.getAllByRole("table")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "筛选团队邀请" })).toBeDefined();
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "管理员转交" }), {
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "转交" }), {
     button: 0,
   });
   await screen.findByText("暂无管理授权提议");
@@ -137,10 +141,10 @@ it("团队页面跟随侧栏空间，并按当前团队的权限显示工具", a
   expect(screen.queryByRole("columnheader", { name: "状态" })).toBeNull();
   expect(screen.queryByRole("button", { name: "邀请成员" })).toBeNull();
   expect(screen.queryByRole("button", { name: "成员统计与导出" })).toBeNull();
-  expect(screen.queryByRole("tab", { name: "团队设置" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "设置" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(replace).not.toHaveBeenCalled();
-  expect(create).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "退出团队" })).toBeDefined();
 });
 
 it("团队详情链接只显示指定的团队", async () => {
@@ -150,56 +154,71 @@ it("团队详情链接只显示指定的团队", async () => {
   expect(screen.queryByText("灯光师")).toBeNull();
 });
 
-it("创建失败保留名称，重试沿用幂等键，成功后选择新团队对应的空间", async () => {
-  create
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ id: "test-team" });
-  window.history.replaceState(null, "", "/teams");
+it("团队名称和头像只在保存时一起更新，失败重试保留草稿和上传回执", async () => {
+  URL.createObjectURL = mockFn(() => "blob:team-avatar");
+  URL.revokeObjectURL = mockFn();
+  upload.mockResolvedValue({ id: "new-avatar" });
+  rename.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    ...team,
+    name: "美术照明",
+    avatar_asset_id: "new-avatar",
+    revision: "5",
+  });
+  selected = spaces[0];
   render(<TeamsManagement />);
-  expect(screen.queryByRole("dialog")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "创建团队" }));
-  const dialog = await screen.findByRole("dialog", { name: "创建团队" });
-  const input = within(dialog).getByLabelText("团队名称") as HTMLInputElement;
-  const confirm = within(dialog).getByRole("button", {
-    name: "创建团队",
-  }) as HTMLButtonElement;
-  expect(window.location.pathname).toBe("/teams");
-  expect(within(dialog).getByRole("button", { name: "取消" })).toBeDefined();
-  fireEvent.change(input, { target: { value: " 星 " } });
-  expect(confirm.disabled).toBe(true);
-  fireEvent.change(input, { target: { value: " 灯光组 " } });
-  fireEvent.click(confirm);
-  await screen.findByRole("alert");
-  expect(input.value).toBe(" 灯光组 ");
-  expect(refresh).not.toHaveBeenCalled();
-  fireEvent.click(confirm);
-  await waitFor(() =>
-    expect(selectTeam).toHaveBeenCalledWith("test-team", "team"),
-  );
-  expect(replace).not.toHaveBeenCalled();
-  expect(create).toHaveBeenCalledTimes(2);
-  const key = create.mock.calls[0][1].headers["Idempotency-Key"];
-  expect(key).toBeTruthy();
-  expect(create).toHaveBeenLastCalledWith(
-    { name: "灯光组" },
-    expect.objectContaining({ headers: { "Idempotency-Key": key } }),
-  );
-  expect(refresh).not.toHaveBeenCalled();
-});
-
-it("平台关闭建队时隐藏入口，已经打开的表单也禁止提交", () => {
-  const { rerender } = render(<TeamsManagement />);
-  fireEvent.click(screen.getByRole("button", { name: "创建团队" }));
-  teamCreationEnabled = false;
-  rerender(<TeamsManagement />);
-  const dialog = screen.getByRole("dialog", { name: "创建团队" });
-  expect(within(dialog).getByRole("status").textContent).toContain("暂未开放");
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "设置" }), {
+    button: 0,
+  });
+  const tools = screen.getByLabelText("团队页面工具");
   expect(
-    (within(dialog).getByLabelText("团队名称") as HTMLInputElement).disabled,
-  ).toBe(true);
-  fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
-  expect(screen.queryByRole("button", { name: "创建团队" })).toBeNull();
-  expect(create).not.toHaveBeenCalled();
+    within(tools).getByRole("button", { name: "更多团队设置" }),
+  ).toBeDefined();
+  expect(screen.queryByRole("heading", { name: "团队资料" })).toBeNull();
+  const edit = within(tools).getByRole("button", { name: "编辑团队" });
+  fireEvent.click(edit);
+  let dialog = within(screen.getByRole("dialog", { name: "编辑团队" }));
+  const file = new File(["image"], "avatar.png", { type: "image/png" });
+  fireEvent.change(dialog.getByLabelText("团队名称"), {
+    target: { value: "临时草稿" },
+  });
+  fireEvent.change(dialog.getByLabelText("团队头像"), {
+    target: { files: [file] },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "取消" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(upload).not.toHaveBeenCalled();
+  expect(rename).not.toHaveBeenCalled();
+
+  fireEvent.click(edit);
+  dialog = within(screen.getByRole("dialog", { name: "编辑团队" }));
+  const input = dialog.getByLabelText("团队名称") as HTMLInputElement;
+  expect(input.value).toBe(team.name);
+  fireEvent.change(input, { target: { value: " 美术照明 " } });
+  fireEvent.change(dialog.getByLabelText("团队头像"), {
+    target: { files: [file] },
+  });
+  expect(rename).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+  const save = dialog.getByRole("button", { name: "保存" });
+  fireEvent.click(save);
+  await dialog.findByRole("alert");
+  expect(input.value).toBe(" 美术照明 ");
+  fireEvent.click(save);
+  await screen.findByRole("heading", { name: "美术照明" });
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(upload.mock.calls[0][1]).toBe(file);
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  expect(rename).toHaveBeenCalledTimes(2);
+  expect(rename).toHaveBeenLastCalledWith(
+    { id: team.id },
+    {
+      expected_revision: "4",
+      name: "美术照明",
+      avatar_asset_id: "new-avatar",
+    },
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
+  expect(refresh).toHaveBeenCalledTimes(1);
 });
 
 it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () => {
@@ -215,6 +234,9 @@ it("重复邀请保留受邀邮箱，重发使用已有邀请记录", async () =
   resendInvitation.mockResolvedValue(undefined);
   selected = spaces[0];
   render(<TeamsManagement />);
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "邀请" }), {
+    button: 0,
+  });
   fireEvent.click(await screen.findByRole("button", { name: "邀请成员" }));
   const dialog = within(screen.getByRole("dialog", { name: "邀请成员" }));
   const email = dialog.getByLabelText("受邀邮箱") as HTMLInputElement;

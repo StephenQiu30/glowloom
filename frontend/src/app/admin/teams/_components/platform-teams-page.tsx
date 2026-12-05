@@ -4,11 +4,7 @@ import { PageToolPanel } from "@/components/layout/page-tool-panel";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { requiresPlatformAdmin } from "@/components/layout/routes";
 import { isPlatformAdmin } from "@/components/auth/platform-role";
-import {
-  AdminHeaderTitle,
-  SelectionToolbar,
-} from "@/components/governance/admin-layout";
-import { CreateTeamAction } from "@/components/teams/create-team-action";
+import { AdminHeaderTitle } from "@/components/governance/admin-layout";
 import { IconAction } from "@/components/ui/icon-action";
 import {
   Eye,
@@ -582,18 +578,6 @@ function TeamAdministration() {
           icon={RefreshCw}
           label="刷新"
         />
-        <SelectionToolbar>
-          {" "}
-          <CreateTeamAction
-            variant="default"
-            onCreated={() => {
-              setLoading(true);
-              setSelected([]);
-              setCursors([""]);
-              setReload((n) => n + 1);
-            }}
-          />
-        </SelectionToolbar>
       </PageActionToolbar>
       {error ? (
         <ContentState

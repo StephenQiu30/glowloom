@@ -1,8 +1,7 @@
 "use client";
 
-import type { RefObject } from "react";
 import Link from "next/link";
-import { ChevronRight, Plus, Users } from "lucide-react";
+import { ChevronRight, Users } from "lucide-react";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
 import { useSpace } from "@/components/spaces/space-context";
@@ -20,12 +19,8 @@ import {
 } from "@/components/ui/item";
 
 export function TeamDirectory({
-  createTrigger,
-  onCreate,
   onSelect,
 }: {
-  createTrigger: RefObject<HTMLButtonElement | null>;
-  onCreate: () => void;
   onSelect: (id: string) => void;
 }) {
   const { spaces, selected, pending, error, refresh } = useSpace();
@@ -35,12 +30,6 @@ export function TeamDirectory({
       <DialogHeader className="pr-10">
         <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
       </DialogHeader>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button ref={createTrigger} onClick={onCreate} size="sm">
-          <Plus data-icon="inline-start" />
-          创建团队
-        </Button>
-      </div>
       {error ? (
         <ContentState
           state="error"

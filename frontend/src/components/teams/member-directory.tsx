@@ -9,7 +9,7 @@ import { useCursorPage } from "@/components/layout/use-cursor-page";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { ContentState } from "@/components/layout/content-state";
 import { DirectoryTools } from "@/components/directory/directory-tools";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   listTeamMembers,
   teamMemberAvatar,
@@ -50,10 +50,12 @@ export function MemberDirectory({
   reload,
   onAction,
   pageTools = false,
+  actions,
 }: {
   team: API.TeamView;
   reload: number;
   pageTools?: boolean;
+  actions?: ReactNode;
   onAction: (a: ConfirmAction) => void;
 }) {
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -346,6 +348,7 @@ export function MemberDirectory({
               {directoryTools}
             </PageToolPanel>
           )}
+          {actions}
         </PageActionToolbar>
       ) : (
         <>
