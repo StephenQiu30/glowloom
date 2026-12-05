@@ -81,7 +81,9 @@
 | 运行时与 MCP | `@earendil-works/pi-agent-core` + Vercel AI SDK Core + 官方 `@modelcontextprotocol/sdk` | **2026-12-03 彻底移除 Mastra**（`@mastra/core`/`mcp`/`pg`/`langfuse` 及 `agent.mastra_*` 遗留表）：上述组合已完整覆盖且强于 Mastra 的全部能力，避免第三方黑盒状态耦合 | 仅当同模型/同预算/同题盲评证明新框架（如 AI SDK `ToolLoopAgent` / LangGraph.js）具备显著收益时复评 |
 | 长任务编排 | Temporal（Workflow 沙箱与 NestJS DI 物理隔离） | 放弃实验性 `pi-durable` 与数据库自研租约循环：Temporal 原生提供确定性历史重放、Signal/Update 审批唤醒、持久计时器与跨进程恢复 | 运维成本与部署拓扑按实际负载复核 |
 | Skill 体系 | `resources/skills/` Git 真源 → Go PG 运行时唯一目录 → Dev 热覆盖 + `DeliveryStrategyRegistry` | **彻底删除 `agent/capabilities/` 与 `domain.json` 双轨目录**：消除代码与配置重复、多副本漂移以及业务 Skill 名称硬编码 | 新增跨组织市场分发计费时扩展 PG 元数据字段 |
-| 知识库与 Milvus | 控制面与 `project_evidence` 归 Go；解析计算、Agentic RAG 编排与可选 `agent_*` 私有向量归 Agent | 放弃 Agent 直写项目事实或绕过 Go 读原文：确保前端知识库面板与 Agent 共享唯一实时 ACL 与撤权门禁（详见[设计50](50-创作项目知识库设计.md)与[设计53](53-Agent推理链路与工具调用及MCP与RAG协同设计.md)） | 当私有向量需求超过内存检索阈值时按需启用 `MilvusModule` |
+| 知识库与 Milvus | Go 保有项目来源/版本/ACL/预算/索引代次与原文回源权威；Agent 拥有项目 Embedding、Milvus 向量索引/检索及 Agentic RAG 运行时 | 放弃 Go 直接执行项目 Embedding/向量检索与 Agent 直连 Go DB：Go 仍在结果返回前按当前 ACL/版本回源复核；Milvus 只存向量与稳定来源标识 | 影子对照达到 Plan43 门槛后切换并退役 Go Milvus runtime；切换前旧索引仅作回退 |
+
+> **迁移历史说明（2026-12-05）**：本决策定向修订 2026-12-03 确认的 Go-only Milvus 运行时职责，但不改变 Go 项目证据、实时 ACL 与钱包权威。过渡期保留 Go 旧索引作为回退；旧写入/删除路径仅在 Agent 影子、回填和切换验收通过后退役，见[Plan43 的项目 RAG 迁移项](../plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration)。
 
 ## 4. 详细设计
 
@@ -109,7 +111,9 @@ flowchart LR
   GW -->|"理解/思考/嵌入供应商"| Up["LLM / Embedding 供应商"]
   WK -->|"异步媒体任务"| Media["媒体任务适配"] --> MP["媒体供应商"]
   C <-->|"会话 / Run / 公开消息 / 摘要 / 偏好 / 网关派发"| PG[("PostgreSQL · agent schema (Prisma 7)")]
-  MCP --> K[("项目证据 · Go PG + Milvus project_evidence")]
+  C --> RAG["Agentic RAG · project index/query"]
+  RAG <-->|"vector index / search"| AM[("Milvus · agent_project_evidence")]
+  RAG <-->|"authorized source/version + final ACL check"| Go
   Nest -.-> O["nestjs-pino / OTel / Langfuse"]
 ```
 
@@ -126,7 +130,7 @@ flowchart LR
 | 模型网关与思考链 | Vercel AI SDK Core（`ai`）、`@ai-sdk/*`、`wrapLanguageModel`、`GatewayModule`、`ReasoningModule` | 统一 LLM / Embedding / 多模态调用、受控出站（`maxRetries: 0`）、号池选路与跨供应商思考链（Anthropic Extended Thinking、OpenAI Reasoning、Gemini Thinking、DeepSeek `reasoning_content`），详见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。 |
 | 多 Agent 与长流程 | `@earendil-works/pi-agent-core`、Temporal TypeScript SDK | 短任务与单轮委派由 Pi 直接执行；跨进程恢复、HITL 审批、画布 DAG、异步媒体回调、大剧本知识解析均走 Temporal（`workflows/` 严禁导入 NestJS、Prisma 或任何 I/O）。 |
 | 持久化与缓存 | PostgreSQL 18（受限 `agent` schema）、**Prisma 7（`@prisma/client` + `@prisma/adapter-pg`）**、`pg`、Redis（`ioredis`） | 唯一 DDL 真源仍为 `backend/db/schema.sql`（严禁 `prisma migrate` 与运行时 DDL），`agent/prisma/schema.prisma` 严格镜像 `agent.*` 表：会话、Run、事件投影、公开消息（含 `kind='reasoning'`）、控制收件箱、`context_summaries`、`user_preferences`、`context_manifests`、`gateway_dispatches`、`gateway_attempts`。 |
-| 知识库与 Milvus | Go 独占 `project_evidence`；Agent 承担异步解析计算、Agentic RAG 编排与可选 `agent_*` 私有向量 | 严禁 Agent 复制项目原文到私有向量库；`agent_*` 仅服务超量 Skill 语义路由与跨会话显式记忆。 |
+| 知识库与 Milvus | Go 持有项目证据/ACL/预算权威与索引 manifest；Agent 承担项目 Embedding、Milvus index/search/delete 与 Agentic RAG；解析候选仍经 Go 授权发布 | Agent 不读 Go DB、不把项目原文写入 Milvus；项目向量与 Skill/Memory 私有集合用独立 adapter，Go 对候选做实时版本/ACL 回源。 |
 | 动态 Skill 与交付 | `agentskills.io` 标准 `SKILL.md` + `metadata['glowloom.*']` + `DeliveryStrategyRegistry` | 零硬编码 Skill 名称；交付写回按声明的 `glowloom.delivery` 策略分发。 |
 | 质量与观测 | Jest、AST 架构边界门禁、`nestjs-pino`、OpenTelemetry、`AsyncLocalStorage`、自托管 Langfuse | W3C `traceparent` 贯穿 gRPC / Temporal / Pi / AI SDK / MCP；轨迹与 `reasoningTokens` 上报 Langfuse 与 Go 计费账本。 |
 
@@ -234,7 +238,7 @@ flowchart LR
 | 区间摘要 | Agent PG `context_summaries`（可重建派生记录） | 仅覆盖已结束的旧问答区间并保留来源消息指针，与原文去重，按当前访问权重建或失效 |
 | 持久偏好 | Agent PG `user_preferences`（用户显式保存，分用户/项目作用域） | 支持查看、编辑与删除；当轮明确指令优先于一般偏好；跨项目仅带通用偏好 |
 | 项目约定（吸收自原设计 32） | Go 项目业务对象（角色/场景连续性、风格、时长等已确认约束） | Agent 仅可提候选，须具备编辑权限的创作者确认生效范围；更正基于预期修订建新版本，撤回即停用但可审计；镜头显式例外优先于项目默认 |
-| 作品知识与证据 | Go 项目证据服务（PG + Milvus `project_evidence`） | 按实时授权读取事实、修订与摘录，未采用前保持草稿身份（详见[设计50](50-创作项目知识库设计.md#project-vector-retrieval)） |
+| 作品知识与证据 | Go PostgreSQL 项目证据权威（来源/版本/ACL/回执）+ Agent 项目向量索引（Milvus `agent_project_evidence`） | Agent 仅接收获授权的版本化来源并返回候选引用；Go 对每个候选按实时 ACL 和当前版本回源核验，原文不写入 Milvus（详见[设计50](50-创作项目知识库设计.md#project-vector-retrieval)） |
 | 工作流状态 | Temporal 历史 + PG 用户投影 + Go 业务回执 | 恢复活动先查原回执与实时权限再重装上下文 |
 
 **装配顺序、预算与清单**：固定按「平台指令与授权工具 → 当前请求与选区 → 任务约束与项目约定 → 授权项目证据 → 有效偏好 → 旧轮区间摘要 → 最近完整轮次」装配；调用前按网关提供的已校验模型窗口扣除输出预留、思考预算与安全余量，计入指令、Skill、工具 Schema、返回与多模态内容，超限时优先裁剪低相关证据与旧历史并保护成对的 `tool_call / tool_result` 连续性。每轮写入 `context_manifests`（Run、角色、选区、消息区间、摘要 ID、证据回执及修订、Prompt/Skill 摘要、模型发布与预算）供复评与排障。不同会话、不同项目与未授权私有画布严格隔离，不自动共享全文或摘要。
@@ -254,7 +258,7 @@ flowchart LR
 | `agent/prompts/` | 角色本地兜底系统指令（Langfuse 不可达时启用） |
 | `prisma/schema.prisma`、`prisma.config.ts` | Prisma 7 数据模型定义（严格镜像 `backend/db/schema.sql` 的 `agent` schema，ESM Client 输出至 `src/generated/prisma/`，禁用自动迁移） |
 | `src/main.ts`、`app.module.ts`、`config/`、`common/`、`generated/` | Hybrid 启动（Fastify `:4401` + gRPC `:4402`）、Zod 配置与校验管道、Service Auth 守卫、`traceparent` 拦截器、`ts-proto` 与 Prisma 7 生成产物 |
-| `src/infrastructure/` | `prisma/`（`PrismaService` + `@prisma/adapter-pg` + `pg.Pool`，零 DDL）、`http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`redis/`、`milvus/`（可选 `agent_*` 私有集合）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
+| `src/infrastructure/` | `prisma/`（`PrismaService` + `@prisma/adapter-pg` + `pg.Pool`，零 DDL）、`http/`（`undici` 出站封装）、`go-business/`（`AgentBusiness` gRPC Client）、`redis/`、`milvus/`（分离的 `agent_*` 私有集合和受限项目向量 adapter）、`observability/`（`nestjs-pino` + OTel + Langfuse） |
 | `src/modules/transport/`、`session/` | 薄 gRPC/HTTP 控制器与拆解用例（`session`、`run-admission`、`run-executor`、`approval`、`event-stream`、`recovery`） |
 | `src/modules/skill/`、`mcp/`、`tool-calling/` | 三层动态 Skill 加载；官方 `@modelcontextprotocol/sdk` 客户端与连接池；四重授权交集、幂等/裁剪/冲突熔断/HITL 门禁工具管线 |
 | `src/modules/gateway/`、`reasoning/`、`context/`、`pi/`、`delivery/` | Vercel AI SDK 运行时网关（[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)）；思考链策略/保真/脱敏/流式映射；8 层上下文、压缩与 Agentic RAG；Pi 循环与委派；零硬编码 `DeliveryStrategyRegistry` |

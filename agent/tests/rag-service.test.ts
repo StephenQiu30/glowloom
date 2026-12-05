@@ -21,6 +21,7 @@ import {
   type KnowledgeCommitPayload,
 } from '../src/modules/rag/knowledge-ingest-activity.service.js';
 import { PrivateVectorIndexService } from '../src/modules/rag/private-vector-index.service.js';
+import { ProjectEvidenceIndexService } from '../src/modules/rag/project-evidence-index.service.js';
 import { RagEvaluatorService } from '../src/modules/rag/rag-evaluator.service.js';
 import type {
   EvidenceCandidate,
@@ -228,6 +229,97 @@ describe('Agent RAG Service (Design 50 & Design 53)', () => {
       });
       expect(assembled.manifest.includedEvidenceCitations).toEqual(['E1']);
       expect(assembled.systemPrompt).toContain('[E1] 第3集 书房遮挡');
+    });
+
+    it('combines Go lexical results with Agent vectors and re-reads every candidate through Go', async () => {
+      const lexicalItem: EvidenceCandidate = {
+        kind: 'character',
+        id: ID_1,
+        part: 1,
+        version: VER_A,
+        title: '林晚',
+        excerpt: '词法候选正文',
+      };
+      const vectorItem: EvidenceCandidate = {
+        kind: 'character',
+        id: ID_2,
+        part: 1,
+        version: VER_B,
+        title: '陆舟',
+        excerpt: 'Agent 向量候选正文',
+      };
+      const lexicalOnlyFlags: boolean[] = [];
+      const gateway: ProjectEvidenceGateway = {
+        search: jest.fn<ProjectEvidenceGateway['search']>(async (input) => {
+          lexicalOnlyFlags.push(input.lexical_only ?? false);
+          return {
+            status: 'ok',
+            retrieval_mode: 'lexical',
+            items: [lexicalItem],
+          };
+        }),
+        read: jest.fn<ProjectEvidenceGateway['read']>(async (ref) => {
+          const item = ref.id === ID_2 ? vectorItem : lexicalItem;
+          return { status: 'ok', items: [item] };
+        }),
+      };
+      const vectorQueries: string[] = [];
+      const projectIndex = {
+        search: jest.fn<ProjectEvidenceIndexService['search']>(
+          async (input) => {
+            vectorQueries.push(input.query);
+            return {
+              hits: [
+                {
+                  vectorId: '00000000-0000-4000-8000-000000000203',
+                  score: 0.93,
+                  reference: {
+                    kind: vectorItem.kind,
+                    id: vectorItem.id,
+                    part: vectorItem.part,
+                    version: vectorItem.version,
+                  },
+                },
+              ],
+              settlementStatus: 'settled',
+            };
+          },
+        ),
+      } as unknown as ProjectEvidenceIndexService;
+      const orchestrator = new AgenticRagOrchestratorService(
+        new RrfRerankerService(),
+        projectIndex,
+      );
+
+      const result = await orchestrator.retrieve(gateway, {
+        question: '戒指刻字被谁看见？',
+        maxSubQueries: 1,
+        projectEvidenceIndex: {
+          context: {
+            identity: {
+              actorId: '00000000-0000-4000-8000-000000000301',
+              orgId: '00000000-0000-4000-8000-000000000302',
+              scopeId: '00000000-0000-4000-8000-000000000303',
+              projectId: '00000000-0000-4000-8000-000000000304',
+            },
+            generation: '00000000-0000-4000-8000-000000000305',
+            modelReleaseId: '00000000-0000-4000-8000-000000000306',
+            profile: 'project-evidence-profile-v1',
+            modelKey: 'test-embedding',
+          },
+          requestId: '00000000-0000-4000-8000-000000000307',
+          idempotencyKeyPrefix: 'rag/run/00000000-0000-4000-8000-000000000307',
+        },
+      });
+
+      expect(lexicalOnlyFlags).toEqual([true]);
+      expect(vectorQueries).toEqual(['戒指刻字被谁看见？']);
+      expect(result.retrievalModes).toEqual(['lexical', 'vector']);
+      expect(result.evidence.map((item) => item.id).sort()).toEqual([
+        ID_1,
+        ID_2,
+      ]);
+      expect(gateway.read).toHaveBeenCalledTimes(2);
     });
 
     it('adapts Go MCP evidence tools into a typed ProjectEvidenceGateway', async () => {

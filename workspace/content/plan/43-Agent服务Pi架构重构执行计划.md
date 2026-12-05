@@ -1,6 +1,6 @@
 # Agent 服务 Pi 架构重构执行计划
 
-主 PRD 为 [PRD34](../prd/34-Agent服务架构重构与技术选型.md)。在已有 Node Agent、Go MCP 和 Canvas 服务上落实[正式创作合同](../design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)。自 2026-12-02 起，首批实施按[正式入口与交付顺序](#agent-integration-rollout)推进。[上下文专项](#context-memory-poc)与[项目 RAG](#project-rag-delivery)按其实际依赖并行。调度与状态见 [BACKLOG](../../../BACKLOG.md)。
+主 PRD 为 [PRD34](../prd/34-Agent服务架构重构与技术选型.md)。在已有 Node Agent、Go MCP 和 Canvas 服务上落实[正式创作合同](../design/48-Agent服务Pi架构与技术选型设计.md#agent-production-contract)。自 2026-12-02 起，首批实施按[正式入口与交付顺序](#agent-integration-rollout)推进。[上下文专项](#context-memory-poc)与[项目 RAG](#project-rag-delivery)按其实际依赖并行。2026-12-05 新增 [T-AGV2-21 项目 RAG/Milvus 执行面迁移](#agent-project-rag-migration)；既有 Go 路径在 Agent 影子验收与切换门槛通过前继续保留。调度与状态见 [BACKLOG](../../../BACKLOG.md)。
 
 ## 1. 交付目标与来源 PRD
 
@@ -256,6 +256,8 @@ T-AGV2-13 以「跨集评审后批准一个付费镜头」贯通长任务。选�
 
 通用 Agent、获授取证工具的领域专家和项目成员共用一个可引用的项目证据集合。Go 模块承担授权、来源发布、检索和引用解析，后台 worker 处理切片与索引。PostgreSQL 保存作品版本、采用状态、原文定位、索引任务和水位；原始文件由来源业务域持有。Milvus 仅保存可重建的向量、过滤字段和片段身份。Pi 编排提问与判断，工具回执记录实际用到的证据。首批交付沿用 Go API 与 worker 的部署边界。
 
+> **执行路径迁移补充（2026-12-05）**：本节 R1–R5 的实现证据记载迁移前 Go Milvus runtime。Go 授权/来源/词法/回源仍是目标架构的控制面；项目向量写入、向量检索与 Agentic RAG 执行改由 R6 迁入 Agent。R6 达到影子、回填、切换和回退门槛前，旧 Go 路径保持可运行，不删除相关集合或入口。
+
 | 顺序 | 交付与依赖 | 完成条件 |
 | --- | --- | --- |
 | R1 · 统一取证入口（AG-05） | 接通项目搜索和打开引用。浏览器取会话身份，Agent 取可复核的运行授权。共用当前证据、稳定 ID、词法排序和版本核验。 | 同名候选可区分；精确命中可回到同版原文；旧版本只返回变更状态；撤回、私有项目及失去成员资格时均无正文。公开读接口不发起收费模型调用，Agent 的语义查询沿用项目预算。 |
@@ -294,7 +296,7 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 
 | 操作 | 执行与核验 |
 | --- | --- |
-| 外部实例与 CI | 环境负责人使用管理身份离线准备、校验并加载 `project_evidence`；Go 使用可从容器访问的地址及仅有数据访问权限的账号，不执行集合 DDL。若同一业务集合已用其他名称存有向量，先暂停索引写入，在目标名空闲时[原地改名](https://milvus.io/docs/modify-collection.md)，再校验并恢复写入。CI 只启动临时 Milvus，Go 集成测试自行初始化集合；禁止将测试指向业务集合。 |
+| 外部实例与 CI | 环境负责人使用管理身份离线准备并加载业务集合；服务运行账号仅使用数据访问权限，不执行集合 DDL。旧路径使用 `project_evidence`，新路径使用 `agent_project_evidence`，两者分别保留，不跨路径复用向量清单。CI 只启动临时实例；Go 和 Agent 的集成测试各自初始化所需集合，禁止将测试指向业务集合。 |
 | 项目启用 | 先配置已发布的项目嵌入模型，再用已有 `glowloom rag enable --project UUID --actor UUID --credits N` 登记授权和预算；`rag status --project UUID` 查看实际代次、就绪状态、发布模型和已确认的片段数。服务与 worker 使用相同的 Milvus 地址。 |
 | 写入、撤回与恢复 | 首次登记片段时创建 Milvus 主键，同一代次的同一片段重试复用该键。一个有界写调用只串行化对应清单行。撤回后权威源立即限制读取，清理过期清单时同步登记可重试删除任务。重新发布创建新身份，旧删除任务只能清理旧向量。向量请求失败回到词法，用户仍能打开当前原文。 |
 | 集合丢失或恢复备份 | 先按初始化步骤恢复集合，再执行 `glowloom rag rebuild --project UUID --actor UUID`。重建在一个事务里撤销旧代次、保留原预算、登记新任务；相同输入与模型复用原已结算嵌入回执。待新代次就绪才返回混合检索。 |
@@ -315,5 +317,33 @@ Agent 模型网关根据 Go 保存的项目工具回执复核当前会话已读�
 - 按业务入口和流程实例登记执行所有者。已运行的 Mastra 流程保留可用的工作流定义和运行依赖直至收尾。旧引擎的检查点仅在可验证映射及幂等回执俱全时移交。影子对照使用录制数据或模拟供应商。
 - 切换前为每个已受理 Run 确认唯一执行者。能正确解释原快照的路径完成原运行；无法迁移的先由旧执行者收尾，或暂停核对。发生回退时只有新请求改变入口归属，已批准或待结算的操作继续沿原身份核对。
 - 已有数据库按实际结构与 `backend/db/schema.sql` 的差异离线核验。在途操作、原审批、资金回执、画布结果及旧检查点均可对账并完成恢复演练后，才清理退役依赖与已确认可退的存储。通用服务始终以同一作品、同一钱包和同一公开合同对外提供能力。
+
+<a id="agent-project-rag-migration"></a>
+
+## 6. T-AGV2-21 项目 RAG/Milvus 执行面迁移
+
+### 6.1 目标与保持项
+
+将项目 Embedding、Milvus 向量索引/检索/删除、RAG 查询改写/融合及异步索引执行迁入 Agent，继续复用现有多供应商 Gateway。Go 保留 PostgreSQL 项目证据原文、来源版本/发布状态、实时 ACL/撤权、预算/账务和候选回源；Agent 不直连 Go 数据库，向量命中只返回稳定 ID/version，不能成为内容授权。当前 Go 运行路径在 Agent 达到切换门槛前继续提供生产服务。
+
+### 6.2 迁移任务与退出条件
+
+| 阶段 | 交付任务 | 退出条件 |
+| --- | --- | --- |
+| R6.1 架构合同 | 更新设计48/50/53/54、Agent 规范与本 Plan；追加 `DEC-AGRT-07`，保留 `DEC-AGRT-05` 历史；明确 Go authority、Agent vector owner、模型/账务、outbox、代次、撤权和回退。 | 需求、接口、时序、异常恢复和测试门槛一致；Agent 无 Go DB 权限。 |
+| R6.2 Go-Agent typed interface | 在 `runtime.proto` 增加有界、带授权/任务租约/来源版本/generation/幂等键的项目证据批次读取、索引回执与候选复核合同；新增 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，由 Go 按实时 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、purpose 与 release 并执行项目预算冻结/唯一结算；Go 通过事务 outbox/持久任务触发 Agent，禁止通用 SQL/JSON 代理。 | gRPC 契约双向生成；Go 可拒绝过期授权、过期来源、旧 generation、超项目额度与重复结算；Agent 只能读取被授予的来源批次。通用 `ResolveDispatchPlan` scope 钱包冻结不视为项目预算 parity。 |
+| R6.3 Agent 项目向量模块 | 新建与 Skill/Memory `agent_*` adapter 分离的 ProjectEvidenceIndex，使用独立 `agent_project_evidence` 集合和 org/project/generation/release/profile 过滤；接入现有 Gateway Embedding 与 Go 结算，补齐当前已发布 Embedding provider 适配；Temporal 活动采用可恢复输出，替换进程内 Map 暂存。 | Agent 生产 Session/Context 实际调用项目 RAG；Milvus 不存项目原文；Worker 重启、重复请求、部分失败和 provider unknown 均可恢复且不重复收费。 |
+| R6.4 受权回源与检索接线 | Agent 执行 query embedding、向量 top-K、RRF/重排及引用编排；Go 保留 UI 精确/词法读取，并新增/复用窄的授权来源读取和候选最终校验接口。每个 Agent 候选在进入上下文前都由 Go 重验当前 ACL、版本、发布状态和策略。 | 撤权前、向量查询期间、候选返回后和来源换版都不会泄露正文；失效候选不产生 `[E1]` 回执。 |
+| R6.5 Shadow 与回填 | 在 Agent 新 generation/collection 回填当前获准来源；保持旧 Go collection/manifest 与单一写入者隔离，影子比较固定问题集的 Recall@6、MRR、无答案误报、P95、费用与向量/manifest 一致性。相同内容复用现有嵌入收据和幂等身份，避免双重付费。 | 向量计数、来源版本和删除清单对账；质量/费用门槛达标；Go 旧路径仍能一键回退。 |
+| R6.6 Canary 与退役 | 按项目逐步切换到 Agent reader/writer；观测期保留 Go fallback。门槛通过后停止并移除 Go Milvus search/index/delete worker、`GLOWLOOM_MILVUS_*`、直接 adapter 和 CI 中的旧集合夹具；将 `glowloom rag` 运维能力迁到受控 Agent/Go 控制面入口后再删除旧 CLI。 | Agent 单写；Go 仍保留来源、ACL、预算/账务、索引策略/manifest、词法 UI 和最终回源；回退演练通过后才清理旧 collection/依赖。 |
+
+### 6.3 验证、数据与回退
+
+- R6.3 集合验证：`project-evidence-milvus.integration.test.ts` 在配置隔离 Milvus 测试环境后可经真实 REST 验证项目隔离、定位信息往返与精确 ID 删除；该验证不覆盖生产接线、回填、授权回源或切换验收。业务环境由负责人离线管理集合，仓库不维护部署用 Milvus shell 脚本或 JSON。
+- 复用 `TestProjectRAGIndexesSearchesAndFencesOriginalReceipts` 作为 Go 侧基线；迁移后将同一组授权、版本、费用、重试、失效候选和降级断言贯穿 Agent→Go→PostgreSQL/Milvus 的真实调用链。复用 `TestProjectEvidenceReview`、`TestProjectKnowledgeSearchAndResolve` 验证引用和撤权。
+- Agent 接口测试覆盖 Gateway 多供应商 Embedding/结算、独立集合过滤、Temporal 重启/重放、重复 upsert/delete、过期 generation fencing；端到端测试覆盖跨组织隔离、Go 最终回源、Milvus/Agent 不可用时词法降级和零重复扣费。
+- **2026-12-05 实施记录（阶段性，未切流）**：新增项目专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，Go 按实时 generation、来源版本、release/profile、`BudgetID` / `LimitCredits` 冻结和结算；Agent Gateway 仅使用该合同执行项目 Embedding。已为当前 Ark `ark_embedding` 路由增加 Agent 适配，新增固定 `agent_project_evidence` 的独立 Milvus adapter/index service，并让 Agent RAG 支持 Go 词法候选 + Agent 向量候选融合及 Go 版本回源。验证通过：`go test ./internal/creation/evidence ./internal/app/agent ./internal/app/aigateway ./internal/agent/adapter/grpc`、隔离 PG/Milvus 的 `go test ./tests/workspace -run '^TestProjectRAGIndexesSearchesAndFencesOriginalReceipts$' -count=1`、Agent `pnpm typecheck` 与 Gateway/RAG/Milvus 五个目标 Jest suite（24 tests）。**尚未完成**：有界授权批次/manifest 提交与候选复核 RPC、Temporal 持久索引工作流、shadow/backfill/canary、回退观察及 Go 旧路径退役。Session RAG 调用已接线，但 Go 的 `GetProjectEvidenceIndexContext.agent_index_ready` 仍明确返回 false，直到 Agent collection 回填与逐项目 canary 的持久状态完成；当前继续由 Go 旧路径提供生产检索，不得切流或删除 Go Milvus 运行时。
+- Go 数据表仍由 `backend/db/schema.sql` 和登记的 schema 模块唯一维护；无 Agent 直连 Go DB、无运行时 DDL/自动迁移。存量结构按 DBA 离线核对，不在发布包重放空库 schema。
+- 回退先停止 Agent writer 并使旧 generation fence 失效，再将该项目读路径切回保留的 Go 索引/词法路径；不回退项目来源版本/ACL，也不删原始证据。只有回退观察期结束、任务与账务清单对账后，才清除旧 Milvus 数据。
 
 [Plan导航](00-Plan导航.md) · [唯一来源PRD34](../prd/34-Agent服务架构重构与技术选型.md)

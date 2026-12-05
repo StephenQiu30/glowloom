@@ -4,6 +4,10 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import type {
+  ProjectEvidenceIndexContextRequest,
+  ProjectEvidenceIndexContextResponse,
+  ProjectEvidenceEmbeddingPlanRequest,
+  ProjectEvidenceEmbeddingSettleRequest,
   ResolveDispatchPlanRequest,
   ResolveDispatchPlanResponse,
   SettleDispatchRequest,
@@ -91,6 +95,15 @@ interface RawBusinessClient extends grpc.Client {
       response?: { skills?: RawProjectSkillEntry[] },
     ) => void,
   ): void;
+  GetProjectEvidenceIndexContext(
+    request: ProjectEvidenceIndexContextRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ProjectEvidenceIndexContextResponse,
+    ) => void,
+  ): void;
   ResolveDispatchPlan(
     request: ResolveDispatchPlanRequest,
     metadata: grpc.Metadata,
@@ -102,6 +115,24 @@ interface RawBusinessClient extends grpc.Client {
   ): void;
   SettleDispatch(
     request: SettleDispatchRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: SettleDispatchResponse,
+    ) => void,
+  ): void;
+  ResolveProjectEvidenceEmbeddingPlan(
+    request: ProjectEvidenceEmbeddingPlanRequest,
+    metadata: grpc.Metadata,
+    options: grpc.CallOptions,
+    callback: (
+      err: grpc.ServiceError | null,
+      response?: ResolveDispatchPlanResponse,
+    ) => void,
+  ): void;
+  SettleProjectEvidenceEmbedding(
+    request: ProjectEvidenceEmbeddingSettleRequest,
     metadata: grpc.Metadata,
     options: grpc.CallOptions,
     callback: (
@@ -219,6 +250,9 @@ export class BusinessGrpcClient {
               freeze_id: '',
               candidates: [],
               deadline_ms: 0,
+              embedding_dimensions: 0,
+              max_input_tokens: 0,
+              embedding_instruction: '',
             },
           );
         },
@@ -233,6 +267,94 @@ export class BusinessGrpcClient {
       const metadata = buildBusinessGrpcMetadata(this.businessToken);
       const deadline = new Date(Date.now() + this.timeoutMs);
       this.client.SettleDispatch(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              settlement_status: 'reconciliation_required',
+              receipt_id: '',
+            },
+          );
+        },
+      );
+    });
+  }
+
+  getProjectEvidenceIndexContext(
+    request: ProjectEvidenceIndexContextRequest,
+  ): Promise<ProjectEvidenceIndexContextResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.GetProjectEvidenceIndexContext(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              ready: false,
+              agent_index_ready: false,
+              generation: '',
+              model_release_id: '',
+              model_key: '',
+              profile: '',
+              embedding_dimensions: 0,
+            },
+          );
+        },
+      );
+    });
+  }
+
+  resolveProjectEvidenceEmbeddingPlan(
+    request: ProjectEvidenceEmbeddingPlanRequest,
+  ): Promise<ResolveDispatchPlanResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.ResolveProjectEvidenceEmbeddingPlan(
+        request,
+        metadata,
+        { deadline },
+        (err, response) => {
+          if (err) {
+            reject(err);
+            return;
+          }
+          resolve(
+            response ?? {
+              model_release_id: '',
+              freeze_id: '',
+              candidates: [],
+              deadline_ms: 0,
+              embedding_dimensions: 0,
+              max_input_tokens: 0,
+              embedding_instruction: '',
+            },
+          );
+        },
+      );
+    });
+  }
+
+  settleProjectEvidenceEmbedding(
+    request: ProjectEvidenceEmbeddingSettleRequest,
+  ): Promise<SettleDispatchResponse> {
+    return new Promise((resolve, reject) => {
+      const metadata = buildBusinessGrpcMetadata(this.businessToken);
+      const deadline = new Date(Date.now() + this.timeoutMs);
+      this.client.SettleProjectEvidenceEmbedding(
         request,
         metadata,
         { deadline },

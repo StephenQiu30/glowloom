@@ -30,6 +30,7 @@ type AgentDispatchPlanInput struct {
 	ModelKey        string
 	Capability      string
 	MaxOutputTokens int64
+	PreparedCall    *domain.Call
 }
 
 // AgentDispatchCandidate carries one active candidate route with its sealed credential.
@@ -50,6 +51,9 @@ type AgentDispatchPlan struct {
 // AgentDispatchSettleInput reports an Agent Runtime Gateway terminal execution outcome.
 type AgentDispatchSettleInput struct {
 	Scope             uuid.UUID
+	Actor             uuid.UUID
+	Project           uuid.UUID
+	Origin            string
 	DispatchID        uuid.UUID
 	AttemptID         uuid.UUID
 	FreezeID          uuid.UUID
@@ -88,6 +92,15 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 	if capability != "text" && capability != "embedding" {
 		return out, domain.ErrInvalid
 	}
+	if in.PreparedCall != nil {
+		call := in.PreparedCall
+		if capability != "embedding" || call.ID == uuid.Nil || call.Actor != in.Actor || call.Scope != in.Scope ||
+			call.Project != in.Project || call.Run != in.Run || call.Key != in.IdempotencyKey || call.Hash != in.InputHash ||
+			call.Model.Name != strings.TrimSpace(in.ModelKey) || call.Model.Protocol != domain.EmbeddingProtocol ||
+			call.Origin != domain.EmbeddingOrigin || call.Limit < 0 || call.Model.Validate() != nil {
+			return out, domain.ErrInvalid
+		}
+	}
 	requestID := in.DispatchID
 	if requestID == uuid.Nil {
 		requestID = uuid.New()
@@ -110,12 +123,16 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		// Idempotent replay on (scope_id, idempotency_key).
 		var prior struct {
 			ID        uuid.UUID
+			ActorID   uuid.UUID
+			ProjectID *uuid.UUID
+			RunID     *uuid.UUID
+			Origin    string
 			InputHash string
 			State     string
 			Contract  []byte
 		}
 		r := tx.Raw(
-			"SELECT id,input_hash,state,contract FROM ai.request WHERE scope_id=? AND idempotency_key=? FOR UPDATE",
+			"SELECT id,actor_id,project_id,run_id,origin,input_hash,state,contract FROM ai.request WHERE scope_id=? AND idempotency_key=? FOR UPDATE",
 			in.Scope, in.IdempotencyKey,
 		).Scan(&prior)
 		if r.Error != nil {
@@ -123,6 +140,10 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 		}
 		if r.RowsAffected == 1 {
 			if prior.InputHash != in.InputHash {
+				return domain.ErrConflict
+			}
+			// A project dispatch grants a single upstream send, not replayable credentials.
+			if in.PreparedCall != nil || prior.Origin == domain.EmbeddingOrigin {
 				return domain.ErrConflict
 			}
 			var model domain.Model
@@ -142,9 +163,15 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			return nil
 		}
 
-		model, err := lookupAgentModel(tx, strings.TrimSpace(in.ModelKey), capability)
-		if err != nil {
-			return err
+		var model domain.Model
+		if in.PreparedCall != nil {
+			model = in.PreparedCall.Model
+		} else {
+			resolvedModel, err := lookupAgentModel(tx, strings.TrimSpace(in.ModelKey), capability)
+			if err != nil {
+				return err
+			}
+			model = resolvedModel
 		}
 		candidates, err := loadAgentCandidates(tx, model)
 		if err != nil {
@@ -160,19 +187,24 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			return domain.ErrUnavailable
 		}
 
-		maxOutput := in.MaxOutputTokens
-		if capability == "embedding" {
-			maxOutput = 0
-		} else if maxOutput <= 0 || maxOutput > model.MaxOutput {
-			maxOutput = model.MaxOutput
-		}
-		amountMicros, err := model.Price.UpperCost(model.MaxInput, maxOutput)
-		if err != nil {
-			return err
-		}
-		limit, err := domain.Credits(amountMicros)
-		if err != nil {
-			return err
+		var limit int64
+		if in.PreparedCall != nil {
+			limit = in.PreparedCall.Limit
+		} else {
+			maxOutput := in.MaxOutputTokens
+			if capability == "embedding" {
+				maxOutput = 0
+			} else if maxOutput <= 0 || maxOutput > model.MaxOutput {
+				maxOutput = model.MaxOutput
+			}
+			amountMicros, err := model.Price.UpperCost(model.MaxInput, maxOutput)
+			if err != nil {
+				return err
+			}
+			limit, err = domain.Credits(amountMicros)
+			if err != nil {
+				return err
+			}
 		}
 		if account.Available < limit {
 			return domain.ErrFunds
@@ -196,6 +228,11 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			Origin:   agentGatewayOrigin,
 			Deadline: deadline,
 		}
+		if in.PreparedCall != nil {
+			call = *in.PreparedCall
+			call.ID = requestID
+			call.Deadline = deadline
+		}
 		if err := s.syncRunLimit(ctx, tx, call); err != nil {
 			return err
 		}
@@ -216,7 +253,7 @@ func (s *Store) ResolveAgentDispatchPlan(ctx context.Context, in AgentDispatchPl
 			`INSERT INTO ai.request(id,scope_id,actor_id,project_id,run_id,origin,idempotency_key,input_hash,model_id,contract,stream,deadline,state)
 			 VALUES(?,?,?,?,?,?,?,?,?,?::jsonb,false,?,'sending')`,
 			requestID, in.Scope, in.Actor, nullable(in.Project), nullable(in.Run),
-			agentGatewayOrigin, in.IdempotencyKey, in.InputHash, model.ID, string(contract), deadline,
+			call.Origin, in.IdempotencyKey, in.InputHash, model.ID, string(contract), deadline,
 		).Error; err != nil {
 			return err
 		}
@@ -256,12 +293,13 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 		var reqRow struct {
 			ScopeID, ActorID uuid.UUID
 			ProjectID, RunID *uuid.UUID
+			Origin           string
 			InputHash        string
 			Contract         []byte
 			State            string
 		}
 		r := tx.Raw(
-			"SELECT scope_id,actor_id,project_id,run_id,input_hash,contract,state FROM ai.request WHERE id=?",
+			"SELECT scope_id,actor_id,project_id,run_id,origin,input_hash,contract,state FROM ai.request WHERE id=?",
 			in.FreezeID,
 		).Scan(&reqRow)
 		if r.Error != nil {
@@ -271,6 +309,14 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 			return domain.ErrUnavailable
 		}
 		if in.Scope != uuid.Nil && reqRow.ScopeID != in.Scope {
+			return domain.ErrForbidden
+		}
+		origin := in.Origin
+		if origin == "" {
+			origin = agentGatewayOrigin
+		}
+		if reqRow.Origin != origin || in.Actor != uuid.Nil && reqRow.ActorID != in.Actor || in.Project != uuid.Nil &&
+			(reqRow.ProjectID == nil || *reqRow.ProjectID != in.Project) {
 			return domain.ErrForbidden
 		}
 
@@ -298,6 +344,9 @@ func (s *Store) SettleAgentDispatch(ctx context.Context, in AgentDispatchSettleI
 		var model domain.Model
 		if json.Unmarshal(reqRow.Contract, &model) != nil {
 			return domain.ErrInvalid
+		}
+		if in.Origin == domain.EmbeddingOrigin && model.Protocol != domain.EmbeddingProtocol {
+			return domain.ErrForbidden
 		}
 		call := domain.Call{
 			ID:    in.FreezeID,

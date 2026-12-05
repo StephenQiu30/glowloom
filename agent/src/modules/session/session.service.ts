@@ -25,6 +25,12 @@ import {
   evidenceReviewInstructions,
   openPinnedEvidence,
 } from '../../infrastructure/go-business/project-evidence.client.js';
+import {
+  AgenticRagOrchestratorService,
+  createMcpProjectEvidenceGateway,
+  forceLexicalProjectEvidenceSearch,
+} from '../rag/agentic-rag-orchestrator.service.js';
+import type { ProjectEvidenceIndexContext } from '../rag/rag.types.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -121,6 +127,13 @@ export interface SessionServiceOptions {
   chunkTimeoutMs?: number;
 }
 
+interface ProjectEvidenceRagRuntime {
+  orchestrator: AgenticRagOrchestratorService;
+  readIndexContext(
+    identity: Identity,
+  ): Promise<ProjectEvidenceIndexContext | undefined>;
+}
+
 export class SessionService implements AgentApplication {
   private readonly ownerId = `agent-${randomUUID()}`;
   private readonly activeControllers = new Map<string, AbortController>();
@@ -136,6 +149,11 @@ export class SessionService implements AgentApplication {
   private readonly toolPolicy: ToolPolicyService;
   private readonly mcpSessionManager: McpSessionManagerService;
   private readonly mcpServices: McpServiceRegistry;
+  private projectEvidenceRag: ProjectEvidenceRagRuntime | undefined;
+
+  attachProjectEvidenceRag(runtime: ProjectEvidenceRagRuntime): void {
+    this.projectEvidenceRag = runtime;
+  }
 
   constructor(private readonly options: SessionServiceOptions) {
     this.mcpServices = new McpServiceRegistry(options.mcpRegistryFile);
@@ -1270,7 +1288,40 @@ export class SessionService implements AgentApplication {
           ? await this.options.store.canvasIdForRun(runId)
           : undefined;
       const evidence = new RunEvidence();
-      const rawTools = wrapMcpToolsetWithHarness(scopedTools, {
+      const projectRagRuntime = this.projectEvidenceRag;
+      const rawProjectEvidenceGateway = createMcpProjectEvidenceGateway(
+        scopedTools,
+        `session-${runId}`,
+      );
+      let projectEvidenceIndexContext: ProjectEvidenceIndexContext | undefined;
+      if (
+        projectRagRuntime &&
+        rawProjectEvidenceGateway &&
+        input.manifest.project_evidence === undefined
+      ) {
+        try {
+          projectEvidenceIndexContext =
+            await projectRagRuntime.readIndexContext(input.identity);
+        } catch {
+          this.options.logger.warn(
+            { runId, code: 'project_evidence_index_context_unavailable' },
+            'Project RAG index context unavailable; retaining Go search fallback',
+          );
+        }
+      }
+      const projectRagEnabled = Boolean(
+        projectRagRuntime &&
+        projectEvidenceIndexContext &&
+        rawProjectEvidenceGateway &&
+        !draftTarget &&
+        !graph &&
+        !selectionRequired &&
+        input.manifest.project_evidence === undefined,
+      );
+      const ragTools = projectRagEnabled
+        ? forceLexicalProjectEvidenceSearch(scopedTools)
+        : scopedTools;
+      const rawTools = wrapMcpToolsetWithHarness(ragTools, {
         observeResult: (name, result) => evidence.observe(name, result),
         runId,
         ...(domain
@@ -1327,6 +1378,9 @@ export class SessionService implements AgentApplication {
           });
         },
       });
+      const projectEvidenceGateway = projectRagEnabled
+        ? createMcpProjectEvidenceGateway(rawTools, `session-${runId}`)
+        : undefined;
       const toolsFor = (allowlist?: string[]) => {
         const allowed = allowlist
           ? filterToolsByAllowlist(rawTools, allowlist)
@@ -1518,28 +1572,94 @@ export class SessionService implements AgentApplication {
       };
       let recordedAppliedSkills = false;
       const generateText = async (goal: string) => {
+        const ragResult =
+          projectRagEnabled &&
+          projectEvidenceGateway &&
+          projectRagRuntime &&
+          projectEvidenceIndexContext
+            ? await projectRagRuntime.orchestrator
+                .retrieve(
+                  projectEvidenceGateway,
+                  {
+                    question: goal,
+                    maxSubQueries: 2,
+                    perQueryLimit: 6,
+                    maxOpenedSources: 4,
+                    includeCounterQuery:
+                      domain?.contract.output.type === 'evidence-review',
+                    projectEvidenceIndex: {
+                      context: projectEvidenceIndexContext,
+                      requestId: runIdentifier(runId, 'project:rag'),
+                      idempotencyKeyPrefix: runIdentifier(
+                        runId,
+                        'project:rag:query',
+                      ),
+                    },
+                    signal: controller.signal,
+                  },
+                  evidence,
+                )
+                .catch(() => {
+                  controller.signal.throwIfAborted();
+                  this.options.logger.warn(
+                    { runId, code: 'project_rag_retrieval_unavailable' },
+                    'Project RAG retrieval failed; continuing with available tools',
+                  );
+                  return undefined;
+                })
+            : undefined;
+        const baseInstructions = draftTarget
+          ? [skillInstructions, draftInstructions(draftKinds)]
+              .filter(Boolean)
+              .join('\n\n')
+          : domain
+            ? [
+                skillInstructions,
+                domain.contract.output.type === 'evidence-review'
+                  ? evidenceReviewInstructions
+                  : undefined,
+                `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
+                missing.length
+                  ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join('\n\n')
+            : (skillInstructions ?? '');
+        const retrievalGaps = ragResult?.gaps.length
+          ? `项目检索缺口：\n${ragResult.gaps.map((gap) => `- ${gap}`).join('\n')}`
+          : '';
+        const context = this.contextAssembler.assemble({
+          runId,
+          modelKey: modelKey ?? 'default',
+          budget: {
+            contextWindow: 128_000,
+            reservedOutputTokens: 8_192,
+            reasoningBudgetTokens: this.reasoningPolicy.resolve({
+              protocol: modelProtocol ?? 'openai-compatible',
+              effort: 'low',
+            }).budgetTokens,
+          },
+          systemInstructions: [baseInstructions, retrievalGaps]
+            .filter(Boolean)
+            .join('\n\n'),
+          currentGoal: goal,
+          ...(ragResult ? { evidence: ragResult.evidence } : {}),
+          recentHistory: domain
+            ? []
+            : (await this.options.store.conversationHistory(runId)).map(
+                (turn) => ({
+                  role: turn.role,
+                  kind: turn.role,
+                  content: turn.content,
+                }),
+              ),
+        });
         const producer = await this.options.agentTeam.createScopedProducer(
           identity,
           prompts,
           modelOptions,
-          draftTarget
-            ? [skillInstructions, draftInstructions(draftKinds)]
-                .filter(Boolean)
-                .join('\n\n')
-            : domain
-              ? [
-                  skillInstructions,
-                  domain.contract.output.type === 'evidence-review'
-                    ? evidenceReviewInstructions
-                    : undefined,
-                  `交付类型 ${domain.contract.output.type}。要求：${domain.contract.output.description}`,
-                  missing.length
-                    ? `以下工具不可用，仅交付可完成的部分并指出证据缺口：${missing.join(', ')}`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n\n')
-              : skillInstructions,
+          context.systemPrompt,
           workspace,
           false,
           domain?.contract.experts ?? (input.retryOfRunId ? undefined : []),
@@ -1551,33 +1671,11 @@ export class SessionService implements AgentApplication {
         }
         return (
           (
-            await producer.generate(goal, {
+            await producer.generate(context.userPrompt, {
               onSkillActivated,
               ...(currentCanvasId ? { currentCanvasId } : {}),
               maxSteps: 8,
-              history: domain
-                ? []
-                : this.contextAssembler.assemble({
-                    runId,
-                    modelKey: modelKey ?? 'default',
-                    budget: {
-                      contextWindow: 128_000,
-                      reservedOutputTokens: 8_192,
-                      reasoningBudgetTokens: this.reasoningPolicy.resolve({
-                        protocol: modelProtocol ?? 'openai-compatible',
-                        effort: 'low',
-                      }).budgetTokens,
-                    },
-                    systemInstructions: skillInstructions ?? '',
-                    currentGoal: goal,
-                    recentHistory: (
-                      await this.options.store.conversationHistory(runId)
-                    ).map((turn) => ({
-                      role: turn.role,
-                      kind: turn.role,
-                      content: turn.content,
-                    })),
-                  }).history,
+              history: context.history,
               abortSignal: controller.signal,
               modelSettings: {
                 timeout: { stepMs: stepTimeoutMs, chunkMs: chunkTimeoutMs },

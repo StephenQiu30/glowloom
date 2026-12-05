@@ -23,6 +23,7 @@ import {
   type GatewayDispatchPlan,
   type GatewayEmbeddingInput,
   type GatewayEmbeddingResult,
+  type GatewayProjectEmbeddingPlanInput,
   type GatewayNormalizedUsage,
   type GatewayProviderProtocol,
   type GatewayStreamFrameEvent,
@@ -38,6 +39,10 @@ import { UsageNormalizerService } from './usage-normalizer.service.js';
 
 const MAX_SAFE_FALLBACK_ATTEMPTS = 2;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function sha256Json(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
@@ -47,6 +52,13 @@ function mapProtocolForReasoning(
 ):
   'openai' | 'openai-responses' | 'anthropic' | 'google' | 'openai-compatible' {
   if (protocol === 'openai-chat') return 'openai';
+  if (protocol === 'ark-embedding') {
+    throw new AgentError(
+      'invalid_request',
+      'Ark embedding channels cannot serve text generation',
+      400,
+    );
+  }
   return protocol;
 }
 
@@ -663,10 +675,51 @@ export class GatewayOrchestratorService {
   async generateEmbedding(
     input: GatewayEmbeddingInput,
   ): Promise<GatewayEmbeddingResult> {
+    const projectText = input.projectEvidence ? input.values[0] : undefined;
+    if (input.projectEvidence) {
+      if (
+        input.preResolvedPlan ||
+        input.values.length !== 1 ||
+        !projectText?.trim() ||
+        !input.identity.projectId
+      ) {
+        throw new AgentError(
+          'invalid_request',
+          'Project evidence embeddings require one value and a live project billing context',
+          400,
+        );
+      }
+      if (
+        (input.projectEvidence.purpose === 'document' &&
+          !input.projectEvidence.sourceReference) ||
+        (input.projectEvidence.purpose === 'query' &&
+          input.projectEvidence.sourceReference)
+      ) {
+        throw new AgentError(
+          'invalid_request',
+          'Project evidence source references must match the embedding purpose',
+          400,
+        );
+      }
+      if (
+        !this.businessBridge?.resolveProjectEvidenceEmbeddingPlan ||
+        !this.businessBridge.settleProjectEvidenceEmbedding
+      ) {
+        throw new AgentError(
+          'no_healthy_channel',
+          'Project evidence embedding requires the Go project budget bridge',
+          503,
+        );
+      }
+    }
+
     const inputHash = sha256Json({
       kind: 'embedding',
       modelKey: input.modelKey,
       values: input.values,
+      ...(input.projectEvidence
+        ? { projectEvidence: input.projectEvidence }
+        : {}),
     });
     const dispatch = await this.claimDispatch(
       input.identity,
@@ -686,6 +739,20 @@ export class GatewayOrchestratorService {
       capability: 'embedding',
       ...(input.preResolvedPlan
         ? { preResolvedPlan: input.preResolvedPlan }
+        : {}),
+      ...(input.projectEvidence
+        ? {
+            projectEvidence: {
+              identity: input.identity,
+              dispatchId: dispatch.id,
+              requestId: input.requestId,
+              idempotencyKey: input.idempotencyKey,
+              inputHash,
+              modelKey: input.modelKey,
+              text: projectText ?? '',
+              projectEvidence: input.projectEvidence,
+            },
+          }
         : {}),
     });
 
@@ -710,6 +777,15 @@ export class GatewayOrchestratorService {
       const model = this.providerFactory.createEmbeddingModel({
         candidate,
         timeoutMs: deadlineMs,
+        ...(plan.embeddingDimensions !== undefined
+          ? { embeddingDimensions: plan.embeddingDimensions }
+          : {}),
+        ...(plan.maxInputTokens !== undefined
+          ? { maxInputTokens: plan.maxInputTokens }
+          : {}),
+        ...(plan.embeddingInstruction
+          ? { embeddingInstruction: plan.embeddingInstruction }
+          : {}),
       });
       await this.markDispatched(attemptId);
       const result = await embedMany({
@@ -723,6 +799,21 @@ export class GatewayOrchestratorService {
 
       const { normalized, rawRecord } =
         this.usageNormalizer.normalizeEmbeddingUsage(result.usage);
+      const arkResponseBody =
+        candidate.protocol === 'ark-embedding'
+          ? result.responses?.[0]?.body
+          : undefined;
+      const arkResponse = isRecord(arkResponseBody)
+        ? arkResponseBody
+        : undefined;
+      const providerRequestId =
+        typeof arkResponse?.id === 'string' ? arkResponse.id : undefined;
+      const providerUsage = isRecord(arkResponse?.usage)
+        ? arkResponse.usage
+        : undefined;
+      const settlementRawUsage = providerUsage
+        ? { ...rawRecord, providerUsage }
+        : rawRecord;
       const settlementStatus = await this.settleAndFinalize({
         identity: input.identity,
         dispatchId: dispatch.id,
@@ -731,16 +822,19 @@ export class GatewayOrchestratorService {
         candidate,
         attemptStatus: 'succeeded',
         dispatchStatus: 'succeeded',
+        ...(providerRequestId ? { providerRequestId } : {}),
         finishReason: 'stop',
         usage: normalized,
-        rawUsage: rawRecord,
+        rawUsage: settlementRawUsage,
         terminalDispatch: true,
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
+        ...(input.projectEvidence ? { projectEvidence: true } : {}),
       });
 
       return {
         dispatchId: dispatch.id,
         attemptId,
+        ...(providerRequestId ? { providerRequestId } : {}),
         embeddings: result.embeddings,
         usage: normalized,
         settlementStatus,
@@ -765,6 +859,7 @@ export class GatewayOrchestratorService {
         rawUsage: {},
         terminalDispatch: true,
         skipBridgeSettlement: Boolean(input.preResolvedPlan),
+        ...(input.projectEvidence ? { projectEvidence: true } : {}),
         provenPreSendFailure: failure.definitelyPreSend,
       });
       if (failure.definitelyPreSend) {
@@ -813,24 +908,46 @@ export class GatewayOrchestratorService {
     capability: 'text' | 'embedding';
     maxOutputTokens?: number;
     preResolvedPlan?: GatewayDispatchPlan;
+    projectEvidence?: GatewayProjectEmbeddingPlanInput;
   }): Promise<GatewayDispatchPlan> {
-    const plan =
-      input.preResolvedPlan ??
-      (this.businessBridge
-        ? await this.businessBridge.resolveDispatchPlan({
-            identity: input.identity,
-            dispatchId: input.dispatchId,
-            requestId: input.requestId,
-            idempotencyKey: input.idempotencyKey,
-            inputHash: input.inputHash,
-            modelKey: input.modelKey,
-            capability: input.capability,
-            ...(input.maxOutputTokens !== undefined
-              ? { maxOutputTokens: input.maxOutputTokens }
-              : {}),
-          })
-        : undefined);
+    let plan = input.preResolvedPlan;
+    if (!plan && input.projectEvidence) {
+      const resolveProjectPlan =
+        this.businessBridge?.resolveProjectEvidenceEmbeddingPlan;
+      if (!resolveProjectPlan) {
+        throw new AgentError(
+          'no_healthy_channel',
+          'Project evidence embedding requires the Go project policy bridge',
+          503,
+        );
+      }
+      plan = await resolveProjectPlan(input.projectEvidence);
+    } else if (!plan && this.businessBridge) {
+      plan = await this.businessBridge.resolveDispatchPlan({
+        identity: input.identity,
+        dispatchId: input.dispatchId,
+        requestId: input.requestId,
+        idempotencyKey: input.idempotencyKey,
+        inputHash: input.inputHash,
+        modelKey: input.modelKey,
+        capability: input.capability,
+        ...(input.maxOutputTokens !== undefined
+          ? { maxOutputTokens: input.maxOutputTokens }
+          : {}),
+      });
+    }
 
+    if (
+      input.projectEvidence &&
+      plan?.modelReleaseId !==
+        input.projectEvidence.projectEvidence.modelReleaseId
+    ) {
+      throw new AgentError(
+        'invalid_request',
+        'Project embedding plan does not match the authorized model release',
+        409,
+      );
+    }
     if (!plan || plan.candidates.length === 0) {
       throw new AgentError(
         'no_healthy_channel',
@@ -883,6 +1000,7 @@ export class GatewayOrchestratorService {
     usage: GatewayNormalizedUsage;
     rawUsage: Record<string, unknown>;
     terminalDispatch: boolean;
+    projectEvidence?: boolean;
     skipBridgeSettlement?: boolean;
     provenPreSendFailure?: boolean;
   }): Promise<GatewaySettlementStatus> {
@@ -918,7 +1036,7 @@ export class GatewayOrchestratorService {
       !input.skipBridgeSettlement
     ) {
       try {
-        const settled = await this.businessBridge.settleDispatch({
+        const settlementInput = {
           identity: input.identity,
           dispatchId: input.dispatchId,
           attemptId: input.attemptId,
@@ -930,13 +1048,21 @@ export class GatewayOrchestratorService {
             ? { providerRequestId: input.providerRequestId }
             : {}),
           status: input.provenPreSendFailure
-            ? 'failed_pre_send'
+            ? ('failed_pre_send' as const)
             : input.attemptStatus,
           ...(input.finishReason ? { finishReason: input.finishReason } : {}),
           ...(input.errorCode ? { errorCode: input.errorCode } : {}),
           usage: input.usage,
           rawUsage: input.rawUsage,
-        });
+        };
+        const settled = input.projectEvidence
+          ? await this.businessBridge.settleProjectEvidenceEmbedding?.(
+              settlementInput,
+            )
+          : await this.businessBridge.settleDispatch(settlementInput);
+        if (!settled) {
+          throw new Error('Project embedding settlement bridge unavailable');
+        }
         settlementStatus = needsReconciliation
           ? 'reconciliation_required'
           : settled.settlementStatus;

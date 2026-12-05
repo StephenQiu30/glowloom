@@ -7,7 +7,7 @@ import { AgentMilvusClientService } from '../src/infrastructure/milvus/milvus-cl
 import { runWithTraceContext } from '../src/infrastructure/observability/trace-context.store.js';
 
 describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
-  it('blocks access to Go-owned project_evidence and enforces tenant/version filter on agent_* collections', async () => {
+  it('blocks both project evidence collections and enforces tenant/version filters on private collections', async () => {
     let capturedBody: Record<string, unknown> | undefined;
     const mockMilvus = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
@@ -32,18 +32,21 @@ describe('Agent private MilvusModule & GoBusiness gRPC metadata', () => {
     try {
       const milvus = new AgentMilvusClientService(new HttpClientService());
 
-      await expect(
-        milvus.search(
-          { origin },
-          {
-            collection: 'project_evidence',
-            orgId: 'org-1',
-            embeddingVersion: 'doubao-v1',
-            vector: [0.1, 0.2],
-            limit: 5,
-          },
-        ),
-      ).rejects.toThrow(/Disallowed Milvus collection/);
+      for (const collection of ['project_evidence', 'agent_project_evidence']) {
+        await expect(
+          milvus.search(
+            { origin },
+            {
+              collection,
+              orgId: 'org-1',
+              embeddingVersion: 'doubao-v1',
+              vector: [0.1, 0.2],
+              limit: 5,
+            },
+          ),
+        ).rejects.toThrow(/Disallowed Milvus collection/);
+      }
+      expect(capturedBody).toBeUndefined();
 
       const hits = await milvus.search(
         { origin, token: 'milvus-token' },

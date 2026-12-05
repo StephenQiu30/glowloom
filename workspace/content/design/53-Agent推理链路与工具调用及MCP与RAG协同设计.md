@@ -14,21 +14,21 @@
 1. **推理过程透明且不污染后续上下文**：长剧情推演、跨集连戏审稿与复杂画布编排需要深度思考（CoT）和多步 ReAct 迭代；系统必须支持跨供应商统一配置思考力度、同轮多步工具循环内保真推理块及加密签名、实时流式推送脱敏摘要，并在跨轮次组装 Prompt 时彻底剥离历史思考链，避免 Token 膨胀与提示词污染。
 2. **工具调用零越权、零静默扣费、零名称硬编码**：所有工具执行必须受制于「角色权限 ∩ Skill 声明 ∩ MCP 运行时发现 ∩ 计费动作 HITL 审批」四重交集；输出校验与画布写回完全由标准 `SKILL.md` 的 `metadata['glowloom.delivery']` 驱动，禁止前后端与 Agent 按 Skill 名称硬编码分支。
 3. **协议层彻底收敛**：移除 Mastra 运行时与冗余包装层，内部服务通信收敛为强类型双向 gRPC（`AgentRuntime` / `AiRuntimeGateway` / `AgentBusiness`），工具发现与执行收敛为官方 `@modelcontextprotocol/sdk` Streamable HTTP，出站 HTTP 收敛为 `undici` 封装客户端并自动透传 W3C `traceparent`。
-4. **知识库（RAG）权限权威与智能计算解耦**：项目级事实、权限撤回、版本生效与 `project_evidence` 检索索引权威留在 Go 控制面；大剧本异步解析/切分/向量化、多步 Agentic RAG 查询改写、证据重排及 Agent 私有语义索引（`agent_*`）留在 Agent 计算面，两者物理隔离、互不越界。
+4. **知识库（RAG）权威数据与执行面解耦**：项目级事实、来源版本、权限撤回、预算/账务及最终正文回源继续由 Go 控制面持有；项目 Embedding、Milvus 向量索引/查询、查询改写、融合/重排和 Temporal 索引任务迁入 Agent。Agent 只能通过强类型授权合同取得受限版本化来源，不能直连 Go DB；返回候选必须由 Go 按当前 ACL/版本复核，Milvus 不保存项目原文。
 
 ### 1.2 对应需求规格与职责切分
 
 | 规格来源 | 覆盖条目 | 本专项设计职责 | 协同专题设计 |
 | --- | --- | --- | --- |
 | [需求33](../requirement/33-Agent服务架构重构与技术选型需求.md) | FR-AGV2-01～08、FR-AGV2-11～14、NFR-AGV2-01～02 | CoT/ReAct 执行循环、8 层 Context 装配、Tool Calling 四重交集策略、官方 MCP 会话管理、双向 gRPC 与 Temporal 沙箱编排 | [设计48](48-Agent服务Pi架构与技术选型设计.md)（服务总体架构、入口归属与模型网关） |
-| [需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md) | AGH-055～059、SRC-AGH-31～34 | 分层 RAG 控制面/计算面接口协同、Agentic RAG 多步取证闭环、`agent_*` 私有 Milvus 集合隔离、Temporal 知识解析流水线 | [设计50](50-创作项目知识库设计.md)（项目来源版本、ACL 授权、发布/撤回与评测口径） |
+| [需求19](../requirement/19-完整创作Agent与Skill多Agent需求.md) | AGH-055～059、SRC-AGH-31～34 | Go 项目证据授权/回源与 Agent RAG/Milvus 执行接口、Agentic RAG 多步取证、项目向量 adapter 与 `agent_*` 私有集合隔离、Temporal 索引流水线 | [设计50](50-创作项目知识库设计.md)（项目来源版本、ACL 授权、发布/撤回与评测口径） |
 | [需求34](../requirement/34-AI短剧制作多Agent编排需求.md) | 专家委派与六阶段审批 | Producer/专家角色的工具权限边界、审批挂起与恢复契约 | [设计49](49-AI短剧制作三层Agent与六阶段Workflow设计.md)（短剧三层角色与六阶段业务产物） |
 
 ### 1.3 不可违背的系统约束
 
 1. **数据库唯一真源与受限角色**：全部 PostgreSQL 结构唯一由 `backend/db/schema.sql` 定义，严禁任何服务启动或运行期动态 DDL。`glowloom_agent` 角色对 `agent_business`、`public` 与钱包表零写权限；离线 Skill 入库同步只能由受权运维/应用 DSN 通过幂等 `pnpm skills:sync` 执行。
 2. **Temporal 沙箱物理隔离**：`agent/src/temporal/workflows.ts` 与 `agent/src/modules/orchestration/temporal/workflows/*` 严禁引入 `@nestjs/*`、`reflect-metadata`、`undici`、`pg`、`@prisma/client`、`generated/prisma`，由架构边界单测（`tests/module-boundaries.test.ts`）强制拦截。ORM 与 AI 运行时网关详细设计见[设计54](54-Agent服务AI运行时网关与Prisma数据层设计.md)。
-3. **Milvus 集合物理隔离**：Agent 侧 `AgentMilvusClientService` 仅允许操作 `agent_` 前缀私有集合（`agent_skill_index`、`agent_memory_index`），代码级拒绝直接读写 Go 持有的 `project_evidence` 集合。
+3. **Milvus 适配器与权限隔离**：Skill/Memory 使用的 Agent 私有向量 adapter 继续只允许 `agent_*` 集合。项目 RAG 使用独立 `ProjectEvidenceIndex` adapter 和 Agent-owned `agent_project_evidence` 集合，固定组织/项目/generation/release/profile 过滤；它不存正文、不连 Go DB。Go 只通过强类型索引/候选合同提供受限来源，并最终复核 ACL 和版本。两个 adapter 不共享无界 collection 参数。
 4. **单一出站 HTTP 通道**：Agent 源码 `src/` 除 `src/infrastructure/http/http-client.service.ts` 外，ESLint 禁止裸调全局 `fetch`，强制经 `HttpClientService (undici)` 统一施加超时、熔断与 `traceparent` 透传。
 
 ---
@@ -94,26 +94,29 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    subgraph Go["Go 权威控制面（权限 / 版本 / 索引真源）"]
-        PG[("PostgreSQL<br/>source / version / ACL")]
-        PE[("Milvus<br/>project_evidence")]
-        MCP_E["Go 内部 MCP<br/>search_project_evidence<br/>read_project_evidence"]
+    subgraph Go["Go 权威控制面（来源 / 版本 / ACL / 账务）"]
+        PG[("PostgreSQL<br/>source / version / ACL / index manifest")]
+        OUTBOX["Durable index task / outbox"]
+        GB["AgentBusiness<br/>授权批次 / 候选回源 / 用量结算"]
     end
 
-    subgraph Agent["Agent 计算与推理面（NestJS + Pi + Temporal）"]
-        WF["Temporal<br/>knowledgeIngestWorkflow<br/>解析 → 切分 → 向量化"]
-        RAG["Pi ReAct Agentic RAG<br/>查询改写 → 召回 → 复核 → [E1] 引用"]
-        AM[("Milvus<br/>agent_* 私有集合<br/>skill_index / memory_index")]
+    subgraph Agent["Agent RAG 执行面（NestJS + Gateway + Temporal）"]
+        WF["Temporal<br/>ProjectEvidenceIndexWorkflow<br/>取源 → Embedding → upsert"]
+        RAG["Agentic RAG<br/>查询改写 → 向量/词法融合 → 重排 → [E1]"]
+        AM[("Milvus<br/>agent_project_evidence")]
+        PRIVATE[("Milvus agent_*<br/>Skill / Memory")]
     end
 
-    PG -->|"触发大剧本解析任务"| WF
-    WF -->|"回传结构化切片与向量"| PG
-    PG -->|"版本发布后原子切换"| PE
-    RAG -->|"1. 携带 Grant 查授权候选"| MCP_E
-    MCP_E -->|"2. 实时校验 ACL & 未撤回"| PG
-    MCP_E -->|"3. 词法 + 向量混合召回"| PE
-    MCP_E -->|"4. 返回带版本原文 [E1]"| RAG
-    RAG -.->|"仅限 Skill 路由 / 会话记忆"| AM
+    PG --> OUTBOX
+    OUTBOX -->|"Go → AgentRuntime：启动带 generation 的 workflow"| WF
+    WF -->|"Agent → AgentBusiness：取当前获准来源批次 / ack"| GB
+    GB -->|"同版来源 + 授权复核"| PG
+    WF -->|"向量与稳定来源 ID"| AM
+    RAG --> AM
+    RAG -->|"候选 ID/version，不返回原文"| GB
+    GB -->|"Go 最终 ACL/版本复核并回源正文"| PG
+    PG -->|"带引用的已授权正文"| RAG
+    RAG -.-> PRIVATE
 ```
 
 ---
@@ -130,6 +133,9 @@ flowchart LR
 | `DEC-AGRT-04` | **Tool Calling 权限与动态 Skill 绑定** | **四重交集（Role ∩ Skill ∩ MCP ∩ HITL）+ 零硬编码 `SKILL.md` (`metadata['glowloom.*']`) + `DeliveryRegistryService` 按交付策略路由** | 保留 `agent/capabilities/` + `domain.json` + 前后端按 Skill 名称 `if/else`：双轨元数据割裂，每次新增 Skill 均需改三端代码 | 未来引入第三方托管可执行代码插件时，需另行评审隔离沙箱合同 |
 | `DEC-AGRT-05` | **RAG 知识库与 Milvus 权责切分** | **双平面混合架构：Go 独占 `project_evidence` 与 PostgreSQL ACL/版本控制面；Agent 承担 Temporal 异步解析/切分/向量化计算面、Pi Agentic RAG 多步取证，以及严格前缀隔离的 `agent_*` 私有集合** | ① Agent 直连 `project_evidence`：绕过 Go 项目权限与撤权实时校验，存在跨项目泄露高风险；② Go 承担全部智能切分与多步查询改写：Go 侧难以维护复杂 Prompt/LLM 编排与多模型推理链 | 仅当项目规模需要独立向量检索微服务时，从 Go 控制面平滑拆出 |
 | `DEC-AGRT-06` | **服务间通信协议** | **Go ↔ Agent 双向强类型 gRPC（`runtime.proto` + `ts-proto nestJs=true`）；健康探针用 Fastify 5 HTTP（`:4401`）；出站 HTTP 统一 `HttpClientService (undici)`** | 保留旧 HTTP JSON 隧道或 `@nestjs/axios`：失去编译期强类型契约，且多套 HTTP 客户端难以统一注入 `traceparent` 与超时熔断 | 无；所有新增跨服务控制面 RPC 均须先更新 `runtime.proto` |
+| `DEC-AGRT-07` | **项目 RAG/Milvus 执行面归属（2026-12-05）** | Go 继续持有项目证据原文/版本/ACL/预算/结算/索引代次与最终回源；Agent 持有项目 Embedding、Milvus 索引/检索及 Agentic RAG/Temporal 执行，候选通过 Go 强类型合同复核 | 放弃 Go 直接访问 Milvus、执行项目向量化/语义排名；也禁止 Agent 直连 Go DB、将向量命中视作读取授权或在 Milvus 保存原文 | 保持多供应商模型目录/Go 唯一账务；按 Plan43 完成 Agent shadow、回填、ACL/费用 parity 和回退后，才退役 Go 向量运行时 |
+
+> `DEC-AGRT-05` 保留为 2026-12-03 的历史决策记录；其 Go 独占项目向量运行时部分由 `DEC-AGRT-07` 定向修订，Go 的项目数据、实时 ACL 与账务权威不变。
 
 ---
 
@@ -254,18 +260,20 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | 能力维度 | 归属平面 | 存储与引擎 | 关键不变量 |
 | --- | --- | --- | --- |
 | 来源登记、版本发布/回滚、成员/资料撤权、引用回源跳转 | **Go 控制面** | PostgreSQL（来源与版本真源） | 任何撤权或来源撤回立即生效；索引清理延迟不得恢复可见性 |
-| 项目证据混合检索（中文词法 + 向量召回）、UI 知识库搜索、MCP 取证出口 | **Go 控制面** | PostgreSQL + Milvus `project_evidence` | 每次查询强制按 `project_id` + 当前有效版本 + 调用者可见范围过滤，严禁跨项目泄露 |
-| 大剧本/长文本异步解析、场次边界切分、实体/状态抽取、Embedding 计算 | **Agent 计算面** | Temporal `knowledgeIngestWorkflow` + Vercel AI SDK | 幂等按 `(projectId, sourceId, sourceVersion, parserVersion)` 去重，产出回写 Go 校验入库 |
-| 多步 Agentic RAG（查询改写、反证补查、跨集状态比对、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + Go MCP（`search_project_evidence` / `read_project_evidence`） | `RunEvidence` 逐条校验引用编号与已读回执，禁止伪造未读过的引文 |
-| Skill 语义路由索引、Agent 会话长期记忆检索 | **Agent 私有向量面** | Milvus `agent_*`（`agent_skill_index` / `agent_memory_index`） | `AgentMilvusClientService` 强制校验集合名以 `agent_` 开头，禁止访问 `project_evidence` |
+| 项目索引策略、预算/结算、generation、模型发布及写入 manifest | **Go 控制面** | PostgreSQL + AgentBusiness 强类型控制合同 | Go 是策略/账务真源；Agent 无 Go DB 凭据，过期授权与 generation 必须拒绝 |
+| 项目 Embedding、向量 upsert/search/delete 与索引重试 | **Agent RAG 执行面** | Temporal ProjectEvidenceIndexWorkflow + GatewayOrchestratorService + Milvus `agent_project_evidence` | 仅使用获准批次和稳定来源 ID/version；不保存项目正文；Embedding 必须使用 Go 专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding`，按当前 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、purpose 与 release；通用 scope 钱包冻结不等价 |
+| 项目知识 UI 精确/词法搜索与 Agent 候选的最终正文读取 | **Go 控制面** | PostgreSQL `current_project_evidence` / versioned read contract | Go 每次校验 project、actor、ACL、source version 和 index generation；Agent/Milvus 命中不构成授权 |
+| 多步 Agentic RAG（查询改写、反证补查、候选融合、跨集状态比对、`[E1]` 引用核验） | **Agent 推理面** | Pi ReAct + Agent `ProjectEvidenceIndex` + 强类型 Go source-read contract | `RunEvidence` 仅登记 Go 已回源复核的引用，禁止直接展示 Milvus candidate |
+| Skill 语义路由索引、Agent 会话长期记忆检索 | **Agent 私有向量面** | 独立 Milvus `agent_*` adapters (`agent_skill_index` / `agent_memory_index`) | 与项目 evidence adapter 分离；各自强制租户/项目/主体过滤，不能共用无范围客户端 |
 
 #### 4.5.2 Temporal 沙箱知识解析流水线
 
-源码位于 `agent/src/modules/orchestration/temporal/workflows/knowledge-ingest.workflow.ts` 与 `stage-dag.workflow.ts`，统一由 `agent/src/temporal/workflows.ts` 导出并打包至独立 webpack 沙箱 bundle（`dist/src/temporal/workflow-bundle.js`）：
+解析候选与项目向量索引是两个不同工作流，均由 `agent/src/temporal/workflows.ts` 导出到纯确定性 webpack 沙箱 bundle；Activity 才承担网络/数据库 I/O：
 
-1. `knowledgeIngestWorkflow` 接收 `KnowledgeIngestWorkflowInput`（`projectId`、`sourceId`、`sourceVersion`、`parserVersion`、`contentRef`），顺序执行可独立重试的 Activity：`parseSourceDocument` → `chunkAndExtractFacts` → `embedAndPublishToGo`；
-2. 任何单步超时或 Worker 重启时由 Temporal 历史确定性重放，避免重复消耗大剧本解析额度；
-3. 发布前由 Go 控制面复核来源版本未被撤回且修订匹配，防止晚到任务覆盖已撤回来源。
+1. 现有 `knowledgeIngestWorkflow` 继续负责大剧本解析、切片与结构化候选发布；Go 复核来源版本并原子发布，不能把该工作流临时内存状态当作重启恢复存储。
+2. 新增 `projectEvidenceIndexWorkflow` 消费 Go 事务写入的耐久索引任务，按 project/generation/source version 幂等启动；Agent Activity 通过 `AgentBusiness` 的受权批次接口读取当前获准 passage，经 GatewayOrchestratorService 生成向量并写入 Agent 项目集合。每次项目 Embedding 另经专用 `ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 预留并结算 Go 项目预算；不得复用只冻结 scope 钱包的通用 `ResolveDispatchPlan`。
+3. Agent 在向量写入后回传稳定 vector ID 和索引回执；Go 在写入 manifest/推进游标前再次校验当前 ACL、来源版本、有效模型和 generation。撤权/换版后的迟到任务不得激活或复活旧候选。
+4. Temporal 重放、重复派发和 Worker 重启不能重复扣费或丢失待提交向量；每个 Activity 输入/结果必须可由历史或持久暂存恢复，禁止使用进程内 `Map` 作为两步 Activity 间的唯一暂存。
 
 ---
 
@@ -292,7 +300,7 @@ $$\text{EffectiveTools} = \text{RoleAllowed} \cap \text{SkillDeclared} \cap \tex
 | `FR-AGV2-03` / `FR-AGV2-11` | §4.3.2 · `DEC-AGRT-04` | 删除 `capabilities/` 后 32 个标准 `resources/skills/` 自动发现、单包损坏隔离、三层优先级覆盖、`pnpm skills:sync -- --dry-run` 幂等记录、零硬编码 `DeliveryRegistryService` 与前端目录动态匹配；`tests/skill-and-delivery.test.ts` 与前端 `script-panel.test.tsx` / `conversation-state.test.ts` 通过 | [PRD34 AC-AGV2-10](../prd/34-Agent服务架构重构与技术选型.md#agent-resource-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 | `FR-AGV2-04` / `FR-AGV2-06` | §4.1 · §4.2 · `DEC-AGRT-01` · `DEC-AGRT-02` | 多供应商 `ReasoningPolicyService` 参数映射、`ReasoningSanitizerService` 敏感信息脱敏与跨轮 `reasoning` 剥离、`ContextAssemblerService` 8 层优先级与 Token 预算裁剪；`tests/reasoning-and-context.test.ts` 通过 | [PRD34 AC-AGV2-11](../prd/34-Agent服务架构重构与技术选型.md#ai-runtime-gateway-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#context-memory-poc) |
 | `FR-AGV2-05` / `FR-AGV2-07` | §4.3.1 · §4.4.1 · `DEC-AGRT-03` | 官方 `@modelcontextprotocol/sdk` 连接管理、四重交集 `ToolPolicyService` 校验、计费动作 HITL 挂起与恢复；`tests/mcp-registry.test.ts`、`tests/session-approval.test.ts`、`tests/workflow-hitl.test.ts` 通过（隔离 PostgreSQL + Temporal 实测套件需配置 `GLOWLOOM_TEST_*` 环境变量执行） | [PRD34 AC-AGV2-13](../prd/34-Agent服务架构重构与技术选型.md#temporal-task-acceptance) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#temporal-task-poc) |
-| `AGH-055`～`059` / `SRC-AGH-31`～`34` | §4.5 · `DEC-AGRT-05` | `AgentMilvusClientService` 强约束 `agent_*` 集合前缀并拦截 `project_evidence`；Temporal `knowledgeIngestWorkflow` 与 `stageDagWorkflow` 沙箱打包（零 NestJS/I/O 依赖）通过；`tests/milvus-and-business-grpc.test.ts`、`tests/project-evidence.test.ts`、`tests/module-boundaries.test.ts` 通过（真实剧本质量 F1 / Recall@6 / 盲评按设计50 §8.2 另行验收） | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪) · [设计50 §8.2](50-创作项目知识库设计.md#parse-content-evals) |
+| `AGH-055`～`059` / `SRC-AGH-31`～`34` / `SRC-AGV2-15` | §4.5 · `DEC-AGRT-07` | Go 最终实时 ACL/版本回源；Agent 独立项目向量 adapter 与 `agent_*` 私有 adapter 隔离，严格 org/project/generation/release/profile 过滤且不写原文；Temporal 重启/重放、迟到代次拒绝、Milvus 故障词法降级、Go 候选复核和唯一结算通过。迁移前旧 Go `TestProjectRAGIndexesSearchesAndFencesOriginalReceipts` 作为对照基线，切换后相同断言走 Agent 链路；真实 Recall@6 / MRR / 盲评按设计50评测。 | [PRD19](../prd/19-完整创作Agent与Skill多Agent.md#5-可观察接受条件与需求追踪) · [设计50](50-创作项目知识库设计.md#parse-content-evals) · [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#agent-project-rag-migration) |
 | `NFR-AGV2-01` / `NFR-AGV2-02` | §1.3 · §4.4.2 | 架构依赖方向与循环依赖门禁（`tests/module-boundaries.test.ts`）、出站 HTTP `undici` + `traceparent`（`tests/http-client.test.ts`）、零运行时 DDL 校验（Go `tests/db`）与 OpenAPI 契约一致性（前端 `pnpm run api:check`）全部通过 | [Plan43](../plan/43-Agent服务Pi架构重构执行计划.md#nestjs-v2-full-rebuild) |
 
 [返回设计导航](00-设计导航.md) · [设计48 · Agent 服务 Pi 架构](48-Agent服务Pi架构与技术选型设计.md) · [设计50 · 创作项目知识库](50-创作项目知识库设计.md) · [Plan43 · 执行计划](../plan/43-Agent服务Pi架构重构执行计划.md)

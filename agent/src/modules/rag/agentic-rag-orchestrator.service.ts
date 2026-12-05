@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { Injectable, Optional } from '@nestjs/common';
 import { z } from 'zod';
 import { RunEvidence } from '../../infrastructure/go-business/project-evidence.client.js';
+import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
 import { RrfRerankerService } from './rrf-reranker.service.js';
 import type {
   AgenticRagEvidenceItem,
@@ -117,6 +119,31 @@ function isExecutableTool(value: unknown): value is ExecutableMcpTool {
   );
 }
 
+/** Keeps direct Pi search calls lexical after Agent vector retrieval takes ownership. */
+export function forceLexicalProjectEvidenceSearch(
+  tools: Record<string, unknown>,
+): Record<string, unknown> {
+  const result = { ...tools };
+  for (const name of [
+    'glowloom_search_project_evidence',
+    'search_project_evidence',
+  ]) {
+    const raw = result[name];
+    if (!isExecutableTool(raw)) continue;
+    result[name] = {
+      ...raw,
+      execute(
+        input: unknown,
+        context?: { toolCallId?: string; abortSignal?: AbortSignal },
+      ) {
+        const args = z.record(z.string(), z.unknown()).parse(input);
+        return raw.execute({ ...args, lexical_only: true }, context);
+      },
+    };
+  }
+  return result;
+}
+
 /**
  * Adapts discovered Go MCP tools (`search_project_evidence` & `read_project_evidence`)
  * into a typed `ProjectEvidenceGateway` with zero direct DB/Milvus bypass.
@@ -169,7 +196,10 @@ export function createMcpProjectEvidenceGateway(
  */
 @Injectable()
 export class AgenticRagOrchestratorService {
-  constructor(private readonly reranker: RrfRerankerService) {}
+  constructor(
+    private readonly reranker: RrfRerankerService,
+    @Optional() private readonly projectIndex?: ProjectEvidenceIndexService,
+  ) {}
 
   planQueries(request: AgenticRagRequest): string[] {
     const maxQueries = Math.max(
@@ -233,6 +263,7 @@ export class AgenticRagOrchestratorService {
     const ambiguousCandidates: EvidenceCandidate[] = [];
     const searchedQueries: string[] = [];
     let scriptIndexPending = false;
+    let semanticUnavailable = false;
 
     // 1. Exact shot-decision lookup when a shotId is explicitly targeted.
     if (request.shotId) {
@@ -265,8 +296,40 @@ export class AgenticRagOrchestratorService {
         limit: perQueryLimit,
         ...(request.episodeId ? { episode_id: request.episodeId } : {}),
         ...(request.kinds?.length ? { kinds: request.kinds } : {}),
+        ...(request.projectEvidenceIndex ? { lexical_only: true } : {}),
       };
-      const result = await gateway.search(searchInput, request.signal);
+      const vectorSearch =
+        request.projectEvidenceIndex && this.projectIndex
+          ? this.projectIndex
+              .search({
+                context: request.projectEvidenceIndex.context,
+                requestId: `${request.projectEvidenceIndex.requestId}/query/${idx}`,
+                idempotencyKey: `project-rag/query/${createHash('sha256')
+                  .update(
+                    JSON.stringify([
+                      request.projectEvidenceIndex.idempotencyKeyPrefix,
+                      idx,
+                      query,
+                    ]),
+                  )
+                  .digest('hex')}`,
+                query,
+                limit: perQueryLimit,
+                ...(request.signal ? { signal: request.signal } : {}),
+              })
+              .catch(() => {
+                request.signal?.throwIfAborted();
+                semanticUnavailable = true;
+                return undefined;
+              })
+          : Promise.resolve(undefined);
+      if (request.projectEvidenceIndex && !this.projectIndex) {
+        semanticUnavailable = true;
+      }
+      const [result, vectorResult] = await Promise.all([
+        gateway.search(searchInput, request.signal),
+        vectorSearch,
+      ]);
       this.recordSearchObservation(evidenceTracker, result);
       searchedQueries.push(query);
 
@@ -285,6 +348,26 @@ export class AgenticRagOrchestratorService {
           weight: idx === 0 ? 1.25 : 1,
           items: result.items,
         });
+      }
+      if (vectorResult) {
+        if (vectorResult.settlementStatus !== 'settled') {
+          semanticUnavailable = true;
+        } else if (vectorResult.hits.length > 0) {
+          retrievalModes.add('vector');
+          rankedLists.push({
+            query,
+            weight: idx === 0 ? 1.25 : 1,
+            items: vectorResult.hits.map((hit) => ({
+              kind: hit.reference.kind,
+              id: hit.reference.id,
+              part: hit.reference.part,
+              version: hit.reference.version,
+              title: '',
+              excerpt: '',
+              retrievalMode: 'vector',
+            })),
+          });
+        }
       }
     }
 
@@ -363,6 +446,9 @@ export class AgenticRagOrchestratorService {
     const gaps: string[] = [];
     if (scriptIndexPending) {
       gaps.push('剧本索引仍在更新中，当前结果可能未覆盖最新分集正文。');
+    }
+    if (semanticUnavailable) {
+      gaps.push('项目语义检索暂不可用，已保留 Go 授权词法结果。');
     }
     if (ambiguousCandidates.length > 0) {
       gaps.push(

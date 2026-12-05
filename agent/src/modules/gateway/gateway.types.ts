@@ -11,7 +11,8 @@ export type GatewayProviderProtocol =
   | 'openai-responses'
   | 'anthropic'
   | 'google'
-  | 'openai-compatible';
+  | 'openai-compatible'
+  | 'ark-embedding';
 
 export interface GatewayDispatchIdentity {
   actorId: string;
@@ -45,6 +46,9 @@ export interface GatewayDispatchPlan {
   freezeId: string;
   candidates: readonly GatewayCandidateChannel[];
   deadlineMs?: number;
+  embeddingDimensions?: number;
+  maxInputTokens?: number;
+  embeddingInstruction?: string;
 }
 
 export interface GatewayNormalizedUsage {
@@ -121,6 +125,21 @@ export interface GatewayStreamFrameEvent {
   settlementStatus?: GatewaySettlementStatus;
 }
 
+export interface ProjectEvidenceSourceReference {
+  kind: string;
+  id: string;
+  part: number;
+  version: string;
+}
+
+export interface ProjectEvidenceEmbeddingContext {
+  generation: string;
+  modelReleaseId: string;
+  purpose: 'document' | 'query';
+  profile: string;
+  sourceReference?: ProjectEvidenceSourceReference;
+}
+
 export interface GatewayEmbeddingInput {
   identity: GatewayDispatchIdentity;
   requestId: string;
@@ -130,6 +149,7 @@ export interface GatewayEmbeddingInput {
   timeoutMs?: number;
   signal?: AbortSignal;
   preResolvedPlan?: GatewayDispatchPlan;
+  projectEvidence?: ProjectEvidenceEmbeddingContext;
 }
 
 export interface GatewayEmbeddingResult {
@@ -177,6 +197,33 @@ export type RouteFailureCategory =
   | 'bad_request'
   | 'cancelled';
 
+export interface GatewayDispatchSettlementInput {
+  identity: GatewayDispatchIdentity;
+  dispatchId: string;
+  attemptId: string;
+  freezeId: string;
+  channelId: string;
+  credentialVersion: string;
+  pricingVersionId: string;
+  providerRequestId?: string;
+  status: GatewayAttemptStatus | 'failed_pre_send';
+  finishReason?: string;
+  errorCode?: string;
+  usage: GatewayNormalizedUsage;
+  rawUsage: Record<string, unknown>;
+}
+
+export interface GatewayProjectEmbeddingPlanInput {
+  identity: GatewayDispatchIdentity;
+  dispatchId: string;
+  requestId: string;
+  idempotencyKey: string;
+  inputHash: string;
+  modelKey: string;
+  text: string;
+  projectEvidence: ProjectEvidenceEmbeddingContext;
+}
+
 export interface GatewayBusinessBridge {
   resolveDispatchPlan(input: {
     identity: GatewayDispatchIdentity;
@@ -188,21 +235,16 @@ export interface GatewayBusinessBridge {
     capability: 'text' | 'embedding';
     maxOutputTokens?: number;
   }): Promise<GatewayDispatchPlan>;
-  settleDispatch(input: {
-    identity: GatewayDispatchIdentity;
-    dispatchId: string;
-    attemptId: string;
-    freezeId: string;
-    channelId: string;
-    credentialVersion: string;
-    pricingVersionId: string;
-    providerRequestId?: string;
-    status: GatewayAttemptStatus | 'failed_pre_send';
-    finishReason?: string;
-    errorCode?: string;
-    usage: GatewayNormalizedUsage;
-    rawUsage: Record<string, unknown>;
-  }): Promise<{
+  settleDispatch(input: GatewayDispatchSettlementInput): Promise<{
+    settlementStatus: GatewaySettlementStatus;
+    receiptId?: string;
+  }>;
+  resolveProjectEvidenceEmbeddingPlan?(
+    input: GatewayProjectEmbeddingPlanInput,
+  ): Promise<GatewayDispatchPlan>;
+  settleProjectEvidenceEmbedding?(
+    input: GatewayDispatchSettlementInput,
+  ): Promise<{
     settlementStatus: GatewaySettlementStatus;
     receiptId?: string;
   }>;

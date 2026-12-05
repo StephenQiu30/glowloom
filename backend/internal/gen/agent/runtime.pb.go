@@ -3876,13 +3876,16 @@ func (x *ResolveDispatchPlanRequest) GetMaxOutputTokens() int64 {
 }
 
 type ResolveDispatchPlanResponse struct {
-	state          protoimpl.MessageState     `protogen:"open.v1"`
-	ModelReleaseId string                     `protobuf:"bytes,1,opt,name=model_release_id,json=modelReleaseId,proto3" json:"model_release_id,omitempty"`
-	FreezeId       string                     `protobuf:"bytes,2,opt,name=freeze_id,json=freezeId,proto3" json:"freeze_id,omitempty"`
-	Candidates     []*GatewayCandidateChannel `protobuf:"bytes,3,rep,name=candidates,proto3" json:"candidates,omitempty"`
-	DeadlineMs     int64                      `protobuf:"varint,4,opt,name=deadline_ms,json=deadlineMs,proto3" json:"deadline_ms,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                protoimpl.MessageState     `protogen:"open.v1"`
+	ModelReleaseId       string                     `protobuf:"bytes,1,opt,name=model_release_id,json=modelReleaseId,proto3" json:"model_release_id,omitempty"`
+	FreezeId             string                     `protobuf:"bytes,2,opt,name=freeze_id,json=freezeId,proto3" json:"freeze_id,omitempty"`
+	Candidates           []*GatewayCandidateChannel `protobuf:"bytes,3,rep,name=candidates,proto3" json:"candidates,omitempty"`
+	DeadlineMs           int64                      `protobuf:"varint,4,opt,name=deadline_ms,json=deadlineMs,proto3" json:"deadline_ms,omitempty"`
+	EmbeddingDimensions  int32                      `protobuf:"varint,5,opt,name=embedding_dimensions,json=embeddingDimensions,proto3" json:"embedding_dimensions,omitempty"`
+	MaxInputTokens       int64                      `protobuf:"varint,6,opt,name=max_input_tokens,json=maxInputTokens,proto3" json:"max_input_tokens,omitempty"`
+	EmbeddingInstruction string                     `protobuf:"bytes,7,opt,name=embedding_instruction,json=embeddingInstruction,proto3" json:"embedding_instruction,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ResolveDispatchPlanResponse) Reset() {
@@ -3943,6 +3946,348 @@ func (x *ResolveDispatchPlanResponse) GetDeadlineMs() int64 {
 	return 0
 }
 
+func (x *ResolveDispatchPlanResponse) GetEmbeddingDimensions() int32 {
+	if x != nil {
+		return x.EmbeddingDimensions
+	}
+	return 0
+}
+
+func (x *ResolveDispatchPlanResponse) GetMaxInputTokens() int64 {
+	if x != nil {
+		return x.MaxInputTokens
+	}
+	return 0
+}
+
+func (x *ResolveDispatchPlanResponse) GetEmbeddingInstruction() string {
+	if x != nil {
+		return x.EmbeddingInstruction
+	}
+	return ""
+}
+
+type ProjectEvidenceIndexContextRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Identity      *Identity              `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectEvidenceIndexContextRequest) Reset() {
+	*x = ProjectEvidenceIndexContextRequest{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectEvidenceIndexContextRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectEvidenceIndexContextRequest) ProtoMessage() {}
+
+func (x *ProjectEvidenceIndexContextRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectEvidenceIndexContextRequest.ProtoReflect.Descriptor instead.
+func (*ProjectEvidenceIndexContextRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *ProjectEvidenceIndexContextRequest) GetIdentity() *Identity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+type ProjectEvidenceIndexContextResponse struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Ready               bool                   `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
+	Generation          string                 `protobuf:"bytes,2,opt,name=generation,proto3" json:"generation,omitempty"`
+	ModelReleaseId      string                 `protobuf:"bytes,3,opt,name=model_release_id,json=modelReleaseId,proto3" json:"model_release_id,omitempty"`
+	ModelKey            string                 `protobuf:"bytes,4,opt,name=model_key,json=modelKey,proto3" json:"model_key,omitempty"`
+	Profile             string                 `protobuf:"bytes,5,opt,name=profile,proto3" json:"profile,omitempty"`
+	EmbeddingDimensions int32                  `protobuf:"varint,6,opt,name=embedding_dimensions,json=embeddingDimensions,proto3" json:"embedding_dimensions,omitempty"`
+	AgentIndexReady     bool                   `protobuf:"varint,7,opt,name=agent_index_ready,json=agentIndexReady,proto3" json:"agent_index_ready,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *ProjectEvidenceIndexContextResponse) Reset() {
+	*x = ProjectEvidenceIndexContextResponse{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectEvidenceIndexContextResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectEvidenceIndexContextResponse) ProtoMessage() {}
+
+func (x *ProjectEvidenceIndexContextResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectEvidenceIndexContextResponse.ProtoReflect.Descriptor instead.
+func (*ProjectEvidenceIndexContextResponse) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetGeneration() string {
+	if x != nil {
+		return x.Generation
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetModelReleaseId() string {
+	if x != nil {
+		return x.ModelReleaseId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetModelKey() string {
+	if x != nil {
+		return x.ModelKey
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetEmbeddingDimensions() int32 {
+	if x != nil {
+		return x.EmbeddingDimensions
+	}
+	return 0
+}
+
+func (x *ProjectEvidenceIndexContextResponse) GetAgentIndexReady() bool {
+	if x != nil {
+		return x.AgentIndexReady
+	}
+	return false
+}
+
+type ProjectEvidenceReference struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Id            string                 `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Part          int32                  `protobuf:"varint,3,opt,name=part,proto3" json:"part,omitempty"`
+	Version       string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectEvidenceReference) Reset() {
+	*x = ProjectEvidenceReference{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectEvidenceReference) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectEvidenceReference) ProtoMessage() {}
+
+func (x *ProjectEvidenceReference) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectEvidenceReference.ProtoReflect.Descriptor instead.
+func (*ProjectEvidenceReference) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *ProjectEvidenceReference) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceReference) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceReference) GetPart() int32 {
+	if x != nil {
+		return x.Part
+	}
+	return 0
+}
+
+func (x *ProjectEvidenceReference) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+// A single text input is deliberate: Go prices each source passage/query independently.
+type ProjectEvidenceEmbeddingPlanRequest struct {
+	state           protoimpl.MessageState    `protogen:"open.v1"`
+	Identity        *Identity                 `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	DispatchId      string                    `protobuf:"bytes,2,opt,name=dispatch_id,json=dispatchId,proto3" json:"dispatch_id,omitempty"`
+	IdempotencyKey  string                    `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	ModelKey        string                    `protobuf:"bytes,4,opt,name=model_key,json=modelKey,proto3" json:"model_key,omitempty"`
+	ModelReleaseId  string                    `protobuf:"bytes,5,opt,name=model_release_id,json=modelReleaseId,proto3" json:"model_release_id,omitempty"`
+	Generation      string                    `protobuf:"bytes,6,opt,name=generation,proto3" json:"generation,omitempty"`
+	Purpose         string                    `protobuf:"bytes,7,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Profile         string                    `protobuf:"bytes,8,opt,name=profile,proto3" json:"profile,omitempty"`
+	SourceReference *ProjectEvidenceReference `protobuf:"bytes,9,opt,name=source_reference,json=sourceReference,proto3" json:"source_reference,omitempty"`
+	Text            string                    `protobuf:"bytes,10,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) Reset() {
+	*x = ProjectEvidenceEmbeddingPlanRequest{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectEvidenceEmbeddingPlanRequest) ProtoMessage() {}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectEvidenceEmbeddingPlanRequest.ProtoReflect.Descriptor instead.
+func (*ProjectEvidenceEmbeddingPlanRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetIdentity() *Identity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetDispatchId() string {
+	if x != nil {
+		return x.DispatchId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetModelKey() string {
+	if x != nil {
+		return x.ModelKey
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetModelReleaseId() string {
+	if x != nil {
+		return x.ModelReleaseId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetGeneration() string {
+	if x != nil {
+		return x.Generation
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetSourceReference() *ProjectEvidenceReference {
+	if x != nil {
+		return x.SourceReference
+	}
+	return nil
+}
+
+func (x *ProjectEvidenceEmbeddingPlanRequest) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 type GatewayNormalizedUsage struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	InputTokens       int64                  `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
@@ -3958,7 +4303,7 @@ type GatewayNormalizedUsage struct {
 
 func (x *GatewayNormalizedUsage) Reset() {
 	*x = GatewayNormalizedUsage{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[54]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3970,7 +4315,7 @@ func (x *GatewayNormalizedUsage) String() string {
 func (*GatewayNormalizedUsage) ProtoMessage() {}
 
 func (x *GatewayNormalizedUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[54]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3983,7 +4328,7 @@ func (x *GatewayNormalizedUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayNormalizedUsage.ProtoReflect.Descriptor instead.
 func (*GatewayNormalizedUsage) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{54}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *GatewayNormalizedUsage) GetInputTokens() int64 {
@@ -4056,7 +4401,7 @@ type SettleDispatchRequest struct {
 
 func (x *SettleDispatchRequest) Reset() {
 	*x = SettleDispatchRequest{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[55]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4068,7 +4413,7 @@ func (x *SettleDispatchRequest) String() string {
 func (*SettleDispatchRequest) ProtoMessage() {}
 
 func (x *SettleDispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[55]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4081,7 +4426,7 @@ func (x *SettleDispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleDispatchRequest.ProtoReflect.Descriptor instead.
 func (*SettleDispatchRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{55}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *SettleDispatchRequest) GetIdentity() *Identity {
@@ -4175,6 +4520,147 @@ func (x *SettleDispatchRequest) GetRawUsageJson() []byte {
 	return nil
 }
 
+// Project settlement additionally validates the Go-owned project, actor and request origin.
+type ProjectEvidenceEmbeddingSettleRequest struct {
+	state             protoimpl.MessageState  `protogen:"open.v1"`
+	Identity          *Identity               `protobuf:"bytes,1,opt,name=identity,proto3" json:"identity,omitempty"`
+	DispatchId        string                  `protobuf:"bytes,2,opt,name=dispatch_id,json=dispatchId,proto3" json:"dispatch_id,omitempty"`
+	AttemptId         string                  `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	FreezeId          string                  `protobuf:"bytes,4,opt,name=freeze_id,json=freezeId,proto3" json:"freeze_id,omitempty"`
+	ChannelId         string                  `protobuf:"bytes,5,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	CredentialVersion string                  `protobuf:"bytes,6,opt,name=credential_version,json=credentialVersion,proto3" json:"credential_version,omitempty"`
+	PricingVersionId  string                  `protobuf:"bytes,7,opt,name=pricing_version_id,json=pricingVersionId,proto3" json:"pricing_version_id,omitempty"`
+	ProviderRequestId string                  `protobuf:"bytes,8,opt,name=provider_request_id,json=providerRequestId,proto3" json:"provider_request_id,omitempty"`
+	Status            string                  `protobuf:"bytes,9,opt,name=status,proto3" json:"status,omitempty"`
+	FinishReason      string                  `protobuf:"bytes,10,opt,name=finish_reason,json=finishReason,proto3" json:"finish_reason,omitempty"`
+	ErrorCode         string                  `protobuf:"bytes,11,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	Usage             *GatewayNormalizedUsage `protobuf:"bytes,12,opt,name=usage,proto3" json:"usage,omitempty"`
+	RawUsageJson      []byte                  `protobuf:"bytes,13,opt,name=raw_usage_json,json=rawUsageJson,proto3" json:"raw_usage_json,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) Reset() {
+	*x = ProjectEvidenceEmbeddingSettleRequest{}
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectEvidenceEmbeddingSettleRequest) ProtoMessage() {}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectEvidenceEmbeddingSettleRequest.ProtoReflect.Descriptor instead.
+func (*ProjectEvidenceEmbeddingSettleRequest) Descriptor() ([]byte, []int) {
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetIdentity() *Identity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetDispatchId() string {
+	if x != nil {
+		return x.DispatchId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetFreezeId() string {
+	if x != nil {
+		return x.FreezeId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetCredentialVersion() string {
+	if x != nil {
+		return x.CredentialVersion
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetPricingVersionId() string {
+	if x != nil {
+		return x.PricingVersionId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetProviderRequestId() string {
+	if x != nil {
+		return x.ProviderRequestId
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetFinishReason() string {
+	if x != nil {
+		return x.FinishReason
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetUsage() *GatewayNormalizedUsage {
+	if x != nil {
+		return x.Usage
+	}
+	return nil
+}
+
+func (x *ProjectEvidenceEmbeddingSettleRequest) GetRawUsageJson() []byte {
+	if x != nil {
+		return x.RawUsageJson
+	}
+	return nil
+}
+
 type SettleDispatchResponse struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	SettlementStatus string                 `protobuf:"bytes,1,opt,name=settlement_status,json=settlementStatus,proto3" json:"settlement_status,omitempty"`
@@ -4185,7 +4671,7 @@ type SettleDispatchResponse struct {
 
 func (x *SettleDispatchResponse) Reset() {
 	*x = SettleDispatchResponse{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[56]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4197,7 +4683,7 @@ func (x *SettleDispatchResponse) String() string {
 func (*SettleDispatchResponse) ProtoMessage() {}
 
 func (x *SettleDispatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[56]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4210,7 +4696,7 @@ func (x *SettleDispatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleDispatchResponse.ProtoReflect.Descriptor instead.
 func (*SettleDispatchResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{56}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SettleDispatchResponse) GetSettlementStatus() string {
@@ -4238,7 +4724,7 @@ type GatewayToolDefinition struct {
 
 func (x *GatewayToolDefinition) Reset() {
 	*x = GatewayToolDefinition{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[57]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4250,7 +4736,7 @@ func (x *GatewayToolDefinition) String() string {
 func (*GatewayToolDefinition) ProtoMessage() {}
 
 func (x *GatewayToolDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[57]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4263,7 +4749,7 @@ func (x *GatewayToolDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayToolDefinition.ProtoReflect.Descriptor instead.
 func (*GatewayToolDefinition) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{57}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *GatewayToolDefinition) GetName() string {
@@ -4298,7 +4784,7 @@ type GatewayToolCall struct {
 
 func (x *GatewayToolCall) Reset() {
 	*x = GatewayToolCall{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[58]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4310,7 +4796,7 @@ func (x *GatewayToolCall) String() string {
 func (*GatewayToolCall) ProtoMessage() {}
 
 func (x *GatewayToolCall) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[58]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4323,7 +4809,7 @@ func (x *GatewayToolCall) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayToolCall.ProtoReflect.Descriptor instead.
 func (*GatewayToolCall) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{58}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *GatewayToolCall) GetToolCallId() string {
@@ -4373,7 +4859,7 @@ type GatewayTextRequest struct {
 
 func (x *GatewayTextRequest) Reset() {
 	*x = GatewayTextRequest{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[59]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4385,7 +4871,7 @@ func (x *GatewayTextRequest) String() string {
 func (*GatewayTextRequest) ProtoMessage() {}
 
 func (x *GatewayTextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[59]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4884,7 @@ func (x *GatewayTextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayTextRequest.ProtoReflect.Descriptor instead.
 func (*GatewayTextRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{59}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GatewayTextRequest) GetIdentity() *Identity {
@@ -4538,7 +5024,7 @@ type GatewayTextResponse struct {
 
 func (x *GatewayTextResponse) Reset() {
 	*x = GatewayTextResponse{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[60]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4550,7 +5036,7 @@ func (x *GatewayTextResponse) String() string {
 func (*GatewayTextResponse) ProtoMessage() {}
 
 func (x *GatewayTextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[60]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4563,7 +5049,7 @@ func (x *GatewayTextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayTextResponse.ProtoReflect.Descriptor instead.
 func (*GatewayTextResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{60}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *GatewayTextResponse) GetDispatchId() string {
@@ -4657,7 +5143,7 @@ type GatewayStreamFrame struct {
 
 func (x *GatewayStreamFrame) Reset() {
 	*x = GatewayStreamFrame{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[61]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4669,7 +5155,7 @@ func (x *GatewayStreamFrame) String() string {
 func (*GatewayStreamFrame) ProtoMessage() {}
 
 func (x *GatewayStreamFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[61]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4682,7 +5168,7 @@ func (x *GatewayStreamFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayStreamFrame.ProtoReflect.Descriptor instead.
 func (*GatewayStreamFrame) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{61}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *GatewayStreamFrame) GetDispatchId() string {
@@ -4793,7 +5279,7 @@ type GatewayEmbeddingRequest struct {
 
 func (x *GatewayEmbeddingRequest) Reset() {
 	*x = GatewayEmbeddingRequest{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[62]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4805,7 +5291,7 @@ func (x *GatewayEmbeddingRequest) String() string {
 func (*GatewayEmbeddingRequest) ProtoMessage() {}
 
 func (x *GatewayEmbeddingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[62]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4818,7 +5304,7 @@ func (x *GatewayEmbeddingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayEmbeddingRequest.ProtoReflect.Descriptor instead.
 func (*GatewayEmbeddingRequest) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{62}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *GatewayEmbeddingRequest) GetIdentity() *Identity {
@@ -4893,7 +5379,7 @@ type GatewayEmbeddingVector struct {
 
 func (x *GatewayEmbeddingVector) Reset() {
 	*x = GatewayEmbeddingVector{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[63]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4905,7 +5391,7 @@ func (x *GatewayEmbeddingVector) String() string {
 func (*GatewayEmbeddingVector) ProtoMessage() {}
 
 func (x *GatewayEmbeddingVector) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[63]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4918,7 +5404,7 @@ func (x *GatewayEmbeddingVector) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayEmbeddingVector.ProtoReflect.Descriptor instead.
 func (*GatewayEmbeddingVector) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{63}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GatewayEmbeddingVector) GetValues() []float64 {
@@ -4942,7 +5428,7 @@ type GatewayEmbeddingResponse struct {
 
 func (x *GatewayEmbeddingResponse) Reset() {
 	*x = GatewayEmbeddingResponse{}
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[64]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4954,7 +5440,7 @@ func (x *GatewayEmbeddingResponse) String() string {
 func (*GatewayEmbeddingResponse) ProtoMessage() {}
 
 func (x *GatewayEmbeddingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_glowloom_agent_runtime_proto_msgTypes[64]
+	mi := &file_glowloom_agent_runtime_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4967,7 +5453,7 @@ func (x *GatewayEmbeddingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayEmbeddingResponse.ProtoReflect.Descriptor instead.
 func (*GatewayEmbeddingResponse) Descriptor() ([]byte, []int) {
-	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{64}
+	return file_glowloom_agent_runtime_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *GatewayEmbeddingResponse) GetDispatchId() string {
@@ -5377,7 +5863,7 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"capability\x18\a \x01(\tR\n" +
 	"capability\x12\x15\n" +
 	"\x06run_id\x18\b \x01(\tR\x05runId\x12*\n" +
-	"\x11max_output_tokens\x18\t \x01(\x03R\x0fmaxOutputTokens\"\xce\x01\n" +
+	"\x11max_output_tokens\x18\t \x01(\x03R\x0fmaxOutputTokens\"\xe0\x02\n" +
 	"\x1bResolveDispatchPlanResponse\x12(\n" +
 	"\x10model_release_id\x18\x01 \x01(\tR\x0emodelReleaseId\x12\x1b\n" +
 	"\tfreeze_id\x18\x02 \x01(\tR\bfreezeId\x12G\n" +
@@ -5385,7 +5871,42 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"candidates\x18\x03 \x03(\v2'.glowloom.agent.GatewayCandidateChannelR\n" +
 	"candidates\x12\x1f\n" +
 	"\vdeadline_ms\x18\x04 \x01(\x03R\n" +
-	"deadlineMs\"\xa4\x02\n" +
+	"deadlineMs\x121\n" +
+	"\x14embedding_dimensions\x18\x05 \x01(\x05R\x13embeddingDimensions\x12(\n" +
+	"\x10max_input_tokens\x18\x06 \x01(\x03R\x0emaxInputTokens\x123\n" +
+	"\x15embedding_instruction\x18\a \x01(\tR\x14embeddingInstruction\"Z\n" +
+	"\"ProjectEvidenceIndexContextRequest\x124\n" +
+	"\bidentity\x18\x01 \x01(\v2\x18.glowloom.agent.IdentityR\bidentity\"\x9b\x02\n" +
+	"#ProjectEvidenceIndexContextResponse\x12\x14\n" +
+	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x02 \x01(\tR\n" +
+	"generation\x12(\n" +
+	"\x10model_release_id\x18\x03 \x01(\tR\x0emodelReleaseId\x12\x1b\n" +
+	"\tmodel_key\x18\x04 \x01(\tR\bmodelKey\x12\x18\n" +
+	"\aprofile\x18\x05 \x01(\tR\aprofile\x121\n" +
+	"\x14embedding_dimensions\x18\x06 \x01(\x05R\x13embeddingDimensions\x12*\n" +
+	"\x11agent_index_ready\x18\a \x01(\bR\x0fagentIndexReady\"l\n" +
+	"\x18ProjectEvidenceReference\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x0e\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x12\n" +
+	"\x04part\x18\x03 \x01(\x05R\x04part\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\"\xa9\x03\n" +
+	"#ProjectEvidenceEmbeddingPlanRequest\x124\n" +
+	"\bidentity\x18\x01 \x01(\v2\x18.glowloom.agent.IdentityR\bidentity\x12\x1f\n" +
+	"\vdispatch_id\x18\x02 \x01(\tR\n" +
+	"dispatchId\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\x12\x1b\n" +
+	"\tmodel_key\x18\x04 \x01(\tR\bmodelKey\x12(\n" +
+	"\x10model_release_id\x18\x05 \x01(\tR\x0emodelReleaseId\x12\x1e\n" +
+	"\n" +
+	"generation\x18\x06 \x01(\tR\n" +
+	"generation\x12\x18\n" +
+	"\apurpose\x18\a \x01(\tR\apurpose\x12\x18\n" +
+	"\aprofile\x18\b \x01(\tR\aprofile\x12S\n" +
+	"\x10source_reference\x18\t \x01(\v2(.glowloom.agent.ProjectEvidenceReferenceR\x0fsourceReference\x12\x12\n" +
+	"\x04text\x18\n" +
+	" \x01(\tR\x04text\"\xa4\x02\n" +
 	"\x16GatewayNormalizedUsage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x03R\vinputTokens\x12.\n" +
 	"\x13cached_input_tokens\x18\x02 \x01(\x03R\x11cachedInputTokens\x12,\n" +
@@ -5395,6 +5916,25 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\ftotal_tokens\x18\x06 \x01(\x03R\vtotalTokens\x12\x16\n" +
 	"\x06source\x18\a \x01(\tR\x06source\"\x96\x04\n" +
 	"\x15SettleDispatchRequest\x124\n" +
+	"\bidentity\x18\x01 \x01(\v2\x18.glowloom.agent.IdentityR\bidentity\x12\x1f\n" +
+	"\vdispatch_id\x18\x02 \x01(\tR\n" +
+	"dispatchId\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12\x1b\n" +
+	"\tfreeze_id\x18\x04 \x01(\tR\bfreezeId\x12\x1d\n" +
+	"\n" +
+	"channel_id\x18\x05 \x01(\tR\tchannelId\x12-\n" +
+	"\x12credential_version\x18\x06 \x01(\tR\x11credentialVersion\x12,\n" +
+	"\x12pricing_version_id\x18\a \x01(\tR\x10pricingVersionId\x12.\n" +
+	"\x13provider_request_id\x18\b \x01(\tR\x11providerRequestId\x12\x16\n" +
+	"\x06status\x18\t \x01(\tR\x06status\x12#\n" +
+	"\rfinish_reason\x18\n" +
+	" \x01(\tR\ffinishReason\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\v \x01(\tR\terrorCode\x12<\n" +
+	"\x05usage\x18\f \x01(\v2&.glowloom.agent.GatewayNormalizedUsageR\x05usage\x12$\n" +
+	"\x0eraw_usage_json\x18\r \x01(\fR\frawUsageJson\"\xa6\x04\n" +
+	"%ProjectEvidenceEmbeddingSettleRequest\x124\n" +
 	"\bidentity\x18\x01 \x01(\v2\x18.glowloom.agent.IdentityR\bidentity\x12\x1f\n" +
 	"\vdispatch_id\x18\x02 \x01(\tR\n" +
 	"dispatchId\x12\x1d\n" +
@@ -5532,7 +6072,7 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"GetMessage\x12!.glowloom.agent.GetMessageRequest\x1a&.glowloom.agent.MessagePayloadResponse\x12^\n" +
 	"\rApplyDecision\x12$.glowloom.agent.ApplyDecisionRequest\x1a'.glowloom.agent.DecisionPayloadResponse\x12Z\n" +
 	"\x0fStreamRunEvents\x12&.glowloom.agent.StreamRunEventsRequest\x1a\x1d.glowloom.agent.RunEventFrame0\x01\x12L\n" +
-	"\vCheckHealth\x12\x1d.glowloom.agent.HealthRequest\x1a\x1e.glowloom.agent.HealthResponse2\xdc\v\n" +
+	"\vCheckHealth\x12\x1d.glowloom.agent.HealthRequest\x1a\x1e.glowloom.agent.HealthResponse2\xf3\x0e\n" +
 	"\rAgentBusiness\x12Y\n" +
 	"\fAuthorizeRun\x12#.glowloom.agent.AuthorizeRunRequest\x1a$.glowloom.agent.AuthorizeRunResponse\x12\\\n" +
 	"\rReserveBudget\x12$.glowloom.agent.ReserveBudgetRequest\x1a%.glowloom.agent.ReserveBudgetResponse\x12V\n" +
@@ -5547,7 +6087,10 @@ const file_glowloom_agent_runtime_proto_rawDesc = "" +
 	"\x11ListProjectSkills\x12(.glowloom.agent.ListProjectSkillsRequest\x1a).glowloom.agent.ListProjectSkillsResponse\x12b\n" +
 	"\x0fLoadSkillBundle\x12&.glowloom.agent.LoadSkillBundleRequest\x1a'.glowloom.agent.LoadSkillBundleResponse\x12n\n" +
 	"\x13ResolveDispatchPlan\x12*.glowloom.agent.ResolveDispatchPlanRequest\x1a+.glowloom.agent.ResolveDispatchPlanResponse\x12_\n" +
-	"\x0eSettleDispatch\x12%.glowloom.agent.SettleDispatchRequest\x1a&.glowloom.agent.SettleDispatchResponse\x12L\n" +
+	"\x0eSettleDispatch\x12%.glowloom.agent.SettleDispatchRequest\x1a&.glowloom.agent.SettleDispatchResponse\x12\x89\x01\n" +
+	"\x1eGetProjectEvidenceIndexContext\x122.glowloom.agent.ProjectEvidenceIndexContextRequest\x1a3.glowloom.agent.ProjectEvidenceIndexContextResponse\x12\x87\x01\n" +
+	"#ResolveProjectEvidenceEmbeddingPlan\x123.glowloom.agent.ProjectEvidenceEmbeddingPlanRequest\x1a+.glowloom.agent.ResolveDispatchPlanResponse\x12\x7f\n" +
+	"\x1eSettleProjectEvidenceEmbedding\x125.glowloom.agent.ProjectEvidenceEmbeddingSettleRequest\x1a&.glowloom.agent.SettleDispatchResponse\x12L\n" +
 	"\vCheckHealth\x12\x1d.glowloom.agent.HealthRequest\x1a\x1e.glowloom.agent.HealthResponse2\x9b\x03\n" +
 	"\x10AiRuntimeGateway\x12n\n" +
 	"\x13EstimateVideoTokens\x12*.glowloom.agent.EstimateVideoTokensRequest\x1a+.glowloom.agent.EstimateVideoTokensResponse\x12W\n" +
@@ -5568,76 +6111,81 @@ func file_glowloom_agent_runtime_proto_rawDescGZIP() []byte {
 	return file_glowloom_agent_runtime_proto_rawDescData
 }
 
-var file_glowloom_agent_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 68)
+var file_glowloom_agent_runtime_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
 var file_glowloom_agent_runtime_proto_goTypes = []any{
-	(*Identity)(nil),                    // 0: glowloom.agent.Identity
-	(*CreateSessionRequest)(nil),        // 1: glowloom.agent.CreateSessionRequest
-	(*ListSessionsRequest)(nil),         // 2: glowloom.agent.ListSessionsRequest
-	(*GetSessionRequest)(nil),           // 3: glowloom.agent.GetSessionRequest
-	(*UpdateSessionRequest)(nil),        // 4: glowloom.agent.UpdateSessionRequest
-	(*ListBuiltinSkillsRequest)(nil),    // 5: glowloom.agent.ListBuiltinSkillsRequest
-	(*BuiltinSkill)(nil),                // 6: glowloom.agent.BuiltinSkill
-	(*ListBuiltinSkillsResponse)(nil),   // 7: glowloom.agent.ListBuiltinSkillsResponse
-	(*StartRunRequest)(nil),             // 8: glowloom.agent.StartRunRequest
-	(*ListRunsRequest)(nil),             // 9: glowloom.agent.ListRunsRequest
-	(*GetRunRequest)(nil),               // 10: glowloom.agent.GetRunRequest
-	(*GetCurrentSubmissionRequest)(nil), // 11: glowloom.agent.GetCurrentSubmissionRequest
-	(*GetSubmissionRequest)(nil),        // 12: glowloom.agent.GetSubmissionRequest
-	(*ListMessagesRequest)(nil),         // 13: glowloom.agent.ListMessagesRequest
-	(*GetMessageRequest)(nil),           // 14: glowloom.agent.GetMessageRequest
-	(*ApplyDecisionRequest)(nil),        // 15: glowloom.agent.ApplyDecisionRequest
-	(*StreamRunEventsRequest)(nil),      // 16: glowloom.agent.StreamRunEventsRequest
-	(*RunEventFrame)(nil),               // 17: glowloom.agent.RunEventFrame
-	(*SessionPayloadResponse)(nil),      // 18: glowloom.agent.SessionPayloadResponse
-	(*RunPayloadResponse)(nil),          // 19: glowloom.agent.RunPayloadResponse
-	(*MessagePayloadResponse)(nil),      // 20: glowloom.agent.MessagePayloadResponse
-	(*DecisionPayloadResponse)(nil),     // 21: glowloom.agent.DecisionPayloadResponse
-	(*AuthorizeRunRequest)(nil),         // 22: glowloom.agent.AuthorizeRunRequest
-	(*AuthorizeRunResponse)(nil),        // 23: glowloom.agent.AuthorizeRunResponse
-	(*ReserveBudgetRequest)(nil),        // 24: glowloom.agent.ReserveBudgetRequest
-	(*ReserveBudgetResponse)(nil),       // 25: glowloom.agent.ReserveBudgetResponse
-	(*ReportUsageRequest)(nil),          // 26: glowloom.agent.ReportUsageRequest
-	(*ReportUsageResponse)(nil),         // 27: glowloom.agent.ReportUsageResponse
-	(*GetProjectDigestRequest)(nil),     // 28: glowloom.agent.GetProjectDigestRequest
-	(*GetProjectDigestResponse)(nil),    // 29: glowloom.agent.GetProjectDigestResponse
-	(*RecordApprovalAuditRequest)(nil),  // 30: glowloom.agent.RecordApprovalAuditRequest
-	(*RecordApprovalAuditResponse)(nil), // 31: glowloom.agent.RecordApprovalAuditResponse
-	(*GetRunDecisionsRequest)(nil),      // 32: glowloom.agent.GetRunDecisionsRequest
-	(*CurrentDecision)(nil),             // 33: glowloom.agent.CurrentDecision
-	(*GetRunDecisionsResponse)(nil),     // 34: glowloom.agent.GetRunDecisionsResponse
-	(*IssueExecutionGrantRequest)(nil),  // 35: glowloom.agent.IssueExecutionGrantRequest
-	(*MarkRunQuiescedRequest)(nil),      // 36: glowloom.agent.MarkRunQuiescedRequest
-	(*ExecutionGrantResponse)(nil),      // 37: glowloom.agent.ExecutionGrantResponse
-	(*BusinessCallMetadata)(nil),        // 38: glowloom.agent.BusinessCallMetadata
-	(*ExecuteBusinessToolRequest)(nil),  // 39: glowloom.agent.ExecuteBusinessToolRequest
-	(*GetCallReceiptRequest)(nil),       // 40: glowloom.agent.GetCallReceiptRequest
-	(*CallReceiptResponse)(nil),         // 41: glowloom.agent.CallReceiptResponse
-	(*ListProjectSkillsRequest)(nil),    // 42: glowloom.agent.ListProjectSkillsRequest
-	(*ProjectSkillEntry)(nil),           // 43: glowloom.agent.ProjectSkillEntry
-	(*ListProjectSkillsResponse)(nil),   // 44: glowloom.agent.ListProjectSkillsResponse
-	(*LoadSkillBundleRequest)(nil),      // 45: glowloom.agent.LoadSkillBundleRequest
-	(*LoadSkillBundleResponse)(nil),     // 46: glowloom.agent.LoadSkillBundleResponse
-	(*HealthRequest)(nil),               // 47: glowloom.agent.HealthRequest
-	(*HealthResponse)(nil),              // 48: glowloom.agent.HealthResponse
-	(*EstimateVideoTokensRequest)(nil),  // 49: glowloom.agent.EstimateVideoTokensRequest
-	(*EstimateVideoTokensResponse)(nil), // 50: glowloom.agent.EstimateVideoTokensResponse
-	(*GatewayCandidateChannel)(nil),     // 51: glowloom.agent.GatewayCandidateChannel
-	(*ResolveDispatchPlanRequest)(nil),  // 52: glowloom.agent.ResolveDispatchPlanRequest
-	(*ResolveDispatchPlanResponse)(nil), // 53: glowloom.agent.ResolveDispatchPlanResponse
-	(*GatewayNormalizedUsage)(nil),      // 54: glowloom.agent.GatewayNormalizedUsage
-	(*SettleDispatchRequest)(nil),       // 55: glowloom.agent.SettleDispatchRequest
-	(*SettleDispatchResponse)(nil),      // 56: glowloom.agent.SettleDispatchResponse
-	(*GatewayToolDefinition)(nil),       // 57: glowloom.agent.GatewayToolDefinition
-	(*GatewayToolCall)(nil),             // 58: glowloom.agent.GatewayToolCall
-	(*GatewayTextRequest)(nil),          // 59: glowloom.agent.GatewayTextRequest
-	(*GatewayTextResponse)(nil),         // 60: glowloom.agent.GatewayTextResponse
-	(*GatewayStreamFrame)(nil),          // 61: glowloom.agent.GatewayStreamFrame
-	(*GatewayEmbeddingRequest)(nil),     // 62: glowloom.agent.GatewayEmbeddingRequest
-	(*GatewayEmbeddingVector)(nil),      // 63: glowloom.agent.GatewayEmbeddingVector
-	(*GatewayEmbeddingResponse)(nil),    // 64: glowloom.agent.GatewayEmbeddingResponse
-	nil,                                 // 65: glowloom.agent.ProjectSkillEntry.ResourcesEntry
-	nil,                                 // 66: glowloom.agent.LoadSkillBundleResponse.ResourcesEntry
-	nil,                                 // 67: glowloom.agent.GatewayCandidateChannel.ExtraHeadersEntry
+	(*Identity)(nil),                              // 0: glowloom.agent.Identity
+	(*CreateSessionRequest)(nil),                  // 1: glowloom.agent.CreateSessionRequest
+	(*ListSessionsRequest)(nil),                   // 2: glowloom.agent.ListSessionsRequest
+	(*GetSessionRequest)(nil),                     // 3: glowloom.agent.GetSessionRequest
+	(*UpdateSessionRequest)(nil),                  // 4: glowloom.agent.UpdateSessionRequest
+	(*ListBuiltinSkillsRequest)(nil),              // 5: glowloom.agent.ListBuiltinSkillsRequest
+	(*BuiltinSkill)(nil),                          // 6: glowloom.agent.BuiltinSkill
+	(*ListBuiltinSkillsResponse)(nil),             // 7: glowloom.agent.ListBuiltinSkillsResponse
+	(*StartRunRequest)(nil),                       // 8: glowloom.agent.StartRunRequest
+	(*ListRunsRequest)(nil),                       // 9: glowloom.agent.ListRunsRequest
+	(*GetRunRequest)(nil),                         // 10: glowloom.agent.GetRunRequest
+	(*GetCurrentSubmissionRequest)(nil),           // 11: glowloom.agent.GetCurrentSubmissionRequest
+	(*GetSubmissionRequest)(nil),                  // 12: glowloom.agent.GetSubmissionRequest
+	(*ListMessagesRequest)(nil),                   // 13: glowloom.agent.ListMessagesRequest
+	(*GetMessageRequest)(nil),                     // 14: glowloom.agent.GetMessageRequest
+	(*ApplyDecisionRequest)(nil),                  // 15: glowloom.agent.ApplyDecisionRequest
+	(*StreamRunEventsRequest)(nil),                // 16: glowloom.agent.StreamRunEventsRequest
+	(*RunEventFrame)(nil),                         // 17: glowloom.agent.RunEventFrame
+	(*SessionPayloadResponse)(nil),                // 18: glowloom.agent.SessionPayloadResponse
+	(*RunPayloadResponse)(nil),                    // 19: glowloom.agent.RunPayloadResponse
+	(*MessagePayloadResponse)(nil),                // 20: glowloom.agent.MessagePayloadResponse
+	(*DecisionPayloadResponse)(nil),               // 21: glowloom.agent.DecisionPayloadResponse
+	(*AuthorizeRunRequest)(nil),                   // 22: glowloom.agent.AuthorizeRunRequest
+	(*AuthorizeRunResponse)(nil),                  // 23: glowloom.agent.AuthorizeRunResponse
+	(*ReserveBudgetRequest)(nil),                  // 24: glowloom.agent.ReserveBudgetRequest
+	(*ReserveBudgetResponse)(nil),                 // 25: glowloom.agent.ReserveBudgetResponse
+	(*ReportUsageRequest)(nil),                    // 26: glowloom.agent.ReportUsageRequest
+	(*ReportUsageResponse)(nil),                   // 27: glowloom.agent.ReportUsageResponse
+	(*GetProjectDigestRequest)(nil),               // 28: glowloom.agent.GetProjectDigestRequest
+	(*GetProjectDigestResponse)(nil),              // 29: glowloom.agent.GetProjectDigestResponse
+	(*RecordApprovalAuditRequest)(nil),            // 30: glowloom.agent.RecordApprovalAuditRequest
+	(*RecordApprovalAuditResponse)(nil),           // 31: glowloom.agent.RecordApprovalAuditResponse
+	(*GetRunDecisionsRequest)(nil),                // 32: glowloom.agent.GetRunDecisionsRequest
+	(*CurrentDecision)(nil),                       // 33: glowloom.agent.CurrentDecision
+	(*GetRunDecisionsResponse)(nil),               // 34: glowloom.agent.GetRunDecisionsResponse
+	(*IssueExecutionGrantRequest)(nil),            // 35: glowloom.agent.IssueExecutionGrantRequest
+	(*MarkRunQuiescedRequest)(nil),                // 36: glowloom.agent.MarkRunQuiescedRequest
+	(*ExecutionGrantResponse)(nil),                // 37: glowloom.agent.ExecutionGrantResponse
+	(*BusinessCallMetadata)(nil),                  // 38: glowloom.agent.BusinessCallMetadata
+	(*ExecuteBusinessToolRequest)(nil),            // 39: glowloom.agent.ExecuteBusinessToolRequest
+	(*GetCallReceiptRequest)(nil),                 // 40: glowloom.agent.GetCallReceiptRequest
+	(*CallReceiptResponse)(nil),                   // 41: glowloom.agent.CallReceiptResponse
+	(*ListProjectSkillsRequest)(nil),              // 42: glowloom.agent.ListProjectSkillsRequest
+	(*ProjectSkillEntry)(nil),                     // 43: glowloom.agent.ProjectSkillEntry
+	(*ListProjectSkillsResponse)(nil),             // 44: glowloom.agent.ListProjectSkillsResponse
+	(*LoadSkillBundleRequest)(nil),                // 45: glowloom.agent.LoadSkillBundleRequest
+	(*LoadSkillBundleResponse)(nil),               // 46: glowloom.agent.LoadSkillBundleResponse
+	(*HealthRequest)(nil),                         // 47: glowloom.agent.HealthRequest
+	(*HealthResponse)(nil),                        // 48: glowloom.agent.HealthResponse
+	(*EstimateVideoTokensRequest)(nil),            // 49: glowloom.agent.EstimateVideoTokensRequest
+	(*EstimateVideoTokensResponse)(nil),           // 50: glowloom.agent.EstimateVideoTokensResponse
+	(*GatewayCandidateChannel)(nil),               // 51: glowloom.agent.GatewayCandidateChannel
+	(*ResolveDispatchPlanRequest)(nil),            // 52: glowloom.agent.ResolveDispatchPlanRequest
+	(*ResolveDispatchPlanResponse)(nil),           // 53: glowloom.agent.ResolveDispatchPlanResponse
+	(*ProjectEvidenceIndexContextRequest)(nil),    // 54: glowloom.agent.ProjectEvidenceIndexContextRequest
+	(*ProjectEvidenceIndexContextResponse)(nil),   // 55: glowloom.agent.ProjectEvidenceIndexContextResponse
+	(*ProjectEvidenceReference)(nil),              // 56: glowloom.agent.ProjectEvidenceReference
+	(*ProjectEvidenceEmbeddingPlanRequest)(nil),   // 57: glowloom.agent.ProjectEvidenceEmbeddingPlanRequest
+	(*GatewayNormalizedUsage)(nil),                // 58: glowloom.agent.GatewayNormalizedUsage
+	(*SettleDispatchRequest)(nil),                 // 59: glowloom.agent.SettleDispatchRequest
+	(*ProjectEvidenceEmbeddingSettleRequest)(nil), // 60: glowloom.agent.ProjectEvidenceEmbeddingSettleRequest
+	(*SettleDispatchResponse)(nil),                // 61: glowloom.agent.SettleDispatchResponse
+	(*GatewayToolDefinition)(nil),                 // 62: glowloom.agent.GatewayToolDefinition
+	(*GatewayToolCall)(nil),                       // 63: glowloom.agent.GatewayToolCall
+	(*GatewayTextRequest)(nil),                    // 64: glowloom.agent.GatewayTextRequest
+	(*GatewayTextResponse)(nil),                   // 65: glowloom.agent.GatewayTextResponse
+	(*GatewayStreamFrame)(nil),                    // 66: glowloom.agent.GatewayStreamFrame
+	(*GatewayEmbeddingRequest)(nil),               // 67: glowloom.agent.GatewayEmbeddingRequest
+	(*GatewayEmbeddingVector)(nil),                // 68: glowloom.agent.GatewayEmbeddingVector
+	(*GatewayEmbeddingResponse)(nil),              // 69: glowloom.agent.GatewayEmbeddingResponse
+	nil,                                           // 70: glowloom.agent.ProjectSkillEntry.ResourcesEntry
+	nil,                                           // 71: glowloom.agent.LoadSkillBundleResponse.ResourcesEntry
+	nil,                                           // 72: glowloom.agent.GatewayCandidateChannel.ExtraHeadersEntry
 }
 var file_glowloom_agent_runtime_proto_depIdxs = []int32{
 	0,  // 0: glowloom.agent.CreateSessionRequest.identity:type_name -> glowloom.agent.Identity
@@ -5664,99 +6212,110 @@ var file_glowloom_agent_runtime_proto_depIdxs = []int32{
 	38, // 21: glowloom.agent.ExecuteBusinessToolRequest.call:type_name -> glowloom.agent.BusinessCallMetadata
 	38, // 22: glowloom.agent.CallReceiptResponse.call:type_name -> glowloom.agent.BusinessCallMetadata
 	0,  // 23: glowloom.agent.ListProjectSkillsRequest.identity:type_name -> glowloom.agent.Identity
-	65, // 24: glowloom.agent.ProjectSkillEntry.resources:type_name -> glowloom.agent.ProjectSkillEntry.ResourcesEntry
+	70, // 24: glowloom.agent.ProjectSkillEntry.resources:type_name -> glowloom.agent.ProjectSkillEntry.ResourcesEntry
 	43, // 25: glowloom.agent.ListProjectSkillsResponse.skills:type_name -> glowloom.agent.ProjectSkillEntry
 	0,  // 26: glowloom.agent.LoadSkillBundleRequest.identity:type_name -> glowloom.agent.Identity
-	66, // 27: glowloom.agent.LoadSkillBundleResponse.resources:type_name -> glowloom.agent.LoadSkillBundleResponse.ResourcesEntry
-	67, // 28: glowloom.agent.GatewayCandidateChannel.extra_headers:type_name -> glowloom.agent.GatewayCandidateChannel.ExtraHeadersEntry
+	71, // 27: glowloom.agent.LoadSkillBundleResponse.resources:type_name -> glowloom.agent.LoadSkillBundleResponse.ResourcesEntry
+	72, // 28: glowloom.agent.GatewayCandidateChannel.extra_headers:type_name -> glowloom.agent.GatewayCandidateChannel.ExtraHeadersEntry
 	0,  // 29: glowloom.agent.ResolveDispatchPlanRequest.identity:type_name -> glowloom.agent.Identity
 	51, // 30: glowloom.agent.ResolveDispatchPlanResponse.candidates:type_name -> glowloom.agent.GatewayCandidateChannel
-	0,  // 31: glowloom.agent.SettleDispatchRequest.identity:type_name -> glowloom.agent.Identity
-	54, // 32: glowloom.agent.SettleDispatchRequest.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
-	0,  // 33: glowloom.agent.GatewayTextRequest.identity:type_name -> glowloom.agent.Identity
-	57, // 34: glowloom.agent.GatewayTextRequest.tools:type_name -> glowloom.agent.GatewayToolDefinition
-	51, // 35: glowloom.agent.GatewayTextRequest.candidates:type_name -> glowloom.agent.GatewayCandidateChannel
-	58, // 36: glowloom.agent.GatewayTextResponse.tool_calls:type_name -> glowloom.agent.GatewayToolCall
-	54, // 37: glowloom.agent.GatewayTextResponse.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
-	58, // 38: glowloom.agent.GatewayStreamFrame.tool_call:type_name -> glowloom.agent.GatewayToolCall
-	54, // 39: glowloom.agent.GatewayStreamFrame.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
-	0,  // 40: glowloom.agent.GatewayEmbeddingRequest.identity:type_name -> glowloom.agent.Identity
-	51, // 41: glowloom.agent.GatewayEmbeddingRequest.candidates:type_name -> glowloom.agent.GatewayCandidateChannel
-	63, // 42: glowloom.agent.GatewayEmbeddingResponse.embeddings:type_name -> glowloom.agent.GatewayEmbeddingVector
-	54, // 43: glowloom.agent.GatewayEmbeddingResponse.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
-	1,  // 44: glowloom.agent.AgentRuntime.CreateSession:input_type -> glowloom.agent.CreateSessionRequest
-	2,  // 45: glowloom.agent.AgentRuntime.ListSessions:input_type -> glowloom.agent.ListSessionsRequest
-	3,  // 46: glowloom.agent.AgentRuntime.GetSession:input_type -> glowloom.agent.GetSessionRequest
-	4,  // 47: glowloom.agent.AgentRuntime.UpdateSession:input_type -> glowloom.agent.UpdateSessionRequest
-	5,  // 48: glowloom.agent.AgentRuntime.ListBuiltinSkills:input_type -> glowloom.agent.ListBuiltinSkillsRequest
-	8,  // 49: glowloom.agent.AgentRuntime.StartRun:input_type -> glowloom.agent.StartRunRequest
-	9,  // 50: glowloom.agent.AgentRuntime.ListRuns:input_type -> glowloom.agent.ListRunsRequest
-	10, // 51: glowloom.agent.AgentRuntime.GetRun:input_type -> glowloom.agent.GetRunRequest
-	11, // 52: glowloom.agent.AgentRuntime.GetCurrentSubmission:input_type -> glowloom.agent.GetCurrentSubmissionRequest
-	12, // 53: glowloom.agent.AgentRuntime.GetSubmission:input_type -> glowloom.agent.GetSubmissionRequest
-	13, // 54: glowloom.agent.AgentRuntime.ListMessages:input_type -> glowloom.agent.ListMessagesRequest
-	14, // 55: glowloom.agent.AgentRuntime.GetMessage:input_type -> glowloom.agent.GetMessageRequest
-	15, // 56: glowloom.agent.AgentRuntime.ApplyDecision:input_type -> glowloom.agent.ApplyDecisionRequest
-	16, // 57: glowloom.agent.AgentRuntime.StreamRunEvents:input_type -> glowloom.agent.StreamRunEventsRequest
-	47, // 58: glowloom.agent.AgentRuntime.CheckHealth:input_type -> glowloom.agent.HealthRequest
-	22, // 59: glowloom.agent.AgentBusiness.AuthorizeRun:input_type -> glowloom.agent.AuthorizeRunRequest
-	24, // 60: glowloom.agent.AgentBusiness.ReserveBudget:input_type -> glowloom.agent.ReserveBudgetRequest
-	26, // 61: glowloom.agent.AgentBusiness.ReportUsage:input_type -> glowloom.agent.ReportUsageRequest
-	28, // 62: glowloom.agent.AgentBusiness.GetProjectDigest:input_type -> glowloom.agent.GetProjectDigestRequest
-	30, // 63: glowloom.agent.AgentBusiness.RecordApprovalAudit:input_type -> glowloom.agent.RecordApprovalAuditRequest
-	32, // 64: glowloom.agent.AgentBusiness.GetRunDecisions:input_type -> glowloom.agent.GetRunDecisionsRequest
-	35, // 65: glowloom.agent.AgentBusiness.IssueExecutionGrant:input_type -> glowloom.agent.IssueExecutionGrantRequest
-	36, // 66: glowloom.agent.AgentBusiness.MarkRunQuiesced:input_type -> glowloom.agent.MarkRunQuiescedRequest
-	39, // 67: glowloom.agent.AgentBusiness.ExecuteBusinessTool:input_type -> glowloom.agent.ExecuteBusinessToolRequest
-	40, // 68: glowloom.agent.AgentBusiness.GetCallReceipt:input_type -> glowloom.agent.GetCallReceiptRequest
-	42, // 69: glowloom.agent.AgentBusiness.ListProjectSkills:input_type -> glowloom.agent.ListProjectSkillsRequest
-	45, // 70: glowloom.agent.AgentBusiness.LoadSkillBundle:input_type -> glowloom.agent.LoadSkillBundleRequest
-	52, // 71: glowloom.agent.AgentBusiness.ResolveDispatchPlan:input_type -> glowloom.agent.ResolveDispatchPlanRequest
-	55, // 72: glowloom.agent.AgentBusiness.SettleDispatch:input_type -> glowloom.agent.SettleDispatchRequest
-	47, // 73: glowloom.agent.AgentBusiness.CheckHealth:input_type -> glowloom.agent.HealthRequest
-	49, // 74: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:input_type -> glowloom.agent.EstimateVideoTokensRequest
-	59, // 75: glowloom.agent.AiRuntimeGateway.GenerateText:input_type -> glowloom.agent.GatewayTextRequest
-	59, // 76: glowloom.agent.AiRuntimeGateway.StreamText:input_type -> glowloom.agent.GatewayTextRequest
-	62, // 77: glowloom.agent.AiRuntimeGateway.GenerateEmbedding:input_type -> glowloom.agent.GatewayEmbeddingRequest
-	18, // 78: glowloom.agent.AgentRuntime.CreateSession:output_type -> glowloom.agent.SessionPayloadResponse
-	18, // 79: glowloom.agent.AgentRuntime.ListSessions:output_type -> glowloom.agent.SessionPayloadResponse
-	18, // 80: glowloom.agent.AgentRuntime.GetSession:output_type -> glowloom.agent.SessionPayloadResponse
-	18, // 81: glowloom.agent.AgentRuntime.UpdateSession:output_type -> glowloom.agent.SessionPayloadResponse
-	7,  // 82: glowloom.agent.AgentRuntime.ListBuiltinSkills:output_type -> glowloom.agent.ListBuiltinSkillsResponse
-	19, // 83: glowloom.agent.AgentRuntime.StartRun:output_type -> glowloom.agent.RunPayloadResponse
-	19, // 84: glowloom.agent.AgentRuntime.ListRuns:output_type -> glowloom.agent.RunPayloadResponse
-	19, // 85: glowloom.agent.AgentRuntime.GetRun:output_type -> glowloom.agent.RunPayloadResponse
-	19, // 86: glowloom.agent.AgentRuntime.GetCurrentSubmission:output_type -> glowloom.agent.RunPayloadResponse
-	19, // 87: glowloom.agent.AgentRuntime.GetSubmission:output_type -> glowloom.agent.RunPayloadResponse
-	20, // 88: glowloom.agent.AgentRuntime.ListMessages:output_type -> glowloom.agent.MessagePayloadResponse
-	20, // 89: glowloom.agent.AgentRuntime.GetMessage:output_type -> glowloom.agent.MessagePayloadResponse
-	21, // 90: glowloom.agent.AgentRuntime.ApplyDecision:output_type -> glowloom.agent.DecisionPayloadResponse
-	17, // 91: glowloom.agent.AgentRuntime.StreamRunEvents:output_type -> glowloom.agent.RunEventFrame
-	48, // 92: glowloom.agent.AgentRuntime.CheckHealth:output_type -> glowloom.agent.HealthResponse
-	23, // 93: glowloom.agent.AgentBusiness.AuthorizeRun:output_type -> glowloom.agent.AuthorizeRunResponse
-	25, // 94: glowloom.agent.AgentBusiness.ReserveBudget:output_type -> glowloom.agent.ReserveBudgetResponse
-	27, // 95: glowloom.agent.AgentBusiness.ReportUsage:output_type -> glowloom.agent.ReportUsageResponse
-	29, // 96: glowloom.agent.AgentBusiness.GetProjectDigest:output_type -> glowloom.agent.GetProjectDigestResponse
-	31, // 97: glowloom.agent.AgentBusiness.RecordApprovalAudit:output_type -> glowloom.agent.RecordApprovalAuditResponse
-	34, // 98: glowloom.agent.AgentBusiness.GetRunDecisions:output_type -> glowloom.agent.GetRunDecisionsResponse
-	37, // 99: glowloom.agent.AgentBusiness.IssueExecutionGrant:output_type -> glowloom.agent.ExecutionGrantResponse
-	37, // 100: glowloom.agent.AgentBusiness.MarkRunQuiesced:output_type -> glowloom.agent.ExecutionGrantResponse
-	41, // 101: glowloom.agent.AgentBusiness.ExecuteBusinessTool:output_type -> glowloom.agent.CallReceiptResponse
-	41, // 102: glowloom.agent.AgentBusiness.GetCallReceipt:output_type -> glowloom.agent.CallReceiptResponse
-	44, // 103: glowloom.agent.AgentBusiness.ListProjectSkills:output_type -> glowloom.agent.ListProjectSkillsResponse
-	46, // 104: glowloom.agent.AgentBusiness.LoadSkillBundle:output_type -> glowloom.agent.LoadSkillBundleResponse
-	53, // 105: glowloom.agent.AgentBusiness.ResolveDispatchPlan:output_type -> glowloom.agent.ResolveDispatchPlanResponse
-	56, // 106: glowloom.agent.AgentBusiness.SettleDispatch:output_type -> glowloom.agent.SettleDispatchResponse
-	48, // 107: glowloom.agent.AgentBusiness.CheckHealth:output_type -> glowloom.agent.HealthResponse
-	50, // 108: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:output_type -> glowloom.agent.EstimateVideoTokensResponse
-	60, // 109: glowloom.agent.AiRuntimeGateway.GenerateText:output_type -> glowloom.agent.GatewayTextResponse
-	61, // 110: glowloom.agent.AiRuntimeGateway.StreamText:output_type -> glowloom.agent.GatewayStreamFrame
-	64, // 111: glowloom.agent.AiRuntimeGateway.GenerateEmbedding:output_type -> glowloom.agent.GatewayEmbeddingResponse
-	78, // [78:112] is the sub-list for method output_type
-	44, // [44:78] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	0,  // 31: glowloom.agent.ProjectEvidenceIndexContextRequest.identity:type_name -> glowloom.agent.Identity
+	0,  // 32: glowloom.agent.ProjectEvidenceEmbeddingPlanRequest.identity:type_name -> glowloom.agent.Identity
+	56, // 33: glowloom.agent.ProjectEvidenceEmbeddingPlanRequest.source_reference:type_name -> glowloom.agent.ProjectEvidenceReference
+	0,  // 34: glowloom.agent.SettleDispatchRequest.identity:type_name -> glowloom.agent.Identity
+	58, // 35: glowloom.agent.SettleDispatchRequest.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
+	0,  // 36: glowloom.agent.ProjectEvidenceEmbeddingSettleRequest.identity:type_name -> glowloom.agent.Identity
+	58, // 37: glowloom.agent.ProjectEvidenceEmbeddingSettleRequest.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
+	0,  // 38: glowloom.agent.GatewayTextRequest.identity:type_name -> glowloom.agent.Identity
+	62, // 39: glowloom.agent.GatewayTextRequest.tools:type_name -> glowloom.agent.GatewayToolDefinition
+	51, // 40: glowloom.agent.GatewayTextRequest.candidates:type_name -> glowloom.agent.GatewayCandidateChannel
+	63, // 41: glowloom.agent.GatewayTextResponse.tool_calls:type_name -> glowloom.agent.GatewayToolCall
+	58, // 42: glowloom.agent.GatewayTextResponse.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
+	63, // 43: glowloom.agent.GatewayStreamFrame.tool_call:type_name -> glowloom.agent.GatewayToolCall
+	58, // 44: glowloom.agent.GatewayStreamFrame.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
+	0,  // 45: glowloom.agent.GatewayEmbeddingRequest.identity:type_name -> glowloom.agent.Identity
+	51, // 46: glowloom.agent.GatewayEmbeddingRequest.candidates:type_name -> glowloom.agent.GatewayCandidateChannel
+	68, // 47: glowloom.agent.GatewayEmbeddingResponse.embeddings:type_name -> glowloom.agent.GatewayEmbeddingVector
+	58, // 48: glowloom.agent.GatewayEmbeddingResponse.usage:type_name -> glowloom.agent.GatewayNormalizedUsage
+	1,  // 49: glowloom.agent.AgentRuntime.CreateSession:input_type -> glowloom.agent.CreateSessionRequest
+	2,  // 50: glowloom.agent.AgentRuntime.ListSessions:input_type -> glowloom.agent.ListSessionsRequest
+	3,  // 51: glowloom.agent.AgentRuntime.GetSession:input_type -> glowloom.agent.GetSessionRequest
+	4,  // 52: glowloom.agent.AgentRuntime.UpdateSession:input_type -> glowloom.agent.UpdateSessionRequest
+	5,  // 53: glowloom.agent.AgentRuntime.ListBuiltinSkills:input_type -> glowloom.agent.ListBuiltinSkillsRequest
+	8,  // 54: glowloom.agent.AgentRuntime.StartRun:input_type -> glowloom.agent.StartRunRequest
+	9,  // 55: glowloom.agent.AgentRuntime.ListRuns:input_type -> glowloom.agent.ListRunsRequest
+	10, // 56: glowloom.agent.AgentRuntime.GetRun:input_type -> glowloom.agent.GetRunRequest
+	11, // 57: glowloom.agent.AgentRuntime.GetCurrentSubmission:input_type -> glowloom.agent.GetCurrentSubmissionRequest
+	12, // 58: glowloom.agent.AgentRuntime.GetSubmission:input_type -> glowloom.agent.GetSubmissionRequest
+	13, // 59: glowloom.agent.AgentRuntime.ListMessages:input_type -> glowloom.agent.ListMessagesRequest
+	14, // 60: glowloom.agent.AgentRuntime.GetMessage:input_type -> glowloom.agent.GetMessageRequest
+	15, // 61: glowloom.agent.AgentRuntime.ApplyDecision:input_type -> glowloom.agent.ApplyDecisionRequest
+	16, // 62: glowloom.agent.AgentRuntime.StreamRunEvents:input_type -> glowloom.agent.StreamRunEventsRequest
+	47, // 63: glowloom.agent.AgentRuntime.CheckHealth:input_type -> glowloom.agent.HealthRequest
+	22, // 64: glowloom.agent.AgentBusiness.AuthorizeRun:input_type -> glowloom.agent.AuthorizeRunRequest
+	24, // 65: glowloom.agent.AgentBusiness.ReserveBudget:input_type -> glowloom.agent.ReserveBudgetRequest
+	26, // 66: glowloom.agent.AgentBusiness.ReportUsage:input_type -> glowloom.agent.ReportUsageRequest
+	28, // 67: glowloom.agent.AgentBusiness.GetProjectDigest:input_type -> glowloom.agent.GetProjectDigestRequest
+	30, // 68: glowloom.agent.AgentBusiness.RecordApprovalAudit:input_type -> glowloom.agent.RecordApprovalAuditRequest
+	32, // 69: glowloom.agent.AgentBusiness.GetRunDecisions:input_type -> glowloom.agent.GetRunDecisionsRequest
+	35, // 70: glowloom.agent.AgentBusiness.IssueExecutionGrant:input_type -> glowloom.agent.IssueExecutionGrantRequest
+	36, // 71: glowloom.agent.AgentBusiness.MarkRunQuiesced:input_type -> glowloom.agent.MarkRunQuiescedRequest
+	39, // 72: glowloom.agent.AgentBusiness.ExecuteBusinessTool:input_type -> glowloom.agent.ExecuteBusinessToolRequest
+	40, // 73: glowloom.agent.AgentBusiness.GetCallReceipt:input_type -> glowloom.agent.GetCallReceiptRequest
+	42, // 74: glowloom.agent.AgentBusiness.ListProjectSkills:input_type -> glowloom.agent.ListProjectSkillsRequest
+	45, // 75: glowloom.agent.AgentBusiness.LoadSkillBundle:input_type -> glowloom.agent.LoadSkillBundleRequest
+	52, // 76: glowloom.agent.AgentBusiness.ResolveDispatchPlan:input_type -> glowloom.agent.ResolveDispatchPlanRequest
+	59, // 77: glowloom.agent.AgentBusiness.SettleDispatch:input_type -> glowloom.agent.SettleDispatchRequest
+	54, // 78: glowloom.agent.AgentBusiness.GetProjectEvidenceIndexContext:input_type -> glowloom.agent.ProjectEvidenceIndexContextRequest
+	57, // 79: glowloom.agent.AgentBusiness.ResolveProjectEvidenceEmbeddingPlan:input_type -> glowloom.agent.ProjectEvidenceEmbeddingPlanRequest
+	60, // 80: glowloom.agent.AgentBusiness.SettleProjectEvidenceEmbedding:input_type -> glowloom.agent.ProjectEvidenceEmbeddingSettleRequest
+	47, // 81: glowloom.agent.AgentBusiness.CheckHealth:input_type -> glowloom.agent.HealthRequest
+	49, // 82: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:input_type -> glowloom.agent.EstimateVideoTokensRequest
+	64, // 83: glowloom.agent.AiRuntimeGateway.GenerateText:input_type -> glowloom.agent.GatewayTextRequest
+	64, // 84: glowloom.agent.AiRuntimeGateway.StreamText:input_type -> glowloom.agent.GatewayTextRequest
+	67, // 85: glowloom.agent.AiRuntimeGateway.GenerateEmbedding:input_type -> glowloom.agent.GatewayEmbeddingRequest
+	18, // 86: glowloom.agent.AgentRuntime.CreateSession:output_type -> glowloom.agent.SessionPayloadResponse
+	18, // 87: glowloom.agent.AgentRuntime.ListSessions:output_type -> glowloom.agent.SessionPayloadResponse
+	18, // 88: glowloom.agent.AgentRuntime.GetSession:output_type -> glowloom.agent.SessionPayloadResponse
+	18, // 89: glowloom.agent.AgentRuntime.UpdateSession:output_type -> glowloom.agent.SessionPayloadResponse
+	7,  // 90: glowloom.agent.AgentRuntime.ListBuiltinSkills:output_type -> glowloom.agent.ListBuiltinSkillsResponse
+	19, // 91: glowloom.agent.AgentRuntime.StartRun:output_type -> glowloom.agent.RunPayloadResponse
+	19, // 92: glowloom.agent.AgentRuntime.ListRuns:output_type -> glowloom.agent.RunPayloadResponse
+	19, // 93: glowloom.agent.AgentRuntime.GetRun:output_type -> glowloom.agent.RunPayloadResponse
+	19, // 94: glowloom.agent.AgentRuntime.GetCurrentSubmission:output_type -> glowloom.agent.RunPayloadResponse
+	19, // 95: glowloom.agent.AgentRuntime.GetSubmission:output_type -> glowloom.agent.RunPayloadResponse
+	20, // 96: glowloom.agent.AgentRuntime.ListMessages:output_type -> glowloom.agent.MessagePayloadResponse
+	20, // 97: glowloom.agent.AgentRuntime.GetMessage:output_type -> glowloom.agent.MessagePayloadResponse
+	21, // 98: glowloom.agent.AgentRuntime.ApplyDecision:output_type -> glowloom.agent.DecisionPayloadResponse
+	17, // 99: glowloom.agent.AgentRuntime.StreamRunEvents:output_type -> glowloom.agent.RunEventFrame
+	48, // 100: glowloom.agent.AgentRuntime.CheckHealth:output_type -> glowloom.agent.HealthResponse
+	23, // 101: glowloom.agent.AgentBusiness.AuthorizeRun:output_type -> glowloom.agent.AuthorizeRunResponse
+	25, // 102: glowloom.agent.AgentBusiness.ReserveBudget:output_type -> glowloom.agent.ReserveBudgetResponse
+	27, // 103: glowloom.agent.AgentBusiness.ReportUsage:output_type -> glowloom.agent.ReportUsageResponse
+	29, // 104: glowloom.agent.AgentBusiness.GetProjectDigest:output_type -> glowloom.agent.GetProjectDigestResponse
+	31, // 105: glowloom.agent.AgentBusiness.RecordApprovalAudit:output_type -> glowloom.agent.RecordApprovalAuditResponse
+	34, // 106: glowloom.agent.AgentBusiness.GetRunDecisions:output_type -> glowloom.agent.GetRunDecisionsResponse
+	37, // 107: glowloom.agent.AgentBusiness.IssueExecutionGrant:output_type -> glowloom.agent.ExecutionGrantResponse
+	37, // 108: glowloom.agent.AgentBusiness.MarkRunQuiesced:output_type -> glowloom.agent.ExecutionGrantResponse
+	41, // 109: glowloom.agent.AgentBusiness.ExecuteBusinessTool:output_type -> glowloom.agent.CallReceiptResponse
+	41, // 110: glowloom.agent.AgentBusiness.GetCallReceipt:output_type -> glowloom.agent.CallReceiptResponse
+	44, // 111: glowloom.agent.AgentBusiness.ListProjectSkills:output_type -> glowloom.agent.ListProjectSkillsResponse
+	46, // 112: glowloom.agent.AgentBusiness.LoadSkillBundle:output_type -> glowloom.agent.LoadSkillBundleResponse
+	53, // 113: glowloom.agent.AgentBusiness.ResolveDispatchPlan:output_type -> glowloom.agent.ResolveDispatchPlanResponse
+	61, // 114: glowloom.agent.AgentBusiness.SettleDispatch:output_type -> glowloom.agent.SettleDispatchResponse
+	55, // 115: glowloom.agent.AgentBusiness.GetProjectEvidenceIndexContext:output_type -> glowloom.agent.ProjectEvidenceIndexContextResponse
+	53, // 116: glowloom.agent.AgentBusiness.ResolveProjectEvidenceEmbeddingPlan:output_type -> glowloom.agent.ResolveDispatchPlanResponse
+	61, // 117: glowloom.agent.AgentBusiness.SettleProjectEvidenceEmbedding:output_type -> glowloom.agent.SettleDispatchResponse
+	48, // 118: glowloom.agent.AgentBusiness.CheckHealth:output_type -> glowloom.agent.HealthResponse
+	50, // 119: glowloom.agent.AiRuntimeGateway.EstimateVideoTokens:output_type -> glowloom.agent.EstimateVideoTokensResponse
+	65, // 120: glowloom.agent.AiRuntimeGateway.GenerateText:output_type -> glowloom.agent.GatewayTextResponse
+	66, // 121: glowloom.agent.AiRuntimeGateway.StreamText:output_type -> glowloom.agent.GatewayStreamFrame
+	69, // 122: glowloom.agent.AiRuntimeGateway.GenerateEmbedding:output_type -> glowloom.agent.GatewayEmbeddingResponse
+	86, // [86:123] is the sub-list for method output_type
+	49, // [49:86] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_glowloom_agent_runtime_proto_init() }
@@ -5765,14 +6324,14 @@ func file_glowloom_agent_runtime_proto_init() {
 		return
 	}
 	file_glowloom_agent_runtime_proto_msgTypes[4].OneofWrappers = []any{}
-	file_glowloom_agent_runtime_proto_msgTypes[59].OneofWrappers = []any{}
+	file_glowloom_agent_runtime_proto_msgTypes[64].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_glowloom_agent_runtime_proto_rawDesc), len(file_glowloom_agent_runtime_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   68,
+			NumMessages:   73,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

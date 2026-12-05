@@ -21,6 +21,7 @@ export interface TransportModuleOptions {
   serviceToken: string;
   healthState: HealthDrainState;
   gateway?: GatewayModuleOptions;
+  gatewayModule?: DynamicModule;
 }
 
 @Module({})
@@ -28,7 +29,9 @@ export class TransportModule {
   static register(options: TransportModuleOptions): DynamicModule {
     return {
       module: TransportModule,
-      imports: [GatewayModule.register(options.gateway ?? {})],
+      imports: [
+        options.gatewayModule ?? GatewayModule.register(options.gateway ?? {}),
+      ],
       controllers: [
         HealthController,
         AgentRuntimeController,

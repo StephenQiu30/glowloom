@@ -7,6 +7,7 @@ import {
 } from './infrastructure/prisma/prisma.module.js';
 import { ContextModule } from './modules/context/context.module.js';
 import { DeliveryModule } from './modules/delivery/delivery.module.js';
+import { GatewayModule } from './modules/gateway/gateway.module.js';
 import { McpModule } from './modules/mcp/mcp.module.js';
 import { RagModule, type RagModuleOptions } from './modules/rag/rag.module.js';
 import { ReasoningModule } from './modules/reasoning/reasoning.module.js';
@@ -29,6 +30,8 @@ export interface AppModuleOptions extends TransportModuleOptions {
 @Module({})
 export class AppModule {
   static register(options: AppModuleOptions): DynamicModule {
+    const gatewayModule =
+      options.gatewayModule ?? GatewayModule.register(options.gateway ?? {});
     return {
       module: AppModule,
       imports: [
@@ -40,13 +43,16 @@ export class AppModule {
         DeliveryModule,
         ToolCallingModule,
         McpModule,
-        RagModule.register(options.rag ?? {}),
+        RagModule.register({
+          ...(options.rag ?? {}),
+          gatewayModule,
+        }),
         ...(options.skills ? [SkillModule.register(options.skills)] : []),
         TransportModule.register({
           service: options.service,
           serviceToken: options.serviceToken,
           healthState: options.healthState,
-          ...(options.gateway ? { gateway: options.gateway } : {}),
+          gatewayModule,
         }),
       ],
     };

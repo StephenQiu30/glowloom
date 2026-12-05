@@ -24,6 +24,7 @@ import type {
   GatewayProviderProtocol,
 } from './modules/gateway/gateway.types.js';
 import { PipelineRegistry } from './modules/orchestration/pipelines/pipeline-engine.service.js';
+import { AgenticRagOrchestratorService } from './modules/rag/agentic-rag-orchestrator.service.js';
 import type { RagModuleOptions } from './modules/rag/rag.module.js';
 import { DbSkillProvider } from './modules/skill/providers/db-skill.provider.js';
 import { FsSkillProvider } from './modules/skill/providers/fs-skill.provider.js';
@@ -85,6 +86,7 @@ export async function startAgentHybridServer(options: {
   prisma?: PrismaModuleOptions;
   gateway?: GatewayModuleOptions;
   rag?: RagModuleOptions;
+  configureApplication?: (app: NestFastifyApplication) => Promise<void> | void;
 }): Promise<AgentHybridServer> {
   const healthState: HealthDrainState = { draining: false };
   const app = await NestFactory.create<NestFastifyApplication>(
@@ -100,6 +102,7 @@ export async function startAgentHybridServer(options: {
     new FastifyAdapter({ logger: false }),
     { logger: false },
   );
+  await options.configureApplication?.(app);
 
   app.connectMicroservice<MicroserviceOptions>({
     transport: Transport.GRPC,
@@ -308,6 +311,113 @@ export async function bootstrapAgentProcess(
                 })),
               };
             },
+            async resolveProjectEvidenceEmbeddingPlan(req) {
+              const resp =
+                await businessGrpc!.resolveProjectEvidenceEmbeddingPlan({
+                  identity: {
+                    actor_id: req.identity.actorId,
+                    org_id: req.identity.orgId,
+                    scope_id: req.identity.scopeId,
+                    project_id: req.identity.projectId ?? '',
+                  },
+                  dispatch_id: req.dispatchId,
+                  idempotency_key: req.idempotencyKey,
+                  model_key: req.modelKey,
+                  model_release_id: req.projectEvidence.modelReleaseId,
+                  generation: req.projectEvidence.generation,
+                  purpose: req.projectEvidence.purpose,
+                  profile: req.projectEvidence.profile,
+                  ...(req.projectEvidence.sourceReference
+                    ? {
+                        source_reference: {
+                          kind: req.projectEvidence.sourceReference.kind,
+                          id: req.projectEvidence.sourceReference.id,
+                          part: req.projectEvidence.sourceReference.part,
+                          version: req.projectEvidence.sourceReference.version,
+                        },
+                      }
+                    : {}),
+                  text: req.text,
+                });
+              return {
+                modelReleaseId: resp.model_release_id,
+                freezeId: resp.freeze_id,
+                ...(resp.deadline_ms > 0
+                  ? { deadlineMs: resp.deadline_ms }
+                  : {}),
+                ...(resp.embedding_dimensions > 0
+                  ? { embeddingDimensions: resp.embedding_dimensions }
+                  : {}),
+                ...(resp.max_input_tokens > 0
+                  ? { maxInputTokens: resp.max_input_tokens }
+                  : {}),
+                ...(resp.embedding_instruction
+                  ? { embeddingInstruction: resp.embedding_instruction }
+                  : {}),
+                candidates: (resp.candidates ?? []).map((item) => ({
+                  channelId: item.channel_id,
+                  providerId: item.provider_id,
+                  protocol: (item.protocol ||
+                    'openai-compatible') as GatewayProviderProtocol,
+                  baseUrl: item.base_url,
+                  upstreamModelId: item.upstream_model_id,
+                  apiKey: item.api_key,
+                  credentialVersion: item.credential_version,
+                  pricingVersionId: item.pricing_version_id,
+                  priority: item.priority,
+                  quotaGroupId: item.quota_group_id,
+                  maxConcurrency: item.max_concurrency,
+                  rpmLimit: item.rpm_limit,
+                  ...(item.extra_headers
+                    ? { extraHeaders: item.extra_headers }
+                    : {}),
+                  allowPrivateNetwork: item.allow_private_network,
+                  supportsStreaming: item.supports_streaming,
+                })),
+              };
+            },
+            async settleProjectEvidenceEmbedding(req) {
+              const resp = await businessGrpc!.settleProjectEvidenceEmbedding({
+                identity: {
+                  actor_id: req.identity.actorId,
+                  org_id: req.identity.orgId,
+                  scope_id: req.identity.scopeId,
+                  project_id: req.identity.projectId ?? '',
+                },
+                dispatch_id: req.dispatchId,
+                attempt_id: req.attemptId,
+                freeze_id: req.freezeId,
+                channel_id: req.channelId,
+                credential_version: req.credentialVersion,
+                pricing_version_id: req.pricingVersionId,
+                provider_request_id: req.providerRequestId ?? '',
+                status: req.status,
+                finish_reason: req.finishReason ?? '',
+                error_code: req.errorCode ?? '',
+                usage: {
+                  input_tokens: req.usage.inputTokens,
+                  cached_input_tokens: req.usage.cachedInputTokens,
+                  cache_write_tokens: req.usage.cacheWriteTokens,
+                  output_tokens: req.usage.outputTokens,
+                  reasoning_tokens: req.usage.reasoningTokens,
+                  total_tokens: req.usage.totalTokens,
+                  source: req.usage.source,
+                },
+                raw_usage_json: Buffer.from(
+                  JSON.stringify(req.rawUsage),
+                  'utf8',
+                ),
+              });
+              return {
+                settlementStatus:
+                  resp.settlement_status === 'settled'
+                    ? 'settled'
+                    : resp.settlement_status === 'pending'
+                      ? 'pending'
+                      : 'reconciliation_required',
+                ...(resp.receipt_id ? { receiptId: resp.receipt_id } : {}),
+              };
+            },
             async settleDispatch(req) {
               const resp = await businessGrpc!.settleDispatch({
                 identity: {
@@ -373,6 +483,48 @@ export async function bootstrapAgentProcess(
       },
       rag: {
         ...(config.milvus ? { milvus: config.milvus } : {}),
+      },
+      configureApplication: (nestApp) => {
+        if (!service || !businessGrpc) return;
+        const session = service;
+        const business = businessGrpc;
+        session.attachProjectEvidenceRag({
+          orchestrator: nestApp.get(AgenticRagOrchestratorService),
+          async readIndexContext(identity) {
+            const orgId = identity.orgId ?? identity.actorId;
+            const scopeId = identity.scopeId ?? identity.projectId;
+            const result = await business.getProjectEvidenceIndexContext({
+              identity: {
+                actor_id: identity.actorId,
+                org_id: orgId,
+                scope_id: scopeId,
+                project_id: identity.projectId,
+              },
+            });
+            if (
+              !result.ready ||
+              !result.agent_index_ready ||
+              !result.generation ||
+              !result.model_release_id ||
+              !result.model_key ||
+              !result.profile
+            ) {
+              return undefined;
+            }
+            return {
+              identity: {
+                actorId: identity.actorId,
+                orgId,
+                scopeId,
+                projectId: identity.projectId,
+              },
+              generation: result.generation,
+              modelReleaseId: result.model_release_id,
+              modelKey: result.model_key,
+              profile: result.profile,
+            };
+          },
+        });
       },
     });
     if (closing) {

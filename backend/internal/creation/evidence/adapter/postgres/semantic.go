@@ -128,6 +128,27 @@ func MissingPassages(tx *gorm.DB, p Policy) ([]Passage, error) {
 	return out, err
 }
 
+// ReadEmbeddingPassage verifies an exact live passage and returns the only text
+// an Agent project embedding plan may encode for the pinned source version.
+func ReadEmbeddingPassage(tx *gorm.DB, project uuid.UUID, ref evidence.Reference) (Passage, error) {
+	var out Passage
+	normalized, err := ref.Normalize()
+	if err != nil || normalized.Version == "" {
+		return out, evidence.ErrInvalid
+	}
+	query := tx.Raw(`SELECT e.kind,e.id,e.part,e.version,`+passageText+` AS text
+		FROM workspace.current_project_evidence e
+		WHERE e.project_id=? AND e.kind=? AND e.id=? AND e.part=? AND e.version=? AND `+eligible,
+		project, normalized.Kind, normalized.ID, normalized.Part, normalized.Version, evidence.EmbeddingKinds()).Scan(&out)
+	if query.Error != nil {
+		return out, query.Error
+	}
+	if query.RowsAffected != 1 {
+		return out, ErrStale
+	}
+	return out, nil
+}
+
 // VectorScope identifies the external collection subset for a current policy.
 func (p Policy) VectorScope() evidence.VectorScope {
 	return evidence.VectorScope{OrgID: p.OrgID, ProjectID: p.ProjectID, Generation: p.Generation, ReleaseID: p.ReleaseID, Profile: Profile}

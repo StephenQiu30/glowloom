@@ -135,6 +135,8 @@ jobs:
           done
       - name: Check Agent and build the entry point used by Go tests
         working-directory: agent
+        env:
+          GLOWLOOM_TEST_AGENT_MILVUS_ORIGIN: ${{ env.GLOWLOOM_TEST_MILVUS_ORIGIN }}
         run: |
           pnpm install --frozen-lockfile
           pnpm typecheck

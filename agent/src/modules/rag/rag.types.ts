@@ -1,5 +1,9 @@
 import type { ContextEvidenceSnippet } from '../context/context-assembler.service.js';
-import type { GatewayDispatchIdentity } from '../gateway/gateway.types.js';
+import type {
+  GatewayDispatchIdentity,
+  GatewayEmbeddingResult,
+  ProjectEvidenceEmbeddingContext,
+} from '../gateway/gateway.types.js';
 
 export const AGENT_SKILL_COLLECTION = 'agent_skill_index' as const;
 export const AGENT_MEMORY_COLLECTION = 'agent_memory_index' as const;
@@ -85,6 +89,7 @@ export interface ProjectEvidenceSearchToolInput {
   shot_id?: string;
   kinds?: string[];
   limit?: number;
+  lexical_only?: boolean;
 }
 
 export interface ProjectEvidenceReadToolInput {
@@ -127,6 +132,11 @@ export interface AgenticRagRequest {
   perQueryLimit?: number;
   maxOpenedSources?: number;
   includeCounterQuery?: boolean;
+  projectEvidenceIndex?: {
+    context: ProjectEvidenceIndexContext;
+    requestId: string;
+    idempotencyKeyPrefix: string;
+  };
   signal?: AbortSignal;
 }
 
@@ -154,6 +164,30 @@ export interface RagEmbeddingProvider {
     modelKey?: string;
     signal?: AbortSignal;
   }): Promise<number[][]>;
+}
+
+export interface ProjectEvidenceIndexContext {
+  identity: Omit<GatewayDispatchIdentity, 'projectId'> & { projectId: string };
+  generation: string;
+  modelReleaseId: string;
+  profile: string;
+  modelKey: string;
+}
+
+export interface ProjectEvidenceEmbeddingProvider {
+  embed(input: {
+    identity: GatewayDispatchIdentity;
+    requestId: string;
+    idempotencyKey: string;
+    modelKey: string;
+    text: string;
+    projectEvidence: ProjectEvidenceEmbeddingContext;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<{
+    vector: number[];
+    settlementStatus: GatewayEmbeddingResult['settlementStatus'];
+  }>;
 }
 
 export interface SkillIndexDocument {
@@ -204,6 +238,12 @@ export interface RagEvalReport {
   aclLeakCount: number;
 }
 
+export const PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN = Symbol(
+  'PROJECT_EVIDENCE_EMBEDDING_PROVIDER',
+);
+export const PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN = Symbol(
+  'PROJECT_EVIDENCE_MILVUS_CONFIG',
+);
 export const RAG_EMBEDDING_PROVIDER_TOKEN = Symbol('RAG_EMBEDDING_PROVIDER');
 export const RAG_MILVUS_CONFIG_TOKEN = Symbol('RAG_MILVUS_CONFIG');
 export const RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN = Symbol(

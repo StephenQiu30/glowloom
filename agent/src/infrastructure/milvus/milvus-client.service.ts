@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { HttpClientService } from '../http/http-client.service.js';
+import { PROJECT_EVIDENCE_COLLECTION } from './milvus-collections.contracts.js';
 
 export interface AgentMilvusConfig {
   origin: string;
@@ -45,9 +46,12 @@ const milvusWriteResponseSchema = z.object({
 });
 
 function assertPrivateAgentCollection(collection: string): void {
-  if (!/^agent_[a-z][a-z0-9_]{1,60}$/.test(collection)) {
+  if (
+    !/^agent_[a-z][a-z0-9_]{1,60}$/.test(collection) ||
+    collection === PROJECT_EVIDENCE_COLLECTION
+  ) {
     throw new Error(
-      `Disallowed Milvus collection "${collection}": Agent may only access private "agent_*" collections; project_evidence belongs exclusively to Go.`,
+      `Disallowed Milvus collection "${collection}": the private index client cannot access project evidence collections.`,
     );
   }
 }

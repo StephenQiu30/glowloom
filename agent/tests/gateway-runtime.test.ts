@@ -14,6 +14,7 @@ import { GatewayOrchestratorService } from '../src/modules/gateway/gateway-orche
 import type {
   GatewayBusinessBridge,
   GatewayCandidateChannel,
+  GatewayProjectEmbeddingPlanInput,
 } from '../src/modules/gateway/gateway.types.js';
 import { ProviderFactoryService } from '../src/modules/gateway/provider-factory.service.js';
 import { RouteSelectorService } from '../src/modules/gateway/route-selector.service.js';
@@ -284,6 +285,132 @@ describe('AI Runtime Gateway (Design 54)', () => {
         expect(settleCalls).toHaveLength(1);
       } finally {
         await backupServer.close();
+      }
+    });
+
+    it('resolves and settles project embeddings only through the Go project policy bridge', async () => {
+      let sentBody = '';
+      let requestPath = '';
+      const server = await startMockServer((req, res) => {
+        requestPath = req.url ?? '';
+        req.on('data', (chunk: Buffer) => {
+          sentBody += chunk.toString('utf8');
+        });
+        req.on('end', () => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              id: 'ark-request-1',
+              data: { embedding: [0.25, 0.75] },
+              model: 'test-embedding',
+              usage: {
+                prompt_tokens: 2,
+                total_tokens: 2,
+                prompt_tokens_details: { text_tokens: 2 },
+              },
+            }),
+          );
+        });
+      });
+      const projectPlans: Array<Record<string, unknown>> = [];
+      const projectSettlements: Array<Record<string, unknown>> = [];
+      const genericResolve = jest.fn(async () => {
+        throw new Error('generic scope wallet must not authorize project RAG');
+      });
+      const genericSettle = jest.fn(async () => {
+        throw new Error('generic scope wallet must not settle project RAG');
+      });
+      const bridge: GatewayBusinessBridge = {
+        resolveDispatchPlan: genericResolve,
+        settleDispatch: genericSettle,
+        resolveProjectEvidenceEmbeddingPlan: jest.fn(
+          async (req: GatewayProjectEmbeddingPlanInput) => {
+            projectPlans.push(req as unknown as Record<string, unknown>);
+            return {
+              modelReleaseId: req.projectEvidence.modelReleaseId,
+              freezeId: '00000000-0000-4000-8000-000000000088',
+              embeddingDimensions: 2,
+              maxInputTokens: 256,
+              embeddingInstruction: 'project document embedding instruction',
+              candidates: [
+                makeCandidate({
+                  protocol: 'ark-embedding',
+                  baseUrl: server.url,
+                  upstreamModelId: 'test-embedding',
+                }),
+              ],
+            };
+          },
+        ),
+        settleProjectEvidenceEmbedding: jest.fn(async (req) => {
+          projectSettlements.push(req as unknown as Record<string, unknown>);
+          return {
+            settlementStatus: 'settled' as const,
+            receiptId: 'project-receipt',
+          };
+        }),
+      };
+      const orchestrator = new GatewayOrchestratorService(
+        new ProviderFactoryService(new HttpClientService()),
+        new RouteSelectorService(),
+        new UsageNormalizerService(),
+        new ReasoningPolicyService(),
+        undefined,
+        bridge,
+      );
+
+      try {
+        const result = await orchestrator.generateEmbedding({
+          identity: {
+            actorId: '00000000-0000-4000-8000-000000000101',
+            orgId: '00000000-0000-4000-8000-000000000102',
+            scopeId: '00000000-0000-4000-8000-000000000103',
+            projectId: '00000000-0000-4000-8000-000000000104',
+          },
+          requestId: '00000000-0000-4000-8000-000000000205',
+          idempotencyKey: 'rag/doc/generation/source/version',
+          modelKey: 'test-embedding',
+          values: ['authorized passage'],
+          projectEvidence: {
+            generation: '00000000-0000-4000-8000-000000000301',
+            modelReleaseId: '00000000-0000-4000-8000-000000000302',
+            purpose: 'document',
+            profile: 'project-evidence-profile-v1',
+            sourceReference: {
+              kind: 'canvas_node',
+              id: '00000000-0000-4000-8000-000000000401',
+              part: 1,
+              version: 'a'.repeat(64),
+            },
+          },
+        });
+
+        expect(result.embeddings).toEqual([[0.25, 0.75]]);
+        expect(result.providerRequestId).toBe('ark-request-1');
+        expect(result.settlementStatus).toBe('settled');
+        expect(requestPath).toBe('/v1/embeddings/multimodal');
+        expect(JSON.parse(sentBody)).toMatchObject({
+          model: 'test-embedding',
+          instructions: 'project document embedding instruction',
+          dimensions: 2,
+          encoding_format: 'float',
+          input: [{ type: 'text', text: 'authorized passage' }],
+        });
+        expect(projectPlans).toHaveLength(1);
+        expect(projectPlans[0]).toMatchObject({
+          projectEvidence: {
+            generation: '00000000-0000-4000-8000-000000000301',
+            modelReleaseId: '00000000-0000-4000-8000-000000000302',
+            purpose: 'document',
+          },
+          text: 'authorized passage',
+        });
+        expect(projectSettlements).toHaveLength(1);
+        expect(projectSettlements[0]?.providerRequestId).toBe('ark-request-1');
+        expect(genericResolve).not.toHaveBeenCalled();
+        expect(genericSettle).not.toHaveBeenCalled();
+      } finally {
+        await server.close();
       }
     });
 

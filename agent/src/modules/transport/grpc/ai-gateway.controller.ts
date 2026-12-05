@@ -47,6 +47,9 @@ function normalizeProtocol(raw: string): GatewayProviderProtocol {
       return 'anthropic';
     case 'google':
       return 'google';
+    case 'ark-embedding':
+    case 'ark_embedding':
+      return 'ark-embedding';
     default:
       return 'openai-compatible';
   }

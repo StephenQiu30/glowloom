@@ -33,6 +33,9 @@ type SkillCatalogStore interface {
 type DispatchControlPlane interface {
 	ResolveDispatchPlan(ctx context.Context, req *agentpb.ResolveDispatchPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error)
 	SettleDispatch(ctx context.Context, req *agentpb.SettleDispatchRequest) (*agentpb.SettleDispatchResponse, error)
+	GetProjectEvidenceIndexContext(ctx context.Context, req *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error)
+	ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error)
+	SettleProjectEvidenceEmbedding(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingSettleRequest) (*agentpb.SettleDispatchResponse, error)
 }
 
 // ServerOption configures optional capabilities on BusinessServer.
@@ -214,6 +217,30 @@ func (s *BusinessServer) SettleDispatch(ctx context.Context, req *agentpb.Settle
 		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
 	}
 	return s.dispatch.SettleDispatch(ctx, req)
+}
+
+// GetProjectEvidenceIndexContext returns current vector-space metadata after Go authorization.
+func (s *BusinessServer) GetProjectEvidenceIndexContext(ctx context.Context, req *agentpb.ProjectEvidenceIndexContextRequest) (*agentpb.ProjectEvidenceIndexContextResponse, error) {
+	if s.dispatch == nil {
+		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
+	}
+	return s.dispatch.GetProjectEvidenceIndexContext(ctx, req)
+}
+
+// ResolveProjectEvidenceEmbeddingPlan admits an embedding against the Go-owned project policy budget.
+func (s *BusinessServer) ResolveProjectEvidenceEmbeddingPlan(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingPlanRequest) (*agentpb.ResolveDispatchPlanResponse, error) {
+	if s.dispatch == nil {
+		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
+	}
+	return s.dispatch.ResolveProjectEvidenceEmbeddingPlan(ctx, req)
+}
+
+// SettleProjectEvidenceEmbedding validates project ownership before using Go's unique settlement ledger.
+func (s *BusinessServer) SettleProjectEvidenceEmbedding(ctx context.Context, req *agentpb.ProjectEvidenceEmbeddingSettleRequest) (*agentpb.SettleDispatchResponse, error) {
+	if s.dispatch == nil {
+		return nil, status.Error(codes.Unavailable, "gateway dispatch control plane unavailable")
+	}
+	return s.dispatch.SettleProjectEvidenceEmbedding(ctx, req)
 }
 
 func mapDomainError(err error) error {

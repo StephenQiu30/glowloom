@@ -39,12 +39,13 @@ func EmbeddingKinds() []string {
 
 // Query searches published sources or locates an exact object by stable ID.
 type Query struct {
-	Text      string     `json:"query"`
-	EpisodeID *uuid.UUID `json:"episode_id,omitempty"`
-	AfterPart int        `json:"after_part,omitempty"`
-	ShotID    *uuid.UUID `json:"shot_id,omitempty"`
-	Kinds     []string   `json:"kinds,omitempty"`
-	Limit     int        `json:"limit,omitempty"`
+	Text        string     `json:"query"`
+	EpisodeID   *uuid.UUID `json:"episode_id,omitempty"`
+	AfterPart   int        `json:"after_part,omitempty"`
+	ShotID      *uuid.UUID `json:"shot_id,omitempty"`
+	Kinds       []string   `json:"kinds,omitempty"`
+	Limit       int        `json:"limit,omitempty"`
+	LexicalOnly bool       `json:"lexical_only,omitempty"`
 } // @name ProjectEvidenceQuery
 
 // Normalize bounds retrieval work before accessing the project corpus.
@@ -87,6 +88,9 @@ func (q Query) ListsEpisodePassages() bool {
 
 // AllowsEmbedding reports whether a normalized query can use an external embedding.
 func (q Query) AllowsEmbedding() bool {
+	if q.LexicalOnly {
+		return false
+	}
 	if _, err := uuid.Parse(q.Text); q.EpisodeID != nil || q.ShotID != nil || err == nil {
 		return false
 	}

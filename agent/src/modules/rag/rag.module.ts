@@ -2,13 +2,17 @@ import { Module, type DynamicModule, type Provider } from '@nestjs/common';
 import type { AgentMilvusConfig } from '../../infrastructure/milvus/milvus-client.service.js';
 import { MilvusModule } from '../../infrastructure/milvus/milvus.module.js';
 import { AgenticRagOrchestratorService } from './agentic-rag-orchestrator.service.js';
+import { GatewayProjectEvidenceEmbeddingProvider } from './gateway-project-evidence-embedding.provider.js';
 import {
   KnowledgeIngestActivityService,
   type KnowledgeCommitBridge,
 } from './knowledge-ingest-activity.service.js';
 import { PrivateVectorIndexService } from './private-vector-index.service.js';
+import { ProjectEvidenceIndexService } from './project-evidence-index.service.js';
 import { RagEvaluatorService } from './rag-evaluator.service.js';
 import {
+  PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
+  PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
   RAG_EMBEDDING_PROVIDER_TOKEN,
   RAG_KNOWLEDGE_COMMIT_BRIDGE_TOKEN,
   RAG_MILVUS_CONFIG_TOKEN,
@@ -21,6 +25,7 @@ export interface RagModuleOptions {
   milvus?: AgentMilvusConfig;
   embeddingProvider?: RagEmbeddingProvider;
   knowledgeCommitBridge?: KnowledgeCommitBridge;
+  gatewayModule?: DynamicModule;
 }
 
 @Module({})
@@ -31,15 +36,26 @@ export class RagModule {
       RrfRerankerService,
       AgenticRagOrchestratorService,
       PrivateVectorIndexService,
+      ProjectEvidenceIndexService,
       KnowledgeIngestActivityService,
       RagEvaluatorService,
     ];
 
-    if (options.milvus) {
-      providers.push({
-        provide: RAG_MILVUS_CONFIG_TOKEN,
-        useValue: options.milvus,
+    if (options.gatewayModule) {
+      providers.push(GatewayProjectEvidenceEmbeddingProvider, {
+        provide: PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN,
+        useExisting: GatewayProjectEvidenceEmbeddingProvider,
       });
+    }
+
+    if (options.milvus) {
+      providers.push(
+        { provide: RAG_MILVUS_CONFIG_TOKEN, useValue: options.milvus },
+        {
+          provide: PROJECT_EVIDENCE_MILVUS_CONFIG_TOKEN,
+          useValue: options.milvus,
+        },
+      );
     }
     if (options.embeddingProvider) {
       providers.push({
@@ -56,15 +72,22 @@ export class RagModule {
 
     return {
       module: RagModule,
-      imports: [MilvusModule],
+      imports: [
+        MilvusModule,
+        ...(options.gatewayModule ? [options.gatewayModule] : []),
+      ],
       providers,
       exports: [
         ScriptChunkerService,
         RrfRerankerService,
         AgenticRagOrchestratorService,
         PrivateVectorIndexService,
+        ProjectEvidenceIndexService,
         KnowledgeIngestActivityService,
         RagEvaluatorService,
+        ...(options.gatewayModule
+          ? [PROJECT_EVIDENCE_EMBEDDING_PROVIDER_TOKEN]
+          : []),
       ],
     };
   }

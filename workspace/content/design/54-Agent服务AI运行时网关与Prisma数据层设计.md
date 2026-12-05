@@ -23,6 +23,7 @@
 - **Go × Agent 权威分工**（沿用[设计48 §4.4](48-Agent服务Pi架构与技术选型设计.md#ai-runtime-ownership-review)）：
   - **Go 持有**：模型目录、供应商连接、加密 API Key、模型发布与计价合同版本、项目权限校验、唯一积分钱包（余额/冻结/核销/释放流水）。
   - **Agent 网关持有**：运行态幂等派发记录（`agent.gateway_dispatches`）、逐次上游尝试轨迹（`agent.gateway_attempts`）、Redis 共享配额与渠道冷却、Vercel AI SDK 多 Provider 协议执行、Prompt Cache/思考链中间件、可信用量归一化与异步媒体 Temporal 等待。
+  - **项目 RAG Embedding**：迁移后由 Agent `GatewayOrchestratorService.generateEmbedding` 执行多供应商模型调用；项目索引与查询必须走专用 `AgentBusiness.ResolveProjectEvidenceEmbeddingPlan` / `SettleProjectEvidenceEmbedding` 合同。Go 在该合同内按当前 `evidence_semantic_policy` 校验 generation、BudgetID、LimitCredits、用途（document/query）、release/profile，并负责项目预算冻结、唯一结算与 unknown reconciliation。通用 `ResolveDispatchPlan` 的 scope 钱包冻结不等价，不得用于项目 RAG。Agent 先经 Go 查询当前向量上下文；`agent_index_ready` 是独立逐项目读切换门禁，未回填/通过 canary 时继续走 Go 旧读路径。Embedding profile、维度与 release 必须固定绑定索引代次；当前 `ark_embedding` adapter 已在 Agent Gateway 实现，专用计划由 Go 返回维度、maxInput 与指令。切换验收仍须逐一核对所有已发布 Embedding route 的协议、用量和 unknown reconciliation parity；任何未等价 route 都阻止 canary。
 - **代码与目录规范硬约束**：
   - 严格遵循 **Google TypeScript Style Guide**（Strict ESM、NodeNext `.js` 相对扩展名、具名导出、`import type`、单引号、`PascalCase`/`lowerCamelCase`/`kebab-case`、接口无 `I` 前缀、禁 `any`、禁手写 `index.ts` barrel、禁无职责 `utils`）。
   - 严格遵循 **NestJS 11 官方模块化分层规范**（`@Module()` 边界清晰、薄 Controller、Service 编排用例、Repository 封装 Prisma、显式 Injection Token、使用 `ZodValidationPipe`，禁用 `class-validator`/`class-transformer`/Swagger/`@nestjs/axios`）。
@@ -124,7 +125,7 @@ agent/
 │   │   ├── go-business/
 │   │   │   ├── go-business.module.ts
 │   │   │   └── business-grpc.service.ts # 强类型 AgentBusiness gRPC 客户端
-│   │   ├── milvus/                      # 可选：仅 Agent 私有向量集合 agent_*
+│   │   ├── milvus/                      # Agent 私有 agent_* 与项目 RAG adapter 分离；项目向量仅存稳定 ID / 过滤字段
 │   │   └── observability/               # nestjs-pino / OTel / Langfuse / AsyncLocalStorage
 │   └── modules/                         # 领域业务模块（严格单向依赖，由 AST 单测守护）
 │       ├── gateway/                     # ★ Vercel AI SDK AI 运行时网关模块

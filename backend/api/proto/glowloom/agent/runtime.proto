@@ -43,6 +43,10 @@ service AgentBusiness {
   rpc LoadSkillBundle(LoadSkillBundleRequest) returns (LoadSkillBundleResponse);
   rpc ResolveDispatchPlan(ResolveDispatchPlanRequest) returns (ResolveDispatchPlanResponse);
   rpc SettleDispatch(SettleDispatchRequest) returns (SettleDispatchResponse);
+  // Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent.
+  rpc GetProjectEvidenceIndexContext(ProjectEvidenceIndexContextRequest) returns (ProjectEvidenceIndexContextResponse);
+  rpc ResolveProjectEvidenceEmbeddingPlan(ProjectEvidenceEmbeddingPlanRequest) returns (ResolveDispatchPlanResponse);
+  rpc SettleProjectEvidenceEmbedding(ProjectEvidenceEmbeddingSettleRequest) returns (SettleDispatchResponse);
   rpc CheckHealth(HealthRequest) returns (HealthResponse);
 }
 
@@ -465,6 +469,45 @@ message ResolveDispatchPlanResponse {
   string freeze_id = 2;
   repeated GatewayCandidateChannel candidates = 3;
   int64 deadline_ms = 4;
+  int32 embedding_dimensions = 5;
+  int64 max_input_tokens = 6;
+  string embedding_instruction = 7;
+}
+
+message ProjectEvidenceIndexContextRequest {
+  Identity identity = 1;
+}
+
+message ProjectEvidenceIndexContextResponse {
+  bool ready = 1;
+  string generation = 2;
+  string model_release_id = 3;
+  string model_key = 4;
+  string profile = 5;
+  int32 embedding_dimensions = 6;
+  // Go sets this only after Agent backfill and per-project reader canary are active.
+  bool agent_index_ready = 7;
+}
+
+message ProjectEvidenceReference {
+  string kind = 1;
+  string id = 2;
+  int32 part = 3;
+  string version = 4;
+}
+
+// A single text input is deliberate: Go prices each source passage/query independently.
+message ProjectEvidenceEmbeddingPlanRequest {
+  Identity identity = 1;
+  string dispatch_id = 2;
+  string idempotency_key = 3;
+  string model_key = 4;
+  string model_release_id = 5;
+  string generation = 6;
+  string purpose = 7;
+  string profile = 8;
+  ProjectEvidenceReference source_reference = 9;
+  string text = 10;
 }
 
 message GatewayNormalizedUsage {
@@ -478,6 +521,23 @@ message GatewayNormalizedUsage {
 }
 
 message SettleDispatchRequest {
+  Identity identity = 1;
+  string dispatch_id = 2;
+  string attempt_id = 3;
+  string freeze_id = 4;
+  string channel_id = 5;
+  string credential_version = 6;
+  string pricing_version_id = 7;
+  string provider_request_id = 8;
+  string status = 9;
+  string finish_reason = 10;
+  string error_code = 11;
+  GatewayNormalizedUsage usage = 12;
+  bytes raw_usage_json = 13;
+}
+
+// Project settlement additionally validates the Go-owned project, actor and request origin.
+message ProjectEvidenceEmbeddingSettleRequest {
   Identity identity = 1;
   string dispatch_id = 2;
   string attempt_id = 3;

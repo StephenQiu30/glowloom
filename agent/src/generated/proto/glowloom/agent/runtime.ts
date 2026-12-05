@@ -437,6 +437,44 @@ export interface ResolveDispatchPlanResponse {
   freeze_id: string;
   candidates: GatewayCandidateChannel[];
   deadline_ms: number;
+  embedding_dimensions: number;
+  max_input_tokens: number;
+  embedding_instruction: string;
+}
+
+export interface ProjectEvidenceIndexContextRequest {
+  identity?: Identity | undefined;
+}
+
+export interface ProjectEvidenceIndexContextResponse {
+  ready: boolean;
+  generation: string;
+  model_release_id: string;
+  model_key: string;
+  profile: string;
+  embedding_dimensions: number;
+  agent_index_ready: boolean;
+}
+
+export interface ProjectEvidenceReference {
+  kind: string;
+  id: string;
+  part: number;
+  version: string;
+}
+
+/** A single text input is deliberate: Go prices each source passage/query independently. */
+export interface ProjectEvidenceEmbeddingPlanRequest {
+  identity?: Identity | undefined;
+  dispatch_id: string;
+  idempotency_key: string;
+  model_key: string;
+  model_release_id: string;
+  generation: string;
+  purpose: string;
+  profile: string;
+  source_reference?: ProjectEvidenceReference | undefined;
+  text: string;
 }
 
 export interface GatewayNormalizedUsage {
@@ -450,6 +488,23 @@ export interface GatewayNormalizedUsage {
 }
 
 export interface SettleDispatchRequest {
+  identity?: Identity | undefined;
+  dispatch_id: string;
+  attempt_id: string;
+  freeze_id: string;
+  channel_id: string;
+  credential_version: string;
+  pricing_version_id: string;
+  provider_request_id: string;
+  status: string;
+  finish_reason: string;
+  error_code: string;
+  usage?: GatewayNormalizedUsage | undefined;
+  raw_usage_json: Uint8Array;
+}
+
+/** Project settlement additionally validates the Go-owned project, actor and request origin. */
+export interface ProjectEvidenceEmbeddingSettleRequest {
   identity?: Identity | undefined;
   dispatch_id: string;
   attempt_id: string;
@@ -744,6 +799,23 @@ export interface AgentBusinessClient {
 
   settleDispatch(request: SettleDispatchRequest, metadata?: Metadata): Observable<SettleDispatchResponse>;
 
+  /** Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent. */
+
+  getProjectEvidenceIndexContext(
+    request: ProjectEvidenceIndexContextRequest,
+    metadata?: Metadata,
+  ): Observable<ProjectEvidenceIndexContextResponse>;
+
+  resolveProjectEvidenceEmbeddingPlan(
+    request: ProjectEvidenceEmbeddingPlanRequest,
+    metadata?: Metadata,
+  ): Observable<ResolveDispatchPlanResponse>;
+
+  settleProjectEvidenceEmbedding(
+    request: ProjectEvidenceEmbeddingSettleRequest,
+    metadata?: Metadata,
+  ): Observable<SettleDispatchResponse>;
+
   checkHealth(request: HealthRequest, metadata?: Metadata): Observable<HealthResponse>;
 }
 
@@ -823,6 +895,26 @@ export interface AgentBusinessController {
     metadata?: Metadata,
   ): Promise<SettleDispatchResponse> | Observable<SettleDispatchResponse> | SettleDispatchResponse;
 
+  /** Project RAG uses its own Go policy budget; the scope-wallet gateway RPCs are not equivalent. */
+
+  getProjectEvidenceIndexContext(
+    request: ProjectEvidenceIndexContextRequest,
+    metadata?: Metadata,
+  ):
+    | Promise<ProjectEvidenceIndexContextResponse>
+    | Observable<ProjectEvidenceIndexContextResponse>
+    | ProjectEvidenceIndexContextResponse;
+
+  resolveProjectEvidenceEmbeddingPlan(
+    request: ProjectEvidenceEmbeddingPlanRequest,
+    metadata?: Metadata,
+  ): Promise<ResolveDispatchPlanResponse> | Observable<ResolveDispatchPlanResponse> | ResolveDispatchPlanResponse;
+
+  settleProjectEvidenceEmbedding(
+    request: ProjectEvidenceEmbeddingSettleRequest,
+    metadata?: Metadata,
+  ): Promise<SettleDispatchResponse> | Observable<SettleDispatchResponse> | SettleDispatchResponse;
+
   checkHealth(
     request: HealthRequest,
     metadata?: Metadata,
@@ -846,6 +938,9 @@ export function AgentBusinessControllerMethods() {
       "loadSkillBundle",
       "resolveDispatchPlan",
       "settleDispatch",
+      "getProjectEvidenceIndexContext",
+      "resolveProjectEvidenceEmbeddingPlan",
+      "settleProjectEvidenceEmbedding",
       "checkHealth",
     ];
     for (const method of grpcMethods) {

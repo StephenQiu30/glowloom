@@ -18,6 +18,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gorm.io/gorm"
 
 	agent "github.com/StephenQiu30/glowloom-server/backend/internal/agent/domain"
@@ -30,6 +32,7 @@ import (
 	gp "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/postgres"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/adapter/provider"
 	gd "github.com/StephenQiu30/glowloom-server/backend/internal/execution/gateway/domain"
+	agentpb "github.com/StephenQiu30/glowloom-server/backend/internal/gen/agent"
 	identity "github.com/StephenQiu30/glowloom-server/backend/internal/identity/application"
 	"github.com/StephenQiu30/glowloom-server/backend/internal/platform/taskruntime"
 )
@@ -138,7 +141,7 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	provisionLegacyEvidenceCollection(ctx, t, milvusOrigin)
 	index, err := milvus.New(milvusOrigin, "")
 	require.NoError(t, err)
-	runtime := &aigateway.Runtime{DB: db, Vectors: index, Provider: provider.New(arkKeys{}, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
+	runtime := &aigateway.Runtime{DB: db, Keys: arkKeys{}, Vectors: index, Provider: provider.New(arkKeys{}, &http.Client{Transport: transport}).WithLookup(func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
 	})}
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, actor.ID, 12, true))
@@ -169,6 +172,67 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.Equal(t, &model.ID, activeStatus.ActiveReleaseID)
 	require.EqualValues(t, 2, activeStatus.Indexed)
 	require.EqualValues(t, 2, activeStatus.Spent)
+	projectDispatch := runtime.DispatchControlPlane()
+	indexContext, err := projectDispatch.GetProjectEvidenceIndexContext(ctx, &agentpb.ProjectEvidenceIndexContextRequest{
+		Identity: &agentpb.Identity{ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String()},
+	})
+	require.NoError(t, err)
+	require.True(t, indexContext.GetReady())
+	require.False(t, indexContext.GetAgentIndexReady(), "Agent reader must stay dark until backfill/canary activates it")
+	require.Equal(t, policy.Generation.String(), indexContext.GetGeneration())
+	require.Equal(t, model.ID.String(), indexContext.GetModelReleaseId())
+	require.Equal(t, model.Name, indexContext.GetModelKey())
+	require.Equal(t, ep.Profile, indexContext.GetProfile())
+	require.EqualValues(t, gd.EmbeddingDimensions, indexContext.GetEmbeddingDimensions())
+	projectPlanInput := &agentpb.ProjectEvidenceEmbeddingPlanRequest{
+		Identity: &agentpb.Identity{
+			ActorId: actor.ID.String(), OrgId: actor.OrgID.String(), ScopeId: actor.ScopeID.String(), ProjectId: project.String(),
+		},
+		DispatchId: uuid.NewString(), IdempotencyKey: "rag/project-query/contract-check",
+		ModelKey: model.Name, ModelReleaseId: policy.ReleaseID.String(), Generation: policy.Generation.String(),
+		Purpose: "query", Profile: ep.Profile, Text: "授权预算合同测试",
+	}
+	projectPlan, err := projectDispatch.ResolveProjectEvidenceEmbeddingPlan(ctx, projectPlanInput)
+	require.NoError(t, err)
+	require.Equal(t, policy.ReleaseID.String(), projectPlan.GetModelReleaseId())
+	require.NotEmpty(t, projectPlan.GetFreezeId())
+	require.Len(t, projectPlan.GetCandidates(), 1)
+	require.Equal(t, "ark-embedding", projectPlan.GetCandidates()[0].GetProtocol())
+	require.EqualValues(t, gd.EmbeddingDimensions, projectPlan.GetEmbeddingDimensions())
+	require.Equal(t, model.MaxInput, projectPlan.GetMaxInputTokens())
+	require.Contains(t, projectPlan.GetEmbeddingInstruction(), "Target_modality: text.")
+	_, err = projectDispatch.ResolveProjectEvidenceEmbeddingPlan(ctx, projectPlanInput)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "retry must not issue a second supplier grant")
+	_, err = projectDispatch.SettleDispatch(ctx, &agentpb.SettleDispatchRequest{
+		Identity: projectPlanInput.Identity, FreezeId: projectPlan.GetFreezeId(), Status: "failed_pre_send",
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "generic settlement cannot release a project hold")
+	var projectRequest struct {
+		RunID  uuid.UUID
+		Origin string
+	}
+	require.NoError(t, db.Raw("SELECT run_id,origin FROM ai.request WHERE id=?", projectPlan.GetFreezeId()).Scan(&projectRequest).Error)
+	require.Equal(t, policy.BudgetID, projectRequest.RunID)
+	require.Equal(t, gd.EmbeddingOrigin, projectRequest.Origin)
+	var held, spent int64
+	require.NoError(t, db.Raw("SELECT held,spent FROM ai.budget WHERE scope_id=? AND id=?", actor.ScopeID, policy.BudgetID).Row().Scan(&held, &spent))
+	require.Positive(t, held)
+	require.EqualValues(t, 2, spent)
+	projectSettlement := &agentpb.ProjectEvidenceEmbeddingSettleRequest{
+		Identity: projectPlanInput.Identity, DispatchId: projectPlanInput.DispatchId,
+		AttemptId: uuid.NewString(), FreezeId: projectPlan.GetFreezeId(),
+		ChannelId: projectPlan.GetCandidates()[0].GetChannelId(), CredentialVersion: projectPlan.GetCandidates()[0].GetCredentialVersion(),
+		PricingVersionId: projectPlan.GetCandidates()[0].GetPricingVersionId(), Status: "failed_pre_send",
+	}
+	settled, err := projectDispatch.SettleProjectEvidenceEmbedding(ctx, projectSettlement)
+	require.NoError(t, err)
+	require.Equal(t, "released", settled.GetSettlementStatus())
+	settled, err = projectDispatch.SettleProjectEvidenceEmbedding(ctx, projectSettlement)
+	require.NoError(t, err)
+	require.Equal(t, "released", settled.GetSettlementStatus(), "settlement replay must remain idempotent")
+	require.NoError(t, db.Raw("SELECT held,spent FROM ai.budget WHERE scope_id=? AND id=?", actor.ScopeID, policy.BudgetID).Row().Scan(&held, &spent))
+	require.Zero(t, held)
+	require.EqualValues(t, 2, spent)
 	lifecycleFixtureSQL(t, db, "UPDATE workspace.project SET status='archived' WHERE id=?", project)
 	archivedStatus, err := ep.ReadPolicyStatus(db, project)
 	require.NoError(t, err)
@@ -274,6 +338,12 @@ func TestProjectRAGIndexesSearchesAndFencesOriginalReceipts(t *testing.T) {
 	require.NoError(t, db.Raw("SELECT spent FROM ai.budget WHERE id=?", policy.BudgetID).Row().Scan(&charged))
 	require.EqualValues(t, 4, charged)
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, actor.ID, charged, true))
+	_, err = projectDispatch.ResolveProjectEvidenceEmbeddingPlan(ctx, &agentpb.ProjectEvidenceEmbeddingPlanRequest{
+		Identity: projectPlanInput.Identity, DispatchId: uuid.NewString(), IdempotencyKey: "rag/project-query/over-budget",
+		ModelKey: model.Name, ModelReleaseId: policy.ReleaseID.String(), Generation: policy.Generation.String(),
+		Purpose: "query", Profile: ep.Profile, Text: "授权预算耗尽后拒绝新的项目嵌入",
+	})
+	require.Error(t, err, "a project policy with no remaining credits must reject a new embedding freeze")
 	check("看不清远岸的那幕", "over-budget", false)
 	require.Equal(t, 4, sends)
 	require.NoError(t, aigateway.ConfigureEvidence(ctx, db, project, actor.ID, 12, true))
