@@ -1,15 +1,10 @@
 "use client";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { createTeam } from "@/api/identity";
 import { authErrorMessage } from "@/components/auth/contracts";
 import { useSpace } from "@/components/spaces/space-context";
 import { Button } from "@/components/ui/button";
-import {
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import {
   Field,
   FieldLabel,
@@ -26,7 +21,7 @@ export function CreateTeamForm({
   setPending,
 }: {
   onCreated: (id: string) => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   pending: boolean;
   setPending: (value: boolean) => void;
 }) {
@@ -71,49 +66,43 @@ export function CreateTeamForm({
       if (!controller.signal.aborted) setPending(false);
     }
   }
+  const inDialog = Boolean(onCancel);
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    if (inDialog) input.current?.focus();
+  }, [inDialog]);
   return (
-    <>
-      <DialogHeader className="pr-10">
-        <DialogTitle>创建团队</DialogTitle>
-        <DialogDescription>创建后，你将成为团队管理员。</DialogDescription>
-      </DialogHeader>
-      <form className="grid gap-2.5" onSubmit={submit} aria-busy={pending}>
-        <FieldGroup>
-          <Field className="gap-1.5" data-disabled={pending || undefined}>
-            <FieldLabel className="leading-5" htmlFor={nameId}>
-              团队名称
-            </FieldLabel>
-            <Input
-              ref={input}
-              className="h-11"
-              id={nameId}
-              required
-              placeholder="输入 2 至 50 个字"
-              value={name}
-              disabled={pending || teamCreationEnabled === false}
-              aria-describedby={error ? nameId + "-error" : undefined}
-              onChange={(e) => {
-                setName(e.target.value);
-                setError("");
-              }}
-            />
-            {error ? (
-              <FieldError id={nameId + "-error"}>{error}</FieldError>
-            ) : null}
-          </Field>
-        </FieldGroup>
-        {teamCreationEnabled === false && (
-          <p role="status" className="text-sm text-muted-foreground">
-            平台暂未开放团队创建。
-          </p>
-        )}
-        <DialogFooter
-          separated
-          className="mx-0 mb-0 flex-row border-0 bg-transparent p-0 pt-2"
-        >
+    <form className="grid gap-2.5" onSubmit={submit} aria-busy={pending}>
+      <FieldGroup>
+        <Field className="gap-1.5" data-disabled={pending || undefined}>
+          <FieldLabel className="leading-5" htmlFor={nameId}>
+            团队名称
+          </FieldLabel>
+          <Input
+            ref={input}
+            className="h-11"
+            id={nameId}
+            required
+            placeholder="输入 2 至 50 个字"
+            value={name}
+            disabled={pending || teamCreationEnabled === false}
+            aria-describedby={error ? nameId + "-error" : undefined}
+            onChange={(e) => {
+              setName(e.target.value);
+              setError("");
+            }}
+          />
+          {error ? (
+            <FieldError id={nameId + "-error"}>{error}</FieldError>
+          ) : null}
+        </Field>
+      </FieldGroup>
+      {teamCreationEnabled === false && (
+        <p role="status" className="text-sm text-muted-foreground">
+          平台暂未开放团队创建。
+        </p>
+      )}
+      <div className="flex justify-end gap-2 pt-2">
+        {onCancel || pending ? (
           <Button
             className="h-11"
             type="button"
@@ -123,16 +112,20 @@ export function CreateTeamForm({
           >
             取消
           </Button>
-          <Button
-            className="h-11"
-            type="submit"
-            disabled={pending || !valid || teamCreationEnabled === false}
-          >
-            {pending && <Spinner aria-hidden data-icon="inline-start" />}
-            {pending ? "正在创建…" : "创建团队"}
+        ) : (
+          <Button asChild className="h-11" variant="outline">
+            <Link href="/teams">取消</Link>
           </Button>
-        </DialogFooter>
-      </form>
-    </>
+        )}
+        <Button
+          className="h-11"
+          type="submit"
+          disabled={pending || !valid || teamCreationEnabled === false}
+        >
+          {pending && <Spinner aria-hidden data-icon="inline-start" />}
+          {pending ? "正在创建…" : "创建团队"}
+        </Button>
+      </div>
+    </form>
   );
 }

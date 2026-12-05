@@ -119,7 +119,10 @@ export const adminRedirects = [
   { source: "/admin", destination: screenHref("users"), permanent: true },
   ...screens
     .filter(
-      (screen) => screen.group === "管理" && screen.id !== "platform/analytics",
+      (screen) =>
+        screen.group === "管理" &&
+        screen.id !== "platform/analytics" &&
+        screen.id !== "platform/teams",
     )
     .map(({ id }) => ({
       source: `/${id}/:path*`,

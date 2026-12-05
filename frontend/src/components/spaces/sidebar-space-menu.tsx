@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 
 import { ArrowRightLeft, Sparkle } from "lucide-react";
 import { useOptionalSession } from "@/components/auth/session";
@@ -50,10 +51,14 @@ function SpaceOption({
   );
 }
 
-export function SidebarSpaceMenu() {
+export function SidebarSpaceMenu({
+  allowTeamDialog = false,
+}: {
+  allowTeamDialog?: boolean;
+}) {
   const session = useOptionalSession();
   const { spaces, selected, pending, select } = useSpace();
-  const { open, isMobile } = useSidebar();
+  const { open, isMobile, setOpenMobile } = useSidebar();
   const [view, setView] = useState<TeamDialogView | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
@@ -64,6 +69,15 @@ export function SidebarSpaceMenu() {
   const compact = !isMobile && !open;
   const account = session.actor.display_name?.trim() || "创作者";
   const label = selected?.name || "个人空间";
+  const currentTeamID = selected?.team_id;
+  const manageHref = currentTeamID
+    ? `/teams/${encodeURIComponent(currentTeamID)}`
+    : "/teams";
+  const closeMobile = () => setOpenMobile(false);
+  function openTeamDialog(next: TeamDialogView) {
+    openingDialog.current = true;
+    setView(next);
+  }
   return (
     <SidebarMenuItem>
       <DropdownMenu>
@@ -138,35 +152,51 @@ export function SidebarSpaceMenu() {
             </DropdownMenuGroup>
           </DropdownMenuRadioGroup>
           <DropdownMenuGroup>
-            {teams.length > 0 && (
+            {teams.length > 0 &&
+              (allowTeamDialog ? (
+                <DropdownMenuItem
+                  onSelect={() =>
+                    openTeamDialog(
+                      currentTeamID ? { teamID: currentTeamID } : "list",
+                    )
+                  }
+                >
+                  管理团队
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem asChild>
+                  <Link href={manageHref} onNavigate={closeMobile}>
+                    管理团队
+                  </Link>
+                </DropdownMenuItem>
+              ))}
+            {allowTeamDialog ? (
               <DropdownMenuItem
-                onSelect={() => {
-                  openingDialog.current = true;
-                  setView(
-                    selected?.team_id ? { teamID: selected.team_id } : "list",
-                  );
-                }}
+                className={styles.create}
+                onSelect={() => openTeamDialog("create")}
               >
-                管理团队
+                创建团队{" "}
+                <Sparkle aria-hidden="true" className={styles.sparkle} />
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem asChild className={styles.create}>
+                <Link href="/teams/new" onNavigate={closeMobile}>
+                  创建团队{" "}
+                  <Sparkle aria-hidden="true" className={styles.sparkle} />
+                </Link>
               </DropdownMenuItem>
             )}
-            <DropdownMenuItem
-              className={styles.create}
-              onSelect={() => {
-                openingDialog.current = true;
-                setView("create");
-              }}
-            >
-              创建团队 <Sparkle aria-hidden="true" className={styles.sparkle} />
-            </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      {view && (
+      {allowTeamDialog && view && (
         <TeamWorkspaceDialog
           view={view}
           onViewChange={setView}
-          onNavigateAway={() => setView(null)}
+          onNavigateAway={() => {
+            setView(null);
+            closeMobile();
+          }}
           onClose={() => setView(null)}
           returnFocusRef={trigger}
         />

@@ -27,10 +27,6 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import {
-  TeamWorkspaceDialog,
-  type TeamDialogView,
-} from "@/components/teams/team-workspace-dialog";
 import { BoundAvatar } from "./avatar-editor";
 import { getMyAvatar } from "@/api/media";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -88,14 +84,12 @@ function AccountDestination({
   disabled,
   className = itemClassName,
   label,
-  onNavigate,
   children,
 }: {
   href: string;
   disabled: boolean;
   className?: string;
   label?: string;
-  onNavigate?: (event: { preventDefault: () => void }) => void;
   children: ReactNode;
 }) {
   return disabled ? (
@@ -104,7 +98,7 @@ function AccountDestination({
     </DropdownMenuItem>
   ) : (
     <DropdownMenuItem asChild className={className}>
-      <Link href={href} aria-label={label} onNavigate={onNavigate}>
+      <Link href={href} aria-label={label}>
         {children}
       </Link>
     </DropdownMenuItem>
@@ -114,28 +108,14 @@ function AccountDestination({
 function MenuLinks({
   links,
   disabled,
-  onTeams,
 }: {
-  onTeams?: () => void;
   links: readonly MenuLink[];
   disabled: boolean;
 }) {
   return (
     <DropdownMenuGroup>
       {links.map(({ label, href, icon: Icon }) => (
-        <AccountDestination
-          key={href}
-          href={href}
-          disabled={disabled}
-          onNavigate={
-            href === "/teams" && onTeams
-              ? (e) => {
-                  e.preventDefault();
-                  onTeams();
-                }
-              : undefined
-          }
-        >
+        <AccountDestination key={href} href={href} disabled={disabled}>
           <Icon aria-hidden="true" className="text-muted-foreground" />
           {label}
         </AccountDestination>
@@ -166,13 +146,7 @@ export function AccountMenu({
   utilityItems?: ReactNode;
 }) {
   const isMobile = useIsMobile();
-  const [teamView, setTeamView] = useState<TeamDialogView | null>(null);
   const accountTrigger = useRef<HTMLButtonElement>(null);
-  const openingTeams = useRef(false);
-  const openTeams = () => {
-    openingTeams.current = true;
-    setTeamView("list");
-  };
   const inlineSections = compact ?? isMobile;
   const [section, setSection] = useState<MenuSection | null>(null);
   const wallet = useCreditWallet(undefined, withWallet, undefined, scopeID);
@@ -393,10 +367,6 @@ export function AccountMenu({
           }}
           onCloseAutoFocus={(event) => {
             if (openedByHover.current) event.preventDefault();
-            if (openingTeams.current) {
-              event.preventDefault();
-              openingTeams.current = false;
-            }
           }}
           onPointerEnter={clearHoverTimer}
           onPointerLeave={endHover}
@@ -433,11 +403,7 @@ export function AccountMenu({
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
               {section === "账号设置" ? (
-                <MenuLinks
-                  onTeams={openTeams}
-                  links={accountLinks}
-                  disabled={navigationDisabled}
-                />
+                <MenuLinks links={accountLinks} disabled={navigationDisabled} />
               ) : null}
               {section === "平台管理" && isAdmin ? (
                 <MenuLinks
@@ -542,7 +508,6 @@ export function AccountMenu({
                   "账号设置",
                   <Settings aria-hidden="true" />,
                   <MenuLinks
-                    onTeams={openTeams}
                     links={accountLinks}
                     disabled={navigationDisabled}
                   />,
@@ -587,15 +552,6 @@ export function AccountMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {teamView && (
-        <TeamWorkspaceDialog
-          view={teamView}
-          onViewChange={setTeamView}
-          onNavigateAway={() => setTeamView(null)}
-          returnFocusRef={accountTrigger}
-          onClose={() => setTeamView(null)}
-        />
-      )}
     </>
   );
 }

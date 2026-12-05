@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight, Mail, Plus, Users } from "lucide-react";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ContentState } from "@/components/layout/content-state";
+import { PageHeader } from "@/components/layout/page-header";
 import { useSpace } from "@/components/spaces/space-context";
 
 import { teamRoleLabel } from "@/components/teams/team-labels";
@@ -26,36 +27,49 @@ export function TeamDirectory({
   onCreate,
   onSelect,
 }: {
-  createTrigger: RefObject<HTMLButtonElement | null>;
+  createTrigger?: RefObject<HTMLButtonElement | null>;
   onNavigateAway?: () => void;
-  onCreate: () => void;
-  onSelect: (id: string) => void;
+  onCreate?: () => void;
+  onSelect?: (id: string) => void;
 }) {
   const { spaces, selected, pending, error, refresh } = useSpace();
   const teams = spaces.filter((space) => space.kind === "team");
-
-  return (
-    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
-      <DialogHeader className="pr-10">
-        <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
-      </DialogHeader>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link href="/invitations" onNavigate={onNavigateAway}>
-            <Mail data-icon="inline-start" />
-            邀请与授权
-          </Link>
-        </Button>
-        <Button
-          ref={createTrigger}
-          id="team-create"
-          onClick={onCreate}
-          size="sm"
-        >
+  const actions = (
+    <>
+      <Button asChild variant="ghost" size="sm">
+        <Link href="/invitations" onNavigate={onNavigateAway}>
+          <Mail data-icon="inline-start" />
+          邀请与授权
+        </Link>
+      </Button>
+      {onCreate ? (
+        <Button ref={createTrigger} onClick={onCreate} size="sm">
           <Plus data-icon="inline-start" />
           创建团队
         </Button>
-      </div>
+      ) : (
+        <Button asChild size="sm">
+          <Link href="/teams/new">
+            <Plus data-icon="inline-start" />
+            创建团队
+          </Link>
+        </Button>
+      )}
+    </>
+  );
+
+  return (
+    <div className="grid w-full max-w-5xl min-w-0 gap-(--layout-gap)">
+      {onCreate ? (
+        <>
+          <DialogHeader className="pr-10">
+            <DialogTitle tabIndex={-1}>我的团队</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+        </>
+      ) : (
+        <PageHeader title="我的团队">{actions}</PageHeader>
+      )}
       {error ? (
         <ContentState
           state="error"
@@ -72,10 +86,14 @@ export function TeamDirectory({
               <Item asChild variant="muted" size="sm" className="flex-nowrap">
                 <Link
                   href={`/teams/${encodeURIComponent(team.team_id)}`}
-                  onNavigate={(event) => {
-                    event.preventDefault();
-                    onSelect(team.team_id);
-                  }}
+                  onNavigate={
+                    onSelect
+                      ? (event) => {
+                          event.preventDefault();
+                          onSelect(team.team_id);
+                        }
+                      : undefined
+                  }
                 >
                   <SpaceAvatar name={team.name} />
                   <ItemContent className="min-w-0">

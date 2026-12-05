@@ -62,7 +62,7 @@ it("A头像上传迟到时已选B，不再弹出旧团队确认或修改A", asyn
   const toolbar = screen.getByRole("group", { name: "团队管理工具栏" });
   const create = within(toolbar).getByRole("link", { name: "创建团队" });
   expect(filters.contains(create)).toBe(false);
-  expect(create.getAttribute("href")).toBe("/teams#team-create");
+  expect(create.getAttribute("href")).toBe("/teams/new");
   for (const control of [
     create,
     openTeam,

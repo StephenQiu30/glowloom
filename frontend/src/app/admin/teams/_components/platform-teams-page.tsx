@@ -587,7 +587,7 @@ function TeamAdministration() {
           <IconAction
             label="创建团队"
             icon={Plus}
-            href="/teams#team-create"
+            href="/teams/new"
             variant="default"
           />
         </SelectionToolbar>

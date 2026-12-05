@@ -283,7 +283,7 @@ it("侧栏以实际昵称显示个人空间，键盘退出空间菜单与创建�
     <SpaceProvider>
       <SidebarProvider>
         <SidebarMenu>
-          <SidebarSpaceMenu />
+          <SidebarSpaceMenu allowTeamDialog />
         </SidebarMenu>
       </SidebarProvider>
     </SpaceProvider>,
@@ -308,6 +308,30 @@ it("侧栏以实际昵称显示个人空间，键盘退出空间菜单与创建�
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it("其他页面的空间菜单将团队操作链接到独立页面", async () => {
+  mockedFunction(request).mockResolvedValue({ items: [personal, team] });
+  render(
+    <SpaceProvider>
+      <SidebarProvider>
+        <SidebarMenu>
+          <SidebarSpaceMenu />
+        </SidebarMenu>
+      </SidebarProvider>
+    </SpaceProvider>,
+  );
+  const trigger = await screen.findByRole("button", {
+    name: "切换空间，当前个人空间",
+  });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const manage = await screen.findByRole("menuitem", { name: "管理团队" });
+  expect(manage.getAttribute("href")).toBe("/teams");
+  expect(
+    screen.getByRole("menuitem", { name: "创建团队" }).getAttribute("href"),
+  ).toBe("/teams/new");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 it("侧栏切换等待草稿确认，继续编辑保留当前空间，确认后读取新的服务端范围", async () => {
   const teamEntry = { ...team, name: "灯光组", writable: false };
   mockedFunction(request).mockResolvedValue({ items: [personal, teamEntry] });

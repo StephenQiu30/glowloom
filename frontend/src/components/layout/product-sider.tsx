@@ -76,7 +76,7 @@ function PrimaryNavigation({ screen }: { screen: Screen }) {
       className="primary-navigation"
     >
       <SidebarMenu>
-        <SidebarSpaceMenu />
+        <SidebarSpaceMenu allowTeamDialog={screen === "home"} />
         {links.map(({ id, label, icon, href }) => (
           <SidebarNavLink
             key={id}

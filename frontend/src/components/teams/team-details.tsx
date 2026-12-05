@@ -1,4 +1,6 @@
 "use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn } from "cn";
 import styles from "@/components/teams/team-controls.module.css";
 import {
@@ -15,6 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ContentState } from "@/components/layout/content-state";
+import { PageHeader } from "@/components/layout/page-header";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ChevronLeft, UserPlus } from "lucide-react";
@@ -40,8 +43,9 @@ export function TeamDetails({
   onBack,
 }: {
   id: string;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
+  const router = useRouter();
   const [tab, setTab] = useState("members");
   const focusInvite = useRef(false);
   const inviteInput = useCallback((input: HTMLInputElement | null) => {
@@ -81,47 +85,71 @@ export function TeamDetails({
   const manage = team?.capabilities.includes("team:manage") ?? false;
   const showGovernance = team?.role === "team_admin";
   const activeTab = tab === "invitations" && !showGovernance ? "members" : tab;
+  const title = team?.name ?? "团队管理";
+  const description = team
+    ? [
+        teamRoleLabel(team.role),
+        `${team.member_count} 位成员`,
+        ...(team.status !== "active" ? [teamStatusLabel(team.status)] : []),
+        ...(team.governance_blocked ? ["管理操作已冻结"] : []),
+      ].join(" · ")
+    : undefined;
+  const inviteAction =
+    activeTab === "members" &&
+    showGovernance &&
+    manage &&
+    team?.invitation_enabled ? (
+      <Button
+        size="sm"
+        className="h-9 min-w-25 rounded-full max-md:h-11"
+        onClick={() => {
+          focusInvite.current = true;
+          setTab("invitations");
+        }}
+      >
+        <UserPlus data-icon="inline-start" />
+        邀请成员
+      </Button>
+    ) : null;
   return (
     <div className="grid w-full max-w-[60rem] min-w-0 gap-(--layout-gap)">
-      <div className="flex flex-wrap items-end justify-between gap-3 pr-9">
-        <DialogHeader className="min-w-0 flex-1">
-          <Button variant="ghost" size="sm" className="w-fit" onClick={onBack}>
-            <ChevronLeft data-icon="inline-start" />
-            我的团队
-          </Button>
-          <DialogTitle className="break-words" tabIndex={-1}>
-            {team?.name ?? "团队管理"}
-          </DialogTitle>
-          {team && (
-            <DialogDescription>
-              {[
-                teamRoleLabel(team.role),
-                `${team.member_count} 位成员`,
-                ...(team.status !== "active"
-                  ? [teamStatusLabel(team.status)]
-                  : []),
-                ...(team.governance_blocked ? ["管理操作已冻结"] : []),
-              ].join(" · ")}
-            </DialogDescription>
-          )}
-        </DialogHeader>
-        {activeTab === "members" &&
-          showGovernance &&
-          manage &&
-          team?.invitation_enabled && (
+      {onBack ? (
+        <div className="flex flex-wrap items-end justify-between gap-3 pr-9">
+          <DialogHeader className="min-w-0 flex-1">
             <Button
+              variant="ghost"
               size="sm"
-              className="h-9 min-w-25 rounded-full max-md:h-11"
-              onClick={() => {
-                focusInvite.current = true;
-                setTab("invitations");
-              }}
+              className="w-fit"
+              onClick={onBack}
             >
-              <UserPlus data-icon="inline-start" />
-              邀请成员
+              <ChevronLeft data-icon="inline-start" />
+              我的团队
             </Button>
-          )}
-      </div>
+            <DialogTitle className="break-words" tabIndex={-1}>
+              {title}
+            </DialogTitle>
+            {description && (
+              <DialogDescription>{description}</DialogDescription>
+            )}
+          </DialogHeader>
+          {inviteAction}
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <Button asChild variant="ghost" size="sm" className="w-fit">
+            <Link href="/teams">
+              <ChevronLeft data-icon="inline-start" />
+              我的团队
+            </Link>
+          </Button>
+          <PageHeader
+            title={<span className="break-words">{title}</span>}
+            description={description}
+          >
+            {inviteAction}
+          </PageHeader>
+        </div>
+      )}
       {error ? (
         <ContentState
           state="error"
@@ -356,7 +384,8 @@ export function TeamDetails({
                         );
                         if (!signal.aborted) {
                           await space.refresh();
-                          onBack();
+                          if (onBack) onBack();
+                          else router.replace("/teams");
                         }
                       },
                     })
