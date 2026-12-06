@@ -63,7 +63,7 @@
   --home-tool-row: calc(2 * var(--ui-control-size-large) + --spacing(1.5));
   --home-card-gap: --spacing(2);
   --home-composer-height: calc(4 * var(--ui-control-size-large));
-  --home-hero-top: --spacing(20);
+  --home-hero-top: --spacing(10);
   --product-toolbar-icon-size: --spacing(4);
   --product-toolbar-gap: 0.5rem;
   --product-toolbar-padding: 0.25rem;
@@ -73,7 +73,7 @@
   --ui-control-size-standard: 2rem;
   --ui-control-size-default: 2.25rem;
   --ui-control-size-large: 2.5rem;
-  --ui-control-size-touch: 2.75rem;
+  --ui-control-size-touch: max(44px, 2.75rem);
 
   --ui-tab-gap: calc(var(--spacing) * 1);
   --ui-tab-padding-inline: calc(var(--spacing) * 3);

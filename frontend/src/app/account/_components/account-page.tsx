@@ -39,6 +39,7 @@ import {
   clearPrivateSession,
 } from "@/components/auth/session";
 import { authErrorMessage, requireAccepted } from "@/components/auth/contracts";
+import { PasswordChange } from "./password-change";
 import {
   getMe,
   updateMe,
@@ -285,7 +286,8 @@ export function Settings({
         theme: "主题模式",
         background: "画布背景",
         logout: "退出登录",
-        security: "密码与会话",
+        security: "账号安全",
+        password: "修改密码",
         preferences: "创作偏好",
         deletion: "注销账号",
       } as Record<string, string>
@@ -313,7 +315,7 @@ export function Settings({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="返回账号设置"
+            aria-label={tab === "password" ? "返回账号安全" : "返回账号设置"}
             disabled={busy}
             onClick={() => {
               setError("");
@@ -325,10 +327,17 @@ export function Settings({
                 setName(profile.display_name);
                 setBio(profile.bio ?? "");
               }
-              setTab("home");
+              setTab(tab === "password" ? "security" : "home");
             }}
           >
             <ArrowLeft />
+          </Button>
+        )}
+        {!embedded && tab === "home" && (
+          <Button variant="ghost" size="icon" asChild>
+            <Link href="/account" aria-label="返回个人空间">
+              <ArrowLeft />
+            </Link>
           </Button>
         )}
         {embedded ? (
@@ -404,6 +413,7 @@ export function Settings({
                   { dots: "点阵", lines: "网格", blank: "无背景" }[background],
                   "background",
                 )}
+                {row("账号安全", "", "security")}
               </div>
               <div className="flex items-center justify-between gap-2">
                 <Button variant="ghost" onClick={() => setTab("logout")}>
@@ -423,7 +433,6 @@ export function Settings({
                     <DropdownMenuContent>
                       <DropdownMenuGroup>
                         {[
-                          ["security", "密码与会话"],
                           ["preferences", "创作偏好"],
                           ["deletion", "注销账号"],
                         ].map(([view, label]) => (
@@ -437,9 +446,11 @@ export function Settings({
                       </DropdownMenuGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
-                  <Button className="min-w-20" onClick={onClose}>
-                    完成
-                  </Button>
+                  {embedded && (
+                    <Button className="min-w-20" onClick={onClose}>
+                      完成
+                    </Button>
+                  )}
                 </div>
               </div>
             </>
@@ -699,12 +710,20 @@ export function Settings({
               </form>
             </>
           ) : null
+        ) : tab === "password" ? (
+          <PasswordChange
+            onPendingChange={setPending}
+            onCancel={() => setTab("security")}
+            onSuccess={(current) => {
+              updateSession(current);
+              refresh();
+              setTab("security");
+              setNotice("密码已更新，其他设备已退出。");
+            }}
+          />
         ) : tab === "security" ? (
           <>
-            <Button variant="outline" asChild>
-              <Link href="/reset-password">修改密码</Link>
-            </Button>
-            <p>修改密码保留当前设备并退出其他设备。</p>
+            {row("修改密码", "", "password")}
             <h3 className="mt-6">登录设备</h3>
             {loadingBlocks.sessions ? (
               <ContentState
@@ -983,7 +1002,9 @@ export function Settings({
 export function AccountPage() {
   return (
     <PageLayout screen="account">
-      <Settings />
+      <div className="w-full max-w-lg">
+        <Settings />
+      </div>
     </PageLayout>
   );
 }
